@@ -1,0 +1,406 @@
+# The plan: refactor and procedural-generation overhaul
+
+This folder is the blueprint for a ten-phase overhaul of Brickloft: what is
+removed, what is reorganised, what new procedural content is added, and the
+local text-to-mesh service. It was written before any of that work began.
+Each topic has a blueprint of its own, written after reading the code and,
+where it adds rigour, the sources cited inline. This page holds the index,
+every decision already made, what the research found that changes the plan,
+and the questions still open.
+
+The work happens on the branch `claude/procedural-gen-refactor-uvnjdw`, and
+the user checks the result at the end of every phase.
+
+## The blueprints
+
+| Blueprint | What it covers | Phases |
+|---|---|---|
+| [removals.md](removals.md) | Every file and reference that MarkovJunior, `wfc.rs`, the `generate/` program, the furniture styles, the mesh trial and the import pane take with them; a removal order that keeps the tests passing; how old saves load; the inventory for the codebase audit | 2, 3 |
+| [architecture.md](architecture.md) | The Pillar form and its variants, pillars under an arch, the Bézier merge (a three-point Conic arch, Bézier as a Spline mode), the cathedral window in glass | 5, 6 |
+| [plants.md](plants.md) | Plant categories, cacti and succulents, fungi, the potted plants moved out of Furniture, the Landscape form, the trunk audit | 5, 6 |
+| [furniture.md](furniture.md) | Pole and round bricks beside the microbricks, the styles replaced by per-kind settings, the bar stool and tables, grand chandeliers, four-poster beds, the Tiffany lamp, pasting any prefab with a list of missing bricks | 2, 6, 7, 8 |
+| [pictures-and-statue.md](pictures-and-statue.md) | Paintings with many subjects and brushwork after Van Gogh, original cartoon portraits, the statue with a subject and a pose | 6 |
+| [trellis.md](trellis.md) | Prompt to picture to mesh on the player's own computer: the models, their licences and memory, the service in WSL2, the PROMPT bar | 9 |
+| [victorian-mansion.md](victorian-mansion.md) | Background research and the interview questions; no design until the interview | 10 |
+
+## Decisions already made
+
+These are the user's decisions from the brief that started this plan. The
+blueprints work within them and do not reopen them.
+
+### Removals
+
+- **MarkovJunior** (the Rule program form) goes entirely: the interpreter
+  in `core/src/rewrite/`, its 169 model files, the editor's program panel
+  and growth code, its MCP tools, docs and credits. It was slow, unwieldy,
+  and its buildings were of low quality.
+- **`core/src/wfc.rs`** goes. The search found nothing uses it (see
+  removals.md §1).
+- **The `generate/` program** goes, with its docs and the `exclude` line in
+  the root `Cargo.toml`. TRELLIS.2 replaces it.
+- **Furniture styles** go completely, the portrait frame's styling with
+  them. Legs, backs and handles become settings of each kind or choices by
+  seed.
+- **`core/src/mesh/trial.rs`** goes, and whatever only it uses. The
+  Imported form uses five things from it, which move to modules of their
+  own first (removals.md §2.4).
+- **The import pane** goes. A `.glb`, `.obj` or `.ply` file pasted or
+  dropped on the window is converted whatever form is selected. Imported
+  leaves the Form menu and stays as a form inside the program, so the result
+  can still be edited.
+- **MCP stays.** Its tools are updated for every form removed or renamed.
+
+### Forms and organisation
+
+- **Grass** becomes a form of its own named **Landscape**.
+- **Plant** is grouped into categories: Tree, Flower, Bush, Potted, Fungi,
+  Cacti & succulents. Potted plant, Hanging basket, Window box and the
+  Trellis with its climber move there from Furniture; the Trellis keeps its
+  name. Yucca moves to Cacti & succulents (the research agrees: plants.md
+  §2.1).
+- **Bézier** leaves the menu as a form. A three-point arch type takes its
+  place for arch heads, and multi-point Bézier becomes a mode of Spline.
+  Old saves keep loading (architecture.md §3).
+- **Pillar** is a new form with variants, each kept only where it is
+  clearly distinct in bricks.
+- **Arch** gets a tick that runs pillars from its two feet down to the
+  ground, with an optional plinth, in the arch's own texture.
+
+### New procedural content
+
+The rug (`core/src/pattern.rs`) is the bar for intricacy throughout.
+
+- **Cacti and succulents** and **fungi**, including giant mushrooms.
+- **Paintings:** many more subjects (a city and Christmas among them),
+  larger sizes, more detail as the size grows, and brushwork that takes Van
+  Gogh as its reference.
+- **Portraits:** original cartoon characters (cyborgs, ninjas and the
+  like) built from cubes and fitted wedges, cartoonish and not formal.
+- **A cathedral window in stained glass:** stretched to any size, with lead,
+  saddle bars, armatures and tracery whose density is a slider; a plain pane
+  in one colour when very small and more complex as it grows; written with
+  the game's glass material; its head shaped by the three-point arch.
+- **A Tiffany lamp.**
+- **A statue** with two sliders of fixed designs: one for the subject, one
+  for its pose.
+- **Grander chandeliers and four-poster beds.**
+- **Pole, round and hexagonal bricks** where a part is known to be
+  cylindrical, placed by design and not by the fitter, with the exporter and
+  renderer taught to handle them. The bar stool and tables are improved with
+  them first. The exact asset names are looked up with the user.
+
+### Prefab paste
+
+- A prefab copied from Brickadia pastes into the editor showing its
+  microbricks.
+- Bricks the editor has no definition for are dropped and named in one
+  message.
+- Every missing asset name is added to a list kept from run to run.
+
+### Interface
+
+- All tooltips are rewritten in one short form: what the setting does, with
+  its unit or range where that helps.
+- A tooltip shows when the pointer is over the setting's label, its control
+  or its "?".
+- Tooltips can be switched off, and the switch is remembered.
+- Every drop-down is in alphabetical order, with Random and None at the
+  top.
+
+### Fixes
+
+- **Maze:** the defaults get slightly thicker walls and hedges and slightly
+  wider gaps between rings.
+- **Tree trunks:** no trunk may be too wide at its foot, with a test that
+  holds every kind to it.
+
+### Text to mesh
+
+- **The route:** TRELLIS.2 (`microsoft/TRELLIS.2-4B`), which makes a mesh
+  from a picture. A local text-to-image model goes before it, and the player
+  sees one step with one progress bar.
+- **Hosting:** one small Python HTTP service runs both models in WSL2.
+- **The editor side:** the editor finds the service on localhost. A field
+  labelled **PROMPT** is always visible at the top of the window. The
+  resulting mesh takes the same path as a pasted model.
+- **Docs and licences:**
+  - Installation instructions, with graphics memory requirements.
+  - Nothing leaves the machine.
+  - A clear disclaimer that the project is not liable for what players
+    generate.
+  - Any use restrictions the model's licence requires to be passed on are
+    included, and a licence that avoids them is preferred if quality allows.
+
+### The Victorian mansion
+
+- One style, the Victorian mansion, replaces the old WFC buildings. Each
+  build is detailed and furnished, with rooms, windows and curtains inside
+  and the style's features where they belong outside.
+- It comes last. It depends on the furniture, the pillars, the stained
+  glass and the lamps.
+- The user is interviewed before anything is designed.
+
+### The codebase
+
+- After the removals, the code is audited for repetition and redundancy
+  (`state.rs`, `spec.rs` and `tree.rs` first).
+- The findings are reported before any large restructuring.
+
+## What the research changed
+
+Findings that alter the plan as it was first written:
+
+- **TRELLIS.2 needs far more graphics memory than expected.**
+  - Its README asks for 24 GB, and one reported run worked on 16 GB. The
+    8 GB card the old generator was measured on cannot run it.
+  - The one smaller candidate found is trellis.cpp, a C++ port. It has no
+    published memory figures below 16 GB, and it would replace the Python
+    half (trellis.md §1, question 1 below).
+- **TRELLIS.2 is MIT only in its own code and weights.** Three parts of its
+  usual install are not:
+  - **RMBG-2.0,** the cut-out model, is non-commercial. BiRefNet (MIT)
+    replaces it.
+  - **nvdiffrast** has NVIDIA's non-commercial licence. A one-line patch
+    removes it, and the mesh then carries its colours per vertex.
+  - **DINOv3** is gated behind Meta's licence.
+- **The picture model** recommended is FLUX.2 [klein] 4B: Apache-2.0, not
+  gated, so no use restrictions pass to players (trellis.md §2).
+- **Hosting** recommended is Docker Engine inside WSL2, with an image built
+  on the player's machine from a pinned recipe (trellis.md §3).
+- **Every existing save names a rule program and a furniture style.** If
+  the reader simply dropped them, no save made before phase 2 would open.
+  removals.md §2.7 gives the new reading rules.
+- **`mesh/trial.rs` is not self-contained.** About 520 of its 631 lines
+  move to new modules and about 110 are deleted.
+- **The trunk audit measured 87 of 270 builds too wide at the foot:** oak,
+  willow, cherry, Scots pine and both palms. A trial fix brings all within
+  the limit (plants.md §6).
+- **No hexagonal brick was found** in public sources. The candidates are the
+  pole, the round plate, and the round, octagonal and cone bricks. The fixed
+  round bricks are 5, 10 or 20 cells across, which suits a stool's seat or a
+  table's foot but not a chair leg (furniture.md §1).
+- **The player's height in microbricks is not published anywhere.** The
+  code assumes about 30. The mansion's scale (ceilings, doors, stairs)
+  hangs on it, so it should be measured in the game before the interview's
+  answers are turned into a design (victorian-mansion.md §3).
+- **Porch posts are too thin for the pillar orders.** At 2 to 4 cells
+  across they are below every order's threshold, so a mansion's porch can
+  use only the Pier or Tuscan pillar; Ionic, Corinthian and Clustered suit
+  only a large portico.
+- **Two arch faults were found and fixed** before phase 2 began: a hole at
+  the crown with a brick hanging below it, and later a point hanging from
+  the soffit. The user saw both in the pictures that were made to check the
+  pillar plan.
+  - The arch is now laid symmetric about its own middle. Each foot moves
+    half a cell outward to meet the lattice, where before the whole arch
+    moved half a cell to one side (`lay_band` in `core/src/spec.rs`).
+  - A half-full cell under a crown is left empty (`fit_planar`).
+  - Both changes have tests that fail without them.
+
+## Variants recommended for dropping
+
+Each blueprint gives its reasons. The short version:
+
+| Blueprint | Recommended to drop | Why |
+|---|---|---|
+| Pillars | Roman Doric as a kind, Composite, Art Deco | Roman Doric becomes a Base setting on Doric; Composite looks the same as Corinthian below about 40 cells across; Art Deco adds nothing in bricks |
+| Windows | Plate, Y-tracery and flowing tracery as types | They become size stages of Tracery |
+| Cacti | Golden barrel, hedgehog, Sempervivum, Haworthia | Merged into other kinds or colour sets |
+| Fungi | Stinkhorn, bonnet; honey fungus, oyster and the other brackets as separate kinds | The bonnet is a small ink cap at brick scale; the stinkhorn is a morel on a tall stalk, and its likeness is unwanted in a game build; the rest are merged |
+| Tables | Refectory, Pembroke | A long Legs table; a drop-leaf |
+| Chandeliers | The Regency and Empire split, "crystal" as a design | Merged into Basket; crystal drops are on every design |
+| Beds | The lit à la polonaise | Distinct, but no planned build needs it |
+| Paintings | Winter village, Starry Night and sunset as subjects; drawbridge, bedroom, irises, orchard, night café | Time of day and season become settings; the rest repeat other subjects |
+| Portraits | Witch, samurai, diver, explorer, firefighter, caped hero | Each comes out as another character at portrait sizes (the samurai as the knight, the firefighter as the cowboy); the caped hero leads too easily to a known character |
+| Statue | The bust turned; the horse standing; the lion statant, salient and dormant | Each measured within 0.05 of another pose's outline |
+| Text to image | TRELLIS-text-xlarge, FLUX.1-dev, SDXL, SD 3.5, PixArt, Sana, HiDream | Licence or size |
+
+## Open questions
+
+The questions are grouped by the phase they block. The first group has to
+be settled before phase 2 starts. Each blueprint gives the background to its
+own questions.
+
+### Before phase 2: removals
+
+1. **Which furniture to keep.** The Bookcase stays. The Victorian mansion
+   needs beds, seating, tables, lights and pictures. furniture.md Part 0 has
+   a note on each kind.
+   - **Storage:** Cupboard, Chest of drawers, Sideboard, Kitchen cabinet
+   - **Tables:** Dining, Coffee, Side, Desk
+   - **Seating:** Chair, Armchair, Stool, Bench, Sofa
+   - **Lights:** Table lamp, Floor lamp, Pendant, Chandelier, Wall sconce,
+     Candlestick
+   - **Beds:** Bed
+   - **Pictures:** Painting, Portrait
+   - (Potted plant, Hanging basket, Window box and Trellis move to Plant.)
+2. **The two unmerged worktrees from 2026-11-16.**
+   - `brickloft-regions` holds region-based fitting for imported meshes:
+     671 new lines, no tests. Commit it on its own branch to revisit after
+     TRELLIS, or discard it?
+   - `brickloft-genui` holds changes only to the deleted generator: discard
+     it?
+3. **A save holding a Rule program:** leave that form out with a message
+   (recommended), or refuse the whole file?
+4. **A furniture save made with a style:**
+   - Read the style word and ignore it. Pieces may then change their legs,
+     handles and frame. removals.md recommends this.
+   - Or keep a frozen copy of today's style tables, used only for reading,
+     so old pieces look as they did. furniture.md recommends this.
+5. **MCP:** keep accepting the style word in a furniture line (ignored), or
+   refuse it at once?
+6. **The "match" button:** keep it once styles go, copying the seed and
+   colours to the other pieces?
+7. **The reader's error type:** introduce one `ReadError` enum in phase 2,
+   or in phase 3?
+
+### Before phase 5: fixes and organisation
+
+8. **Arch pillars:** is "the ground" z = 0 or the floor the editor draws
+   under the lowest form? Should the pier carry an impost? On a tilted grid,
+   grey the tick out?
+9. **The arch list:** is Parabolic still wanted now that the Conic arch at
+   weight 1 is the same curve?
+10. **Spline's Bézier mode:** should it offer Closed? Should it have a
+    "Make it an arch" button?
+11. **Reeds:** Bush, Flower, or Landscape only?
+12. **Category order:** alphabetical, as the drop-down rule says, or the
+    user's order (Tree, Flower, Bush, Potted, Fungi, Cacti & succulents)?
+13. **Potted:** offer a bare pot? Title the category "Potted and trellis"?
+14. **Landscape:** save "Foliage density" and the landscape number in the
+    form? Should another Randomize keep the first view's facing? Should
+    fungi be part of Randomize?
+15. **Trunks:**
+    - Is 1.4 right for the coconut palm, against 1.3 for every other trunk?
+    - Do the buttress ridges stay?
+
+### Before phase 6: new content
+
+16. **Pillars:**
+    - Composite as a Corinthian setting, or not at all?
+    - Is Papyrus wanted?
+    - A colonnade (a count and spacing) on the form?
+    - An entablature running out to meet the next pillar?
+17. **The window:**
+    - Chamfered stone bars?
+    - Painted faces on figures?
+    - Square-headed Victorian sashes in the same form?
+    - Should glass stop a player?
+    - Which glass intensity looks like stained glass in the game?
+18. **Cacti:**
+    - All thirteen kinds at first, or nine?
+    - Joshua and quiver tree forms as a Trunk setting?
+    - The saguaro drawn thicker than life so its ribs show?
+19. **Fungi:**
+    - Mushroom houses with a door and windows at house scale?
+    - Is dropping the stinkhorn and the bonnet acceptable?
+20. **Paintings:**
+    - Do old paintings keep their exact drawings?
+    - A Raised strokes tick?
+    - Is the list of seventeen subjects right?
+    - Night and dusk colours derived by a tint, or made by hand?
+21. **Portraits:**
+    - Is the list of twelve characters right?
+    - A relief-bust tick?
+    - Hands and a held prop at large sizes?
+22. **Statue:**
+    - Should the bust's second slider choose dress rather than pose?
+    - A full column under the statue?
+    - An eagle as a sixth subject?
+    - Verdigris as a material, or as a weathering amount?
+23. **Furniture:**
+    - Keep Coffee table and Armchair as kinds?
+    - A Frame setting (wood or metal)?
+    - Bar stool as a kind, or a Base setting on Stool?
+    - Tilt-top as a tick?
+    - Castors?
+24. **Chandeliers:**
+    - Eight point lights at most, or fewer and stronger?
+    - Can drops be walked through?
+    - Keep the plain Brass design?
+25. **Beds:**
+    - Curtains drawn as a choice?
+    - The Elizabethan design?
+    - Four-poster as a design on Bed rather than its own kind?
+26. **The Tiffany lamp:**
+    - Does a light inside a glass shade light the room in the game?
+    - Should Tiffany be a shade on the existing lamps rather than a kind?
+
+### Before phase 7: prefab paste
+
+27. **Where the missing-brick list is kept.** The brief says the editor's
+    own folder. The project rule is that nothing is written beside the
+    program.
+    - furniture.md proposes `Documents/brickloft/missing-bricks.txt`.
+    - trellis.md proposes a per-device folder (`%LOCALAPPDATA%\brickloft`)
+      that the tooltip switch and the service's token could share.
+28. **Pasted bricks:**
+    - Should full-size box bricks show as plain boxes or be dropped?
+    - Should the list be visible in the editor?
+    - Can a pasted group be edited brick by brick?
+
+### Before phase 8: pole, round and hexagonal bricks
+
+29. **The asset names and size rules** of the pole, the round plate and any
+    hexagonal brick, looked up with the user. Is there a hexagonal brick, or
+    was the octagonal plate meant?
+30. **A basic brick or a procedural one:** where both fit exactly, should
+    the exporter prefer the basic brick?
+
+### Before phase 9: TRELLIS.2
+
+31. **Graphics memory:** is a feature for players with 16 GB or more
+    acceptable? If not, should trellis.cpp be tried in place of the Python
+    TRELLIS.2?
+32. **nvdiffrast:** is a patch file in Brickloft acceptable to remove it?
+33. **The image:** build it on each machine (recommended), or publish a
+    prebuilt one?
+34. **DINOv3:** keep the Hugging Face account step, or write a conversion
+    from the ungated copy?
+35. **MCP:** should Claude be able to start a generation?
+36. **Wording and settings:**
+    - Is the disclaimer's wording right?
+    - Port 7879 fixed, or a setting?
+    - Should the bar show the picture beside a failed job?
+
+### Before phase 10: the Victorian mansion
+
+37. The 34 interview questions in
+    [victorian-mansion.md](victorian-mansion.md) §5, grouped as:
+    - style
+    - scale and size
+    - the exterior
+    - the rooms and their furniture
+    - what the panel sets and what the seed decides
+    - the brick budget
+    - stability across versions, and MCP
+    - the first version
+38. Before the interview: measure the player's height, a step's height and
+    the steepest slope a player can walk up, in the game.
+
+## Phase order
+
+1. Research, this blueprint, commit.
+2. **Removals:** MarkovJunior, `wfc.rs`, `generate/`, styles, `trial.rs`,
+   the import pane, and the furniture not kept.
+3. **Codebase audit:** a report of the findings before any large
+   restructuring.
+4. **Interface:** tooltips, hover over the whole row, the tooltip switch,
+   drop-downs in order.
+5. **Fixes and organisation:**
+   - Maze defaults, trunks.
+   - The Landscape form, Plant categories and the potted move.
+   - The Bézier merge.
+6. **New content:**
+   - Pillars and arch pillars.
+   - Cacti and succulents, fungi.
+   - Paintings, portraits, the statue.
+   - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
+7. **Prefab paste** with the list of missing bricks.
+8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
+   bar stool, tables and plants that use them.
+9. **The TRELLIS.2 service** and the PROMPT bar.
+10. **The Victorian mansion,** after the interview.
+
+`cargo test` passes at the end of every phase, and the docs and the MCP
+tools are updated as forms change.
