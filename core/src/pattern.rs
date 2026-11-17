@@ -528,10 +528,9 @@ pub struct Mosaic {
 /// A style of mosaic: a pattern drawn by rule (see [`drawn`]).
 ///
 /// Styles were first small samples whose motifs wave function collapse
-/// strewed over the floor (see [`crate::wfc`], which is kept for the
-/// patterns still to come). Those floors were even and aimless beside the
+/// strewed over the floor. Those floors were even and aimless beside the
 /// drawn ones, which have a middle and are their own mirror image, and
-/// the sampled styles were taken out.
+/// the sampled styles and the solver were taken out.
 pub struct Style {
     pub name: &'static str,
     drawn: Drawn,

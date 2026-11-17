@@ -132,7 +132,6 @@ core/src/
   fit_lathe.rs    profiles spun about an axis
   fit_ribbon.rs   bands and tubes lifted out of their plane
   pattern.rs      stepping stones and the tile patterns
-  wfc.rs          wave function collapse, kept with its tests and used by no pattern
   tree.rs         plants: trees, bushes, flowers and reeds
   furniture.rs    furniture: a bookcase laid out board by board, with its books; the kinds and their settings
   furniture/      the other kinds: style.rs (styles and sets), parts.rs (legs, tops, backs), tables.rs, seating.rs,

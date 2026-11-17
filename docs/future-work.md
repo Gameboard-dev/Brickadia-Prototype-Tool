@@ -113,12 +113,10 @@ and gives the reasons.
 A save made by an earlier version may name a pattern that is gone. It
 opens as bricks or cobblestone, whichever is nearer, or with no pattern.
 
-Wave function collapse was written and tried, and the solver remains in
-[core/src/wfc.rs](../core/src/wfc.rs) with its tests. Its rules reach a
-few tiles, so it could not give a stone a size, a rug a medallion at its
-middle, or a floor its symmetry, and the floors it made from small samples
-were even and aimless. A pattern made only of small repeated motifs is
-the case it still suits, and no such pattern is planned yet.
+Wave function collapse was written and tried, and later removed. Its
+rules reach a few tiles, so it could not give a stone a size, a rug a
+medallion at its middle, or a floor its symmetry, and the floors it made
+from small samples were even and aimless.
 
 What remains:
 

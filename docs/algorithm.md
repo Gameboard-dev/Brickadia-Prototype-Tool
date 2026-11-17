@@ -2239,10 +2239,9 @@ box is over $`2^{26}`$ cells keeps its sides as they are.
 #### Why not wave function collapse for the tile patterns
 
 Wave function collapse was built and used for the first tile patterns, and
-then replaced. The solver is in
-[core/src/wfc.rs](../core/src/wfc.rs). It learns which tiles may sit side by
-side from a small sample picture, whose every small window becomes a tile,
-and fills the floor so that neighbouring tiles agree. The first styles were
+then replaced, and its solver has since been removed. It learned which tiles may sit side by
+side from a small sample picture, whose every small window became a tile,
+and filled the floor so that neighbouring tiles agreed. The first styles were
 small sample pictures of repeated motifs, and the solver strewed each
 sample's motifs over the floor.
 
@@ -2260,10 +2259,8 @@ faults of its floors follow from that.
 
 The drawn rules work the other way. They start from the large figures and
 work down to the tile, so the middle, the symmetry and the sizes are
-decided first. The sampled styles and their samples were removed. `wfc.rs` is kept, with its tests, and no pattern calls it at
-present. A pattern made only of small repeated motifs, with no figure
-larger than a few tiles, is the case it still suits (see
-[future-work.md](future-work.md)).
+decided first. The sampled styles, their samples and the solver were
+removed.
 
 ### 7.10 Trees, bushes and flowers
 

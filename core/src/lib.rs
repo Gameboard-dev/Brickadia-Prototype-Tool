@@ -13,7 +13,6 @@
 //! - [`furniture`] lays out a bookcase board by board and book by book, with no fitting
 //! - [`grass`] lays out a lawn from the height of its ground, cell by cell, with no fitting
 //! - [`maze`] lays out a maze and builds its walls
-//! - [`wfc`] fills a grid with tiles that agree with their neighbours (wave function collapse)
 //! - [`spec`] ties them together: a [`spec::Spec`] in, bricks out
 //! - [`par`] shares a build's work out over the processor's cores
 //! - [`orient`] maps each brick to a game asset, orientation and size
@@ -44,6 +43,5 @@ pub mod shapes;
 pub mod spec;
 pub mod surface;
 pub mod tree;
-pub mod wfc;
 
 pub use glam::{DVec2, DVec3};
