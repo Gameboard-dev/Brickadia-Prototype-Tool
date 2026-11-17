@@ -2,7 +2,7 @@
 //! the editor's Imported form builds it, and print the six things the
 //! fitter is judged on, as one row of a table:
 //!
-//!   cargo run --release -p brickloft-editor --example mesh_measure -- <mesh> <size> [smoothed|blocks] [key=value ...] [picture.png turn tilt]
+//!   cargo run --release -p brickloft-editor --example mesh_measure -- <mesh> <size> [smoothed|blocks|regions] [planes] [key=value ...] [picture.png turn tilt]
 //!
 //! - closeness: the volume where bricks and mesh disagree, as a share of
 //!   the mesh's volume; how far the bricks' outer faces stand from the
@@ -25,6 +25,7 @@
 //! `key=value` sets `simplify`, `loose`, `shell` (a thickness), `colours`
 //! or, for a file, `smooth` (the bricks are then fitted to the smoothed
 //! surface and measured against the surface as the file has it). With `header` as the mesh, the table's heading is printed.
+//! `planes`, with the regions fitter, prints the planes it found to the error stream.
 
 use brickloft_core::mesh::{made, Fitter, Import, Mesh, Stood};
 use brickloft_core::par::Threads;
@@ -43,6 +44,8 @@ fn mesh(name: &str) -> Option<Mesh> {
         "torus" => made::torus(24),
         "gem" => made::gem(),
         "house" => made::house(),
+        "rough" => made::rough_house(96, 0.1),
+        "rougher" => made::rough_house(96, 0.25),
         "lumpy" => made::lumpy(64),
         "scattered" => made::scattered(),
         "figure" => made::figure(96),
@@ -69,7 +72,7 @@ fn main() {
         return;
     }
     let (Some(name), Some(size)) = (args.first(), args.get(1).and_then(|a| a.parse::<f64>().ok())) else {
-        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks] [simplify=0.25 loose=8 shell=2 colours=12] [picture.png turn tilt]");
+        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks|regions] [planes] [simplify=0.25 loose=8 shell=2 colours=12] [picture.png turn tilt]");
         std::process::exit(2);
     };
     let setting = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')?.parse::<f64>().ok());
@@ -130,7 +133,7 @@ fn main() {
         let mut planes = found.planes.clone();
         planes.sort_by_key(|p| std::cmp::Reverse(p.cells));
         for p in planes.iter().take(40) {
-            eprintln!("  {:5} cells  normal {:?}  offset {} (surface at {:.2}, moved {:.2} of a cell)  rough {:.2}", p.cells, p.n, p.d, p.real, (p.d as f64 - p.real) / p.n.iter().map(|v| (v * v) as f64).sum::<f64>().sqrt(), p.rough);
+            eprintln!("  {:5} cells  normal {:?}  offset {} (surface at {:.2}, moved {:.2} of a cell)  rough {:.2}  noise {}", p.cells, p.n, p.d, p.real, (p.d as f64 - p.real) / p.n.iter().map(|v| (v * v) as f64).sum::<f64>().sqrt(), p.rough, p.noise);
         }
     }
     if args.iter().any(|a| a == "stages") {

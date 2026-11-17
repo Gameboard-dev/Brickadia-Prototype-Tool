@@ -141,6 +141,39 @@ pub fn house() -> Mesh {
     Mesh::new(&parts.0, &parts.1, &[]).expect("a house")
 }
 
+/// The house of [`house`] as a network makes one from a picture of it: one
+/// skin drawn on a grid `n` steps along its length (see [`surface_of`]),
+/// with the walls, the roof at 1 in 2 and the chimney where `house` has
+/// them, and the distance at every point of the grid put out by up to
+/// `jitter` of a step either way. A network's surface is where a field it
+/// has learned passes nought, and that field is a little out everywhere,
+/// so every triangle of a flat roof faces a slightly different way; this
+/// puts the error in the same place. Moving the skin's points instead
+/// turned the thin triangles marching makes inside out, which no network's
+/// mesh has. The amount at each point of the grid is a hash of where the
+/// point is, so the mesh is the same every time.
+///
+/// Its box is not the clean house's, since the error moves its ends, so at
+/// size 56 its faces are near the lattice and not on it.
+pub fn rough_house(n: usize, jitter: f64) -> Mesh {
+    // (the grid's corner a little off the whole numbers, so that no point of the grid is on a face)
+    let (lo, hi) = (DVec3::new(-29.71, -21.73, -1.29), DVec3::new(29.83, 21.77, 31.61));
+    let step = (hi - lo).max_element() / n as f64;
+    let solid = |p: DVec3| {
+        let walls = (p.x.abs() - 24.0).max(p.y.abs() - 16.0).max(-p.z).max(p.z - 16.0);
+        let roof = (p.x.abs() - 28.0).max(14.0 - p.z).max((p.y.abs() + 2.0 * p.z - 48.0) / 5f64.sqrt());
+        let chimney = ((p.x - 13.0).abs() - 3.0).max((p.y - 7.0).abs() - 3.0).max(14.0 - p.z).max(p.z - 30.0);
+        // splitmix64 (Steele, Lea and Flood 2014, <https://doi.org/10.1145/2714064.2660195>) of where the point is, as a number from -1 to 1
+        let mut z = (p.x.to_bits() ^ p.y.to_bits().rotate_left(21) ^ p.z.to_bits().rotate_left(42)).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        let out = (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0;
+        walls.min(roof).min(chimney) + out * jitter * step
+    };
+    let (points, triangles, _) = surface_parts(solid, |_| [200; 3], lo, hi, n);
+    Mesh::new(&points, &triangles, &[]).expect("a rough house")
+}
+
 /// A ball painted in three bands by its points: red over the top third of
 /// its bands of triangles, white round the middle, blue below. The colours
 /// run into each other across the one band of triangles between two.

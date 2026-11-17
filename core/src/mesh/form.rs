@@ -68,7 +68,10 @@ pub enum Fitter {
     /// cubes alone, joined into boxes
     Blocks,
     /// as `Smoothed`, with the mesh's flat faces found whole first and each
-    /// given one plane the bricks make exactly (see [`super::regions`])
+    /// given one plane the bricks make exactly (see [`super::regions`]).
+    /// Not the usual one: on the meshes a network made that were measured
+    /// it finds next to no face flat enough, and where it finds them it
+    /// moves them by up to half a cell (docs/algorithm.md, section 7.13)
     Regions,
 }
 
@@ -343,6 +346,8 @@ impl Stood {
         let by_regions = smooth && self.fitter == Fitter::Regions;
         let found = scan(&stand, n, smooth, threads);
         let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages, pairs) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages, found.pairs);
+        // (each cell with the triangles in it, which only the regions are found from: let go at once for any other fitter)
+        let pairs = if by_regions { pairs } else { Vec::new() };
         let (mut solid, mut error) = (found.solid as i64, found.error as i64);
         let mut lap = super::stand::clock();
         if smooth {
@@ -415,6 +420,18 @@ impl Stood {
             solid -= per_cell * hollowed(&mut shape, &crossed, n, thick) as i64;
             stages.push(("hollowed", lap()));
         }
+        // (which cells hold a cube before the stretched pieces are laid over some of them: what those cells were, for
+        // counting what is wrong against the mesh once regions have been written; see `regions::Settled::error`)
+        let full: Vec<u64> = match settled {
+            Some(_) => {
+                let mut full = vec![0u64; shape.len().div_ceil(64)];
+                for i in (0..shape.len()).filter(|i| shape[*i] == CUBE) {
+                    full[i / 64] |= 1 << (i % 64);
+                }
+                full
+            }
+            None => Vec::new(),
+        };
         let mut bricks = Vec::new();
         if smooth {
             let surface = |k: usize, _: DVec3| facing[k];
@@ -427,19 +444,7 @@ impl Stood {
         }
         let mut regions = None;
         if let Some(found) = settled {
-            // What is wrong is counted against the mesh's own samples, not against the planes written over them: in
-            // every cell either has, the samples its piece fills against the samples the mesh fills.
-            let mut filled: std::collections::HashMap<usize, u64> = std::collections::HashMap::new();
-            for b in &bricks {
-                let ext = b.ext.map(|v| v as usize);
-                let pattern = super::guided::stretched(b.mask, ext);
-                for (i, bits) in pattern.iter().enumerate() {
-                    let at = [b.min[0] as usize + i % ext[0], b.min[1] as usize + i / ext[0] % ext[1], b.min[2] as usize + i / (ext[0] * ext[1])];
-                    filled.insert(at[0] + n[0] * (at[1] + n[1] * at[2]), *bits);
-                }
-            }
-            let fill = |cell: usize| filled.get(&cell).copied().unwrap_or(unit[shape[cell] as usize]);
-            error = found.truth.sampled.iter().map(|&(cell, bits)| (bits ^ fill(cell)).count_ones() as i64).sum::<i64>() + found.truth.was.iter().map(|&(cell, full)| (if full { u64::MAX } else { 0 } ^ fill(cell)).count_ones() as i64).sum::<i64>();
+            error = found.error(&bricks, &shape, &full, n);
             // (and each cell's colour is read where the mesh's own surface is, not on the plane)
             for (to, from) in facing.iter_mut().zip(&found.seen) {
                 to.0 = from.0;
