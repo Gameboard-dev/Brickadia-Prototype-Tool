@@ -19,8 +19,13 @@
 //! each save is the forms' text alone:
 //! https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage
 //!
+//! A save says which version of the save format wrote it ([`VERSION`]),
+//! and one of another version is refused whole, with a message saying so.
+//! The user decided against reading old formats (2026-11-17): a reader
+//! that half-understands an old file gives a form that is not what was
+//! saved, and every such rule is code kept for files that grow fewer.
 //! Before saves were prefabs they were text files of one form's settings,
-//! `<name>.txt`. Those are still listed and opened.
+//! `<name>.txt`. Those are still listed, and refused as any old save is.
 //!
 //! Folder and form names come from a text box, and on the desktop they
 //! become part of a file path, so only [`clean`] names are ever used.
@@ -42,6 +47,13 @@ use brickloft_core::report::{parse_spec, spec_text};
 /// save made before.)
 const FORM: &str = "[arcs form]";
 
+/// The line a save begins with, naming the version of the format. It goes
+/// up whenever what a save holds changes in a way an older reader would
+/// misread, and a save of any other version is refused (see [`forms_in`]).
+/// 2: furniture without styles, and no rule programs (2026-11-17).
+pub const VERSION: u32 = 2;
+const VERSION_LINE: &str = "[brickloft save ";
+
 
 /// The workspace's forms as text, kept in a .brz file's description.
 ///
@@ -50,7 +62,7 @@ const FORM: &str = "[arcs form]";
 /// the editor pastes back as forms that can still be reshaped, not as a
 /// fixed lump; the game ignores the description.
 pub fn describe(forms: &[Placed]) -> String {
-    let mut text = String::new();
+    let mut text = format!("{VERSION_LINE}{VERSION}]\n");
     for (spec, paint, place) in forms {
         let mode = SAVED_MODES.iter().position(|m| *m == paint.mode).unwrap_or(0);
         let colours: Vec<String> = paint.colours.iter().map(|c| format!("{},{},{}", c[0], c[1], c[2])).collect();
@@ -62,6 +74,16 @@ pub fn describe(forms: &[Placed]) -> String {
 /// The reverse of [`describe`]. The text is from a file, which may be anyone's.
 pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
     let mut forms = Vec::new();
+    // (a description with no forms at all is not a save: whoever asked says what that means)
+    if !description.contains(FORM) {
+        return Ok(forms);
+    }
+    let version = description.lines().next().and_then(|line| line.strip_prefix(VERSION_LINE)?.strip_suffix(']')?.parse::<u32>().ok());
+    match version {
+        Some(VERSION) => {}
+        Some(later) if later > VERSION => return Err(format!("it was saved by a later version of Brickloft (save format {later}; this one reads {VERSION}). Open it in that version.")),
+        _ => return Err("it was saved by an earlier version of Brickloft, whose saves this version does not open. Open it in that version.".into()),
+    }
     for part in description.split(FORM).skip(1) {
         // where it stands, in units; a file from before forms had a place has none
         let part = part.trim_start();
@@ -118,8 +140,8 @@ pub fn unpack(bytes: &[u8], prefab: bool) -> Result<Vec<Placed>, String> {
     if text.contains(FORM) {
         return forms_in(text);
     }
-    // a save from before saves held the workspace: one form's settings
-    Ok(vec![(parse_spec(text)?, Paint::default(), [0; 3])])
+    // (a save from before saves held the workspace, one form's settings, is an earlier version's)
+    Err("it was saved by an earlier version of Brickloft, whose saves this version does not open. Open it in that version.".into())
 }
 
 /// Save the workspace under `name` in `folder`. Returns what to tell the player.
@@ -431,11 +453,17 @@ mod tests {
     }
 
     #[test]
-    fn a_save_from_before_saves_held_the_workspace_still_opens() {
-        let spec = workspace().full_spec();
-        let opened = unpack(spec_text(&spec).as_bytes(), false).unwrap();
-        assert_eq!(opened, vec![(spec, Paint::default(), [0; 3])]);
-        assert!(unpack(&[0xff, 0xfe, 0x00], false).is_err(), "bytes that are not text were taken as a form");
+    fn a_save_of_another_version_is_refused_whole() {
+        let mut state = crate::state::State::new();
+        state.refresh(|| 0.0);
+        let text = describe(&state.forms());
+        assert!(text.starts_with("[brickloft save 2]\n") && unpack(text.as_bytes(), false).is_ok());
+        // a save from before the line, a single form's text from before saves held the workspace, and a later version's
+        let earlier = text.replacen("[brickloft save 2]\n", "", 1);
+        let later = text.replacen("[brickloft save 2]", "[brickloft save 9]", 1);
+        for (bytes, says) in [(earlier.as_str(), "earlier"), ("form = sphere\nradius = 9", "earlier"), (later.as_str(), "later version")] {
+            assert!(unpack(bytes.as_bytes(), false).is_err_and(|why| why.contains(says)), "{bytes}");
+        }
     }
 
     #[test]

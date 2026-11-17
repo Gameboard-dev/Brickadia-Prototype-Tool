@@ -166,8 +166,10 @@ from a blueprint, these stand.
   refused with that message, instead of the `unknown key` that would fall
   out of the first line the reader no longer knows. The version goes up
   whenever a phase changes what a save holds.
-- The reader's errors become one type, `ReadError`, in phase 2 (question 7),
-  because the refusal needs a message of its own.
+- The reader's errors become one type, `ReadError`, in phase 3, with the
+  rest of the audit (question 7). Phase 2 needed only one new message, for
+  the version, and removals.md §3.7 says the enum should come whole or
+  not at all.
 
 ### Furniture
 
@@ -394,7 +396,7 @@ of phase 1" above.
    phase 2.
 5. MCP refuses the style word.
 6. The match button stays.
-7. `ReadError` comes in phase 2.
+7. `ReadError` comes in phase 3 (moved from phase 2: see the decisions).
 
 ### Before phase 5: fixes and organisation
 

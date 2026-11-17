@@ -291,8 +291,11 @@ workspace back. **Add** adds the save's forms beside the form being edited
 and on its grid, as a paste does. Dragging a save from the list onto the
 view adds it too. **Go to folder** opens the chosen folder in your file
 manager, where each save is a `.brz` file. **Delete** removes a save from disk after asking you to
-confirm (Enter deletes, Escape cancels), since Ctrl+Z cannot bring a deleted file back. Saves made by earlier versions, which were text files of
-one form's settings, are still listed and opened.
+confirm (Enter deletes, Escape cancels), since Ctrl+Z cannot bring a deleted file back. A save records the version of
+its format. One made by an earlier version (every save from before
+2026-11-18, and the text files of one form's settings before that) is
+listed but refused when opened, with a message saying so: open it in the
+version that made it.
 
 ## Patterns
 
