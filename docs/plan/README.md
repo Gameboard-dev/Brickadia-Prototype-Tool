@@ -205,7 +205,7 @@ from a blueprint, these stand.
 - **Added later:**
   - **Tiffany lamp:** a kind of its own, not a shade on Lamp (question 26).
   - **Stained-glass window:** a furniture kind, not a form (below).
-  - **Four-poster bed** and **Bar stool**.
+  - **Four-poster bed**, **Bar stool** and **Barrel**.
 
 ### The stained-glass window
 
@@ -238,6 +238,35 @@ three-point arch's dots.
 - **Dropped:** the four kinds (Lancet, Tracery, Perpendicular, Rose). The
   head setting covers the first three, and tracery appears by size in an
   arched head. The rose window is not among the user's heads.
+
+### Pictures, after the user saw the sketches
+
+- **Paintings and portraits are drawn with triangles,** as the user's
+  example prefabs in `Brickadia/Examples/` are. In those, 58% to 84% of
+  the bricks are wedges or ramps in the picture plane, many stretched to
+  shallow slopes. The sketches were almost all squares. See the notes at
+  the head of pictures-and-statue.md Parts 1 and 2.
+- **Portraits vary their composition by seed:** the figure off-centre or
+  turned, at more than one scale, in front of a scene.
+- **A Glow choice** for a lit picture, as one example has.
+
+### The barrel
+
+The user asked for a barrel, with an example prefab
+(`Examples/Clipboard_2026-11-17_22-40-29.brz`). The example:
+
+- 146 bricks, 8 by 8 cells across and 10 tall;
+- brown staves of 1-cell wedges, rounded at the rim with triangle-corner
+  and half-outer-corner wedges;
+- dark grey hoops.
+
+It is a furniture kind in Storage, built in phase 6 with the other new
+pieces. As with the window, its detail grows with its size:
+- the example's form when small;
+- the staves' bulge drawn with stretched wedges, and more hoops, when
+  large.
+
+The design is to be written in furniture.md before it is built.
 
 ### The player
 

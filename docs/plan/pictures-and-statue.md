@@ -33,6 +33,35 @@ and the Rust tests in each part are what will hold the real code to them.
 
 ## Part 1. Paintings
 
+> **Changed on 2026-11-17, after the user saw the sketches.** The sketches
+> in `research/D/out/` were drawn almost entirely in square cells, and
+> the user judged them dull. The pictures are to be built the way the
+> user's own example prefabs are built, in `Brickadia/Examples/` outside
+> the repo:
+>
+> - Four flat pictures, 12 to 29 cells across and one deep, of 96 to 268
+>   bricks each.
+> - Between 58% and 84% of each one's bricks are wedges or ramps with
+>   their slope in the picture plane.
+> - Many are stretched, 2, 3 and 4 cells to 1, which gives shallow edges
+>   as well as 45° ones.
+> - One is lit throughout with the Glow material.
+>
+> So every edge between two colours is drawn with triangles, not only the
+> edges marked `sloped`. Shallow edges use stretched wedges, as the
+> planar outline fitter (`fit_planar`) lays an outline, and square cells
+> are kept for the inside of a region. The corner problem the sketch met
+> (a small window's corners cut) is handled as the fitter handles a
+> sharp turn in an outline: it keeps a square corner where the outline
+> turns by 90°.
+>
+> Further requirements:
+> - The editor today offers three subjects, and the user saw only two
+>   that differ. The many subjects of 1.2 stand.
+> - A **Glow** choice lights the whole picture.
+> - Tests add a share of triangle bricks per picture: at least half of
+>   the bricks on every edge between colours.
+
 ### 1.1 Research summary
 
 #### What Van Gogh's brushwork is, and what survives in bricks
@@ -544,6 +573,21 @@ the inner shorter side:
 ---
 
 ## Part 2. Portraits: original cartoon characters
+
+> **Changed on 2026-11-17, after the user saw the sketches.** The
+> portraits must use triangles as the paintings do (Part 1's note), and
+> they must not all look alike. In the sketches every character sat in
+> the middle, head on, at the same scale, so only the headwear told them
+> apart. Composition becomes a choice by seed:
+> - the figure placed off-centre, on a third, or in the middle;
+> - turned three-quarters as well as head on;
+> - a head and shoulders, or half the body with arms and a prop at large
+>   sizes;
+> - a background that is a scene for the character (a ship's deck, a
+>   starfield, a dojo) and not only a plain or patterned ground.
+>
+> A test measures the difference: across 12 seeds of one character, the
+> head's middle must fall in at least 3 places.
 
 ### 2.1 Research summary
 
