@@ -4,18 +4,23 @@ This blueprint is the plan for phase 9: a small Python service, run in WSL2
 on the player's own graphics card, that turns a prompt into a picture and the
 picture into a coloured mesh, and an always-visible PROMPT bar in the editor
 that asks the service for a mesh and opens it as a dropped model file is
-opened. It replaces the Rust generator in `generate/`, which phase 2 deletes
-([removals.md](removals.md), section 2.2).
+opened. The models are now chosen for an 8 GB card, the RTX 4060 Ti this
+project is tested on: Z-Image-Turbo (`Tongyi-MAI/Z-Image-Turbo`, run from a
+4-bit GGUF copy) draws the picture, and TRELLIS.2 (`microsoft/TRELLIS.2-4B`)
+makes the mesh, run in its low-memory mode one model at a time and at 512
+voxels by default. The service replaces the Rust generator in `generate/`,
+which phase 2 deletes ([removals.md](removals.md), section 2.2).
 
 The seven sections every blueprint has are kept and adapted: the data model
 is the service's HTTP API, its configuration and the editor's Rust types; the
 algorithm is the life of one request. A section on the documentation and the
 legal text the feature needs is added before the test plan.
 
-Every number about memory, time or size names its source. A number marked
-"estimate" is worked out here from file sizes or parameter counts and has not
-been measured; section 7 says how each is to be measured before the install
-guide states it. Facts were read from the sources on 2026-11-17.
+Every number about memory, time, size, score or licence names its source. A
+number marked "estimate" is worked out here from file sizes or parameter
+counts and has not been measured; section 7 says how each is to be measured
+on the 4060 Ti before the install guide states it. Facts were read from the
+sources on 2026-11-17.
 
 Contents:
 
@@ -30,13 +35,44 @@ Contents:
 
 ## 1. Research summary
 
-### 1.1 What TRELLIS.2 takes in and gives out
+### 1.1 The card, and the choice in short
+
+The target is the project's own test machine: an NVIDIA GeForce RTX 4060 Ti
+with 8 GB (8188 MiB) of graphics memory, of which the Windows desktop already
+holds about 1.7 GB, so about 6 to 6.4 GB is free for the service. It is an
+Ada Lovelace card on a PCIe 4.0 x8 link, with a 160 W power limit and a
+Windows driver (616.56) that reports CUDA 13.4. The computer has 32 GB of
+DDR4 system memory, a 14.5 GB page file, an eight-core Ryzen 7 5800X3D, WSL2
+with Ubuntu, and over 1 TB free on each drive. These figures were measured on
+the machine.
+
+The user's rule for the choice is the most capable model that runs on this
+card, judged by benchmark results against memory and size. A non-commercial
+licence is acceptable, because Brickloft is free and will never be sold, but
+every licence is recorded, because the install guide passes them on to the
+players who download the weights.
+
+Two models are chosen.
+
+| Step | Chosen | Why | Runner-up |
+|---|---|---|---|
+| Picture to mesh | TRELLIS.2-4B, low-memory mode, Draft at 512 voxels | the one coloured image-to-3D model of its generation with a measured run on an 8 GB card: a process peak of about 5.3 GB at its 1024 setting, over 36 runs with no out-of-memory error (section 1.3) | TRELLIS (the first version) in half precision: the best open mesh model on 3D Arena's human votes, but its fit in 8 GB is claimed and not measured (section 1.4) |
+| Prompt to picture | Z-Image-Turbo, its transformer as a 4-bit GGUF file, its text encoder on the CPU | Apache-2.0 and not gated; the only candidate with a published run on an 8 GB card, about 7 to 14 s a picture, and above FLUX.2 [klein] 4B, the previous choice, on both arenas (section 1.8) | FLUX 3 Image Klein in 8-bit: a higher arena score and an official 8 GB claim, but gated, under a revenue-capped licence, and not measured by anyone outside its maker |
+
+Neither choice is safe until it is measured on the 4060 Ti, and the first
+task of phase 9 is that measurement (section 7.2). If TRELLIS.2 does not fit,
+the cheapest working route is Hunyuan3D-2mini for the shape alone, at an
+official 5 GB, with the colour taken from the picture (section 1.4); its
+licence excludes players in the European Union, the United Kingdom and South
+Korea, which is why it is the fallback and not the choice.
+
+### 1.2 What TRELLIS.2 takes in and gives out
 
 TRELLIS.2 makes a 3D object from one picture. The model card gives its input
 as "Single Image" and its output as "3D Asset (Mesh with PBR Materials)"
 ([microsoft/TRELLIS.2-4B](https://huggingface.co/microsoft/TRELLIS.2-4B)).
 There is no text-conditioned TRELLIS.2 model, so a prompt has to become a
-picture first, as the brief already decided.
+picture first.
 
 The pipeline is a chain of models, each loaded from the repository's
 `pipeline.json`
@@ -50,7 +86,7 @@ The pipeline is a chain of models, each loaded from the repository's
 | `shape_dec_next_dc_f16c32_fp16`, `tex_dec_next_dc_f16c32_fp16` | decode the latents to a mesh and to material voxels | 0.95 GB each |
 | `ss_dec_conv3d_16l8_fp16`, from `microsoft/TRELLIS-image-large` | decodes the sparse structure | 0.15 GB |
 | `facebook/dinov3-vitl16-pretrain-lvd1689m` | reads the picture into features the flows are conditioned on | 1.21 GB |
-| `briaai/RMBG-2.0`, run through the `BiRefNet` wrapper | cuts the object out of its picture | not used here (section 1.2) |
+| `briaai/RMBG-2.0`, run through the `BiRefNet` wrapper | cuts the object out of its picture | not used here (section 1.7) |
 
 The sizes are the files' sizes on the Hub
 ([TRELLIS.2-4B files](https://huggingface.co/microsoft/TRELLIS.2-4B/tree/main/ckpts),
@@ -59,7 +95,10 @@ The sizes are the files' sizes on the Hub
 The repository also holds two encoders (1.4 GB together) that only turn an
 existing mesh into latents; generation does not load them. Each flow
 transformer is "approximately 1.3B parameters" (paper, section 4,
-[arXiv 2512.14692](https://arxiv.org/abs/2512.14692)).
+[arXiv 2512.14692](https://arxiv.org/abs/2512.14692)). The Draft pipeline at
+512 loads only the first of each pair, so it reads about 11.4 GB of files
+with DINOv3 and the cut-out model, and the 1024 setting about 16.6 GB
+(estimate, the sums of the sizes above).
 
 The pipeline's `run` takes the picture, a seed, a `pipeline_type` of `512`,
 `1024`, `1024_cascade` or `1536_cascade` (the default is `1024_cascade`), and
@@ -74,18 +113,240 @@ the mesh into a texture atlas with CuMesh, bakes a 4096-pixel base colour
 and a metallic-roughness texture with nvdiffrast, turns the mesh Y up, and
 the example saves the textures as WebP (`extension_webp=True`)
 ([postprocess.py](https://github.com/microsoft/TRELLIS.2/blob/main/o-voxel/o_voxel/postprocess.py)).
-Brickloft's GLB reader decodes only PNG pictures inside a file
-([glb.rs](../../editor/src/import/glb.rs), `png_picture`), so a WebP texture
-would be read as no texture at all. Section 3 avoids the texture: the mesh
-class already has `query_vertex_attrs`, which samples the colour voxels at
-each vertex with FlexGEMM's `grid_sample_3d`
-([mesh/base.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/representations/mesh/base.py)),
-and a colour per vertex is what the editor's Imported form was built for.
+Section 1.6 explains why the service writes a colour per vertex instead.
 
-### 1.2 Licences: what is MIT and what is not
+### 1.3 Running TRELLIS.2 in 8 GB: the evidence
 
-The brief takes TRELLIS.2 to be MIT. The code and the weights are: the
-repository says "This model and code are released under the MIT License"
+Upstream asks for far more than this card has. The README says: "The code is
+currently tested only on Linux", "An NVIDIA GPU with at least 24GB of memory
+is necessary", verified on A100 and H100
+([README](https://github.com/microsoft/TRELLIS.2)). The pipeline's
+`low_vram` mode, on by default, moves each model to the GPU just before it
+runs and back to the CPU afterwards
+([trellis2_image_to_3d.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py)),
+so the largest model on the card at any moment is one 2.58 GB flow
+transformer, and the peak is set by that model's activations and by the
+decoders.
+
+The evidence for 8 GB comes from one detailed third-party report. Its author
+ran TRELLIS.2-4B through a ComfyUI node that loads GGUF copies of the weights
+(`ComfyUI-Trellis2-GGUF`) on an RTX 2080 SUPER with 8 GB, with a Ryzen 7
+5800X and 32 GB of memory, PyTorch 2.9.1 for CUDA 12.8, and the
+`1024_cascade` pipeline, and sampled the memory every 250 ms through NVML
+([acuanticopower.com, about August 2026](https://acuanticopower.com/en/trellis-2-8gb-3d-models-locally-rtx-2080-super/)):
+
+| What | Measured |
+|---|---|
+| Graphics memory held by the process, peak | about 5.3 GB (5,264 to 5,296 MB), the same in all 36 runs |
+| The whole card, desktop included, peak | 7.28 to 7.38 GB of 8.19 GB |
+| Out-of-memory errors | 0 of 36 |
+| System memory held by the process | 14.5 to 17.8 GB |
+| Time per object | 115 to 638 s; the median of the 8-bit, high-polygon runs 183 s; UV unwrapping on the CPU alone took 0 to 364 s of it |
+| Output | a GLB with UV-mapped PBR textures; none of the 36 meshes watertight |
+
+Two details of the report matter here. The node turns each GGUF tensor back
+into bfloat16 when it loads it, so its 4-bit and 8-bit runs used the same
+graphics memory: the GGUF files save disk and download, and the memory saving
+comes from loading one model at a time, which upstream's own `low_vram` mode
+also does. That makes it likely, though not shown, that upstream's Python
+pipeline peaks near the same 5.3 GB; section 7.2 measures it. The author also
+had to recompile the four CUDA extensions for the 2080 SUPER's architecture,
+because the prebuilt wheels lacked kernels for it, which an image built for
+this card's architecture avoids (section 1.10).
+
+On the 4060 Ti, 5.3 GB of process memory against about 6.4 GB free leaves
+about 1 GB. The Draft pipeline at 512 should need less than the measured
+`1024_cascade`, since its voxel grids are smaller (estimate). The `1536_cascade`
+setting has no measurement on a small card and is not offered on this one.
+
+Other reports agree in direction. trellis.cpp, an MIT port of TRELLIS.2 to
+C++ on GGML with prebuilt CUDA and Vulkan programs for Windows and Linux,
+states that "the 1024 cascade runs on a 16 GB card" and gives a peak of 5.6
+GB of system memory for a run at 512 on an Apple M5, with no figure for an 8
+GB NVIDIA card ([trellis.cpp](https://github.com/pwilkin/trellis.cpp)). A
+vendor's table lists "RTX 4060 8GB | 1024³ | On | 6.8 GB | ~120s" without
+saying how it was measured
+([trellis2.app](https://trellis2.app/blog/trellis-2-low-vram)), so it is not
+relied on.
+
+Speed: the model card gives about 3 s at 512 and 17 s at 1024 on an H100
+([card](https://huggingface.co/microsoft/TRELLIS.2-4B)). No time on a 4060 Ti
+has been published. The 2080 SUPER's times include UV unwrapping and texture
+baking, which this service skips (section 1.6), so they are an upper bound
+for the 1024 setting on a card of that class rather than a prediction for
+this one.
+
+### 1.4 The image-to-3D candidates, ranked
+
+The table ranks every candidate for which a memory figure was found, by the
+user's rule: whether it runs in about 6.4 GB free, then how well it scores,
+then whether its colour reaches the editor. "3D Arena" is the human-vote Elo
+from [3D Arena's live leaderboard](https://3d-arena-3d-arena.hf.space/api/leaderboard?vote_type=render)
+(shaded views, read on 2026-11-17, votes in brackets); "Crafiq" is
+[Crafiq's 3D arena](https://crafiq.ai/rankings/3d). Section 1.5 says how far
+to trust each.
+
+| Rank | Model | Parameters | Peak graphics memory, and who measured it | Colour out | 3D Arena | Crafiq | Licence and download | Fits about 6.4 GB? |
+|---|---|---|---|---|---|---|---|---|
+| 1 | TRELLIS.2-4B, low-memory mode | 4B, five flows of 1.3B ([README](https://github.com/microsoft/TRELLIS.2)) | about 5.3 GB at `1024_cascade` on an 8 GB 2080 SUPER, third party ([report](https://acuanticopower.com/en/trellis-2-8gb-3d-models-locally-rtx-2080-super/)); "at least 24GB" officially | PBR material voxels, sampled to a colour per vertex | 1129 (1452) | 1,489 ± 98 | MIT, not gated; DINOv3 License for the feature model (section 1.7) | yes, measured on an 8 GB card of another generation |
+| 2 | TRELLIS (`TRELLIS-image-large`), half precision | 1.2B ([README](https://github.com/microsoft/TRELLIS)) | "at least 16GB" officially; 12 GB on an RTX 4070, self-reported ([discussion 8](https://hf.co/spaces/microsoft/TRELLIS/discussions/8)); the `trellis-stable-projectorz` fork says it will "fit into the VRAM of 8GB GPU cards, if they support half-precision", with no measurement ([fork](https://github.com/IgorAherne/trellis-stable-projectorz)) | a UV texture baked from Gaussians with nvdiffrast | 1302 (5787) | 1,377 ± 89 | MIT, not gated; nvdiffrast is research or evaluation only | claimed, not measured |
+| 3 | Hunyuan3D-2mini, shape only | 0.6B ([README](https://github.com/Tencent-Hunyuan/Hunyuan3D-2)) | "requires only 5GB VRAM" ([ComfyUI docs](https://docs.comfy.org/tutorials/3d/hunyuan3D-2)); the 1.1B shape model takes "6 GB VRAM for shape generation and 16 GB for shape and texture generation in total" ([README](https://github.com/Tencent-Hunyuan/Hunyuan3D-2)) | none; the texture model ran out of memory on an RTX 4060 8 GB ([issue 302](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/issues/302)) | no entry; the 1.1B Hunyuan3D-2 has 1283 (5249) | no score | Tencent Hunyuan 3D 2.0 Community License: "DOES NOT APPLY IN THE EUROPEAN UNION, UNITED KINGDOM AND SOUTH KOREA" ([LICENSE](https://hf.co/tencent/Hunyuan3D-2/blob/main/LICENSE)) | yes, shape only |
+| 4 | Stable Fast 3D | 1.0B ([card](https://hf.co/stabilityai/stable-fast-3d)) | "about 6GB VRAM for a single image input", official ([README](https://github.com/Stability-AI/stable-fast-3d)) | a UV texture | 1175 (8038) | not listed | Stability AI Community License; gated, each player accepts it on the Hub | borderline |
+| 5 | TripoSR | not stated | "about 6GB VRAM for a single image input", official ([README](https://github.com/VAST-AI-Research/TripoSR)) | a colour per vertex | 1081 (11392) | 1,183 ± 99 | MIT; the Hub page still asks for contact details ([card](https://hf.co/stabilityai/TripoSR)) | borderline |
+| 6 | TripoSG | 1.5B ([README](https://github.com/VAST-AI-Research/TripoSG)) | "at least 8GB VRAM", official | none | 1225 (822) on the wireframe view only | no score | MIT, not gated | no |
+| 7 | SPAR3D, low-memory mode | 2B ([card](https://hf.co/stabilityai/stable-point-aware-3d)) | "10.5GB" by default, about 7 GB with `SPAR3D_LOW_VRAM=1`, official ([README](https://github.com/Stability-AI/stable-point-aware-3d)) | a UV texture | 1112 (4932) | not listed | Stability AI Community License, gated | no |
+
+TRELLIS.2 ranks first because it is the only model in the table that is
+both measured below the free memory and gives colour; its arena scores
+disagree with each other, which section 1.5 takes up. TRELLIS ranks second
+because it wins 3D Arena among open meshes and gives colour, but nobody has
+published its memory in half precision, and its texture needs nvdiffrast,
+whose licence allows only research or evaluation (section 1.7).
+Hunyuan3D-2mini fits by its makers' own figure and Hunyuan3D-2 has the best
+wireframe score of any open model on 3D Arena (1361), but it gives no colour
+in 8 GB, has no published score of its own, and its licence would shut out
+players in three territories.
+
+Models that do not fit, by their makers' own figures:
+
+| Model | Official memory | Source |
+|---|---|---|
+| Hunyuan3D 2.1 (3.3B shape, 2B paint) | "10 GB VRAM for shape generation, 21GB for texture generation and 29GB for shape and texture generation in total"; one 2080 Ti owner reports offloading "gets the shape gen down to 3g but slows down the process by 1/6" | [README](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1), [issue 15](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/issues/15) |
+| Hunyuan3D-Omni (3.3B) | "It takes 10 GB VRAM for generation" | [card](https://hf.co/tencent/Hunyuan3D-Omni) |
+| Step1X-3D (1.3B shape, 3.5B texture) | 27 GB for shape and texture, 152 s | [README](https://github.com/stepfun-ai/Step1X-3D) |
+| Direct3D-S2 | "at least 10GB of VRAM" at 512, "around 24GB" at 1024 | [README](https://github.com/DreamTechAI/Direct3D-S2) |
+| SAM 3D Objects | "at least 32 Gb of VRAM"; gated | [setup](https://github.com/facebookresearch/sam-3d-objects) |
+| TripoSF | "≥12GB VRAM for 1024³"; it reconstructs a given mesh and does not read pictures | [README](https://github.com/VAST-AI-Research/TripoSF) |
+
+Hunyuan3D 2.5 and 3.x have no open weights: Tencent offers 3.0 through its
+own platform and API
+([Tencent, 26 November 2025](https://www.tencent.com/tencent-announces-global-launch-of-hunyuan-3d-engine-to-empower-creators-with-advanced-creation-tools/)).
+Several open models newer than TRELLIS.2 publish no memory figure for a
+small card, so they cannot be ranked yet:
+
+- Pixal3D (TencentARC, May 2026, MIT) is built on TRELLIS.2, has a
+  `--low_vram` flag that "reduces peak VRAM by loading models on-demand",
+  and leads the open models on Crafiq at 1,518 ± 118 from 33 votes
+  ([repository](https://github.com/TencentARC/Pixal3D)). On 3D Arena it
+  scores 1261 (410). Being built on TRELLIS.2, it may fit as TRELLIS.2 does;
+  it also needs NATTEN compiled for the card, and its Hub card is marked
+  as not offered in the EU (`extra_gated_eu_disallowed`). It is the first
+  upgrade to measure (question 10).
+- Hi3D v1.0 (October 2026) refines a coarse mesh and was measured only on a
+  96 GB card ([card](https://hf.co/hi3d-official/Hi3Dv1.0)).
+- JoVox-64 (November 2026) makes 64-cell voxel grids directly from a
+  picture, which is close to what bricks need, but its README does not
+  mention colour and was tested on an A100
+  ([card](https://hf.co/xiangjuntang/JoVox-64)).
+- BrickFlow (MIT, [card](https://hf.co/kulits/BrickFlow)) and LegoACE (MIT,
+  [card](https://hf.co/VAST-AI/LegoACE)) output assemblies of LEGO parts,
+  not microbricks; neither publishes memory.
+
+Native text-to-3D was also checked, since it would remove the picture step.
+Roblox's Cube is shape only and asks for 16 GB, or 24 GB with
+`--fast-inference` ([repository](https://github.com/Roblox/cube)).
+LLaMA-Mesh writes uncoloured meshes as text from an 8B language model
+([card](https://hf.co/Zhengyi/LLaMA-Mesh)). The first TRELLIS has text
+models, but its own README advises against them: "It is always recommended
+to use the image conditioned version of the models for better performance"
+([TRELLIS README](https://github.com/microsoft/TRELLIS)). No open text-to-3D
+model gives colour in 8 GB, and the picture route has an advantage of its
+own: the picture can be asked for in the form image-to-3D handles best and
+checked before the slow step runs.
+
+### 1.5 Benchmarks, and how far to trust them
+
+Two kinds of number compare these models: votes by people on pairs of
+results, which outsiders run, and metrics in each model's own paper, where
+the authors chose the test and their model wins it.
+
+| Model | 3D Arena, shaded | 3D Arena, wireframe | Crafiq Elo (votes) | Hi3DEval overall |
+|---|---|---|---|---|
+| TRELLIS.2-4B | 1129 (1452) | 1150 (770) | 1,489 ± 98 (48) | not tested |
+| TRELLIS | 1302 (5787) | 1332 (870) | 1,377 ± 89 (59) | 15.20 |
+| Hunyuan3D-2 | 1283 (5249) | 1361 (870) | 1,351 ± 93 (53) | 16.20 |
+| Hunyuan3D-2.1 | 1271 (2229) | 1317 (849) | 1,485 ± 98 (48) | not tested |
+| Pixal3D | 1261 (410) | 1209 (297) | 1,518 ± 118 (33) | not tested |
+| TripoSG | not listed | 1225 (822) | no votes | not tested |
+| Stable Fast 3D | 1175 (8038) | 1061 (855) | not listed | not tested |
+| SPAR3D | 1112 (4932) | 1159 (874) | not listed | 15.00 |
+| TripoSR | 1081 (11392) | 977 (866) | 1,183 ± 99 (47) | 14.34 |
+
+Sources: [3D Arena's API](https://3d-arena-3d-arena.hf.space/api/leaderboard?vote_type=render)
+(the wireframe column with `vote_type=topology`), [Crafiq](https://crafiq.ai/rankings/3d),
+and the Hi3DEval table in the [3DGen-Leaderboard Space](https://huggingface.co/spaces/3DTopia/3DGen-Leaderboard)
+(`leaderboards/object_hi3deval.csv`, last updated April 2026), a scorer
+trained to agree with human ratings.
+
+3D Arena has the most votes, thousands per model for the older ones, and
+puts TRELLIS ahead of TRELLIS.2 by 173 points. Crafiq puts TRELLIS.2 ahead by
+112, but on 48 and 59 votes with error bands of about 90 to 100 points each,
+so its order among the top open models is not settled. 3D Arena's own paper
+found that textured results win 144.1 Elo over untextured ones
+([arXiv 2506.18787](https://arxiv.org/abs/2506.18787)), so the shaded view
+rewards texture as much as shape. TRELLIS.2's low 3D Arena score has no
+published explanation.
+
+The papers' own tables are self-reported. TRELLIS.2's user study, about 40
+people on 100 prompts, preferred TRELLIS.2 in 66.5% of cases against 13.3%
+for Hunyuan3D 2.1, 11.8% for Step1X-3D and 6.4% for TRELLIS, and its Uni3D
+score (0.436) is the highest in its table
+([arXiv 2512.14692](https://arxiv.org/abs/2512.14692), Table 2). In
+Hunyuan3D 2.1's own table its shape model leads on Uni3D-I at 0.3213 against
+TRELLIS's 0.3116 and TripoSG's 0.3129
+([arXiv 2506.15442](https://arxiv.org/abs/2506.15442)). In Meta's SAM 3D
+paper, TRELLIS beats Hunyuan3D 2.1 on every shape metric
+([arXiv 2511.16624](https://arxiv.org/abs/2511.16624), Table 2). Each author's
+model wins its own table, the Uni3D and ULIP differences are about 0.01, and
+the rankings of the other models change from paper to paper, so these
+numbers do not separate the candidates.
+
+What the benchmarks show, then, is that TRELLIS, TRELLIS.2 and the
+Hunyuan3D 2 family are the strongest open models and that the order among
+them depends on who is voting and on what. None of the benchmarks looks at
+an object as bricks would show it. The deciding test is cheap: 3D Arena
+publishes every model's GLB for its 100 test pictures under MIT
+([dataset](https://huggingface.co/datasets/3d-arena/3d-arena), folders
+`outputs/TRELLIS`, `outputs/TRELLIS.2-4B`, `outputs/Hunyuan3D-2` and others),
+so the editor can open the same objects from each model as bricks without
+installing any model (section 7.2).
+
+### 1.6 What matters for bricks, and what the editor reads
+
+The mesh becomes microbricks 48 cells along its longest side by default and
+at most about 250 in normal use (section 5). Detail finer than one cell is
+lost, so what decides a model's worth here is the overall shape, flat faces
+that stay flat, closed solids (the fitter fills what is inside), and one
+clear colour on each surface. TRELLIS.2 at 512 voxels already has two voxels
+for every cell at 250 cells, which is why Draft is its default setting
+here, and why a model's lead in fine detail at 1024 or 1536 buys nothing.
+
+How the editor takes colour, from its readers in `editor/src/import/`:
+
+| Format | Colour read | Source |
+|---|---|---|
+| GLB | a colour per vertex (`COLOR_0`), a material's `baseColorFactor`, and a base-colour texture with `TEXCOORD_0` only when the picture is a PNG inside the file; a JPEG or WebP picture is read as no picture | [glb.rs](../../editor/src/import/glb.rs), `picture` |
+| OBJ | a colour per vertex written as `v x y z r g b`; materials in `.mtl` files are not read | [obj.rs](../../editor/src/import/obj.rs) |
+| PLY | a vertex's `red`, `green` and `blue` | [ply.rs](../../editor/src/import/ply.rs) |
+
+So the output each candidate gives, as its own code writes it, reaches the
+editor as follows. TripoSR's OBJ with vertex colours is read as is.
+TRELLIS.2's example GLB saves WebP textures, which would arrive white; the
+service therefore samples TRELLIS.2's colour voxels at each vertex with the
+mesh class's `query_vertex_attrs`
+([mesh/base.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/representations/mesh/base.py))
+and writes `COLOR_0`, which the editor reads, and which also skips UV
+unwrapping, the slowest part of the 2080 SUPER's runs. trellis.cpp writes
+WebP by default and PNG when built with `-DTRELLIS_WEBP=OFF`
+([trellis.cpp](https://github.com/pwilkin/trellis.cpp)), so a build with PNG
+would be read as it is. Hunyuan3D-2mini and TripoSG give no colour, and the
+form would open white. The image format of the first TRELLIS's and Stable
+Fast 3D's textures was not checked (question 11).
+
+### 1.7 Licences: what is MIT and what is not
+
+The code and the weights of TRELLIS.2 are MIT: the repository says "This
+model and code are released under the MIT License"
 ([TRELLIS.2 README](https://github.com/microsoft/TRELLIS.2)) and the card's
 licence tag is `mit`. Three parts that the default install pulls in are not.
 
@@ -97,35 +358,37 @@ licence tag is `mit`. Three parts that the default install pulls in are not.
 | CuMesh | MIT; wraps cubvh and xatlas, whose licences were not read for this blueprint | yes, to simplify the mesh | [CuMesh](https://github.com/JeffreyXiang/CuMesh) |
 | FlexGEMM | MIT | yes, sparse convolution and the colour lookup | [FlexGEMM](https://github.com/JeffreyXiang/FlexGEMM) |
 | utils3d | MIT | yes | [utils3d](https://github.com/EasternJournalist/utils3d) |
-| DINOv3 ViT-L weights | DINOv3 License (Meta), gated | yes | [licence](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) |
+| DINOv3 ViT-L weights | DINOv3 License (Meta); gated on Meta's repository, not on timm's copy | yes | [licence](https://ai.meta.com/resources/models-and-libraries/dinov3-license/), [timm copy](https://huggingface.co/timm/vit_large_patch16_dinov3.lvd1689m) |
 | RMBG-2.0 weights (the pipeline's default cut-out) | CC BY-NC 4.0, "for non commercial use only", gated | no: replaced by BiRefNet | [card](https://huggingface.co/briaai/RMBG-2.0) |
 | BiRefNet (`ZhengPeng7/BiRefNet`) | MIT | yes, as the cut-out | [card](https://huggingface.co/ZhengPeng7/BiRefNet) |
-| nvdiffrast v0.4.0 | NVIDIA Source Code License (1-Way Commercial): "only may be used or intended for use non-commercially" | no (see below) | [LICENSE.txt](https://github.com/NVlabs/nvdiffrast/blob/v0.4.0/LICENSE.txt) |
+| nvdiffrast | NVIDIA Source Code License: "only may be used or intended for use non-commercially", defined as "for research or evaluation purposes only" | no (see below) | [LICENSE.txt](https://github.com/NVlabs/nvdiffrast/blob/main/LICENSE.txt) |
 | nvdiffrec (`renderutils` branch) | NVIDIA Source Code License | no: only the preview renderer uses it | [branch](https://github.com/JeffreyXiang/nvdiffrec/tree/renderutils) |
-| flash-attn | BSD-3-Clause | no: xFormers is used instead (section 1.4) | |
+| flash-attn | BSD-3-Clause | no: xFormers is used instead (section 1.10) | [repository](https://github.com/Dao-AILab/flash-attention) |
 
 The DINOv3 License allows use, copying and changes, binds anyone who
 receives the weights to the same terms, asks redistributors to display
 "Built with DINOv3", and forbids uses subject to ITAR, military or warfare
 uses, nuclear applications, espionage, and "the development or use of guns
 or illegal weapons" ([DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/)).
-The weights are gated: each player needs a Hugging Face account and must
-accept the licence on the model's page before the download works. Brickloft
-does not redistribute the weights, so the licence reaches each player
-directly through that gate; the install guide still summarises it, because
-a player should know what the gate asks them to agree to.
+Meta's own repository is gated: each player would need a Hugging Face account
+and must accept the licence on the model's page. timm publishes the same
+weights, 303.1M parameters under the same licence, without a gate
+([timm/vit_large_patch16_dinov3.lvd1689m](https://huggingface.co/timm/vit_large_patch16_dinov3.lvd1689m)),
+and trellis.cpp already uses that copy so that "no token" is needed
+([trellis.cpp](https://github.com/pwilkin/trellis.cpp)). Brickloft does not
+redistribute either copy. The install guide still summarises the licence,
+because a player should know what the weights they download allow.
 
 RMBG-2.0 matters because it is what `pipeline.json` names. Loaded as
 upstream ships it, the service would fetch a non-commercial, gated model at
 start-up even though a picture with alpha never calls it. The service
 therefore ships its own copy of `pipeline.json` with `rembg_model` pointing
 at `ZhengPeng7/BiRefNet`, the MIT model with the same architecture that the
-wrapper's own default names. The trellis.cpp port made the same
-substitution for the same reason
-([trellis.cpp](https://github.com/pwilkin/trellis.cpp)). BiRefNet was also
-the cut-out that the deleted generator tried on its six hardest pictures, and
-it cut all six cleanly where the colour arithmetic failed on each
-(`docs/generate.md`, "A model for the cut-out, tried and not wired in").
+wrapper's own default names. trellis.cpp made the same substitution for the
+same reason ([trellis.cpp](https://github.com/pwilkin/trellis.cpp)). BiRefNet
+was also the cut-out that the deleted generator tried on its six hardest
+pictures, and it cut all six cleanly where the colour arithmetic failed on
+each (`docs/generate.md`, "A model for the cut-out, tried and not wired in").
 
 nvdiffrast matters because the generation path imports it without using it.
 `trellis2/models/sc_vaes/fdg_vae.py` imports `o_voxel.convert`;
@@ -140,140 +403,148 @@ the service altogether, because the service writes its own GLB with a colour
 per vertex and never calls `to_glb`. The patch is kept as a re-appliable
 patch file with a header saying what and why, as dev-standards asks of any
 change to third-party code. Without the patch, nvdiffrast must be installed
-to import TRELLIS.2 at all, and the whole stack would carry a non-commercial
-component that the "MIT" summary hides.
+to import TRELLIS.2 at all. Its licence allows only "research or evaluation
+purposes", which is narrower than the non-commercial use the user accepts:
+a player building in a game is doing neither.
 
-### 1.3 Memory, speed and systems
-
-Upstream asks a lot. The README says: "The code is currently tested only on
-Linux", "An NVIDIA GPU with at least 24GB of memory is necessary", verified
-on A100 and H100, with CUDA 12.4 recommended and Python 3.8 or later; its
-setup script makes a Python 3.10 environment with PyTorch 2.6.0 for CUDA 12.4
-([README](https://github.com/microsoft/TRELLIS.2),
-[setup.sh](https://github.com/microsoft/TRELLIS.2/blob/main/setup.sh)).
-
-What is known about memory, from the most to the least authoritative:
-
-| Evidence | GPU | Setting | Source |
-|---|---|---|---|
-| "at least 24GB" | A100, H100 | the official pipeline | [README](https://github.com/microsoft/TRELLIS.2) |
-| the reference Python pipeline ran in 3 min 37 s to 5 min 20 s, cold, model loading included | RTX 5060 Ti, which the port's notes treat as a 16 GB card ("the 1024 cascade runs on a 16 GB card") | resolution 1024, 12-step flows | trellis.cpp's benchmark table ([trellis.cpp](https://github.com/pwilkin/trellis.cpp)) |
-| "well under a minute" for sampling and GLB export | RTX 5090 (32 GB), WSL2 Ubuntu | the default `1024_cascade` | [issue #143](https://github.com/microsoft/TRELLIS.2/issues/143) |
-| working | RTX 3090, 4090, 5090, native Windows with patches | various | [issue #4](https://github.com/microsoft/TRELLIS.2/issues/4) |
-| out of memory with `low_vram` off | A100 80 GB | the example script | [issue #55](https://github.com/microsoft/TRELLIS.2/issues/55) |
-| peaks "over 63GB" | not stated | the Gradio demo's defaults | [issue #24](https://github.com/microsoft/TRELLIS.2/issues/24) |
-
-The pipeline's `low_vram` mode is on by default: each model is moved to the
-GPU just before it runs and back to the CPU afterwards
-([trellis2_image_to_3d.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py)).
-The two large reported peaks were in the demo or with `low_vram` off. With it
-on, the largest single model is one 2.58 GB flow transformer, so the peak is
-set by activations and by decoding at the target resolution, which nobody has
-published. The estimate here is that the `512` pipeline fits in 16 GB with
-room to spare and resolution 1024 fits in 16 GB, as the 5060 Ti run
-suggests, while 12 GB is doubtful and 8 GB will not work with these weights. That last
-point matters for this project's own test machine: `docs/generate.md`
-recorded an RTX 4060 Ti with 8 GB, on which the official pipeline cannot run.
-
-Speed: the model card gives about 3 s at 512, 17 s at 1024 and 60 s at 1536
-on an H100 ([card](https://huggingface.co/microsoft/TRELLIS.2-4B)). No
-measured time on a consumer card at 512 was found. The estimate for an RTX
-4090 is two to three times the H100 figures, that is 6 to 10 s at 512 and 35
-to 50 s at 1024, plus loading.
-
-The install is the hard part. Issue #4 records native Windows builds failing
-in pillow-simd, nvdiffrast, CuMesh, FlexGEMM, o-voxel, flash-attn and triton,
-and one person taking about five hours of patching to get it working.
-Issue #143 records a working WSL2 build on an RTX 5090 and what it took:
-gcc 13 because CUDA 12.8 refuses gcc 14, a conda sysroot because Ubuntu
-25.10's glibc headers clash with CUDA's, a 25-minute flash-attn build that
-needed `memory=24GB` in `.wslconfig` because WSL gives the VM half the host's
-memory by default, `hf auth login` for the gated DINOv3, a one-line fix in
-`image_feature_extractor.py` for transformers 5, and dropping
-`extension_webp=True` for a Pillow mismatch. PyTorch 2.6 with CUDA 12.4 also
-has no kernels for RTX 50-series cards (compute capability 12.0); both
-working 50-series reports used PyTorch built for CUDA 12.8.
-
-Two things in those reports shape the design. The sparse attention accepts
-`xformers` as well as `flash_attn` (`SPARSE_ATTN_BACKEND`,
-[sparse/config.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/modules/sparse/config.py)),
-and xFormers ships prebuilt wheels for each PyTorch release, so choosing it
-removes the 25-minute compile and its memory demand. And every failure in
-#143 came from versions that the distribution happened to have, which is
-the case for building in a pinned container (section 1.5).
-
-### 1.4 TRELLIS (the first version) from text, against a picture first
-
-The first TRELLIS has text-conditioned models, `TRELLIS-text-base`, `-large`
-and `-xlarge` (342M to 2.0B parameters, MIT). Its own README advises against
-them: "It is always recommended to use the image conditioned version of the
-models for better performance", and "Text-conditioned models are less
-creative and detailed due to data limitations"; it suggests making a picture
-with a text-to-image model and then using the image model
-([TRELLIS README](https://github.com/microsoft/TRELLIS)). Those are also
-first-generation models, which TRELLIS.2 was built to improve on. The route
-through a picture has a second advantage that the text route lacks: the
-picture can be asked for in the form image-to-3D handles best (one whole
-object, on a plain ground, seen from about level) and checked before the
-slow step runs. So text, then a picture, then TRELLIS.2 is the better route,
-and TRELLIS-text-xlarge is not used.
-
-### 1.5 The text-to-image model
+### 1.8 The text-to-image model
 
 What the picture has to be is narrow: one whole object, centred, on a plain
-light ground, from about eye level, lit evenly. Every current model draws
-that well; the choice turns on licence, memory and download size.
+light ground, from about eye level, lit evenly. TRELLIS's pipeline, for
+example, keeps a picture's own alpha if it has one and crops a square 1.2
+times the object's box before resizing it to 518 pixels
+([trellis_image_to_3d.py](https://raw.githubusercontent.com/microsoft/TRELLIS/main/trellis/pipelines/trellis_image_to_3d.py)),
+so a centred object with a margin survives the crop. Hunyuan3D 2's own
+text-to-image step appends "white background, 3D style, best quality" (in
+Chinese) to every prompt and puts "text, close-up, cropped, out of frame" in
+its negative prompt
+([text2image.py](https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2/main/hy3dgen/text2image.py)).
+The service's template (section 2.2) asks for the same things.
 
-| Model | Licence | Passes use restrictions on? | Parameters | Memory and files | Notes |
-|---|---|---|---|---|---|
-| FLUX.2 [klein] 4B | Apache-2.0 | no; the card lists out-of-scope uses but says nothing in it "should be interpreted as or deemed a restriction or modification to the license" | 3.9B, text encoder Qwen3-4B (Apache-2.0) | "~13GB VRAM" per the card; 16 GB of files (transformer 7.75 GB, text encoder 8.0 GB, VAE 0.17 GB); not gated | 4 steps; [card](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) |
-| Z-Image-Turbo | Apache-2.0 | no | 6.2B, text encoder Qwen3-4B | "fits comfortably within 16G VRAM" per the card; 33 GB of files (the transformer is stored in 32-bit floats, 24.6 GB) | 8 steps; leads open models in Alibaba's arena per its card; [card](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) |
-| FLUX.1 [schnell] | Apache-2.0 | no | 11.9B, with T5-XXL | 23.8 GB of transformer weights in bf16 (estimate from its parameter count); gated | 4 steps; [card](https://huggingface.co/black-forest-labs/FLUX.1-schnell) |
-| FLUX.1 [dev] | FLUX.1 [dev] Non-Commercial License | yes | 11.9B | as schnell | ruled out by licence; [card](https://huggingface.co/black-forest-labs/FLUX.1-dev) |
-| FLUX.3 image [klein] | FLUX Kommunity License: commercial use only under US$5M revenue, with a list of prohibited uses | yes | 5.6B, text encoder Qwen3-VL-4B | 25 to 31 GB peak on a B200 per its card; gated | released November 2026; [card](https://huggingface.co/black-forest-labs/flux-3-image-klein) |
-| SDXL base | CreativeML OpenRAIL++-M | yes, Attachment A must be passed on | 2.6B | small | [card](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) |
-| SDXL-Turbo | Stability AI community licence (`sai-nc-community`) and its Acceptable Use Policy | yes | 2.6B | small | [card](https://huggingface.co/stabilityai/sdxl-turbo) |
-| SD 3.5 Medium | Stability AI Community License: free under US$1M revenue, a copy of the agreement and "Powered by Stability AI" required of redistributors | yes | 2.5B | gated | [licence](https://stability.ai/community-license-agreement) |
-| PixArt-Σ | OpenRAIL++-M | yes | 0.6B | small | [card](https://huggingface.co/PixArt-alpha/PixArt-Sigma-XL-2-1024-MS) |
-| Sana 1600M | Apache-2.0 for Sana itself | yes, through its text encoder: `google/gemma-2-2b-it` is under Gemma's terms | 1.6B | small | [text encoder config](https://huggingface.co/Efficient-Large-Model/Sana_1600M_1024px_diffusers/blob/main/text_encoder/config.json) |
-| HiDream-I1 | MIT for HiDream itself | yes, through `meta-llama/Meta-Llama-3.1-8B-Instruct` under the Llama 3.1 Community License | 17B | large | [card](https://huggingface.co/HiDream-ai/HiDream-I1-Full) |
-| Qwen-Image | Apache-2.0 | no | 20.4B | about 41 GB in bf16 (estimate from its parameter count) | [card](https://huggingface.co/Qwen/Qwen-Image) |
-| MiniMax-H3-Image | MiniMax community licence, written authorisation needed for some uses | yes | 33.1B, plus a 66.7 GB text encoder | very large | November 2026; [card](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) |
+The model has to run in about 6.4 GB with TRELLIS.2 unloaded. Every
+candidate's memory, licence and score:
 
-Three models need nothing passed on and fit a consumer card: FLUX.2 [klein]
-4B, Z-Image-Turbo and FLUX.1 [schnell]. Schnell is three times the size of
-klein and gated, which leaves two.
+| Model | Licence and download | Parameters: generator, text encoder | Memory evidence | Steps and time | Artificial Analysis Elo | LMArena (16 Nov 2026) | GenEval, DPG-Bench (self-reported) |
+|---|---|---|---|---|---|---|---|
+| Z-Image-Turbo | Apache-2.0, not gated ([card](https://hf.co/Tongyi-MAI/Z-Image-Turbo)) | 6.15B ([arXiv 2511.22699](https://arxiv.org/abs/2511.22699), Table 2); Qwen3-4B, 8.0 GB in bf16 | on an 8 GB RTX 4060 Laptop at 1024 by 1024, 8 steps: "BF16 ~14 s", "W4A8 ~7 s", "int8_convrot (official) ~6 s", in ComfyUI ([W4A8 card](https://huggingface.co/CuTIsolation/Z-Image-Turbo-W4A8)); GGUF transformer 4.98 GB at Q4_K_M, 4.12 GB at Q3_K_M ([GGUF files](https://huggingface.co/jayn7/Z-Image-Turbo-GGUF)) | 8 | 937 | 1082 ± 5 | 0.82, 84.86 ([arXiv 2511.22699](https://arxiv.org/abs/2511.22699), Tables 9 and 10) |
+| FLUX 3 Image Klein | FLUX Kommunity License, free commercial use under "$5M" revenue; gated ([blog](https://bfl.ai/blog/flux-3-image-klein), [card](https://huggingface.co/black-forest-labs/flux-3-image-klein)) | 5.6B; Qwen3-VL-4B | "With the INT8 build, FLUX 3 Image Klein runs on NVIDIA GeForce RTX GPUs with as little as 8GB of VRAM" (its maker); 11.2 GB in BF16, 5.6 GB in FP8 | 16; "under 9 seconds on an RTX 4070" in 8-bit | 1041 | not listed | not published |
+| Qwen-Image-2.1 and its Turbo | Qwen Research License: "FOR NON-COMMERCIAL PURPOSES ONLY", Non-Commercial defined as "for research or evaluation purposes only"; not gated ([LICENSE](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE)) | 7.1B; Qwen3-VL 8B ([repository](https://github.com/QwenLM/Qwen-Image-2.1)) | 4-bit GGUF with text encoder and VAE "used 9.1 GB of VRAM" in stable-diffusion.cpp; for 6 to 8 GB "GGUF Q3_K_XL or smaller", with "These rows are estimates, not tested minimums" ([Unsloth](https://unsloth.ai/docs/models/qwen-image-2.1)) | 8 for Turbo | 1047; Turbo 1025 | 1227 ± 6, preliminary | not published |
+| FLUX.2 [klein] 4B | Apache-2.0, not gated ([card](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B)) | 3.9B; Qwen3-4B | "~13GB VRAM" on the card, "~8GB VRAM" in the repository ([flux2](https://github.com/black-forest-labs/flux2)); an 8-bit file of 4.07 GB ([fp8](https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8)) | 4 | 840 | 1030 ± 3 | not published |
+| FLUX.2 [klein] 9B | FLUX Non-Commercial License, gated | 9B; Qwen3 8B | none found | not checked | 931 | 1070 ± 3 | not published |
+| Qwen-Image | Apache-2.0 | 20B | "as little as 3 GiB" with Nunchaku's 4-bit model and offload ([Nunchaku](https://github.com/nunchaku-tech/nunchaku)) | not checked | 908 | 1057 ± 3 | 0.87, 88.32 |
+| HiDream-I1-Full | MIT, with a Llama 3.1 text encoder under its own licence | 17B | none for a small card | not checked | not listed | not listed | 0.83, 85.89 |
+| Lumina-Image 2.0 | Apache-2.0 | 2.6B | none found | not checked | not listed | not listed | 0.73, 87.20 |
+| SD 3.5 Medium | Stability AI Community License, gated | 2.5B | "9.9 GB of VRAM (excluding text encoders)" ([Stability](https://stability.ai/news-updates/introducing-stable-diffusion-3-5)) | not checked | not listed | Large: 938 ± 4 | not listed |
+| FLUX.1 [schnell], [dev] | schnell: Apache-2.0, gated; dev: FLUX.1 [dev] Non-Commercial License | 11.9B | 12.383 GB peak in 4-bit with offload, on an H100 ([diffusers](https://huggingface.co/blog/diffusers-quantization)) | schnell 4 | 743; 816 | not listed | dev: 0.66, 83.84 |
 
-The recommendation is FLUX.2 [klein] 4B. It is Apache-2.0 with no gate, so it
-needs no Hugging Face account; its files are half the size of Z-Image-Turbo's
-(16 GB against 33 GB); it needs 4 steps against 8; and its card names the
-RTX 3090 and 4070 as cards it runs on. The memory point decides it, because
-the picture model has to share the machine with TRELLIS.2 (section 3.3): in
-system memory, klein and TRELLIS.2 together come to about 33 GB, and
-Z-Image-Turbo in klein's place to about 37 GB (its 6.2B parameters in bf16
-plus the same text encoder), with twice as much to read from disk each time
-it is loaded (estimates from the file sizes). The licence obliges only that a copy of Apache-2.0 accompany any
-redistribution, and Brickloft redistributes nothing: the player's own
-command downloads the weights. Z-Image-Turbo is the second choice, worth
-trying if klein's pictures fail the cut-out checks more often (section 7
-measures this on a fixed set of prompts).
+The two arena columns come from [Artificial Analysis](https://artificialanalysis.ai/text-to-image/arena/leaderboard-text)
+and [LMArena](https://arena.ai/leaderboard/text-to-image), both read on
+2026-11-17; their scales differ, so a model is compared only within a column.
+The GenEval and DPG-Bench figures are all from the Z-Image paper's tables,
+written by Z-Image's authors.
 
-The fallback for smaller cards is the same model with less of it on the
-card at once: diffusers' sequential offload moves one layer at a time to the
-GPU, which brings the picture step to a few gigabytes of graphics memory at
-the cost of several times the time (estimate). Black Forest Labs also
-publishes an 8-bit copy (`FLUX.2-klein-4b-fp8`, 4.07 GB, Apache-2.0,
-[repository](https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8)),
-but as a single file in ComfyUI's layout; whether diffusers loads it
-directly was not checked. The picture step is not what limits a small card
-in any case. TRELLIS.2 is, and below 16 GB there is no fallback for it in
-this design (question 1).
+The recommendation is Z-Image-Turbo. It is the only candidate in the table
+with a published run on an 8 GB card, where its 8 steps took 7 to 14 s; it
+scores above FLUX.2 [klein] 4B, the previous choice, on both arenas (937 and
+1082, against 840 and 1030); and it is Apache-2.0 with no gate, so nothing
+has to be passed on and no account is needed. How it fits:
 
-The card asks deployers of the 4B model to consider filters for unlawful
-content, and does not require them ("we encourage deployers to implement
-these mitigations"). Section 6 covers what Brickloft says instead.
+- The transformer runs from the 4-bit GGUF file (`z_image_turbo-Q4_K_M.gguf`,
+  4.98 GB), which diffusers loads with `GGUFQuantizationConfig`, as the GGUF
+  repository's own example shows. The official transformer is stored in
+  32-bit floats, 24.6 GB of files, so the GGUF file is also a fifth of the
+  download.
+- The text encoder (Qwen3-4B, 8.0 GB in bf16) cannot share 6.4 GB with the
+  transformer, and diffusers' model offload moves a whole component to the
+  card, so it cannot help. The encoder therefore runs once per prompt on the
+  CPU, in system memory, and is freed before the transformer loads. A 4B
+  model reading one prompt of under a hundred tokens should take seconds on
+  eight cores (estimate, measured in section 7.2).
+- If Q4_K_M with its activations at 1024 by 1024 does not fit, the steps are
+  Q3_K_M (4.12 GB), then 768 by 768 pictures; TRELLIS.2 reads the picture at
+  about 518 pixels in any case (estimate from TRELLIS's own crop).
 
-### 1.6 Hosting in WSL2: a container or a plain environment
+The runner-up is FLUX 3 Image Klein in its 8-bit build: 104 points above
+Z-Image-Turbo on Artificial Analysis, and its maker states 8 GB. Against it
+are a gate (each player needs an account and must accept the licence), a
+licence with a revenue cap and a list of prohibited uses that would have to
+be passed on, 16 steps against 8, and an 8 GB claim that nobody outside its
+maker has measured; the 8-bit build is published in ComfyUI's layout
+([klein comfy](https://hf.co/black-forest-labs/flux-3-image-klein-comfy)),
+and no diffusers recipe for it was found.
+
+Qwen-Image-2.1 scores highest of all (1047 and 1227) and can draw an object
+on a transparent background ("This is an RGBA image with transparency.
+<your description>. The image has alpha channel and the background is
+transparent.", [repository](https://github.com/QwenLM/Qwen-Image-2.1)), which
+would remove the cut-out step. Two things keep it out. Its smallest measured
+setup used 9.1 GB of graphics memory, so 6.4 GB is unproven; and its licence
+allows only "research or evaluation purposes", which, like nvdiffrast's,
+is narrower than non-commercial use and does not cover players making things
+in a game (question 12).
+
+Neither the service nor the model filters what a prompt asks for. Section 6
+covers what Brickloft tells players about generated content.
+
+### 1.9 Both models on one card: order, memory and time
+
+The two models never share the card. One job runs these stages in order, and
+each stage frees what it loaded before the next begins:
+
+| Stage | Where | Graphics memory | System memory |
+|---|---|---|---|
+| Encode the prompt (Qwen3-4B) | CPU | none | 8.0 GB of weights |
+| Draw (Z-Image-Turbo, Q4_K_M) | GPU | 4.98 GB of weights plus activations, to be measured | the file, while it loads |
+| Decode the picture (Z-Image's VAE) | GPU | 0.17 GB of weights | small |
+| Cut out (BiRefNet) | GPU | 0.44 GB of weights | small |
+| Shape and colour (TRELLIS.2, `low_vram`) | GPU, one model at a time | about 5.3 GB peak at `1024_cascade`, measured on a 2080 SUPER (section 1.3); Draft less (estimate) | every model it will use, about 11.4 GB at Draft and 16.6 GB at Standard (estimate from file sizes); 14.5 to 17.8 GB measured for the process at `1024_cascade` |
+| Write the GLB | CPU | none | small |
+
+The peak on the card is therefore the larger of the drawing stage and
+TRELLIS.2's, about 5.3 GB as far as either is known, against about 6.4 GB
+free. A game running beside the editor holds graphics memory too, so the
+service checks free memory before each job (section 3.2).
+
+System memory is the tighter limit on this machine. WSL gives its VM "50% of
+total memory on Windows" unless `.wslconfig` says otherwise
+([wsl-config](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)),
+which is 16 GB here, and TRELLIS.2's process alone was measured at up to 17.8
+GB. The install guide therefore sets `memory=24GB` in `.wslconfig` on a
+32 GB computer (estimate: it leaves 8 GB for Windows and the editor), and the
+service never keeps the two models in system memory together: the picture
+model is read from disk for each job and released before TRELLIS.2 loads,
+and TRELLIS.2 is released before the next picture. Reading about 13 GB for
+the picture step and 11 to 17 GB for TRELLIS.2 from the virtual disk costs
+seconds per job (estimate), against minutes of generation; Linux's page cache
+keeps what fits without the service asking.
+
+The PCIe 4.0 x8 link matters less than it might. At 16 GT/s on 8 lanes with
+128b/130b coding the link carries about
+
+```math
+16 \times 8 \times \tfrac{128}{130} \div 8 \approx 15.75 \ \mathrm{GB/s}
+```
+
+in each direction, so moving one 2.58 GB flow transformer to the card takes
+about $`2.58 / 15.75 \approx 0.16`$ s at the link's rate (estimate; WSL
+limits pinned memory, so the real figure is slower). TRELLIS.2 moves each
+model once per job, a few seconds in all (estimate). Offloading layer by layer at every
+step is a different matter: diffusers' own measurement on FLUX.1-dev took
+6.594 s without offload, 21.682 s with model offload and 68.406 s with
+sequential offload ([diffusers PR 11682](https://github.com/huggingface/diffusers/pull/11682),
+card not named), which is why the picture step uses a 4-bit transformer that
+fits whole instead.
+
+Time: Z-Image-Turbo took about 7 s (4-bit) to 14 s (bf16) for one picture
+on an 8 GB laptop card ([W4A8 card](https://huggingface.co/CuTIsolation/Z-Image-Turbo-W4A8)).
+TRELLIS.2 at Draft has no measurement on a consumer card. The 2080 SUPER's
+`1024_cascade` runs took a median of 123 s for low-polygon output and 183 s
+for high, both including texture baking and UV unwrapping that this service
+does not do. A whole Standard job on the 4060 Ti is therefore expected to
+take a few minutes, and a Draft job less (estimate); section 7.2 replaces
+both with measurements.
+
+### 1.10 Hosting in WSL2: a container or a plain environment
 
 Both routes run inside WSL2 on Windows, with the GPU reached through the
 Windows driver. NVIDIA's guide for CUDA on WSL is explicit that the Windows
@@ -285,6 +556,39 @@ lists limits: pinned memory "availability for applications is limited",
 NVML (and so `nvidia-smi`) does not answer every query, and GPUs in TCC mode
 or data-centre GPUs are not supported
 ([CUDA on WSL User Guide](https://docs.nvidia.com/cuda/wsl-user-guide/index.html)).
+
+The driver allows any current PyTorch build. A CUDA 13 driver runs programs
+built for CUDA 12 through backward compatibility, and minor-version
+compatibility needs a driver of at least 580 for 13.x
+([CUDA compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html));
+driver 616.56 meets both. CUDA 13 removed Maxwell, Pascal and Volta and
+"supports Turing and later GPU architectures", so the 4060 Ti's compute
+capability 8.9 is supported by every toolkit in question
+([CUDA 13.0 release notes](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html)).
+
+The image pins PyTorch 2.9.1 for CUDA 12.8, the version the 8 GB
+measurement ran with (section 1.3), and a CUDA 12.8 development image to
+compile against it. The newest PyTorch, 2.15.0, released on 28 October 2026
+([PyPI](https://pypi.org/project/torch/)), ships wheels for CUDA 13.2 and
+13.4, and its notes say "CUDA 12.6 and CUDA 13.0 wheels are no longer
+published" ([2.15.0 notes](https://newreleases.io/project/pypi/torch/release/2.15.0));
+CUDA 12.8 wheels were dropped in 2.12
+([2.12.0 notes](https://newreleases.io/project/pypi/torch/release/2.12.0)).
+PyTorch refuses to build an extension with a compiler of another CUDA major
+version than its own
+([cpp_extension.py](https://github.com/pytorch/pytorch/blob/main/torch/utils/cpp_extension.py)),
+so moving to the newest PyTorch means moving the whole build to CUDA 13 at
+once, which nobody has reported for TRELLIS.2's extensions. What the image
+compiles, and what it does not:
+
+| Extension | Needed? | How |
+|---|---|---|
+| o-voxel, CuMesh, FlexGEMM | yes, TRELLIS.2's mesh code | compiled in the image with `TORCH_CUDA_ARCH_LIST` naming each architecture to support, `8.9` for this card |
+| xFormers | yes, the sparse attention (`SPARSE_ATTN_BACKEND`, [sparse/config.py](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/modules/sparse/config.py)) | a prebuilt wheel from the PyTorch index ([xFormers](https://github.com/facebookresearch/xformers)); which xFormers release matches PyTorch 2.9.1 is checked at build time |
+| flash-attn | no | FlashAttention 2 supports "Ampere, Ada, or Hopper GPUs" but has no prebuilt wheels for current PyTorch, and its build warns that machines with "less than 96GB of RAM" must limit parallel jobs ([flash-attention](https://github.com/Dao-AILab/flash-attention)) |
+| nvdiffrast | no, after the o-voxel patch (section 1.7) | |
+| spconv, kaolin | no; the first TRELLIS needs them, TRELLIS.2 does not | |
+| diffusers with GGUF support | yes, the picture step | pure Python, with the `gguf` package |
 
 How a port in WSL reaches Windows: in the default NAT mode, `.wslconfig`'s
 `localhostForwarding` (on by default) makes "ports bound to wildcard or
@@ -299,36 +603,33 @@ loopback in both modes.
 
 | | Docker Engine in WSL2 with the NVIDIA Container Toolkit | A plain environment (uv) in WSL2 |
 |---|---|---|
-| What the player installs | Docker Engine from Docker's apt repository ([Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)), the NVIDIA Container Toolkit and `nvidia-ctk runtime configure --runtime=docker` ([install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)) | the CUDA toolkit (`sudo apt install cuda-toolkit`, never a driver package, per NVIDIA's WSL guide), build tools, and uv |
-| What gets compiled | o-voxel, CuMesh and FlexGEMM, inside an image built from a pinned `nvidia/cuda` development image | the same three, against whatever compiler and glibc the player's distribution has |
+| What the player installs | Docker Engine from Docker's apt repository ([Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)), the NVIDIA Container Toolkit and `nvidia-ctk runtime configure --runtime=docker` ([install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)); the guide's step of installing a Linux GPU driver is skipped, as NVIDIA's WSL guide requires | the CUDA toolkit (`sudo apt install cuda-toolkit`, never a driver package, per NVIDIA's WSL guide), build tools, and uv |
+| What gets compiled | o-voxel, CuMesh and FlexGEMM, inside an image built from a pinned `nvidia/cuda` development image, for named architectures, with no GPU needed during the build | the same three, against whatever compiler, glibc and CUDA toolkit the player's distribution has; the toolkit must be CUDA 12 to match PyTorch's build |
 | Which versions | fixed by the Dockerfile: Ubuntu, CUDA, gcc, Python, PyTorch, every pip package by hash | Python and pip packages fixed by a lock file; CUDA, gcc and glibc are the distribution's |
 | GPU | `--gpus all` | direct |
 | Port to Windows | `-p 127.0.0.1:7879:7879`; Docker's proxy listens on the VM's loopback, which WSL forwards | the service binds 127.0.0.1 in WSL, which WSL forwards |
-| Disk (estimate) | 12 to 18 GB of image and build cache, plus 33 GB of models in a named volume | 6 to 8 GB for the CUDA toolkit, 8 to 10 GB of environment, plus 33 GB of models |
+| Disk (estimate) | 12 to 18 GB of image and build cache, plus about 30 GB of models in a named volume (the sizes in sections 1.2 and 1.8) | 6 to 8 GB for the CUDA toolkit, 8 to 10 GB of environment, plus the same models |
+| Memory | the container shares the WSL VM's limit; it adds no limit of its own | the WSL VM's limit |
 | Updating | rebuild the image from a new Dockerfile; the models volume stays | re-run the install script; a distribution upgrade can break the compiled parts |
 | Removing | `docker rm`, `docker rmi`, `docker volume rm` | delete the folder and the CUDA toolkit |
-| Failure modes | the Docker daemon not running (needs systemd in WSL); the runtime not configured; a user in the `docker` group can act as root | the #143 class of failures: compiler, glibc and CUDA versions that clash |
+| Failure modes | the Docker daemon not running (needs systemd in WSL); the runtime not configured; a user in the `docker` group can act as root; NVIDIA deletes old `nvidia/cuda` tags ([Docker Hub](https://hub.docker.com/r/nvidia/cuda)), so the image is pinned by digest | the class of failures in TRELLIS.2's issue #143: compiler, glibc and CUDA versions that clash |
 
-The recommendation is Docker Engine inside WSL2. The evidence in 1.3 is that
-TRELLIS.2's install fails on versions, and a container pins every version
-the build depends on regardless of what the player's WSL distribution is or
-becomes; the same Dockerfile then builds the same thing on every machine.
-The container also keeps the CUDA toolkit and a large Python stack out of
-the player's distribution, and removal is three commands. The cost is
-installing Docker Engine and the toolkit, about a dozen commands from the
-vendors' own pages, and a larger disk footprint.
-
-The image pins Python 3.11 (the service reads its configuration with
-`tomllib`, new in 3.11, and the working WSL build in #143 used 3.11), CUDA
-12.8 with a PyTorch built for it, a transformers 4.x release with DINOv3 in
-it (5.x moved the attribute `image_feature_extractor.py` reads, per #143 and
-#4), xFormers for attention, and TRELLIS.2, CuMesh and FlexGEMM by commit.
-Upstream recommends CUDA 12.4, but PyTorch for 12.4 has no kernels for the
-RTX 50 series, and #4 reports PyTorch 2.7.0 for CUDA 12.8 working on a 4090
-and a 5090; one image for all current cards is worth the departure, and the
-test plan runs it on two generations. The plain environment
-stays documented as the route for a player who will not install Docker, with
-the warning that its compile step is where things break.
+The recommendation stays Docker Engine inside WSL2, for this card as for
+others. The reports of TRELLIS.2 installs that failed all failed on versions:
+issue #4 records native Windows builds failing in pillow-simd, nvdiffrast,
+CuMesh, FlexGEMM, o-voxel, flash-attn and triton
+([issue 4](https://github.com/microsoft/TRELLIS.2/issues/4)), and issue #143
+a WSL2 build that needed gcc 13 because CUDA 12.8 refuses gcc 14, a conda
+sysroot for clashing glibc headers, and a 25-minute flash-attn build
+([issue 143](https://github.com/microsoft/TRELLIS.2/issues/143)). A container
+pins every version the build depends on, whatever the player's WSL
+distribution is, and building for named architectures avoids the problem the
+2080 SUPER's owner met, where prebuilt wheels had no kernels for the card.
+The cost is installing Docker Engine and the toolkit, about a dozen commands
+from the vendors' own pages, and a larger disk footprint, which this
+machine's free space covers many times over. The plain environment stays
+documented for a player who will not install Docker, with the warning that
+its compile step is where things break.
 
 One WSL behaviour needs care whichever route is chosen. WSL stops a
 distribution that has been idle (`instanceIdleTimeout`, 15 s by default) and
@@ -341,10 +642,10 @@ log in it. Closing the window stops the service. The editor never starts
 it: dev-standards forbids a program opening a terminal or running a command
 of its own accord.
 
-### 1.7 What the deleted generator learnt that still applies
+### 1.11 What the deleted generator learnt that still applies
 
-`generate/` was written and measured for Stable Diffusion 1.5 and TripoSR,
-but four of its findings carry over.
+`generate/` was written and measured for Stable Diffusion 1.5 and TripoSR on
+the same 8 GB card, and four of its findings carry over.
 
 - Two models of about 4 GB each did not fit an 8 GB card together and were
   run one after the other, and every step refused to start when free memory
@@ -368,10 +669,12 @@ but four of its findings carry over.
   tool, and the levelling is ported only if the measurement shows tilt.
 - Scraps of ground left floating by the network were cleared before the
   surface was drawn. TRELLIS.2's card warns of "small holes" rather than
-  scraps. The editor already drops loose pieces under a quarter of a mesh's
-  length when it knows the mesh was made by a network (`State::open_mesh`,
-  the `loose` setting), and section 3.4 makes sure a generated mesh is
-  treated as one.
+  scraps, and none of the 36 meshes in the 2080 SUPER's runs was watertight
+  (section 1.3). The editor already drops loose pieces under a quarter of a
+  mesh's length when it knows the mesh was made by a network
+  (`State::open_mesh`, the `loose` setting), and section 3.4 makes sure a
+  generated mesh is treated as one. Whether the fitter fills a solid with
+  small holes correctly is measured in section 7.2.
 
 ## 2. Data model: the API, the service's configuration, the editor's types
 
@@ -396,7 +699,7 @@ Health:
 {"service": "brickloft-trellis", "protocol": 1, "version": "0.1.0",
  "state": "idle", "job": null,
  "missing": [],
- "gpu": {"name": "NVIDIA GeForce RTX 4090", "total_mib": 24564, "free_mib": 22010},
+ "gpu": {"name": "NVIDIA GeForce RTX 4060 Ti", "total_mib": 8188, "free_mib": 6450},
  "qualities": ["draft", "standard"]}
 ```
 
@@ -454,13 +757,18 @@ result_keep_minutes = 10
 [models]
 folder = "/data/models"
 idle_unload_minutes = 10  # all models leave GPU and system memory after this long with no job
-keep_both_in_ram = "auto" # true, false, or "auto": both if MemAvailable allows
+keep_both_in_ram = "auto" # true, false, or "auto": both only if MemAvailable holds both (section 3.3)
 
 [picture]
-repo = "black-forest-labs/FLUX.2-klein-4B"
+repo = "Tongyi-MAI/Z-Image-Turbo"        # the text encoder, the VAE and the pipeline's configuration
 revision = "<commit>"
+transformer_repo = "jayn7/Z-Image-Turbo-GGUF"
+transformer_file = "z_image_turbo-Q4_K_M.gguf"   # Q3_K_M if Q4_K_M does not fit (section 1.8)
+revision_transformer = "<commit>"
+text_encoder_device = "cpu"
 size = 1024
-steps = 4
+steps = 9                # diffusers' count; "This actually results in 8 DiT forwards" (the GGUF card)
+guidance = 0.0
 template = "a single {prompt}, the whole object in view and centred, three-quarter view from eye level, plain light grey studio background, soft even light, no shadow on the ground, product photograph"
 attempts = 3
 
@@ -487,9 +795,10 @@ needs_mib = 0
 [quality.high]
 pipeline = "1536_cascade"
 faces = 800000
-needs_mib = 0
+needs_mib = 0             # never measured on an 8 GB card; left at 0, the quality is not offered
 ```
 
+A quality whose `needs_mib` is 0 has not been measured and is not offered.
 The prompt template is text the picture model reads, not code. The face
 counts are starting values to be settled by the fitting-time measurement in
 section 7; the editor's own limit is 2,000,000 triangles
@@ -677,18 +986,29 @@ click; the editor fetches nothing from it.
 3. Answer 202 with a new random job id (`secrets.token_hex(16)`), and run
    the rest on the single worker thread.
 4. Load what is not loaded (`load`). Models are read only from the models
-   folder; a missing file fails the job with `models_missing`.
-5. Picture (`picture`). Put the prompt into the template, run klein for 4
-   steps at 1024 by 1024 with the seed, and report each step from the
-   pipeline's step callback, which also checks for cancellation.
+   folder; a missing file fails the job with `models_missing`. If TRELLIS.2
+   is in system memory and `keep_both_in_ram` does not hold, it is released
+   first (section 3.3).
+5. Picture (`picture`). Put the prompt into the template and encode it once
+   with the text encoder on the CPU; release the encoder. Load the 4-bit
+   transformer to the GPU, run it for 8 steps at 1024 by 1024 with the
+   seed and a guidance of 0, decode with the VAE, and report each step from
+   the pipeline's step callback, which also checks for cancellation. Move
+   the transformer to system memory, about a third of a second at the PCIe
+   link's rate (estimate, section 1.9), so that a retry in step 6 does not
+   read it from disk again.
 6. Cut-out (`cutout`). Run BiRefNet on the picture to get its alpha. Check
    the mask: no object pixel on the picture's border, one piece holding at
    least 90% of the object, coverage between 5% and 75%. If the check fails
    and attempts remain, go back to step 5 with the seed plus one and
-   `attempt` plus one. After the third failure, fail with `no_object`.
-7. Free the picture model from the GPU (`torch.cuda.empty_cache`).
+   `attempt` plus one, reusing the encoded prompt. After the third failure,
+   fail with `no_object`.
+7. Release the picture model and the cut-out model from the GPU and from
+   system memory, and call `torch.cuda.empty_cache`, so that TRELLIS.2 starts
+   with the whole of the free memory.
 8. TRELLIS.2 (`structure`, `shape`, `texture`). Call the pipeline's `run`
-   with the cut-out picture, the seed and the quality's `pipeline_type`.
+   with the cut-out picture, the seed and the quality's `pipeline_type`, with
+   `low_vram` on, so that one model is on the card at a time.
    Because the picture has alpha, the pipeline's own cut-out is skipped. The
    sampler objects are wrapped so that each step reports progress and checks
    for cancellation; the wrapper is in the service's code, not a patch to
@@ -707,28 +1027,29 @@ click; the editor fetches nothing from it.
 Cancellation sets a flag that steps 5 and 8 check at every sampler step and
 the other steps check between stages; the job then ends as `cancelled` and
 frees what it held. After `idle_unload_minutes` with no job, every model
-leaves the GPU and system memory, so the service does not hold 30 GB of the
-player's memory while they play.
+leaves the GPU and system memory, so the service does not hold up to 17 GB
+of the player's memory while they play.
 
 ### 3.3 Where the two models live while a job runs
 
-Both models never sit on a 24 GB card at once: klein wants about 13 GB for
-itself, and TRELLIS.2 wants the rest of the card for its activations. The
-question is where each waits while the other runs.
+The two models never share an 8 GB card: each needs most of the free memory
+for itself (section 1.9). The question is where each waits while the other
+runs.
 
 | System memory given to WSL | Where the waiting model is kept | Cost of switching per job (estimate) |
 |---|---|---|
-| 40 GB or more | in system memory: klein with diffusers' model offload, TRELLIS.2 with its own `low_vram` | 1 to 3 s to move each model's parts across PCIe, slower than bare metal because WSL limits pinned memory |
-| less | not kept: the model not in use is deleted and read again from disk | 8 to 15 s a model to read 15 to 16 GB from the virtual disk |
+| 40 GB or more | in system memory: Z-Image-Turbo's encoder and 4-bit transformer, about 13 GB, and TRELLIS.2's models under its own `low_vram`, about 11 to 17 GB | a fraction of a second to move each model across PCIe (section 1.9), slower than bare metal because WSL limits pinned memory |
+| 24 GB, the setting for a 32 GB computer | only the model in use: the other is released and read again from disk, helped by Linux's page cache | seconds per model to read 11 to 17 GB from the virtual disk |
+| 16 GB, WSL's default on a 32 GB computer | not enough: TRELLIS.2's process was measured at up to 17.8 GB at `1024_cascade` (section 1.3) | the service refuses to start a Standard job and says to raise `memory` in `.wslconfig` |
 
-The estimate of 33 GB of system memory for both is the sum of the files
-TRELLIS.2 loads (about 15 GB of flows and decoders, 1.2 GB of DINOv3, 0.44
-GB of BiRefNet) and klein's 16 GB. WSL gives its VM half the host's memory
-by default, so a 64 GB computer keeps both and a 32 GB one swaps from disk
-unless `.wslconfig` raises `memory`. `keep_both_in_ram = "auto"` decides
-from `MemAvailable` at load time. On a card of 32 GB or more both could stay
-on the card, which saves the switch; the configuration allows it and does
-not default to it.
+The figures of 13 GB and 11 to 17 GB are the sums of the files each model
+loads (sections 1.2 and 1.8). WSL gives its VM half the host's memory by
+default ([wsl-config](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)),
+so the install guide raises it to 24 GB on a 32 GB computer.
+`keep_both_in_ram = "auto"` decides from `MemAvailable` at load time, and on
+this machine it will choose to release. On a card of 24 GB or more both
+could stay on the card, which saves the switch; the configuration allows it
+and does not default to it.
 
 ### 3.4 The job, in the editor
 
@@ -858,7 +1179,8 @@ The service needs no web framework either. Python's
 `http.server.ThreadingHTTPServer` answers the handful of short requests, and
 the single worker thread does the GPU work; the HTTP threads only read and
 write the job's state under a lock. Its packages are those TRELLIS.2 and
-diffusers bring, plus none of its own.
+diffusers bring, plus `gguf`, which diffusers needs to read the 4-bit
+transformer file.
 
 Proposed files:
 
@@ -890,9 +1212,9 @@ length in cells adds nothing the bricks can show.
 
 | Quality | Pipeline | Voxels along the object | Worth it for forms up to | GPU memory | Faces kept |
 |---|---|---|---|---|---|
-| Draft | `512` | 512 | about 250 cells long (two voxels a cell) | 16 GB expected (estimate) | 200,000 |
-| Standard | `1024_cascade` | 1024 | about 500 cells | 16 GB measured on a 5060 Ti by trellis.cpp's author; 24 GB by the README | 400,000 |
-| High | `1536_cascade` | 1536 | 750 cells and more | 24 GB or more (estimate) | 800,000 |
+| Draft | `512` | 512 | about 250 cells long (two voxels a cell) | below Standard's (estimate); to be measured on the 4060 Ti | 200,000 |
+| Standard | `1024_cascade` | 1024 | about 500 cells | about 5.3 GB for the process on an 8 GB 2080 SUPER, third party ([report](https://acuanticopower.com/en/trellis-2-8gb-3d-models-locally-rtx-2080-super/)); 24 GB by the README | 400,000 |
+| High | `1536_cascade` | 1536 | 750 cells and more | no measurement on a small card; not offered on 8 GB | 800,000 |
 
 Draft is therefore the default: at the usual 48 cells it already has ten
 voxels for every cell, it is the cheapest in memory and about five times
@@ -912,29 +1234,34 @@ tenth of the editor's limit. Section 7 measures fitting time at 50,000,
 
 ### 6.1 The install guide, `docs/trellis.md`
 
-1. What it does and what it needs: an NVIDIA card with the memory in the
-   table below (Ampere, the RTX 30 series, or later is the estimate, because
-   the weights are bfloat16, which older cards do not run natively), Windows 10 or 11 with WSL2, about 60 GB
-   free on the drive WSL lives on, a Hugging Face account for DINOv3, and an
-   hour for the first build and download.
+1. What it does and what it needs: an NVIDIA card with 8 GB or more and
+   the free memory in the table below (the 8 GB evidence is from an RTX 20
+   series card, section 1.3, so the image is built for that series and
+   later), Windows 10 or 11 with WSL2, 32 GB of system memory, about 50 GB
+   free on the drive WSL lives on (section 1.10), and an hour for the first
+   build and download. No Hugging Face account is needed if question 4 is
+   answered as recommended.
 2. GPU memory table: quality, memory, and whether each figure was measured
    or estimated, from section 7's measurements. A note that the game itself
    takes graphics memory, and that the service refuses a job it cannot fit
    with a message saying how much is free.
 3. WSL2: `wsl --install`, a current NVIDIA Windows driver and nothing else
    for the GPU (with NVIDIA's warning against Linux driver packages), systemd
-   on in `/etc/wsl.conf`, and a `.wslconfig` with `memory=` raised on
-   computers where both models should stay loaded (section 3.3).
+   on in `/etc/wsl.conf`, and a `.wslconfig` with `memory=24GB` on a 32 GB
+   computer, because WSL's default of half the computer's memory is less
+   than TRELLIS.2 was measured to use (section 3.3).
 4. Docker Engine and the NVIDIA Container Toolkit, by the vendors' own
    pages, with a check that `docker run --rm --gpus all` sees the card. A
    sentence that membership of the `docker` group is equivalent to root.
 5. Build: clone Brickloft inside WSL and `docker build -t brickloft-trellis trellis`.
-6. Download: the licences in plain words (section 6.3), accepting DINOv3's
-   licence on its Hub page, a read token, then the one command that
-   downloads, for example
-   `docker run --rm -it -e HF_TOKEN -v brickloft-trellis:/data brickloft-trellis fetch --accept-licences`.
+6. Download: the licences in plain words (section 6.3), then the one
+   command that downloads, for example
+   `docker run --rm -it -v brickloft-trellis:/data brickloft-trellis fetch --accept-licences`.
    It prints each model's licence first and stops without the flag, as the
-   old generator's `fetch` did. The token is not stored.
+   old generator's `fetch` did. Every model it fetches is ungated, so no
+   token is asked for; if Meta's gated DINOv3 repository is used instead of
+   timm's copy (question 4), the player accepts the licence on its Hub page
+   and passes a read token for that one run, which is not stored.
 7. Start: the first `docker run --name brickloft-trellis --gpus all -p 127.0.0.1:7879:7879 -v brickloft-trellis:/data brickloft-trellis serve`,
    and from then on `wsl -- docker start -a brickloft-trellis` in a terminal
    left open. Where to find the token it prints.
@@ -964,14 +1291,20 @@ The text is a draft for the user to review and is not legal advice.
 ### 6.3 Licence text passed on
 
 Because the recommended picture model is Apache-2.0, no list of use
-restrictions has to be passed to players. What the guide says about each
-model:
+restrictions has to be passed to players for it. What the guide says about
+each model, and whether the player's download at install time is allowed:
 
-| Model | What the guide shows |
-|---|---|
-| FLUX.2 [klein] 4B | "Apache License 2.0", with the link; the card's out-of-scope uses as guidance, marked as guidance and not licence terms |
-| TRELLIS.2-4B, TRELLIS-image-large, BiRefNet | "MIT", with links |
-| DINOv3 | a summary of the DINOv3 License with its link: the prohibited uses listed in 1.2, and that accepting it on the Hub binds the player; "Built with DINOv3" |
+| Model | What the guide shows | Download by the player at install time |
+|---|---|---|
+| Z-Image-Turbo (text encoder, VAE) and its GGUF transformer | "Apache License 2.0", with links to `Tongyi-MAI/Z-Image-Turbo` and `jayn7/Z-Image-Turbo-GGUF` | yes; both are ungated, and Apache-2.0 asks only that a redistributor pass the licence on |
+| TRELLIS.2-4B, TRELLIS-image-large, BiRefNet | "MIT", with links | yes; ungated |
+| DINOv3 (timm's copy) | a summary of the DINOv3 License with its link: the prohibited uses listed in 1.7, that it binds whoever receives the weights, and "Built with DINOv3" | yes; timm's copy is ungated, and Brickloft does not redistribute it |
+
+If the fallback of section 1.1 is ever used, Hunyuan3D-2mini's licence has to
+be shown in full, including that it "DOES NOT APPLY IN THE EUROPEAN UNION,
+UNITED KINGDOM AND SOUTH KOREA", and the service has to refuse to fetch it
+for a player who says they are there; that duty is the main cost of the
+fallback.
 
 Nothing is redistributed by Brickloft: the Dockerfile fetches each
 dependency at build time on the player's machine, and the player's own
@@ -992,7 +1325,7 @@ Both go in phase 2 with the rest of `generate/`, as
 in `generate/licences/` were there because Stable Diffusion 1.5 obliged
 passing its use restrictions on. No model in this design does, so nothing
 replaces them. `docs/generate.md` is not carried over as a page; its lessons
-that still apply are in section 1.7 here and go into `docs/trellis.md` where
+that still apply are in section 1.11 here and go into `docs/trellis.md` where
 the player needs them. The "A form from a prompt" subsection of
 [future-work.md](../future-work.md) becomes a short paragraph pointing to
 `docs/trellis.md`, and the README's documentation table gains a
@@ -1028,23 +1361,50 @@ models and are skipped otherwise. The editor's tests run with
 
 ### 7.2 Measurements that become numbers in the guide
 
-Run on at least a 24 GB card and a 16 GB card, each quality, five prompts,
-recording per stage the time and `torch.cuda.max_memory_allocated`, and the
-whole job's time cold and warm. These numbers replace every "estimate" in
-sections 1.3, 3.3, 3.4 and 5 and fill `needs_mib`. The test fails if a
+These come first in phase 9, on the RTX 4060 Ti with the desktop running
+as it normally does, because the model choice rests on them. Each records
+per stage the time and `torch.cuda.max_memory_allocated`, the card's total
+use from NVML, the process's system memory, and the whole job's time cold
+and warm, over five prompts. They replace every "estimate" in sections 1.3,
+1.8, 1.9, 3.3, 3.4 and 5 and fill `needs_mib`. The test fails if a
 quality's `needs_mib` is set below its measured peak plus 10%.
+
+| Measurement | Settles | What changes if it fails |
+|---|---|---|
+| Z-Image-Turbo, Q4_K_M transformer, at 1024 by 1024 | whether the picture step fits in the free memory | Q3_K_M, then 768 by 768 |
+| The text encoder on the CPU, one prompt | its time | if over 10 s, a 4-bit copy of the encoder on the card |
+| TRELLIS.2 with upstream's `low_vram`, Draft and Standard | whether upstream's Python peaks near the 5.3 GB measured through ComfyUI (section 1.3) | Standard is not offered; if Draft also fails, trellis.cpp built with PNG textures takes TRELLIS.2's place behind the same API (question 1) |
+| The process's system memory under `memory=24GB` | whether 24 GB is enough | a larger setting, or Draft only, on 32 GB computers |
+| The whole job, Draft and Standard | the times the install guide states | nothing; the guide states what was measured |
 
 A fixed suite of 20 prompts (objects of the kinds players build: a lamp
 post, a well, a statue of a lion, a sailing boat, a teapot, and so on) at
-two seeds each, run through klein and through Z-Image-Turbo, records how many
-pictures pass the cut-out check at the first attempt. The model switch in
-1.5 is reconsidered if klein's pass rate is more than 15 points below
-Z-Image-Turbo's.
+two seeds each, run through Z-Image-Turbo, records how many pictures pass
+the cut-out check at the first attempt. If FLUX 3 Image Klein's 8-bit build
+is later found to run in the same memory through diffusers, the same suite
+is run through it, and the choice in section 1.8 is reconsidered if
+Z-Image-Turbo's pass rate is more than 15 points below.
 
-Tilt: each of those 40 meshes is measured with the search of
-`generate/src/level.rs` (ported to the test, not the service). Levelling is
-added to the service only if more than 2 of the 40 lean by more than 5
-degrees.
+Bricks from each model, before any model is installed: 3D Arena's published
+GLBs ([dataset](https://huggingface.co/datasets/3d-arena/3d-arena), MIT) for
+20 of its test pictures, from TRELLIS.2-4B, TRELLIS, Hunyuan3D-2,
+Hunyuan3D-2.1 and Pixal3D, are opened in the editor at 48 and at 250 cells
+long, and the user judges the bricks side by side from renders whose full
+paths are given. This settles whether TRELLIS.2's low 3D Arena score
+(section 1.5) shows in bricks; the order of section 1.4 changes if the user
+prefers another model's bricks on most of the 20. A model whose GLB carries
+a WebP or JPEG texture is compared on shape alone, since the editor reads it
+as white (section 1.6).
+
+Tilt: each of the 40 meshes from the prompt suite is measured with the
+search of `generate/src/level.rs` (ported to the test, not the service).
+Levelling is added to the service only if more than 2 of the 40 lean by more
+than 5 degrees.
+
+Holes: none of the 2080 SUPER's 36 meshes was watertight (section 1.3). Each
+of the 40 meshes is opened as an Imported form at 48 cells; the test fails
+if a form whose object is solid comes out hollow, and the editor's handling
+of holes is then looked at before the service's.
 
 Fitting time: the editor's Imported form timed on a generated mesh
 simplified to 50,000, 200,000 and 800,000 faces at 48 and 250 cells long. The
@@ -1077,32 +1437,32 @@ blueprint did not confirm), the client tries `[::1]` second.
 
 ## 8. Open questions for the user
 
-1. TRELLIS.2 needs 24 GB of graphics memory by its README, and 16 GB is
-   expected to work for Draft and was shown to work at 1024 on one card. The
-   8 GB card `docs/generate.md` was measured on cannot run it. Is a feature
-   for players with 16 GB or more acceptable? If not, the one candidate
-   found is trellis.cpp (MIT, a C++ port with Windows CUDA and Vulkan
-   builds, quantised weights, and its own HTTP server with `/health` and
-   `/generate`, [trellis.cpp](https://github.com/pwilkin/trellis.cpp)),
-   which could take TRELLIS.2's place behind the same API and might fit
-   smaller cards; nobody has published its memory use below 16 GB. It would
-   also drop the need for WSL and Python for that half. This would revisit
-   the "one Python service" preference, so it is asked rather than assumed.
+1. The 8 GB fit of TRELLIS.2 rests on one detailed third-party report, on
+   an RTX 2080 SUPER through ComfyUI (section 1.3). Is it acceptable to
+   start phase 9 with the measurements of section 7.2 and to build the rest
+   only after they pass? If they fail, two routes remain: trellis.cpp (MIT,
+   a C++ port with prebuilt Windows CUDA and Vulkan programs and its own
+   HTTP server with `/health` and `/generate`,
+   [trellis.cpp](https://github.com/pwilkin/trellis.cpp)), built with PNG
+   textures so the editor reads its colour, which would replace the Python
+   half and revisit the "one Python service" preference; or Hunyuan3D-2mini
+   for the shape alone, with no colour and a licence that excludes three
+   territories (sections 1.4 and 6.3).
 2. Removing nvdiffrast takes a one-line patch to o-voxel and writes colours
-   per vertex instead of a texture (1.2). Is a patch file in Brickloft
+   per vertex instead of a texture (1.7). Is a patch file in Brickloft
    acceptable for that? The alternative is installing nvdiffrast, unused,
-   and stating in the guide that the stack includes an NVIDIA
-   non-commercial component.
+   and stating in the guide that the stack includes an NVIDIA component
+   licensed for research or evaluation only.
 3. Build the image on each player's machine (recommended: nothing
    redistributed, about half an hour of compiling once), or publish a
    prebuilt image (minutes to install, but Brickloft then redistributes
    PyTorch, CUDA libraries and the compiled extensions under their licences,
    and needs somewhere to publish and a way to build it without paid CI)?
-4. DINOv3 is gated, so every player needs a Hugging Face account and must
-   accept Meta's licence. An ungated copy exists in timm's format
-   (`timm/vit_large_patch16_dinov3.lvd1689m`, same licence), which the
-   service would have to convert at download time. Is the account step
-   acceptable, or is the conversion worth writing?
+4. DINOv3 from timm's ungated copy (`timm/vit_large_patch16_dinov3.lvd1689m`,
+   same licence; recommended, because no player then needs a Hugging Face
+   account, and trellis.cpp already does it), which the service converts at
+   download time to the layout TRELLIS.2 loads; or from Meta's gated
+   repository, which needs an account and a token for the download?
 5. Should Claude be able to start a generation through MCP (3.5)?
    Recommended yes, behind the same disclaimer and with the prompt shown in
    the bar.
@@ -1116,3 +1476,25 @@ blueprint did not confirm), the client tries `[::1]` second.
 9. Should the bar show the picture beside a failed job (the `/picture`
    endpoint), so the player can see what the model drew? It is cheap, and
    it explains `no_object` failures that would otherwise be a bare sentence.
+10. Pixal3D (MIT, May 2026) is built on TRELLIS.2, leads the open models on
+    Crafiq's small arena, and has a low-memory flag, but no memory figure
+    (section 1.4). Should it be measured on the 4060 Ti once TRELLIS.2
+    works, as a possible upgrade behind the same API? Its Hub card is marked
+    as not offered in the EU, which would have to be understood first.
+11. The first TRELLIS, the runner-up, writes a texture whose image format
+    was not checked, and the editor reads only PNG (section 1.6). This
+    matters only if TRELLIS.2 fails and the first TRELLIS replaces it, and
+    opening one of 3D Arena's `outputs/TRELLIS` GLBs in the editor settles
+    it.
+12. Two licences met here allow only "research or evaluation purposes":
+    nvdiffrast's and Qwen-Image-2.1's. That is narrower than the
+    non-commercial use the user accepts, since a player building in a game
+    is doing neither. The recommendation is to use neither. Does the user
+    agree, or read these licences differently?
+13. Facts not found, and the measurement on this card that settles each:
+    the peak graphics memory of Z-Image-Turbo's 4-bit transformer at 1024 by
+    1024; TRELLIS.2's peak and time at Draft with upstream's Python; the CPU
+    time of the text encoder; whether 24 GB of WSL memory is enough; which
+    xFormers release matches PyTorch 2.9.1 for CUDA 12.8; and whether
+    TRELLIS.2's low 3D Arena score shows in bricks. Section 7.2 lists each
+    measurement and what changes if it fails.

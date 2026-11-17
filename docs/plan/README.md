@@ -296,28 +296,35 @@ the steepest walkable slope (question 38) are still to be measured.
 The user's card is an RTX 4060 Ti with 8 GB, with 32 GB of system memory.
 The model is to be the most capable one that runs on that card, judged by
 published benchmarks against memory and size. A non-commercial licence is
-acceptable, since Brickloft is free and will never be sold. TRELLIS.2 does
-not fit, so trellis.md is being revised (question 31).
+acceptable, since Brickloft is free and will never be sold. trellis.md was
+revised for that card on 2026-11-17:
+
+- **Mesh:** TRELLIS.2-4B stays, run in its low-memory mode with one model on
+  the card at a time, at 512 voxels by default. A third party measured a
+  peak of about 5.3 GB on an 8 GB card at its 1024 setting. That is one
+  report, from another card, and is to be measured here.
+- **Picture:** Z-Image-Turbo from a 4-bit GGUF copy (4.98 GB), with its
+  text encoder on the processor. It is Apache-2.0 and not gated.
+- **Hosting:** Docker Engine in WSL2, with WSL given 24 GB of memory. The
+  TRELLIS.2 process reached 17.8 GB of system memory in the measured run.
 
 ## What the research changed
 
 Findings that alter the plan as it was first written:
 
-- **TRELLIS.2 needs far more graphics memory than expected.**
-  - Its README asks for 24 GB, and one reported run worked on 16 GB. The
-    8 GB card the old generator was measured on cannot run it.
-  - The one smaller candidate found is trellis.cpp, a C++ port. It has no
-    published memory figures below 16 GB, and it would replace the Python
-    half (trellis.md §1, question 1 below).
+- **TRELLIS.2's README asks for 24 GB of graphics memory.** Its
+  low-memory mode, measured by a third party, peaked at about 5.3 GB on an
+  8 GB card, which is what the plan now relies on (trellis.md §1).
 - **TRELLIS.2 is MIT only in its own code and weights.** Three parts of its
   usual install are not:
   - **RMBG-2.0,** the cut-out model, is non-commercial. BiRefNet (MIT)
     replaces it.
   - **nvdiffrast** has NVIDIA's non-commercial licence. A one-line patch
     removes it, and the mesh then carries its colours per vertex.
-  - **DINOv3** is gated behind Meta's licence.
-- **The picture model** recommended is FLUX.2 [klein] 4B: Apache-2.0, not
-  gated, so no use restrictions pass to players (trellis.md §2).
+  - **DINOv3** is under Meta's licence. The weights come from timm's
+    ungated copy, converted by the service.
+- **The picture model** is Z-Image-Turbo, which beats FLUX.2 [klein] 4B on
+  the published arenas and fits the card in 4 bits (trellis.md §2).
 - **Hosting** recommended is Docker Engine inside WSL2, with an image built
   on the player's machine from a pinned recipe (trellis.md §3).
 - **Every existing save names a rule program and a furniture style.** If
@@ -484,14 +491,15 @@ of phase 1" above.
 
 ### Before phase 9: TRELLIS.2
 
-31. **Graphics memory:** is a feature for players with 16 GB or more
-    acceptable? If not, should trellis.cpp be tried in place of the Python
-    TRELLIS.2?
+31. **Graphics memory:** settled by the user's card (8 GB). The fit rests
+    on one third-party measurement; trellis.md §7.2 lists the measurements
+    to take on the 4060 Ti first. Should TRELLIS.2's low 3D Arena score be
+    checked in bricks first, using the arena's published meshes?
 32. **nvdiffrast:** is a patch file in Brickloft acceptable to remove it?
 33. **The image:** build it on each machine (recommended), or publish a
     prebuilt one?
-34. **DINOv3:** keep the Hugging Face account step, or write a conversion
-    from the ungated copy?
+34. **DINOv3:** settled: the service converts timm's ungated copy, so
+    no Hugging Face account is needed (trellis.md).
 35. **MCP:** should Claude be able to start a generation?
 36. **Wording and settings:**
     - Is the disclaimer's wording right?
