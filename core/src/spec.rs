@@ -3975,6 +3975,31 @@ mod tests {
         }
     }
 
+    /// From a picture (2026-11-17): under the crown of an arch 41 across, two
+    /// unit ramps met at its middle in a point hanging down from the soffit,
+    /// where the arch's underside is at its highest. The half-full cells
+    /// there had been made squares because the solid is above and beside
+    /// them, which suits the top of a crown and not the underside of one
+    /// (see `fit_planar`'s settling of half-full cells).
+    #[test]
+    fn nothing_hangs_from_the_middle_of_an_arch() {
+        // a ramp with its whole top kept and its bottom edge on one side:
+        // on the low x side 0xf5, on the high x side 0xfa
+        for (left, right) in [(-20.5, 20.5), (-8.5, 8.5), (-14.5, 14.5)] {
+            let twice = (left + right) as i32;
+            for kind in crate::curves::ARCH_TYPES {
+                for (thick, depth) in [(2.0, 1), (8.0, 8)] {
+                    let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)], thick, depth, ..Spec::default() };
+                    for b in build(&spec).unwrap().bricks {
+                        let from_right = b.mask == 0xf5 && 2 * b.min[0] == twice;
+                        let from_left = b.mask == 0xfa && 2 * (b.min[0] + b.ext[0]) == twice;
+                        assert!(!from_right && !from_left, "feet {left} {right}, {kind:?} thick {thick}: ramp {:#x} at {:?} size {:?} points down at the middle", b.mask, b.min, b.ext);
+                    }
+                }
+            }
+        }
+    }
+
     /// From saved reports 8 to 10: a thin round tube along an arc came out
     /// as hundreds of unit corner pieces.
     #[test]
@@ -4823,5 +4848,5 @@ mod tests {
         }
         // (the forms did build: a pattern that laid nothing would pass every comparison)
         assert!(bricks > 20_000, "{bricks}");
-    }
+    }
 }

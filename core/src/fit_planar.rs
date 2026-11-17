@@ -294,9 +294,39 @@ pub fn fit_planar_towards(
     // were not, a notch in the top of the outline. Only neighbours that were
     // decided on their own count, so the order the cells are visited in does
     // not matter.
+    //
+    // Counting neighbours could not tell that crown from the underside of
+    // one. Under the crown of an arch the half-full cells have the solid
+    // above them and beside them, so they were made squares, a strip half a
+    // cell below the soffit that the corner search then cut into a V
+    // pointing down (seen in a picture, 2026-11-17). What tells the two
+    // apart is which way the surface bends, read one cell either way along
+    // it from the cell's middle: just outside the solid on both sides on a
+    // crown, where the surface bends away and a square keeps the outline
+    // whole; just inside on both sides under one, where it bends the other
+    // way and a square would hang below it. Only where those two disagree,
+    // as on a straight slope, or are on the surface, do the neighbours
+    // decide. The surface runs across the direction the distance changes
+    // fastest in, estimated from the four cells beside.
+    let bend = |x: usize, y: usize| -> Option<bool> {
+        let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+        let across_x = (at(cx + 1.0, cy) - at(cx - 1.0, cy)).abs();
+        let across_y = (at(cx, cy + 1.0) - at(cx, cy - 1.0)).abs();
+        let (a, b) = if across_y >= across_x { (at(cx - 1.0, cy), at(cx + 1.0, cy)) } else { (at(cx, cy - 1.0), at(cx, cy + 1.0)) };
+        if a > 1e-9 && b > 1e-9 {
+            Some(true)
+        } else if a < -1e-9 && b < -1e-9 {
+            Some(false)
+        } else {
+            None
+        }
+    };
     let settled: Vec<bool> = undecided
         .iter()
         .map(|&(x, y)| {
+            if let Some(square) = bend(x, y) {
+                return square;
+            }
             let holds = |x: usize, y: usize| shape[x + y * w] != 0 && !undecided.contains(&(x, y));
             let beside = [
                 (x > 0).then(|| (x - 1, y)),

@@ -636,8 +636,15 @@ The form is first fitted with one-cell pieces, as in 7.1, but in two
 dimensions and with a finer $`8 \times 8`$ grid of samples per cell. Each
 cell gets an empty square, a full square or one of four half-square
 triangles, whichever disagrees least with the form. A cell exactly half
-full, where empty and full are equally wrong, is settled by its neighbours:
-it is filled if at least two of the cells beside it hold something. The
+full, where empty and full are equally wrong, is settled by which way the
+form's surface bends there. One cell either way along the surface from the
+cell's middle, the form is just outside on both sides on the top of a crown,
+where the surface bends away; there the cell is filled, or the outline would
+have a notch in it. Under a crown, as on the underside of an arch, the form
+is just inside on both sides; there the cell is left empty, or a square
+would hang below the soffit, which the corner search then turns into a
+point hanging down. Where the two sides disagree, as on a straight slope,
+the cell is filled if at least two of the cells beside it hold something. The
 boundary of this one-cell fit is a fine staircase with 45° corners that hugs
 the true outline, and the lattice points along it are the candidates.
 
