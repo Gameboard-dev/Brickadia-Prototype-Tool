@@ -452,6 +452,14 @@ about 3 ft at that scale, narrower than Kerr's 4 to 6 ft.
 
 ### 3.1 How big the player is
 
+> **Measured on 2026-11-17.** The user measured the player in the game: 25
+> cells tall (50 game units), legs and head 10 cells, 16 cells wide with
+> the arms, 13 cells of collision width. For an adult of 1.75 m that is
+> 7 cm to a cell. Figure scale in 3.2 is then 7 cm, not 6 cm, and its
+> column should be multiplied by about 0.86; today's furniture at 4 cm is
+> 1.75 times life beside the player, not 1.5. A step's height and the
+> steepest walkable slope are still to be measured.
+
 No public source found states the player's height. Brickadia's blog post
 on the avatar system gives no dimensions and says parts fit players "of
 any size and shape" ([Brickadia, player parts](https://brickadia.com/blog/the-new-avatar-system-player-parts/));

@@ -880,6 +880,15 @@ Four types: Lancet, Tracery, Perpendicular and Rose.
 
 ### 4.2 Data model
 
+> **Changed on 2026-11-17.** The user asked for the window as a furniture
+> kind sized by its box, with a head setting (Arched with a Pointiness
+> slider, Sloped, Flat), a lattice-density slider, and glass that is one
+> colour when small, abstract at medium size and a church picture when
+> large. The four kinds and the rose window are dropped. The README's
+> "Decisions at the end of phase 1" gives the whole decision. The glass
+> material, colour sets, lead and tracery drawing below still apply; the
+> `Form::Window` struct does not.
+
 The window is a form of its own, `Form::Window`, in the Forms menu beside
 Arch and Pillar, built by a new module `core/src/window.rs` (with
 `window/tracery.rs`, `window/glazing.rs`, `window/lead.rs`). It is not a

@@ -426,6 +426,13 @@ settings part.
 
 ### 2.7 Old save files
 
+> **Superseded on 2026-11-17.** The user ruled out any compatibility
+> layer: a save the current reader cannot read whole is refused outright,
+> with a message that it was made by an earlier version, and saves gain a
+> `version` line for that message (README, "Decisions at the end of
+> phase 1"). The table of what happens today still holds; the rules below
+> it do not.
+
 A save is a `.brz` prefab whose description holds, for each form, a line
 `[arcs form]`, a `place` line, a `paint` line, and the `key = value` lines
 of `report::spec_text` (see `store::describe` and `store::forms_in`). A

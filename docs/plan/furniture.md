@@ -29,6 +29,12 @@ section says so and why.
 
 ## Part 0. The kinds there are
 
+> **Decided on 2026-11-17.** Armchair, Coffee table, Sideboard, Kitchen
+> cabinet, Floor lamp (merged into one Lamp), Pendant, Stool and Candlestick
+> go; the stained-glass window becomes a furniture kind. The README's
+> "Decisions at the end of phase 1" gives the reasons. The table below is
+> the state before that decision.
+
 The user decides which kinds to keep. This list gives what each kind is
 today, what it shares with another kind, and whether the Victorian mansion
 would use it. "Mansion" means a room of a Victorian house would normally

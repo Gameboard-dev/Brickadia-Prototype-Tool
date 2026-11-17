@@ -146,6 +146,130 @@ The rug (`core/src/pattern.rs`) is the bar for intricacy throughout.
   (`state.rs`, `spec.rs` and `tree.rs` first).
 - The findings are reported before any large restructuring.
 
+## Decisions at the end of phase 1
+
+The user answered the phase-2 questions on 2026-11-17. Where these differ
+from a blueprint, these stand.
+
+### Saves
+
+- **No compatibility layer.** A save the current reader cannot read whole
+  is refused outright, with one message saying it was made by an earlier
+  version of Brickloft. This replaces rules 1 to 5 of removals.md §2.7:
+  - no Rule program form is skipped while the rest open;
+  - no `program` key or style value is read and ignored;
+  - no old form word is mapped to a new one in later phases (Bézier,
+    Grass, the potted plants).
+- Every save made before phase 2 carries a `program` line, so none of them
+  opens after phase 2. That follows from the decision.
+- The save text gains a `version` line. A missing or older version is
+  refused with that message, instead of the `unknown key` that would fall
+  out of the first line the reader no longer knows. The version goes up
+  whenever a phase changes what a save holds.
+- The reader's errors become one type, `ReadError`, in phase 2 (question 7),
+  because the refusal needs a message of its own.
+
+### Furniture
+
+- **The styles go, and the style word with them.** That means the Style
+  drop-down (Modern, Farmhouse, Classical, Rustic, Industrial, Random), the
+  style value in the save line, and the style word in MCP. MCP refuses the
+  word (question 5).
+- **Each kind keeps its own variations:** handles, legs, backs and the
+  like, as settings of that kind or choices by seed.
+- **Colours** are chosen by seed from colour-coordinated sets made for each
+  kind. The panel does not name the sets.
+- **The match button stays.** It copies the seed and the colours to the
+  other pieces.
+- **Near-duplicate and trivial kinds go.** The user asked for that rule
+  without choosing the kinds, so these are this plan's choices:
+
+| Removed | Why | What makes it now |
+|---|---|---|
+| Armchair | the sofa code with one seat | Sofa with **Seats** 1 |
+| Coffee table | the side table's function with another starting size | Side table, made low |
+| Sideboard | the cupboard code with a column of drawers | Cupboard, made low with drawers |
+| Kitchen cabinet | the cupboard code under a worktop; no planned build has fitted units | Cupboard |
+| Floor lamp | the table lamp's function with other proportions | **Lamp**, whose proportions follow its height |
+| Pendant | a shade on a rod; the chandelier already draws one when small | Chandelier, made small |
+| Stool | a board on four legs | Bar stool (phase 8), or Bench |
+| Candlestick | a few bricks | none |
+
+- **Kept:**
+  - **Storage:** Bookcase, Cupboard, Chest of drawers
+  - **Tables:** Dining table, Side table, Desk
+  - **Seating:** Chair, Bench, Sofa
+  - **Lights:** Lamp, Chandelier, Wall sconce
+  - **Beds:** Bed
+  - **Pictures:** Painting, Portrait
+- **Added later:**
+  - **Tiffany lamp:** a kind of its own, not a shade on Lamp (question 26).
+  - **Stained-glass window:** a furniture kind, not a form (below).
+  - **Four-poster bed** and **Bar stool**.
+
+### The stained-glass window
+
+The user asked for the window as a furniture item. This replaces the
+`Form::Window` of architecture.md §4.2, whose head was shaped by the
+three-point arch's dots.
+
+- **Size:** any width and height, set by the furniture box; the box's depth
+  is the glass's thickness.
+- **Head:** Arched, Sloped or Flat. A **Pointiness** slider sets the arched
+  head from a round arch (0) to a sharp lancet (100), and the pitch of a
+  sloped head. The arched head is drawn with the conic of architecture.md
+  §3, so it matches an arch built beside it.
+- **Lattice density:** a slider for the lead cames, saddle bars, armature
+  and, in an arched head, the tracery.
+- **Glass:** transparent and coloured, in the game's glass material, with
+  the colours chosen by seed. What the glass shows depends on the size:
+
+  | Size | Glass |
+  |---|---|
+  | small | one colour |
+  | medium | an abstract pattern |
+  | large | a church window's picture: figures and medallions |
+
+  - Starting thresholds come from architecture.md §4.5: one colour under
+    12 cells wide, a picture from 24 wide and 48 tall, abstract between.
+    They are to be judged on renders.
+  - A **Glass** setting can override the size rule: As its size has it,
+    One colour, Abstract, Picture.
+- **Dropped:** the four kinds (Lancet, Tracery, Perpendicular, Rose). The
+  head setting covers the first three, and tracery appears by size in an
+  arched head. The rose window is not among the user's heads.
+
+### The player
+
+The user measured the player in the game:
+
+| Measure | Microbricks | Game units |
+|---|---|---|
+| Height | 25 | 50 |
+| Legs | 10 | 20 |
+| Head | 10 (as given; to be confirmed) | 20 |
+| Width with arms | 16 | 32 |
+| Collision width | 13 | 26 |
+
+The code and victorian-mansion.md assumed about 30 cells. Furniture sizes,
+the maze and the mansion's scale take 25 from now on. A step's height and
+the steepest walkable slope (question 38) are still to be measured.
+
+### Worktrees
+
+- `brickloft-regions`: an agent is finishing and testing it on its own
+  branch. It is merged after phase 2, and only once its measurements show
+  it complete.
+- `brickloft-genui`: deleted. Its work was all in `generate/`, which goes.
+
+### Text to mesh
+
+The user's card is an RTX 4060 Ti with 8 GB, with 32 GB of system memory.
+The model is to be the most capable one that runs on that card, judged by
+published benchmarks against memory and size. A non-commercial licence is
+acceptable, since Brickloft is free and will never be sold. TRELLIS.2 does
+not fit, so trellis.md is being revised (question 31).
+
 ## What the research changed
 
 Findings that alter the plan as it was first written:
@@ -223,36 +347,18 @@ own questions.
 
 ### Before phase 2: removals
 
-1. **Which furniture to keep.** The Bookcase stays. The Victorian mansion
-   needs beds, seating, tables, lights and pictures. furniture.md Part 0 has
-   a note on each kind.
-   - **Storage:** Cupboard, Chest of drawers, Sideboard, Kitchen cabinet
-   - **Tables:** Dining, Coffee, Side, Desk
-   - **Seating:** Chair, Armchair, Stool, Bench, Sofa
-   - **Lights:** Table lamp, Floor lamp, Pendant, Chandelier, Wall sconce,
-     Candlestick
-   - **Beds:** Bed
-   - **Pictures:** Painting, Portrait
-   - (Potted plant, Hanging basket, Window box and Trellis move to Plant.)
-2. **The two unmerged worktrees from 2026-11-16.**
-   - `brickloft-regions` holds region-based fitting for imported meshes:
-     671 new lines, no tests. Commit it on its own branch to revisit after
-     TRELLIS, or discard it?
-   - `brickloft-genui` holds changes only to the deleted generator: discard
-     it?
-3. **A save holding a Rule program:** leave that form out with a message
-   (recommended), or refuse the whole file?
-4. **A furniture save made with a style:**
-   - Read the style word and ignore it. Pieces may then change their legs,
-     handles and frame. removals.md recommends this.
-   - Or keep a frozen copy of today's style tables, used only for reading,
-     so old pieces look as they did. furniture.md recommends this.
-5. **MCP:** keep accepting the style word in a furniture line (ignored), or
-   refuse it at once?
-6. **The "match" button:** keep it once styles go, copying the seed and
-   colours to the other pieces?
-7. **The reader's error type:** introduce one `ReadError` enum in phase 2,
-   or in phase 3?
+Questions 1 to 7 were answered on 2026-11-17. See "Decisions at the end
+of phase 1" above.
+
+1. Which furniture to keep: near-duplicate and trivial kinds go.
+2. The worktrees: regions is finished and tested by an agent, and genui is
+   deleted.
+3. A save holding a Rule program is refused whole.
+4. A save with a style is refused whole, like every save from before
+   phase 2.
+5. MCP refuses the style word.
+6. The match button stays.
+7. `ReadError` comes in phase 2.
 
 ### Before phase 5: fixes and organisation
 
@@ -281,7 +387,9 @@ own questions.
     - Is Papyrus wanted?
     - A colonnade (a count and spacing) on the form?
     - An entablature running out to meet the next pillar?
-17. **The window:**
+17. **The window** (now a furniture kind; see the decisions above):
+    - Does "sloped" mean a head of two slopes meeting at a point, or one
+      slope from side to side?
     - Chamfered stone bars?
     - Painted faces on figures?
     - Square-headed Victorian sashes in the same form?
@@ -308,8 +416,7 @@ own questions.
     - A full column under the statue?
     - An eagle as a sixth subject?
     - Verdigris as a material, or as a weathering amount?
-23. **Furniture:**
-    - Keep Coffee table and Armchair as kinds?
+23. **Furniture** (Coffee table and Armchair go; see the decisions above):
     - A Frame setting (wood or metal)?
     - Bar stool as a kind, or a Base setting on Stool?
     - Tilt-top as a tick?
@@ -322,9 +429,8 @@ own questions.
     - Curtains drawn as a choice?
     - The Elizabethan design?
     - Four-poster as a design on Bed rather than its own kind?
-26. **The Tiffany lamp:**
+26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
-    - Should Tiffany be a shade on the existing lamps rather than a kind?
 
 ### Before phase 7: prefab paste
 
@@ -375,8 +481,9 @@ own questions.
     - the brick budget
     - stability across versions, and MCP
     - the first version
-38. Before the interview: measure the player's height, a step's height and
-    the steepest slope a player can walk up, in the game.
+38. Before the interview: measure a step's height and the steepest slope a
+    player can walk up, in the game. The player's size is measured (above);
+    is the head 10 microbricks on its own?
 
 ## Phase order
 
