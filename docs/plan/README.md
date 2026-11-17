@@ -189,7 +189,6 @@ from a blueprint, these stand.
 | Removed | Why | What makes it now |
 |---|---|---|
 | Armchair | the sofa code with one seat | Sofa with **Seats** 1 |
-| Coffee table | the side table's function with another starting size | Side table, made low |
 | Sideboard | the cupboard code with a column of drawers | Cupboard, made low with drawers |
 | Kitchen cabinet | the cupboard code under a worktop; no planned build has fitted units | Cupboard |
 | Floor lamp | the table lamp's function with other proportions | **Lamp**, whose proportions follow its height |
@@ -204,6 +203,9 @@ from a blueprint, these stand.
   - **Lights:** Lamp, Chandelier, Wall sconce
   - **Beds:** Bed
   - **Pictures:** Painting, Portrait
+- **Brought back on 2026-11-18:** the **Coffee table**, at the user's
+  request, with a pane of glass in a wooden frame; its legs become pole or
+  round bricks in phase 8.
 - **Added later:**
   - **Tiffany lamp:** a kind of its own, not a shade on Lamp (question 26).
   - **Stained-glass window:** a furniture kind, not a form (below).
@@ -251,6 +253,38 @@ three-point arch's dots.
 - **Portraits vary their composition by seed:** the figure off-centre or
   turned, at more than one scale, in front of a scene.
 - **A Glow choice** for a lit picture, as one example has.
+
+### Paintings and statues from prompts
+
+The user decided this on 2026-11-18, after seeing the hand-drawn sketches.
+It replaces the drawn subjects of pictures-and-statue.md Parts 1 and 3.
+
+- **A painting comes from a prompt.** The local picture model of the
+  text-to-mesh service (Z-Image-Turbo) makes one picture from a brief,
+  such as "sea sunset, squids, purple sky". The picture is cut to the
+  painting's cells and colours and laid as pictures-and-statue.md Part 1
+  lays them, with split cells and stretched wedges along every edge
+  between colours and boxes inside, every brick coloured.
+  - **Presets:** a list of briefs the seed picks from, for a player who
+    does not want to write one. They include Van Gogh's manner ("thick
+    swirling brushstrokes, after The Starry Night"), a city, a Christmas
+    scene, seascapes and landscapes.
+  - **The drawn subjects go:** the sunset, landscape and abstract in
+    `pictures.rs` today, and the seventeen planned.
+  - **Every machine builds the same bricks.** The picture is kept in
+    the imports folder under a name made from its content, as a mesh is,
+    and the save names that file.
+  - **A picture file works without the service.** A PNG or JPEG dropped
+    or pasted becomes a painting, so a player without the graphics card
+    can still make one.
+- **A statue comes from a prompt** through the mesh model, as any
+  generated mesh does, onto an optional plinth. The planned statue with
+  its subject and pose sliders (Part 3) is dropped.
+- **When:** both need the service, so they move from phase 6 to phase 9.
+  The triangle laying of Part 1 is built in phase 6 against picture
+  files, so phase 9 only adds the prompt.
+- **Still open:** do portraits go the same way, or stay as the drawn
+  cartoon characters of Part 2?
 
 ### The barrel
 
@@ -540,12 +574,13 @@ of phase 1" above.
 6. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
-   - Paintings, portraits, the statue.
+   - Portraits; the triangle laying for paintings, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
 7. **Prefab paste** with the list of missing bricks.
 8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
    bar stool, tables and plants that use them.
-9. **The TRELLIS.2 service** and the PROMPT bar.
+9. **The TRELLIS.2 service** and the PROMPT bar; paintings and statues
+   from prompts.
 10. **The Victorian mansion,** after the interview.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP

@@ -38,6 +38,14 @@ pictures, and quote both rounds.
 
 ## Part 1. Paintings
 
+> **Changed on 2026-11-18 by the user.** The picture now comes from a
+> prompt, through the local picture model of trellis.md, or from a
+> picture file. The drawn subjects below are dropped. What stays is how a
+> picture is laid in bricks: the split cells, the stretched wedges and the
+> tests of the share of triangles. The input becomes a picture cut to the
+> cells and colours instead of drawn outlines. See the README, "Paintings
+> and statues from prompts".
+
 > **Changed on 2026-11-17, after the user saw the sketches.** The first
 > sketches were drawn almost entirely in square cells, and the user judged
 > them dull. The user's own example pictures (1.1) are drawn with
@@ -1073,6 +1081,10 @@ By the inner width (a portrait is taller than wide):
 ---
 
 ## Part 3. Statue
+
+> **Dropped on 2026-11-18 by the user.** A statue is made from a prompt by
+> the mesh model instead (README, "Paintings and statues from prompts").
+> The research below is kept for its notes on what reads at brick scale.
 
 ### 3.1 Research summary
 
