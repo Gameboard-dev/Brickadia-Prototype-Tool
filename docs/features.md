@@ -262,7 +262,7 @@ an angle is copied as a grid of its own, frozen in place.
 | **Ctrl+C** | copies the form being edited, and any others marked `+`, as a Brickadia prefab (`brickloft-build.brz`) on the clipboard |
 | **Shift + click** another form | picks it as well as the one being edited (it is marked `+`), or lets it go |
 | **Ctrl+A** | marks every form |
-| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on |
+| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on; a `.glb`, `.obj` or `.ply` file copied in a file manager is opened as a new Imported form |
 | **Ctrl+D** | duplicates the form being edited, as **Duplicate** does, without using the clipboard |
 
 The prefab carries each form's bricks, colours, place and grid, and, in its
@@ -887,10 +887,12 @@ takes no added points.
 
 <img src="images/mesh/editor.png" width="700" alt="The editor with a figure built from a mesh file: a head with brown hair, a red shirt, blue trousers, standing on a green disc, with the Imported form's settings in the panel">
 
-**Imported** builds a 3D model made in another program. Type or paste
-the file's path into the box and press Enter, or drop the file on the
-window. A file dropped while another form is being edited is added to
-the workspace as a new form. How the bricks are chosen is in
+**Imported** builds a 3D model made in another program. Drop the file on
+the window, or copy it in a file manager and press Ctrl+V in the editor.
+Either works whichever form is being edited: the mesh is added to the
+workspace as a new form, and its settings are then in the panel like any
+other form's. Imported is not in the Form menu, since a mesh form is made
+by opening a file. How the bricks are chosen is in
 [algorithm.md](algorithm.md), section 7.13.
 
 Three kinds of file are read. What is read of each is its triangles and

@@ -426,7 +426,6 @@ pub struct State {
     pub new_folder: String,
     pub store_note: String,
     /// the path typed for a mesh file to open (see [`State::open_mesh`])
-    pub mesh_path: String,
     /// the folders and the chosen folder's forms, read when they may have
     /// changed and not on every frame
     pub folders: Vec<String>,
@@ -658,7 +657,6 @@ impl State {
             save_name: String::new(),
             new_folder: String::new(),
             store_note: String::new(),
-            mesh_path: String::new(),
             folders: Vec::new(),
             forms: Vec::new(),
             built_from: None,
@@ -1514,7 +1512,30 @@ impl State {
         self.scene += 1;
     }
 
-    /// A file dropped on the window: opened as a mesh. It becomes the mesh
+    /// A file dropped on the window or pasted with Ctrl+V, whichever form
+    /// is being edited: a prefab's forms are pasted, a mesh is opened as a
+    /// new Imported form, and any other file is refused with a notice.
+    /// (There is no pane for opening a file: these two gestures are the
+    /// way in, so they take both kinds.)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_file(&mut self, path: &std::path::Path) {
+        let kind = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        match kind.as_str() {
+            "brz" => match crate::brz::read_file(path) {
+                Ok(forms) => {
+                    self.record();
+                    let count = forms.len();
+                    self.paste(forms);
+                    self.toast = Some((format!("Pasted {count} form{}", if count == 1 { "" } else { "s" }), None));
+                }
+                Err(why) => self.alert = Some(("Cannot paste", why)),
+            },
+            "glb" | "obj" | "ply" => self.drop_mesh(path),
+            _ => self.alert = Some(("Cannot open the file", format!("{} is not a prefab (.brz) or a mesh (.glb, .obj or .ply)", path.display()))),
+        }
+    }
+
+    /// A mesh dropped or pasted: opened as a mesh. It becomes the mesh
     /// of the form being edited if that is an Imported form still waiting
     /// for its file, and a new form otherwise.
     pub fn drop_mesh(&mut self, path: &std::path::Path) {

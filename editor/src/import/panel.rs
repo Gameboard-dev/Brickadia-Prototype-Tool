@@ -1,5 +1,6 @@
-//! The side panel's settings for an Imported form: the file, its size,
-//! which way is up in it, and how it is turned into bricks.
+//! The side panel's settings for an Imported form: its size, which way is
+//! up in the file, and how it is turned into bricks. The file itself comes
+//! by being dropped on the window or pasted (see `State::take_file`).
 //!
 //! In a file of its own beside the readers, and not in `crate::panel` with
 //! the other forms' settings, so that this form can be changed without
@@ -14,26 +15,13 @@ use brickloft_core::mesh::{Fitter, Up};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
 pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
-    // the file: a path typed or pasted, opened by the button or by Enter
-    let mut open = false;
-    ui.horizontal(|ui| {
-        let typed = ui.add(egui::TextEdit::singleline(&mut state.mesh_path).hint_text("Path of a .glb, .obj or .ply file").desired_width(170.0)).on_hover_text(help("import_file"));
-        open = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        open |= ui.button("Open").on_hover_text(help("import_file")).clicked();
-        hint(ui, help("import_file"));
-    });
-    if open && !state.mesh_path.trim().is_empty() {
-        let path = state.mesh_path.clone();
-        state.open_mesh(&path, false);
-    }
     match (&state.spec.import.mesh, state.spec.import.name.is_empty()) {
         (Some(mesh), _) => {
             let turned = if mesh.turned > 0 { format!(", {} of them turned over to face outwards", mesh.turned) } else { String::new() };
             ui.label(format!("{} triangles{turned}. {}", mesh.triangles(), if mesh.coloured() { "It has colours of its own." } else { "It has no colours of its own." }));
         }
-        (None, true) => {
-            ui.label("No file yet. Type or paste a file's path above, or drop the file on the window.");
-        }
+        // (a form with no mesh named is one Claude added without a file: it has nothing to say)
+        (None, true) => {}
         (None, false) => {
             ui.colored_label(Color32::from_rgb(255, 120, 100), help("import_missing"));
         }

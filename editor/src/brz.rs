@@ -405,31 +405,34 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Placed>, String> {
     Ok(forms)
 }
 
-/// The forms in the .brz file on the clipboard. `Ok(None)` if what is on the
-/// clipboard is not a .brz file at all, which is nothing to complain about.
-pub fn paste() -> Result<Option<Vec<Placed>>, String> {
-    let Some(path) = file_on_clipboard() else { return Ok(None) };
+/// The forms in a .brz file on disk, to paste.
+pub fn read_file(path: &std::path::Path) -> Result<Vec<Placed>, String> {
     let name = path.display();
-    let size = std::fs::metadata(&path).map_err(|e| format!("{name} cannot be read: {e}"))?.len();
+    let size = std::fs::metadata(path).map_err(|e| format!("{name} cannot be read: {e}"))?.len();
     if size > MAX_FILE {
         return Err(format!("{name} is {size} bytes, more than a paste will read"));
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("{name} cannot be read: {e}"))?;
-    read(&bytes).map(Some).map_err(|e| format!("{name} cannot be pasted: {e}"))
+    let bytes = std::fs::read(path).map_err(|e| format!("{name} cannot be read: {e}"))?;
+    read(&bytes).map_err(|e| format!("{name} cannot be pasted: {e}"))
 }
 
-/// The first .brz file among the files on the clipboard.
+/// The kinds of file the editor takes, dropped or pasted: a prefab, or a
+/// mesh. Both are taken whichever form is being edited (see
+/// `State::take_file`).
+pub const TAKEN: [&str; 4] = ["brz", "glb", "obj", "ply"];
+
+/// The first file among the files on the clipboard that is one of [`TAKEN`].
 #[cfg(windows)]
-fn file_on_clipboard() -> Option<std::path::PathBuf> {
+pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
     use clipboard_win::{formats, Clipboard, Getter};
     let _open = Clipboard::new_attempts(10).ok()?;
     let mut files: Vec<String> = Vec::new();
     formats::FileList.read_clipboard(&mut files).ok()?;
-    files.into_iter().map(std::path::PathBuf::from).find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("brz")))
+    files.into_iter().map(std::path::PathBuf::from).find(|f| f.extension().is_some_and(|e| TAKEN.iter().any(|t| e.eq_ignore_ascii_case(t))))
 }
 
 #[cfg(not(windows))]
-fn file_on_clipboard() -> Option<std::path::PathBuf> {
+pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
     None
 }
 

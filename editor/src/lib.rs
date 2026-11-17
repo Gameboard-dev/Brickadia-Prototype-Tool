@@ -248,7 +248,8 @@ pub fn run_form(form: usize, claude: bool) {
     // the listener Claude reaches the editor through, while the player has it switched on
     #[cfg(not(target_arch = "wasm32"))]
     let mut claude: Option<mcp::Server> = None;
-    if form < state::FORMS.len() {
+    // (only a form the menu offers: an Imported form is made by opening a mesh)
+    if form < state::IMPORTED {
         state.form = form;
         state.preset();
     }
@@ -277,7 +278,7 @@ pub fn run_form(form: usize, claude: bool) {
     window.render_loop(move |mut frame| {
         #[cfg(not(target_arch = "wasm32"))]
         for path in dropped.take() {
-            state.drop_mesh(&path);
+            state.take_file(&path);
         }
         camera.set_viewport(frame.viewport);
         let mut asked = panel::Asked::default();
@@ -461,16 +462,9 @@ pub fn run_form(form: usize, claude: bool) {
                     }
                     #[cfg(not(target_arch = "wasm32"))]
                     Key::V if held => {
-                        match brz::paste() {
-                            Ok(Some(forms)) => {
-                                state.record();
-                                let count = forms.len();
-                                state.paste(forms);
-                                state.toast = Some((format!("Pasted {count} form{} from the clipboard", if count == 1 { "" } else { "s" }), None));
-                            }
-                            // not a .brz file on the clipboard: nothing to paste
-                            Ok(None) => {}
-                            Err(why) => state.alert = Some(("Cannot paste", why)),
+                        // (a clipboard holding no prefab or mesh file has nothing to paste)
+                        if let Some(path) = brz::file_on_clipboard() {
+                            state.take_file(&path);
                         }
                         true
                     }

@@ -664,3 +664,23 @@ fn which_way_is_up_is_told_from_a_mesh_a_network_made_and_else_from_what_it_stan
     let ball = made::sphere(12).parts(10.0);
     assert_eq!((guess_up(&ball), up_of(&ball, Kind::Glb), up_of(&ball, Kind::Ply)), (None, Up::Y, Up::Z));
 }
+
+#[test]
+fn a_mesh_dropped_or_pasted_is_a_new_form_whichever_form_is_edited_and_another_file_is_refused() {
+    use crate::state::{State, CUBE, IMPORTED};
+    let from = scratch("take");
+    let path = from.join("ball.ply");
+    std::fs::write(&path, ply(&ball(), true)).unwrap();
+    let mut state = State::new();
+    state.form = CUBE;
+    state.preset();
+    state.take_file(&path);
+    // the cube stays, and the mesh is a form beside it, being edited
+    assert_eq!((state.form, state.others.len()), (IMPORTED, 1));
+    assert!(state.alert.is_none() && !state.spec.import.name.is_empty());
+    let text = from.join("notes.txt");
+    std::fs::write(&text, "not a mesh").unwrap();
+    state.take_file(&text);
+    assert!(state.alert.as_ref().is_some_and(|(title, _)| *title == "Cannot open the file") && state.others.len() == 1);
+    let _ = std::fs::remove_dir_all(&from);
+}

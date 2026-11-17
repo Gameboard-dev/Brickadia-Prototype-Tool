@@ -268,12 +268,14 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let before = state.form;
         helped(ui, help("form"), |ui| {
             ComboBox::from_label("Form").selected_text(FORMS[state.form]).show_ui(ui, |ui| {
-                for (i, name) in FORMS.iter().enumerate() {
+                // (not Imported: a mesh is opened by dropping or pasting its file, and its form is then editable like any other)
+                for (i, name) in FORMS[..IMPORTED].iter().enumerate() {
                     ui.selectable_value(&mut state.form, i, *name);
                 }
             })
             .response
         });
+        helped(ui, help("import_file"), |ui| ui.label("Drop or paste a .glb, .obj or .ply file to build it."));
         if state.form != before {
             // a tree's colours are for a tree's parts: they go when it does (and a maze's with the maze)
             // (and a bookcase's for its wood and its books)

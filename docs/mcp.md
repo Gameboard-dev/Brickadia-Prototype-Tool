@@ -372,8 +372,8 @@ with the reason and what to change.
 A model from a file is the form `imported`, and its own settings are one
 line of text, `import`: `name,up,fitter,loose,colours,smooth`, of which
 only the name is needed. The name is one that `list_meshes` gives. A mesh
-file gets into that list when you open it in the editor, by typing its
-path in the panel or dropping it on the window, which copies it into the
+file gets into that list when you open it in the editor, by dropping it
+on the window or pasting it with Ctrl+V, which copies it into the
 editor's imports folder under a name made from its content. Claude
 cannot open a file, and cannot name one anywhere else: a name is sixteen
 hexadecimal digits and `.glb`, `.obj` or `.ply`, and anything else is
