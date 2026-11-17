@@ -244,7 +244,7 @@ three-point arch's dots.
 ### Pictures, after the user saw the sketches
 
 - **Paintings and portraits are drawn with triangles,** as the user's
-  example prefabs in `Brickadia/Examples/` are. In those, 58% to 84% of
+  example prefabs in `Brickadia/Examples/` are. In those, 65% to 84% of
   the bricks are wedges or ramps in the picture plane, many stretched to
   shallow slopes. The sketches were almost all squares. See the notes at
   the head of pictures-and-statue.md Parts 1 and 2.

@@ -1,6 +1,6 @@
 # Blueprint: furniture without styles, round bricks, grand pieces and pasted prefabs
 
-This blueprint covers seven pieces of work on furniture and on the bricks
+This blueprint covers eight pieces of work on furniture and on the bricks
 furniture is made of. All lengths are in cells (microbricks). Furniture is
 built at about 4 cm to a cell, one and a half times life beside a figure
 (the comment on `Furniture::usual_size` in
@@ -18,6 +18,7 @@ below is turned into cells at that scale.
 | [5. Four-poster beds](#part-5-four-poster-beds) | `Kind::FourPoster` | Four designs: Elizabethan, Full tester, Half tester, Canopy. Georgian and Victorian full testers are one design with a **Posts** setting. |
 | [6. Stained-glass (Tiffany) lamp](#part-6-the-stained-glass-tiffany-lamp) | `Kind::Tiffany` | Three shade forms (Cone, Dome, Irregular) and three glazings (Geometric, Dragonfly, Wisteria), drawn on the unrolled shade and cut along lathe bricks. |
 | [7. Prefab paste](#part-7-prefab-paste-and-the-missing-brick-registry) | `Form::Pasted`, `PasteError`, `missing-bricks.txt` | Any Brickadia prefab pastes as a frozen group of bricks that can be moved, turned and repainted. Unknown assets are dropped, named in one message, and added to a sorted list in `Documents/brickloft/`. |
+| [8. The barrel](#part-8-the-barrel) | `Kind::Barrel`, half-cell nudges | The user's example rebuilt by rule: staves with a bevelled chime, hoops and rims half a cell proud, heads set half a cell in. From 15 cells across the staves bulge in stretched wedges, and the hoops grow from one pair to three. A bung from 12 across, and a tick to lay it on its side. |
 
 Agent B's blueprint (`docs/plan/plants.md`) moves the potted plant, the
 hanging basket, the window box and the trellis out of Furniture; they are
@@ -69,6 +70,7 @@ hold one; the mansion blueprint is still to be written after the interview.
 | Bar stool (new, Part 3) | Seating | pole, round seat, footring | no: a Victorian house has no bar; it is wanted for other builds |
 | Four-poster bed (new, Part 5) | Beds | posts, tester, curtains | yes: principal bedrooms |
 | Tiffany lamp (new, Part 6) | Lights | leaded glass shade on a bronze base | yes, late Victorian rooms: Tiffany Studios lamps date from about 1900 |
+| Barrel (new, Part 8) | Storage | staves, hoops and two heads, standing or on its side | yes: cellar, kitchen, stable yard |
 
 Two kinds overlap in code and in what they make. The armchair is the sofa
 with one seat (`seating::sofa` takes `Kind::Armchair` only to set the
@@ -1836,3 +1838,317 @@ with `TooManyBricks`, which names the count and the limit.
    message, or an MCP tool), or is the file enough for the user's lookup?
 4. Should a pasted group be editable brick by brick (delete or repaint one
    brick), or only as a whole?
+
+---
+
+## Part 8. The barrel
+
+> **Asked for on 2026-11-17,** with an example prefab the user built in
+> the game (`Brickadia/Examples/Clipboard_2026-11-17_22-40-29.brz`,
+> outside the repo). The design rebuilds that example by rule, so that a
+> box of the example's size gives the example, and lets the barrel bulge,
+> gain hoops and a bung as it is made larger.
+
+### 8.1 Research summary
+
+#### The example, layer by layer
+
+The prefab was read brick by brick with a dump tool outside the repo.
+Each brick's asset, size, direction and rotation was turned into a corner
+mask with the tables `orient::Solver` uses. It is 146 bricks in two
+colours, all plastic: brown (117, 88, 75) for the staves and the two
+heads, dark grey (56, 56, 56) for the hoops. Across its hoops it is 9 by
+9 cells and it is 11 tall; across its staves it is 8 by 8, which is the
+"8 by 8 by 10" the README quotes.
+
+Its bricks lie on three lattices half a cell apart. The hoops and rims
+(80 bricks) are on the world's cells; the staves (48) are moved half a
+cell along x and along y; the two heads (18) are moved half a cell up.
+Rings of an even and an odd width can share one middle only this way, and
+it is what lets the hoops stand half a cell proud of the staves and the
+heads sit half a cell into the rims.
+
+| Height, cells | Part | Colour | Across, cells | Bricks | How it is built |
+|---|---|---|---|---|---|
+| 0 to 1 | rim (head hoop) | grey | 7, with a hole of 5 | 16 | a ring: cubes 3 long on the four sides, and at each corner three 1-cell wedges, which make a 45° side 2 cells long outside and 1 cell long inside |
+| ½ to 1½ | floor (head) | brown | 5 | 9 | a disc with each corner cut by one 1-cell wedge, set half a cell up into the rim |
+| 1 to 3 | chime | brown | 6 at its foot to 8 at its top | 16 | the bevel of the staves' ends: on each flat side a wedge lying on its side (2 by 1 by 2), on each 2:1 side a triangle-corner wedge (2 by 1 by 2), and on each diagonal a half-outer-corner wedge (2 by 2 by 2) |
+| 3 to 4 | quarter hoop | grey | 9, with a hole of 7 | 24 | a ring whose outline turns through a 2:1, a 1:1 and a 1:2 wedge at each corner |
+| 4 to 7 | belly | brown | 8, with a hole of 6 | 16 | staves 3 tall: cubes on the flat sides, a 2:1 and a 1:2 wedge outside each corner, a 1-cell wedge inside |
+| 7 to 11 | the same four parts, mirrored | | | 24, 16, 9, 16 | |
+
+The barrel is hollow: the staves are one cell thick, and the heads close
+it. Its side view, as the widest point of each half layer, is:
+
+| Height | 0 to 1 | 1 to 1½ | 1½ to 2 | 2 to 2½ | 2½ to 3 | 3 to 4 | 4 to 7 | 7 to 11 |
+|---|---|---|---|---|---|---|---|---|
+| Width, cells | 7 | 6½ | 7 | 7½ | 8 | 9 | 8 | mirrored |
+
+A section through every half layer and a shaded picture of the rebuilt
+example were made outside the repo for the user to compare with the game.
+
+Two of its wedges are kinds the furniture code does not name anywhere
+today: the triangle corner (`Kind::Tet`) and the half outer corner
+(`Kind::HalfOuter`). Both are in [shapes.rs](../../core/src/shapes.rs),
+and the lathe fitter already lays half outer corners where two rings meet
+in a crease (`fit_lathe`).
+
+#### The round outlines are the user's choice, not the closest fit
+
+Each ring of the example has a plan outline of its own. The table compares
+each with the outline the planar fitter gives for a circle of the same
+width (`fit_planar` with `brick_cost` 0, run outside the repo), by the
+area where each disagrees with a true circle:
+
+| Across | The example's outline | Disagreement, cells² | `fit_planar`'s outline | Disagreement, cells² |
+|---|---|---|---|---|
+| 5 | corners cut 1 at 45° | 3.36 | squares only | 2.46 |
+| 7 | corners cut 2 at 45° | 2.51 | 2:1 and 1:2 | 1.64 |
+| 8 | 2:1 and 1:2 | 1.73 | the same | 1.73 |
+| 9 | 2:1, 1:1 and 1:2 | 4.71 | 3:1 and 1:3 | 2.64 |
+
+At 8 cells the user's outline is the fitter's. At 5, 7 and 9 it fits a
+circle less closely and has more, evener facets: the 9-cell hoop has
+twelve sloped sides of nearly one length, where the fitter's has eight,
+four of them long. The user judges by eye, so the outlines up to 9 cells
+are taken from the example as a table (8.3, step 4), and the fitter is
+used only above that.
+
+#### Real barrels
+
+A Bordeaux barrique is 940 to 945 mm long, 550 to 555 mm across the head
+and 690 to 695 mm across the bilge
+([uncork.biz](https://uncork.biz/tidbits4.aspx)). Its head is 0.80 of its
+bilge, and its length is 1.36 times its bilge. The example's ratios are
+0.75 (the chime's foot, 6, over the belly, 8) and 1.375 (11 over 8): the
+user drew a barrique's proportions.
+
+The names used below are the cooper's
+([World Cooperage, "The anatomy of a wine barrel"](https://www.worldcooperage.com/?p=671)).
+The **staves** form the sides. The **heads** are the flat ends, held in a
+groove cut inside the staves near their ends (the croze). The **chime**
+is the bevelled edge the stave ends make, and the **bilge** is the widest
+part. Hoops are named by place: head hoops at the ends, bilge hoops
+nearest the belly, and quarter hoops between the two. The bung hole is
+drilled in one stave, the bung stave, at the bilge. The example has head
+hoops (its rims) and one pair of quarter hoops, which is all an 11-cell
+barrel has room for.
+
+At furniture scale (4 cm a cell) a barrique is 17 cells across and 24
+tall. The example, at 36 by 44 cm, is a small cask, a keg beside a figure
+25 cells tall.
+
+### 8.2 Data model
+
+`Kind::Barrel` is `"barrel"` in saves and "Barrel" in the Storage group.
+Its usual size is 9 × 9 × 11, the example's.
+
+| Setting | Field | Meaning |
+|---|---|---|
+| **Hoops** (number) | `count` | pairs of hoops besides the two head hoops; 0 for as many as the length gives (8.3, step 3), at most 4 |
+| **On its side** (tick) | `extra` | lying, with its axis along the longer of width and depth |
+
+There are no drop-downs. The seed picks which stave holds the bung and,
+from 24 cells across, which staves take the second wood. The colour
+numbers are furniture's: `WOOD` for the staves and heads, `PANEL` for the
+bung and the second wood, `METAL` for the hoops.
+
+The half-cell offsets need one new field, because a `CellBrick` starts on
+a whole cell and every brick of a piece is on one lattice today:
+
+```rust
+// proposed: on furniture::Lay and furniture::Model, parallel to `bricks`
+/// Per brick, bit k set moves it half a cell up axis k. Empty for every
+/// kind but the barrel, which then pays nothing.
+pub nudges: Vec<u8>,
+```
+
+The file writer adds one game unit along each set axis to the position
+`Solver::place` gives (`brick_for` in [brz.rs](../../editor/src/brz.rs)).
+The renderer moves the brick's instance by half a cell, and
+`Model::distance` moves the point by the opposite half cell before it
+asks the brick. Bricks with different nudges are never joined into one,
+and a quarter turn of the piece permutes the bits as it permutes the
+axes.
+
+Whole cells everywhere would double every step: an 8-cell barrel's hoops
+would stand a cell proud, a quarter of its radius, where the example's
+stand an eighth. Without the field the design falls back to that (8.3,
+step 10). Whether the field is worth carrying through the editor is open
+question 1.
+
+The profile is plain data, worked out once per piece:
+
+```rust
+// proposed: core/src/furniture/barrel.rs
+struct Profile {
+    /// across the hoops, the staves at the bilge, and the staves' ends, in cells
+    hoops: i32,
+    bilge: i32,
+    ends: i32,
+    /// from the bottom, each stretch of staves: its first and last layer, and how
+    /// far in its outline is at its foot and at its top, in cells from the bilge
+    stretches: Vec<(i32, i32, i32, i32)>,
+    /// each hoop's first layer and height, the head hoops included
+    bands: Vec<(i32, i32)>,
+}
+```
+
+### 8.3 Algorithm
+
+The box is $`W \times D \times H`$. Upright, the barrel's width is
+$`d = \min(W, D)`$ and its length is $`L = H`$. On its side, its axis
+runs along the longer of $`W`$ and $`D`$, which is then $`L`$, and $`d`$
+is the smaller of the other two sides. The barrel is laid upright along z
+with its middle on the box's axis, then turned (step 9).
+
+1. **Widths.** The hoops are $`d`$ across. The bilge is a cell less,
+   $`B = d - 1`$, with the staves nudged half a cell along both axes
+   across. The chime's inset is
+
+   ```math
+   c = \max(1, \mathrm{round}(0.1\,B))
+   ```
+
+   cells each side, which gives the barrique's head of 0.8 of its bilge,
+   so the staves' ends are $`E = B - 2c`$ across. The head hoops are
+   $`E + 1`$ across with a hole of $`E - 1`$, and the heads are $`E - 1`$
+   across, nudged half a cell into the barrel. For the example's box,
+   $`d = 9`$, that is $`B = 8`$, $`c = 1`$, $`E = 6`$, head hoops of 7 and
+   heads of 5.
+2. **The chime.** The head hoops are the bottom and top layers. Above the
+   bottom one, the chime takes the staves out one cell over two layers
+   (layers 1 to 3), the example's 1:2 bevel, mirrored at the top.
+3. **Hoops along the length.** A hoop is `share(d, 0.06, 1, 3)` layers
+   tall (`parts::share`: 6% of the width, from 1 to 3). There is 1 pair of
+   hoops under $`L = 16`$, 2 pairs under 40 and 3 from 40, unless
+   **Hoops** says otherwise. The quarter
+   hoops stand on the chime's top. The bilge hoops stand either side of a
+   level belly $`g = \max(3, \mathrm{round}(0.16\,L))`$ layers long, made
+   even or odd with $`L`$ so that it is centred. With one pair the
+   quarter hoops are the bilge hoops, and the belly runs between them: for
+   the example, layers 4 to 7. A third pair stands at the step boundary
+   (step 5) nearest the middle of the stretch between quarter hoop and
+   bilge hoop. A hoop stands half a cell proud of the staves under it on
+   each side and replaces them in its layers, as in the example.
+4. **Plan outlines.** A ring or disc of width $`n`$ has the outline
+   `circle(n)`. For $`n \le 9`$ it comes from a table: the example's
+   outlines for 5, 7, 8 and 9 (8.1), and corners cut 1 and 2 at 45° for
+   4 and 6. Above 9 it is the outline `fit_planar` fits to a circle,
+   computed once per width and cached, as Part 1 caches round fallbacks.
+5. **The bulge.** The other $`c - 1`$ cells of inset lie between the
+   quarter hoop and the bilge hoop, as steps of one cell each. The bilge
+   is taken as a parabola in the inset, so the boundary after the $`k`$-th
+   step, as a share $`s_k`$ of that stretch measured from the quarter hoop,
+   is where the parabola has $`c - 1 - k`$ cells left to fall:
+
+   ```math
+   s_k = 1 - \sqrt{\frac{c - 1 - k}{c - 1}}, \qquad k = 1, \dots, c - 1
+   ```
+
+   The boundaries are rounded to whole layers. Each step is a sloped ring
+   one cell deep and as tall as the layers between two boundaries, so its
+   pieces are wedges stretched 3, 4 or more to 1: steeper near the ends,
+   shallower near the bilge, which draws the bulge.
+6. **Laying the staves.** A level stretch is a wall, with `circle(n)`
+   outside and `circle(n - 2t)` inside, where the wall's thickness $`t`$
+   is the hoop's height of step 3: one cell under 25 across. Its flat runs
+   are cubes and its sloped sides upright wedges, each as tall as the
+   stretch, as the example's belly is laid. A sloped stretch (the chime or
+   a step) is the chamfer `fit_stack::grow` builds between `circle(n)` and
+   the outline one cell in: a wedge lying on its side along each flat run,
+   a triangle corner under each sloped side, and a corner piece where two
+   meet. The example's chime is that chamfer with a half outer corner at
+   each diagonal. The stretches between hoops are laid separately, so no
+   stave brick reaches into a hoop's layers. Fitting the whole stave body
+   with `fit_lathe` was weighed and not chosen: it fits its own circles,
+   and so would not give the 7- and 9-cell outlines of the table.
+7. **Hoops and heads.** A hoop or head hoop is a ring between `circle(n)`
+   and `circle(n - 2)`, one brick tall per hoop height. A head is a disc
+   of `circle(E - 1)`. From 16 cells across the heads are laid as boards
+   across, alternating `WOOD` and `PANEL`; below that, in one wood.
+8. **The bung,** from 12 cells across. Upright, it is a cube of `PANEL`, 1
+   cell, or 2 from 24 across, standing half a cell proud of the top head
+   at 0.6 of the head's radius from its middle, on a side the seed picks.
+   On its side, it is on the bung stave at the middle of the bilge, facing
+   up.
+9. **On its side.** The bricks are turned a quarter about the horizontal
+   axis across the box (`shapes::compose` and `transform_mask`), their
+   nudges permuted, and moved so that the bilge hoops rest on the floor.
+   From 12 across, two chocks (wedges of `WOOD` 2 cells long, their
+   slopes against the barrel) lie under the quarter hoops, so that it
+   does not look as if it could roll.
+10. **Without nudges.** Every half-cell step becomes a whole cell: staves
+    $`d - 2`$ across, hoops a cell proud, the head hoops flush with the
+    chime's foot, and heads two cells narrower than that. This is the form
+    built until the field of 8.2 exists.
+
+What the rules give, upright:
+
+| Box, across × tall | Bilge | Inset $`c`$ | Ends | Head hoops | Hoop pairs | Steps each end after the chime |
+|---|---|---|---|---|---|---|
+| 9 × 11, the example | 8 | 1 | 6 | 7 | 1, at layers 3 and 7 | none: belly 4 to 7 |
+| 13 × 18 | 12 | 1 | 10 | 11 | 2 | none: belly 7 to 11 |
+| 17 × 24, a barrique | 16 | 2 | 12 | 13 | 2 | one of 5 layers (5:1) |
+| 24 × 33 | 23 | 2 | 19 | 20 | 2 | one of 9 layers (9:1) |
+| 40 × 55 | 39 | 4 | 31 | 32 | 3, each 2 tall | three, of 3, 4 and 7 layers, with the middle hoop between the second and third |
+
+### 8.4 Existing modules to reuse
+
+| Module | What is reused |
+|---|---|
+| [furniture.rs](../../core/src/furniture.rs) | `Lay::block`, `Lay::piece`, `mask_of`, `shared`; `Kind`, `KINDS` and `GROUPS` gain the barrel |
+| [furniture/parts.rs](../../core/src/furniture/parts.rs) | `Room`, `share`, `centred`. `octagon` draws the 7-cell outline (cut 2) but cuts a 5-cell one by 2 where the example cuts it by 1, so the table of step 4 replaces it for the barrel. `ring` is a sloped band round a rectangle, not round enough. |
+| [furniture/storage.rs](../../core/src/furniture/storage.rs) | none of its code: the barrel joins its group in the menu and has a file of its own, `barrel.rs` |
+| [shapes.rs](../../core/src/shapes.rs) | `Kind::Ramp`, `Kind::Tet`, `Kind::HalfOuter`, `transform_mask`, `compose` |
+| [fit_planar.rs](../../core/src/fit_planar.rs) | the circles above 9 cells |
+| [fit_stack.rs](../../core/src/fit_stack.rs) | `grow`, for the chime and the steps |
+| [editor/src/brz.rs](../../editor/src/brz.rs) | `brick_for`, with the nudge added to its position |
+
+### 8.5 How detail scales with size
+
+| Across | What appears |
+|---|---|
+| under 5 | a cylinder of whole cells with a dark band at each end |
+| 5 to 11 | the example's form: head hoops, a chime, one pair of hoops (two once 16 tall) |
+| 12 to 15 | a bung; chocks when on its side |
+| 16 to 23 | the bulge, one stretched step each end; heads in boards |
+| 24 to 39 | two-cell bungs; staves in two woods; hoops and walls two cells thick from 25 |
+| 40 and over | two or more steps each end; three pairs of hoops once 40 tall |
+
+### 8.6 Test plan
+
+1. **The example's box gives the example.** At 9 × 9 × 11: the side
+   view's width for every half layer is the table of 8.1; the plan
+   outlines of the head hoops, heads, quarter hoops and belly are the
+   example's; the count is 146 bricks within 10%; and the kinds used are
+   cube, wedge, triangle corner and half outer corner.
+2. **Symmetry.** Upright, the set of bricks maps onto itself under the
+   mirror across x, across y and across the middle height, nudges
+   included.
+3. **Same seed, same barrel.** A hash of the bricks, shades and nudges at
+   three sizes is pinned.
+4. **Detail grows.** Hoop pairs are 1, 2 and 3 at 11, 24 and 55 tall;
+   steps each end are 0, 1 and 3 at 9, 17 and 40 across; and at each end
+   no step is steeper than the one nearer the end.
+5. **No overlap.** Sampled on a grid of a fifth of a cell, no point lies
+   in two bricks, though two may share a box.
+6. **On its side.** It has the upright barrel's bricks, turned; its lowest
+   brick is on the box's floor; and it lies within the box.
+7. **Fallback.** With nudges off, no brick has a nudge and test 5 still
+   holds.
+8. **Time.** 64 × 64 × 88 builds in under 5 ms.
+
+### 8.7 Open questions
+
+1. Should the half-cell nudge (8.2) go through the editor (file writer,
+   renderer, distance, turning), or should the barrel keep to whole cells
+   and accept hoops a cell proud?
+2. The example's hoops are plastic. Should they be the game's metal, as
+   `METAL` is written today?
+3. Should a new barrel start at the example's size (9 × 9 × 11) or at a
+   barrique's at furniture scale (17 × 17 × 24)?
+4. Above 9 cells the outlines are the fitter's, which favours the closest
+   fit over even facets. Should a cost for uneven facets be added, so that
+   large hoops look like the user's 9-cell one?
+5. Is an open barrel (no top head), or a barrel on a stand, wanted?
