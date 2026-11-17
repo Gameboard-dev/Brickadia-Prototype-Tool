@@ -1,15 +1,16 @@
-//! Lights: a table lamp, a floor lamp, a pendant, a chandelier, a wall
-//! sconce and a candlestick.
+//! Lights: a lamp (on a table or standing on the floor), a chandelier and
+//! a wall sconce.
 //!
 //! Each has one or more bricks that are its light (see `Room::lamp`):
 //! written to the game's file they glow, and carry a real light if the
-//! piece says its lights shine. A pendant and a chandelier hang from the
-//! top of their box, which is the ceiling; a sconce is fixed to the high
+//! piece says its lights shine. A chandelier hangs from the
+//! top of its box, which is the ceiling (too small for arms, it is a
+//! single shade on a rod); a sconce is fixed to the high
 //! y side of its box, which is the wall.
 
 use super::parts::{centred, octagon, ring, share, Room};
-use super::style::{Shade, Style};
-use super::{Kind, LIGHT, LINEN, METAL, PANEL, WOOD};
+use super::settings::Shade;
+use super::{LIGHT, LINEN, METAL, PANEL, WOOD};
 
 /// The most bricks of one piece that carry a light in the game. A
 /// chandelier has eight candles at most; the game draws every light, and
@@ -29,7 +30,7 @@ pub const MOST_LIGHTS: usize = 8;
 /// the air round it, touching nothing.
 fn shade(r: &mut Room, lo: [i32; 3], hi: [i32; 3], kind: Shade) -> (i32, i32) {
     let (w, d, h) = (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-    let colour = if r.set.style == Style::Industrial { METAL } else { LINEN };
+    let colour = LINEN;
     let least = w.min(d);
     match kind {
         Shade::Globe if least >= 3 && h >= 3 => {
@@ -68,24 +69,31 @@ fn ring_of_walls(r: &mut Room, lo: [i32; 3], hi: [i32; 3], shade: u8) {
     r.block([hi[0] - 1, lo[1] + 1, lo[2]], [hi[0], hi[1] - 1, hi[2]], shade);
 }
 
-/// A table lamp or a floor lamp: a base, a stem, and a shade at the top.
-pub(super) fn standing(r: &mut Room, kind: Kind) {
+/// A lamp: a base, a stem, and a shade at the top. Tall, it is a standard
+/// lamp on the floor, with a smaller shade and a wider base for its
+/// height; short, a table lamp.
+pub(super) fn standing(r: &mut Room) {
     let ((w, d, h), lo, hi, set) = (r.size(), r.lo, r.hi, r.set);
     if h < 4 {
         return r.lamp(lo, hi);
     }
-    let floor = kind == Kind::FloorLamp;
-    // the shade: two fifths of a table lamp's height, a fifth of a floor lamp's
+    // (Taller than this it stands on the floor: a table lamp starts 15 tall
+    // and a standard lamp about 40, and a lamp a figure 25 tall could reach
+    // up to from a table is under 24. One kind with its proportions from
+    // its height, where there were two kinds of one function.)
+    let floor = h >= 24;
+    // the shade: two fifths of a table lamp's height, a fifth of a standing lamp's
     let tall = share(h, if floor { 0.2 } else { 0.4 }, 2, h - 2);
     let (low, _) = shade(r, [lo[0], lo[1], hi[2] - tall], hi, set.shade);
     let foot = share(h, if floor { 0.04 } else { 0.1 }, 1, 3);
     let (bx, by) = (centred(lo[0], hi[0], share(w, if floor { 0.8 } else { 0.6 }, 2, w)), centred(lo[1], hi[1], share(d, if floor { 0.8 } else { 0.6 }, 2, d)));
-    let frame = if set.frame == METAL || matches!(set.style, Style::Modern | Style::Classical) { METAL } else { WOOD };
+    // (metal most often, as most lamps are; wood on some seeds, unless the set's frames are metal)
+    let frame = if set.frame == METAL || set.more < 0.6 { METAL } else { WOOD };
     octagon(r, [bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + foot], frame);
     let (sx, sy) = (centred(lo[0], hi[0], 1), centred(lo[1], hi[1], 1));
     let mut from = lo[2] + foot;
-    // a table lamp's body: a jar of the second colour for the lower part of the stem, where the style is one that has pottery
-    if !floor && matches!(set.style, Style::Farmhouse | Style::Classical | Style::Rustic) && w >= 5 && d >= 5 && low - from >= 3 {
+    // a table lamp's body: a jar of the second colour for the lower part of the stem, where the seed has one
+    if !floor && set.jar && w >= 5 && d >= 5 && low - from >= 3 {
         let (jx, jy) = (centred(lo[0], hi[0], (bx.1 - bx.0 - 2).max(sx.1 - sx.0 + 2)), centred(lo[1], hi[1], (by.1 - by.0 - 2).max(sy.1 - sy.0 + 2)));
         let jar = share(low - from, 0.7, 1, low - from - 1);
         octagon(r, [jx.0, jy.0, from], [jx.1, jy.1, from + jar], PANEL);
@@ -94,7 +102,8 @@ pub(super) fn standing(r: &mut Room, kind: Kind) {
     r.block([sx.0, sy.0, from], [sx.1, sy.1, low], frame);
 }
 
-/// A pendant: a rose on the ceiling, a rod, and a shade at its end.
+/// A chandelier too small for arms: a rose on the ceiling, a rod, and a
+/// shade at its end.
 pub(super) fn pendant(r: &mut Room) {
     let ((w, d, h), lo, hi, set) = (r.size(), r.lo, r.hi, r.set);
     if h < 4 {
@@ -133,9 +142,9 @@ pub(super) fn chandelier(r: &mut Room) {
     let (rx, ry) = (centred(lo[0], hi[0], cx.1 - cx.0 + 2), centred(lo[1], hi[1], (cy.1 - cy.0 + 2).min(d)));
     r.block([rx.0, ry.0, hi[2] - 1], [rx.1, ry.1, hi[2]], METAL);
     // each arm: a bar from the hub to the edge of the box, and on it a candle at its end (and one half way, for eight)
-    // What is at the end of an arm is the style's: a candle standing on it with a flame, on a cup that lifts it a cell where the seed says so; or, in the two styles that never had candles, a bulb hanging under it.
+    // What is at the end of an arm is the seed's: a candle standing on it with a flame, on a cup that lifts it a cell where the seed says so; or a bulb hanging under it.
     let set = r.set;
-    let bulbs = matches!(set.style, Style::Modern | Style::Industrial);
+    let bulbs = set.bulbs;
     let cup = (!bulbs && set.more < 0.5 && candle >= 2) as i32;
     let light = |r: &mut Room, x: (i32, i32), y: (i32, i32)| {
         if bulbs {
@@ -192,59 +201,3 @@ pub(super) fn sconce(r: &mut Room) {
     r.block([ax.0, ay.0, under], [ax.1, ay.1, low], METAL);
 }
 
-/// A candlestick: a base, a stem with a knop, a pan, a candle, a flame.
-/// Three candles, on a bar across the stem, where it is wide enough and
-/// that is asked for or it is wide enough to be meant as one.
-pub(super) fn candlestick(r: &mut Room) {
-    let ((w, d, h), lo, hi) = (r.size(), r.lo, r.hi);
-    if h < 4 {
-        return r.lamp(lo, hi);
-    }
-    let three = match r.f.second {
-        1 => false,
-        2 => w >= 7,
-        _ => w >= 9 && w >= 2 * d,
-    };
-    let (cx, cy) = (centred(lo[0], hi[0], 1), centred(lo[1], hi[1], 1));
-    let thick = (cx.1 - cx.0, cy.1 - cy.0);
-    let candle = share(h, 0.3, 1, 6);
-    let pan = hi[2] - 1 - candle - 1;
-    // (the base no wider than it is deep, however wide a three-armed one is)
-    let (bx, by) = (centred(lo[0], hi[0], d.min(w)), (lo[1], hi[1]));
-    if pan <= lo[2] {
-        r.block([cx.0, cy.0, lo[2]], [cx.1, cy.1, hi[2] - 1], LINEN);
-        return r.lamp([cx.0, cy.0, hi[2] - 1], [cx.1, cy.1, hi[2]]);
-    }
-    // (of wood in the two country styles, and of metal in the others; square-footed where the style is)
-    let set = r.set;
-    let stuff = if matches!(set.style, Style::Farmhouse | Style::Rustic) { WOOD } else { METAL };
-    if matches!(set.style, Style::Modern | Style::Industrial) {
-        r.block([bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + 1], stuff);
-    } else {
-        octagon(r, [bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + 1], stuff);
-    }
-    // a knop half way up the stem, a cell wider than it all round, where the base is wider still; the stem is laid below it and above it
-    let knop = lo[2] + 1 + (pan - lo[2] - 1) / 2;
-    let wider = |c: (i32, i32), limit: (i32, i32)| ((c.0 - 1).max(limit.0), (c.1 + 1).min(limit.1));
-    let (kx, ky) = (wider(cx, bx), wider(cy, by));
-    if pan - lo[2] >= 5 && bx.1 - bx.0 >= thick.0 + 2 && set.more < 0.7 {
-        r.block([cx.0, cy.0, lo[2] + 1], [cx.1, cy.1, knop], stuff);
-        r.block([kx.0, ky.0, knop], [kx.1, ky.1, knop + 1], stuff);
-        r.block([cx.0, cy.0, knop + 1], [cx.1, cy.1, pan], stuff);
-    } else {
-        r.block([cx.0, cy.0, lo[2] + 1], [cx.1, cy.1, pan], stuff);
-    }
-    let candle_at = |r: &mut Room, x: (i32, i32), short: i32| {
-        r.block([x.0, cy.0, pan + 1], [x.1, cy.1, hi[2] - 1 - short], LINEN);
-        r.lamp([x.0, cy.0, hi[2] - 1 - short], [x.1, cy.1, hi[2] - short]);
-    };
-    if three {
-        // the bar, as wide as the box, with a candle at each end a cell shorter than the one in the middle
-        r.block([lo[0], cy.0, pan], [hi[0], cy.1, pan + 1], stuff);
-        candle_at(r, (lo[0], lo[0] + thick.0), (candle > 1) as i32);
-        candle_at(r, (hi[0] - thick.0, hi[0]), (candle > 1) as i32);
-    } else {
-        r.block([kx.0, ky.0, pan], [kx.1, ky.1, pan + 1], stuff);
-    }
-    candle_at(r, cx, 0);
-}

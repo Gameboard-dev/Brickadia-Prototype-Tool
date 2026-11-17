@@ -1281,7 +1281,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
 /// The controls of a piece of furniture: its kind, its style, its
 /// colours, its three sizes, and the settings of its kind.
 fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::furniture::{settings, Field, Kind, Style, GROUPS, KINDS, LEAST_BAY, LEAST_SPACING, MOST_BOARD, MOST_PLINTH, MOST_SHELVES, STYLES};
+    use brickloft_core::furniture::{settings, Field, Kind, GROUPS, KINDS, LEAST_BAY, LEAST_SPACING, MOST_BOARD, MOST_PLINTH, MOST_SHELVES};
     let titled = |kind: Kind| GROUPS.iter().flat_map(|group| group.1.iter()).find(|k| k.0 == kind).map_or("", |k| k.1);
     let before = state.spec.furniture.kind;
     let mut kind = before;
@@ -1301,24 +1301,9 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
         state.usual_furniture(kind);
     }
     let named = KINDS[kind as usize].1;
-    // (which sets of colours it has, and which of them it is in: a style's own colours go with the style when it is changed, below)
-    let colours_before = state.spec.furniture.colours();
-    let set_before = crate::paint::palettes(colours_before).iter().position(|set| state.paint.mode == Mode::Pattern && state.paint.colours == *set);
-    if kind != Kind::Bookcase {
-        let f = &mut state.spec.furniture;
-        let styled = |style: Style| ["Modern", "Farmhouse", "Classical", "Rustic", "Industrial", "Random (the seed picks)"][style as usize];
-        helped(ui, help("furniture_style"), |ui| {
-            ComboBox::from_label("Style").selected_text(styled(f.style)).show_ui(ui, |ui| {
-                for (style, _) in STYLES {
-                    ui.selectable_value(&mut f.style, style, styled(style));
-                }
-            })
-            .response
-        });
-        if f.style == Style::Random {
-            ui.label(format!("This seed's style: {}.", styled(f.style.resolved(f.seed))));
-        }
-    }
+    // (whether it is still in the colours its seed picked: if so, another seed picks again, below)
+    let seed_before = state.spec.furniture.seed;
+    let picked_before = state.paint.mode == Mode::Pattern && state.paint.colours == crate::paint::furniture_paint(&state.spec.furniture);
     let colours = state.spec.furniture.colours();
     let (sets, names) = (crate::paint::palettes(colours), crate::paint::furniture_palette_names(colours));
     let now = sets.iter().position(|set| state.paint.mode == Mode::Pattern && state.paint.colours == *set);
@@ -1419,13 +1404,10 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
         }
         hint(ui, for_name(help("furniture_seed"), named));
     });
-    // A style's own colours go with it: changed by hand, or by the seed
-    // where the seed picks the style. Colours a player has made their
-    // own are left alone.
-    let colours_after = state.spec.furniture.colours();
-    if let Some(n) = set_before.filter(|_| colours_after != colours_before) {
-        let sets = crate::paint::palettes(colours_after);
-        state.paint.colours = sets[n.min(sets.len() - 1)].to_vec();
+    // The colours the seed picked go with it when the seed is changed.
+    // Colours a player has chosen or made their own are left alone.
+    if picked_before && state.spec.furniture.seed != seed_before {
+        state.paint.colours = crate::paint::furniture_paint(&state.spec.furniture).to_vec();
         state.scene += 1;
     }
     if kind != Kind::Bookcase && helped(ui, help("furniture_match"), |ui| ui.button("Make all the furniture match this")).clicked() {

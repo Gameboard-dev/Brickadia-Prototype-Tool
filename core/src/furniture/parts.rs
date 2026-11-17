@@ -1,11 +1,11 @@
 //! Parts that more than one kind of furniture is made of: a round top, a
 //! tapering ring, a leg of each sort, a chair's back.
 
-use super::style::{Back, Leg, Set};
+use super::settings::{Back, Leg, Set};
 use super::{mask_of, shared, Furniture, Lay};
 
 /// What a piece is laid into: the box it fills, the bricks so far, and
-/// the choices its style and seed have made.
+/// the choices its seed has made.
 pub(super) struct Room<'a> {
     pub lay: &'a mut Lay,
     pub lo: [i32; 3],

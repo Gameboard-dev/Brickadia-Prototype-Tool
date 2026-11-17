@@ -39,14 +39,14 @@ mod pictures;
 mod pots;
 mod seating;
 mod storage;
-mod style;
+mod settings;
 mod tables;
 mod trellis;
 pub use lights::MOST_LIGHTS;
 pub use pictures::{subject, SUBJECTS};
 pub use pots::{FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
 pub use trellis::CLIMBERS;
-pub use style::{settings, Field, Set, Setting, Style, STYLES};
+pub use settings::{settings, Field, Set, Setting};
 
 /// The kinds of furniture there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,23 +54,16 @@ pub enum Kind {
     Bookcase,
     Cupboard,
     Drawers,
-    Sideboard,
-    Kitchen,
     Dining,
-    Coffee,
     Side,
     Desk,
     Chair,
-    Armchair,
-    Stool,
     Bench,
     Sofa,
-    TableLamp,
-    FloorLamp,
-    Pendant,
+    /// a table lamp or, when tall, a standard lamp: its proportions follow its height (see `lights::standing`)
+    Lamp,
     Chandelier,
     Sconce,
-    Candlestick,
     Bed,
     Potted,
     Basket,
@@ -82,27 +75,19 @@ pub enum Kind {
 
 /// Every kind, in the order of [`Kind`], with the name a save or another
 /// program calls it by.
-pub const KINDS: [(Kind, &str); 27] = [
+pub const KINDS: [(Kind, &str); 19] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
-    (Kind::Sideboard, "sideboard"),
-    (Kind::Kitchen, "kitchen"),
     (Kind::Dining, "dining"),
-    (Kind::Coffee, "coffee"),
     (Kind::Side, "side"),
     (Kind::Desk, "desk"),
     (Kind::Chair, "chair"),
-    (Kind::Armchair, "armchair"),
-    (Kind::Stool, "stool"),
     (Kind::Bench, "bench"),
     (Kind::Sofa, "sofa"),
-    (Kind::TableLamp, "tablelamp"),
-    (Kind::FloorLamp, "floorlamp"),
-    (Kind::Pendant, "pendant"),
+    (Kind::Lamp, "lamp"),
     (Kind::Chandelier, "chandelier"),
     (Kind::Sconce, "sconce"),
-    (Kind::Candlestick, "candlestick"),
     (Kind::Bed, "bed"),
     (Kind::Potted, "potted"),
     (Kind::Basket, "basket"),
@@ -115,10 +100,10 @@ pub const KINDS: [(Kind, &str); 27] = [
 /// The kinds in the groups a list of them is shown in, each kind with
 /// what it is called there.
 pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
-    ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers"), (Kind::Sideboard, "Sideboard"), (Kind::Kitchen, "Kitchen cabinet")]),
-    ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
-    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Armchair, "Armchair"), (Kind::Stool, "Stool"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
-    ("Lights", &[(Kind::TableLamp, "Table lamp"), (Kind::FloorLamp, "Floor lamp"), (Kind::Pendant, "Pendant"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce"), (Kind::Candlestick, "Candlestick")]),
+    ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
+    ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
+    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
+    ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce")]),
     ("Beds", &[(Kind::Bed, "Bed")]),
     ("Plants in pots", &[(Kind::Potted, "Potted plant"), (Kind::Basket, "Hanging basket"), (Kind::WindowBox, "Window box"), (Kind::Trellis, "Trellis with a climber")]),
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
@@ -203,14 +188,10 @@ pub struct Furniture {
     pub moulding: bool,
     /// how full of books it is, from 0 (bare shelves) to 100 (every shelf packed)
     pub books: i32,
-    /// Which style it is in (see [`Style`]). A bookcase takes no notice
-    /// of it: its mouldings and boards have settings of their own, from
-    /// before there were styles, and a saved bookcase has to stay as it was.
-    pub style: Style,
     /// A number of the kind's own, 0 for as many as its size has room
     /// for: a cupboard's doors, a chest's drawers, a sofa's seats.
     pub count: i32,
-    /// A choice of the kind's own, 0 for whatever the style has: a
+    /// A choice of the kind's own, 0 for whatever the seed picks: a
     /// table's legs, a chair's back, a cupboard's handles, a lamp's shade.
     pub choice: i32,
     /// A second such choice: a table's top, a seat's cushion, what a cupboard stands on.
@@ -230,12 +211,12 @@ pub const MOST_COUNT: i32 = 12;
 impl Furniture {
     /// A kind as it starts out.
     pub fn of(kind: Kind) -> Furniture {
-        // (what a kind has unless it is taken off: a side table's drawer, the drawers of a sideboard and of a kitchen's units)
+        // (what a kind has unless it is taken off: a side table's drawer)
         // (and a picture's mount)
-        let extra = matches!(kind, Kind::Side | Kind::Sideboard | Kind::Kitchen | Kind::Painting | Kind::Portrait);
+        let extra = matches!(kind, Kind::Side | Kind::Painting | Kind::Portrait);
         // (a trellis's `books` is how much of it its climber covers: a plant a few years old, with lattice still to climb)
         let books = if kind == Kind::Trellis { 60 } else { 85 };
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, style: Style::Classical, count: 0, choice: 0, second: 0, extra, shine: true }
+        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice: 0, second: 0, extra, shine: true }
     }
 
     /// Whether it is a plant in a pot: a container with something growing in it.
@@ -248,26 +229,27 @@ impl Furniture {
         matches!(self.kind, Kind::Painting | Kind::Portrait)
     }
 
-    /// The name its sets of colours go by: a bookcase's own, or its
-    /// style's (the one its seed picks, for a random style).
+    /// The name its sets of colours go by: a bookcase's own, a
+    /// picture's subject's, a pot's, or furniture's. Which of the sets a
+    /// piece starts in is its seed's (see [`Furniture::colour_pick`]).
     pub fn colours(&self) -> &'static str {
-        match (self.kind, self.style.resolved(self.seed)) {
-            (Kind::Bookcase, _) => "bookcase",
+        match self.kind {
+            Kind::Bookcase => "bookcase",
             // (a picture's colours are its subject's: a sunset's sky is no landscape's)
-            (Kind::Painting, _) => ["sunset painting", "landscape painting", "abstract painting"][subject(self)],
-            (Kind::Portrait, _) => "portrait",
+            Kind::Painting => ["sunset painting", "landscape painting", "abstract painting"][subject(self)],
+            Kind::Portrait => "portrait",
             // (a plant in a pot has a pot's colours and a plant's, which are other numbers than a table's: see `pots`)
-            (_, Style::Modern) if self.planted() => "modern pots",
-            (_, Style::Farmhouse) if self.planted() => "farmhouse pots",
-            (_, Style::Rustic) if self.planted() => "rustic pots",
-            (_, Style::Industrial) if self.planted() => "industrial pots",
-            _ if self.planted() => "classical pots",
-            (_, Style::Modern) => "modern furniture",
-            (_, Style::Farmhouse) => "farmhouse furniture",
-            (_, Style::Rustic) => "rustic furniture",
-            (_, Style::Industrial) => "industrial furniture",
-            _ => "classical furniture",
+            _ if self.planted() => "pots",
+            _ => "furniture",
         }
+    }
+
+    /// A number from 0 up to, not including, 1, that picks which of its
+    /// sets of colours a piece starts in. From the seed and not the kind,
+    /// so that a table and a chair of one seed start in the same colours
+    /// as they have the same legs (see [`Set::of`]).
+    pub fn colour_pick(&self) -> f64 {
+        crate::pattern::Numbers(self.seed ^ 0xC010_0125_5E7C_4A3D).unit()
     }
 
     /// The size a kind starts at: its width, depth and height in cells.
@@ -285,23 +267,15 @@ impl Furniture {
             Kind::Bookcase => [36.0, 10.0, 60.0],
             Kind::Cupboard => [30.0, 14.0, 50.0],
             Kind::Drawers => [24.0, 12.0, 26.0],
-            Kind::Sideboard => [44.0, 12.0, 22.0],
-            Kind::Kitchen => [30.0, 15.0, 23.0],
             Kind::Dining => [44.0, 24.0, 19.0],
-            Kind::Coffee => [28.0, 16.0, 10.0],
             Kind::Side => [12.0, 12.0, 14.0],
             Kind::Desk => [36.0, 18.0, 19.0],
             Kind::Chair => [11.0, 11.0, 23.0],
-            Kind::Armchair => [22.0, 20.0, 21.0],
-            Kind::Stool => [9.0, 9.0, 12.0],
             Kind::Bench => [34.0, 10.0, 11.0],
             Kind::Sofa => [50.0, 21.0, 21.0],
-            Kind::TableLamp => [9.0, 9.0, 15.0],
-            Kind::FloorLamp => [11.0, 11.0, 40.0],
-            Kind::Pendant => [9.0, 9.0, 17.0],
+            Kind::Lamp => [9.0, 9.0, 15.0],
             Kind::Chandelier => [21.0, 21.0, 17.0],
             Kind::Sconce => [5.0, 5.0, 9.0],
-            Kind::Candlestick => [5.0, 5.0, 11.0],
             Kind::Bed => [30.0, 52.0, 24.0],
             Kind::Potted => [26.0, 26.0, 46.0],
             Kind::Basket => [28.0, 28.0, 44.0],
@@ -1023,15 +997,13 @@ impl Model {
             let f = f.clamped();
             let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0) };
             match f.kind {
-                Kind::Cupboard | Kind::Drawers | Kind::Sideboard | Kind::Kitchen => storage::cupboard(&mut room, f.kind),
-                Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
-                Kind::Chair | Kind::Stool | Kind::Bench => seating::chair(&mut room, f.kind),
-                Kind::Armchair | Kind::Sofa => seating::sofa(&mut room, f.kind),
-                Kind::TableLamp | Kind::FloorLamp => lights::standing(&mut room, f.kind),
-                Kind::Pendant => lights::pendant(&mut room),
+                Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
+                Kind::Dining | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
+                Kind::Chair | Kind::Bench => seating::chair(&mut room, f.kind),
+                Kind::Sofa => seating::sofa(&mut room),
+                Kind::Lamp => lights::standing(&mut room),
                 Kind::Chandelier => lights::chandelier(&mut room),
                 Kind::Sconce => lights::sconce(&mut room),
-                Kind::Candlestick => lights::candlestick(&mut room),
                 Kind::Bed => bed::bed(&mut room),
                 Kind::Potted => pots::potted(&mut room),
                 Kind::Basket => pots::basket(&mut room),

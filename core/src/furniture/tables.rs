@@ -1,13 +1,13 @@
-//! Tables: a dining table, a coffee table, a side table and a desk.
+//! Tables: a dining table, a side table (low, a coffee table) and a desk.
 //!
-//! All four are one thing, a top on what carries it, and differ in what
-//! their settings start at and in one part each: a coffee table may have
-//! a shelf, a side table a drawer, a desk a pedestal of drawers. So they
-//! are one function, and a style's leg or top is the same on all of them.
+//! All three are one thing, a top on what carries it, and differ in what
+//! their settings start at and in one part each: a side table may have a
+//! drawer, a desk a pedestal of drawers. So they are one function, and a
+//! seed's leg or top is the same on all of them.
 
 use super::parts::{centred, four_legs, octagon, share, Room};
 use super::storage::{fronts, Front};
-use super::style::{Leg, Style};
+use super::settings::Leg;
 use super::{mask_of, Kind, METAL, PANEL, TOP, WOOD};
 
 /// A table filling the piece's box, its top at the top of it.
@@ -17,13 +17,13 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
         return r.block(lo, hi, WOOD);
     }
     let least = w.min(d);
-    // The top: an eighth of the height, and a cell more where the style is heavy or carries a slab on a thin frame.
-    let slab = set.heavy > 0 || set.style == Style::Industrial;
+    // The top: an eighth of the height, and a cell more where the seed's sections are heavy or carries a slab on a thin frame.
+    let slab = set.heavy > 0 || set.frame == METAL;
     let thick = (h / 8 + slab as i32).clamp(1, 4).min(h - 1);
     let under = hi[2] - thick;
-    // A leg: a ninth of the shorter side, heavier or thinner as the style is, and never so thick that two meet.
+    // A leg: a ninth of the shorter side, heavier or thinner as the seed's sections are, and never so thick that two meet.
     let s = (((least as f64) / 9.0).round() as i32 + set.heavy).clamp(1, (least / 4).max(1));
-    // (a desk's top is a rectangle whatever the style: it stands against a wall)
+    // (a desk's top is a rectangle whatever the seed: it stands against a wall)
     let round = set.round && kind != Kind::Desk && least >= 5;
     let top_shade = if set.frame == METAL || set.planks { TOP } else { WOOD };
     if round {
@@ -43,7 +43,7 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
     if tall < 1 {
         return;
     }
-    // What carries it stands in from the top's edge: by the style's overhang, and under a round top far enough that a leg's corner is under the top and not out past its cut corner.
+    // What carries it stands in from the top's edge: by the seed's overhang, and under a round top far enough that a leg's corner is under the top and not out past its cut corner.
     let cut = if round { ((least as f64 * 0.3).round() as i32 + 1) / 2 } else { 0 };
     let inset = set.overhang.max(cut).min((least - 2 * s) / 4).max(if round { cut.min((least - 2 * s) / 2) } else { 0 });
     let (x, y) = ((lo[0] + inset, hi[0] - inset), (lo[1] + inset, hi[1] - inset));
@@ -66,7 +66,7 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
                 r.block([tx, y.0, lo[2]], [tx + s, y.1, lo[2] + bar], frame);
                 r.block([tx, post.0, lo[2] + bar], [tx + s, post.1, under - bar], frame);
                 r.block([tx, y.0, under - bar], [tx + s, y.1, under], frame);
-                // a brace under each end of the head, where the style is heavy enough to want one
+                // a brace under each end of the head, where the sections are heavy enough to want one
                 let brace = ((y.1 - post.1).min(under - bar - lo[2] - bar) - 1).min(tall / 4);
                 if set.heavy > 0 && brace >= 1 && r.sloped(brace, brace) {
                     r.lay.piece(mask_of(|_, y, z| !(y == 1 && z == 0)), [tx, post.1, under - bar - brace], [tx + s, post.1 + brace, under - bar], frame, 0);
@@ -105,14 +105,12 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
                     r.block([ax, y.0 + s, under - apron], [ax + 1, y.1 - s, under], WOOD);
                 }
             }
-            // Rails low down, from front leg to back leg at each end and one along the middle joining them; or for a coffee table a shelf.
+            // Rails low down, from front leg to back leg at each end and one along the middle joining them.
             // (On a turned leg they meet its ball, which is the one place low down where the leg is its full width: against the shaft they touched nothing.)
             let turned = leg == Leg::Turned && s >= 3 && tall >= 7;
             let low = if turned { lo[2] + 1 } else { lo[2] + (tall / 4).max(1) };
             let rail = if turned { (tall / 8).max(1) } else { (s / 2).max(1) };
-            if kind == Kind::Coffee && r.f.extra && between.0 >= 1 && tall >= 4 {
-                r.block([x.0 + s, y.0, low], [x.1 - s, y.1, low + 1], WOOD);
-            } else if (set.stretcher || (kind == Kind::Dining && r.f.extra)) && !drawers && between.0 >= 1 && between.1 >= 1 && tall >= 6 && low + rail < under - apron {
+            if (set.stretcher || (kind == Kind::Dining && r.f.extra)) && !drawers && between.0 >= 1 && between.1 >= 1 && tall >= 6 && low + rail < under - apron {
                 for ax in [x.0, x.1 - s] {
                     r.block([ax, y.0 + s, low], [ax + s, y.1 - s, low + rail], frame);
                 }

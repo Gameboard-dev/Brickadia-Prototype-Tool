@@ -1886,27 +1886,27 @@ impl State {
         // (the floor it stands on now, to stand on it still at its new height)
         let snapped = self.spec.snapped();
         let floor = snapped.points.first().map(|middle| brickloft_core::spec::cube_sides(&snapped, *middle)[2].0);
-        // (and the style with the seed: a chair made from a table of a set is a chair of that set)
-        self.spec.furniture = Furniture { seed: self.spec.furniture.seed, style: self.spec.furniture.style, ..Furniture::of(kind) };
+        // (and the seed with it: a chair made from a table of a set is a chair of that set)
+        self.spec.furniture = Furniture { seed: self.spec.furniture.seed, ..Furniture::of(kind) };
         (self.spec.radius, self.spec.stretch) = Furniture::usual_form(kind);
         if let (Some(floor), Some(middle)) = (floor, self.spec.points.first_mut()) {
             middle.z = floor + tall / 2.0;
         }
-        self.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette(self.spec.furniture.colours()).to_vec(), ..Paint::default() };
+        self.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::furniture_paint(&self.spec.furniture).to_vec(), ..Paint::default() };
     }
 
-    /// Give every other piece of furniture in the workspace the style,
-    /// the seed and the colours of the one being edited, so that they
-    /// are a set: the same legs, the same weight, the same wood (see
-    /// `brickloft_core::furniture::Set`). A bookcase is left as it is,
-    /// having no style. Returns how many were changed. One step to undo.
+    /// Give every other piece of furniture in the workspace the seed and
+    /// the colours of the one being edited, so that they are a set: the
+    /// same legs, the same weight, the same wood (see
+    /// `brickloft_core::furniture::Set`). A bookcase is left as it is, its
+    /// seed being its books. Returns how many were changed. One step to undo.
     pub fn match_furniture(&mut self) -> usize {
         use brickloft_core::furniture::Kind;
-        let (style, seed, paint) = (self.spec.furniture.style, self.spec.furniture.seed, self.paint.clone());
+        let (seed, paint) = (self.spec.furniture.seed, self.paint.clone());
         let mut forms = self.forms();
         let mut changed = 0;
         for (spec, colours, _) in forms.iter_mut().skip(1).filter(|f| f.0.form == Form::Furniture && f.0.furniture.kind != Kind::Bookcase) {
-            (spec.furniture.style, spec.furniture.seed, *colours) = (style, seed, paint.clone());
+            (spec.furniture.seed, *colours) = (seed, paint.clone());
             changed += 1;
         }
         if changed > 0 {
@@ -5064,28 +5064,29 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_made_into_another_kind_keeps_its_style_and_seed_and_the_rest_are_made_to_match() {
-        use brickloft_core::furniture::{Furniture, Kind, Style};
+    fn a_piece_made_into_another_kind_keeps_its_seed_and_the_rest_are_made_to_match() {
+        use brickloft_core::furniture::{Furniture, Kind};
         let mut state = a_bookcase();
-        state.spec.furniture = Furniture { style: Style::Rustic, seed: 7, ..state.spec.furniture };
-        // made a dining table: its usual size, on the floor it stood on, in the rustic colours, and still the seventh rustic piece
+        state.spec.furniture = Furniture { seed: 7, ..state.spec.furniture };
+        // made a dining table: its usual size, on the floor it stood on, in the colours seed 7 picks, and still seed 7
         state.usual_furniture(Kind::Dining);
         state.refresh(|| 0.0);
-        assert_eq!(state.spec.furniture, Furniture { style: Style::Rustic, seed: 7, ..Furniture::of(Kind::Dining) });
+        assert_eq!(state.spec.furniture, Furniture { seed: 7, ..Furniture::of(Kind::Dining) });
         assert_eq!(state.bounds, Some(([-22, -12, 0], [22, 12, 19])));
-        assert_eq!(state.paint.colours.as_slice(), crate::paint::palette("rustic furniture"));
+        let colours = crate::paint::furniture_paint(&state.spec.furniture);
+        assert_eq!(state.paint.colours.as_slice(), colours);
         assert!(state.problem.is_none() && state.built.error == 0.0 && !state.can_pull());
         // its dots resize it as they do a cube, and it is a table at the new size
         let top = state.handles().iter().find(|h| h.0 == Handle::Side(5)).unwrap().1;
         state.drag(Handle::Side(5), top + DVec3::Z * 6.2 - DVec3::X * 80.0, DVec3::X, DVec3::X);
         state.refresh(|| 0.0);
         assert_eq!(state.bounds, Some(([-22, -12, 0], [22, 12, 25])));
-        // two chairs of other styles beside it, and a bookcase: matched, the chairs are the table's style, seed and colours, and the bookcase is left alone
-        for (kind, style) in [(Kind::Chair, Style::Modern), (Kind::Chair, Style::Classical), (Kind::Bookcase, Style::Modern)] {
+        // two chairs of other seeds beside it, and a bookcase: matched, the chairs take the table's seed and colours, and the bookcase is left alone
+        for (kind, seed) in [(Kind::Chair, 1), (Kind::Chair, 2), (Kind::Bookcase, 3)] {
             state.record();
             state.add_cube();
             state.form = FURNITURE;
-            state.spec.furniture.style = style;
+            state.spec.furniture.seed = seed;
             state.usual_furniture(kind);
             state.refresh(|| 0.0);
         }
@@ -5099,7 +5100,7 @@ mod tests {
         for (n, ((spec, paint, _), (was, ..))) in after.iter().zip(&before).enumerate() {
             match spec.furniture.kind {
                 Kind::Bookcase => assert_eq!(spec, was, "form {n}"),
-                _ => assert_eq!((spec.furniture.style, spec.furniture.seed, paint.colours.as_slice()), (Style::Rustic, 7, crate::paint::palette("rustic furniture")), "form {n}"),
+                _ => assert_eq!((spec.furniture.seed, paint.colours.as_slice()), (7, colours), "form {n}"),
             }
         }
         // one step to undo, and nothing to do a second time

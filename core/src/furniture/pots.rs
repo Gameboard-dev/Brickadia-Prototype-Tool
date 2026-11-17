@@ -12,7 +12,6 @@
 //! `Model::colour`) and nothing was added to it.
 
 use super::parts::{centred, octagon, ring, share, Room};
-use super::style::Style;
 use super::Kind;
 use crate::shapes::CellBrick;
 use crate::tree::{Kind as Plant, Model as Grown, Tree};
@@ -218,13 +217,8 @@ pub(super) fn potted(r: &mut Room) {
     }
     let shape = match r.f.choice {
         n @ 1..=4 => n,
-        // (the style's pot: glazed or a square planter in a modern room, a tall planter in an industrial one, terracotta in the country)
-        _ => match r.set.style {
-            Style::Modern => [2, 3][(r.set.more < 0.5) as usize],
-            Style::Industrial => [4, 3][(r.set.more < 0.4) as usize],
-            Style::Classical => [1, 2][(r.set.more < 0.5) as usize],
-            _ => 1,
-        },
+        // (the seed's pot, terracotta most often, as it is in most gardens)
+        _ => [1, 1, 2, 3, 4][((r.set.more * 5.0) as usize).min(4)],
     };
     // The pot: a third of the height (a tall planter nearly half), or as many tenths as asked; and six tenths of the width, since a plant is wider than its pot.
     let tall = if r.f.count > 0 { share(h, r.f.count as f64 / 10.0, 2, h - 2) } else { share(h, if shape == 4 { 0.45 } else { 0.3 }, 2, h - 2) };

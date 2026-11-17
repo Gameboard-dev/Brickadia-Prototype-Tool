@@ -754,10 +754,10 @@ three settings of its own under its own names.
 
 | Group | Kinds | Their own settings |
 |---|---|---|
-| Storage | bookcase, cupboard, chest of drawers, sideboard, kitchen cabinet | how many doors, drawers or units; knobs, bars or no handles; a plinth or feet; a drawer row |
-| Tables | dining table, coffee table, side table, desk | square, tapered or turned legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers |
-| Seating | chair, armchair, stool, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats; square or rolled arms; legs or a skirt |
-| Lights | table lamp, floor lamp, pendant, chandelier, wall sconce, candlestick | a drum, cone or globe shade; two, four or eight lights on a chandelier; one or three candles; **Lights shine in the game** |
+| Storage | bookcase, cupboard, chest of drawers | how many doors or drawers; knobs, bars or no handles; a plinth or feet; a drawer row. A low, long cupboard is a sideboard |
+| Tables | dining table, side table, desk | square, tapered or turned legs, a trestle or a pedestal; a rectangular or round top; stretchers or a drawer; a desk's drawers. A low side table is a coffee table |
+| Seating | chair, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
+| Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
 | Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
 | Plants in pots | potted plant, hanging basket, window box, trellis with a climber | the pot; which plant or climber; the pot's height; the lattice and how open it is; **Coverage** |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
@@ -768,30 +768,35 @@ three settings of its own under its own names.
 
 <img src="images/furniture-storage.png" width="700" alt="Cupboards, chests of drawers, sideboards and kitchen cabinets in five styles, with doors, drawer fronts and handles standing proud of their bodies"> <img src="images/furniture-lights.png" width="700" alt="Table lamps with drum, cone and globe shades, pendants, chandeliers with candles, wall sconces and candlesticks, in three styles">
 
-**Style** is modern, farmhouse, classical, rustic or industrial, or
-**Random**, which lets the seed pick one. A style is a set of choices
-that go together: a farmhouse piece has turned legs, panelled doors and a
-plank top, and an industrial one a thin metal frame carrying a slab of
-wood. **Seed** picks among what the style allows, and **Another** takes
-the next seed. The seed picks the same way for every kind, so pieces of
-one style and one seed are a set, in the same wood and of the same
-weight. A leg is turned or tapered only where it is thick enough to be (three
+These pictures were made before the named styles and eight kinds were
+taken out (the stool, the armchair, the coffee table, the sideboard, the
+kitchen cabinet, the floor lamp, the pendant and the candlestick). They
+still show what the seed can pick.
+
+**Seed** picks every choice a setting leaves on **Random**: the legs,
+the back, the handles, how heavy the sections are, wood or a thin metal
+frame, panelled or flat fronts, a cornice. **Another** takes the next
+seed. The seed picks the same way for every kind, so pieces of one seed
+are a set, in the same wood and of the same weight. A metal frame is
+always thin and plain: square legs, no planks, no cornice. A leg is turned or tapered only where it is thick enough to be (three
 microbricks and two), so beside a table with turned legs a chair at its
-usual size, whose legs are one microbrick, has square ones. Changing a piece's kind keeps its style and
+usual size, whose legs are one microbrick, has square ones. Changing a piece's kind keeps its
 seed. **Make all the furniture match this** gives every other piece in
-the workspace this one's style, seed and colours in one step.
+the workspace this one's seed and colours in one step.
 
 <img src="images/furniture-set.png" width="700" alt="A farmhouse dining table with turned legs and an eight-sided top, three ladder-back chairs behind it, a bench in front, a sideboard with cream panelled doors and knobs, a floor lamp and a potted plant, all in the same pine">
 
-Each style brings three sets of **Colours**. They are colours for what
-things are made of: the wood, a second wood or the paint of doors, metal,
-upholstery, a second cloth, the light of a lamp, pale linen, and a top of
-another stuff. One set therefore paints every piece of a room.
+**Colours** offers fifteen sets, and the seed picks the one a piece
+starts in, so pieces of one seed start in the same set. They are colours
+for what things are made of: the wood, a second wood or the paint of
+doors, metal, upholstery, a second cloth, the light of a lamp, pale
+linen, and a top of another stuff. One set therefore paints every piece
+of a room.
 
 A lamp's bulb or flame is written to the game as a glowing brick, and
 with **Lights shine in the game** ticked it also carries a real light: one
 to a lamp and one to each candle, eight at most. Handles, a lamp's stem
-and an industrial frame are written in the game's metal.
+and a metal frame are written in the game's metal.
 
 A plant in a pot is a pot laid out like the rest with one of the Plant
 form's plants growing in it: a yucca, a box ball, a hydrangea, peonies,
@@ -824,7 +829,7 @@ and a mouth.
 
 Every kind but the three with fitted plants has no discrepancy. A dining
 table is 8 to 37 bricks, a chair 9 to 16, a cupboard
-10 to 28 and a sofa 10 to 16, depending on the style, and each
+10 to 28 and a sofa 10 to 16, depending on the seed, and each
 is laid in under a hundredth of a millisecond.
 
 ## Mazes

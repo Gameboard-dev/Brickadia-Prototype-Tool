@@ -4182,7 +4182,7 @@ fitted (see below).
 
 <img src="images/furniture-set.png" width="700" alt="A farmhouse dining table with turned legs and an eight-sided top, three ladder-back chairs behind it, a bench in front, a sideboard with cream panelled doors and knobs, a floor lamp and a potted plant, all in the same pine">
 
-A table, its chairs, a bench, a sideboard and a lamp of one style and one seed.
+A table, its chairs, a bench, a cupboard and a lamp of one seed (made before the styles were taken out).
 
 The kinds are built from a few shared parts
 ([parts.rs](../core/src/furniture/parts.rs)). A round top is an octagon:
@@ -4203,27 +4203,26 @@ No kind refuses a small size. Below the least size at which it has
 parts (three to six microbricks, by kind) a piece is one block, as a
 bookcase is.
 
-#### Styles and sets
+#### Seeds and sets
 
-A piece has a style and a seed
-([style.rs](../core/src/furniture/style.rs)). A style is a set of choices
-that go together, and it is not a number added to every size. Modern has
-square sections, flush fronts and no mouldings. Farmhouse has turned
-legs, panelled doors with knobs and plank tops. Classical has tapered or
-turned legs, panelled doors, a cornice and a skirting, and upholstery.
-Rustic has heavy sections, trestles and stretchers. Industrial has thin
-metal frames carrying slabs of wood.
+A piece's seed picks every choice its own settings leave on Random
+([settings.rs](../core/src/furniture/settings.rs)): which leg, which
+chair back, which handle, which lampshade, how heavy the sections are,
+wood or a thin metal frame. It picks without knowing the kind. The
+function that turns a seed into choices, `Set::of`, is given no kind and
+draws one number to each choice in a fixed order, so a dining table and a
+chair of one seed are given the same legs, the same weight and the same
+wood. (A chair at its usual size has legs one microbrick thick, too thin
+to be turned or tapered, and there they are square.) Had each kind drawn
+its own numbers from the seed, a table and its chairs would have matched
+only by chance. A kind's own setting (a table's legs, a chair's back)
+overrules the seed for that piece alone.
 
-The seed picks among what a style allows: which leg, which chair back,
-which handle, which lampshade. It picks without knowing the kind. The
-function that turns a style and a seed into choices, `Set::of`, is given
-no kind, so a dining table and a chair of one style and one seed are
-given the same legs, the same weight and the same wood. (A chair at its
-usual size has legs one microbrick thick, too thin to be turned or
-tapered, and there they are square.) Had each kind drawn its own
-numbers from the seed, a table and its chairs would have matched only by
-chance. A kind's own setting (a table's legs, a chair's back) overrules
-the style for that piece alone.
+There were once five named styles, each a list of choices that went
+together, and the seed chose within one. They were taken out at the
+user's request. One rule of theirs stays, because without it the pieces
+look wrong: a metal frame is thin and plain, with square legs and no
+planks or cornice, and its top is a slab.
 
 Colour numbers follow the same idea. For every kind but the bookcase, the
 plants and the pictures, a number names what a thing is made of: 0 the

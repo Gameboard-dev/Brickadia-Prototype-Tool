@@ -16,7 +16,6 @@
 //! its face is to the low y side.
 
 use super::parts::{share, Room};
-use super::style::Style;
 use super::{mask_of, Furniture, Kind};
 use crate::pattern::Numbers;
 use crate::shapes::{CellBrick, CUBE};
@@ -54,15 +53,8 @@ pub(super) fn picture(r: &mut Room, kind: Kind) {
         return r.block(lo, hi, FRAME);
     }
     let least = w.min(h);
-    // how wide the frame is: a line in the two plain styles, and a seventh of the picture in the grandest
-    let wide = match set.style {
-        Style::Modern | Style::Industrial => 1,
-        Style::Farmhouse => share(least, 0.08, 1, 3),
-        Style::Rustic => share(least, 0.12, 2, 5),
-        _ => share(least, 0.1, 2, 5),
-    }
-    .min((least - 3) / 2)
-    .max(1);
+    // how wide the frame is: a twelfth of the picture, from one cell to four (a frame's width was once the style's; the user asked for that to go)
+    let wide = share(least, 0.08, 1, 4).min((least - 3) / 2).max(1);
     r.block(lo, [hi[0], hi[1], lo[2] + wide], FRAME);
     r.block([lo[0], lo[1], hi[2] - wide], hi, FRAME);
     r.block([lo[0], lo[1], lo[2] + wide], [lo[0] + wide, hi[1], hi[2] - wide], FRAME);

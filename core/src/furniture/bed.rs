@@ -2,7 +2,7 @@
 //! Its head is at the high y side.
 
 use super::parts::{back, share, Room};
-use super::style::{Back, Style};
+use super::settings::Back;
 use super::{shared, ACCENT, FABRIC, LINEN, PANEL, WOOD};
 
 pub(super) fn bed(r: &mut Room) {
@@ -20,14 +20,14 @@ pub(super) fn bed(r: &mut Room) {
     let foot = r.f.extra;
     let y = (lo[1] + if foot { s } else { 0 }, hi[1] - s);
     r.block([lo[0], y.0, lo[2] + legs], [hi[0], y.1, base], frame);
-    // the headboard: two posts to the floor, and between them what the style has, from the frame up
+    // the headboard: two posts to the floor, and between them what the seed has, from the frame up
     let head = |r: &mut Room, at: i32, up: i32| {
         for px in [lo[0], hi[0] - s] {
             r.block([px, at, lo[2]], [px + s, at + s, up], frame);
         }
         let kind = if frame == super::METAL { Back::Ladder } else { set.back };
         let shade = match kind {
-            Back::Panel if set.cushion && set.style != Style::Classical => FABRIC,
+            Back::Panel if set.cushion => FABRIC,
             Back::Panel => PANEL,
             _ => frame,
         };

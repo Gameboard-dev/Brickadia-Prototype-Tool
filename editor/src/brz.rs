@@ -713,7 +713,7 @@ mod tests {
         let (dark, shades) = piece(Furniture { shine: false, ..chandelier }, brickloft_core::shapes::UPRIGHT);
         assert!(dark.bricks.iter().all(|b| b.components.is_empty()) && dark.bricks.iter().zip(&shades).filter(|(b, s)| **s == LIGHT && b.material == brdb::assets::materials::GLOW).count() == 8);
         // every lamp has its one light, however many bricks of it glow: a globe is three glowing bricks and one light
-        for kind in [Piece::TableLamp, Piece::FloorLamp, Piece::Pendant, Piece::Sconce, Piece::Candlestick] {
+        for kind in [Piece::Lamp, Piece::Sconce] {
             for choice in 1..=3 {
                 let (world, shades) = piece(Furniture { choice, ..Furniture::of(kind) }, brickloft_core::shapes::UPRIGHT);
                 assert_eq!(world.bricks.iter().filter(|b| !b.components.is_empty()).count(), 1, "{kind:?}, shade {choice}");

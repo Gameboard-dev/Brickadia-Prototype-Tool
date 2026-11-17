@@ -1,10 +1,10 @@
-//! Seating: a dining chair, a stool, a bench, an armchair and a sofa.
+//! Seating: a dining chair, a bench and a sofa (with one seat, an armchair).
 //!
 //! Every seat faces the low y side, as a bookcase does, with its back on
 //! the high one.
 
-use super::parts::{back, centred, four_legs, leg, octagon, share, Room};
-use super::style::{Leg, Stand};
+use super::parts::{back, centred, four_legs, leg, share, Room};
+use super::settings::{Leg, Stand};
 use super::{mask_of, shared, Kind, ACCENT, FABRIC, METAL, PANEL, WOOD};
 
 /// How high a seat is in a piece `h` tall that has a back: a little
@@ -14,7 +14,7 @@ fn seat_height(h: i32) -> i32 {
     share(h, 0.46, 2, h - 2)
 }
 
-/// A chair, a stool or a bench: a board on legs, with or without a back.
+/// A chair or a bench: a board on legs, with or without a back.
 pub(super) fn chair(r: &mut Room, kind: Kind) {
     let ((w, d, h), lo, hi, set) = (r.size(), r.lo, r.hi, r.set);
     if w < 3 || d < 3 || h < 3 {
@@ -31,22 +31,15 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
     let board = (s.min(2)).min(top - lo[2] - 1).max(1);
     let under = top - board;
     let frame = set.frame;
-    // a cushion on the seat, a cell in from its edges, where the style has one and it has room
+    // a cushion on the seat, a cell in from its edges, where the seed has one and it has room
     let cushion = set.cushion && w >= 5 && d >= 5 && (backed || h >= 5);
-    let round = kind == Kind::Stool && set.round && least >= 5;
-    // (a stool's cushion is the top of the stool itself: the seat is a cell lower to make room)
+    // (a backless seat's cushion is its top: the seat is a cell lower to make room)
     let (top, under) = if cushion && !backed { (top - 1, under - 1) } else { (top, under) };
     if under <= lo[2] {
         return r.block(lo, hi, WOOD);
     }
-    if round {
-        octagon(r, [lo[0], lo[1], under], [hi[0], hi[1], top], WOOD);
-    } else {
-        r.block([lo[0], lo[1], under], [hi[0], hi[1], top], WOOD);
-    }
-    // legs: under a round seat far enough in to be under it
-    let inset = if round { (((least as f64 * 0.3).round() as i32 + 1) / 2).min((least - 2 * s) / 2) } else { 0 };
-    let (x, y) = ((lo[0] + inset, hi[0] - inset), (lo[1] + inset, hi[1] - inset));
+    r.block([lo[0], lo[1], under], [hi[0], hi[1], top], WOOD);
+    let (x, y) = ((lo[0], hi[0]), (lo[1], hi[1]));
     let tall = under - lo[2];
     let kind_of_leg = if matches!(set.leg, Leg::Trestle | Leg::Pedestal) { Leg::Square } else { set.leg };
     if kind == Kind::Bench && set.leg == Leg::Trestle && w >= 8 {
@@ -66,10 +59,10 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
                 r.block([mid.0, ly, lo[2]], [mid.1, ly + s, under], frame);
             }
         }
-        // rails between the legs low down, all round: on a stool always (feet rest on them), elsewhere where the style has them
+        // rails between the legs low down, all round, where the seed has them
         // (On a turned leg they meet its ball: see `tables::table`. And not on a bench long enough for legs in its middle, which the rails would run through.)
         let low = if kind_of_leg == Leg::Turned && s >= 3 && tall >= 7 { lo[2] + 1 } else { lo[2] + (tall / 3).max(1) };
-        if (kind == Kind::Stool && tall >= 8 || set.stretcher && tall >= 6) && !(kind == Kind::Bench && w >= 40) && x.1 - x.0 > 2 * s && y.1 - y.0 > 2 * s {
+        if set.stretcher && tall >= 6 && !(kind == Kind::Bench && w >= 40) && x.1 - x.0 > 2 * s && y.1 - y.0 > 2 * s {
             for ax in [x.0, x.1 - s] {
                 r.block([ax, y.0 + s, low], [ax + s, y.1 - s, low + 1], frame);
             }
@@ -80,24 +73,20 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
     }
     if cushion {
         let behind = if backed { hi[1] - s } else { hi[1] - 1 };
-        if round {
-            octagon(r, [lo[0], lo[1], top], [hi[0], hi[1], top + 1], FABRIC);
-        } else {
-            // (between the arms' posts, where it has arms)
-            let side = if kind == Kind::Chair && r.f.extra { s.max(1) } else { 1 };
-            r.block([lo[0] + side, lo[1] + 1, top], [hi[0] - side, behind, top + 1], FABRIC);
-        }
+        // (between the arms' posts, where it has arms)
+        let side = if kind == Kind::Chair && r.f.extra { s.max(1) } else { 1 };
+        r.block([lo[0] + side, lo[1] + 1, top], [hi[0] - side, behind, top + 1], FABRIC);
     }
     if !backed {
         return;
     }
-    // The back: the two rear legs carried on up as posts, and between them what the style has. It is as thick as one cell, in the middle of the posts' depth.
+    // The back: the two rear legs carried on up as posts, and between them what the seed has. It is as thick as one cell, in the middle of the posts' depth.
     for px in [lo[0], hi[0] - s] {
         r.block([px, hi[1] - s, top], [px + s, hi[1], hi[2]], frame);
     }
     let at = hi[1] - s + (s - 1) / 2;
     // (a panel back is the second wood, or upholstered where the seat is)
-    let shade = if set.back == super::style::Back::Panel { if cushion { FABRIC } else { PANEL } } else if frame == METAL { WOOD } else { frame };
+    let shade = if set.back == super::settings::Back::Panel { if cushion { FABRIC } else { PANEL } } else if frame == METAL { WOOD } else { frame };
     back(r, (lo[0] + s, hi[0] - s), at, (top + cushion as i32, hi[2]), set.back, shade, set.heavy > 0);
     // arms: the front legs carried up, and a rail from each back to the post behind it
     if kind == Kind::Chair && r.f.extra && w >= 5 && hi[2] - top >= 4 {
@@ -109,7 +98,7 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
     }
 }
 
-/// An armchair or a sofa: upholstered, so a body with arms and a back
+/// A sofa, or with one seat an armchair: upholstered, so a body with arms and a back
 /// in one colour and loose cushions in another.
 ///
 /// From the floor: short legs, or a skirt to the floor; a base between
@@ -119,7 +108,7 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
 /// as a whole would be a sheared box as wide as the sofa, which is no
 /// brick; the cushions carry the slope and the back behind them stands
 /// upright, as the frame of a real sofa does.)
-pub(super) fn sofa(r: &mut Room, kind: Kind) {
+pub(super) fn sofa(r: &mut Room) {
     let ((w, d, h), lo, hi, set) = (r.size(), r.lo, r.hi, r.set);
     if w < 6 || d < 5 || h < 6 {
         return r.block(lo, hi, FABRIC);
@@ -143,10 +132,10 @@ pub(super) fn sofa(r: &mut Room, kind: Kind) {
     // the back and the base
     r.block([inner.0, hi[1] - behind, floor], [inner.1, hi[1], hi[2]], FABRIC);
     r.block([inner.0, lo[1] + 1, floor], [inner.1, hi[1] - behind, seat - pad], FABRIC);
-    // seats: as many as asked for, or one for each stretch as wide as the seat is deep
+    // seats: as many as asked for, or one for each stretch as wide as the seat is deep (one seat is an armchair, which was a kind of its own until it was seen to be this)
     let deep = hi[1] - behind - lo[1];
     let wide = inner.1 - inner.0;
-    let seats = if kind == Kind::Sofa { if r.f.count > 0 { r.f.count } else { ((wide as f64 / (deep as f64 * 0.95)).round() as i32).max(2) } } else { 1 }.clamp(1, (wide / 3).max(1));
+    let seats = if r.f.count > 0 { r.f.count } else { ((wide as f64 / (deep as f64 * 0.95)).round() as i32).max(1) }.clamp(1, (wide / 3).max(1));
     let lean = share(deep, 0.22, 1, 4).min(deep - 2).max(1);
     let mut at = inner.0;
     for each in shared(wide, seats, false) {

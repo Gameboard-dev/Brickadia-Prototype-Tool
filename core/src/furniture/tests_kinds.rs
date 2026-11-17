@@ -4,7 +4,8 @@ use super::*;
 use crate::spec::{build, Form, Spec};
 use std::collections::HashSet;
 
-const STYLED: [Style; 5] = [Style::Modern, Style::Farmhouse, Style::Classical, Style::Rustic, Style::Industrial];
+/// Seeds far enough apart to give pieces unlike each other: five, as many as there were once styles.
+const SEEDS: [u64; 5] = [0, 101, 202, 303, 404];
 
 fn made(f: &Furniture, [w, d, h]: [i32; 3]) -> Model {
     Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80, true).unwrap_or_else(|e| panic!("{f:?} at {w} by {d} by {h}: {e}"))
@@ -30,16 +31,16 @@ fn sizes(kind: Kind) -> [[i32; 3]; 4] {
     [usual, usual.map(|v| (v * 2 / 3).max(3)), usual.map(|v| v * 2), [usual[0] + 7, (usual[1] / 2).max(4), usual[2] + 5]]
 }
 
-/// Every piece worth looking at: each kind, in each style, at four sizes,
-/// from three seeds, with its settings as they start and with each turned on.
+/// Every piece worth looking at: each kind, at four sizes, from fifteen
+/// seeds, with its settings as they start and with each turned on.
 fn pieces() -> Vec<(Furniture, [i32; 3])> {
     let mut all = Vec::new();
     for kind in kinds() {
-        for style in STYLED {
+        for base in SEEDS {
             // (a fitted plant at two sizes and from one seed: each is half a second's work)
             for (n, size) in sizes(kind).into_iter().enumerate().take(if fitted(kind) { 2 } else { 4 }) {
                 for seed in 1..if fitted(kind) { 2 } else { 4 } {
-                    let f = Furniture { style, seed: seed + n as u64 * 10, ..Furniture::of(kind) };
+                    let f = Furniture { seed: base + seed + n as u64 * 10, ..Furniture::of(kind) };
                     all.push((f, size));
                     all.push((Furniture { extra: !f.extra, count: seed as i32, choice: (seed as i32 + n as i32) % 6, second: (seed as i32) % 4, ..f }, size));
                 }
@@ -77,9 +78,9 @@ fn no_two_bricks_of_any_piece_share_room_and_none_leaves_its_box() {
 fn nothing_floats_every_part_is_joined_to_what_the_piece_stands_on_or_hangs_from() {
     for (f, size) in pieces() {
         let model = made(&f, size);
-        // what holds it: the floor, or for a pendant and a chandelier the ceiling, and for a sconce the wall behind it
+        // what holds it: the floor, or for a chandelier the ceiling, and for a sconce the wall behind it
         let held = |b: &CellBrick| match f.kind {
-            Kind::Pendant | Kind::Chandelier | Kind::Basket => high(b)[2] == size[2],
+            Kind::Chandelier | Kind::Basket => high(b)[2] == size[2],
             Kind::Sconce => high(b)[1] == size[1],
             _ => b.min[2] == 0,
         };
@@ -104,60 +105,60 @@ fn nothing_floats_every_part_is_joined_to_what_the_piece_stands_on_or_hangs_from
 }
 
 #[test]
-fn the_same_style_and_seed_are_the_same_piece_and_other_seeds_other_pieces() {
+fn the_same_seed_is_the_same_piece_and_other_seeds_other_pieces() {
     for kind in kinds() {
         let size = Furniture::usual_size(kind).map(|v| v as i32);
         let mut seen = HashSet::new();
-        for style in STYLED {
-            for seed in 0..if fitted(kind) { 2 } else { 12 } {
-                let f = Furniture { style, seed, ..Furniture::of(kind) };
-                let (a, b) = (made(&f, size), made(&f, size));
-                assert_eq!((&a.bricks, &a.shades, &a.lamps), (&b.bricks, &b.shades, &b.lamps), "{f:?}");
-                seen.insert(a.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect::<Vec<_>>());
-            }
+        for seed in 0..if fitted(kind) { 4 } else { 60 } {
+            let f = Furniture { seed, ..Furniture::of(kind) };
+            let (a, b) = (made(&f, size), made(&f, size));
+            assert_eq!((&a.bricks, &a.shades, &a.lamps), (&b.bricks, &b.shades, &b.lamps), "{f:?}");
+            seen.insert(a.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect::<Vec<_>>());
         }
-        // (five styles and twelve seeds: at least three different pieces of any kind, and of most many more)
+        // (sixty seeds: at least three different pieces of any kind, and of most many more)
         assert!(seen.len() >= if fitted(kind) { 2 } else { 3 }, "{kind:?}: only {} different pieces", seen.len());
     }
-    // a random style is one of the five, the same one for the same seed, and over a few seeds all five
-    let picked: HashSet<&str> = (0..40).map(|seed| STYLES.iter().find(|s| s.0 == Style::Random.resolved(seed)).unwrap().1).collect();
-    assert_eq!(picked.len(), 5, "{picked:?}");
-    assert!(!picked.contains("random") && Style::Random.resolved(7) == Style::Random.resolved(7));
-    let f = Furniture { style: Style::Random, seed: 7, ..Furniture::of(Kind::Dining) };
-    assert_eq!(made(&f, [44, 24, 19]).bricks, made(&Furniture { style: Style::Random.resolved(7), ..f }, [44, 24, 19]).bricks);
+    // every choice the seed makes comes up over a hundred seeds, and a metal frame never has turned legs, planks or a cornice
+    let sets: Vec<Set> = (0..100).map(Set::of).collect();
+    let legs: HashSet<String> = sets.iter().map(|s| format!("{:?}", s.leg)).collect();
+    assert_eq!(legs.len(), 4, "{legs:?}");
+    assert!(sets.iter().any(|s| s.frame == METAL) && sets.iter().any(|s| s.frame == WOOD));
+    assert!(sets.iter().filter(|s| s.frame == METAL).all(|s| s.leg == settings::Leg::Square && !s.planks && !s.moulding && s.heavy == -1));
 }
 
 #[test]
-fn pieces_of_one_style_and_seed_are_a_set() {
+fn pieces_of_one_seed_are_a_set() {
     // what a seed picks, it picks without knowing the kind: the legs, the weight, the frame's stuff and the handles are the same on every piece
-    for style in STYLED {
-        for seed in 0..30 {
-            let set = Set::of(style, seed);
-            for kind in kinds() {
-                let piece = Set::for_piece(&Furniture { style, seed, ..Furniture::of(kind) });
-                assert_eq!((piece.leg, piece.heavy, piece.frame, piece.handle, piece.planks, piece.moulding), (set.leg, set.heavy, set.frame, set.handle, set.planks, set.moulding), "{kind:?} in {style:?}, seed {seed}");
-            }
+    for seed in 0..150 {
+        let set = Set::of(seed);
+        for kind in kinds() {
+            let piece = Set::for_piece(&Furniture { seed, ..Furniture::of(kind) });
+            assert_eq!((piece.leg, piece.heavy, piece.frame, piece.handle, piece.planks, piece.moulding), (set.leg, set.heavy, set.frame, set.handle, set.planks, set.moulding), "{kind:?}, seed {seed}");
         }
+        // and the colours a piece starts in are the seed's too
+        assert!(kinds().all(|kind| Furniture { seed, ..Furniture::of(kind) }.colour_pick() == Furniture { seed, ..Furniture::of(Kind::Dining) }.colour_pick()));
     }
     // and it shows: a table with turned legs has chairs with turned legs. (A turned leg is the one with a block two cells narrower than the leg, which no other has.)
     let turned = |model: &Model, s: i32| model.bricks.iter().filter(|b| b.ext[0] == s - 2 && b.ext[1] == s - 2 && b.min[2] == 0).count();
-    let seed = (0..50).find(|seed| Set::of(Style::Farmhouse, *seed).leg == style::Leg::Turned).unwrap();
-    let f = Furniture { style: Style::Farmhouse, seed, ..Furniture::of(Kind::Dining) };
+    let seed = (0..50).find(|seed| Set::of(*seed).leg == settings::Leg::Turned).unwrap();
+    let f = Furniture { seed, ..Furniture::of(Kind::Dining) };
     assert_eq!((turned(&made(&f, [60, 36, 24]), 4), turned(&made(&Furniture { kind: Kind::Chair, ..f }, [24, 24, 46]), 3)), (4, 4));
-    // a setting of the piece's own overrules the style for that piece alone
+    // a setting of the piece's own overrules the seed for that piece alone
     assert_eq!(turned(&made(&Furniture { choice: 1, ..f }, [60, 36, 24]), 4), 0);
 }
 
 #[test]
 fn every_setting_of_every_kind_changes_the_piece() {
     for kind in kinds() {
-        // (large, so that every part has room to be there; but a fitted plant at its usual size and in two styles, for the time it takes)
+        // (large, so that every part has room to be there; but a fitted plant at its usual size and from two seeds, for the time it takes)
         let size = Furniture::usual_size(kind).map(|v| v as i32 * if fitted(kind) { 1 } else { 2 });
         for setting in settings(kind).iter().filter(|s| !matches!(s.field, Field::Shine | Field::Cover) && !(Furniture::of(kind).planted() && s.field == Field::Extra)) {
             let mut seen = HashSet::new();
-            for style in STYLED.into_iter().take(if fitted(kind) { 2 } else { 5 }) {
+            // (seeds whose own choices leave the setting something to change: no rails between the legs already, and four legs to put them between)
+            let open: Vec<u64> = (0..).filter(|seed| { let set = Set::of(*seed); !set.stretcher && set.leg != settings::Leg::Trestle }).take(5).collect();
+            for (n, seed) in open.into_iter().enumerate().take(if fitted(kind) { 2 } else { 5 }) {
                 for value in 0..=setting.most {
-                    let mut f = Furniture { style, seed: 3, extra: false, ..Furniture::of(kind) };
+                    let mut f = Furniture { seed, extra: false, ..Furniture::of(kind) };
                     // (a bench's back is what its other settings are settings of)
                     f.extra = kind == Kind::Bench && setting.field != Field::Extra;
                     match setting.field {
@@ -166,11 +167,11 @@ fn every_setting_of_every_kind_changes_the_piece() {
                         Field::Second => f.second = value,
                         _ => f.extra = value == 1,
                     }
-                    seen.insert((style as usize, made(&f, size).bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect::<Vec<_>>()));
+                    seen.insert((n, made(&f, size).bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect::<Vec<_>>()));
                 }
             }
-            // in some style at least, every value but "as the style has it" gives a piece of its own
-            let most = (0..5).map(|style| seen.iter().filter(|s| s.0 == style).count()).max().unwrap();
+            // from some seed at least, every value but Random gives a piece of its own
+            let most = (0..5).map(|n| seen.iter().filter(|s| s.0 == n).count()).max().unwrap();
             assert!(most as i32 >= setting.most.max(2).min(setting.most + 1) - (setting.field == Field::Count) as i32, "{kind:?}, {}: {most} different pieces from {} values", setting.label, setting.most + 1);
         }
     }
@@ -185,21 +186,19 @@ fn a_lamp_has_its_light_and_a_chandelier_one_to_a_candle() {
             assert!(model.lamps.is_empty());
             continue;
         }
-        let lit = matches!(f.kind, Kind::TableLamp | Kind::FloorLamp | Kind::Pendant | Kind::Chandelier | Kind::Sconce | Kind::Candlestick);
+        let lit = matches!(f.kind, Kind::Lamp | Kind::Chandelier | Kind::Sconce);
         assert_eq!(model.shades.contains(&LIGHT), lit, "{f:?} at {size:?}");
         assert_eq!(!model.lamps.is_empty(), lit, "{f:?} at {size:?}");
         assert!(model.lamps.len() <= MOST_LIGHTS && model.lamps.iter().all(|n| model.shades[*n] == LIGHT), "{f:?} at {size:?}: {:?}", model.lamps);
-        // no two of its lights are the same brick, and but for a chandelier and a candlestick of three it has one
+        // no two of its lights are the same brick, and but for a chandelier it has one
         let own: HashSet<&usize> = model.lamps.iter().collect();
         assert_eq!(own.len(), model.lamps.len());
-        if matches!(f.kind, Kind::TableLamp | Kind::FloorLamp | Kind::Pendant | Kind::Sconce) {
+        if matches!(f.kind, Kind::Lamp | Kind::Sconce) {
             assert_eq!(model.lamps.len(), 1, "{f:?} at {size:?}");
         }
     }
     let chandelier = |second: i32| made(&Furniture { second, ..Furniture::of(Kind::Chandelier) }, [21, 21, 17]).lamps.len();
     assert_eq!([chandelier(1), chandelier(2), chandelier(3)], [2, 4, 8]);
-    let candles = |second: i32| made(&Furniture { second, ..Furniture::of(Kind::Candlestick) }, [11, 5, 12]).lamps.len();
-    assert_eq!([candles(1), candles(2)], [1, 3]);
 }
 
 #[test]
@@ -239,7 +238,7 @@ fn hostile_sizes_and_settings_of_every_kind_are_built_or_refused_at_once() {
     let started = std::time::Instant::now();
     for kind in kinds() {
         for extreme in if fitted(kind) { vec![-1, 5, i32::MAX] } else { vec![i32::MIN, -1, 0, 1, 5, i32::MAX] } {
-            let f = Furniture { seed: u64::MAX, count: extreme, choice: extreme, second: extreme, board: extreme, extra: extreme > 0, style: STYLED[(extreme.unsigned_abs() % 5) as usize], ..Furniture::of(kind) };
+            let f = Furniture { seed: u64::MAX, count: extreme, choice: extreme, second: extreme, board: extreme, extra: extreme > 0, ..Furniture::of(kind) };
             // every small size, and sizes far out of proportion: something is built, inside the box
             for size in (1..9).flat_map(|w| (1..7).flat_map(move |d| [1, 2, 3, 5, 8, 13].map(move |h| [w, d, h]))).chain([[3, 300, 4], [400, 3, 9], [5, 5, 600], [900, 700, 30]]) {
                 let model = made(&f, size);
@@ -254,7 +253,7 @@ fn hostile_sizes_and_settings_of_every_kind_are_built_or_refused_at_once() {
         let cells = Model::new(&Furniture::of(kind), [(0.0, 12.0), (0.0, 9.0), (0.0, 14.0)], 1, true).unwrap();
         assert!(cells.bricks.iter().all(|b| b.ext == [1, 1, 1]), "{kind:?}");
         // and without sloped pieces, of boxes only
-        let boxes = Model::new(&Furniture { style: Style::Classical, ..Furniture::of(kind) }, Furniture::usual_size(kind).map(|v| (0.0, v)), 80, false).unwrap();
+        let boxes = Model::new(&Furniture::of(kind), Furniture::usual_size(kind).map(|v| (0.0, v)), 80, false).unwrap();
         assert!(boxes.bricks.iter().all(|b| b.mask == CUBE), "{kind:?}");
     }
     assert!(started.elapsed().as_secs() < 60, "it took {:?}", started.elapsed());
@@ -264,7 +263,7 @@ fn hostile_sizes_and_settings_of_every_kind_are_built_or_refused_at_once() {
 fn a_plant_stands_in_its_pot_and_keeps_out_of_it_and_a_trellis_shows_through_its_climber() {
     use super::pots::{PLANTS, SOIL, STEM};
     for (n, (plant, name)) in PLANTS.into_iter().enumerate() {
-        let f = Furniture { second: n as i32 + 1, choice: n as i32 % 4 + 1, style: Style::Farmhouse, ..Furniture::of(Kind::Potted) };
+        let f = Furniture { second: n as i32 + 1, choice: n as i32 % 4 + 1, ..Furniture::of(Kind::Potted) };
         let model = made(&f, [26, 26, 46]);
         let (pot, grown): (Vec<_>, Vec<_>) = model.bricks.iter().zip(&model.shades).partition(|(_, shade)| **shade <= SOIL);
         // a pot of a few bricks, every one a box or a sloped piece laid by rule, with soil on top; and a plant of hundreds, small enough to stay a pot plant
@@ -318,45 +317,47 @@ fn pixels(model: &Model, [w, d, h]: [i32; 3]) -> Vec<Vec<u8>> {
 #[test]
 fn a_painting_has_its_subject_and_a_portrait_a_face() {
     let size = [48, 3, 36];
-    let painting = |seed: u64, choice: i32, extra: bool, style: Style| made(&Furniture { seed, choice, extra, style, ..Furniture::of(Kind::Painting) }, size);
+    let painting = |seed: u64, choice: i32, extra: bool| made(&Furniture { seed, choice, extra, ..Furniture::of(Kind::Painting) }, size);
     for seed in 0..40 {
         // a sunset: sky at its top and water at its foot in every column, a sun, and a horizon that is one level line across the picture
-        let sunset = pixels(&painting(seed, 1, false, Style::Modern), size);
+        let sunset = pixels(&painting(seed, 1, false), size);
         let (wide, tall) = (sunset[0].len(), sunset.len());
-        assert!(wide == 46 && tall == 34 && sunset.iter().all(|row| row.len() == wide), "seed {seed}: {wide} by {tall}");
+        // (inside a frame a twelfth of the picture's shorter side, three cells, and a cell of liner more where the seed moulds the frame)
+        let inside = if Set::of(seed).moulding { (40, 28) } else { (42, 30) };
+        assert!((wide, tall) == inside && sunset.iter().all(|row| row.len() == wide), "seed {seed}: {wide} by {tall}");
         assert!(sunset[tall - 1].iter().all(|s| (3..=10).contains(s)) && sunset[0].iter().all(|s| (12..=14).contains(s)), "seed {seed}");
         let horizon = (0..tall).find(|j| sunset[*j].iter().any(|s| !(12..=14).contains(s))).unwrap();
         assert!((8..20).contains(&horizon) && sunset[horizon..].iter().all(|row| row.iter().all(|s| *s != 13 && *s != 14)), "seed {seed}: the horizon at {horizon}");
         assert!(sunset.iter().flatten().filter(|s| **s == 11).count() >= 12 && sunset[horizon].contains(&11), "seed {seed}: no sun on the horizon");
         // a landscape: sky at its top, land or water at its foot, hills of all four ranges, and firs standing on the land
-        let land = pixels(&painting(seed, 2, false, Style::Modern), size);
+        let land = pixels(&painting(seed, 2, false), size);
         assert!(land[tall - 1].iter().all(|s| (3..=7).contains(s)) && land[0].iter().all(|s| (8..=14).contains(s)), "seed {seed}");
         assert!((8..=11).all(|range| land.iter().flatten().any(|s| *s == range)) && land.iter().flatten().any(|s| *s == 12) && land.iter().flatten().any(|s| *s == 13), "seed {seed}");
         // an abstract: its hues and its ground and nothing else, and no one colour all over it
-        let hues = pixels(&painting(seed, 3, false, Style::Modern), size);
+        let hues = pixels(&painting(seed, 3, false), size);
         let used: HashSet<u8> = hues.iter().flatten().copied().collect();
         assert!(used.len() >= 3 && used.iter().all(|s| (3..=10).contains(s)), "seed {seed}: {used:?}");
         // the same seed is the same picture, the next another, and a subject left to the seed is one of the three
-        assert_eq!(pixels(&painting(seed, 1, false, Style::Modern), size), sunset);
-        assert!(pixels(&painting(seed + 1, 1, false, Style::Modern), size) != sunset && land != sunset && hues != land, "seed {seed}");
-        let left = pixels(&painting(seed, 0, false, Style::Modern), size);
+        assert_eq!(pixels(&painting(seed, 1, false), size), sunset);
+        assert!(pixels(&painting(seed + 1, 1, false), size) != sunset && land != sunset && hues != land, "seed {seed}");
+        let left = pixels(&painting(seed, 0, false), size);
         assert!(left == [&sunset, &land, &hues][subject(&Furniture { seed, ..Furniture::of(Kind::Painting) })][..], "seed {seed}");
     }
     assert_eq!((0..40).map(|seed| subject(&Furniture { seed, ..Furniture::of(Kind::Painting) })).collect::<HashSet<_>>().len(), 3);
-    // a mount is a border of its own colour all round the picture, which is smaller by it; and a classical frame has a sloped liner, in the liner's colour
-    let mounted = pixels(&painting(3, 1, true, Style::Modern), size);
-    assert!(mounted[0].iter().all(|s| *s == pictures::MOUNT) && mounted.iter().all(|row| row[0] == pictures::MOUNT && row[45] == pictures::MOUNT) && mounted[17][23] != pictures::MOUNT);
-    let grand = painting(3, 1, true, Style::Classical);
+    // a mount is a border of its own colour all round the picture, which is smaller by it; and a moulded frame has a sloped liner, in the liner's colour
+    let mounted = pixels(&painting(3, 1, true), size);
+    assert!(mounted[0].iter().all(|s| *s == pictures::MOUNT) && mounted.iter().all(|row| row[0] == pictures::MOUNT && row[row.len() - 1] == pictures::MOUNT) && mounted[mounted.len() / 2][mounted[0].len() / 2] != pictures::MOUNT);
+    let grand = painting((0..100).find(|seed| Set::of(*seed).moulding).unwrap(), 1, true);
     assert!(grand.bricks.iter().zip(&grand.shades).filter(|(b, s)| b.mask != CUBE && **s == pictures::LINER).count() == 8 && grand.shades.iter().filter(|s| **s == pictures::FRAME).count() == 4);
     // few bricks: a sunset 46 by 34 is 1,564 pixels
-    assert!(painting(3, 1, false, Style::Modern).bricks.len() < 260, "{} bricks", painting(3, 1, false, Style::Modern).bricks.len());
+    assert!(painting(3, 1, false).bricks.len() < 260, "{} bricks", painting(3, 1, false).bricks.len());
 
     // A portrait: two pupils on one row, as far to each side of the middle as each other; a mouth under them, about the middle; skin round all three; and the whole face its own mirror image. At its usual size and at half of it.
     let mut sitters = HashSet::new();
     for size in [[34, 3, 44], [20, 3, 26]] {
         for seed in 0..60 {
             for wears in [0, 2, 4] {
-                let face = pixels(&made(&Furniture { seed, choice: wears, extra: false, style: Style::Modern, ..Furniture::of(Kind::Portrait) }, size), size);
+                let face = pixels(&made(&Furniture { seed, choice: wears, extra: false, ..Furniture::of(Kind::Portrait) }, size), size);
                 let wide = face[0].len();
                 let what = format!("seed {seed}, wearing {wears}, {wide} wide");
                 assert!(face.iter().all(|row| row.iter().rev().eq(row.iter()) || row.iter().any(|s| (13..=17).contains(s))), "{what}: not its own mirror image where it has no parting");
@@ -378,20 +379,20 @@ fn a_painting_has_its_subject_and_a_portrait_a_face() {
     assert!(sitters.len() > 300, "only {} different sitters", sitters.len());
 }
 
-/// Prints how many bricks each kind is at its usual size, style by
-/// style, and how long it takes to build. It tests nothing: run it by
+/// Prints how many bricks each kind is at its usual size, from five
+/// seeds, and how long it takes to build. It tests nothing: run it by
 /// name with `--release -- --ignored --nocapture` for the figures in the docs.
 #[test]
 #[ignore]
 fn how_many_bricks_each_kind_is() {
     for kind in kinds() {
         let size = Furniture::usual_size(kind);
-        let counts: Vec<usize> = STYLED.iter().map(|style| Model::new(&Furniture { style: *style, ..Furniture::of(kind) }, size.map(|v| (0.0, v)), 80, true).unwrap().bricks.len()).collect();
+        let counts: Vec<usize> = SEEDS.iter().map(|seed| Model::new(&Furniture { seed: *seed, ..Furniture::of(kind) }, size.map(|v| (0.0, v)), 80, true).unwrap().bricks.len()).collect();
         let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, size[2] / 2.0)], radius: size[1] / 2.0, stretch: DVec3::new(size[0] / size[1], 1.0, size[2] / size[1]), furniture: Furniture::of(kind), ..Spec::default() };
         let started = std::time::Instant::now();
         for _ in 0..200 {
             build(&spec).unwrap();
         }
-        println!("{:?} {}x{}x{}: {counts:?} bricks in the five styles, {:.3} ms", kind, size[0], size[1], size[2], started.elapsed().as_secs_f64() * 5.0);
+        println!("{:?} {}x{}x{}: {counts:?} bricks from five seeds, {:.3} ms", kind, size[0], size[1], size[2], started.elapsed().as_secs_f64() * 5.0);
     }
 }
