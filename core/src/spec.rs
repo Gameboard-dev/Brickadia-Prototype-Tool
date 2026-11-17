@@ -1746,19 +1746,13 @@ fn curve(
                 .collect();
             let (flat, _) = stacked(spec, level.clone(), closed, axis)?;
             let laid = fit(spec, &flat, Vec::new(), 1.0, threads).bricks;
-            // The pipe may have been laid half a cell aside of its curve, to
-            // land on the lattice (see `stacked`): by as much as its middle
-            // is off the level curve's, across the plane. What it is
-            // measured against is the curve moved the same way.
-            let (ua, va) = plane_axes(axis);
-            let aside = |k: usize| {
-                let bricks = (laid.iter().map(|b| b.min[k]).min().unwrap_or(0) + laid.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0)) as f64 / 2.0;
-                let curve = (level.iter().map(|p| p[k]).fold(f64::MAX, f64::min) + level.iter().map(|p| p[k]).fold(f64::MIN, f64::max)) / 2.0;
-                if (bricks - curve + 0.5).abs() < 0.26 { -0.5 } else { 0.0 }
-            };
-            let mut shift = DVec3::ZERO;
-            (shift[ua], shift[va]) = (aside(ua), aside(va));
-            let path: Vec<DVec3> = path.iter().map(|p| *p + shift).collect();
+            // The pipe may have been moved half a cell in its plane to land
+            // on the lattice (see `stacked` and `lay_band`). What it is measured
+            // against, and lifted along, is the curve moved the same way:
+            // asked of `lay_band` itself, where it was once guessed from where
+            // the bricks ended, which knew only a move all one way.
+            let off = off_lattice(&level, closed, plane_axes(axis).0, tube_count(spec));
+            let (path, _) = lay_band(spec, &path, closed, off, axis);
             let after = Field::Tube(Stroke::new(&path, half, closed, Some(0.5)));
             let lo = path.iter().fold(DVec3::MAX, |a, p| a.min(*p)).min(level.iter().fold(DVec3::MAX, |a, p| a.min(*p))) - half - 1.0;
             let hi = path.iter().fold(DVec3::MIN, |a, p| a.max(*p)).max(level.iter().fold(DVec3::MIN, |a, p| a.max(*p))) + half + 1.0;
@@ -2634,21 +2628,13 @@ fn raised(spec: &Spec, path: &[DVec3], closed: bool, axis: usize, plane: f64, th
             q
         })
         .collect();
-    let (shift, run_on) = band_shift(spec, &level, closed, axis);
+    let off = band_off(spec, &level, closed, axis);
     let (flat, _) = planar(spec, level, closed, axis)?;
     let Solid::Flat { w0, depth, .. } = &flat else { return Ok(None) };
     let (w0, depth) = (*w0, *depth);
     let laid = fit(spec, &flat, Vec::new(), 1.0, threads).bricks;
-    // the curve where the flat band was laid: half a cell aside if the band was (see `planar`)
-    let (ua, va) = plane_axes(axis);
-    let aside: Vec<DVec3> = path
-        .iter()
-        .map(|p| {
-            let mut q = *p;
-            (q[ua], q[va]) = (p[ua] + shift, p[va] + shift);
-            q
-        })
-        .collect();
+    // the curve where the flat band was laid: moved as the band was, if it was (see `lay_band`)
+    let (aside, run_on) = lay_band(spec, path, closed, off, axis);
     let bricks = lifted_band(spec, &laid, &aside, axis, plane, run_on);
     // What it is measured against: the band along the curve through the
     // middle of the flat band's depth, which is half a cell off the curve's
@@ -2672,13 +2658,51 @@ fn raised(spec: &Spec, path: &[DVec3], closed: bool, axis: usize, plane: f64, th
     Ok(Some((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty() && spec.wedges), field, min, max }, path)))
 }
 
-/// How far a flat band along `path` is moved aside along both axes of its
-/// plane to land on the lattice, and how far it then runs on past each end
-/// of an open path (see `planar`, which explains both).
-fn band_shift(spec: &Spec, path: &[DVec3], closed: bool, axis: usize) -> (f64, f64) {
-    let (ua, _) = plane_axes(axis);
-    let shifted = !spec.fill && off_lattice(path, closed, ua, (spec.thick.round() as i32).max(1));
-    if shifted { (-0.5, 0.0) } else { (0.0, 0.5) }
+/// Whether a flat band along `path` has to be moved half a cell to land on
+/// the lattice (see `planar`). A filled outline is never moved.
+fn band_off(spec: &Spec, path: &[DVec3], closed: bool, axis: usize) -> bool {
+    !spec.fill && off_lattice(path, closed, plane_axes(axis).0, (spec.thick.round() as i32).max(1))
+}
+
+/// Where a band along `path` is laid in its plane, and how far it then runs
+/// on past each end of an open path (see `planar`, which explains both).
+/// Returns the path with its two coordinates in the plane moved, and the
+/// one across the plane as it was.
+///
+/// A band that is `off` the lattice is moved half a cell towards the origin
+/// along both axes of the plane. An arch is moved apart instead along the
+/// line through its feet, each foot half a cell outward and the curve
+/// between stretched to match, and towards the origin only along the other
+/// axis. Moved all one way, an arch with its feet at cell centres, an odd
+/// number of cells apart, had its middle moved off the lattice line it was
+/// on and onto the middle of a column of cells. Ramps rising from both sides
+/// cannot meet in one cell, so that column was built as one tall cube: a
+/// hole at the crown, a brick hanging below the arch, and the arch one cell
+/// further out on one side than the other (seen in a picture, 2026-11-17).
+/// Moved apart, both feet still land on the lattice, since each moves half a
+/// cell, and the arch keeps its own middle.
+fn lay_band(spec: &Spec, path: &[DVec3], closed: bool, off: bool, axis: usize) -> (Vec<DVec3>, f64) {
+    if !off {
+        return (path.to_vec(), 0.5);
+    }
+    let (ua, va) = plane_axes(axis);
+    let mut moved: Vec<DVec3> = path.to_vec();
+    for p in &mut moved {
+        (p[ua], p[va]) = (p[ua] - 0.5, p[va] - 0.5);
+    }
+    // an arch with its feet level along one axis of the plane is moved apart along it
+    if let (Form::Arch(_), false, Some(first), Some(last)) = (spec.form, closed, path.first(), path.last()) {
+        let along = [(ua, va), (va, ua)].into_iter().find(|&(k, other)| (last[other] - first[other]).abs() < 1e-6 && (last[k] - first[k]).abs() > 0.5);
+        if let Some((k, _)) = along {
+            let middle = (first[k] + last[k]) / 2.0;
+            let half = (last[k] - first[k]).abs() / 2.0;
+            let stretch = (half + 0.5) / half;
+            for (m, p) in moved.iter_mut().zip(path) {
+                m[k] = middle + (p[k] - middle) * stretch;
+            }
+        }
+    }
+    (moved, 0.0)
 }
 
 /// Whether a band `width` cells wide along `path` would have its edges half
@@ -2715,11 +2739,10 @@ fn planar(
     // two (see `off_lattice`): a ring of radius 38.5 about a cell's centre
     // runs along lattice lines, and it is then the odd widths that need the
     // half cell.
-    let (shift, extend) = band_shift(spec, &path, closed, axis);
-    let flat: Vec<DVec3> = path
-        .iter()
-        .map(|p| DVec3::new(p[ua] + shift, p[va] + shift, 0.0))
-        .collect();
+    //
+    // An arch is moved apart rather than aside, to keep its own middle (see `lay_band`).
+    let (moved, extend) = lay_band(spec, &path, closed, band_off(spec, &path, closed, axis), axis);
+    let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
     let region = if spec.fill {
         let mut poly: Vec<DVec2> = flat.iter().map(|p| p.truncate()).collect();
         if closed {
@@ -2755,6 +2778,26 @@ fn planar(
     ))
 }
 
+/// How many cells across a round tube is built. For bands laid side by side,
+/// the thickness to the nearest cell. For a pipe, whichever of the whole
+/// numbers either side of the thickness gives the octagon nearer the circle
+/// in area: a tube 6.5 across is far closer to an octagon 6 across (28 cells
+/// against the circle's 33) than to one 7 across (41).
+fn tube_count(spec: &Spec) -> i32 {
+    let radius = spec.thick / 2.0;
+    let round_area = PI * radius * radius;
+    let octagon = |count: i32| ((count * count - 2 * chamfer_of(count).pow(2)) as f64 - round_area).abs();
+    let (below, above) = ((spec.thick.floor() as i32).max(1), (spec.thick.ceil() as i32).max(1));
+    let pipe = spec.wedges && !spec.protrude;
+    if !pipe { (spec.thick.round() as i32).max(1) } else if octagon(below) <= octagon(above) { below } else { above }
+}
+
+/// The cells cut from each corner of a pipe `count` cells across, to make
+/// its section an octagon.
+fn chamfer_of(count: i32) -> i32 {
+    ((count as f64 * (1.0 - std::f64::consts::FRAC_1_SQRT_2)).round() as i32).min((count - 1) / 2)
+}
+
 /// A round tube along a curve that lies flat across the grid, as a stack of
 /// flat outlines.
 ///
@@ -2782,17 +2825,11 @@ fn stacked(
     // side of the thickness gives the octagon nearer the circle in area: a
     // tube 6.5 across is far closer to an octagon 6 across (28 cells against
     // the circle's 33) than to one 7 across (41).
-    let chamfer_of = |count: i32| ((count as f64 * (1.0 - std::f64::consts::FRAC_1_SQRT_2)).round() as i32).min((count - 1) / 2);
-    let round_area = PI * radius * radius;
-    let octagon = |count: i32| ((count * count - 2 * chamfer_of(count).pow(2)) as f64 - round_area).abs();
-    let (below, above) = ((spec.thick.floor() as i32).max(1), (spec.thick.ceil() as i32).max(1));
+    // (how many cells across: see `tube_count`)
     let pipe = spec.wedges && !spec.protrude;
-    let count = if !pipe { (spec.thick.round() as i32).max(1) } else if octagon(below) <= octagon(above) { below } else { above };
-    let (shift, extend) = if off_lattice(&path, closed, ua, count) { (-0.5, 0.0) } else { (0.0, 0.5) };
-    let flat: Vec<DVec3> = path
-        .iter()
-        .map(|p| DVec3::new(p[ua] + shift, p[va] + shift, 0.0))
-        .collect();
+    let count = tube_count(spec);
+    let (moved, extend) = lay_band(spec, &path, closed, off_lattice(&path, closed, ua, count), axis);
+    let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
     // A circle may be stretched across its plane, which makes its tube that
     // many times as deep as it is wide: an oval in section.
     let deep = if matches!(spec.form, Form::Circle | Form::Torus) { spec.stretch[axis].max(0.05) } else { 1.0 };
@@ -3819,12 +3856,14 @@ mod tests {
 
     /// From a saved report: where one long ramp ends and the next begins a
     /// cell away diagonally, the cell between them was left as a square step,
-    /// because the form fills only a fifth of it.
+    /// because the form fills only a fifth of it. (Its feet were 16 cells
+    /// apart until arches were moved apart and not aside to land on the
+    /// lattice (see `lay_band`), which took that step away; 17 apart has one.)
     #[test]
     fn a_step_between_two_ramps_is_bridged() {
         let spec = Spec {
             form: Form::Arch(ArchType::Round),
-            points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)],
+            points: vec![at(-9.0, 0.0, 0.0), at(8.0, 0.0, 0.0)],
             rise: Some(8.0),
             thick: 2.0,
             depth: 2,
@@ -3832,11 +3871,11 @@ mod tests {
             ..Spec::default()
         };
         let built = build(&spec).unwrap();
-        for (x, mask) in [(-7, 0xaf), (6, 0x5f)] {
+        for (x, mask) in [(-6, 0xaf), (5, 0x5f)] {
             let found = built
                 .bricks
                 .iter()
-                .find(|b| b.min == [x, 0, 6] && b.ext == [1, 2, 1]);
+                .find(|b| b.min == [x, 0, 7] && b.ext == [1, 2, 1]);
             assert_eq!(
                 found.map(|b| b.mask),
                 Some(mask),
@@ -3876,20 +3915,33 @@ mod tests {
     }
 
     /// From a saved report (rise 11.5): a symmetric arch came out with
-    /// different bricks on its two sides.
+    /// different bricks on its two sides. Then, from a picture (2026-11-17):
+    /// an arch with its feet on cell centres, as the editor always places
+    /// them (`floor() + 0.5`), came out with a hole at the crown, a brick
+    /// hanging below it, and the ramps at its feet stacked in a sawtooth.
+    /// The test had only tried feet on cell corners, which the editor never
+    /// makes, so both are tried here, at an even and an odd span.
     #[test]
     fn a_symmetric_arch_is_fitted_symmetrically() {
         use std::collections::HashSet;
         let flip = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        // feet given as they are, not through `at` (which adds half a cell),
+        // all on cell centres as the editor places them: an even number of
+        // cells apart (the first is where this test's feet always were), an
+        // odd number, even again the other way round, and the arch of the picture
+        for (left, right) in [(-7.5, 8.5), (-8.5, 8.5), (-8.5, 7.5), (-20.5, 20.5)] {
+        // twice the arch's own middle, about which its bricks must mirror
+        let twice = (left + right) as i32;
         for kind in crate::curves::ARCH_TYPES {
             for rise in (12..=40).map(|r| r as f64 / 2.0) {
+                for (thick, depth) in [(2.0, 1), (8.0, 8)] {
                 for simplify in [0.0, 0.25] {
                     let spec = Spec {
                         form: Form::Arch(kind),
-                        points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)],
+                        points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)],
                         rise: Some(rise),
-                        thick: 2.0,
-                        depth: 1,
+                        thick,
+                        depth,
                         simplify,
                         ..Spec::default()
                     };
@@ -3908,15 +3960,18 @@ mod tests {
                             (0..b.ext[2]).map(move |z| (b.min[0] + x, b.min[2] + z))
                         }));
                     }
+                    let case = format!("feet {left} {right}, {kind:?} rise {rise} thick {thick} simplify {simplify}");
                     for &(mask, min, ext) in &ramps {
-                        let mirrored = (flip(mask), [-min[0] - ext[0], min[1], min[2]], ext);
-                        assert!(ramps.contains(&mirrored), "{kind:?} rise {rise} simplify {simplify}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
+                        let mirrored = (flip(mask), [twice - min[0] - ext[0], min[1], min[2]], ext);
+                        assert!(ramps.contains(&mirrored), "{case}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
                     }
                     for &(x, z) in &cubes {
-                        assert!(cubes.contains(&(-x - 1, z)), "{kind:?} rise {rise} simplify {simplify}: cube cell ({x}, {z}) has no mirror image");
+                        assert!(cubes.contains(&(twice - x - 1, z)), "{case}: cube cell ({x}, {z}) has no mirror image");
                     }
                 }
+                }
             }
+        }
         }
     }
 
@@ -4015,9 +4070,10 @@ mod tests {
         for kind in [Kind::Ramp, Kind::Tet, Kind::Cut] {
             assert!(pipe.bricks.iter().any(|b| shape_info(b.mask).unwrap().kind == kind && b.ext[1] == 2 && b.min[1] != 0), "no {kind:?} in the chamfer");
         }
-        // the same seen from either side, and from front and back
+        // the same seen from either side, about the arch's own middle at
+        // x = 0.5 (see `lay_band`), and from front and back
         let cells: HashSet<[i32; 3]> = pipe.bricks.iter().flat_map(|b| (0..b.ext[0]).flat_map(move |x| (0..b.ext[1]).flat_map(move |y| (0..b.ext[2]).map(move |z| [b.min[0] + x, b.min[1] + y, b.min[2] + z])))).collect();
-        assert!(cells.iter().all(|c| cells.contains(&[-c[0] - 1, c[1], c[2]]) && cells.contains(&[c[0], 1 - c[1], c[2]])), "the pipe is lopsided");
+        assert!(cells.iter().all(|c| cells.contains(&[-c[0], c[1], c[2]]) && cells.contains(&[c[0], 1 - c[1], c[2]])), "the pipe is lopsided");
         // a wall with no holes: every cell of the middle layers that is well inside the tube is built
         let probe = Probe::new(&arch, pipe.grain).unwrap();
         for z in 0..12 {
@@ -4767,5 +4823,5 @@ mod tests {
         }
         // (the forms did build: a pattern that laid nothing would pass every comparison)
         assert!(bricks > 20_000, "{bricks}");
-    }
+    }
 }

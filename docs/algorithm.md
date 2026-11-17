@@ -732,6 +732,21 @@ where those sit at cell centres. Cut off exactly at the end points, the band
 would cover half of each end cell, and half a cell is the one amount no
 brick can build.
 
+An arch is the exception to moving a band aside. Its feet sit at cell
+centres, so an arch two cells thick has the edges of each foot half way
+across a cell, and the band has to move half a cell to put them on lattice
+lines. Moved half a cell to one side, an arch whose feet were an odd number
+of cells apart lost its symmetry: its middle had been on a lattice line and
+now ran down the middle of a column of cells. Ramps rising from the two
+sides cannot meet inside one cell, so that column was built as one tall
+cube, which left a hole at the crown and a brick hanging below the arch.
+So an arch is moved apart instead (`lay_band` in `spec.rs`): each foot goes
+half a cell outward, which still puts its edges on lattice lines, and the
+curve between is stretched to match, which leaves the arch's middle where
+it was. For an arch 41 cells across and 8 thick, the change took the
+discrepancy from 2.9% to 1.8% and removed the hole, the hanging brick and a
+pair of ramps that overhung each other near the feet.
+
 The finished polygon is filled with the triangles of its sloped sides and,
 for everything else inside it, rectangles found by a sweep across the rows
 (`scan_fill`). The discrepancy is then measured from the finished pieces
