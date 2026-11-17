@@ -392,7 +392,7 @@ of its own colours:
 ```
 
 `up` is `y`, `z` or `x`, and left out it is `y` for a `.glb` or `.obj`
-file and `z` for a `.ply`. `fitter` is `smoothed` or `blocks`. `loose`
+file and `z` for a `.ply`. `fitter` is `smoothed`, `blocks` or `regions`. `loose`
 leaves out pieces of the build smaller than that many microbricks that
 touch no other piece, and 0 keeps everything. `colours` is how many
 colours the mesh's own are reduced to, 12 if left out, and 0 leaves them

@@ -117,7 +117,7 @@ pub fn spec_text(spec: &Spec) -> String {
     // a maze: which kind, how many rings, the cells of its first ring, how they grow outwards, which maze, where its way in is (degrees), how thick its floor is, and whether its way through is marked and its walls are hedge (each 1 or 0)
     let m = &spec.maze;
     line("maze", format!("{},{},{},{},{},{},{},{},{}", crate::maze::KINDS[m.kind as usize].1, m.rings, m.divisions, m.grow, m.seed, m.entrance, m.floor, m.solution as u8, m.hedge as u8));
-    // a mesh from a file: its name in the imports folder (or `none`), which way is up in the file (x, y or z), the fitter (smoothed or blocks), the size under which loose pieces are dropped (0 keeps all), how many colours its own are reduced to (0 for none), and how many times over its surface is smoothed before it is fitted (0 for not at all). A save from before meshes could be opened has no such line.
+    // a mesh from a file: its name in the imports folder (or `none`), which way is up in the file (x, y or z), the fitter (smoothed, blocks or regions), the size under which loose pieces are dropped (0 keeps all), how many colours its own are reduced to (0 for none), and how many times over its surface is smoothed before it is fitted (0 for not at all). A save from before meshes could be opened has no such line.
     line("import", spec.import.text());
     line("stones", spec.stones.map_or("none".into(), |s| format!("{},{},{},{}", number(s.size), number(s.gap), number(s.uneven), s.seed)));
     s

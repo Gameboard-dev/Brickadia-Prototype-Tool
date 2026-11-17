@@ -722,6 +722,13 @@ the laying of the stretched pieces, which is on one thread (696 ms of
 the last row's 2,315), and threads waiting for their turn on a
 processor that other work held.
 
+The Regions fitter (algorithm.md, section 7.13) took the mesh of
+499,848 triangles 200 across in 12.3 seconds on one thread and 2.8 on
+16, where Smoothed took 11.4 and 2.3 in the same run. Finding the regions
+was 0.5 seconds of it on one thread and 0.4 on 16, and counting what is
+wrong against the mesh again 0.1. The peak memory was 148 MB against
+Smoothed's 152, read by polling the process every fifth of a second.
+
 A mesh with holes takes longer: its runs of empty cells are tried at
 five places each, and the skin over each hole is worked out at every
 corner of its cells. The ball with two wide holes, 96 across, went from

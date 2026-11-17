@@ -4366,18 +4366,20 @@ and the direction of a sloped brick comes from the triangle it lies on.
 | Guided | The same unit pieces. Then each cell the surface crosses is offered the stretched pieces whose sloped face lies the way the nearest triangle faces, to within 3 degrees: a ramp of any whole rise and run up to 12 where the surface runs along an axis, a stretched tetrahedron or cut cube up to 6 each way where it slopes along all three. A piece is laid if it disagrees with the mesh no more than the unit pieces it replaces. |
 | Scanned | Guided, with the cells and their samples found from the triangles directly and not by asking a distance function (below). |
 
-Two other approaches were considered and not built. Cutting the mesh
-into near-flat regions first (growing regions over neighbouring triangles
-by their normals, or the variational shape approximation of Cohen-Steiner,
-Alliez and Desbrun 2004,
+Two other approaches were considered and not built at first. Cutting
+the mesh into near-flat regions first (growing regions over neighbouring
+triangles by their normals, or the variational shape approximation of
+Cohen-Steiner, Alliez and Desbrun 2004,
 [doi:10.1145/1015706.1015817](https://doi.org/10.1145/1015706.1015817))
 would give each region one plane, and so one size of piece and one
 lattice for the whole of it. The guided route reaches the same result
-for flat faces without the regions, by ranking whole layouts (below).
-Regions remain the way to do what it cannot: moving a large plane onto
-the lattice. Laying a curved region out as one patch, as the sphere and
-the spun profile are laid out (sections 7.3 and 7.6), needs the region
-to be a known kind of surface, and a mesh's curved parts are not.
+for flat faces drawn clean without the regions, by ranking whole layouts
+(below). Regions do two things it cannot: they move a large plane onto
+the lattice, and they give a face drawn rough one plane. They were built
+later as a third fitter (see "Flat faces found whole" below). Laying a
+curved region out as one patch, as the sphere and the spun profile are
+laid out (sections 7.3 and 7.6), needs the region to be a known kind of
+surface, and a mesh's curved parts are not.
 
 #### Layouts, not single pieces
 
@@ -4845,20 +4847,169 @@ colours from 4,964 bricks to 2,721, at 4.06% discrepancy in place of
 2.31% and 0.172 of step in place of 0.160. It is the largest lever on
 the brick count there is, and it spends closeness.
 
-What would make such a roof one slope is still to be built: finding the
-near-flat regions of the mesh and giving each one plane and one layout
-of pieces, with the hip and ridge bricks where two meet, and laying a
-curved region as one patch. Neither was begun. Nor were the two changes
-to speed: the search for stretched pieces still tries every placement
-of every size, and laying them is still on one thread.
+Finding the near-flat regions of the mesh and giving each one plane
+was then built as a fitter of its own, described next. Laying a curved
+region as one patch was not begun, nor were the two changes to speed:
+the search for stretched pieces still tries every placement of every
+size, and laying them is still on one thread.
+
+#### Flat faces found whole: the Regions fitter
+
+The Regions fitter ([`core/src/mesh/regions.rs`](../core/src/mesh/regions.rs))
+is the scanned route with one step added after loose pieces are dropped.
+It finds the mesh's flat faces whole, gives each the nearest plane that
+bricks make exactly, and writes that plane into the cells round the face
+in place of the mesh's own samples. The stretched pieces are then found
+and laid as before, from samples that a long ramp fits exactly.
+
+1. The surface in each cell the scan found is summed from the triangles
+   that cross it, each clipped to the cell (Sutherland and Hodgman 1974,
+   [doi:10.1145/360767.360802](https://doi.org/10.1145/360767.360802)):
+   its area $`a`$, its summed area vector $`\mathbf{v}`$ and its middle
+   $`\mathbf{c}`$. Its flatness is $`\lVert\mathbf{v}\rVert / a`$, which
+   is 1 for a flat patch and 0.71 for the two sides of a right-angled
+   ridge.
+2. Regions are grown over the cells, the flattest first. A cell joins a
+   region if its surface faces within 18 degrees of the region's summed
+   area vector and its middle lies within 0.6 of a cell of the region's
+   plane. A cell is held against the whole region and not against the
+   cell beside it, so a region cannot creep round a curve a few degrees
+   at a time. A region of fewer than 32 cells is let go.
+3. Each region is given a whole-number normal $`\mathbf{n}`$. The normals
+   tried are those the pieces have (a ramp's rise and run up to 12, a
+   corner piece's three sides up to 6) within 10 degrees of the region's
+   own, and of those nearly as close to the region as the closest, the
+   one with the shortest pieces is taken. The offset $`t`$ is the median
+   of $`\mathbf{n}\cdot\mathbf{c}_i`$ over the region's cells, and the
+   roughness is a robust standard deviation (Rousseeuw and Croux 1993,
+   [doi:10.1080/01621459.1993.10476408](https://doi.org/10.1080/01621459.1993.10476408)):
+
+   ```math
+   \sigma = 1.4826 \; \underset{i}{\operatorname{median}} \frac{\lvert \mathbf{n}\cdot\mathbf{c}_i - t \rvert}{\lVert\mathbf{n}\rVert}
+   ```
+
+   A region with $`\sigma`$ over 0.1 of a cell is taken to be curved and
+   is let go. So is a region whose median cell disagrees with its plane
+   in more than 5 of its 64 samples. Such a region is not a face of the
+   solid: it is where a model's shells pass through each other and their
+   triangles lie inside it. The mean and the root mean square were used
+   first, and on the clean house the cells at a roof's edges, which hold
+   a sliver of the gable or the eave, made a roof drawn exactly 0.09 of a
+   cell rough.
+4. Each offset is made a whole number $`d`$, the largest region first.
+   Of the whole numbers within half a cell of $`t`$, the one taken is the
+   one at which the plane meets the most of its settled neighbours on a
+   line of the lattice, and of equals the nearest. Rounded alone, a
+   roof's two slopes met between lattice lines and the ridge was cells no
+   piece fits.
+5. Each cell of a region and each of the 26 round it is given the solid
+   under its plane, $`\mathbf{n}\cdot\mathbf{p} < d`$, in whole numbers at
+   its 64 samples and 8 corners. A cell claimed by two planes takes what
+   is under both where they meet as a ridge, and what is under either
+   where they meet as a valley. Which it is, is read from which side of
+   each plane the other region's middle lies. A cell claimed by three
+   takes one of four joins, by how many of the three pairs are ridges. A
+   cell claimed by four or more is left alone.
+6. A cell keeps its own samples unless the planes, at the offset they
+   were fitted at and before they were moved, agree with them. A face
+   drawn flat ($`\sigma`$ under 0.002 of a cell, which a clean mesh's
+   faces are to within the rounding of single precision) must agree in
+   every sample, so that nothing of a clean mesh is flattened. A rough
+   face may disagree in up to 20 samples. A cell no triangle crosses must
+   also agree to within that with the planes as moved, or a plane carried
+   a cell past where its surface curves away puts a face inside the
+   solid.
+
+What is wrong is then counted again against the mesh's own samples, not
+against the planes written over them. A test holds that count to what
+the bricks measure as on the lumpy ball, where 161 samples are wrong in
+cells that neither the surface nor a plane crosses, under the thick ends
+of stretched pieces.
+
+The meshes measured are those of the table above, two meshes a network
+made (a cottage of 197,228 triangles and a chair of 20,448), and a house
+drawn as a network draws one (`made::rough_house`). That is the house of
+the table above as one skin on a grid 96 steps long, with the distance
+at every point of the grid put out by up to a tenth of a step (Rough) or
+a quarter (Rougher), so that every triangle of its roof faces a slightly
+different way. Each row was built at 0 Simplify with no colours, and is
+timed on one thread with the processor busy with other work:
+
+| Mesh | Size | Fitter | Bricks | Discrepancy | Mean gap | Steps per surface cell | Unit sloped | ms |
+|---|---|---|---|---|---|---|---|---|
+| Rough house | 56 | Smoothed | 893 | 1.96% | 0.14 | 0.209 | 364 | 533 |
+|  |  | Regions | 395 | 2.15% | 0.16 | 0.220 | 242 | 488 |
+| Rough house | 70 | Smoothed | 1,327 | 1.96% | 0.14 | 0.195 | 420 | 775 |
+|  |  | Regions | 369 | 3.31% | 0.20 | 0.226 | 158 | 702 |
+| Rougher house | 56 | Smoothed | 2,641 | 2.82% | 0.18 | 0.214 | 1,479 | 648 |
+|  |  | Regions | 693 | 3.09% | 0.17 | 0.233 | 368 | 691 |
+| House | 56 | Smoothed | 10 | 0.00% | 0.00 | 0.000 | 0 | 124 |
+|  |  | Regions | 10 | 0.00% | 0.00 | 0.000 | 0 | 147 |
+| House | 90 | Smoothed | 65 | 2.75% | 0.25 | 0.110 | 14 | 315 |
+|  |  | Regions | 74 | 2.82% | 0.21 | 0.119 | 14 | 465 |
+| Gem | 48 | Smoothed | 133 | 0.00% | 0.00 | 0.000 | 0 | 46 |
+|  |  | Regions | 133 | 0.00% | 0.00 | 0.000 | 0 | 55 |
+| Gem | 77 | Smoothed | 1,030 | 0.32% | 0.07 | 0.022 | 390 | 126 |
+|  |  | Regions | 1,030 | 0.32% | 0.07 | 0.022 | 390 | 145 |
+| Box turned 20 degrees | 96 | Smoothed | 182 | 1.81% | 0.26 | 0.097 | 106 | 274 |
+|  |  | Regions | 53 | 1.69% | 0.23 | 0.091 | 0 | 407 |
+| Box turned and tilted | 96 | Smoothed | 3,545 | 0.90% | 0.13 | 0.051 | 1,715 | 601 |
+|  |  | Regions | 3,545 | 0.90% | 0.13 | 0.051 | 1,715 | 681 |
+| Sphere | 96 | Smoothed | 7,642 | 0.58% | 0.12 | 0.063 | 3,084 | 2,050 |
+|  |  | Regions | 7,906 | 0.59% | 0.12 | 0.063 | 3,173 | 2,021 |
+| Lumpy ball | 96 | Smoothed | 10,388 | 0.95% | 0.12 | 0.087 | 4,602 | 1,666 |
+|  |  | Regions | 10,422 | 0.96% | 0.12 | 0.088 | 4,608 | 1,821 |
+| Torus | 128 | Smoothed | 10,287 | 1.14% | 0.12 | 0.090 | 4,365 | 2,116 |
+|  |  | Regions | 10,715 | 1.15% | 0.12 | 0.091 | 4,274 | 2,082 |
+| Figure | 100 | Smoothed | 4,462 | 1.81% | 0.10 | 0.078 | 1,805 | 1,494 |
+|  |  | Regions | 4,479 | 1.91% | 0.11 | 0.081 | 1,862 | 1,735 |
+| Cottage a network made | 60 | Smoothed | 5,722 | 4.96% | 0.14 | 0.157 | 3,433 | 2,365 |
+|  |  | Regions | 5,688 | 5.01% | 0.14 | 0.158 | 3,410 | 2,385 |
+| Chair a network made | 60 | Smoothed | 1,352 | 5.11% | 0.16 | 0.127 | 547 | 571 |
+|  |  | Regions | 1,321 | 5.23% | 0.16 | 0.131 | 532 | 592 |
+| Lumpy ball, 499,848 triangles | 200 | Smoothed | 44,161 | 0.44% | 0.11 | 0.075 | 16,114 | 11,435 |
+|  |  | Regions | 44,208 | 0.44% | 0.11 | 0.076 | 16,153 | 12,301 |
+
+On the rough houses, Regions lays the roof as ramps 2 by 1 in courses
+the length of the house. It takes a quarter to a half of the bricks and
+a quarter to two thirds of the single sloped pieces, for 0.2 to 1.4
+points more discrepancy, because each face is moved onto a lattice
+plane, a wall by up to half a cell. At 70 the rough house's faces fall
+between lattice planes, and moving them costs the most. The steps per
+cell of surface rise by 5 to 16%. The box turned 20 degrees, whose faces
+are flat and off the lattice, is 53 bricks in place of 182 and a little
+closer.
+
+Where every face is on the lattice (the house at 56, the gem at 48), the
+bricks are those of Smoothed, brick for brick, and a test holds them so.
+On the curved meshes a few small regions pass, and the discrepancy is
+within 6% of Smoothed's (the figure, whose disc is flat, the most). On
+the mesh of 499,848 triangles the fit took 12.3 seconds on one thread
+against 11.4, of which finding the regions was 0.5, and the process's
+peak memory was 148 MB against 152.
+
+On the two meshes a network made, Regions changes little. The cottage's
+roof is one slope in the picture it was made from. As a mesh it lies
+0.39 of a cell from even its own best plane, measured as above: the
+network drew it warped, not rough, and that is as curved as the faces
+of the lumpy ball. Allowing $`\sigma`$ up to 0.3 lets 35 of the
+cottage's regions through, and the cottage is then 5,465 bricks in place
+of 5,722 at 5.94% discrepancy in place of 4.96%, while the lumpy ball
+goes from 0.95% to 1.17%. (Those two were measured before the second
+test of step 6 was added.) Roughness tells a noisy face from a curved
+one, and cannot tell a warped face from a curved one. A warped roof
+needs a plane chosen for it against the mesh, with the closeness spent
+on purpose, and not a plane found in it. Regions is therefore offered
+beside Smoothed and is not the usual fitter.
 
 #### What it does not do
 
-- A plane that is not on the lattice is not moved onto it. The house at
-  size 90 has walls and eaves between cells, and is 2.75% out with a
-  slot along its ridge. Moving large planes to the nearest lattice plane
-  first, the deformation Zhou, Chen and Xu's abstract describes, is not
-  built.
+- With Smoothed, a plane that is not on the lattice is not moved onto
+  it. The house at size 90 has walls and eaves between cells, and is
+  2.75% out with a slot along its ridge. Regions moves large planes to
+  the nearest lattice plane, the deformation Zhou, Chen and Xu's
+  abstract describes, but only planes it finds flat; a face a network
+  drew warped is left where it is.
 - A ridge or a hip where two slopes meet is left to unit pieces. The
   hip and inner-corner bricks of section 2 are not offered.
 - A curved surface gets no layout of its own.
