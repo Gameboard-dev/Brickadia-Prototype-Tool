@@ -1,5 +1,5 @@
-//! Draw several pieces of furniture in one picture, each in its style's
-//! own colours, to look at a set together without starting the editor
+//! Draw several pieces of furniture in one picture, each in the colours
+//! its seed picks, to look at a set together without starting the editor
 //! (`form_picture` draws one form alone, in one palette):
 //!
 //!   cargo run --release -p brickloft-editor --example furniture_picture -- out.png turn tilt [across] piece ...
@@ -8,11 +8,10 @@
 //! `kind,WxDxH[,the rest of the furniture setting][@x,y,z][/set]`: its
 //! kind, its width, depth and height in microbricks, and then whatever
 //! follows the kind in a form's `furniture` setting (the seed first; see
-//! docs/mcp.md), so `chair,11x11x23,3,2,0,11,34,3,1,1,85,farmhouse` is
-//! the third farmhouse chair. `@x,y,z` is where its low corner stands;
+//! docs/mcp.md), so `chair,11x11x23,3` is the chair of seed 3. `@x,y,z` is where its low corner stands;
 //! without it the pieces stand in rows of `across` (8 if not given),
-//! left to right and then front to back. `/set` is which of its style's
-//! sets of colours it is drawn in (the first if not given). It says how
+//! left to right and then front to back. `/set` is which of its sets of
+//! colours it is drawn in (the one its seed picks if not given). It says how
 //! many bricks each piece is.
 
 use brickloft_core::report::parse_spec;
@@ -36,7 +35,7 @@ fn main() {
     let (mut next, mut row_deep, mut row_at, mut in_row) = (0.0f64, 0.0f64, 0.0f64, 0);
     let mut all = Vec::new();
     for arg in args[1 + numbers.len()..].iter() {
-        let (arg, set) = arg.split_once('/').map_or((arg.as_str(), 0), |(a, s)| (a, s.parse::<usize>().unwrap_or(0)));
+        let (arg, set) = arg.split_once('/').map_or((arg.as_str(), None), |(a, s)| (a, s.parse::<usize>().ok()));
         let (piece, at) = arg.split_once('@').map_or((arg, None), |(p, at)| (p, Some(at)));
         let mut parts = piece.splitn(3, ',');
         let (kind, size, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
@@ -62,7 +61,8 @@ fn main() {
             }
         };
         let sets = brickloft_editor::paint::palettes(spec.furniture.colours());
-        let colours: Vec<[f64; 3]> = sets[set.min(sets.len() - 1)].iter().map(|c| c.map(f64::from)).collect();
+        let chosen = set.map_or_else(|| brickloft_editor::paint::furniture_paint(&spec.furniture), |n| sets[n.min(sets.len() - 1)]);
+        let colours: Vec<[f64; 3]> = chosen.iter().map(|c| c.map(f64::from)).collect();
         println!("{kind} {}x{}x{}: {} bricks, discrepancy {}", size[0], size[1], size[2], built.bricks.len(), built.error);
         all.push((built, stands, colours));
     }

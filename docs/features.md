@@ -758,23 +758,18 @@ three settings of its own under its own names.
 | Group | Kinds | Their own settings |
 |---|---|---|
 | Storage | bookcase, cupboard, chest of drawers | how many doors or drawers; knobs, bars or no handles; a plinth or feet; a drawer row. A low, long cupboard is a sideboard |
-| Tables | dining table, side table, desk | square, tapered or turned legs, a trestle or a pedestal; a rectangular or round top; stretchers or a drawer; a desk's drawers. A low side table is a coffee table |
+| Tables | dining table, coffee table, side table, desk | square, tapered or turned legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers. A coffee table's top is a pane of glass in a wooden frame |
 | Seating | chair, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
 | Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
 | Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
 | Plants in pots | potted plant, hanging basket, window box, trellis with a climber | the pot; which plant or climber; the pot's height; the lattice and how open it is; **Coverage** |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
 
-<img src="images/furniture-tables.png" width="700" alt="Four tables (dining, coffee, side and desk) in each of five styles: thin modern ones with round tops, farmhouse ones with turned legs and plank tops, dark classical ones with tapered legs, heavy rustic ones and industrial ones on black metal frames">
+<img src="images/furniture-tables.png" width="700" alt="Dining tables, coffee tables with a pane of glass in a wooden frame, side tables and desks, in three rows: each row one seed, so the pieces of a row share their legs, weight and colours">
 
-<img src="images/furniture-seating.png" width="700" alt="Chairs, armed chairs, stools, benches, armchairs and sofas in five styles, with slatted, ladder, panel and spindle backs, and sofas with loose cushions of another colour">
+<img src="images/furniture-seating.png" width="700" alt="Chairs with and without arms, benches with backs, armchairs (a sofa with one seat) and sofas, in three rows, one seed to a row">
 
-<img src="images/furniture-storage.png" width="700" alt="Cupboards, chests of drawers, sideboards and kitchen cabinets in five styles, with doors, drawer fronts and handles standing proud of their bodies"> <img src="images/furniture-lights.png" width="700" alt="Table lamps with drum, cone and globe shades, pendants, chandeliers with candles, wall sconces and candlesticks, in three styles">
-
-These pictures were made before the named styles and eight kinds were
-taken out (the stool, the armchair, the coffee table, the sideboard, the
-kitchen cabinet, the floor lamp, the pendant and the candlestick). They
-still show what the seed can pick.
+<img src="images/furniture-storage.png" width="700" alt="Tall cupboards, low long cupboards with a row of drawers, and chests of drawers, in three rows, one seed to a row"> <img src="images/furniture-lights.png" width="700" alt="Table lamps with drum, cone and globe shades, two standard lamps, chandeliers with two, four and eight lights, a small chandelier that is a single shade, and wall sconces">
 
 **Seed** picks every choice a setting leaves on **Random**: the legs,
 the back, the handles, how heavy the sections are, wood or a thin metal
@@ -787,7 +782,7 @@ usual size, whose legs are one microbrick, has square ones. Changing a piece's k
 seed. **Make all the furniture match this** gives every other piece in
 the workspace this one's seed and colours in one step.
 
-<img src="images/furniture-set.png" width="700" alt="A farmhouse dining table with turned legs and an eight-sided top, three ladder-back chairs behind it, a bench in front, a sideboard with cream panelled doors and knobs, a floor lamp and a potted plant, all in the same pine">
+<img src="images/furniture-set.png" width="700" alt="One seed's set: a dining table, two chairs, a bench, a low cupboard, a standard lamp, a coffee table with a glass top and a sofa, all in one set of colours">
 
 **Colours** offers fifteen sets, and the seed picks the one a piece
 starts in, so pieces of one seed start in the same set. They are colours
@@ -809,7 +804,7 @@ heavier than the others: a potted plant is about 1,300 bricks and
 takes about 90 ms (a window box of four plants takes about 1.2 s). **Leaves can be walked through in the game** writes
 the leaves and flowers with their collision off.
 
-<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, two hanging baskets and two window boxes">
+<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
 A trellis stands in a planter against the back of its box, so it can be
 set flat against a wall. Its lattice is square, diamond or arched, and a
@@ -817,7 +812,7 @@ climber grows up it from the soil: ivy, a clematis, a climbing rose or
 wisteria. **Coverage** runs from a young plant with a few short stems to
 one that has nearly reached the top. The lattice always shows through.
 
-<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices">
+<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 A picture hangs flat against the back of its box. A painting is a sunset
 over water, a landscape or an abstract, and a portrait is a cartoon head
@@ -828,7 +823,7 @@ so a larger frame holds a finer picture. A face reads from about 18
 microbricks of picture width, and below that it is a head with two eyes
 and a mouth.
 
-<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in a row, each a different smiling sitter"> <img src="images/furniture-paintings.png" width="700" alt="Framed landscapes and abstracts">
+<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in two rows, each a different smiling sitter"> <img src="images/furniture-paintings.png" width="700" alt="Twelve framed paintings in three rows: sunsets over water, landscapes of hills and firs, and abstracts">
 
 Every kind but the three with fitted plants has no discrepancy. A dining
 table is 8 to 37 bricks, a chair 9 to 16, a cupboard

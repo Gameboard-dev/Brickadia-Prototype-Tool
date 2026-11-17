@@ -1,14 +1,15 @@
-//! Tables: a dining table, a side table (low, a coffee table) and a desk.
+//! Tables: a dining table, a coffee table, a side table and a desk.
 //!
-//! All three are one thing, a top on what carries it, and differ in what
-//! their settings start at and in one part each: a side table may have a
-//! drawer, a desk a pedestal of drawers. So they are one function, and a
+//! All four are one thing, a top on what carries it, and differ in what
+//! their settings start at and in one part each: a coffee table's top is a
+//! pane of glass in a wooden frame and it may have a shelf, a side table
+//! may have a drawer, a desk a pedestal of drawers. So they are one function, and a
 //! seed's leg or top is the same on all of them.
 
 use super::parts::{centred, four_legs, octagon, share, Room};
 use super::storage::{fronts, Front};
 use super::settings::Leg;
-use super::{mask_of, Kind, METAL, PANEL, TOP, WOOD};
+use super::{mask_of, Kind, GLASS, METAL, PANEL, TOP, WOOD};
 
 /// A table filling the piece's box, its top at the top of it.
 pub(super) fn table(r: &mut Room, kind: Kind) {
@@ -23,10 +24,19 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
     let under = hi[2] - thick;
     // A leg: a ninth of the shorter side, heavier or thinner as the seed's sections are, and never so thick that two meet.
     let s = (((least as f64) / 9.0).round() as i32 + set.heavy).clamp(1, (least / 4).max(1));
-    // (a desk's top is a rectangle whatever the seed: it stands against a wall)
-    let round = set.round && kind != Kind::Desk && least >= 5;
+    // (a desk's top is a rectangle whatever the seed: it stands against a wall; and a coffee table's, which is a frame round a pane)
+    let round = set.round && !matches!(kind, Kind::Desk | Kind::Coffee) && least >= 5;
+    // A coffee table's top: a wooden rim, a sixth of the shorter side wide, round a pane of glass as thick as the top, so the floor shows through it. (A pane only a cell thick at the top left nothing for a pedestal to carry it by: the frame hung in the air.)
+    let rim = share(least, 0.16, 2, 4);
+    let glazed = kind == Kind::Coffee && least >= 2 * rim + 3;
     let top_shade = if set.frame == METAL || set.planks { TOP } else { WOOD };
-    if round {
+    if glazed {
+        r.block([lo[0], lo[1], under], [hi[0], lo[1] + rim, hi[2]], WOOD);
+        r.block([lo[0], hi[1] - rim, under], [hi[0], hi[1], hi[2]], WOOD);
+        r.block([lo[0], lo[1] + rim, under], [lo[0] + rim, hi[1] - rim, hi[2]], WOOD);
+        r.block([hi[0] - rim, lo[1] + rim, under], [hi[0], hi[1] - rim, hi[2]], WOOD);
+        r.block([lo[0] + rim, lo[1] + rim, under], [hi[0] - rim, hi[1] - rim, hi[2]], GLASS);
+    } else if round {
         octagon(r, [lo[0], lo[1], under], hi, top_shade);
     } else if set.planks && d >= 6 {
         // boards along its length, in two tones turn about, each three or four cells wide
@@ -105,12 +115,14 @@ pub(super) fn table(r: &mut Room, kind: Kind) {
                     r.block([ax, y.0 + s, under - apron], [ax + 1, y.1 - s, under], WOOD);
                 }
             }
-            // Rails low down, from front leg to back leg at each end and one along the middle joining them.
+            // Rails low down, from front leg to back leg at each end and one along the middle joining them; or for a coffee table a shelf.
             // (On a turned leg they meet its ball, which is the one place low down where the leg is its full width: against the shaft they touched nothing.)
             let turned = leg == Leg::Turned && s >= 3 && tall >= 7;
             let low = if turned { lo[2] + 1 } else { lo[2] + (tall / 4).max(1) };
             let rail = if turned { (tall / 8).max(1) } else { (s / 2).max(1) };
-            if (set.stretcher || (kind == Kind::Dining && r.f.extra)) && !drawers && between.0 >= 1 && between.1 >= 1 && tall >= 6 && low + rail < under - apron {
+            if kind == Kind::Coffee && r.f.extra && between.0 >= 1 && tall >= 4 {
+                r.block([x.0 + s, y.0, low], [x.1 - s, y.1, low + 1], WOOD);
+            } else if (set.stretcher || (kind == Kind::Dining && r.f.extra)) && !drawers && between.0 >= 1 && between.1 >= 1 && tall >= 6 && low + rail < under - apron {
                 for ax in [x.0, x.1 - s] {
                     r.block([ax, y.0 + s, low], [ax + s, y.1 - s, low + rail], frame);
                 }

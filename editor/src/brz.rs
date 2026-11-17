@@ -226,7 +226,7 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
 ///
 /// Not a bookcase, whose numbers above the two woods are its books.
 fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::shapes::CellBrick) -> Stuff> {
-    use brickloft_core::furniture::{Kind, Model, LEAF, LIGHT, METAL};
+    use brickloft_core::furniture::{Kind, Model, GLASS, LEAF, LIGHT, METAL};
     let snapped = spec.snapped();
     let lone = brickloft_core::spec::Spec { blend: None, ..spec.clone() };
     // (nor a picture, whose numbers are its picture's colours)
@@ -240,6 +240,8 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
         let stuff = match *shade {
             green if spec.furniture.planted() => if spec.furniture.extra && green >= LEAF { Stuff::Blade } else { continue },
             METAL => Stuff::Metal,
+            // (a pane is written as ice is: the game's glass, solid, at the intensity that reads as clear)
+            GLASS => Stuff::Ice,
             LIGHT if shine && lamps.contains(&n) => Stuff::Lamp,
             LIGHT => Stuff::Glow,
             _ => continue,

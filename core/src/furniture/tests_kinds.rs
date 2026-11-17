@@ -396,3 +396,20 @@ fn how_many_bricks_each_kind_is() {
         println!("{:?} {}x{}x{}: {counts:?} bricks from five seeds, {:.3} ms", kind, size[0], size[1], size[2], started.elapsed().as_secs_f64() * 5.0);
     }
 }
+
+#[test]
+fn a_coffee_table_has_a_pane_of_glass_in_a_wooden_frame() {
+    for seed in 0..20 {
+        let size = [28, 16, 10];
+        let model = made(&Furniture { seed, ..Furniture::of(Kind::Coffee) }, size);
+        let glass: Vec<&CellBrick> = model.bricks.iter().zip(&model.shades).filter(|(_, s)| **s == GLASS).map(|(b, _)| b).collect();
+        // one pane, at the top, with wood on every side of it at that height
+        assert!(glass.len() == 1 && high(glass[0])[2] == size[2], "seed {seed}: {glass:?}");
+        let pane = glass[0];
+        assert!(pane.min[0] >= 2 && pane.min[1] >= 2 && high(pane)[0] <= size[0] - 2 && high(pane)[1] <= size[1] - 2, "seed {seed}: {pane:?}");
+        let rim = model.bricks.iter().zip(&model.shades).filter(|(b, s)| **s == WOOD && high(b)[2] == size[2] && b.min[2] < size[2]).count();
+        assert!(rim >= 4, "seed {seed}: a rim of {rim} pieces");
+    }
+    // too small for a pane, it is a plain top
+    assert!(!made(&Furniture::of(Kind::Coffee), [6, 6, 5]).shades.contains(&GLASS));
+}

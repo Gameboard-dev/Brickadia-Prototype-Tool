@@ -55,6 +55,8 @@ pub enum Kind {
     Cupboard,
     Drawers,
     Dining,
+    /// a low table whose top is a pane of glass in a wooden frame
+    Coffee,
     Side,
     Desk,
     Chair,
@@ -75,11 +77,12 @@ pub enum Kind {
 
 /// Every kind, in the order of [`Kind`], with the name a save or another
 /// program calls it by.
-pub const KINDS: [(Kind, &str); 19] = [
+pub const KINDS: [(Kind, &str); 20] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
     (Kind::Dining, "dining"),
+    (Kind::Coffee, "coffee"),
     (Kind::Side, "side"),
     (Kind::Desk, "desk"),
     (Kind::Chair, "chair"),
@@ -101,7 +104,7 @@ pub const KINDS: [(Kind, &str); 19] = [
 /// what it is called there.
 pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
     ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
-    ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
+    ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
     ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
     ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce")]),
     ("Beds", &[(Kind::Bed, "Bed")]),
@@ -128,6 +131,8 @@ pub const LIGHT: u8 = 5;
 pub const LINEN: u8 = 6;
 /// A top of another stuff than the piece: a worktop, a slab on a metal frame, the second tone of a plank top.
 pub const TOP: u8 = 7;
+/// A pane of glass: a coffee table's top. Written to the game in its glass material.
+pub const GLASS: u8 = 8;
 
 /// The colour number of the carcass: sides, top, shelves, mouldings.
 pub const WOOD: u8 = 0;
@@ -268,6 +273,7 @@ impl Furniture {
             Kind::Cupboard => [30.0, 14.0, 50.0],
             Kind::Drawers => [24.0, 12.0, 26.0],
             Kind::Dining => [44.0, 24.0, 19.0],
+            Kind::Coffee => [28.0, 16.0, 10.0],
             Kind::Side => [12.0, 12.0, 14.0],
             Kind::Desk => [36.0, 18.0, 19.0],
             Kind::Chair => [11.0, 11.0, 23.0],
@@ -998,7 +1004,7 @@ impl Model {
             let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0) };
             match f.kind {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
-                Kind::Dining | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
+                Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
                 Kind::Chair | Kind::Bench => seating::chair(&mut room, f.kind),
                 Kind::Sofa => seating::sofa(&mut room),
                 Kind::Lamp => lights::standing(&mut room),

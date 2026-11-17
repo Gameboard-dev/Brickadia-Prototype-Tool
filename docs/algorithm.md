@@ -4180,9 +4180,9 @@ its own under [core/src/furniture/](../core/src/furniture/), and each is
 laid out directly as the bookcase is. Only a plant growing in a pot is
 fitted (see below).
 
-<img src="images/furniture-set.png" width="700" alt="A farmhouse dining table with turned legs and an eight-sided top, three ladder-back chairs behind it, a bench in front, a sideboard with cream panelled doors and knobs, a floor lamp and a potted plant, all in the same pine">
+<img src="images/furniture-set.png" width="700" alt="One seed's set: a dining table, two chairs, a bench, a low cupboard, a standard lamp, a coffee table with a glass top and a sofa, all in one set of colours">
 
-A table, its chairs, a bench, a cupboard and a lamp of one seed (made before the styles were taken out).
+A table, its chairs, a bench, a cupboard, a lamp, a coffee table and a sofa of one seed.
 
 The kinds are built from a few shared parts
 ([parts.rs](../core/src/furniture/parts.rs)). A round top is an octagon:
@@ -4261,7 +4261,7 @@ wide as the pot. The plant gives way to the pot: its distance function is
 cut by the box of every brick of the pot, so no brick of the plant shares
 room with one of the pot's.
 
-<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots (a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm and a cherry tree), two hanging baskets and two window boxes">
+<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
 A potted plant is about 1,300 bricks at its usual size and takes
 about 90 ms (a window box of four plants takes about 1.2 s), where a table takes a few thousandths of a millisecond. A
@@ -4288,7 +4288,7 @@ end. A clematis has flowers of one colour among them, a rose of two, and
 wisteria has trusses hanging from its stems. Every cell is taken once,
 and every leaf is against a stem or another leaf.
 
-<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front: a bare square lattice, the same a quarter, six tenths and fully covered by a climber, a diamond lattice with wisteria, and an arched one overgrown; the lattice shows through every one">
+<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 #### Pictures
 
@@ -4315,7 +4315,7 @@ at this size a straight mouth reads as displeased. A picture uses up to
 29 colour numbers, and one set of colours holds four skins, five colours
 of hair and four of clothes, among which the seed picks.
 
-<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in a row: heads and shoulders with different skin, hair, hats and glasses, each smiling"> <img src="images/furniture-paintings.png" width="700" alt="Framed paintings: four landscapes with mountains, lakes and firs, and four abstracts of rectangles, arcs and bands">
+<img src="images/furniture-portraits.png" width="700" alt="Ten framed cartoon portraits in two rows, each a different smiling sitter"> <img src="images/furniture-paintings.png" width="700" alt="Twelve framed paintings in three rows: sunsets over water, landscapes of hills and firs, and abstracts">
 
 ### 7.13 Meshes made by other programs
 

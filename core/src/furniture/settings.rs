@@ -149,7 +149,7 @@ impl Set {
         let mut set = Set::of(f.seed);
         let pick = |at: i32| (at - 1).max(0) as usize;
         match f.kind {
-            Kind::Dining | Kind::Side | Kind::Desk => {
+            Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => {
                 if f.choice > 0 {
                     set.leg = [Leg::Square, Leg::Tapered, Leg::Turned, Leg::Trestle, Leg::Pedestal][pick(f.choice).min(4)];
                 }
@@ -255,6 +255,7 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
     match kind {
         Kind::Bookcase => const { &[] },
         Kind::Dining => const { &[LEGS, TOP, tick(Field::Extra, "Stretchers between the legs")] },
+        Kind::Coffee => const { &[LEGS, tick(Field::Extra, "A shelf underneath")] },
         Kind::Side => const { &[LEGS, TOP, tick(Field::Extra, "A drawer")] },
         Kind::Desk => const { &[choice(Field::Choice, "Legs", &[BY_SEED, "Square", "Tapered", "Turned"]), number("Drawers", 6), tick(Field::Extra, "Drawers at both ends")] },
         Kind::Chair => const { &[BACKS, SEAT, tick(Field::Extra, "Arms")] },
