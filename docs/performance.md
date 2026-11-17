@@ -641,8 +641,8 @@ place, and a build is the same bricks as on a desktop.
 A mesh made by another program is built by the Imported form
 ([algorithm.md, section 7.13](algorithm.md#713-meshes-made-by-other-programs)).
 The first two tables are the times of the trial that chose how. They
-were taken with
-`cargo run --release -p brickloft-editor --example mesh_trial` on a
+were taken with a program since removed (the example `mesh_trial`, at
+commit `bb95b58`) on a
 Ryzen 7 5800X3D (16 threads) while other builds were using every core,
 so each is an upper bound and the speed-ups are lower than a quiet
 machine would give.

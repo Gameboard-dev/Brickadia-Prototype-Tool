@@ -27,9 +27,11 @@ use glam::DVec3;
 pub mod colour;
 pub mod error;
 pub mod form;
+pub mod guided;
 pub mod made;
+pub mod measure;
 pub mod scan;
-pub mod trial;
+pub mod stand;
 
 pub use error::{Count, MeshError};
 pub use form::{Fitter, Import, Stood, Up};

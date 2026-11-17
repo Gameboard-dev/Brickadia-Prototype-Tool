@@ -2,7 +2,7 @@
 //! ([`Import`]), the mesh stood in the lattice at a size ([`Stood`]), and
 //! its bricks.
 //!
-//! The bricks come from the scanned route of [`super::trial`], which the
+//! The bricks come from the scanned route, which the
 //! measurements in docs/algorithm.md (section 7.13) chose: the cells the
 //! surface crosses and their samples from the triangles ([`super::scan`]),
 //! stretched pieces laid where the triangles face their way, and the rest
@@ -12,7 +12,8 @@
 
 use super::colour::nearest_in;
 use super::scan::scan;
-use super::trial::{guided, Stand, PAD};
+use super::guided::guided;
+use super::stand::{Stand, PAD};
 use super::{Count, Mesh, MeshError};
 use crate::fit_volume::{drop_spikes, merge, patterns, K};
 use crate::par::Threads;
@@ -269,11 +270,11 @@ impl Stood {
     }
 
     /// What a build of it measures as against the form itself, from its
-    /// bricks alone (see [`super::trial::measure`]).
-    pub fn measured(&self, laid: &Laid, threads: Threads) -> super::trial::Measured {
+    /// bricks alone (see [`super::measure::measure`]).
+    pub fn measured(&self, laid: &Laid, threads: Threads) -> super::measure::Measured {
         let low = DVec3::from_array(self.low.map(|v| v as f64));
         let local: Vec<CellBrick> = laid.bricks.iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] - self.low[k]), ..*b }).collect();
-        super::trial::measure(&|p| self.distance(p + low), self.stand().cells().map(|v| v as usize), &local, threads)
+        super::measure::measure(&|p| self.distance(p + low), self.stand().cells().map(|v| v as usize), &local, threads)
     }
 
     /// The share of the mesh's surface that a build of it leaves bare:
@@ -337,7 +338,7 @@ impl Stood {
         let found = scan(&stand, n, smooth, threads);
         let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages);
         let (mut solid, mut error) = (found.solid as i64, found.error as i64);
-        let mut lap = super::trial::clock();
+        let mut lap = super::stand::clock();
         if smooth {
             error += drop_spikes(&mut shape, &sampled, n);
         }
@@ -1111,7 +1112,20 @@ mod tests {
         // and what it says is wrong is what is wrong
         let stand = ball.stand();
         let local: Vec<CellBrick> = loose.bricks.iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] - ball.low[k]), ..*b }).collect();
-        let measured = super::super::trial::measure(&|p| stand.distance(p), stand.cells().map(|v| v as usize), &local, Threads::forced(4));
+        let measured = super::super::measure::measure(&|p| stand.distance(p), stand.cells().map(|v| v as usize), &local, Threads::forced(4));
         assert!((measured.wrong - loose.error).abs() < 1e-6, "said {} and measured {}", loose.error, measured.wrong);
+    }
+
+    #[test]
+    fn a_roof_at_one_in_two_is_long_ramps_lying_in_it() {
+        let house = stood(made::house(), 28.0, Import::default(), None);
+        let laid = house.built(true, 80, 0.0, Threads::forced(4));
+        no_two_share_a_cell(&laid.bricks);
+        let measured = house.measured(&laid, Threads::forced(4));
+        // a house of flat faces on the lattice is built exactly, with no step that is not its own
+        assert!(measured.wrong < 1e-9 && measured.steps < 1e-9 && measured.unit_sloped == 0, "{measured:?}");
+        let ramps: Vec<&CellBrick> = laid.bricks.iter().filter(|b| b.mask != CUBE).collect();
+        assert!(ramps.iter().all(|b| shape_info(b.mask).unwrap().kind == Kind::Ramp && b.ext[1] == 2 * b.ext[2]), "{ramps:?}");
+        assert!(ramps.len() <= 16, "{} ramps on two slopes", ramps.len());
     }
 }

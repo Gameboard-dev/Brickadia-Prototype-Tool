@@ -4436,7 +4436,7 @@ lying exactly on the surface, which either may count as in or out.
 
 #### What was measured
 
-Bricks are measured from the bricks alone (`mesh::trial::measure`).
+Bricks are measured from the bricks alone (`mesh::measure::measure`).
 Discrepancy is the volume where bricks and mesh disagree, as a share of
 the mesh's volume. The gap is how far the outer faces of the bricks
 stand from the surface, in microbricks. Steps are the area of faces

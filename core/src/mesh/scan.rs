@@ -73,7 +73,7 @@
 //! brick thinner than a cell, the game does not have.
 
 use super::d;
-use super::trial::Stand;
+use super::stand::Stand;
 use crate::fit_volume::{patterns, K};
 use crate::par::Threads;
 use crate::shapes::{least_unshared, CUBE};
@@ -186,7 +186,7 @@ fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
 }
 
 pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Scanned {
-    let mut lap = super::trial::clock();
+    let mut lap = super::stand::clock();
     let mesh = stand.mesh;
     let to_cells = |p: [f32; 3]| stand.from_mesh(d(p));
     // each triangle into the cells it overlaps
