@@ -30,6 +30,7 @@ pub mod form;
 pub mod guided;
 pub mod made;
 pub mod measure;
+pub mod regions;
 pub mod scan;
 pub mod stand;
 

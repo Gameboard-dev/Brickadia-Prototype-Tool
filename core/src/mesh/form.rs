@@ -67,9 +67,12 @@ pub enum Fitter {
     Smoothed,
     /// cubes alone, joined into boxes
     Blocks,
+    /// as `Smoothed`, with the mesh's flat faces found whole first and each
+    /// given one plane the bricks make exactly (see [`super::regions`])
+    Regions,
 }
 
-pub const FITTERS: [(Fitter, &str); 2] = [(Fitter::Smoothed, "smoothed"), (Fitter::Blocks, "blocks")];
+pub const FITTERS: [(Fitter, &str); 3] = [(Fitter::Smoothed, "smoothed"), (Fitter::Blocks, "blocks"), (Fitter::Regions, "regions")];
 
 /// The largest piece that may be dropped as loose, in microbricks along
 /// its longest side, and the most colours a mesh's bricks may be given
@@ -180,7 +183,7 @@ impl Import {
             import.up = UPS.iter().find(|u| u.1 == *up).ok_or_else(|| bad("up is x, y or z"))?.0;
         }
         if let Some(fitter) = parts.get(2) {
-            import.fitter = FITTERS.iter().find(|f| f.1 == *fitter).ok_or_else(|| bad("the fitter is smoothed or blocks"))?.0;
+            import.fitter = FITTERS.iter().find(|f| f.1 == *fitter).ok_or_else(|| bad("the fitter is smoothed, blocks or regions"))?.0;
         }
         let whole = |text: &str| text.parse::<i64>().map(|v| v.clamp(0, 100_000) as i32).map_err(|_| bad("expected a whole number"));
         if let Some(loose) = parts.get(3) {
@@ -220,6 +223,8 @@ pub struct Laid {
     pub error: f64,
     /// how long each part took, in milliseconds
     pub stages: Vec<(&'static str, f64)>,
+    /// the flat regions found and what was done with them, if the fitter looks for any
+    pub regions: Option<super::regions::Found>,
 }
 
 impl Stood {
@@ -334,9 +339,10 @@ impl Stood {
         let stand = self.stand();
         let n = stand.cells().map(|v| v as usize);
         let max_ext = max_ext.max(1) as usize;
-        let smooth = wedges && self.fitter == Fitter::Smoothed;
+        let smooth = wedges && self.fitter != Fitter::Blocks;
+        let by_regions = smooth && self.fitter == Fitter::Regions;
         let found = scan(&stand, n, smooth, threads);
-        let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages);
+        let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages, pairs) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages, found.pairs);
         let (mut solid, mut error) = (found.solid as i64, found.error as i64);
         let mut lap = super::stand::clock();
         if smooth {
@@ -390,6 +396,21 @@ impl Stood {
             }
             stages.push(("loose pieces dropped", lap()));
         }
+        // The flat faces, each as one plane (see `super::regions`). After the loose pieces are out, so that no region is
+        // grown over a scrap that is not built, and before the inside is emptied, which goes by the cells the surface
+        // crosses as they are once the planes are written.
+        let mut settled = None;
+        if by_regions {
+            let found = super::regions::settle(&stand, n, &mut shape, &mut sampled, &mut facing, &mut nearest, &pairs, &kept, true, threads);
+            drop_spikes(&mut shape, &sampled, n);
+            crossed.fill(0);
+            for &(cell, _) in &sampled {
+                crossed[cell / 64] |= 1 << (cell % 64);
+            }
+            settled = Some(found);
+            stages.push(("flat regions found", lap()));
+        }
+        drop(pairs);
         if let Some(thick) = self.shell {
             solid -= per_cell * hollowed(&mut shape, &crossed, n, thick) as i64;
             stages.push(("hollowed", lap()));
@@ -403,6 +424,28 @@ impl Stood {
             stages.push(("stretched pieces found", sought));
             stages.push(("stretched pieces laid", laid));
             lap();
+        }
+        let mut regions = None;
+        if let Some(found) = settled {
+            // What is wrong is counted against the mesh's own samples, not against the planes written over them: in
+            // every cell either has, the samples its piece fills against the samples the mesh fills.
+            let mut filled: std::collections::HashMap<usize, u64> = std::collections::HashMap::new();
+            for b in &bricks {
+                let ext = b.ext.map(|v| v as usize);
+                let pattern = super::guided::stretched(b.mask, ext);
+                for (i, bits) in pattern.iter().enumerate() {
+                    let at = [b.min[0] as usize + i % ext[0], b.min[1] as usize + i / ext[0] % ext[1], b.min[2] as usize + i / (ext[0] * ext[1])];
+                    filled.insert(at[0] + n[0] * (at[1] + n[1] * at[2]), *bits);
+                }
+            }
+            let fill = |cell: usize| filled.get(&cell).copied().unwrap_or(unit[shape[cell] as usize]);
+            error = found.truth.sampled.iter().map(|&(cell, bits)| (bits ^ fill(cell)).count_ones() as i64).sum::<i64>() + found.truth.was.iter().map(|&(cell, full)| (if full { u64::MAX } else { 0 } ^ fill(cell)).count_ones() as i64).sum::<i64>();
+            // (and each cell's colour is read where the mesh's own surface is, not on the plane)
+            for (to, from) in facing.iter_mut().zip(&found.seen) {
+                to.0 = from.0;
+            }
+            regions = Some(found.found);
+            stages.push(("measured against the mesh", lap()));
         }
         let palette = self.palette();
         let mut shades = Vec::new();
@@ -426,7 +469,7 @@ impl Stood {
         for b in &mut bricks {
             b.min = [0, 1, 2].map(|k| b.min[k] + self.low[k]);
         }
-        Laid { bricks, shades, solid: solid as f64 / per_cell as f64, error: error as f64 / per_cell as f64, stages }
+        Laid { bricks, shades, solid: solid as f64 / per_cell as f64, error: error as f64 / per_cell as f64, stages, regions }
     }
 }
 

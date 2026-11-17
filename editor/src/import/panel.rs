@@ -52,6 +52,7 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     let fitter_name = |fitter: Fitter| match fitter {
         Fitter::Smoothed => "Smoothed (ramps and corners in its faces)",
         Fitter::Blocks => "Blocks (cubes only)",
+        Fitter::Regions => "Regions (flat faces found whole)",
     };
     helped(ui, help("import_fitter"), |ui| {
         ComboBox::from_label("Bricks").selected_text(fitter_name(s.import.fitter)).show_ui(ui, |ui| {

@@ -95,6 +95,9 @@ pub struct Scanned {
     pub kept: Vec<usize>,
     /// how long each part took, in milliseconds
     pub stages: Vec<(&'static str, f64)>,
+    /// each cell with each triangle that overlaps it, in order: what the
+    /// regions are found from (see `super::regions`)
+    pub pairs: Vec<(u32, u32)>,
 }
 
 /// How far from a whole number a winding number may be and still be taken
@@ -176,7 +179,7 @@ struct Found {
 
 /// The best unit piece for a cell whose samples and corners are these, of
 /// the pieces `offered`, and how many samples it gets wrong.
-fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
+pub(super) fn piece_for(bits: u64, corners: u8, offered: &[(u8, u64)]) -> (u8, u32) {
     let mut scores = [(0u32, 0u32); 30];
     for (score, (mask, pattern)) in scores.iter_mut().zip(offered) {
         *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
@@ -408,5 +411,5 @@ pub fn scan(stand: &Stand, n: [usize; 3], wedges: bool, threads: Threads) -> Sca
         facing.push((cell.on, cell.normal));
         nearest.push(cell.tri);
     }
-    Scanned { shape, sampled, solid, error, facing, nearest, kept, stages }
+    Scanned { shape, sampled, solid, error, facing, nearest, kept, stages, pairs }
 }

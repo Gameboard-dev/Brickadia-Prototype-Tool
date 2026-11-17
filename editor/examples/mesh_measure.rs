@@ -73,7 +73,7 @@ fn main() {
         std::process::exit(2);
     };
     let setting = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')?.parse::<f64>().ok());
-    let fitter = if args.iter().any(|a| a == "blocks") { Fitter::Blocks } else { Fitter::Smoothed };
+    let fitter = if args.iter().any(|a| a == "blocks") { Fitter::Blocks } else if args.iter().any(|a| a == "regions") { Fitter::Regions } else { Fitter::Smoothed };
     // (a mesh made by rule by its name, or a file by its path, stood the way `up=x|y|z` says or the way it is guessed to stand)
     let mesh = Arc::new(mesh(name).unwrap_or_else(|| {
         let kind = brickloft_editor::import::Kind::of(name).unwrap_or_else(|e| panic!("{e}"));
@@ -112,7 +112,7 @@ fn main() {
     println!(
         "| {} | {size} | {} | {} | {:.2}% | {:.2} | {:.2} | {:.2}% | {:.3} | {} | {:.0} | {:.0} | {:.0}% | {:.1} |",
         std::path::Path::new(name).file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()),
-        if fitter == Fitter::Blocks { "Blocks" } else { "Smoothed" },
+        match fitter { Fitter::Blocks => "Blocks", Fitter::Regions => "Regions", Fitter::Smoothed => "Smoothed" },
         m.bricks,
         100.0 * m.wrong / m.solid.max(1e-9),
         m.worst_gap,
@@ -125,6 +125,14 @@ fn main() {
         100.0 * one / (many * all.count() as f64).max(1e-9),
         megabytes
     );
+    if let Some(found) = laid.regions.as_ref().filter(|_| args.iter().any(|a| a == "planes")) {
+        eprintln!("{} regions grown, {} with a plane; of {} cells of surface {} are in one; {} cells' samples replaced, {} claimed and refused", found.grown, found.planes.len(), found.surface, found.labelled, found.replaced, found.refused);
+        let mut planes = found.planes.clone();
+        planes.sort_by_key(|p| std::cmp::Reverse(p.cells));
+        for p in planes.iter().take(40) {
+            eprintln!("  {:5} cells  normal {:?}  offset {} (surface at {:.2}, moved {:.2} of a cell)  rough {:.2}", p.cells, p.n, p.d, p.real, (p.d as f64 - p.real) / p.n.iter().map(|v| (v * v) as f64).sum::<f64>().sqrt(), p.rough);
+        }
+    }
     if args.iter().any(|a| a == "stages") {
         for ((stage, took), (_, alone)) in laid.stages.iter().zip(&single.stages) {
             println!("  {stage}: {alone:.0} ms on one thread, {took:.0} ms on {}", all.count());
