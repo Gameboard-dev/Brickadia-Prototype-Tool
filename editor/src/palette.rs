@@ -92,17 +92,31 @@ fn icon(asset: u16) -> Drawn {
     let up = cross(toward, right);
     let light = normal([0.4, -0.5, 1.0]);
     let at = |p: &[f32; 3]| [p[0] * ext[0], p[1] * ext[1], p[2] * ext[2]];
+    let lit = |n: [f32; 3]| (90.0 + 150.0 * dot(n, light).max(0.0)) as u8;
     let mut faces: Vec<([[f32; 3]; 3], f32, u8)> = Vec::new();
-    for t in shape.positions.chunks_exact(3) {
-        let corners = [at(&t[0]), at(&t[1]), at(&t[2])];
+    // the triangles of each end with a stud mark, a top's and an underside's, with where each corner is across the end in studs
+    let mut ends: [Vec<([[f32; 3]; 3], [[f32; 2]; 3])>; 2] = [Vec::new(), Vec::new()];
+    for (t, corners) in shape.positions.chunks_exact(3).enumerate() {
+        let corners = [at(&corners[0]), at(&corners[1]), at(&corners[2])];
         let n = normal(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
         // (facing away from the eye: behind the faces that face it)
         if dot(n, toward) <= 0.0 {
             continue;
         }
-        let shade = (90.0 + 150.0 * dot(n, light).max(0.0)) as u8;
         let depth = corners.iter().map(|c| dot(*c, toward)).sum::<f32>();
-        faces.push((corners, depth, shade));
+        faces.push((corners, depth, lit(n)));
+        let decal = &shape.decal[3 * t..3 * t + 3];
+        if decal[0][0] > 0.0 {
+            ends[(decal[0][0] > 1.5) as usize].push((corners, [0, 1, 2].map(|k| [decal[k][1], decal[k][2]])));
+        }
+    }
+    // The stud marks on the round bricks' ends, as the view draws them
+    // (shaders/brick.frag), painted over each end that faces the eye: on
+    // a top a raised square, on an underside a dark one (the user asked
+    // for them on the icons, 2026-11-18). As shapes and not a picture, so
+    // they are as sharp as the rest of the icon.
+    for (kind, end) in ends.iter().enumerate().filter(|(_, end)| !end.is_empty()) {
+        faces.extend(stud_marks(end, kind == 1, toward, &lit));
     }
     // far to near: the nearest painted last
     faces.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -118,6 +132,119 @@ fn icon(asset: u16) -> Drawn {
     let span = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-6);
     let offset = [0, 1].map(|k| (span - (hi[k] - lo[k])) / 2.0);
     flat.into_iter().zip(faces).map(|(tri, (_, _, shade))| (tri.map(|p| [0, 1].map(|k| 0.08 + 0.84 * (p[k] - lo[k] + offset[k]) / span)), shade)).collect()
+}
+
+/// The stud marks of one end of a brick (`triangles`, each with where its
+/// corners are across the end, in studs), as triangles to paint over it,
+/// each with its depth towards the eye and its shade (see [`icon`]). An
+/// underside's (`under`) is a dark square; a top's a raised one.
+///
+/// Where a point is across the end is worked out from one triangle, since
+/// it is the same flat map over the whole end: a point and the end's two
+/// directions, one stud along each. Each mark is cut to the end's
+/// outline (the hull of its corners: every end with marks is round, and
+/// so convex), so that a stud's sides do not run off a round end.
+fn stud_marks(triangles: &[([[f32; 3]; 3], [[f32; 2]; 3])], under: bool, toward: [f32; 3], lit: &dyn Fn([f32; 3]) -> u8) -> Vec<([[f32; 3]; 3], f32, u8)> {
+    let (p, uv) = triangles[0];
+    // from studs across the end to the world: p0 + u * du + v * dv
+    let (e1, e2) = (sub(p[1], p[0]), sub(p[2], p[0]));
+    let (a, b) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
+    let det = a[0] * b[1] - a[1] * b[0];
+    if det.abs() < 1e-9 {
+        return Vec::new();
+    }
+    let du = [0, 1, 2].map(|k| (e1[k] * b[1] - e2[k] * a[1]) / det);
+    let dv = [0, 1, 2].map(|k| (e2[k] * a[0] - e1[k] * b[0]) / det);
+    let world = |q: [f32; 2]| [0, 1, 2].map(|k| p[0][k] + (q[0] - uv[0][0]) * du[k] + (q[1] - uv[0][1]) * dv[k]);
+    let n = normal(cross(e1, e2));
+    let n = if dot(n, toward) < 0.0 { n.map(|v| -v) } else { n };
+    // the end's outline, in studs: the hull of its corners, counter-clockwise
+    let mut corners: Vec<[f32; 2]> = triangles.iter().flat_map(|t| t.1).collect();
+    corners.sort_by(|x, y| x[0].total_cmp(&y[0]).then(x[1].total_cmp(&y[1])));
+    corners.dedup_by(|x, y| (x[0] - y[0]).abs() < 1e-5 && (x[1] - y[1]).abs() < 1e-5);
+    let outline = hull(&corners);
+    // (a hair nearer the eye than the end, so that it is painted after it)
+    let depth = triangles.iter().flat_map(|t| t.0).map(|c| dot(c, toward)).sum::<f32>() / triangles.len() as f32 + 1e-3;
+    let studs = corners.iter().fold([0.0f32; 2], |m, c| [m[0].max(c[0]), m[1].max(c[1])]).map(|v| v.round().max(1.0) as i32);
+    let mut out = Vec::new();
+    let mut paint = |polygon: &[[f32; 2]], shade: u8| {
+        let cut = clip(polygon, &outline);
+        for k in 1..cut.len().saturating_sub(1) {
+            out.push(([world(cut[0]), world(cut[k]), world(cut[k + 1])], depth, shade));
+        }
+    };
+    for (i, j) in (0..studs[0]).flat_map(|i| (0..studs[1]).map(move |j| (i, j))) {
+        let middle = [i as f32 + 0.5, j as f32 + 0.5];
+        let square = |w: f32| [[-w, -w], [w, -w], [w, w], [-w, w]].map(|c| [middle[0] + c[0], middle[1] + c[1]]);
+        let (inner, outer) = (square(0.2), square(0.5));
+        if under {
+            paint(&inner, (lit(n) as f32 * 0.22) as u8);
+            continue;
+        }
+        // The four sloping sides, each between the flat top's edge and the
+        // stud's, tilted out along the way it faces (-v, +u, +v, -u for
+        // the corners taken in turn), as the view tilts them.
+        for (from, out_along) in [(0, dv.map(|v| -v)), (1, du), (2, dv), (3, du.map(|v| -v))] {
+            let to = (from + 1) % 4;
+            let tilted = normal([0, 1, 2].map(|k| n[k] + 0.7 * normal(out_along)[k]));
+            paint(&[inner[from], outer[from], outer[to], inner[to]], lit(tilted));
+        }
+    }
+    out
+}
+
+/// The convex hull of `points` (sorted, no two alike), counter-clockwise:
+/// Andrew's monotone chain.
+/// https://en.wikibooks.org/wiki/Algorithm_Implementation/Geometry/Convex_hull/Monotone_chain
+fn hull(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let turn = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut lower: Vec<[f32; 2]> = Vec::new();
+    for &p in points {
+        while lower.len() >= 2 && turn(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<[f32; 2]> = Vec::new();
+    for &p in points.iter().rev() {
+        while upper.len() >= 2 && turn(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// `polygon` cut to what of it is inside `convex`, a convex polygon
+/// counter-clockwise: Sutherland and Hodgman's clipping, an edge of
+/// `convex` at a time.
+/// https://en.wikipedia.org/wiki/Sutherland%E2%80%93Hodgman_algorithm
+fn clip(polygon: &[[f32; 2]], convex: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut out = polygon.to_vec();
+    for (k, &a) in convex.iter().enumerate() {
+        let b = convex[(k + 1) % convex.len()];
+        // (how far left of the edge from `a` to `b`: inside is left, for a counter-clockwise outline)
+        let side = |p: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        let input = std::mem::take(&mut out);
+        for (i, &p) in input.iter().enumerate() {
+            let q = input[(i + 1) % input.len()];
+            let (sp, sq) = (side(p), side(q));
+            if sp >= 0.0 {
+                out.push(p);
+            }
+            if (sp >= 0.0) != (sq >= 0.0) {
+                let t = sp / (sp - sq);
+                out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            }
+        }
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -340,8 +467,9 @@ pub fn missing(ui: &mut Ui, state: &State) {
 /// The panel's section for a Bricks form, at the top of the panel where a
 /// form's own settings begin: how picked bricks are moved and resized and
 /// the plane they move in, what is picked, the colour and material of the
-/// bricks picked, and turning, deleting and duplicating them.
-pub fn bricks(ui: &mut Ui, state: &mut State) {
+/// bricks picked, and turning, deleting and duplicating them. Returns the
+/// colour button's response, for a test to press it.
+pub fn bricks(ui: &mut Ui, state: &mut State) -> egui::Response {
     let picked = state.selection();
     told(ui.label("Drag a picked brick or an arrow to move it, Ctrl to keep it level; drag a dot to resize it."), help("brick_handles"));
     // (with the line on moving, and not lower down with a form's dots, which a Bricks form has none of)
@@ -358,14 +486,18 @@ pub fn bricks(ui: &mut Ui, state: &mut State) {
     if let Some(&last) = picked.last() {
         colour = state.spec.bricks[last].colour;
     }
-    let mut edited = egui::Color32::from_rgba_unmultiplied(colour[0], colour[1], colour[2], colour[3]);
-    let changed = helped(ui, help("brick_colour"), |ui| {
+    // (the panel's colour button, with its right-click menu to copy and
+    // paste a colour: egui's own button here had no menu, so a colour
+    // could not be copied from a pasted prefab's bricks (the user,
+    // 2026-11-18). A paste paints every brick picked, and is one step to
+    // undo, as any change between frames is: see `State::record`.)
+    let was = colour;
+    let colour_button = helped(ui, help("brick_colour"), |ui| {
         ui.label("Colour");
-        egui::color_picker::color_edit_button_srgba(ui, &mut edited, egui::color_picker::Alpha::OnlyBlend).changed()
+        crate::panel::colour_button(ui, &mut colour)
     });
-    if changed {
-        let [r, g, b, a] = edited.to_srgba_unmultiplied();
-        state.paint_bricks([r, g, b, a]);
+    if colour != was {
+        state.paint_bricks(colour);
     }
     if let Some(&last) = picked.last() {
         let now = state.spec.bricks[last].material;
@@ -409,6 +541,7 @@ pub fn bricks(ui: &mut Ui, state: &mut State) {
             }
         }
     });
+    colour_button
 }
 
 /// Make the bricks picked of `material`, at its usual intensity (glow and
@@ -439,6 +572,33 @@ mod tests {
         }
         // a pole and a cube are not drawn alike
         assert_ne!(icons()[0].len(), icons()[brickloft_core::bricks::find("PB_DefaultPole").unwrap() as usize].len());
+    }
+
+    /// The icons of the four round bricks with stud marks have them on
+    /// their tops, as the view does (the user, 2026-11-18): more triangles
+    /// than their faces that face the eye, some of them lit otherwise than
+    /// the top they lie on; and no other brick's icon has any.
+    #[test]
+    fn the_round_bricks_icons_have_their_stud_marks() {
+        let mut marked = 0;
+        for (n, drawn) in icons().iter().enumerate() {
+            let brick = Brick::new(n as u16, [0; 3], [255; 4]).cell();
+            let look = brickloft_core::special::look(&brick);
+            let studs = brickloft_core::special::look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
+            let shape = crate::mesh::look_mesh(look);
+            let ext = brick.ext.map(|e| e as f32);
+            let toward = normal([22.0, -42.0, 26.0]);
+            let facing = shape.positions.chunks_exact(3).filter(|t| { let c = t.iter().map(|p| [p[0] * ext[0], p[1] * ext[1], p[2] * ext[2]]).collect::<Vec<_>>(); dot(normal(cross(sub(c[1], c[0]), sub(c[2], c[0]))), toward) > 0.0 }).count();
+            let shades: std::collections::BTreeSet<u8> = drawn.iter().map(|(_, s)| *s).collect();
+            if studs {
+                marked += 1;
+                // (a square and its four sides, each cut to the end: some sides in more than one triangle)
+                assert!(drawn.len() >= facing + 6 && shades.len() >= 4, "{}: {} triangles of {facing} faces, {} shades", CATALOGUE[n].name, drawn.len(), shades.len());
+            } else {
+                assert_eq!(drawn.len(), facing, "{} has a mark", CATALOGUE[n].name);
+            }
+        }
+        assert_eq!(marked, 4, "the round bricks with marks are not the four");
     }
 
     /// The window the tests below drive, in pixels, and the camera as the
@@ -543,6 +703,58 @@ mod tests {
             assert!(state.carried.is_none(), "the brick is still shown carried");
             self.said.take()
         }
+    }
+
+    /// The colour of placed bricks has the right-click menu of a form's
+    /// colours, to copy and paste a colour (the user, 2026-11-18: it did
+    /// not open for a pasted prefab's bricks, whose colour was egui's own
+    /// button), and Paste colour paints every brick picked. Real pointer
+    /// events, as `panel`'s test of `colour_button` gives them.
+    #[test]
+    #[allow(deprecated)]
+    fn the_colour_of_picked_bricks_has_the_copy_and_paste_menu() {
+        let mut state = State::new();
+        state.form = crate::state::Menu::Bricks;
+        state.preset();
+        let brick = |x: i32| brickloft_core::bricks::Brick::new(0, [x, 0, 0], [10, 10, 10, 255]);
+        state.spec.bricks = std::sync::Arc::new(vec![brick(0), brick(40), brick(80)]);
+        state.selected = vec![0, 1, 2];
+        state.refresh(|| 0.0);
+        let context = egui::Context::default();
+        let red: crate::paint::Rgba = [200, 30, 40, 255];
+        // a colour copied from elsewhere, as the menu's Copy colour keeps it
+        context.data_mut(|data| data.insert_temp(egui::Id::new("copied colour"), red));
+        let mut at: Option<Rect> = None;
+        let mut paste: Option<Rect> = None;
+        for frame in 0..12 {
+            let mut input = egui::RawInput::default();
+            if let (Some(rect), true) = (at, frame < 8) {
+                let pos = rect.center();
+                input.events.push(egui::Event::PointerMoved(pos));
+                if frame == 3 || frame == 4 {
+                    input.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed: frame == 3, modifiers: Default::default() });
+                }
+            }
+            if let (Some(rect), true) = (paste, frame >= 8) {
+                let pos = rect.center();
+                input.events.push(egui::Event::PointerMoved(pos));
+                if frame == 9 || frame == 10 {
+                    input.events.push(button(pos, frame == 9));
+                }
+            }
+            let _ = context.run(input, |context| {
+                egui::SidePanel::left("panel").show(context, |ui| at = Some(bricks(ui, &mut state).rect));
+                if frame == 6 {
+                    assert!(egui::Popup::is_any_open(context), "the menu did not open on a right click");
+                }
+            });
+            if frame == 6 {
+                // (the menu's last item, Paste colour, at the foot of its area)
+                paste = context.memory(|m| m.layer_ids().filter(|l| l.order == egui::Order::Foreground).find_map(|l| m.area_rect(l.id))).map(|r| Rect::from_center_size(r.center_bottom() - Vec2::new(0.0, 14.0), Vec2::ZERO));
+            }
+        }
+        assert!(paste.is_some(), "no menu was drawn");
+        assert!(state.spec.bricks.iter().all(|b| b.colour == red), "Paste colour did not paint every brick picked: {:?}", state.spec.bricks.iter().map(|b| b.colour).collect::<Vec<_>>());
     }
 
     fn button(pos: Pos2, pressed: bool) -> egui::Event {

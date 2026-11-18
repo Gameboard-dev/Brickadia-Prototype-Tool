@@ -93,8 +93,92 @@ fn picture_on_clipboard(_: u32, _: u32, _: &[[u8; 4]]) -> Result<(), String> {
     Err("the clipboard is only reached on Windows".into())
 }
 
+/// Hand the text egui asked to have copied in this pass to `put`, which
+/// puts it on the system's clipboard ([`text_on_clipboard`]); returns the
+/// texts. Called at the end of each pass of the panel, in which every
+/// widget that copies has run.
+///
+/// egui does not reach the clipboard itself: a widget that copies (the
+/// colour wheel's "click to copy", a label's selected text) asks for it
+/// with `Context::copy_text`, which leaves a command in the pass's output
+/// for the program around egui to carry out (`OutputCommand::CopyText`,
+/// egui 0.34). three-d's GUI, which runs egui here, carries out none of
+/// them, so nothing was ever copied (the user, 2026-11-18). Read from the
+/// context while the pass is still open, since three-d keeps the output.
+/// https://docs.rs/egui/0.34.3/egui/enum.OutputCommand.html
+pub fn hand_over_copies(ctx: &three_d::egui::Context, put: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
+    let asked: Vec<String> = ctx.output(|o| o.commands.iter().filter_map(|c| match c { three_d::egui::OutputCommand::CopyText(text) => Some(text.clone()), _ => None }).collect());
+    for text in &asked {
+        if let Err(e) = put(text) {
+            eprintln!("brickloft editor: text not copied to the clipboard ({} characters): {e}", text.chars().count());
+        }
+    }
+    asked
+}
+
+/// Put `text` on the clipboard as text, in place of what was there.
+#[cfg(windows)]
+pub fn text_on_clipboard(text: &str) -> Result<(), String> {
+    use clipboard_win::{formats, Clipboard, Setter};
+    // (opening can fail while another program holds the clipboard: tried a few times)
+    let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+    clipboard_win::empty().map_err(|e| e.to_string())?;
+    formats::Unicode.write_clipboard(&text).map_err(|e| e.to_string())
+}
+
+/// In a browser, through its clipboard, which a page may write only when
+/// it is served from localhost or over https (as `save_report` does).
+#[cfg(target_arch = "wasm32")]
+pub fn text_on_clipboard(text: &str) -> Result<(), String> {
+    let window = web_sys::window().ok_or("there is no browser window")?;
+    let _ = window.navigator().clipboard().write_text(text);
+    Ok(())
+}
+
+/// Only Windows has a clipboard this program can reach without another
+/// dependency (see `picture_on_clipboard`).
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
+pub fn text_on_clipboard(_: &str) -> Result<(), String> {
+    Err("the clipboard is only reached on Windows".into())
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    use three_d::egui;
+    /// A copy asked for in a pass, as the colour wheel's "click to copy"
+    /// asks for one, is handed to the clipboard, once, and nothing else is
+    /// (the user, 2026-11-18: nothing reached the clipboard).
+    #[test]
+    #[allow(deprecated)]
+    fn text_egui_copies_is_put_on_the_clipboard() {
+        let context = egui::Context::default();
+        let put = std::cell::RefCell::new(Vec::new());
+        let mut handed = Vec::new();
+        for copy in [Some("#ff8000"), None] {
+            let _ = context.run(egui::RawInput::default(), |context| {
+                if let Some(text) = copy {
+                    context.copy_text(text.to_string());
+                }
+                // (another command, which is not a copy)
+                context.open_url(egui::OpenUrl::same_tab("https://example.com"));
+                handed.push(super::hand_over_copies(context, |text| { put.borrow_mut().push(text.to_string()); Ok(()) }));
+            });
+        }
+        assert_eq!(*put.borrow(), ["#ff8000"]);
+        assert_eq!(handed, [vec!["#ff8000".to_string()], vec![]]);
+    }
+
+    /// Run by hand (`cargo test -p brickloft-editor clipboard -- --ignored`):
+    /// it takes over the clipboard of whoever runs it.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn text_put_on_the_clipboard_is_there_as_text() {
+        super::text_on_clipboard("brickloft clipboard test \u{e9}").expect("the text was not copied");
+        let read: String = clipboard_win::get_clipboard_string().unwrap();
+        assert_eq!(read, "brickloft clipboard test \u{e9}");
+    }
+
     #[test]
     fn only_files_named_as_reports_are_counted_as_reports() {
         assert_eq!(super::report_number("brickloft-report-34.txt"), Some(34));

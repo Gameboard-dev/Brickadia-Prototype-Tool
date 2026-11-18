@@ -400,6 +400,8 @@ pub fn run_form(launch: launch::Launch) {
                 let stands = state.place.map(|u| u.div_euclid(2));
                 ruler::draw(ui, &camera, frame.device_pixel_ratio, state.panel_right, [0, 1, 2].map(|k| lo[k] + stands[k]), [0, 1, 2].map(|k| hi[k] + stands[k]));
             }
+            // (what egui copied, onto the system's clipboard: three-d does not)
+            send::hand_over_copies(ui.ctx(), send::text_on_clipboard);
         });
 
         // handles take the mouse before the camera does

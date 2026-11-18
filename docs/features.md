@@ -1450,7 +1450,11 @@ Click a colour to change it. **+** adds a colour and **-** takes the last
 one away. Right-click a colour and choose **Copy colour**, then right-click
 another and choose **Paste colour**, to make the two the same. The copied
 colour is kept inside the editor, so a form copied with Ctrl+C stays on the
-clipboard.
+clipboard. The colour of picked bricks, and of the next brick to place, has
+the same menu; pasting onto picked bricks colours them all, as one step to
+undo. The colour wheel's own **click to copy** puts the colour's value on
+the system's clipboard as text, to paste into another program (on Windows
+and in a browser).
 
 Each brick is one colour. For a blend or stripes, a brick that runs along
 the chosen axis is cut wherever the colour changes, so the blend shows on a
