@@ -110,6 +110,12 @@ enum Stuff {
     /// a pane of a glazed form: the game's glass, solid, at the intensity
     /// its colour's alpha gives (see `brickloft_core::glass::intensity`)
     Pane,
+    /// a chandelier's drops, beads and glass: the game's glass, which a
+    /// player walks through as through a blade (a chandelier hangs at head
+    /// height, and a string of beads one cell thick that stopped a player
+    /// would be one to snag on: decided 2026-11-18, the user having left it
+    /// open)
+    Crystal,
 }
 
 /// The light on a lamp of a dressed pine: a point light of a warm white,
@@ -249,7 +255,7 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
 ///
 /// Not a bookcase, whose numbers above the two woods are its books.
 fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::shapes::CellBrick) -> Stuff> {
-    use brickloft_core::furniture::{Kind, Model, GLASS, LEAF, LIGHT, METAL};
+    use brickloft_core::furniture::{Kind, Model, GLASS, LEAF, LIGHT, METAL, TIFFANY_BRONZE, TIFFANY_FOIL};
     let snapped = spec.snapped();
     let lone = brickloft_core::spec::Spec { blend: None, ..spec.clone() };
     // (nor a picture, whose numbers are its picture's colours)
@@ -262,6 +268,10 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
         // (A plant in a pot has other numbers, and nothing of metal or light: its greenery and flowers are walked through if the piece says so, as a plant's are, and its pot, soil and stems never.)
         let stuff = match *shade {
             green if spec.furniture.planted() => if spec.furniture.extra && green >= LEAF { Stuff::Blade } else { continue },
+            // (a Tiffany lamp's numbers are its own: bronze and foil are metal, the bulb a light, and its glass is glass by its colour's alpha)
+            TIFFANY_BRONZE | TIFFANY_FOIL if spec.furniture.kind == Kind::Tiffany => Stuff::Metal,
+            other if spec.furniture.kind == Kind::Tiffany && other != LIGHT => continue,
+            GLASS if spec.furniture.kind == Kind::Chandelier => Stuff::Crystal,
             METAL => Stuff::Metal,
             // (a pane is written as ice is: the game's glass, solid, at the intensity that reads as clear)
             GLASS => Stuff::Ice,
@@ -350,7 +360,7 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         // pond can be reached through it.
         collision: match stuff {
             Stuff::Solid | Stuff::Ice | Stuff::Metal | Stuff::Lamp | Stuff::Glow | Stuff::Pane => Collision::default(),
-            Stuff::Blade => Collision { player: false, weapon: false, physics: false, ..Collision::default() },
+            Stuff::Blade | Stuff::Crystal => Collision { player: false, weapon: false, physics: false, ..Collision::default() },
             Stuff::Water => Collision { player: false, weapon: false, physics: false, interact: false, ..Collision::default() },
         },
         // Water is the game's glass. No brick or material of the
@@ -370,7 +380,7 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         material: match stuff {
             // (and a glazed form's panes, and any brick seen through by its alpha)
             _ if see_through => brdb::assets::materials::GLASS,
-            Stuff::Water | Stuff::Ice | Stuff::Pane => brdb::assets::materials::GLASS,
+            Stuff::Water | Stuff::Ice | Stuff::Pane | Stuff::Crystal => brdb::assets::materials::GLASS,
             Stuff::Metal => brdb::assets::materials::METALLIC,
             Stuff::Lamp | Stuff::Glow => brdb::assets::materials::GLOW,
             _ => brdb::assets::materials::PLASTIC,
@@ -378,7 +388,7 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         material_intensity: match stuff {
             _ if see_through => brickloft_core::glass::intensity(alpha),
             Stuff::Water => WATER_INTENSITY,
-            Stuff::Ice => ICE_INTENSITY,
+            Stuff::Ice | Stuff::Crystal => ICE_INTENSITY,
             Stuff::Pane => brickloft_core::glass::intensity(alpha),
             // (as bright as a glowing brick goes)
             Stuff::Lamp | Stuff::Glow => 10,
@@ -830,25 +840,40 @@ mod tests {
         assert!(read(b"not a brz").is_err());
         // a piece no single brick can be is refused, not written wrong
         {
-        // Furniture: a chandelier's flames glow and each carries a light, eight of them; its arms and hub are metal; with its lights not to shine they glow and carry none; and turned on its side it is lit all the same.
-        use brickloft_core::furniture::{Furniture, Kind as Piece, LIGHT, METAL};
+        // Furniture: a chandelier's flames glow and each carries a light, eight of them; its arms and hub are metal, its drops glass a player walks through; with its lights not to shine they glow and carry none; and turned on its side it is lit all the same.
+        use brickloft_core::furniture::{Furniture, Kind as Piece, GLASS, LIGHT, METAL};
         use brickloft_core::spec::{build, Form, Spec};
         use brickloft_core::DVec3;
-        let piece = |furniture: Furniture, turned: u8| {
+        let painted = |furniture: Furniture, turned: u8, colours: Option<Vec<crate::paint::Rgba>>| {
             let [w, d, h] = Furniture::usual_size(furniture.kind);
             let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture, turned, ..Spec::default() };
             let built = build(&spec).unwrap();
-            let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
+            let bricks: Vec<Painted> = built.bricks.iter().zip(&built.shades).map(|(c, s)| (*c, colours.as_ref().map(|all| all[brickloft_core::pattern::colour_of(*s, all.len())]), 0, [0; 3])).collect();
             (prefab(&bricks, &[(spec, Paint::default(), [0; 3])]).unwrap(), built.shades)
         };
-        let chandelier = Furniture { second: 3, ..Furniture::of(Piece::Chandelier) };
+        let piece = |furniture: Furniture, turned: u8| painted(furniture, turned, None);
+        // (the Georgian at its usual size: eight arms, eight candles, drops)
+        let chandelier = Furniture { choice: 1, ..Furniture::of(Piece::Chandelier) };
         for turned in [brickloft_core::shapes::UPRIGHT, 3] {
             let (world, shades) = piece(chandelier, turned);
             let of = |shade: u8| -> Vec<&Brick> { world.bricks.iter().zip(&shades).filter(|(_, s)| **s == shade).map(|(b, _)| b).collect() };
             assert!(of(LIGHT).len() == 8 && of(LIGHT).iter().all(|b| b.material == brdb::assets::materials::GLOW && b.material_intensity == 10 && b.components.len() == 1), "turned {turned}: {} flames", of(LIGHT).len());
             assert!(of(METAL).len() >= 6 && of(METAL).iter().all(|b| b.material == brdb::assets::materials::METALLIC && b.components.is_empty()), "turned {turned}");
-            assert!(world.bricks.iter().zip(&shades).filter(|(_, s)| **s != LIGHT && **s != METAL).all(|(b, _)| b.material == brdb::assets::materials::PLASTIC && b.components.is_empty()), "turned {turned}");
+            assert!(of(GLASS).len() >= 8 && of(GLASS).iter().all(|b| b.material == brdb::assets::materials::GLASS && !b.collision.player && b.components.is_empty()), "turned {turned}");
+            assert!(world.bricks.iter().zip(&shades).filter(|(_, s)| ![LIGHT, METAL, GLASS].contains(*s)).all(|(b, _)| b.material == brdb::assets::materials::PLASTIC && b.collision.player && b.components.is_empty()), "turned {turned}");
         }
+        // a Tiffany lamp: bronze and foil metal, its glass the game's glass by its colours' alpha, solid, and its bulb a light
+        let tiffany = Furniture::of(Piece::Tiffany);
+        let (world, shades) = painted(tiffany, brickloft_core::shapes::UPRIGHT, Some(crate::paint::furniture_paint(&tiffany)));
+        for (b, s) in world.bricks.iter().zip(&shades) {
+            let want = match *s {
+                brickloft_core::furniture::TIFFANY_BRONZE | brickloft_core::furniture::TIFFANY_FOIL => brdb::assets::materials::METALLIC,
+                LIGHT => brdb::assets::materials::GLOW,
+                _ => brdb::assets::materials::GLASS,
+            };
+            assert!(b.material == want && b.collision.player, "colour {s}");
+        }
+        assert!(shades.iter().filter(|s| brickloft_core::furniture::TIFFANY_GLASS.contains(s)).count() > 20 && world.bricks.iter().filter(|b| !b.components.is_empty()).count() == 1);
         let (dark, shades) = piece(Furniture { shine: false, ..chandelier }, brickloft_core::shapes::UPRIGHT);
         assert!(dark.bricks.iter().all(|b| b.components.is_empty()) && dark.bricks.iter().zip(&shades).filter(|(b, s)| **s == LIGHT && b.material == brdb::assets::materials::GLOW).count() == 8);
         // every lamp has its one light, however many bricks of it glow: a globe is three glowing bricks and one light

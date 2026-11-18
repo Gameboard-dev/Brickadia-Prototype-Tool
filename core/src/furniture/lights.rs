@@ -1,5 +1,6 @@
-//! Lights: a lamp (on a table or standing on the floor), a chandelier and
-//! a wall sconce.
+//! Lights: a lamp (on a table or standing on the floor), a pendant (the
+//! smallest chandelier) and a wall sconce. The chandelier's designs are in
+//! `chandelier`, and the Tiffany lamp in `tiffany`.
 //!
 //! Each has one or more bricks that are its light (see `Room::lamp`):
 //! written to the game's file they glow, and carry a real light if the
@@ -8,14 +9,40 @@
 //! single shade on a rod); a sconce is fixed to the high
 //! y side of its box, which is the wall.
 
-use super::parts::{centred, octagon, ring, share, Room};
+use super::parts::{centred, ring, share, Room};
 use super::settings::Shade;
 use super::{LIGHT, LINEN, METAL, PANEL, WOOD};
 
-/// The most bricks of one piece that carry a light in the game. A
-/// chandelier has eight candles at most; the game draws every light, and
-/// a room of chandeliers is already many.
-pub const MOST_LIGHTS: usize = 8;
+/// The most bricks of one piece that carry a light in the game: a grand
+/// chandelier's, the one piece with more than a few.
+///
+/// The user asked (2026-11-18) that a chandelier's lights grow with its
+/// size up to the game's limits. The game sets no published limit of its
+/// own: lights count against a per-player quota of active components that
+/// each server sets (Brickadia, Early Access 2), with no default given. So
+/// the cap is this program's. It was 8, when a chandelier had eight
+/// candles at most. It is 24 now: one light to each arm of a chandelier's
+/// lowest tier at its largest, three tiers' worth of the old eight, and
+/// under the dressed pine's 40 (`tree::MOST_LIGHTS`), so that one grand
+/// chandelier costs a server's quota less than one Christmas tree. A
+/// chandelier with more flames than its share lights some of them, spread
+/// evenly (`cells::Cells::light_evenly`); the rest glow. Every other kind
+/// has one light, or three for a large Tiffany lamp.
+pub const MOST_LIGHTS: usize = 24;
+
+/// A chandelier's share of [`MOST_LIGHTS`] by the radius of its plan, in
+/// cells: 8 under 20 (a chandelier as large as the old one was), 16 under
+/// 40, and 24 from 40. A small chandelier's flames are close together,
+/// and more lights among them would light the room no more.
+pub(super) fn chandelier_lights(radius: f64) -> usize {
+    if radius < 20.0 {
+        8
+    } else if radius < 40.0 {
+        16
+    } else {
+        MOST_LIGHTS
+    }
+}
 
 /// A shade filling `lo..hi` with its bulb inside, and where a stem coming
 /// from below or a rod from above meets the bulb: the bulb's low and high
@@ -116,70 +143,6 @@ pub(super) fn pendant(r: &mut Room) {
     r.block([rx.0, ry.0, hi[2] - 1], [rx.1, ry.1, hi[2]], METAL);
     let (sx, sy) = (centred(lo[0], hi[0], 1), centred(lo[1], hi[1], 1));
     r.block([sx.0, sy.0, high], [sx.1, sy.1, hi[2] - 1], METAL);
-}
-
-/// A chandelier: a rod from the ceiling to a hub, arms out from the hub
-/// along x (and along y, if it has four), and a candle with a flame at
-/// the end of each arm; or two candles on each of four arms.
-pub(super) fn chandelier(r: &mut Room) {
-    let ((w, d, h), lo, hi) = (r.size(), r.lo, r.hi);
-    if w < 5 || h < 5 {
-        return pendant(r);
-    }
-    let arms = match r.f.second {
-        1 => 2,
-        2 => 4,
-        3 => 8,
-        _ => if d < 5 { 2 } else if w.min(d) >= 17 { 8 } else { 4 },
-    };
-    let arms = if d < 5 { 2 } else { arms };
-    // from the foot of the box up: the arms, a candle on each, its flame; the hub is at the arms' level and the rod goes on up from it
-    let candle = share(h, 0.2, 1, 4);
-    let level = lo[2] + share(h, 0.25, 1, h - candle - 3);
-    let (cx, cy) = (centred(lo[0], hi[0], 1), centred(lo[1], hi[1], 1));
-    let (hub_x, hub_y) = (centred(lo[0], hi[0], cx.1 - cx.0 + 2), if d >= 5 { centred(lo[1], hi[1], cy.1 - cy.0 + 2) } else { (lo[1], hi[1]) });
-    octagon(r, [hub_x.0, hub_y.0, level - 1], [hub_x.1, hub_y.1, level + 2], METAL);
-    r.block([cx.0, cy.0, level + 2], [cx.1, cy.1, hi[2] - 1], METAL);
-    let (rx, ry) = (centred(lo[0], hi[0], cx.1 - cx.0 + 2), centred(lo[1], hi[1], (cy.1 - cy.0 + 2).min(d)));
-    r.block([rx.0, ry.0, hi[2] - 1], [rx.1, ry.1, hi[2]], METAL);
-    // each arm: a bar from the hub to the edge of the box, and on it a candle at its end (and one half way, for eight)
-    // What is at the end of an arm is the seed's: a candle standing on it with a flame, on a cup that lifts it a cell where the seed says so; or a bulb hanging under it.
-    let set = r.set;
-    let bulbs = set.bulbs;
-    let cup = (!bulbs && set.more < 0.5 && candle >= 2) as i32;
-    let light = |r: &mut Room, x: (i32, i32), y: (i32, i32)| {
-        if bulbs {
-            return r.lamp([x.0, y.0, level - 1], [x.1, y.1, level]);
-        }
-        r.block([x.0, y.0, level + 1], [x.1, y.1, level + 1 + cup], METAL);
-        r.block([x.0, y.0, level + 1 + cup], [x.1, y.1, level + 1 + candle], LINEN);
-        r.lamp([x.0, y.0, level + 1 + candle], [x.1, y.1, level + 2 + candle]);
-    };
-    // (and a finial under the hub, where the seed says so and there is room)
-    if set.more >= 0.25 && set.more < 0.75 && level - 2 >= lo[2] {
-        r.block([cx.0, cy.0, level - 2], [cx.1, cy.1, level - 1], METAL);
-    }
-    for (from, to, along_x) in [(lo[0], hub_x.0, true), (hub_x.1, hi[0], true), (lo[1], hub_y.0, false), (hub_y.1, hi[1], false)] {
-        if to <= from || (!along_x && arms == 2) {
-            continue;
-        }
-        let across = if along_x { cy } else { cx };
-        let span = |a: (i32, i32)| if along_x { ((a.0, a.1), across) } else { (across, (a.0, a.1)) };
-        let (bx, by) = span((from, to));
-        r.block([bx.0, by.0, level], [bx.1, by.1, level + 1], METAL);
-        let thick = across.1 - across.0;
-        let outer = if from < if along_x { cx.0 } else { cy.0 } { (from, from + thick) } else { (to - thick, to) };
-        let (ex, ey) = span(outer);
-        light(r, ex, ey);
-        if arms == 8 && to - from >= 2 * thick + 2 {
-            let half = centred(from, to, thick);
-            // (not against the one at the end, nor against the hub)
-            if half.0 > outer.1 || half.1 < outer.0 {
-                let (mx, my) = span(half);
-                light(r, mx, my);
-            }
-        }
-    }
 }
 
 /// A sconce: a plate on the wall, an arm out from it, and a shade.

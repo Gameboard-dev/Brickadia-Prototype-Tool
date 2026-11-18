@@ -34,16 +34,22 @@ use std::sync::OnceLock;
 
 // Each group of kinds in a file of its own, and what they share in two more.
 mod bed;
+mod cells;
+mod chandelier;
+mod four_poster;
 mod lights;
 mod parts;
 mod pictures;
 mod pots;
 mod seating;
+mod stairs;
 mod storage;
 mod settings;
 mod tables;
+mod tiffany;
 mod trellis;
 pub use lights::MOST_LIGHTS;
+pub use tiffany::{glazing, Glazing, BRONZE as TIFFANY_BRONZE, FOIL as TIFFANY_FOIL, GLASS_AT as TIFFANY_GLASS};
 pub use pictures::{subject, SUBJECTS};
 pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
 pub use trellis::CLIMBERS;
@@ -72,6 +78,15 @@ pub enum Kind {
     Bed,
     Painting,
     Portrait,
+    /// a bed with a post at each corner carrying a tester, and curtains if
+    /// ticked (phase 8, 2026-11-18; docs/plan/furniture.md Part 5)
+    FourPoster,
+    /// a lamp with a shade of coloured glass pieces in metal foil on a
+    /// bronze base (phase 8; docs/plan/furniture.md Part 6)
+    Tiffany,
+    /// a stair, straight, dog-leg, L-shaped or spiral, with balusters and
+    /// a hand rail (phase 8; docs/plan/victorian-mansion.md 7.4)
+    Staircase,
     // The plants in pots, last and in no list a save or the menu reads:
     // they are the Plant form's Potted category (`tree::Pot`), whose pots
     // this code still lays out (the user, 2026-11-18).
@@ -84,7 +99,7 @@ pub enum Kind {
 /// Every kind offered as furniture, in the order of [`Kind`], with the
 /// name a save or another program calls it by. The plants in pots, which
 /// follow them in [`Kind`], are not: they are plants now.
-pub const KINDS: [(Kind, &str); 17] = [
+pub const KINDS: [(Kind, &str); 20] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
@@ -102,17 +117,21 @@ pub const KINDS: [(Kind, &str); 17] = [
     (Kind::Bed, "bed"),
     (Kind::Painting, "painting"),
     (Kind::Portrait, "portrait"),
+    (Kind::FourPoster, "fourposter"),
+    (Kind::Tiffany, "tiffany"),
+    (Kind::Staircase, "staircase"),
 ];
 
 /// The kinds in the groups a list of them is shown in, each kind with
 /// what it is called there.
-pub const GROUPS: [(&str, &[(Kind, &str)]); 6] = [
+pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
     ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
     ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
     ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::BarStool, "Bar stool"), (Kind::Sofa, "Sofa")]),
-    ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce")]),
-    ("Beds", &[(Kind::Bed, "Bed")]),
+    ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce"), (Kind::Tiffany, "Tiffany lamp")]),
+    ("Beds", &[(Kind::Bed, "Bed"), (Kind::FourPoster, "Four-poster bed")]),
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
+    ("Stairs", &[(Kind::Staircase, "Staircase")]),
 ];
 
 // The colour numbers of every kind but the bookcase, whose numbers
@@ -221,10 +240,13 @@ impl Furniture {
     pub fn of(kind: Kind) -> Furniture {
         // (what a kind has unless it is taken off: a side table's drawer)
         // (and a picture's mount)
-        let extra = matches!(kind, Kind::Side | Kind::Painting | Kind::Portrait);
+        // (and a four-poster's curtains, and a staircase's balusters and rail)
+        let extra = matches!(kind, Kind::Side | Kind::Painting | Kind::Portrait | Kind::FourPoster | Kind::Staircase);
         // (a trellis's `books` is how much of it its climber covers: a plant a few years old, with lattice still to climb)
         let books = if kind == Kind::Trellis { 60 } else { 85 };
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice: 0, second: 0, extra, shine: true }
+        // (a staircase starts straight, the shape it is most often, and not as its seed picks)
+        let choice = (kind == Kind::Staircase) as i32;
+        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true }
     }
 
     /// Whether it is a plant in a pot: a container with something growing in it.
@@ -246,6 +268,8 @@ impl Furniture {
             // (a picture's colours are its subject's: a sunset's sky is no landscape's)
             Kind::Painting => ["sunset painting", "landscape painting", "abstract painting"][subject(self)],
             Kind::Portrait => "portrait",
+            // (a Tiffany lamp's are its glass's: see `tiffany`)
+            Kind::Tiffany => "tiffany",
             // (a plant in a pot has a pot's colours and a plant's, which are other numbers than a table's: see `pots`)
             _ if self.planted() => "pots",
             _ => "furniture",
@@ -285,7 +309,8 @@ impl Furniture {
             Kind::BarStool => [10.0, 10.0, 19.0],
             Kind::Sofa => [50.0, 21.0, 21.0],
             Kind::Lamp => [9.0, 9.0, 15.0],
-            Kind::Chandelier => [21.0, 21.0, 17.0],
+            // (about 1.3 m across at furniture scale: docs/plan/furniture.md Part 4)
+            Kind::Chandelier => [32.0, 32.0, 36.0],
             Kind::Sconce => [5.0, 5.0, 9.0],
             Kind::Bed => [30.0, 52.0, 24.0],
             Kind::Potted => [26.0, 26.0, 46.0],
@@ -294,6 +319,15 @@ impl Furniture {
             Kind::Trellis => [36.0, 10.0, 56.0],
             Kind::Painting => [48.0, 3.0, 36.0],
             Kind::Portrait => [34.0, 3.0, 44.0],
+            // (a bed 1.5 m wide and 2.2 m tall at furniture scale: docs/plan/furniture.md Part 5)
+            Kind::FourPoster => [36.0, 54.0, 56.0],
+            // (Tiffany's Wisteria lamp, 27 in tall with an 18 in shade, at furniture scale: docs/plan/furniture.md Part 6)
+            Kind::Tiffany => [14.0, 14.0, 20.0],
+            // A stair for a figure 25 cells tall, at the figure's own scale
+            // and not furniture's: 16 wide, 32 up (sixteen risers of 2),
+            // and 48 along (fifteen treads of 3, Kerr's 7 to 11 of riser
+            // to tread, and a landing). See `stairs`.
+            Kind::Staircase => [16.0, 48.0, 32.0],
         }
     }
 
@@ -1053,7 +1087,7 @@ impl Model {
             count = bookcase(f, lo, hi, &mut lay, slopes)?;
         } else {
             let f = f.clamped();
-            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0) };
+            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
             match f.kind {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
@@ -1061,7 +1095,7 @@ impl Model {
                 Kind::BarStool => seating::bar_stool(&mut room),
                 Kind::Sofa => seating::sofa(&mut room),
                 Kind::Lamp => lights::standing(&mut room),
-                Kind::Chandelier => lights::chandelier(&mut room),
+                Kind::Chandelier => chandelier::chandelier(&mut room),
                 Kind::Sconce => lights::sconce(&mut room),
                 Kind::Bed => bed::bed(&mut room),
                 Kind::Potted => pots::potted(&mut room),
@@ -1069,7 +1103,13 @@ impl Model {
                 Kind::WindowBox => pots::window_box(&mut room),
                 Kind::Trellis => trellis::trellis(&mut room),
                 Kind::Painting | Kind::Portrait => pictures::picture(&mut room, f.kind),
+                Kind::FourPoster => four_poster::four_poster(&mut room),
+                Kind::Tiffany => tiffany::tiffany(&mut room),
+                Kind::Staircase => stairs::staircase(&mut room),
                 Kind::Bookcase => {}
+            }
+            if let Some(why) = room.refused {
+                return Err(why);
             }
             grown = room.grown;
             lamps = room.lamps;
@@ -1130,3 +1170,5 @@ impl Model {
 mod tests;
 #[cfg(test)]
 mod tests_kinds;
+#[cfg(test)]
+mod tests_grand;

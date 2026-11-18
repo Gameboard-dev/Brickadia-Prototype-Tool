@@ -87,6 +87,13 @@ pub fn all_opaque(set: &[[u8; 3]]) -> Vec<Rgba> {
 /// user, 2026-11-18).
 pub const PANE_ALPHA: u8 = 51;
 
+/// The alpha a Tiffany lamp's glass starts at: the game's glass at an
+/// intensity of 5, half way between not seen through and clear. Tiffany's
+/// glass was opalescent, coloured through and milky, which lets light
+/// through and shows little behind it; a pane's 8 would read as clear
+/// tinted window glass. Each colour can be changed, its alpha with it.
+pub const TIFFANY_ALPHA: u8 = 128;
+
 /// How solid the editor draws a brick of a colour of `alpha`, of 255: by
 /// the game's step of glass for it (see
 /// `brickloft_core::glass::tenths_clear`), from 225 for glass not seen
@@ -172,6 +179,13 @@ pub fn palettes(style: &str) -> Vec<Vec<Rgba>> {
     if style == "glass" {
         for set in &mut sets {
             set[brickloft_core::glass::PANE as usize][3] = PANE_ALPHA;
+        }
+    }
+    if style == "tiffany" {
+        for set in &mut sets {
+            for at in brickloft_core::furniture::TIFFANY_GLASS {
+                set[at as usize][3] = TIFFANY_ALPHA;
+            }
         }
     }
     sets
@@ -430,6 +444,21 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[104, 74, 52], [88, 62, 44], [110, 114, 120], [60, 62, 66], [196, 120, 60], [255, 232, 160], [226, 220, 206], [120, 86, 60], [196, 222, 226]],
             &[[140, 120, 100], [120, 104, 88], [44, 44, 48], [70, 80, 90], [200, 196, 188], [255, 232, 160], [226, 222, 212], [176, 176, 172], [196, 222, 226]],
         ],
+        // A Tiffany lamp's colours, in the order of its own numbers
+        // (`brickloft_core::furniture`'s `tiffany`): bronze, foil, four
+        // tones of the ground from the crown to the rim, the bulb's light,
+        // a band or the sky, a dark (a dragonfly's body), a bright (its
+        // eyes) and a third (its wings, or wisteria's flowers). The glass
+        // is given its alpha in `palettes`. The sets after the first are the
+        // plan's for each glazing (docs/plan/furniture.md 6.2), and a lamp
+        // starts in its glazing's (`furniture_paint`).
+        // ruby, cobalt, emerald and amber; amber, cream, green and red rows; amber and olive under deep blue with dark dragonflies; leaf greens, sky and lavender
+        "tiffany" => &[
+            &[[120, 92, 52], [62, 48, 30], [120, 18, 28], [170, 34, 40], [210, 138, 40], [255, 232, 160], [236, 186, 80], [28, 58, 156], [18, 88, 50], [222, 32, 52], [40, 150, 80]],
+            &[[120, 92, 52], [62, 48, 30], [150, 90, 30], [196, 130, 50], [226, 180, 100], [255, 232, 160], [240, 220, 170], [70, 120, 60], [120, 30, 30], [200, 50, 40], [180, 200, 120]],
+            &[[110, 84, 50], [56, 44, 28], [30, 50, 110], [50, 90, 140], [120, 130, 60], [255, 232, 160], [210, 160, 70], [60, 110, 70], [40, 30, 40], [200, 40, 40], [150, 170, 180]],
+            &[[110, 84, 50], [56, 44, 28], [70, 110, 60], [100, 140, 80], [150, 170, 200], [255, 232, 160], [180, 190, 214], [190, 214, 236], [90, 60, 140], [140, 110, 190], [190, 170, 226]],
+        ],
         // A plant in a pot's colours, in the order of its own numbers
         // (`brickloft_core::furniture`'s `pots`): the pot, its rim or the
         // band of its glaze, the soil, stems, two greens, and two colours
@@ -621,6 +650,7 @@ pub fn furniture_palette_names(kind: &str) -> &'static [&'static str] {
         "landscape painting" => &["Summer", "Autumn", "Winter"],
         "abstract painting" => &["Warm hues", "Cool hues"],
         "portrait" => &["On slate blue", "On rose"],
+        "tiffany" => &["Jewel", "Geometric", "Dragonfly", "Wisteria"],
         "furniture" => &["Pale oak, white and grey", "Walnut and teal", "White and black", "Pine and cream", "Painted blue", "Sage and oak", "Mahogany and green", "Walnut and burgundy", "Ivory and gilt", "Weathered oak", "Barn red", "Grey driftwood", "Black steel and oak", "Raw steel and walnut", "Steel and concrete"],
         _ => &["Oak with mixed spines", "Dark walnut with leather", "White with pastels", "Black with brights"],
     }
@@ -628,10 +658,15 @@ pub fn furniture_palette_names(kind: &str) -> &'static [&'static str] {
 
 /// The colours a piece of furniture starts in: of its sets, the one its
 /// seed picks (see `brickloft_core::furniture::Furniture::colour_pick`).
-/// A bookcase and a picture start in their first, as they always have.
+/// A bookcase and a picture start in their first, as they always have,
+/// and a Tiffany lamp in its glazing's.
 pub fn furniture_paint(f: &brickloft_core::furniture::Furniture) -> Vec<Rgba> {
     let mut sets = palettes(f.colours());
-    let picked = if matches!(f.colours(), "furniture" | "pots") { ((f.colour_pick() * sets.len() as f64) as usize).min(sets.len() - 1) } else { 0 };
+    let picked = match f.colours() {
+        "furniture" | "pots" => ((f.colour_pick() * sets.len() as f64) as usize).min(sets.len() - 1),
+        "tiffany" => 1 + brickloft_core::furniture::glazing(f) as usize,
+        _ => 0,
+    };
     sets.swap_remove(picked)
 }
 

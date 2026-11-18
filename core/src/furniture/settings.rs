@@ -12,7 +12,7 @@
 //! choices and nothing else. One rule of theirs is kept because without it
 //! the pieces look wrong: a metal frame is thin and plain (see `Set::of`).
 
-use super::{Furniture, Kind};
+use super::{Furniture, Kind, MOST_COUNT};
 use crate::pattern::Numbers;
 
 /// What a table or a chair stands on.
@@ -199,10 +199,22 @@ impl Set {
                 }
             }
             // (a plant in a pot reads its settings itself: see `pots` and `trellis`)
-            Kind::Bookcase | Kind::Chandelier | Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis | Kind::Painting | Kind::Portrait => {}
+            // (a chandelier, four-poster, Tiffany lamp and staircase read their own: see `picked`)
+            Kind::Bookcase | Kind::Chandelier | Kind::FourPoster | Kind::Tiffany | Kind::Staircase | Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis | Kind::Painting | Kind::Portrait => {}
         }
         set
     }
+}
+
+/// Which of `n` choices a setting asks for, from 0: what `value` says
+/// (1 for the first, as the panel numbers them), or for 0 what the seed
+/// picks. `salt` keeps one kind's pick from following another's, so that
+/// a seed's chandelier design does not decide its bed's.
+pub(super) fn picked(value: i32, n: usize, seed: u64, salt: u64) -> usize {
+    if value > 0 {
+        return ((value - 1) as usize).min(n - 1);
+    }
+    one(&(0..n).collect::<Vec<usize>>(), Numbers(seed ^ salt).unit())
 }
 
 /// Which of a piece's settings a control changes.
@@ -267,7 +279,11 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
         Kind::Cupboard => const { &[number("Doors", 6), HANDLES, STANDS, tick(Field::Extra, "A drawer under the doors")] },
         Kind::Drawers => const { &[number("Drawers", 8), HANDLES, STANDS, tick(Field::Extra, "Two small drawers at the top")] },
         Kind::Lamp | Kind::Sconce => const { &[SHADES, SHINE] },
-        Kind::Chandelier => const { &[choice(Field::Second, "Arms", &["As its size has it", "Two", "Four", "Eight candles on four"]), SHINE] },
+        // (the plain brass chandelier was removed by the user on 2026-11-18: the smallest of these four is today's small chandelier)
+        Kind::Chandelier => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Georgian", "Maria Theresa", "Basket", "Gasolier"]), number("Arms", MOST_COUNT), SHINE] },
+        Kind::FourPoster => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Elizabethan", "Full tester", "Half tester", "Canopy"]), choice(Field::Second, "Posts", &[BY_SEED, "Turned", "Reeded", "Plain"]), tick(Field::Extra, "Curtains")] },
+        Kind::Tiffany => const { &[choice(Field::Choice, "Shade", &[BY_SEED, "Cone", "Dome", "Irregular"]), choice(Field::Second, "Glass", &[BY_SEED, "Geometric", "Dragonfly", "Wisteria"]), SHINE] },
+        Kind::Staircase => const { &[choice(Field::Choice, "Shape", &[BY_SEED, "Straight", "Dog-leg", "L-shaped", "Spiral"]), number("Riser", 6), tick(Field::Extra, "Balusters and a hand rail")] },
         // (plants in pots are the Plant form's, with settings of their own: see `tree::Pot`)
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => const { &[] },
         Kind::Painting => const { &[choice(Field::Choice, "Subject", &["The seed picks", "A sunset", "A landscape", "An abstract"]), tick(Field::Extra, "A mount inside the frame")] },

@@ -390,18 +390,22 @@ four plants takes about 1.2 s.
 
 | Value | Meaning |
 |---|---|
-| `count` | a number of the kind's own, 0 for as many as its size has room for: a cupboard's doors, a chest's drawers, a sofa's seats, a desk's drawers |
-| `choice` | a choice of the kind's own, 0 for the seed's: a table's legs (1 square, 2 tapered, 3 turned, 4 trestle, 5 pedestal, 6 round; a coffee table's are round when 0), a bar stool's base (1 pedestal, 2 legs), a chair's or bench's back (1 slats, 2 ladder, 3 panel, 4 spindles), a sofa's arms (1 square, 2 rolled), a cupboard's handles (1 knobs, 2 bars, 3 none), a lamp's shade (1 drum, 2 cone, 3 globe), a bed's headboard (1 panel, 2 slats, 3 rails), a painting's subject (1 sunset, 2 landscape, 3 abstract), what a sitter wears (1 nothing, 2 glasses, 3 a hat, 4 a beard) |
-| `second` | a second choice, 0 for the seed's: a table's top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt), what a cupboard stands on (1 a plinth, 2 feet), a chandelier's arms (1 two, 2 four, 3 eight candles), a bed's pillows (1 or 2) |
-| `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's or a bar stool's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount |
-| `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing |
+| `count` | a number of the kind's own, 0 for as many as its size has room for: a cupboard's doors, a chest's drawers, a sofa's seats, a desk's drawers, a chandelier's arms in its lowest tier (or a basket's candles); a staircase's riser in microbricks, 0 for 2 |
+| `choice` | a choice of the kind's own, 0 for the seed's: a table's legs (1 square, 2 tapered, 3 turned, 4 trestle, 5 pedestal, 6 round; a coffee table's are round when 0), a bar stool's base (1 pedestal, 2 legs), a chair's or bench's back (1 slats, 2 ladder, 3 panel, 4 spindles), a sofa's arms (1 square, 2 rolled), a cupboard's handles (1 knobs, 2 bars, 3 none), a lamp's shade (1 drum, 2 cone, 3 globe), a bed's headboard (1 panel, 2 slats, 3 rails), a painting's subject (1 sunset, 2 landscape, 3 abstract), what a sitter wears (1 nothing, 2 glasses, 3 a hat, 4 a beard), a chandelier's design (1 Georgian, 2 Maria Theresa, 3 Basket, 4 Gasolier), a four-poster's (1 Elizabethan, 2 full tester, 3 half tester, 4 canopy), a Tiffany lamp's shade (1 cone, 2 dome, 3 irregular), a staircase's shape (1 straight, 2 dog-leg, 3 L-shaped, 4 spiral; a new staircase starts at 1) |
+| `second` | a second choice, 0 for the seed's: a table's top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt), what a cupboard stands on (1 a plinth, 2 feet), a bed's pillows (1 or 2), a four-poster's posts (1 turned, 2 reeded, 3 plain), a Tiffany lamp's glass (1 geometric, 2 dragonfly, 3 wisteria) |
+| `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's or a bar stool's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount, a four-poster's curtains, a staircase's balusters, hand rail and newels |
+| `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing: one to a lamp, up to three in a Tiffany lamp, and in a chandelier 8, 16 or 24 by its size, spread evenly over its flames |
 
 The kinds are `bookcase`, `cupboard`, `drawers`, `dining`, `coffee`,
 `side`, `desk`, `chair`, `bench`, `barstool`, `sofa`, `lamp`, `chandelier`, `sconce`, `bed`,
-`painting` and `portrait`. A
+`painting`, `portrait`, `fourposter`, `tiffany` and `staircase`. A
 low, long cupboard is a sideboard, a coffee table's top a pane of glass
 in a wooden frame on round legs, a bar stool a round seat on a pole or four round legs (its usual size 10 by 10 by 19), a sofa with one seat an armchair, a lamp 24 microbricks tall or more a
-standard lamp, and a small chandelier a single shade on a rod. A
+standard lamp, and a chandelier under 10 across a single shade on a rod.
+A chandelier's glass is the game's glass, which a player walks through,
+and a Tiffany lamp's glass is glass by its colours' alpha. A staircase
+climbs its box's height, less 12 for its rail if it has one, and a
+spiral's turn follows from that rise and its riser. A
 bookcase takes no notice of the five values after its ten. The other
 kinds take no notice of the bookcase's values but `seed`. A style word, which
 furniture once had in the eleventh place, is refused.

@@ -27,7 +27,7 @@ user has judged its pictures.
 | 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
 | 6. Pole, round and octagonal bricks | Done | the pole, round and octagonal bricks and the rounded microbricks as bricks of their own (furniture.md Part 1): exporter, renderer, paste, counts; the coffee table on poles, round legs, tops and pedestals, the lamp's stem, the bar stool. Question 30 has a default | a73ad4c, 30dfb8a |
 | 7. Brick placer and prefab paste | Done | the Bricks form, the palette, Move and Resize modes, turns, MCP tools; prefabs from the game pasted as Bricks forms and copied back unchanged, the missing-brick list; round bricks in LDraw's proportions; the square and round plates and thin lattice | 412f0e3 to the last commit on `placer` |
-| 8. New content, then aligned grids stage 1 | In progress: stream A (pillars, the arch's legs, impost, plinth, Filled) on branch `pillars`; stream B (cacti and succulents, fungi, small flowers and a climbing vine from the user's examples) on branch `plants8`; then the furniture (Tiffany lamp, chandeliers, four-poster beds, Staircase), stained glass and pictures | | |
+| 8. New content, then aligned grids stage 1 | In progress: stream A (pillars, the arch's legs, impost, plinth, Filled) on branch `pillars`; stream B (cacti and succulents, fungi, small flowers and a climbing vine from the user's examples) on branch `plants8`; stream C (the furniture: four grand chandeliers in place of the brass one, the four-poster bed, the Tiffany lamp and the Staircase, furniture.md Parts 4 to 6 and 9) on branch `furniture8`, awaiting the user's verdict on its pictures; then stained glass and pictures | | |
 | 9. TRELLIS.2 and the PROMPT bar | Not started | | |
 | 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |
 
@@ -71,8 +71,10 @@ Waiting on the user:
   T and converter match the game, by pasting
   `special_bricks`' copy of `New Bricks` beside the original. Their
   shapes are inferred, not read from the game.
-- Before phase 7: the chandelier's lights, drops and Brass design
-  (question 24), among the questions under "Before phase 7".
+- On the furniture of stream C: whether a light inside a Tiffany shade
+  lights the room in the game (question 26), and the two choices made
+  for the user: 24 point lights at most to a chandelier, and its glass
+  walked through (furniture.md Part 4).
 - Before phase 10: a step's height and the steepest walkable slope,
   measured in the game (question 38), and the interview (question 37).
 
@@ -714,6 +716,9 @@ Settled when the phase began (2026-11-18), the user to overrule:
     - Answered (2026-11-18): chandeliers' number of lights and their
       detail grow with the chandelier's size; the plain Brass design is
       removed. Beds: curtains optional; Elizabethan among several styles.
+    - Built in stream C (2026-11-18): lights up to 24 to a chandelier,
+      by its size; drops and beads walked through; the four-poster a kind
+      of its own, as the plan chose. See furniture.md Parts 4 and 5.
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
 

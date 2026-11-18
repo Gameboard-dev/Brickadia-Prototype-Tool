@@ -2291,6 +2291,16 @@ mod tests {
             assert!((state.built.bricks.clone(), state.built.shades.clone()) != before, "{name}: the same piece after its seed and settings were changed");
             apply(&mut state, "remove_form", &json!({ "index": 0 }), || 0.0).unwrap();
         }
+        // phase 8's kinds in each of their designs, sent and read back as they were (2026-11-18)
+        for (name, most) in [("chandelier", 4), ("fourposter", 4), ("tiffany", 3), ("staircase", 4)] {
+            for choice in 1..=most {
+                let text = format!("{name},7,2,0,11,34,3,1,1,85,3,{choice},2,1,1");
+                let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": text } }), || 0.0).unwrap_or_else(|e| panic!("{text}: {e}")));
+                assert_eq!(added["forms"][0]["settings"]["furniture"], text);
+                assert!(!state.built.bricks.is_empty(), "{text}");
+                apply(&mut state, "remove_form", &json!({ "index": 0 }), || 0.0).unwrap();
+            }
+        }
         // a style word (styles are gone), a kind that is none or was removed, and a value too many are refused, and leave the workspace as it was
         apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": "sofa,3" } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours.as_slice(), crate::paint::furniture_paint(&state.spec.furniture).as_slice());
