@@ -42,7 +42,7 @@
 
 use crate::par::Threads;
 use crate::shapes::{CellBrick, CUBE};
-use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, Tree, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
+use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
 
 /// The parts a lawn has besides those every plant has
 /// ([`crate::tree::TRUNK`] to [`crate::tree::STONE`], which for a lawn are
@@ -60,6 +60,75 @@ pub const FOAM: u8 = 13;
 
 /// The most [`Lay::cliffs`] may be.
 pub const MOST_CLIFFS: i32 = 3;
+
+/// The deepest water may stand under a lawn ([`Grass::water`]).
+pub const MOST_WATER: i32 = 40;
+
+/// How tall a lawn's blades are and how far it reaches to each side of its
+/// line when nothing says: short and thick, a lawn. Longer and thinner,
+/// rough grass.
+pub const USUAL_SIZE: (f64, f64) = (5.0, 20.0);
+
+/// The shortest a lawn's blades may be, in cells: under the dozen a plant
+/// must be, since a blade is a column with a sloped tip.
+pub const LEAST_HEIGHT: f64 = 3.0;
+
+/// A Landscape form's own settings: the lawn, its water, its ground and
+/// what Randomize last made of it. Its blades' length is the form's
+/// `rise`, its reach to each side of its line the form's `radius`, its
+/// outline the form's points (`closed` filled, `protrude` with sharp
+/// corners) and the touches of its brush the form's `pulls`.
+///
+/// Until 2026-11-18 a lawn was the Plant form's grass, and these were kept
+/// in fields of the form meant for other things: the blades' density in
+/// a tree's fullness, the water in its count, the cliffs in a pine's
+/// baubles, raised ponds in `tube`, reeds in `depth` less one, a frozen
+/// pond in `fill`, and blades walked through in a tree's extras, inverted
+/// (docs/plan/audit-editor.md, finding 4). Each needed a comment where it
+/// was read, and a lawn made a hedge carried its water along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grass {
+    /// which lawn: any number, each other blades and stones on the same ground
+    pub seed: u64,
+    /// how thickly the blades grow, 0 to 100
+    pub thick: i32,
+    /// how far the blades lean downwind, 0 to 100
+    pub lean: i32,
+    /// how far below the lawn water stands, 0 for none, to [`MOST_WATER`]
+    pub water: i32,
+    /// how readily steep ground is a cliff, 0 for never to [`MOST_CLIFFS`]
+    pub cliffs: i32,
+    /// whether a hollow on raised ground holds a pond of its own, with a stream and falls from it
+    pub raised: bool,
+    /// how thickly reeds stand round the water, 0 to 10
+    pub reeds: i32,
+    /// whether its water is written as ice in the game
+    pub frozen: bool,
+    /// whether its blades are written to be walked through in the game
+    pub passable: bool,
+    /// Randomize: how thickly it plants, 0 to 100
+    pub foliage: i32,
+    /// Randomize: which landscape it made last, 0 for none yet
+    pub landscape: u64,
+    /// Randomize: which way its fall faces, in degrees round from the x
+    /// axis, or -1 until the first press, which takes the view's. Kept so
+    /// that another press composes for the same view (the user, 2026-11-18).
+    pub facing: i32,
+}
+
+impl Default for Grass {
+    fn default() -> Grass {
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1 }
+    }
+}
+
+impl Grass {
+    /// The same settings, each within what it may be: a lawn read from a
+    /// file or sent by another program may say anything.
+    pub fn clamped(self) -> Grass {
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, ..self }
+    }
+}
 
 /// How steep the ground is, as rise over run, where grass gives way to
 /// bare soil and where soil gives way to rock, for each setting of
@@ -749,8 +818,8 @@ impl<'a> Change<'a> {
 impl Ground {
     /// The ground of the grass `lay` describes, standing at `base` and
     /// reaching `spread` to each side of its line.
-    pub fn new(tree: &Tree, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> Ground {
-        Ground::after(None, tree, base, spread, lay, threads).0
+    pub fn new(grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> Ground {
+        Ground::after(None, grass, base, spread, lay, threads).0
     }
 
     /// [`Ground::new`], made from `kept` if that is a ground of the same
@@ -766,13 +835,13 @@ impl Ground {
     /// the water comes out as it was, the cells are still only those the
     /// touch reaches; if not, every cell is worked out, though only those
     /// the touch reaches have another height to begin from.
-    fn after(kept: Option<Ground>, tree: &Tree, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> (Ground, [[i32; 2]; 2]) {
+    fn after(kept: Option<Ground>, grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> (Ground, [[i32; 2]; 2]) {
         let spread = spread.max(LEAST_SPREAD);
         let stand = DVec3::new(base.x, base.y, base.z.floor());
         let run = Run::new(lay);
         let covered = |p: DVec3| run.distance(p) <= spread || (lay.closed && run.holds(p));
         let sculpted = |p: DVec3| ground(&lay.mounds, p);
-        let seed = seed_of(tree);
+        let seed = seed_of(grass);
         let site = Site::of(base, spread, lay, seed);
         let (low, high) = run.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
         // (one cell more each way than the lawn reaches: a column of soil goes down to meet its neighbours, which it must know the height of)
@@ -1064,8 +1133,8 @@ impl Ground {
 }
 
 /// The numbers a lawn's blades, stones and reeds are thrown by.
-fn seed_of(tree: &Tree) -> u32 {
-    tree.seed as u32 ^ 0x9A55
+fn seed_of(grass: &Grass) -> u32 {
+    grass.seed as u32 ^ 0x9A55
 }
 
 /// A direction, any at all, evenly, from two numbers of 0 to 1.
@@ -1094,6 +1163,19 @@ fn tip(towards: [i32; 2]) -> u8 {
         [-1, 0] => !(1 << 5 | 1 << 7),
         [0, 1] => !(1 << 4 | 1 << 5),
         _ => !(1 << 6 | 1 << 7),
+    }
+}
+
+/// A sloped brick whose foot falls away on the side `towards` is on: a
+/// box less its bottom edge on that side. The head of a step of a reed's
+/// blade, under [`tip`] of the same way in the cell before it.
+fn heel(towards: [i32; 2]) -> u8 {
+    // (a corner is the bit x | y << 1 | z << 2: see `crate::shapes`)
+    match towards {
+        [1, 0] => !(1 << 1 | 1 << 3),
+        [-1, 0] => !(1 << 0 | 1 << 2),
+        [0, 1] => !(1 << 2 | 1 << 3),
+        _ => !(1 << 0 | 1 << 1),
     }
 }
 
@@ -1180,67 +1262,66 @@ impl Rule<'_> {
         (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && hash(tuft.a, tuft.b, 5, self.seed) < thick
     }
 
-    /// The bricks of the reed that stands at a tuft: those it cannot be
-    /// without, then those it can.
+    /// The blades of the stand of reeds at a tuft, each as its bricks, to
+    /// be laid whole or not at all.
     ///
-    /// A bulrush: a thin stem with a fat brown head two thirds of the way
-    /// up it, the stem's tip standing out of the head's top, and one long
-    /// leaf from its foot that arches away. The stem is a column a cell
-    /// wide that leans by one cell half way up. The head is three cells
-    /// across and eight-sided, its four corners sloped bricks standing
-    /// upright, and it narrows by a slope at each end.
+    /// A stand is three to six blades from the tuft's cell and those round
+    /// it, each leaning out away from the stand's middle. A blade is a
+    /// strip one cell wide that steps one cell outwards at the top of each
+    /// run of cells, every run a little over half as tall as the one under
+    /// it, so it rises straight and then curves over: 12, 7, 4, 2 and 1
+    /// cells, for one 26 tall. Each run is two upright micro wedges side by
+    /// side, the lower one full at its foot and the upper one full at its
+    /// head, so the strip between them slants smoothly from one cell to
+    /// the next. The first run is the darker green, and one blade in three
+    /// ends in a brown head of runs of 2, 2 and 1.
     ///
-    /// Reeds were round cones fitted as a tree's limbs are, two cells
-    /// through with a head three through. Laid out, the stem is one cell,
-    /// since a head of three stands evenly on a stem of one and cannot on
-    /// a stem of two; a bulrush's head is several times its stem's
-    /// thickness, so this is the nearer of the two to the plant.
-    fn reed(&self, tuft: &Tuft) -> (Vec<(CellBrick, u8)>, Vec<(CellBrick, u8)>) {
+    /// This is the user's own "Smaller Pond Reeds" prefab (2026-11-18):
+    /// 154 micro wedges in a stand 23 by 24 cells and 32 tall, its blades
+    /// a cell wide in runs of 10 to 12 cells at the foot, 5 to 7, 3 to 4,
+    /// 2 and 1. Before it, a reed was a bulrush: a stem a cell wide with
+    /// a head three cells across and eight tall and a leaf of whole cells,
+    /// which the user found much too large beside the lawn's blades.
+    fn reed(&self, tuft: &Tuft) -> Vec<Vec<(CellBrick, u8)>> {
         let g = self.ground;
-        let (mut needed, mut extra) = (Vec::new(), Vec::new());
-        let Some(c) = g.index(tuft.cell[0], tuft.cell[1]) else { return (needed, extra) };
-        let (x, y, foot) = (tuft.cell[0], tuft.cell[1], g.top[c]);
         let number = |n: i32| hash(tuft.a, tuft.b, n, self.seed);
-        let tall = ((14.0 + 12.0 * number(6) + self.height).round() as i32).max(8);
-        let up = |share: f64| foot + (tall as f64 * share).round() as i32;
-        let block = |at: [i32; 2], from: i32, to: i32, mask: u8| CellBrick { mask, min: [at[0], at[1], from], ext: [1, 1, to - from] };
-        // the stem, leaning one cell (or, one time in four, none)
-        let lean = if number(7) < 0.25 { [0, 0] } else { step_of(DVec2::from_angle(TAU * number(8))) };
-        let (half, low, high) = (up(0.45), up(0.66), up(0.86));
-        let over = [x + lean[0], y + lean[1]];
-        if lean == [0, 0] {
-            needed.push((block(over, foot, low, CUBE), LEAF_DARK));
-        } else {
-            needed.push((block([x, y], foot, half, CUBE), LEAF_DARK));
-            needed.push((block(over, half - 1, low, CUBE), LEAF_DARK));
+        let blades = 3 + (number(6) * 4.0) as i32;
+        let mut stand = Vec::new();
+        for k in 0..blades {
+            // (each blade's numbers from a run of its own)
+            let draw = |n: i32| hash(tuft.a + 7919 * (k + 1), tuft.b, n, self.seed);
+            let off = [(draw(1) * 3.0) as i32 - 1, (draw(2) * 3.0) as i32 - 1];
+            let foot = [tuft.cell[0] + off[0], tuft.cell[1] + off[1]];
+            let Some(c) = g.index(foot[0], foot[1]).filter(|c| g.flags[*c] & (COVERED | ROCKY) == COVERED) else { continue };
+            // out from the middle of the stand, or any way for a blade in the middle of it
+            let out = if off == [0, 0] { step_of(DVec2::from_angle(TAU * draw(3))) } else { step_of(DVec2::new(off[0] as f64 + 0.3 * (draw(3) - 0.5), off[1] as f64 + 0.3 * (draw(4) - 0.5))) };
+            let tall = ((12.0 + 14.0 * draw(5) + self.height).round() as i32).max(8);
+            let headed = draw(7) < 0.35;
+            // the runs, from the foot: each a little over half the one before, the first so that they come to `tall`
+            let green = if headed { tall - 5 } else { tall };
+            let mut runs = Vec::new();
+            let mut run = ((green as f64 / 2.3).round() as i32).max(2);
+            let mut left = green;
+            while left > 0 {
+                let this = run.min(left).max(1);
+                runs.push((this, if runs.is_empty() { LEAF_DARK } else { LEAF }));
+                left -= this;
+                run = ((run as f64 * 0.58).round() as i32).max(1);
+            }
+            if headed {
+                runs.extend([(2, BED), (2, BED), (1, BED)]);
+            }
+            let (mut at, mut z) = (foot, g.top[c]);
+            let mut bricks = Vec::new();
+            for (long, shade) in runs {
+                let next = [at[0] + out[0], at[1] + out[1]];
+                bricks.push((CellBrick { mask: tip(out), min: [at[0], at[1], z], ext: [1, 1, long] }, shade));
+                bricks.push((CellBrick { mask: heel(out), min: [next[0], next[1], z], ext: [1, 1, long] }, shade));
+                (at, z) = (next, z + long);
+            }
+            stand.push(bricks);
         }
-        needed.push((block(over, low, high, CUBE), BED));
-        needed.push((block(over, high, foot + tall, CUBE), LEAF_DARK));
-        // the head round it: its four sides, each sloped in at its two ends, and its four corners
-        for side in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
-            let at = [over[0] + side[0], over[1] + side[1]];
-            // (a slope at each end: the box less its outer edge there, below and above)
-            let outer = |z: u8| (0..8u8).filter(|corner| !((corner >> 2 & 1) == z && [corner & 1, corner >> 1 & 1].iter().zip(side).any(|(bit, way)| way != 0 && (*bit == 1) == (way > 0)))).fold(0u8, |mask, corner| mask | 1 << corner);
-            needed.push((block(at, low, low + 1, outer(0)), BED));
-            needed.push((block(at, low + 1, high - 1, CUBE), BED));
-            needed.push((block(at, high - 1, high, outer(1)), BED));
-        }
-        for corner in [[1, 1], [-1, 1], [1, -1], [-1, -1]] {
-            // (upright, less the edge furthest from the stem)
-            let mask = (0..8u8).filter(|bit| !(((bit & 1) == 1) == (corner[0] > 0) && ((bit >> 1 & 1) == 1) == (corner[1] > 0))).fold(0u8, |mask, bit| mask | 1 << bit);
-            needed.push((block([over[0] + corner[0], over[1] + corner[1]], low + 1, high - 1, mask), BED));
-        }
-        // the leaf: up beside the stem, then out and up in two steps, to a point
-        let out = step_of(DVec2::from_angle(TAU * number(9)));
-        let leaf = |far: i32| [x + out[0] * far, y + out[1] * far];
-        let (knee, bend, end) = (up(0.4), up(0.52), up(0.6));
-        // (from the ground of the cell it stands on, where that is higher than the stem's)
-        let beside = g.index(leaf(1)[0], leaf(1)[1]).map_or(foot, |n| g.top[n].max(foot));
-        extra.push((block(leaf(1), beside, knee, CUBE), LEAF));
-        extra.push((block(leaf(2), knee - 1, bend, CUBE), LEAF));
-        extra.push((block(leaf(3), bend - 1, end - 1, CUBE), LEAF));
-        extra.push((block(leaf(3), end - 1, end, tip(out)), LEAF));
-        (needed, extra)
+        stand
     }
 
     /// The tufts in the cells from `lo` to before `hi` that a reed may
@@ -1272,12 +1353,12 @@ impl Rule<'_> {
         // whether a brick stands clear of the ground and of every reed so far
         let clear = |b: &CellBrick, stems: &HashMap<[i32; 2], Vec<(i32, i32)>>| b.ext[2] > 0 && g.index(b.min[0], b.min[1]).is_none_or(|c| b.min[2] >= g.top[c]) && stems.get(&[b.min[0], b.min[1]]).is_none_or(|taken| taken.iter().all(|(from, to)| b.min[2] >= *to || b.min[2] + b.ext[2] <= *from));
         for tuft in candidates {
-            let (needed, extra) = self.reed(tuft);
-            if needed.is_empty() || !needed.iter().all(|(b, _)| clear(b, &stems)) {
-                continue;
-            }
-            for (b, shade) in needed.into_iter().chain(extra) {
-                if clear(&b, &stems) {
+            // (a blade that would stand in another, or in the bank, is left out, and the rest of its stand stands)
+            for blade in self.reed(tuft) {
+                if !blade.iter().all(|(b, _)| clear(b, &stems)) {
+                    continue;
+                }
+                for (b, shade) in blade {
                     stems.entry([b.min[0], b.min[1]]).or_default().push((b.min[2], b.min[2] + b.ext[2]));
                     bricks.push((b, shade));
                 }
@@ -1733,22 +1814,22 @@ impl std::fmt::Debug for Model {
 }
 
 impl Model {
-    /// The lawn `tree` and `lay` describe, standing at `base`, its
+    /// The lawn `grass` and `lay` describe, standing at `base`, its
     /// blades `height` tall, reaching `spread` to each side of its line,
     /// in bricks no longer than `longest`.
     ///
     /// Made from what was kept of the lawn's last build, where there is
     /// one (see [`kept`]): the same bricks in the same order as
     /// [`Model::fresh`] makes from nothing, for less work.
-    pub fn new(tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        let site = Site::of(base, spread, lay, seed_of(tree));
-        kept::with(&site, |lawn| Model::laid(lawn, tree, base, height, spread, lay, longest, threads))
+    pub fn new(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        let site = Site::of(base, spread, lay, seed_of(grass));
+        kept::with(&site, |lawn| Model::laid(lawn, grass, base, height, spread, lay, longest, threads))
     }
 
     /// [`Model::new`], from nothing kept and keeping nothing: what a lawn
     /// is, by which the keeping is checked.
-    pub fn fresh(tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        Model::laid(&mut kept::Lawn::default(), tree, base, height, spread, lay, longest, threads)
+    pub fn fresh(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        Model::laid(&mut kept::Lawn::default(), grass, base, height, spread, lay, longest, threads)
     }
 
     /// The lawn, with `lawn` holding what was kept of its last build
@@ -1756,13 +1837,13 @@ impl Model {
     /// lawn and this is it: from nothing, `lawn` is empty, every cell of
     /// the ground is worked out and every tile laid.
     #[allow(clippy::too_many_arguments)]
-    fn laid(lawn: &mut kept::Lawn, tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        let tree = tree.clamped();
-        let height = height.max(Tree::least_height(tree.kind));
-        let seed = seed_of(&tree);
+    fn laid(lawn: &mut kept::Lawn, grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        let grass = grass.clamped();
+        let height = height.max(LEAST_HEIGHT);
+        let seed = seed_of(&grass);
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
-        let (gap, lean, downwind) = (3.4 - 1.9 * tree.fullness as f64 / 100.0, tree.bend as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
+        let (gap, lean, downwind) = (3.4 - 1.9 * grass.thick as f64 / 100.0, grass.lean as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
         let site = Site::of(base, spread, lay, seed);
         if lawn.site.as_ref() != Some(&site) {
             *lawn = kept::Lawn::default();
@@ -1782,7 +1863,7 @@ impl Model {
         // (dropped before the ground is taken, which the model has a hold of: with nobody else holding it, the ground is changed where it lies and not copied)
         lawn.last = None;
         let before = lawn.ground.take().map(|ground| Arc::try_unwrap(ground).unwrap_or_else(|held| (*held).clone()));
-        let (mut ground, redone) = Ground::after(before, &tree, base, spread, lay, threads);
+        let (mut ground, redone) = Ground::after(before, &grass, base, spread, lay, threads);
         // The reeds. The tufts one may stand at are kept, and asked again
         // only in the cells whose ground was worked out again; which of
         // them do stand is settled over the whole lawn each time, in the

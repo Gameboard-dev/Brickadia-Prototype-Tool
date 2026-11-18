@@ -92,9 +92,9 @@ file, the entry is a server of type `http` with the URL above.
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, and lowers the floor. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
-| `add_pull_point` | Grass only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
-| `move_pull_point` | Grass only: changes what one touch of the brush does. |
-| `remove_pull_point` | Grass only: takes one touch off, so the ground is as the other touches leave it. |
+| `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
+| `move_pull_point` | A landscape only: changes what one touch of the brush does. |
+| `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 
@@ -128,17 +128,18 @@ The settings Claude can give:
 
 | Setting | Meaning |
 |---|---|
-| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch parabolic`, `arch catenary`, `circle`, `spline`, `bezier`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `furniture`, `maze` or `imported` |
-| `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. |
+| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic`, `circle`, `spline`, `spline pulled`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `landscape`, `furniture`, `maze` or `imported`. `spline pulled` is a Bézier curve, the Spline form's Bézier mode. `arch conic` is a foot, a control point and the other foot, its weight the second of `weights`; given its feet alone it is the parabola of its rise. `bezier` and `arch parabolic` are refused with what to send instead: they became `spline pulled` and `arch conic` on 2026-11-18, and the editor reads no save from before. |
+| `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. Points are kept as given: a spline whose points are far apart gains no others, as it does in the editor when a drag of one of its dots ends. |
 | `radius`, `rise`, `thick`, `depth` | Sizes in microbricks |
 | `fill`, `tube`, `closed` | Solid or shell, round tube or flat band, closed loop |
-| `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pulls |
+| `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pull at each point or a conic arch's weight |
 | `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
-| `pulls`, `pull_reach` | Grass only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
+| `pulls`, `pull_reach` | A landscape only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
 | `tree` | `[kind, seed, fullness, count, bend, extras]` says which plant a `tree` form is (a tree, a bush or a flower); only the kind is needed (see below) |
 | `hedge` | `true` builds an arch as clipped hedge, grown as the `tree` setting says a hedge is (`hedge,seed,fullness,count,bend,extras`); `false` for plain brick |
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
+| `pot` | `[shape, plant, height, lattice, slats, climber, cover]` says how a plant in a pot is made: a `tree` of the kind `potted`, `basket`, `windowbox` or `trellis` (see below) |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
@@ -178,7 +179,7 @@ gives it: the first colour is the ground or the mortar, and the others are
 shared among the pattern's parts.
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `grass`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
 Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
@@ -187,26 +188,47 @@ stems), how bent (0 to 100: a pine's droop, a
 palm's lean, an oak's gnarl, a hedge's looseness, how open a peony or a
 tulip is, a sunflower's nod, how far petunias trail, reeds' sway) and 1 or 0 for its extras (a star and baubles, coconuts,
 an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number is a tree's trunk width, 50 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
-hedge, reeds or grass given two or more `points` lies along the curve
+hedge or reeds given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
-as long as `radius`. On grass, and on no other form, `add_pull_point` is a
-touch of the brush that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
-amount]`, with `flatten` 0 for a push (a negative amount pushes down) and
-16 to flatten the ground to the height `amount`. `protrude` true gives a hedge, reeds or grass sharp corners at its
-points. Grass's `count` is how far below it water stands (0 for none): a
-touch with a negative amount digs, and a hollow deeper than that is a
-pond. Its `depth` less 1 is how thickly reeds stand round the water, 0 to
-10. Grass takes 240 touches. `fill` true freezes a grass's pond (ice, with collision). `tube` true on grass gives it raised ponds, each at its own height, with a
-stream from each down to the nearest water that stands lower and a waterfall wherever that stream goes over a cliff, and `tube`
-true on any other plant writes its greenery to be walked through. The eighth number of grass's `tree` is how readily steep ground is a cliff, 0 (none, if not given) to 3. `randomize_lawn` with a lawn's `index`, and a `seed` and a `foliage` of 0 to 100 if wanted, makes the lawn a landscape and returns the workspace with `landscape`: the seed, the touches and ponds, `waterfall_height`, and each plant's kind, place, height and spread. The same seed on the same lawn gives the same landscape. A touch's middle number is 0 to push, 16 to flatten, and 32 more for a sharp edge. `closed` true on a cherry scatters fallen petals under it. A grass's `extras` of 1
-makes its blades solid in the game; at 0 they are written to be walked
-through. The form may be written `tree` or `plant`. `"tree": "oak"` is the oak as the editor starts one and
+as long as `radius`. `protrude` true gives a hedge or reeds sharp corners at its
+points, and `tube` true on a plant writes its greenery to be walked
+through. `closed` true on a cherry scatters fallen petals under it.
+`"tree": "grass"` is refused with a message: a lawn is the form
+`landscape`. The form may be written `tree` or `plant`. `"tree": "oak"` is the oak as the editor starts one and
 `"tree": ["palm", 3]` the third palm. A tree's height is `rise` and its
 spread `radius`. Added with neither, it is its usual size, a pine 140
 microbricks tall, and comes in its kind's own eight colours with the mode
 `pattern`. A tree is tens of thousands of bricks and takes up to a second
 to build, so a call that changes one takes that long to answer.
+
+The form `landscape` is a lawn, which was the Plant form's grass until
+2026-11-18. It lies along its `points` as a hedge does, `closed` true
+filling its outline, with `radius` its reach to each side of the line and
+`rise` the length of its blades. `grass` holds its own settings in order:
+the seed, how thick the blades grow and how far they lean (0 to 100
+each), how far below the lawn water stands (0 to 40, 0 for none), how
+readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
+thickly reeds stand round the water (0 to 10), 1 or 0 for a frozen pond
+(ice, with collision), 1 or 0 for blades walked through (1 if not
+given), and then what `randomize_lawn` last made of it: how thickly it
+planted, which landscape, and the way its fall faces in degrees (-1 for
+none yet). On a landscape, and on no other form, `add_pull_point` is a
+touch of the brush that shapes its ground: `at` is where, and `pulled_by`
+is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
+amount pushes down), 16 to flatten the ground to the height `amount`, and
+32 more for a sharp edge. A touch with a negative amount digs, and a
+hollow deeper than the water stands is a pond. A lawn takes 240 touches.
+Raised ponds each stand at their own height, with a stream from each down
+to the nearest water that stands lower and a waterfall wherever that
+stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
+`seed`, a `foliage` of 0 to 100 and a `facing` in degrees if wanted, makes
+the lawn a landscape and returns the workspace with `landscape`: the seed,
+the touches and ponds, `waterfall_height`, `facing`, and each plant's
+kind, place, height and spread. The fall faces `facing`, or the way the
+lawn's last landscape faced, or at the first call the way the camera
+looks; the facing is kept for the next call. The same seed and facing on
+the same lawn give the same landscape.
 
 The kind `flower` is a single flower head with no plant under it, and
 `bloom` says the rest about it. `bloom` names the flower first: `rose`,
@@ -223,25 +245,48 @@ beside it. The two settings are kept apart so that a tilt is the second
 value of `bloom` and not the fourteenth of `tree`, after a pine's
 decorations. A bloom is 3,000 to 7,000 bricks.
 
+The plants in pots are four kinds of `tree`, the Plant form's Potted
+category: `potted` (a plant in a pot), `basket` (a hanging basket),
+`windowbox` and `trellis` (a trellis in a planter with a climber). They
+were kinds of furniture until 2026-11-18, and `furniture = potted` (or
+`basket`, `windowbox`, `trellis`) is refused with where they went. Each
+fills a box standing on its one point: `radius` is half its depth,
+`stretch` `[w, 1, 1]` makes it `w` times as wide as deep, and `rise` is its
+height. It builds the same bricks it did as furniture in the same box.
+Its `pot` setting holds what the furniture's own values held:
+
+| Value | Meaning |
+|---|---|
+| `shape` | 0 for the seed's; 1 terracotta, 2 glazed, 3 a square planter, 4 a tall planter |
+| `plant` | 0 for the seed's; 1 yucca, 2 boxwood, 3 hydrangea, 4 peonies, 5 tulips, 6 daffodils, 7 daisies, 8 petunias, 9 cypress, 10 palm, 11 cherry; -1 for none, an empty pot |
+| `height` | the pot's height in tenths of the whole, 0 for the usual three tenths |
+| `lattice` | a trellis's lattice: 0 for the seed's; 1 square, 2 diamond, 3 arched |
+| `slats` | a trellis's microbricks between slats, 0 for about a seventh of its width |
+| `climber` | 0 for the seed's; 1 ivy, 2 clematis, 3 rose, 4 wisteria, 5 none |
+| `cover` | how much of a trellis its climber covers, 0 to 100 |
+
+`tube` true lets the leaves be walked through in the game. A potted
+plant is about 1,300 bricks and builds in about 90 ms; a window box of
+four plants takes about 1.2 s.
+
 `furniture` names the kind first. Five values follow the bookcase's ten:
 
 | Value | Meaning |
 |---|---|
-| `count` | a number of the kind's own, 0 for as many as its size has room for: a cupboard's doors, a chest's drawers, a sofa's seats, a desk's drawers; a pot's height in tenths; the microbricks between a trellis's slats |
-| `choice` | a choice of the kind's own, 0 for the seed's: a table's legs (1 square, 2 tapered, 3 turned, 4 trestle, 5 pedestal), a chair's or bench's back (1 slats, 2 ladder, 3 panel, 4 spindles), a sofa's arms (1 square, 2 rolled), a cupboard's handles (1 knobs, 2 bars, 3 none), a lamp's shade (1 drum, 2 cone, 3 globe), a bed's headboard (1 panel, 2 slats, 3 rails), a pot (1 terracotta, 2 glazed, 3 square, 4 tall), a lattice (1 square, 2 diamond, 3 arched), a painting's subject (1 sunset, 2 landscape, 3 abstract), what a sitter wears (1 nothing, 2 glasses, 3 a hat, 4 a beard) |
-| `second` | a second choice, 0 for the seed's: a table's top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt), what a cupboard stands on (1 a plinth, 2 feet), a chandelier's arms (1 two, 2 four, 3 eight candles), a bed's pillows (1 or 2), the plant in a pot (1 yucca, 2 boxwood, 3 hydrangea, 4 peonies, 5 tulips, 6 daffodils, 7 daisies, 8 petunias, 9 cypress, 10 palm, 11 cherry), a climber (1 ivy, 2 clematis, 3 rose, 4 wisteria, 5 none) |
-| `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount, and for a plant in a pot whether its leaves are walked through |
+| `count` | a number of the kind's own, 0 for as many as its size has room for: a cupboard's doors, a chest's drawers, a sofa's seats, a desk's drawers |
+| `choice` | a choice of the kind's own, 0 for the seed's: a table's legs (1 square, 2 tapered, 3 turned, 4 trestle, 5 pedestal), a chair's or bench's back (1 slats, 2 ladder, 3 panel, 4 spindles), a sofa's arms (1 square, 2 rolled), a cupboard's handles (1 knobs, 2 bars, 3 none), a lamp's shade (1 drum, 2 cone, 3 globe), a bed's headboard (1 panel, 2 slats, 3 rails), a painting's subject (1 sunset, 2 landscape, 3 abstract), what a sitter wears (1 nothing, 2 glasses, 3 a hat, 4 a beard) |
+| `second` | a second choice, 0 for the seed's: a table's top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt), what a cupboard stands on (1 a plinth, 2 feet), a chandelier's arms (1 two, 2 four, 3 eight candles), a bed's pillows (1 or 2) |
+| `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount |
 | `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing |
 
 The kinds are `bookcase`, `cupboard`, `drawers`, `dining`, `coffee`,
 `side`, `desk`, `chair`, `bench`, `sofa`, `lamp`, `chandelier`, `sconce`, `bed`,
-`potted`, `basket`, `windowbox`, `trellis`, `painting` and `portrait`. A
+`painting` and `portrait`. A
 low, long cupboard is a sideboard, a coffee table's top a pane of glass
 in a wooden frame, a sofa with one seat an armchair, a lamp 24 microbricks tall or more a
 standard lamp, and a small chandelier a single shade on a rod. A
 bookcase takes no notice of the five values after its ten. The other
-kinds take no notice of the bookcase's values but `seed`, and a trellis
-reads `books` as how much of it its climber covers. A style word, which
+kinds take no notice of the bookcase's values but `seed`. A style word, which
 furniture once had in the eleventh place, is refused.
 
 Pieces of one `seed` are a set: they share their legs, their weight,
@@ -249,8 +294,8 @@ their woods and the colours they start in. To furnish a room, give every
 piece the same seed. A piece added with no `radius` or `stretch` is its
 kind's usual size (a dining table 44 by 24 by 19, a chair 11 by 11 by
 23), and with no `colour` it comes in the colours its seed picks. A
-chandelier hangs from the top of its box, and a sconce, a trellis and a
-picture are against its high y side. For example, this call adds a chair
+chandelier hangs from the top of its box, and a sconce and a picture are
+against its high y side. For example, this call adds a chair
 of seed 4, with arms:
 
 ```json
@@ -432,14 +477,14 @@ colours a form takes on becoming another form or being given another
 texture are decided in one place for the panel and both tools
 (`state::own_paint`): a plant, furniture, a maze or a mesh in its own;
 glass, a hedge, stones or a mosaic in the texture's; and a form that stops being
-one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most and shares them among the colours given.
+one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most (a hedge maze sixteen, with its footpath's) and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,
-`maze`, as a plant's are `tree`: `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`,
+`maze`, as a plant's are `tree`: `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge,path`,
 of which only the kind (`theta` or `grid`) is needed. The form's `radius`
 is from its middle to the middle of its outside wall, `thick` is the
-walls' thickness and `rise` their height; left out they are 120, 4 and
-30. A corridor with one wall is `radius` divided by `rings`. For example,
+walls' thickness and `rise` their height; left out they are 144, 5 (10
+for hedge) and 30. A corridor with one wall is `radius` divided by `rings`. For example,
 this call adds a maze of eight rings with a floor 2 thick, its way
 through marked, and walls of brick in level courses:
 
@@ -452,8 +497,14 @@ through marked, and walls of brick in level courses:
 }
 ```
 
-The last number of `maze` set to 1 makes the walls hedge, grown with the
-`tree` setting's fullness, bend and berries. A `mosaic` of `bricks`,
+The ninth number of `maze` set to 1 makes the walls hedge, grown with the
+`tree` setting's fullness, bend and berries. The tenth, on a hedge maze,
+lays a footpath of separate stepping stones along the corridors between
+the hedges: one flat layer a microbrick thick in the layer the hedges
+stand in, on the floor if there is one, kept off the hedges' foot. With
+the way through marked, its stones are in the way through's colour and
+no strip is laid. A hedge maze comes in sixteen colours, the last eight for the
+path's stones; given eight, the stones take the hedge's. A `mosaic` of `bricks`,
 `cobblestone`, `planks` or `medallions` is wrapped along every wall; a
 `rug` and `stones` are not laid on a maze. A maze added with no `colour`
 comes in its walls' own colours: three for plain walls (floor, walls,

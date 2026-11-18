@@ -1,7 +1,7 @@
 //! The side panel: every setting of the form that is not a handle in the view.
 
 use crate::paint::{Mode, MODES};
-use crate::state::{Cut, Lock, Menu, State, ARCHES};
+use crate::state::{Cut, Lock, Menu, State, ARCHES, SPLINES};
 use brickloft_core::shapes::{shape_info, Kind};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
@@ -434,8 +434,12 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         ui.separator();
 
         let arch_feet = state.has_rise();
+        let conic = state.conic();
         if state.form == Menu::Plant {
             tree(ui, state, largest);
+        }
+        if state.form == Menu::Landscape {
+            landscape(ui, state, largest);
         }
         if state.form == Menu::Furniture {
             furniture(ui, state, largest);
@@ -450,25 +454,36 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let s = &mut state.spec;
         let is_curve = state.form.curve();
         match state.form {
-            Menu::Arch if arch_feet => {
+            Menu::Arch if arch_feet || conic => {
                 // said where it applies: the cause is not to be guessed from the bricks
                 let (a, b) = (s.points[0], s.points[s.points.len() - 1]);
                 if a.x != b.x && a.y != b.y {
                     ui.colored_label(Color32::from_rgb(255, 200, 90), help("arch_askew"));
                     asked.line_up = helped(ui, help("line_up"), |ui| ui.button("Turn its grid to line it up")).clicked();
                 }
+                let mut to = state.arch;
                 helped(ui, help("arch_kind"), |ui| {
                     ComboBox::from_label("Arch").selected_text(ARCHES[state.arch].0).show_ui(ui, |ui| {
                         for i in in_order(&ARCHES.map(|(name, _)| name), 0) {
-                            ui.selectable_value(&mut state.arch, i, ARCHES[i].0);
+                            ui.selectable_value(&mut to, i, ARCHES[i].0);
                         }
                     })
                         .response
                 });
-                let mut natural = s.rise.is_none();
-                helped(ui, help("natural_height"), |ui| ui.checkbox(&mut natural, "Natural height (drag the top dot to set your own)"));
-                if natural {
-                    s.rise = None;
+                // (to or from a Conic, the control point comes or goes: see `State::set_arch`)
+                if to != state.arch {
+                    crate::state::retype_arch(s, state.arch, to);
+                    state.arch = to;
+                }
+                if ARCHES[state.arch].1 == brickloft_core::curves::ArchType::Conic && s.points.len() == 3 {
+                    s.weights.resize(3, 1.0);
+                    helped(ui, help("conic_weight"), |ui| ui.add(Slider::new(&mut s.weights[1], 0.1..=8.0).logarithmic(true).text("Weight of the middle dot")));
+                } else {
+                    let mut natural = s.rise.is_none();
+                    helped(ui, help("natural_height"), |ui| ui.checkbox(&mut natural, "Natural height (drag the top dot to set your own)"));
+                    if natural {
+                        s.rise = None;
+                    }
                 }
             }
             Menu::Arch => {
@@ -480,7 +495,25 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 }
             }
             Menu::Spline => {
-                helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
+                let mode = |pulled: bool| SPLINES[pulled as usize].0;
+                helped(ui, help("spline_curve"), |ui| {
+                    ComboBox::from_label("Curve").selected_text(mode(state.pulled)).show_ui(ui, |ui| {
+                        for i in in_order(&SPLINES.map(|(name, _)| name), 0) {
+                            ui.selectable_value(&mut state.pulled, i == 1, SPLINES[i].0);
+                        }
+                    })
+                    .response
+                });
+                // (a Bézier curve's pull at each dot, and no Closed: the user, 2026-11-18)
+                if state.pulled {
+                    ui.label("Pull of each point (higher draws the curve closer):");
+                    s.weights.resize(s.points.len(), 1.0);
+                    for (i, w) in s.weights.iter_mut().enumerate() {
+                        helped(ui, help("bezier_pull"), |ui| ui.add(Slider::new(w, 0.1..=8.0).logarithmic(true).text(format!("point {}", i + 1))));
+                    }
+                } else {
+                    helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
+                }
             }
             Menu::Circle => {
                 helped(ui, help("facing"), |ui| {
@@ -526,13 +559,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     }
                 }
             }
-            Menu::Bezier => {
-                ui.label("Pull of each point (higher draws the curve closer):");
-                s.weights.resize(s.points.len(), 1.0);
-                for (i, w) in s.weights.iter_mut().enumerate() {
-                    helped(ui, help("bezier_pull"), |ui| ui.add(Slider::new(w, 0.1..=8.0).logarithmic(true).text(format!("point {}", i + 1))));
-                }
-            }
             Menu::Sphere => {
                 ui.label("Stretch:");
                 for (axis, name) in AXES.iter().enumerate() {
@@ -553,7 +579,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 }
             }
             // (a pyramid's and a circle's sizes follow; a revolve is its profile's dots, and a form laid out has its own controls above)
-            Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => {}
+            Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => {}
         }
         if state.form == Menu::Pyramid {
             ui.label("Stretch:");
@@ -601,8 +627,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
-            Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => {}
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => {
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => {}
+            Menu::Arch | Menu::Circle | Menu::Spline => {
                 helped(ui, help("fill_curve"), |ui| ui.checkbox(&mut s.fill, "Fill the area the curve encloses"));
                 helped(ui, help("round_tube"), |ui| ui.checkbox(&mut s.tube, "Round tube instead of a flat band"));
             }
@@ -620,8 +646,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             Menu::Sphere | Menu::Revolve | Menu::Maze => Some("Wall thickness"),
             Menu::Pyramid => (!s.fill).then_some("Wall thickness"),
             Menu::Cube => (!s.fill || brickloft_core::glass::glazed(s)).then_some("Wall thickness"),
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => Some("Thickness"),
-            Menu::Plant | Menu::Furniture | Menu::Imported => None,
+            Menu::Arch | Menu::Circle | Menu::Spline => Some("Thickness"),
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Imported => None,
         };
         if let Some(wall) = wall {
             helped(ui, help("thickness"), |ui| ui.add(Slider::new(&mut s.thick, 0.5..=largest).logarithmic(true).step_by(0.5).text(wall)));
@@ -636,8 +662,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 told(ui.label(format!("A round window is at least {least} deep.")), help("glass_window_depth"));
             }
         }
-        // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
-        let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
+        // (a lawn's added points, the only ones there are, are touches of a brush, each with a range of its own: see `landscape`)
+        let brushed = state.form == Menu::Landscape;
         if !s.pulls.is_empty() && brushed {
             if ui.button(format!("Undo the last touch ({})", s.pulls.len())).clicked() {
                 s.pulls.pop();
@@ -968,7 +994,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
         // (a hedge is thicker than a wall need be, and no thinner than a hedge can be; and it is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
         if s.maze.hedge {
-            s.thick = s.thick.max(brickloft_core::maze::LEAST_HEDGE);
+            s.thick = s.thick.max(brickloft_core::maze::USUAL_HEDGE);
             s.tree = brickloft_core::tree::Tree { seed: s.tree.seed, ..brickloft_core::tree::Tree::of(brickloft_core::tree::Kind::Hedge) };
         }
         let own = state.paint.mode == Mode::Pattern && !sets(before).iter().any(|set| state.paint.colours == *set);
@@ -1243,7 +1269,14 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("maze_entrance"), |ui| ui.add(Slider::new(&mut s.maze.entrance, 0..=359).suffix("°").text("Way in, round the rim")));
     helped(ui, help("maze_floor"), |ui| ui.add(Slider::new(&mut s.maze.floor, 0..=MOST_FLOOR).text("Floor thickness (0 for none)")));
     helped(ui, help("maze_solution"), |ui| ui.checkbox(&mut s.maze.solution, "Mark the way through"));
-    seed_row(ui, &mut s.maze.seed, help("maze_seed"));
+    // (a hedge maze's alone: see `brickloft_core::maze::Maze::path`)
+    if s.maze.hedge && helped(ui, help("maze_path"), |ui| ui.checkbox(&mut s.maze.path, "Stepping-stone footpath")).changed() && s.maze.path {
+        // (colours of a hedge maze from before the path had eight, and the stones took the hedge's: given the stones' own)
+        if state.paint.mode == crate::paint::Mode::Pattern && state.paint.colours.len() == crate::paint::USUAL_COLOURS {
+            state.paint.colours.extend(crate::paint::path_colours());
+        }
+    }
+    seed_row(ui, &mut state.spec.maze.seed, help("maze_seed"));
 }
 
 /// What a kind of plant is called in the panel's list.
@@ -1268,7 +1301,6 @@ fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
         Kind::Hydrangea => "Hydrangea",
         Kind::Petunia => "Petunias",
         Kind::Reeds => "Reeds",
-        Kind::Grass => "Grass",
         Kind::Birch => "Birch tree",
         Kind::Willow => "Willow tree",
         Kind::DatePalm => "Date palm",
@@ -1280,28 +1312,51 @@ fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
         Kind::Bed => "Bed of mixed flowers",
         Kind::Cherry => "Cherry blossom tree",
         Kind::Flower => "Single flower",
+        Kind::Potted => "Potted plant",
+        Kind::Basket => "Hanging basket",
+        Kind::WindowBox => "Window box",
+        Kind::Trellis => "Trellis",
     }
 }
 
 /// The controls of a tree: its kind, its size, the three settings each
 /// kind has under its own names, and which tree of the kind it is.
 fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::tree::{Kind, Tree, KINDS, LEAST_HEIGHT, LEAST_SPREAD};
+    use brickloft_core::tree::{Category, Kind, Tree, KINDS, LEAST_HEIGHT, LEAST_SPREAD};
     let before = state.spec.tree.kind;
     let mut kind = before;
+    // Two lists: the category, then the kinds in it, each alphabetical
+    // (the user, 2026-11-18). A category with no kinds yet is left out of
+    // the first, as Fungi is until phase 6 brings them: an empty list to
+    // choose from would offer nothing. A change of category takes the
+    // kind last used in it, or the first of its list.
+    let was = before.plant().category;
+    let mut category = was;
+    let categories: Vec<Category> = Category::ALL.into_iter().filter(|c| c.kinds().next().is_some()).collect();
+    helped(ui, help("tree_category"), |ui| {
+        ComboBox::from_label("Category").selected_text(was.title()).show_ui(ui, |ui| {
+            for n in in_order(&categories.iter().map(|c| c.title()).collect::<Vec<_>>(), 0) {
+                ui.selectable_value(&mut category, categories[n], categories[n].title());
+            }
+        })
+        .response
+    });
+    let kinds: Vec<Kind> = category.kinds().collect();
+    let titles: Vec<&str> = kinds.iter().map(|k| plant_title(*k)).collect();
+    if category != was {
+        kind = kind_in(&state.last_plants, category);
+    }
     helped(ui, help("tree_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(plant_title(kind)).show_ui(ui, |ui| {
-            // (In the core's order, not by name, until the user decides
-            // how plants are listed: phase 5 groups them into categories,
-            // and whether those go in alphabetical order or the user's own
-            // is open, docs/plan/README.md, question 12.)
-            for (k, _) in KINDS {
-                ui.selectable_value(&mut kind, k, plant_title(k));
+            for n in in_order(&titles, 0) {
+                ui.selectable_value(&mut kind, kinds[n], titles[n]);
             }
         })
         .response
     });
     if kind != before {
+        state.last_plants.retain(|k| *k != before);
+        state.last_plants.push(before);
         state.usual_tree(kind);
     }
     let named = KINDS[kind as usize].1;
@@ -1334,11 +1389,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // which of the kind's sets of colours, if it is in one of them
     let (sets, names) = (crate::paint::palettes(named), crate::paint::tree_palette_names(named));
-    if let Some(n) = named_sets(ui, &mut state.paint, sets, names, help("tree_colours")) {
-        // (grass's Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
-        if kind == Kind::Grass {
-            state.spec.fill = names[n] == "Winter";
-        }
+    if named_sets(ui, &mut state.paint, sets, names, help("tree_colours")).is_some() {
         // (the view is drawn again: the colour controls further down look
         // for a change made in them, and this one was made before they
         // looked, so a tree stayed in its old colours until something
@@ -1350,49 +1401,29 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     if helped(ui, help("tree_height"), |ui| ui.add(Slider::new(&mut height, Tree::least_height(kind)..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Height"))).changed() {
         s.rise = Some(height);
     }
+    if kind.plant().category == Category::Potted {
+        return pot(ui, state, largest);
+    }
     let spread = match kind {
         Kind::Palm => "Frond length",
         Kind::Sunflower => "Half the head's width",
         Kind::Peony | Kind::Flower => "Half the bloom's width",
         Kind::Hedge | Kind::Reeds => "Half its thickness",
-        Kind::Grass => "Reach to each side",
         Kind::DatePalm => "Frond length",
         Kind::Daisy | Kind::Daffodil => "Half the flower's width",
         Kind::Bed => "How far the bed reaches",
         Kind::Tulip => "Half the cup's width",
         Kind::Pine | Kind::Oak | Kind::Beech | Kind::Boxwood | Kind::Hydrangea | Kind::Petunia | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cypress | Kind::Yucca | Kind::Cherry => "Spread",
+        Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
     helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, LEAST_SPREAD..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
-    if kind == Kind::Grass {
-        // (a pond is a hollow pushed down deeper than the water stands: see `brickloft_core::tree::grass`)
-        let mut reeds = (s.depth - 1).clamp(0, 10);
-        if helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut reeds, 0..=10).text("Reeds round the water"))).changed() {
-            s.depth = reeds + 1;
-        }
-        // (kept in `tube`, which grass has no other use for: see `brickloft_core::grass`, `Waters`)
-        helped(ui, help("grass_levels"), |ui| ui.checkbox(&mut s.tube, "Raised ponds, with streams and waterfalls"));
-        // (and how readily steep ground is a cliff, in the number a pine keeps its baubles in)
-        let mut cliffs = s.tree.baubles.clamp(0, brickloft_core::grass::MOST_CLIFFS);
-        if helped(ui, help("grass_cliffs"), |ui| ui.add(Slider::new(&mut cliffs, 0..=brickloft_core::grass::MOST_CLIFFS).text("Cliffs"))).changed() {
-            s.tree.baubles = cliffs;
-        }
-        brush(ui, &mut state.brush, &mut state.touched, s, largest);
-        // (see `brz::walked_through`)
-        helped(ui, help("grass_frozen"), |ui| ui.checkbox(&mut s.fill, "Frozen pond (ice to stand on)"));
-        let mut passable = !s.tree.extras;
-        if helped(ui, help("grass_passable"), |ui| ui.checkbox(&mut passable, "Blades can be walked through in the game")).changed() {
-            s.tree.extras = !passable;
-        }
-    }
-    if kind != Kind::Grass {
-        // (see `brz::stuff_of`)
-        helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
-    }
+    // (see `brz::stuff_of`)
+    helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
     if Tree::lies_along(kind) {
         // (its length is its line's: there is no slider for it, which once tied it to the thickness)
-        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it." });
+        ui.label("Drag its dots to lengthen or bend it.");
         if s.points.len() > 2 {
-            helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, if kind == Kind::Grass { "Closed outline, filled" } else { "Closed loop" }));
+            helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
         }
         // (straight from dot to dot, with a corner at each: for a hedge round a square bed)
         helped(ui, help("sharp_corners"), |ui| ui.checkbox(&mut s.protrude, "Sharp corners at its dots"));
@@ -1408,7 +1439,6 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Hydrangea => ("Leaves", "Flower heads", "Looseness"),
         Kind::Petunia => ("Leaves", "Flowers", "How far it trails"),
         Kind::Reeds => ("Leaves", "Stems", "Sway"),
-        Kind::Grass => ("How thick it grows", "Water stands this far below it", "Lean"),
         Kind::Birch => ("Foliage", "Main limbs", "Crookedness"),
         Kind::Cherry => ("Blossom", "Main limbs", "Crookedness"),
         Kind::Willow => ("Foliage and curtains", "Main limbs", "Crookedness"),
@@ -1421,9 +1451,10 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Sunflower => ("Petal and leaf size", "Flowers in the clump", "Nod of the head"),
         Kind::Tulip => ("Leaf size", "Flowers in the clump", "How open the cup is"),
         Kind::Flower => ("Petals", "", "How open it is"),
+        Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
     let (least, most) = Tree::count_range(kind);
-    // (grass has nothing to count)
+    // (a cypress or a single flower has nothing to count)
     if least < most {
         helped(ui, for_kind(help("tree_count"), kind), |ui| ui.add(Slider::new(&mut s.tree.count, least..=most).text(count)));
     }
@@ -1489,33 +1520,143 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
             helped(ui, help("bloom_stem"), |ui| ui.checkbox(&mut bloom.stem, "A short length of stem"));
             helped(ui, help("bloom_fallen"), |ui| ui.checkbox(&mut bloom.fallen, "Fallen petals beside it"));
         }
-        Kind::Peony | Kind::Sunflower | Kind::Tulip | Kind::Hydrangea | Kind::Petunia | Kind::Grass | Kind::Cypress | Kind::Daisy | Kind::Daffodil | Kind::Bed => {}
+        Kind::Peony | Kind::Sunflower | Kind::Tulip | Kind::Hydrangea | Kind::Petunia | Kind::Cypress | Kind::Daisy | Kind::Daffodil | Kind::Bed | Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => {}
     }
     seed_row(ui, &mut s.tree.seed, help("tree_seed"));
-    // A landscape from one press, for grass: beside the seed's Another,
-    // which goes on meaning other blades on the same ground. Each press
-    // is the next landscape, so pressing again is how to see another.
-    if kind == Kind::Grass {
-        helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut state.foliage, 0..=100).suffix("%").text("Foliage density")));
-        let mut pressed = false;
-        ui.horizontal(|ui| {
-            pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();
-            if state.landscape > 0 {
-                ui.label(format!("Landscape {}", state.landscape));
-            }
-            let waiting = state.owed();
-            if waiting > 0 {
-                ui.label(format!("({waiting} plants still to build)"));
-            }
-        });
-        if pressed {
-            match state.randomize_lawn(state.landscape + 1, state.foliage) {
-                Ok(made) => {
-                    let fall = made.fall.map_or("no room for a waterfall".to_string(), |tall| format!("a waterfall {tall} high"));
-                    state.toast = Some((format!("Landscape {}: {} ponds, {fall}, {} plants", made.seed, made.ponds, made.plants.len()), None));
+}
+
+/// The kind a change to `category` chooses: the one last used in it
+/// (`last` holds the kinds chosen, the latest last), or the first of its
+/// list, which is alphabetical.
+fn kind_in(last: &[brickloft_core::tree::Kind], category: brickloft_core::tree::Category) -> brickloft_core::tree::Kind {
+    let kinds: Vec<brickloft_core::tree::Kind> = category.kinds().collect();
+    let titles: Vec<&str> = kinds.iter().map(|k| plant_title(*k)).collect();
+    last.iter().rev().copied().find(|k| k.plant().category == category).unwrap_or(kinds[in_order(&titles, 0)[0]])
+}
+
+/// The controls of a plant in a pot (the Potted category): its box, the
+/// pot and the plant in it, or a trellis's lattice and climber. They were
+/// a piece of furniture's settings until 2026-11-18, and read as they did
+/// there; the plant may now be None, for a bare pot.
+fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
+    use brickloft_core::furniture::{CLIMBERS, PLANTS};
+    use brickloft_core::tree::{Kind, Tree, BARE, MOST_POT_HEIGHT, MOST_SLATS};
+    let s = &mut state.spec;
+    let kind = s.tree.kind;
+    let mut height = s.rise.unwrap_or(Tree::usual_size(kind).0);
+    if helped(ui, help("tree_height"), |ui| ui.add(Slider::new(&mut height, Tree::least_height(kind)..=largest.max(Tree::least_height(kind))).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Height"))).changed() {
+        s.rise = Some(height);
+    }
+    // (its depth is the form's radius, as a hedge's thickness is, and its width a stretch of it)
+    let mut deep = 2.0 * s.radius;
+    if helped(ui, help("pot_depth"), |ui| ui.add(Slider::new(&mut deep, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Depth"))).changed() {
+        let wide = 2.0 * s.radius * s.stretch.x;
+        s.radius = (deep / 2.0).max(1.0);
+        s.stretch.x = wide / (2.0 * s.radius);
+    }
+    let mut wide = (2.0 * s.radius * s.stretch.x).round();
+    if helped(ui, help("pot_width"), |ui| ui.add(Slider::new(&mut wide, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Width"))).changed() {
+        s.stretch.x = wide / (2.0 * s.radius);
+    }
+    let p = &mut s.tree.pot;
+    // a drop-down of `names`, the first the seed's pick, setting `value` to its place
+    let listed = |ui: &mut Ui, label: &str, about: &str, names: &[&str], value: &mut i32| {
+        let mut at = (*value).clamp(0, names.len() as i32 - 1) as usize;
+        helped(ui, about, |ui| {
+            ComboBox::from_label(label).selected_text(names[at]).show_ui(ui, |ui| {
+                for n in in_order(names, 0) {
+                    ui.selectable_value(&mut at, n, names[n]);
                 }
-                Err(why) => state.toast = Some((why, None)),
+            })
+            .response
+        });
+        *value = at as i32;
+    };
+    if kind == Kind::Trellis {
+        listed(ui, "Lattice", help("pot_lattice"), &["Random", "Square", "Diamond", "Arched"], &mut p.lattice);
+        helped(ui, help("pot_slats"), |ui| ui.add(Slider::new(&mut p.slats, 0..=MOST_SLATS).text("Microbricks between slats")));
+        let climbers: Vec<&str> = std::iter::once("Random").chain(CLIMBERS).collect();
+        listed(ui, "Climber", help("pot_climber"), &climbers, &mut p.climber);
+        helped(ui, help("pot_cover"), |ui| ui.add(Slider::new(&mut p.cover, 0..=100).suffix("%").text("Coverage")));
+    } else {
+        if kind == Kind::Potted {
+            listed(ui, "Pot", help("pot_shape"), &["Random", "Terracotta", "Glazed", "Square planter", "Tall planter"], &mut p.shape);
+        }
+        // (None, a bare pot, is kept as `BARE` and listed after Random: one place past the plants)
+        let plants: Vec<&str> = ["Random"].into_iter().chain(PLANTS.iter().map(|p| p.1)).chain(["None"]).collect();
+        let mut at = if p.plant == BARE { plants.len() as i32 - 1 } else { p.plant };
+        listed(ui, "Plant", help("pot_plant"), &plants, &mut at);
+        p.plant = if at == plants.len() as i32 - 1 { BARE } else { at };
+        if kind != Kind::Basket {
+            helped(ui, help("pot_height"), |ui| ui.add(Slider::new(&mut p.height, 0..=MOST_POT_HEIGHT).text("Pot height, in tenths of the whole")));
+        }
+    }
+    // (see `brz::stuff_of`)
+    helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
+    seed_row(ui, &mut s.tree.seed, help("tree_seed"));
+}
+
+/// The controls of a lawn: its colours, its blades, its water and ground,
+/// the brush, and Randomize. Its settings are its own
+/// (`brickloft_core::grass::Grass`); they were a plant's, kept in fields
+/// meant for other things, until the lawn became the Landscape form.
+fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
+    use brickloft_core::grass::{LEAST_HEIGHT, MOST_CLIFFS, MOST_WATER, USUAL_SIZE};
+    let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
+    if let Some(n) = named_sets(ui, &mut state.paint, sets, names, help("tree_colours")) {
+        // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
+        state.spec.grass.frozen = names[n] == "Winter";
+        state.scene += 1;
+    }
+    let s = &mut state.spec;
+    let mut height = s.rise.unwrap_or(USUAL_SIZE.0);
+    if helped(ui, help("grass_blades"), |ui| ui.add(Slider::new(&mut height, LEAST_HEIGHT..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Blade length"))).changed() {
+        s.rise = Some(height);
+    }
+    helped(ui, help("grass_reach"), |ui| ui.add(Slider::new(&mut s.radius, brickloft_core::tree::LEAST_SPREAD..=largest.max(brickloft_core::tree::LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text("Reach to each side")));
+    let g = &mut s.grass;
+    helped(ui, help("grass_water"), |ui| ui.add(Slider::new(&mut g.water, 0..=MOST_WATER).text("Water stands this far below it")));
+    // (a pond is a hollow pushed down deeper than the water stands: see `brickloft_core::grass`)
+    helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut g.reeds, 0..=10).text("Reeds round the water")));
+    helped(ui, help("grass_levels"), |ui| ui.checkbox(&mut g.raised, "Raised ponds, with streams and waterfalls"));
+    helped(ui, help("grass_cliffs"), |ui| ui.add(Slider::new(&mut g.cliffs, 0..=MOST_CLIFFS).text("Cliffs")));
+    brush(ui, &mut state.brush, &mut state.touched, s, largest);
+    let g = &mut s.grass;
+    // (see `brz::stuff_of`)
+    helped(ui, help("grass_frozen"), |ui| ui.checkbox(&mut g.frozen, "Frozen pond (ice to stand on)"));
+    helped(ui, help("grass_passable"), |ui| ui.checkbox(&mut g.passable, "Blades can be walked through in the game"));
+    ui.label("Drag its yellow dots to lay it out.");
+    if s.points.len() > 2 {
+        helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed outline, filled"));
+    }
+    helped(ui, help("sharp_corners"), |ui| ui.checkbox(&mut s.protrude, "Sharp corners at its dots"));
+    let g = &mut s.grass;
+    helped(ui, help("grass_thick"), |ui| ui.add(Slider::new(&mut g.thick, 0..=100).suffix("%").text("How thick it grows")));
+    helped(ui, help("grass_lean"), |ui| ui.add(Slider::new(&mut g.lean, 0..=100).suffix("%").text("Lean")));
+    seed_row(ui, &mut g.seed, help("grass_seed"));
+    // A landscape from one press: beside the seed's Another, which goes
+    // on meaning other blades on the same ground. Each press is the next
+    // landscape, so pressing again is how to see another. How thickly it
+    // plants and which landscape it made are saved with the lawn.
+    helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut state.spec.grass.foliage, 0..=100).suffix("%").text("Foliage density")));
+    let mut pressed = false;
+    ui.horizontal(|ui| {
+        pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();
+        if state.spec.grass.landscape > 0 {
+            ui.label(format!("Landscape {}", state.spec.grass.landscape));
+        }
+        let waiting = state.owed();
+        if waiting > 0 {
+            ui.label(format!("({waiting} plants still to build)"));
+        }
+    });
+    if pressed {
+        match state.randomize_lawn(state.spec.grass.landscape + 1, state.spec.grass.foliage) {
+            Ok(made) => {
+                let fall = made.fall.map_or("no room for a waterfall".to_string(), |tall| format!("a waterfall {tall} high, facing {} degrees", state.spec.grass.facing));
+                state.toast = Some((format!("Landscape {}: {} ponds, {fall}, {} plants", made.seed, made.ponds, made.plants.len()), None));
             }
+            Err(why) => state.toast = Some((why, None)),
         }
     }
 }
@@ -1528,12 +1669,13 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     let before = state.spec.furniture.kind;
     let mut kind = before;
     // (in groups, each under its name: twenty kinds in one run were a list to read through)
-    // (The kinds of each group in alphabetical order. The groups keep
-    // their order, as the Plant list keeps its own, until the user has
-    // said how groups are to be listed: docs/plan/README.md, question 12.)
+    // (The groups in alphabetical order, and the kinds of each group: the
+    // user asked on 2026-11-18 that every drop-down be alphabetical, the
+    // furniture's groups among them.)
+    let groups: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
     helped(ui, help("furniture_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(titled(kind)).height(420.0).show_ui(ui, |ui| {
-            for (group, kinds) in GROUPS {
+            for (group, kinds) in in_order(&groups, 0).into_iter().map(|g| GROUPS[g]) {
                 ui.label(egui::RichText::new(group).weak());
                 let names: Vec<&str> = kinds.iter().map(|(_, name)| *name).collect();
                 for n in in_order(&names, 0) {
@@ -1631,9 +1773,6 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             Field::Shine => {
                 helped(ui, help("furniture_shine"), |ui| ui.checkbox(&mut f.shine, setting.label));
-            }
-            Field::Cover => {
-                helped(ui, help("furniture_cover"), |ui| ui.add(Slider::new(&mut f.books, 0..=setting.most).suffix("%").text(setting.label)));
             }
         }
     }
@@ -1865,7 +2004,8 @@ mod tests {
     fn a_plants_settings_are_explained_for_the_kind_it_is() {
         use brickloft_core::tree::{Kind, KINDS};
         // each kind has a line of its own for what every plant has, and is told nothing of another kind
-        for (kind, name) in KINDS {
+        // (but the plants in pots, which have settings of their own: see `pot`)
+        for (kind, name) in KINDS.into_iter().filter(|(kind, _)| kind.plant().category != brickloft_core::tree::Category::Potted) {
             for about in [help("tree_count"), help("tree_fullness"), help("tree_bend"), help("tree_spread")] {
                 let said = for_kind(about, kind);
                 assert!(said != about && !said.contains('\n') && !said.contains(": "), "{name}: {said:?}");
@@ -1900,7 +2040,7 @@ mod tests {
                     Field::Second => "furniture_second",
                     Field::Extra => "furniture_extra",
                     // (one sentence for every kind that has them)
-                    Field::Shine | Field::Cover => continue,
+                    Field::Shine => continue,
                 };
                 about.push((key, help(key)));
             }
@@ -1918,12 +2058,29 @@ mod tests {
         }
     }
 
+    /// The Plant form's two lists (the user, 2026-11-18): the categories
+    /// with kinds, by name; each one's kinds by name; and a change of
+    /// category takes the kind last used there, or the first of the list.
+    #[test]
+    fn the_plant_categories_and_their_kinds_are_listed_by_name() {
+        use brickloft_core::tree::{Category, Kind};
+        let with_kinds: Vec<&str> = Category::ALL.into_iter().filter(|c| c.kinds().next().is_some()).map(Category::title).collect();
+        let listed: Vec<&str> = in_order(&with_kinds, 0).into_iter().map(|n| with_kinds[n]).collect();
+        assert_eq!(listed, ["Bush", "Cacti & succulents", "Flower", "Potted", "Tree"]);
+        let potted: Vec<&str> = Category::Potted.kinds().map(plant_title).collect();
+        let listed: Vec<&str> = in_order(&potted, 0).into_iter().map(|n| potted[n]).collect();
+        assert_eq!(listed, ["Hanging basket", "Potted plant", "Trellis", "Window box"]);
+        assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent)), (Kind::Beech, Kind::Boxwood, Kind::Yucca));
+        assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Tree), Kind::Willow);
+        assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Flower), Kind::Daisy);
+    }
+
     #[test]
     fn every_plant_maze_and_flower_has_the_name_it_had() {
         // (the names were lists in the order of the core's enums: the same names, now by kind)
         use brickloft_core::tree::KINDS;
         let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
-        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Grass", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower"]);
+        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis"]);
         assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
     }
 
@@ -1985,9 +2142,10 @@ mod tests {
                     });
                     let _ = state.painted();
                 }
-                // every colour number the maze's bricks have is one of its colours, and the way through has the last
+                // every colour number the maze's bricks have is one of its colours, and the way through has the last of the walls' (of a hedge's, before its footpath's eight)
                 let most = *state.built.shades.iter().max().unwrap() as usize;
-                assert_eq!(most, state.paint.colours.len() - 1, "{} with texture {choice}: the way through is colour {most} of {}", kind.1, state.paint.colours.len());
+                let way = state.paint.colours.len() - 1 - if state.spec.maze.hedge { 8 } else { 0 };
+                assert_eq!(most, way, "{} with texture {choice}: the way through is colour {most} of {}", kind.1, state.paint.colours.len());
             }
         }
     }

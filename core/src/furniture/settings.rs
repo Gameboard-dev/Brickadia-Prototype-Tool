@@ -206,8 +206,6 @@ pub enum Field {
     Second,
     Extra,
     Shine,
-    /// how much of a trellis its climber covers, 0 to 100 (kept in `books`, which only a bookcase has another use for)
-    Cover,
 }
 
 /// One setting of a kind, as the panel shows it: which field it is, what
@@ -245,9 +243,6 @@ const HANDLES: Setting = choice(Field::Choice, "Handles", &[BY_SEED, "Knobs", "B
 const STANDS: Setting = choice(Field::Second, "Stands on", &[BY_SEED, "A plinth", "Feet"]);
 const SHADES: Setting = choice(Field::Choice, "Shade", &[BY_SEED, "Drum", "Cone", "Globe"]);
 const SHINE: Setting = tick(Field::Shine, "Lights shine in the game");
-const PLANT: Setting = choice(Field::Second, "Plant", &["The seed picks", "Yucca", "Boxwood ball", "Hydrangea", "Peonies", "Tulips", "Daffodils", "Daisies", "Petunias", "Cypress", "Palm", "Cherry tree"]);
-const WALKED: Setting = tick(Field::Extra, "Leaves can be walked through in the game");
-const POT_HEIGHT: Setting = number("Pot height, in tenths of the whole", 8);
 
 /// The settings a kind has beyond its size and its seed, in the order the
 /// panel shows them. A bookcase's are its own (see the panel).
@@ -265,10 +260,8 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
         Kind::Drawers => const { &[number("Drawers", 8), HANDLES, STANDS, tick(Field::Extra, "Two small drawers at the top")] },
         Kind::Lamp | Kind::Sconce => const { &[SHADES, SHINE] },
         Kind::Chandelier => const { &[choice(Field::Second, "Arms", &["As its size has it", "Two", "Four", "Eight candles on four"]), SHINE] },
-        Kind::Potted => const { &[choice(Field::Choice, "Pot", &[BY_SEED, "Terracotta", "Glazed", "Square planter", "Tall planter"]), PLANT, POT_HEIGHT, WALKED] },
-        Kind::Basket => const { &[PLANT, WALKED] },
-        Kind::WindowBox => const { &[PLANT, POT_HEIGHT, WALKED] },
-        Kind::Trellis => const { &[choice(Field::Choice, "Lattice", &["The seed picks", "Square", "Diamond", "Arched"]), number("Microbricks between slats", 8), choice(Field::Second, "Climber", &["The seed picks", "Ivy", "Clematis", "Climbing rose", "Wisteria", "A bare trellis"]), Setting { field: Field::Cover, label: "Coverage", choices: &[], most: 100 }, WALKED] },
+        // (plants in pots are the Plant form's, with settings of their own: see `tree::Pot`)
+        Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => const { &[] },
         Kind::Painting => const { &[choice(Field::Choice, "Subject", &["The seed picks", "A sunset", "A landscape", "An abstract"]), tick(Field::Extra, "A mount inside the frame")] },
         Kind::Portrait => const { &[choice(Field::Choice, "Wears", &["The seed picks", "Nothing", "Glasses", "A hat", "A beard"]), tick(Field::Extra, "A mount inside the frame")] },
         Kind::Bed => const { &[choice(Field::Choice, "Headboard", &[BY_SEED, "Panel", "Slats", "Rails"]), choice(Field::Second, "Pillows", &["As its width has it", "One", "Two"]), tick(Field::Extra, "A footboard")] },

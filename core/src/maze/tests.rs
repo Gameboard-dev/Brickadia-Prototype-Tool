@@ -161,7 +161,7 @@ fn rings_are_divided_as_the_rule_says() {
 
 #[test]
 fn hostile_settings_are_refused_or_brought_within_bounds() {
-    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false };
+    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false, path: false };
     let tame = wild.clamped();
     assert_eq!((tame.rings, tame.divisions, tame.grow, tame.floor), (RINGS.1, 1, 0, MOST_FLOOR));
     assert!((0..360).contains(&tame.entrance));
@@ -415,14 +415,14 @@ fn hedge_walls_are_the_plants_hedge_along_every_wall() {
 
 #[test]
 fn the_spec_text_of_a_maze_reads_back_as_it_was() {
-    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true }, ..spec(Maze::default(), 77.0) };
+    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true, path: false }, ..spec(Maze::default(), 77.0) };
     let text = crate::report::spec_text(&spec);
     assert_eq!(crate::report::parse_spec(&text).unwrap(), spec);
     // a few of the numbers alone, and numbers no maze may have
     let short = crate::report::parse_spec("form = maze\nmaze = theta,9").unwrap();
     assert_eq!((short.form, short.maze), (Form::Maze, Maze { rings: 9, ..Maze::default() }));
     let wild = crate::report::parse_spec("form = maze\nmaze = grid,99999999999,-4,400,5,-725,77,1,0").unwrap();
-    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false });
+    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false, path: false });
     assert!(crate::report::parse_spec("maze = hexagons,3").is_err());
 }
 
@@ -451,4 +451,116 @@ fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
     // rings too close for any hedge are still refused, and say so
     let close = build(&Spec { thick: 6.0, rise: Some(12.0), ..spec(Maze { hedge: true, ..maze(Kind::Theta, 3, 5) }, 21.0) });
     assert!(close.is_err_and(|e| e.contains("too close for hedges")));
+}
+
+/// A hedge maze's footpath (the user, 2026-11-18): stepping stones a cell
+/// thick in the layer the hedges stand in, on the floor if there is one,
+/// apart from one another, clear of the hedges, and close enough along
+/// every corridor to walk from one to the next. The stones were laid edge
+/// to edge filling the corridors to the hedges' foot, which the user
+/// judged too close together and hugging the edges.
+///
+/// - Clear of the hedges: no cell of a stone's bricks within two cells of
+///   a cell any hedge brick stands over, along a row, a column or a
+///   diagonal.
+/// - Apart: between two stones at least one cell no brick of either holds,
+///   and no group of touching cells larger than one stone can be. Each
+///   stone's bricks share a number and a stone's neighbours mostly have
+///   others, so two stones that touched would show as two numbers side by
+///   side; with a number shared, as one group too large for a stone.
+/// - Walkable: every cell of the corridors, the hedges' footprint left
+///   out, is within seven cells of a stone (the margin and half a gap from
+///   each of two hedges, across the corner they make); and the stones are
+///   one group when those whose cells are within five of each other (four
+///   clear cells: the gap and the fitter's half cell either side) are
+///   joined, so the path runs on through the way in, every corridor and
+///   the room.
+/// - The way through, if marked, is its stones in the strip's colour, one
+///   trail from the way in to the room, and no strip besides.
+#[test]
+fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_every_corridor() {
+    use super::walls::PATH;
+    for (floor, solution, kind, seed) in [(0, false, Kind::Theta, 5), (2, true, Kind::Theta, 5), (0, true, Kind::Grid, 5), (0, false, Kind::Theta, 8)] {
+        let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, seed) };
+        let name = format!("{kind:?} seed {seed} floor {floor}{}", if solution { " marked" } else { "" });
+        let built = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(maze, 72.0) }).unwrap();
+        let stone = |s: u8| s >= PATH || (solution && s == SOLUTION);
+        let (stones, others): (Vec<_>, Vec<_>) = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= floor).partition(|(_, s)| stone(**s));
+        // one layer a cell thick on the floor, and no strip besides
+        assert!(stones.len() > 100 && stones.iter().all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
+        assert!(others.iter().all(|(_, s)| **s != SOLUTION), "{name}: a strip laid");
+        // clear of the hedges: no cell of a stone's bricks' boxes within two of the footprint
+        let foot: HashSet<[i32; 2]> = others.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        let near_foot = |[x, y]: [i32; 2], by: i32| (-by..=by).any(|dx| (-by..=by).any(|dy| foot.contains(&[x + dx, y + dy])));
+        let boxed: Vec<[i32; 2]> = stones.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        assert!(boxed.iter().all(|c| !near_foot(*c, 2)), "{name}: a stone within two cells of a hedge at {:?}", boxed.iter().find(|c| near_foot(**c, 2)));
+        // apart: the cells their bricks hold, each with its stone's number
+        let mut held: std::collections::HashMap<[i32; 2], u8> = std::collections::HashMap::new();
+        for (brick, shade) in &stones {
+            for c in boxes(&[**brick]) {
+                held.insert([c[0], c[1]], **shade);
+            }
+        }
+        let round = |[x, y]: [i32; 2]| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| [x + dx, y + dy]));
+        let touching = held.iter().find(|(c, s)| round(**c).any(|n| held.get(&n).is_some_and(|t| t != *s)));
+        assert!(touching.is_none(), "{name}: two stones touch at {touching:?}");
+        // (each group of touching cells, and the most a stone can be: within the points' least distance apart, and the fitter's cell, of its middle)
+        let mut group: std::collections::HashMap<[i32; 2], usize> = std::collections::HashMap::new();
+        let mut sizes: Vec<usize> = Vec::new();
+        for start in held.keys().copied().collect::<Vec<_>>() {
+            if group.contains_key(&start) {
+                continue;
+            }
+            let (mut next, n) = (vec![start], sizes.len());
+            group.insert(start, n);
+            sizes.push(0);
+            while let Some(c) = next.pop() {
+                sizes[n] += 1;
+                for m in round(c).filter(|m| held.contains_key(m)).collect::<Vec<_>>() {
+                    if group.insert(m, n).is_none() {
+                        next.push(m);
+                    }
+                }
+            }
+        }
+        let widest = std::f64::consts::PI * 7.2f64.powi(2);
+        assert!(sizes.iter().all(|s| (*s as f64) < widest), "{name}: a stone of {} cells", sizes.iter().max().unwrap());
+        // walkable: every corridor cell within seven of a stone
+        let layout = laid(&maze, 72.0, 10.0);
+        let lack = (-80..80).flat_map(|x| (-80..80).map(move |y| [x, y])).filter(|[x, y]| { let p = DVec2::new(*x as f64 + 0.5, *y as f64 + 0.5); layout.ground(p) < 0.0 && layout.wall(p) > 0.0 && !foot.contains(&[*x, *y]) }).find(|[x, y]| !(-7..=7).any(|dx: i32| (-7..=7).any(|dy: i32| dx * dx + dy * dy <= 49 && held.contains_key(&[x + dx, y + dy]))));
+        assert!(lack.is_none(), "{name}: no stone within seven cells of {lack:?}");
+        // and the stones one group, those within five cells of each other joined
+        let within = |cells: &dyn Fn(&[i32; 2]) -> bool| {
+            let l = 5;
+            let mut parent: Vec<usize> = (0..sizes.len()).collect();
+            fn root(parent: &mut Vec<usize>, mut n: usize) -> usize {
+                while parent[n] != n {
+                    parent[n] = parent[parent[n]];
+                    n = parent[n];
+                }
+                n
+            }
+            for (c, n) in group.iter().filter(|(c, _)| cells(c)) {
+                for (dx, dy) in (-l..=l).flat_map(|dx: i32| (-l..=l).map(move |dy: i32| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= l * l) {
+                    if let Some(m) = group.get(&[c[0] + dx, c[1] + dy]).filter(|_| cells(&[c[0] + dx, c[1] + dy])) {
+                        let (a, b) = (root(&mut parent, *n), root(&mut parent, *m));
+                        parent[a] = b;
+                    }
+                }
+            }
+            let roots: HashSet<usize> = group.iter().filter(|(c, _)| cells(c)).map(|(_, n)| root(&mut parent, *n)).collect();
+            roots.len()
+        };
+        let pieces = within(&|_| true);
+        assert_eq!(pieces, 1, "{name}: the stones are in {pieces} groups more than five cells apart");
+        // the way through: its stones one trail
+        if solution {
+            let marked = |c: &[i32; 2]| held.get(c) == Some(&SOLUTION);
+            let trail = within(&marked);
+            assert!(held.values().filter(|s| **s == SOLUTION).count() > 50 && trail == 1, "{name}: the way through's stones are in {trail} groups");
+        }
+    }
+    // a plain maze has none, whatever it is asked
+    let plain = build(&spec(Maze { path: true, ..maze(Kind::Theta, 3, 5) }, 54.0)).unwrap();
+    assert!(plain.shades.iter().all(|s| *s < PATH));
 }

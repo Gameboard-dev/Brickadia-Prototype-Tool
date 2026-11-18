@@ -690,7 +690,7 @@ fn a_plant_or_a_pattern_is_joined_by_cutting_alone() {
 #[test]
 fn a_tree_stood_in_grass_is_whole_and_the_grass_gives_way_to_it() {
     use crate::tree::{Kind, Tree};
-    let grass = Spec { form: Form::Tree, tree: Tree::of(Kind::Grass), points: vec![DVec3::new(-20.0, 0.0, 0.0), DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(5.0), ..Spec::default() };
+    let grass = Spec { form: Form::Landscape, points: vec![DVec3::new(-20.0, 0.0, 0.0), DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(5.0), ..Spec::default() };
     let oak = Spec { form: Form::Tree, tree: Tree::of(Kind::Oak), points: vec![DVec3::ZERO], radius: 30.0, rise: Some(60.0), ..Spec::default() };
     // the oak moved into the lawn, its foot a little way into the soil; and the same with the lawn the one moved
     for (name, forms) in [("the oak joined", vec![(grass.clone(), [0.0; 3]), (oak.clone(), [0.0, 0.0, 1.0])]), ("the grass joined", vec![(oak.clone(), [0.0, 0.0, 1.0]), (grass.clone(), [0.0; 3])])] {

@@ -22,7 +22,7 @@ says what it does and the **?** explains the line.
 |---|---|
 | Yellow | one of the form's own points |
 | Light blue | a size: a radius, or an arch's height |
-| Orange | a touch of a lawn's brush (see [Plants](#plants)) |
+| Orange | a touch of a lawn's brush (see [Landscape](#landscape)) |
 
 At the form being edited are three **arrows**, and round the middle of its
 grid three **rings**, red for x, green for y and blue for z (see [Grids](#grids)). They
@@ -43,9 +43,10 @@ Every drop-down list is in alphabetical order, with **Random** and
 **None** first where a list has them. Lists of sizes and counts (**Brick
 size**, a recording's size and rate, a maze's **Cells double**, a
 chandelier's arms, a bed's pillows) keep the order of their sizes or
-counts instead. The **Kind** list of a plant keeps its own order, and so
-do the groups of the furniture list, whose kinds are in alphabetical order
-within each group.
+counts instead. A plant is chosen in two lists, **Category** and then
+**Kind**, both alphabetical, and the furniture list's groups are
+alphabetical too, with their kinds in alphabetical order within each
+group (the user, 2026-11-18).
 
 **Let Claude drive the editor**, also at the top of the panel, lets Claude
 build and change forms while you watch (see [mcp.md](mcp.md)). It is off
@@ -57,17 +58,17 @@ until you tick it.
 
 | Form | Points | Options |
 |---|---|---|
-| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. |
+| **Arch** | two feet, and a height; a conic arch has a control point between its feet instead of a height | Kind: round, pointed, triangular, elliptical, catenary, conic. A conic arch's **Weight of the middle dot** sets how hard the control pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
-| **Spline** | any number, passed through | **Closed loop** joins its end to its start. |
-| **Bézier** | any number, pulled towards | A weight per point: how hard it pulls. |
+| **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. Through its points, a drag that leaves a span longer than 24 microbricks along the curve adds dots on the curve along that span when you let go, evenly, so that none is longer; the curve moves by under a microbrick, and a spline has at most 64 dots. One undo takes back the drag and its new dots. |
 | **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis for an ellipsoid; keep the whole, a dome, or a segment between two heights. |
 | **Revolve** | a profile, spun about the upright through its first point | Solid, or a shell along the profile. |
 | **Pyramid** | the middle of its base | Half its base, stretch along x and y, height; solid or a hollow tent. |
 | **Cube** | its middle, and a dot on each of its six sides | A size along each of x, y and z, in whole microbricks; solid or hollow (see [The cube](#the-cube)). |
-| **Plant** | the foot of its trunk or stem | Kind: a pine, palm, oak or beech tree; a boxwood bush, a hedge or a hydrangea; a peony, a sunflower, a tulip, petunias, daisies or daffodils, or a bed of them mixed; a single flower (a rose, a water lily or a gerbera); a Scots pine, a date palm, a birch, a willow or a cherry in blossom; a cypress or a yucca; reeds; grass. Height, spread, three settings of its own and a seed (see [Plants](#plants)). |
-| **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed, plants in pots and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
-| **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge (see [Mazes](#mazes)). |
+| **Plant** | the foot of its trunk or stem | Kind: a pine, palm, oak or beech tree; a boxwood bush, a hedge or a hydrangea; a peony, a sunflower, a tulip, petunias, daisies or daffodils, or a bed of them mixed; a single flower (a rose, a water lily or a gerbera); a Scots pine, a date palm, a birch, a willow or a cherry in blossom; a cypress or a yucca; reeds. Height, spread, three settings of its own and a seed (see [Plants](#plants)). |
+| **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
+| **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
+| **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
 ### The cube
@@ -95,7 +96,7 @@ gives a frame, such as the border of a rug or the surround of a window.
 
 ### Curves as bricks
 
-An arch, circle, spline or Bézier is a curve, and is built one of three ways:
+An arch, circle or spline is a curve, and is built one of three ways:
 
 - **Flat band:** as thick as **Thickness** in the curve's plane and as deep
   as **Depth** across it. The default.
@@ -132,9 +133,10 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 ### Added points
 
 Points can no longer be added to a form to pull it out of shape. Alt +
-click once did that on every form, and it was removed from all but grass
-because it gave bad results on the sphere and on the rest. On grass,
-Alt + click is the brush that shapes the ground (see [Plants](#plants)).
+click once did that on every form, and it was removed from all but the
+lawn because it gave bad results on the sphere and on the rest. On a
+lawn, Alt + click is the brush that shapes the ground (see
+[Landscape](#landscape)).
 A save of any other form with added points in it is refused when opened.
 
 ### Mirror
@@ -311,7 +313,7 @@ its format. A `.brz` made by an earlier version (every save from before
 open it in the version that made it. The text files of one form's
 settings that saves were before that (`.txt`) are not listed at all. A
 save may come from anyone, so a form in it is held to what Claude may
-send over MCP: at most 64 points, and for grass 240 touches of the brush.
+send over MCP: at most 64 points, and for a lawn 240 touches of the brush.
 One with more is refused.
 
 ## Patterns
@@ -589,18 +591,25 @@ tetrahedron's four at the smallest, and always have a frame.
 
 **Plant** grows a tree, a bush or a flower: a pine, a palm or an oak; a
 beech; a boxwood bush, a hedge or a hydrangea; peonies, sunflowers,
-tulips or petunias; a stand of reeds. They are one form with a
-**Kind** because they are set and coloured the same way: a height, a
-spread, three settings and a seed. Each kind is grown by a method of its
-own, from the facts of how that plant grows: how they are made is in
-[algorithm.md](algorithm.md), section 7.10.
+tulips or petunias; a stand of reeds; or a plant in a pot. They are one
+form with a **Kind** because they are set and coloured the same way: a
+height, a spread, three settings and a seed. Each kind is grown by a
+method of its own, from the facts of how that plant grows: how they are
+made is in [algorithm.md](algorithm.md), section 7.10.
+
+A kind is chosen in two lists. **Category** is Bush, Cacti & succulents,
+Flower, Potted or Tree, and **Kind** lists that category's kinds. Both
+lists are alphabetical. Fungi has no kinds yet and is not listed. A
+category keeps the kind last chosen in it, so going back to Tree finds
+the tree you had. The reeds are a bush, and the yucca is in Cacti &
+succulents.
 
 <img src="images/tree-pine-decorated.png" width="330" alt="A pine with a gold star on its leader and red and gold baubles under the ends of its boughs"> <img src="images/tree-oak-autumn.png" width="330" alt="An oak in its early autumn colours: gold leaves in clumps, orange in their shade, on dark spreading limbs">
 
 | Kind | What it is |
 |---|---|
 | **Pine** | a spruce, the Christmas tree: a straight stem with tiers of drooping boughs that shorten to one pointed leader, each bough a flat spray of side shoots |
-| **Palm** | a coconut palm: a slender, ringed, eight-sided trunk, swollen at the foot, that leans and curves upright, and one crown of arching fronds with a row of leaflets down each side |
+| **Palm** | a coconut palm: a slender, ringed, eight-sided trunk, slightly swollen at the foot, that leans and curves upright, and one crown of arching fronds with a row of leaflets down each side |
 | **Oak** | an oak grown in the open: a short thick trunk, flared at the foot, dividing into heavy crooked limbs that spread wide and fork again and again, with leaves in separate masses at the ends of the branches |
 | **Boxwood bush** | a dense rounded evergreen: a closed, lumpy mound of leaves on several short stems |
 | **Beech tree** | a smooth grey trunk carrying on up through a tall, dense, oval crown of flat layers of leaves |
@@ -631,7 +640,6 @@ more settings mean something different for each kind.
 | Peony | **Stems in the clump**, 1 to 9 | **Petals and leaves** | **How open the bloom is**: bud to full blown | none |
 | Petunias | **Flowers**, 3 to 80 | **Leaves** | **How far it trails** | none |
 | Reeds | **Stems**, 1 to 120 | **Leaves** | **Sway** | **Feathery plumes** |
-| Grass | **Water stands this far below it**, 0 to 40 | **How thick it grows** | **Lean** of the blades | none |
 | Birch, Willow, Scots pine | **Main limbs**, 3 to 9 | **Foliage** | **Crookedness** | **Bare** |
 | Cherry | **Main limbs**, 3 to 9 | **Blossom** | **Crookedness** | **Bare**, and **Fallen petals on the ground** |
 | Date palm | **Fronds**, 8 to 60 | **Leaflet length** | **Lean** | **Dates** |
@@ -695,7 +703,7 @@ ticked, its petals and sepals are walked through and its stem is solid.
 
 <img src="images/plant-waterlily.png" width="330" alt="A white water lily: pointed petals in a star round a yellow heart"> <img src="images/plant-gerbera.png" width="330" alt="A yellow gerbera from above: two rows of rays round a brown disc">
 
-A hedge, a stand of reeds and a patch of grass lie along a line. They
+A hedge and a stand of reeds lie along a line. They
 start with three yellow dots in a row: drag an end to lengthen it and the
 middle one aside to bend it. **Sharp corners at its dots** runs it
 straight from dot to dot with a corner at each, and reeds inside a closed
@@ -703,12 +711,95 @@ line fill it. **Closed loop** joins a line of three or more
 points into a ring. The thickness is its own setting, with a dot out to
 one side of the line, and changing it leaves the length alone.
 
-<img src="images/plant-hedge-bent.png" width="330" alt="A hedge that follows a winding line through four points, with a level top all the way"> <img src="images/plant-grass.png" width="330" alt="A lawn with two hills raised in it">
+<img src="images/plant-hedge-bent.png" width="330" alt="A hedge that follows a winding line through four points, with a level top all the way">
 
-**Grass** is a thin surface: blades over a skin of soil. Open, it is a
-strip **Reach to each side** wide along its line; closed, it fills its
-outline. Its **Height** is the length of its blades. Its ground is shaped
-with a brush:
+**Leaves can be walked through in the game** writes a plant's greenery
+(leaves, needles, fronds, petals, berries, baubles) with collision off
+and leaves its wood solid; it is unticked to begin with.
+
+**Bare** shows an oak or a beech without its leaves, with twigs carried
+on from every branch end. It is the same tree as in leaf. **Berries** on
+a boxwood or hedge take the seventh colour of its set.
+
+<img src="images/tree-oak-bare.png" width="330" alt="A bare oak: a thick flared trunk and heavy crooked limbs ending in short forking twigs"> <img src="images/plant-hedge.png" width="330" alt="A clipped hedge with red berries, five times as long as it is thick">
+
+**Seed** is which plant of its kind: any whole number, each a different
+one, and the same number is always the same plant. **Another** takes the
+next number. The height, spread and other settings change the tree a seed
+gives without making it a different tree.
+
+**Colours** offers each kind's sets of colours: for a pine spruce green,
+under snow, blue spruce and in frost; for a palm three; for an oak summer,
+early autumn, late autumn and spring; for a peony pink, deep red, white, coral and blush; for a single flower red, pink, white, yellow and cream edged with red; for a hydrangea blue,
+pink, white and blue running to pink; for a tulip six, one of them flamed. A tree is coloured **As the pattern
+has it**, with a colour for each of its parts: the trunk, leaves, leaves
+in shade, new growth, limbs, the top of a pine's boughs or the rib of a
+frond or a flower's petals, and two for the extras, the blooms or the
+seeds and heart of a flower. Change any of the eight under
+[Colour](#colour) to make a set of your own. Under snow, the white is the
+colour for the tops of the boughs.
+
+A plant starts large, a pine 140 microbricks tall and a sunflower 90,
+because its shoots, leaflets and petals are two microbricks thick at any
+size and a small one has room for little else. At that size a tree is
+17,000 to 40,000 bricks and a bush or a clump of flowers 6,000 to 9,000. A
+tree builds in about a fifth of a second on a desktop's cores and in up to
+a second on one core or in the browser. **Brick size**
+left on **Automatic** builds a plant at 1 microbrick, whatever the
+budget. A plant too large to be built at 1 microbrick is built at the
+finest brick size that fits, so the **Height** slider never stops
+short. A tree can be turned, flipped, moved, joined to other forms and
+put on a grid of its own like any form. It cannot be mirrored.
+
+### Potted
+
+The Potted category holds the plants in pots: a **Potted plant**, a
+**Hanging basket**, a **Window box**, and a **Trellis** in a planter with a
+climber. They were kinds of furniture until 2026-11-18, and they build
+the same bricks they did. Each fills a box, as it did as furniture, set
+by **Width** and its depth and height, and these settings of its own take
+the place of the three a plant has:
+
+| Setting | Which kinds | What it does |
+|---|---|---|
+| **Pot** | potted plant | terracotta with a saucer, glazed, a square planter on feet, or a tall planter |
+| **Plant** | potted plant, hanging basket, window box | a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree; **None** leaves the pot empty |
+| **Pot height** | potted plant, window box | in tenths of the whole: three tenths when left at 0, and nearly half for a tall planter |
+| **Lattice** | trellis | square, diamond, or square with an arched top |
+| **Microbricks between slats** | trellis | about a seventh of its width when left at 0 |
+| **Climber** | trellis | ivy, a clematis, a climbing rose, wisteria, or none |
+| **Coverage** | trellis | from a young plant with a few short stems to one that has nearly reached the top |
+
+The plant keeps its own proportions and is grown as large as the box
+above the soil has room for. A potted plant is about 1,300 bricks and
+takes about 90 ms; a window box of four plants takes about 1.2 s. **Leaves
+can be walked through in the game** writes the leaves and flowers with
+their collision off.
+
+<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
+
+A trellis stands in its planter against the back of its box, so it can be
+set flat against a wall. A square lattice is uprights with rails across in
+front of them, and a diamond one is laths at 45 degrees each way inside a
+frame, made of sloped bricks. The climber grows up it from the soil, and
+the lattice always shows through.
+
+<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
+
+## Landscape
+
+**Landscape** is a lawn: blades over a skin of soil, on ground that a
+brush shapes, with water, reeds, cliffs and falls. Until 2026-11-18 it was
+the Plant form's grass; it became a form of its own, with settings of its
+own, and a save from before then is refused. It lies along a line of
+yellow dots, three to begin with: drag an end to lengthen it and the
+middle one aside to bend it, and **Sharp corners at its dots** runs it
+straight from dot to dot. Open, it is a strip **Reach to each side** wide
+along its line; with **Closed outline, filled** it fills its outline.
+**Blade length** is how long its blades are, **How thick it grows** and
+**Lean** how thickly they grow and how far they lean, and **Seed** which
+blades and stones it has on the same ground. Its ground is shaped with a
+brush:
 
 - Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
   on the grass. Each click is one touch.
@@ -754,8 +845,7 @@ with a brush:
   first steepness the ground is bare soil in two browns, and past a
   second it is grey rock in level beds with ledges: 52 and 68 degrees at
   1, 45 and 61 at 2, 36 and 53 at 3. The grass thins as the ground
-  steepens. A new lawn starts at 2, a lawn saved before there were
-  cliffs has 0, and at 0 grass grows on any slope.
+  steepens. A new lawn starts at 2, and at 0 grass grows on any slope.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
   sculpted afresh, in place of any touches it has: a table of rock with
   a pond on it and a waterfall over its side to a pond below, a river,
@@ -766,6 +856,12 @@ with a brush:
   plants are replaced, except any you have changed. One Ctrl + Z takes
   it all back. The plants appear one by one as they are built. **Another**
   beside the seed still changes the blades alone.
+- The waterfall faces the view: the first press takes the way the camera
+  looks, to the nearest 5 degrees, and every later press keeps it, so
+  another landscape is composed for the same view. The toast says which
+  way it faces. **Foliage density**, which landscape was made last and the
+  way it faces are saved with the lawn, and a lawn opened again goes on
+  from them.
 - The view draws water see-through, so the basin shows under it.
 
 <img src="images/plant-landscape.png" width="420" alt="A lawn made a landscape by Randomize, with a waterfall, a river, trees and flowers"> <img src="images/plant-landscape-large.png" width="420" alt="A lawn 300 by 240 made a landscape: oaks, pines, birches and cherries round a table of rock with a fall">
@@ -778,54 +874,22 @@ with a brush:
 
 <img src="images/plant-pond.png" width="420" alt="A lawn with a pond dug in it: blue water with a flat top, a rim of sand, and bulrushes standing round the margin">
 
+The reeds round a lawn's water are small: stands of three to six blades a
+microbrick wide that curve outwards, some with a brown head, after the
+"Smaller Pond Reeds" prefab. (The picture above shows the bulrushes they
+replaced.)
+
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** colours ticks it and any other set
 unticks it; grass also has an **Autumn** set. Each of grass's sets has
 fourteen colours: the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
-ledges on the rock (snow in Winter) and the white water under a fall. On every other plant,
-**Leaves can be walked through in the game** writes its greenery (leaves,
-needles, fronds, petals, berries, baubles) with collision off and leaves
-its wood solid; it is unticked to begin with.
+ledges on the rock (snow in Winter) and the white water under a fall.
 
 **Blades can be walked through in the game** writes the blades with their
 collision off, so a player walks through the grass and stands on the
 soil. Untick it for solid blades. Grass that has been turned or flipped is
 written solid.
-
-**Bare** shows an oak or a beech without its leaves, with twigs carried
-on from every branch end. It is the same tree as in leaf. **Berries** on
-a boxwood or hedge take the seventh colour of its set.
-
-<img src="images/tree-oak-bare.png" width="330" alt="A bare oak: a thick flared trunk and heavy crooked limbs ending in short forking twigs"> <img src="images/plant-hedge.png" width="330" alt="A clipped hedge with red berries, five times as long as it is thick">
-
-**Seed** is which plant of its kind: any whole number, each a different
-one, and the same number is always the same plant. **Another** takes the
-next number. The height, spread and other settings change the tree a seed
-gives without making it a different tree.
-
-**Colours** offers each kind's sets of colours: for a pine spruce green,
-under snow, blue spruce and in frost; for a palm three; for an oak summer,
-early autumn, late autumn and spring; for a peony pink, deep red, white, coral and blush; for a single flower red, pink, white, yellow and cream edged with red; for a hydrangea blue,
-pink, white and blue running to pink; for a tulip six, one of them flamed. A tree is coloured **As the pattern
-has it**, with a colour for each of its parts: the trunk, leaves, leaves
-in shade, new growth, limbs, the top of a pine's boughs or the rib of a
-frond or a flower's petals, and two for the extras, the blooms or the
-seeds and heart of a flower. Change any of the eight under
-[Colour](#colour) to make a set of your own. Under snow, the white is the
-colour for the tops of the boughs.
-
-A plant starts large, a pine 140 microbricks tall and a sunflower 90,
-because its shoots, leaflets and petals are two microbricks thick at any
-size and a small one has room for little else. At that size a tree is
-17,000 to 40,000 bricks and a bush or a clump of flowers 6,000 to 9,000. A
-tree builds in about a fifth of a second on a desktop's cores and in up to
-a second on one core or in the browser. **Brick size**
-left on **Automatic** builds a plant at 1 microbrick, whatever the
-budget. A plant too large to be built at 1 microbrick is built at the
-finest brick size that fits, so the **Height** slider never stops
-short. A tree can be turned, flipped, moved, joined to other forms and
-put on a grid of its own like any form. It cannot be mirrored.
 
 ## Furniture
 
@@ -895,7 +959,6 @@ three settings of its own under its own names.
 | Seating | chair, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
 | Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
 | Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
-| Plants in pots | potted plant, hanging basket, window box, trellis with a climber | the pot; which plant or climber; the pot's height; the lattice and how open it is; **Coverage** |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
 
 <img src="images/furniture-tables.png" width="700" alt="Dining tables, coffee tables with a pane of glass in a wooden frame, side tables and desks, in three rows: each row one seed, so the pieces of a row share their legs, weight and colours">
@@ -912,8 +975,6 @@ is worked out from the piece's size:
 | Desk, chest of drawers | drawers | one for every 6 microbricks of height |
 | Cupboard | doors side by side | one for every 14 microbricks of width |
 | Sofa | seats, each with a back cushion | one for each stretch as wide as the seat is deep |
-| Potted plant, window box | the pot's height, in tenths of the whole | three tenths, and nearly half for a tall planter |
-| Trellis | microbricks between one slat and the next | about a seventh of its width |
 
 A few ticks change more than their name says. A bench given **A back**
 takes its height to the top of the back, with the seat a little under half
@@ -951,28 +1012,6 @@ with **Lights shine in the game** ticked it also carries a real light: one
 to a lamp and one to each candle, eight at most. Handles, a lamp's stem
 and a metal frame are written in the game's metal.
 
-A plant in a pot is a pot laid out like the rest with one of the Plant
-form's plants growing in it: a yucca, a box ball, a hydrangea, peonies,
-tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree.
-The plant keeps its own proportions and is grown as large as the box above
-the soil has room for. It is fitted as plants are, so these three kinds are slower and
-heavier than the others: a potted plant is about 1,300 bricks and
-takes about 90 ms (a window box of four plants takes about 1.2 s). **Leaves can be walked through in the game** writes
-the leaves and flowers with their collision off.
-
-<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
-
-A trellis stands in a planter against the back of its box, so it can be
-set flat against a wall. Its lattice is square (uprights with rails across
-in front of them), diamond (laths at 45 degrees each way inside a frame,
-made of sloped bricks) or arched (a square lattice with a stepped arch for
-its top), and a
-climber grows up it from the soil: ivy, a clematis, a climbing rose or
-wisteria. **Coverage** runs from a young plant with a few short stems to
-one that has nearly reached the top. The lattice always shows through.
-
-<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
-
 A picture hangs flat against the back of its box. A painting is a sunset
 over water, a landscape of hills with firs (on some seeds, mountains or a
 lake), or an abstract of rectangles, bands or arcs. A portrait is a cartoon head
@@ -1006,11 +1045,12 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | **Ring gap** | A corridor and one wall, in microbricks. Changing it keeps the rings and resizes the maze. A corridor is at least 3 between its walls. |
 | **Cells in the first ring** | How many cells spokes cut the first ring into, 1 to 64 (theta only). Fewer are used if that many would leave no room to pass between the spokes. |
 | **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. To keep cells square, a ring has twice the cells of the ring inside it wherever its cells would otherwise be more than twice as wide as the corridor. The number only ever doubles, so every spoke lines up with a spoke of the ring outside it. Every 2 is what the older brickmaze tool did. |
-| **Wall thickness** | Whole microbricks. |
+| **Wall thickness** | Whole microbricks. A maze starts 5 thick, with six rings 24 apart. |
 | **Wall height** | How tall the walls stand above the floor. |
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
 | **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
+| **Stepping-stone footpath** | Hedge mazes only. Lays separate stepping stones along the corridors between the hedges, about five microbricks across with gaps of three, one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. Between the stones is the floor, or nothing. They keep three microbricks or more from the hedges' foot and from under any leaning tuft, and run through every corridor, the room and the way in. With the way through marked, the stones along it are in the strip's colour and no strip is laid. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
@@ -1022,7 +1062,7 @@ middle drags the walls' height. Ctrl + scroll resizes it too.
 | Texture | The walls |
 |---|---|
 | **none** | plain fitted walls: long sloped bricks round every ring, a few hundred to a few thousand bricks |
-| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall. |
+| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall; walls under 10 thick are made 10 when hedge is chosen. |
 | **bricks** | courses of bricks that run level along each wall and bend round the rings with it |
 | **cobblestone**, **planks**, **medallions** | the same patterns as on a floor, wrapped along each wall |
 
@@ -1036,8 +1076,12 @@ Rug and stepping stones are not offered for a maze.
 
 Choosing a texture brings its colours unless you have set your own. With
 plain walls there are three colours: the floor, the walls, and the strip
-that marks the way through. With a texture or hedge there are eight: the
-first is the floor and the mortar or stems, and the last is the strip.
+that marks the way through. With a texture there are eight: the first is
+the floor and the mortar, and the last is the strip. A hedge maze has
+sixteen: the same eight, with the stems first, and eight for the
+footpath's stones. A hedge maze saved with eight colours gives its path's
+stones the hedge's colours until the footpath is ticked in the panel,
+which adds the stones' own.
 
 A hedge maze and a textured maze are tens of thousands of bricks. A maze
 is refused, with what to change, if its corridors would be under 3
@@ -1265,7 +1309,7 @@ passes a megabyte.
 | Drag a dot | reshape the form; on a cube, move one side |
 | Drag an arrow | move the form being edited and any picked with it |
 | Drag a ring | turn the whole grid |
-| Alt + click grass | touch its ground with the brush (nothing on any other form) |
+| Alt + click a lawn | touch its ground with the brush (nothing on any other form) |
 | Alt + right-click a touch's orange dot | take the touch off |
 | Shift + click another form | pick it as well as the one being edited |
 | Ctrl+A | mark every form |

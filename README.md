@@ -60,16 +60,16 @@ build while you watch (see [docs/mcp.md](docs/mcp.md)).
 
 | Form | Shaped by |
 |---|---|
-| Arch | two feet and a height (round, pointed, triangular, elliptical, parabolic, catenary) |
+| Arch | two feet and a height (round, pointed, triangular, elliptical, catenary), or two feet and a weighted control point (conic) |
 | Circle | a centre and a radius: a ring, a disc, or, as a round tube, a torus |
-| Spline | a smooth curve through any number of points |
-| Bézier | a curve pulled towards weighted points |
+| Spline | a smooth curve through any number of points, or a Bézier curve pulled towards weighted points |
 | Sphere | a centre and a radius: solid or a hollow shell, stretched to an ellipsoid, cut to a dome or a segment |
 | Revolve | a profile spun about an upright axis: vases, bells, bowls |
 | Pyramid | a base and a height: solid, or a hollow tent |
 | Cube | a box with a length along each axis: a block, a floor, a wall, or a hollow room |
-| Plant | a tree, a bush or a flower grown from a seed: a pine, a palm, an oak, a beech, a boxwood, a hedge, a hydrangea, peonies, sunflowers, tulips, petunias, daisies, daffodils, a mixed bed, a single rose, water lily or gerbera, a birch, a willow, a cherry in blossom, a Scots pine, a date palm, a cypress, a yucca, reeds, grass with ponds and streams |
-| Furniture | pieces that rebuild themselves at any size, in five styles, from a seed: a bookcase with its books, cupboards, tables, chairs and sofas, lamps that light in the game, a bed, plants in pots, a trellis with a climber, and framed paintings and portraits |
+| Plant | a tree, a bush or a flower grown from a seed: a pine, a palm, an oak, a beech, a boxwood, a hedge, a hydrangea, peonies, sunflowers, tulips, petunias, daisies, daffodils, a mixed bed, a single rose, water lily or gerbera, a birch, a willow, a cherry in blossom, a Scots pine, a date palm, a cypress, a yucca, reeds; in its Potted category, a plant in a pot, a hanging basket, a window box, or a trellis with a climber |
+| Landscape | a lawn whose ground a brush shapes, with ponds, streams, waterfalls, cliffs and reeds; Randomize makes it a landscape with trees, bushes and flowers |
+| Furniture | pieces that rebuild themselves at any size, in five styles, from a seed: a bookcase with its books, cupboards, tables, chairs and sofas, lamps that light in the game, a bed, and framed paintings and portraits |
 | Maze | a maze to walk through, in rings or in squares, grown from a seed: one way in, a room in the middle, walls plain, of brick, stone or planks, or of hedge |
 | Imported | a 3D model from a `.glb`, `.obj` or `.ply` file, at any size, in its own colours |
 

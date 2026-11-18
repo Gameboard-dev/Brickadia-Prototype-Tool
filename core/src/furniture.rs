@@ -44,7 +44,7 @@ mod tables;
 mod trellis;
 pub use lights::MOST_LIGHTS;
 pub use pictures::{subject, SUBJECTS};
-pub use pots::{FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
+pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
 pub use trellis::CLIMBERS;
 pub use settings::{settings, Field, Set, Setting};
 
@@ -67,17 +67,21 @@ pub enum Kind {
     Chandelier,
     Sconce,
     Bed,
+    Painting,
+    Portrait,
+    // The plants in pots, last and in no list a save or the menu reads:
+    // they are the Plant form's Potted category (`tree::Pot`), whose pots
+    // this code still lays out (the user, 2026-11-18).
     Potted,
     Basket,
     WindowBox,
     Trellis,
-    Painting,
-    Portrait,
 }
 
-/// Every kind, in the order of [`Kind`], with the name a save or another
-/// program calls it by.
-pub const KINDS: [(Kind, &str); 20] = [
+/// Every kind offered as furniture, in the order of [`Kind`], with the
+/// name a save or another program calls it by. The plants in pots, which
+/// follow them in [`Kind`], are not: they are plants now.
+pub const KINDS: [(Kind, &str); 16] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
@@ -92,23 +96,18 @@ pub const KINDS: [(Kind, &str); 20] = [
     (Kind::Chandelier, "chandelier"),
     (Kind::Sconce, "sconce"),
     (Kind::Bed, "bed"),
-    (Kind::Potted, "potted"),
-    (Kind::Basket, "basket"),
-    (Kind::WindowBox, "windowbox"),
-    (Kind::Trellis, "trellis"),
     (Kind::Painting, "painting"),
     (Kind::Portrait, "portrait"),
 ];
 
 /// The kinds in the groups a list of them is shown in, each kind with
 /// what it is called there.
-pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
+pub const GROUPS: [(&str, &[(Kind, &str)]); 6] = [
     ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
     ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
     ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
     ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce")]),
     ("Beds", &[(Kind::Bed, "Bed")]),
-    ("Plants in pots", &[(Kind::Potted, "Potted plant"), (Kind::Basket, "Hanging basket"), (Kind::WindowBox, "Window box"), (Kind::Trellis, "Trellis with a climber")]),
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
 ];
 
@@ -315,7 +314,8 @@ impl Furniture {
             books: self.books.clamp(0, 100),
             count: self.count.clamp(0, MOST_COUNT),
             choice: self.choice.clamp(0, MOST_COUNT),
-            second: self.second.clamp(0, MOST_COUNT),
+            // (a plant in a pot may have none: see `pots::BARE`)
+            second: self.second.clamp(if self.planted() { BARE } else { 0 }, MOST_COUNT),
             ..self
         }
     }

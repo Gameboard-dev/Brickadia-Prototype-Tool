@@ -49,6 +49,12 @@ pub const PLANTS: [(Plant, &str); 11] = [
 /// The tallest a plant in a pot is grown, in cells, however tall its box is.
 pub const MOST_PLANT: f64 = 120.0;
 
+/// The plant setting (`Furniture::second`) of a pot with nothing in it: a
+/// bare pot, basket or window box, which the Plant form's Potted category
+/// offers as its plant "None" (the user, 2026-11-18). Not a place in
+/// [`PLANTS`], which grows at its end.
+pub const BARE: i32 = -1;
+
 /// The furniture colour a part of a plant has (see `tree`'s numbers):
 /// wood and stems one colour, the three greens two, and whatever else it
 /// has (petals, a second petal, hearts, fruit) the two flower colours.
@@ -62,9 +68,11 @@ pub(super) fn plant_colour(shade: u8) -> u8 {
     }
 }
 
-/// Which plant a piece has: the one its setting names, or one its seed picks.
-fn plant_of(r: &Room) -> Plant {
-    match r.f.second {
+/// Which plant a piece has: the one its setting names, one its seed
+/// picks, or none for a bare pot.
+fn plant_of(r: &Room) -> Option<Plant> {
+    Some(match r.f.second {
+        BARE => return None,
         n if n >= 1 && n as usize <= PLANTS.len() => PLANTS[n as usize - 1].0,
         // (a basket or a window box is given what trails or flowers, and a pot anything)
         _ => {
@@ -75,7 +83,7 @@ fn plant_of(r: &Room) -> Plant {
             };
             from[((r.set.more * from.len() as f64) as usize).min(from.len() - 1)]
         }
-    }
+    })
 }
 
 /// A plant grown with its foot at `foot`, as large as fits within
@@ -225,8 +233,9 @@ pub(super) fn potted(r: &mut Room) {
     let wide = share(w.min(d), if shape == 4 { 0.45 } else { 0.6 }, 3, w.min(d));
     let (x, y) = (centred(lo[0], hi[0], wide), centred(lo[1], hi[1], wide));
     let soil = pot(r, [x.0, y.0, lo[2]], [x.1, y.1, lo[2] + tall], shape);
-    let plant = plant_of(r);
-    grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, soil as f64 - 1.0), lo, hi);
+    if let Some(plant) = plant_of(r) {
+        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, soil as f64 - 1.0), lo, hi);
+    }
 }
 
 /// A hanging basket: a bowl hung by two rods from a bar under a hook on
@@ -258,8 +267,9 @@ pub(super) fn basket(r: &mut Room) {
     r.block([x.0, mid.0, hi[2] - 2], [x.1, mid.1, hi[2] - 1], RIM);
     let hook = centred(lo[0], hi[0], 1);
     r.block([hook.0, mid.0, hi[2] - 1], [hook.1, mid.1, hi[2]], RIM);
-    let plant = plant_of(r);
-    grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64 - 1.0), lo, [hi[0], hi[1], hi[2] - 2]);
+    if let Some(plant) = plant_of(r) {
+        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64 - 1.0), lo, [hi[0], hi[1], hi[2] - 2]);
+    }
 }
 
 /// A window box: a trough as long as its box, and plants along it.
@@ -275,7 +285,7 @@ pub(super) fn window_box(r: &mut Room) {
     r.block([lo[0], y.0, top - band], [hi[0], y.1, top], RIM);
     r.block([lo[0] + 1, y.0 + 1, top], [hi[0] - 1, y.1 - 1, top + 1], SOIL);
     // one plant for every stretch as long as the box is deep, each in its own length of the trough
-    let plant = plant_of(r);
+    let Some(plant) = plant_of(r) else { return };
     let n = ((w as f64 / d as f64).round() as i32).clamp(1, 12);
     let mut at = lo[0];
     for each in super::shared(w, n, false) {

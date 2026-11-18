@@ -604,7 +604,7 @@ fn rounded(p: DVec3) -> [f64; 3] {
     p.to_array().map(|v| (v * 1000.0).round() / 1000.0)
 }
 
-/// Refuses added points on any form but grass, where they are the touches
+/// Refuses added points on any form but a lawn, where they are the touches
 /// of its brush. They were removed from every other form, which they pulled
 /// out of shape, because they gave bad results there (and a save of another
 /// form with any is refused: see `ReadError::PullsOffGrass`).
@@ -612,7 +612,7 @@ fn lawn_only(spec: &Spec) -> Result<(), String> {
     if spec.is_grass() {
         Ok(())
     } else {
-        Err("only grass (form tree, kind grass) takes added points, as the touches of its brush on the ground; no other form has them".into())
+        Err("only a lawn (form landscape) takes added points, as the touches of its brush on the ground; no other form has them".into())
     }
 }
 
@@ -843,8 +843,13 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let form = crate::state::Menu::of(spec.form);
             // (a form given no size is the size the editor starts one at: see `state::usual_sizes`)
             crate::state::usual_sizes(form, &mut spec, |key| settings.contains_key(key));
-            // (and a hedge, reeds or grass given no line and no length lies three times as long as it reaches to a side, as `State::lay_tree` lays it)
-            if form == crate::state::Menu::Plant && brickloft_core::tree::Tree::lies_along(spec.tree.kind) && !settings.contains_key("stretch") && spec.points.len() < 2 {
+            // (and a hedge, reeds or a lawn given no line and no length lies three times as long as it reaches to a side, as `State::lay_tree` lays it)
+            let along = match form {
+                crate::state::Menu::Plant => brickloft_core::tree::Tree::lies_along(spec.tree.kind),
+                crate::state::Menu::Landscape => true,
+                _ => false,
+            };
+            if along && !settings.contains_key("stretch") && spec.points.len() < 2 {
                 spec.stretch.x = brickloft_core::tree::HEDGE_LENGTH;
             }
             if form == crate::state::Menu::Imported && spec.import.name.is_empty() {
@@ -968,19 +973,28 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         }
         "randomize_lawn" => {
             let at = index(&forms)?;
-            if !(forms[at].0.form == brickloft_core::spec::Form::Tree && forms[at].0.tree.kind == brickloft_core::tree::Kind::Grass) {
-                return Err("that form is not a patch of grass: Randomize makes a landscape of a lawn".into());
+            let lawn = &forms[at].0;
+            if lawn.form != brickloft_core::spec::Form::Landscape {
+                return Err("that form is not a landscape: Randomize makes a landscape of a lawn (form `landscape`)".into());
             }
+            // (each from the lawn's own settings, where the last press left them, if not given)
             let seed = match arguments.get("seed") {
-                None | Some(Value::Null) => state.landscape + 1,
+                None | Some(Value::Null) => lawn.grass.landscape + 1,
                 Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
             };
             let density = match arguments.get("foliage") {
-                None | Some(Value::Null) => state.foliage as i64,
+                None | Some(Value::Null) => lawn.grass.foliage as i64,
                 Some(given) => given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?,
+            };
+            let facing = match arguments.get("facing") {
+                None | Some(Value::Null) => None,
+                Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
             };
             if at > 0 {
                 state.activate(at - 1);
+            }
+            if let Some(facing) = facing {
+                state.spec.grass.facing = facing;
             }
             let made = state.randomize_lawn(seed, density as i32)?;
             // (every plant is built before the workspace is told: Claude is given brick counts and boxes, which a plant still waiting has none of)
@@ -990,7 +1004,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let names = brickloft_core::tree::KINDS;
             let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
             let mut told = workspace(state);
-            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
+            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
             return Ok(told.to_string());
         }
         other => return Err(format!("Unknown tool: {other}")),
@@ -1066,11 +1080,28 @@ mod tests {
         assert!(crate::CLAUDE_ADDRESS.starts_with(&format!("http://127.0.0.1:{PORT}/")));
     }
 
+    /// The plants in pots left Furniture for the Plant form's Potted
+    /// category (the user, 2026-11-18): asked for as furniture, each is
+    /// refused with where it went, and as a plant it is made.
+    #[test]
+    fn a_plant_in_a_pot_asked_for_as_furniture_is_told_where_it_went() {
+        let mut state = State::new();
+        for kind in ["potted", "basket", "windowbox", "trellis"] {
+            let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": kind } }), || 0.0).unwrap_err();
+            assert!(refused.contains("Potted category") && refused.contains("tree = potted"), "{kind}: {refused}");
+            apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": kind } }), || 0.0).unwrap_or_else(|e| panic!("{kind}: {e}"));
+            assert!(state.problem.is_none() && !state.built.bricks.is_empty(), "{kind}");
+        }
+    }
+
     #[test]
     fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
         let mut state = State::new();
         let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
-        apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+        // (grass is no plant any more: it is told where a lawn is now)
+        let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap_err();
+        assert!(refused.contains("form = landscape"), "{refused}");
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
         let said: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 7, "foliage": 40 }), || 0.0).unwrap()).unwrap();
         let made = &said["landscape"];
         let plants = made["plants"].as_array().unwrap();
@@ -1078,8 +1109,12 @@ mod tests {
         assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 9.0)));
         // every plant is in the workspace told, built: the lawn first, then a form for each
         let forms = said["forms"].as_array().unwrap();
-        let built = forms.iter().filter(|form| form["settings"]["tree"].as_str().is_some_and(|tree| !tree.starts_with("grass")) && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
-        assert!(forms[0]["settings"]["tube"] == "true" && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
+        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
+        // (its raised ponds on: the sixth of its own settings)
+        let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
+        assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
+        // its fall faces the view: the camera's heading, rounded to 5 degrees, kept in the lawn for the next press
+        assert!(made["facing"].as_i64().is_some_and(|facing| facing % 5 == 0), "{made}");
         // the same seed again: the same landscape, its plants in place of the last ones and no more forms than before
         let again: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 7, "foliage": 40 }), || 0.0).unwrap()).unwrap();
         assert!(again["landscape"]["plants"] == made["plants"] && again["landscape"]["plants_replaced"] == plants.len() && again["forms"].as_array().unwrap().len() == forms.len());
@@ -1260,11 +1295,31 @@ mod tests {
     #[test]
     fn a_form_added_with_no_points_stands_where_the_editor_would_put_it() {
         let mut state = State::new();
-        for form in ["arch pointed", "circle", "spline", "bezier", "sphere", "revolve", "pyramid", "cube"] {
+        for form in ["arch pointed", "arch conic", "circle", "spline", "spline pulled", "sphere", "revolve", "pyramid", "cube"] {
             let said = apply(&mut state, "add_form", &json!({ "settings": { "form": form } }), || 0.0);
             assert!(said.is_ok(), "{form}: {said:?}");
             assert!(!state.built.bricks.is_empty(), "{form} was added with no bricks");
         }
+    }
+
+    /// The Bézier form and the Parabolic arch went on 2026-11-18: the one is
+    /// Spline's Bézier mode, `spline pulled`, and the other the Conic arch at
+    /// weight 1. Asked for by their old names, they are refused with the new.
+    #[test]
+    fn a_bezier_and_a_parabolic_arch_are_refused_with_what_to_send_instead() {
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let mut state = State::new();
+        let bezier = apply(&mut state, "add_form", &json!({ "settings": { "form": "bezier" } }), || 0.0).unwrap_err();
+        assert!(bezier.contains("form = spline pulled"), "{bezier}");
+        let parabolic = apply(&mut state, "add_form", &json!({ "settings": { "form": "arch parabolic" } }), || 0.0).unwrap_err();
+        assert!(parabolic.contains("form = arch conic"), "{parabolic}");
+        // the Bézier mode, with a pull for each point, and told as what it is
+        let pulled = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "spline pulled", "points": [[-7.5, 0.5, 0.5], [0.5, 0.5, 12.5], [8.5, 0.5, 0.5]], "weights": [1, 3, 1] } }), || 0.0).unwrap());
+        assert_eq!((pulled["forms"][0]["settings"]["form"].as_str(), state.form, state.pulled), (Some("spline pulled"), crate::state::Menu::Spline, true));
+        // a Conic arch: two feet and its control, its weight the second of three
+        let conic = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch conic", "points": [[-11.5, 0.5, 0.5], [0.5, 0.5, 20.5], [12.5, 0.5, 0.5]], "weights": [1, 2, 1] } }), || 0.0).unwrap());
+        assert_eq!((conic["forms"][0]["settings"]["form"].as_str(), state.conic(), state.spec.weights[1]), (Some("arch conic"), true, 2.0));
+        assert!(!state.built.bricks.is_empty() && state.problem.is_none());
     }
 
     #[test]
@@ -1277,12 +1332,12 @@ mod tests {
         assert_eq!((state.spec.form, state.spec.maze), (brickloft_core::spec::Form::Maze, Maze::default()));
         assert_eq!((state.spec.radius, state.spec.thick, state.spec.rise), (USUAL_SIZE.0, USUAL_SIZE.1, Some(USUAL_HEIGHT)));
         assert_eq!((state.paint.mode, &state.paint.colours), (Mode::Pattern, &crate::paint::maze_palettes("none")[0]));
-        assert_eq!(added["forms"][0]["settings"]["maze"], "theta,6,4,0,1,270,0,0,0");
+        assert_eq!(added["forms"][0]["settings"]["maze"], "theta,6,4,0,1,270,0,0,0,0");
         assert!(added["forms"][0]["bricks"].as_u64().unwrap() > 300, "{}", added["forms"][0]);
         let plain = state.built.bricks.len();
         // changed: more rings, a floor and the way through, which is painted the third colour
         let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,8,6,2,9,90,2,1,0", "radius": 160 } }), || 0.0).unwrap());
-        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 8, divisions: 6, grow: 2, seed: 9, entrance: 90, floor: 2, solution: true, hedge: false });
+        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 8, divisions: 6, grow: 2, seed: 9, entrance: 90, floor: 2, solution: true, hedge: false, path: false });
         assert!(changed["forms"][0]["bricks"].as_u64().unwrap() as usize > plain);
         let way = crate::paint::WAY;
         assert!(state.painted().iter().filter(|b| b.1 == Some(way)).count() > 10, "the way through is not in its colour");
@@ -1294,15 +1349,19 @@ mod tests {
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4,4,0,2,0,0,0,1", "radius": 70, "thick": 6, "rise": 14 } }), || 0.0).unwrap();
         assert_eq!(state.forms()[0].1.colours, crate::paint::maze_palettes("hedge")[0]);
         assert!(state.forms()[0].0.maze.hedge && state.built.bricks.len() > 3000, "{} bricks of hedge", state.built.bricks.len());
+        // and its footpath, in the stones' colours after the hedge's sixteen
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4,4,0,2,0,0,0,1,1" } }), || 0.0).unwrap();
+        let stones = crate::paint::path_colours();
+        assert!(state.forms()[0].0.maze.path && state.forms()[0].1.colours.len() == 16 && state.painted().iter().filter(|b| b.1.is_some_and(|c| stones.contains(&c))).count() > 50);
         // colours given are kept
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4" }, "colour": { "mode": "pattern", "colours": ["#101010", "#f0f0f0", "#ff0000"] } }), || 0.0).unwrap();
         assert_eq!(state.forms()[0].1.colours, vec![[16, 16, 16], [240, 240, 240], [255, 0, 0]]);
         // what is no maze is refused; numbers out of range are brought within it; and one too large or too narrow is refused with the workspace as it was
-        for bad in [json!("hexagons"), json!("theta,minus one"), json!("theta,1,2,3,4,5,6,7,8,9"), json!(""), json!("theta\nradius = 900")] {
+        for bad in [json!("hexagons"), json!("theta,minus one"), json!("theta,1,2,3,4,5,6,1,0,0,0"), json!(""), json!("theta\nradius = 900")] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": bad } }), || 0.0).is_err(), "{bad} was accepted");
         }
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,-7,9999,-2,3,725,99,5,0", "radius": 60, "thick": 2 } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false });
+        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false, path: false });
         let before = state.forms();
         for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 }), "hedge"), (json!({ "radius": 1e9 }), "too large")] {
             let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": hostile }), || 0.0).unwrap_err();
@@ -1528,11 +1587,11 @@ mod tests {
             ("remove_pull_point", json!({ "index": 0, "added_point": 0 })),
         ] {
             let refused = apply(&mut state, tool, &arguments, || 0.0).unwrap_err();
-            assert!(refused.starts_with("only grass"), "{tool}: {refused}");
+            assert!(refused.starts_with("only a lawn"), "{tool}: {refused}");
             assert_eq!(state.forms(), now, "{tool} changed the workspace");
         }
-        // On grass they are the touches of its brush: one added, made to push further, and taken off.
-        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": "grass" } }), || 0.0).unwrap();
+        // On a lawn they are the touches of its brush: one added, made to push further, and taken off.
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "landscape" } }), || 0.0).unwrap();
         let foot = state.spec.points[0];
         let touched = said(apply(&mut state, "add_pull_point", &json!({ "index": 0, "at": foot.to_array(), "pulled_by": [12, 0, 3], "reach": 6 }), || 0.0).unwrap());
         assert_eq!(touched["forms"][0]["added_points"], json!([{ "at": rounded(foot), "pulled_by": [12.0, 0.0, 3.0] }]));

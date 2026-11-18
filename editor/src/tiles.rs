@@ -222,11 +222,11 @@ mod tests {
     /// A lawn of over a hundred thousand bricks, as the view takes it: each brick with a colour for its part.
     fn lawn(touches: &[(f64, f64)]) -> Vec<Drawn> {
         use brickloft_core::spec::{build, Form, Spec};
-        use brickloft_core::tree::{Kind, Tree};
+        use brickloft_core::grass::Grass;
         use brickloft_core::DVec3;
         let pulls = touches.iter().map(|(x, y)| (DVec3::new(*x, *y, 0.5), DVec3::new(20.0, 0.0, 7.0))).collect();
         // (dry: a pond's level is found from the whole of the ground)
-        let spec = Spec { form: Form::Tree, points: vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)], radius: 120.0, rise: Some(5.0), tree: Tree { count: 0, ..Tree::of(Kind::Grass) }, pulls, ..Spec::default() };
+        let spec = Spec { form: Form::Landscape, points: vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)], radius: 120.0, rise: Some(5.0), grass: Grass { water: 0, ..Grass::default() }, pulls, ..Spec::default() };
         let built = build(&spec).unwrap();
         built.bricks.iter().zip(&built.shades).map(|(b, shade)| (*b, [*shade, 100, 50])).collect()
     }

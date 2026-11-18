@@ -1,12 +1,18 @@
 use super::*;
 use crate::spec::{build, build_with, Form, Spec};
 use std::sync::Arc;
-use crate::tree::{ground, Kind, Sculpt};
+use crate::tree::{ground, Sculpt};
 
 /// Grass through `points`, reaching `spread` to each side, as a spec.
 fn along(points: &[(f64, f64)], spread: f64, closed: bool) -> Spec {
-    let (height, _) = Tree::usual_size(Kind::Grass);
-    Spec { form: Form::Tree, points: points.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: spread, rise: Some(height), closed, stretch: DVec3::ONE, tree: Tree { seed: 1, ..Tree::of(Kind::Grass) }, ..Spec::default() }
+    let (height, _) = USUAL_SIZE;
+    Spec { form: Form::Landscape, points: points.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: spread, rise: Some(height), closed, stretch: DVec3::ONE, grass: Grass::default(), ..Spec::default() }
+}
+
+/// The lawn `spec` with its own settings changed by `change`.
+fn with(mut spec: Spec, change: impl FnOnce(&mut Grass)) -> Spec {
+    change(&mut spec.grass);
+    spec
 }
 
 /// Where the bricks of the parts `wanted` are: the middle of each.
@@ -40,7 +46,7 @@ fn sculpted() -> Spec {
 #[test]
 #[ignore = "a measurement, not a check"]
 fn how_long_a_lawn_takes() {
-    for (name, spec) in [("24 touches", sculpted()), ("raised ponds and a stream", Spec { tube: true, ..two_hollows() }), ("a fall over a cliff", fall())] {
+    for (name, spec) in [("24 touches", sculpted()), ("raised ponds and a stream", with(two_hollows(), |g| g.raised = true)), ("a fall over a cliff", fall())] {
         let spec = spec.snapped();
         for threads in [Threads::ONE, Threads::available()] {
             // (from nothing: built as any form is, a lawn built a second time is the lawn kept from the first)
@@ -52,7 +58,7 @@ fn how_long_a_lawn_takes() {
 
 #[test]
 fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
-    let (height, spread) = Tree::usual_size(Kind::Grass);
+    let (height, spread) = USUAL_SIZE;
     let strip = along(&[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0)], spread, false);
     let flat = build(&strip).unwrap();
     // thin: nowhere taller than its blades and the soil under them
@@ -78,7 +84,7 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
     let tops: std::collections::HashSet<i32> = (-25..25).filter_map(|x| top_at(&flat, x as f64 + 0.5, 0.5)).collect();
     assert!(tops.len() >= 4, "the blades are all one height: {tops:?}");
     // thicker growth is more blades
-    let blades = |full: i32| build(&Spec { tree: Tree { fullness: full, ..strip.tree }, ..strip.clone() }).unwrap().bricks.len();
+    let blades = |full: i32| build(&with(strip.clone(), |g| g.thick = full)).unwrap().bricks.len();
     assert!(blades(100) > blades(0) * 3 / 2);
 
     // a point added and lifted raises the ground round it, by about as much, and leaves the far end alone
@@ -130,8 +136,8 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
 
 #[test]
 fn a_hollow_dug_below_the_waters_level_is_a_pond() {
-    let lawn = Spec { closed: true, depth: 6, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) };
-    let level = -(lawn.tree.count as f64);
+    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 5);
+    let level = -(lawn.grass.water as f64);
     // a hollow 10 deep, 22 wide: far deeper than the water stands (3 below the lawn)
     let dig = |amount: f64| Spec { pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, amount))], ..lawn.clone() };
     let pond = build(&dig(-10.0)).unwrap();
@@ -151,19 +157,24 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     let mean = |shades: &[u8]| { let these = bricks_of(&pond, shades); assert!(these.len() > 3, "no bricks of {shades:?}"); these.iter().map(|p| p.truncate().length()).sum::<f64>() / these.len() as f64 };
     let (bed, sand) = (mean(&[BED]), mean(&[SAND]));
     assert!(bed < sand && sand < 22.0, "the bed is {bed:.1} from the middle and the sand {sand:.1}");
-    let blades = bricks_of(&build(&Spec { depth: 1, ..dig(-10.0) }).unwrap(), &[LEAF, LEAF_DARK, LEAF_LIGHT]);
+    let blades = bricks_of(&build(&with(dig(-10.0), |g| g.reeds = 0)).unwrap(), &[LEAF, LEAF_DARK, LEAF_LIGHT]);
     let near = blades.iter().filter(|p| p.truncate().length() < sand - 3.0).count();
     assert!(blades.len() > 500);
     assert_eq!(near, 0, "grass growing in the water");
     // (a large one may stand out of shallow water)
     assert!(bricks_of(&pond, &[STONE]).iter().all(|p| p.z < level + 3.0));
     // reeds round the margin, more when asked for more, and none when asked for none
-    let reeds = |depth: i32| build(&Spec { depth, ..dig(-10.0) }).unwrap().bricks.iter().filter(|b| b.ext[2] >= 3 && b.min[2] + b.ext[2] > 12).count();
+    let reeds = |depth: i32| build(&with(dig(-10.0), |g| g.reeds = depth - 1)).unwrap().bricks.iter().filter(|b| b.ext[2] >= 3 && b.min[2] + b.ext[2] > 12).count();
     assert!(reeds(1) == 0 && reeds(4) > 0 && reeds(11) > reeds(4) * 2, "{} {} {}", reeds(1), reeds(4), reeds(11));
+    // and small: blades a cell wide of upright micro wedges, their heads too, as the user's "Smaller Pond Reeds" are (2026-11-18), and no taller than a player
+    let reedy = build(&with(dig(-10.0), |g| g.reeds = 10)).unwrap();
+    let heads: Vec<&crate::shapes::CellBrick> = reedy.bricks.iter().zip(&reedy.shades).filter(|(b, s)| **s == BED && b.min[2] as f64 > level + 1.0).map(|(b, _)| b).collect();
+    assert!(!heads.is_empty() && heads.iter().all(|b| b.ext[0] == 1 && b.ext[1] == 1 && b.mask != crate::shapes::CUBE), "a reed's head of whole cells, or wider than one");
+    assert!(reedy.bricks.iter().all(|b| b.min[2] + b.ext[2] <= 34), "a reed over 34 tall");
     // no water in a hollow that stops above the level, on a hill, or when water is switched off
     assert!(bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER, SAND, BED]).is_empty() || bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER]).is_empty());
     assert!(bricks_of(&build(&dig(8.0)).unwrap(), &[WATER]).is_empty());
-    assert!(bricks_of(&build(&Spec { tree: Tree { count: 0, ..lawn.tree }, ..dig(-10.0) }).unwrap(), &[WATER]).is_empty());
+    assert!(bricks_of(&build(&with(dig(-10.0), |g| g.water = 0)).unwrap(), &[WATER]).is_empty());
     // Digging the pond leaves the lawn far from it blade for blade as it was. (From its own level up: a patch with a pond in it is cut off at the pond's depth and not at its own level, so the underside of its soil, most of a cell, is built all over it where a flat lawn's is cut away.)
     let flat = build(&lawn).unwrap();
     // (as the cells it fills: the bricks are joined up a little differently, the fit having begun from another corner)
@@ -174,7 +185,7 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
 
 /// A lawn with a hill that has a hollow on it, and a hollow in the flat beside the hill.
 fn two_hollows() -> Spec {
-    let lawn = Spec { depth: 4, ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) };
+    let lawn = with(along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true), |g| g.reeds = 3);
     let touch = |x: f64, range: f64, amount: f64| (DVec3::new(x + 0.5, 0.5, 0.5), DVec3::new(range, 0.0, amount));
     Spec { pulls: vec![touch(-25.0, 34.0, 16.0), touch(-25.0, 16.0, -14.0), touch(30.0, 20.0, -10.0)], ..lawn }
 }
@@ -200,7 +211,7 @@ fn water_tops_along(built: &crate::spec::Built, from: f64, to: f64) -> std::coll
 
 #[test]
 fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_between_them() {
-    let (one, two) = (two_hollows(), Spec { tube: true, ..two_hollows() });
+    let (one, two) = (two_hollows(), with(two_hollows(), |g| g.raised = true));
     let (flat, stepped) = (build(&one).unwrap(), build(&two).unwrap());
     // one level: water only at the lawn's own, in the lower hollow
     // (a cell of water at a pond's very edge may be a cell lower, under the lip of its bank)
@@ -236,16 +247,16 @@ fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_be
     assert_eq!((&stepped.bricks, &stepped.shades), (&many.bricks, &many.shades));
     // one hollow in a flat lawn: two levels are the same bricks as one
     let single = Spec { pulls: two_hollows().pulls[2..].to_vec(), ..two_hollows() };
-    let (a, b) = (build(&single).unwrap(), build(&Spec { tube: true, ..single.clone() }).unwrap());
+    let (a, b) = (build(&single).unwrap(), build(&with(single.clone(), |g| g.raised = true)).unwrap());
     assert_eq!((&a.bricks, &a.shades), (&b.bricks, &b.shades));
     // a hollow on a hill with no lower water to run to: a pond up there, and no stream
-    let alone = build(&Spec { tube: true, pulls: two_hollows().pulls[..2].to_vec(), ..two_hollows() }).unwrap();
+    let alone = build(&with(Spec { pulls: two_hollows().pulls[..2].to_vec(), ..two_hollows() }, |g| g.raised = true)).unwrap();
     assert!(!water_tops_along(&alone, -30.0, -20.0).is_empty() && water_tops_along(&alone, -8.0, 100.0).is_empty(), "{:?}", water_tops_along(&alone, -8.0, 100.0));
 }
 
 #[test]
 fn a_pond_is_a_basin_as_deep_as_it_was_dug_with_water_down_to_its_bed() {
-    let lawn = Spec { closed: true, depth: 1, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) };
+    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
     for deep in [6.0, 10.0, 16.0] {
         let pond = build(&Spec { pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -deep))], ..lawn.clone() }).unwrap();
         // the cells over the pond's middle, from the top down: which part each is
@@ -266,8 +277,8 @@ fn a_pond_is_a_basin_as_deep_as_it_was_dug_with_water_down_to_its_bed() {
 
 /// Lawns of every sort: sculpted and dry; with ponds at two levels, a stream and as many reeds as there can be; a strip of tall rough grass along a bent line, leaning hard.
 fn lawns() -> Vec<(&'static str, Spec)> {
-    let rough = Spec { rise: Some(14.0), tree: Tree { bend: 100, fullness: 100, ..Tree::of(Kind::Grass) }, pulls: vec![(DVec3::new(4.5, 2.5, 0.5), DVec3::new(18.0, 0.0, 14.0)), (DVec3::new(-20.5, 2.5, 0.5), DVec3::new(14.0, 0.0, -9.0))], depth: 11, ..along(&[(-40.0, 0.0), (0.0, 12.0), (40.0, -8.0)], 14.0, false) };
-    vec![("sculpted", sculpted()), ("two levels", Spec { tube: true, depth: 11, ..two_hollows() }), ("rough", rough)]
+    let rough = with(Spec { rise: Some(14.0), pulls: vec![(DVec3::new(4.5, 2.5, 0.5), DVec3::new(18.0, 0.0, 14.0)), (DVec3::new(-20.5, 2.5, 0.5), DVec3::new(14.0, 0.0, -9.0))], ..along(&[(-40.0, 0.0), (0.0, 12.0), (40.0, -8.0)], 14.0, false) }, |g| (g.lean, g.thick, g.reeds) = (100, 100, 10));
+    vec![("sculpted", sculpted()), ("two levels", with(two_hollows(), |g| (g.raised, g.reeds) = (true, 10))), ("rough", rough)]
 }
 
 /// The cells a build's bricks have between them, each with the number of the brick that has it; a sloped brick has every cell of its box.
@@ -316,7 +327,7 @@ fn by_tile(built: &crate::spec::Built) -> std::collections::BTreeMap<[i32; 2], V
 #[test]
 fn a_touch_changes_the_bricks_of_the_tiles_it_reaches_and_of_no_other() {
     // (a dry lawn: a pond's level is found from the whole of the ground, and reeds stand where the water is)
-    let lawn = Spec { tree: Tree { count: 0, ..Tree::of(Kind::Grass) }, ..sculpted() };
+    let lawn = with(sculpted(), |g| g.water = 0);
     let (at, range) = (DVec3::new(-38.5, 20.5, 0.5), 14.0);
     let mut touched = lawn.clone();
     touched.pulls.push((at, DVec3::new(range, 0.0, 9.0)));
@@ -338,7 +349,7 @@ fn a_touch_changes_the_bricks_of_the_tiles_it_reaches_and_of_no_other() {
 
 #[test]
 fn the_ground_can_be_asked_its_height_its_slope_and_its_water() {
-    let spec = Spec { tube: true, ..two_hollows() }.snapped();
+    let spec = with(two_hollows(), |g| g.raised = true).snapped();
     let lawn = crate::spec::lawn(&spec).unwrap();
     let g = &lawn.ground;
     let at = |x: i32, y: i32| g.at(x, y).unwrap();
@@ -404,12 +415,12 @@ fn sized(long: f64, wide: f64, touches: usize) -> Spec {
 /// A spec's lawn laid with `lawn` holding what is kept of it, and from nothing.
 fn laid_from(lawn: &mut kept::Lawn, spec: &Spec, threads: Threads) -> Arc<Model> {
     let (lay, _) = crate::spec::tree_lay(spec, spec.points[0]).unwrap();
-    Model::laid(lawn, &spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius, &lay, spec.max_ext, threads)
+    Model::laid(lawn, &spec.grass, spec.points[0], spec.rise.unwrap(), spec.radius, &lay, spec.max_ext, threads)
 }
 
 fn fresh_of(spec: &Spec, threads: Threads) -> Arc<Model> {
     let (lay, _) = crate::spec::tree_lay(spec, spec.points[0]).unwrap();
-    Model::fresh(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius, &lay, spec.max_ext, threads)
+    Model::fresh(&spec.grass, spec.points[0], spec.rise.unwrap(), spec.radius, &lay, spec.max_ext, threads)
 }
 
 /// What a touch costs on lawns of three sizes, built from nothing and from what was kept of the build before: run by name with `--release -- --ignored --nocapture`.
@@ -419,13 +430,13 @@ fn where_a_touch_on_a_lawn_goes() {
     use std::time::Instant;
     for (name, long, wide, touches) in [("180 by 120", 180.0, 120.0, 24), ("300 by 240", 300.0, 240.0, 24), ("600 by 480", 600.0, 480.0, 24), ("600 by 480, 120 touches", 600.0, 480.0, 120)] {
         for levels in [1, 2] {
-            let spec = Spec { tube: levels == 2, ..sized(long, wide, touches) }.snapped();
+            let spec = with(sized(long, wide, touches), |g| g.raised = levels == 2).snapped();
             // one more touch, 20 in range, and the same lawn without it, turn about: each build is one touch's worth of change
             let mut touched = spec.clone();
             touched.pulls.push((DVec3::new(long / 4.0 + 0.5, wide / 5.0 + 0.5, 0.5), DVec3::new(20.0, 0.0, 7.0)));
             for threads in [Threads::available(), Threads::ONE] {
                 let whole = (0..5).map(|_| { let at = Instant::now(); std::hint::black_box(fresh_of(&touched, threads)); at.elapsed() }).min().unwrap();
-                let ground = (0..5).map(|_| { let (lay, _) = crate::spec::tree_lay(&touched, touched.points[0]).unwrap(); let at = Instant::now(); std::hint::black_box(Ground::new(&touched.tree, touched.points[0], touched.radius, &lay, threads)); at.elapsed() }).min().unwrap();
+                let ground = (0..5).map(|_| { let (lay, _) = crate::spec::tree_lay(&touched, touched.points[0]).unwrap(); let at = Instant::now(); std::hint::black_box(Ground::new(&touched.grass, touched.points[0], touched.radius, &lay, threads)); at.elapsed() }).min().unwrap();
                 let mut lawn = kept::Lawn::default();
                 laid_from(&mut lawn, &spec, threads);
                 let all = lawn.laid;
@@ -457,12 +468,12 @@ fn print_of(built: &crate::spec::Built) -> u64 {
 fn every_lawn() -> Vec<(String, Spec)> {
     let mut all: Vec<(String, Spec)> = lawns().into_iter().map(|(name, spec)| (name.to_string(), spec)).collect();
     all.push(("two hollows".into(), two_hollows()));
-    all.push(("tall".into(), Spec { rise: Some(40.0), depth: 6, ..sized(120.0, 90.0, 12) }));
-    all.push(("large, two levels".into(), Spec { tube: true, depth: 8, tree: Tree { seed: 5, count: 2, ..Tree::of(Kind::Grass) }, ..sized(300.0, 240.0, 40) }));
-    all.push(("closed".into(), Spec { depth: 5, pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }));
+    all.push(("tall".into(), with(Spec { rise: Some(40.0), ..sized(120.0, 90.0, 12) }, |g| g.reeds = 5)));
+    all.push(("large, two levels".into(), with(sized(300.0, 240.0, 40), |g| (g.raised, g.reeds, g.seed, g.water) = (true, 7, 5, 2))));
+    all.push(("closed".into(), Spec { grass: Grass { reeds: 4, ..Grass::default() }, pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }));
     // (and with cliffs: a fall, and hills steep enough for soil and for rock with ponds on and among them)
     all.push(("a fall".into(), fall()));
-    all.push(("steep hills".into(), Spec { tube: true, depth: 6, tree: Tree { seed: 9, baubles: 3, ..Tree::of(Kind::Grass) }, pulls: vec![touch(-28.0, 0.0, 26.0, 30.0, 0.0), touch(-28.0, 0.0, 9.0, -9.0, 0.0), touch(25.0, 2.0, 24.0, 16.0, 0.0), touch(25.0, -20.0, 14.0, -12.0, SHARP), touch(-2.0, 22.0, 12.0, 6.0, SHARP + FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }));
+    all.push(("steep hills".into(), Spec { grass: Grass { raised: true, reeds: 5, seed: 9, cliffs: 3, ..Grass::default() }, pulls: vec![touch(-28.0, 0.0, 26.0, 30.0, 0.0), touch(-28.0, 0.0, 9.0, -9.0, 0.0), touch(25.0, 2.0, 24.0, 16.0, 0.0), touch(25.0, -20.0, 14.0, -12.0, SHARP), touch(-2.0, 22.0, 12.0, 6.0, SHARP + FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }));
     all
 }
 
@@ -475,7 +486,7 @@ fn touch(x: f64, y: f64, range: f64, amount: f64, how: f64) -> (DVec3, DVec3) {
 
 /// A lawn 120 by 80 with a table 16 high in its west half, cut with a sharp edge so that its sides are cliffs; a hollow on the table near its east edge; and a hollow in the low ground to the east. Raised ponds are on and cliffs are at their middle setting, so the upper hollow's water goes over the cliff to the lower.
 fn fall() -> Spec {
-    Spec { tube: true, depth: 4, tree: Tree { seed: 3, baubles: 2, ..Tree::of(Kind::Grass) }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
+    Spec { grass: Grass { raised: true, reeds: 3, seed: 3, cliffs: 2, ..Grass::default() }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
 }
 
 /// The cells of a build that hold water, white water among them, and the stones that lie in it: a stone in the shallows where a stream comes into a pond may lie right across it, as one in a real stream does, and the water is no less one water for that.
@@ -512,10 +523,10 @@ fn reached(wet: &std::collections::HashSet<[i32; 3]>, from: [i32; 3]) -> std::co
 fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
     for (name, spec) in every_lawn().into_iter().filter(|(name, _)| name == "a fall" || name == "steep hills") {
         // (with no reeds, which are green too and may hang a leaf over a rock by the water)
-        let spec = Spec { depth: 1, ..spec }.snapped();
+        let spec = with(spec, |g| g.reeds = 0).snapped();
         let (lawn, built) = (crate::spec::lawn(&spec).unwrap(), build(&spec).unwrap());
         let g = &lawn.ground;
-        let (soil, rock) = STEEP[spec.tree.baubles as usize - 1];
+        let (soil, rock) = STEEP[spec.grass.cliffs as usize - 1];
         let (lo, hi) = g.cells();
         // how steep the sculpted ground is at a cell, by the cells to each side, as the lawn has it before its edge is made to wander (by up to 15 parts in 100 either way)
         let steep = |x: i32, y: i32| {
@@ -596,7 +607,7 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
         let cells: i32 = rock_bricks.iter().map(|b| b.ext[0] * b.ext[1] * b.ext[2]).sum();
         assert!(cells >= rock_bricks.len() as i32 * 3, "{name}: {cells} cells of rock in {} bricks", rock_bricks.len());
         // and with cliffs at none there is none of it, on the same ground
-        let plain = build(&Spec { tree: Tree { baubles: 0, ..spec.tree }, ..spec.clone() }).unwrap();
+        let plain = build(&with(spec.clone(), |g| g.cliffs = 0)).unwrap();
         assert!(!plain.shades.iter().any(|s| matches!(*s, CLIFF | ROCK | ROCK_DARK | ROCK_LIGHT | LEDGE)) || name == "a fall", "{name}: cliffs at none, and there is rock");
     }
 }
@@ -663,14 +674,14 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
     assert!(!drops.is_empty() && drops.iter().all(|d| *d < 2), "on a gentle slope the water comes down {:?} cells at a step", drops.iter().max());
     assert!(bricks_of(&built, &[FOAM]).is_empty() && (lo[0]..hi[0]).all(|x| (lo[1]..hi[1]).all(|y| g.at(x, y).unwrap().cliff == 0)));
     // and with raised ponds off, on the ground with the cliff: no water up on the table, and none coming down
-    let off = build(&Spec { tube: false, ..spec.clone() }).unwrap();
+    let off = build(&with(spec.clone(), |g| g.raised = false)).unwrap();
     assert!(wet_cells(&off).iter().all(|c| c[2] < 0) && bricks_of(&off, &[FOAM]).is_empty());
 }
 
 #[test]
 fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
     // two hills, one twice as high as the other, each with a hollow in its top, and a hollow in the low ground between them
-    let lawn = Spec { tube: true, depth: 1, tree: Tree { seed: 4, ..Tree::of(Kind::Grass) }, pulls: vec![touch(-38.0, 0.0, 30.0, 26.0, 0.0), touch(-38.0, 0.0, 12.0, -18.0, 0.0), touch(38.0, 0.0, 30.0, 13.0, 0.0), touch(38.0, 0.0, 12.0, -15.0, 0.0), touch(0.0, 22.0, 14.0, -8.0, 0.0)], ..along(&[(-75.0, -40.0), (75.0, -40.0), (75.0, 40.0), (-75.0, 40.0)], 4.0, true) };
+    let lawn = Spec { grass: Grass { raised: true, reeds: 0, seed: 4, ..Grass::default() }, pulls: vec![touch(-38.0, 0.0, 30.0, 26.0, 0.0), touch(-38.0, 0.0, 12.0, -18.0, 0.0), touch(38.0, 0.0, 30.0, 13.0, 0.0), touch(38.0, 0.0, 12.0, -15.0, 0.0), touch(0.0, 22.0, 14.0, -8.0, 0.0)], ..along(&[(-75.0, -40.0), (75.0, -40.0), (75.0, 40.0), (-75.0, 40.0)], 4.0, true) };
     let built = build(&lawn).unwrap();
     let level = |tops: &std::collections::BTreeSet<i32>| *tops.iter().next_back().unwrap_or_else(|| panic!("a hollow is dry"));
     // (the water over the middle of each hollow)
@@ -750,15 +761,15 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
         let count = (laid_from(&mut kept::Lawn::default(), &spec, Threads::ONE).ground.n[0] / TILE as usize + 2) * (fresh_of(&spec, Threads::ONE).ground.n[1] / TILE as usize + 2);
         let steps = comings_and_goings(&spec.pulls).len();
         for (k, pulls) in comings_and_goings(&spec.pulls).into_iter().enumerate() {
-            reused += (step(&mut lawn, &Spec { pulls, ..spec.clone() }, "touches", k) * 2 < count) as usize;
+            reused += (step(&mut lawn, &Spec { pulls, ..spec.clone() }, "touches", k) * 2 <= count) as usize;
         }
         // its settings: thicker, leaning, taller, more reeds and none, shorter bricks, and back to what it was; a touch after each
         let settings = [
-            Spec { tree: Tree { fullness: 90, ..spec.tree }, ..spec.clone() },
-            Spec { tree: Tree { bend: 80, ..spec.tree }, ..spec.clone() },
+            with(spec.clone(), |g| g.thick = 90),
+            with(spec.clone(), |g| g.lean = 80),
             Spec { rise: Some(spec.rise.unwrap() + 3.0), ..spec.clone() },
-            Spec { depth: 11, ..spec.clone() },
-            Spec { depth: 1, ..spec.clone() },
+            with(spec.clone(), |g| g.reeds = 10),
+            with(spec.clone(), |g| g.reeds = 0),
             Spec { max_ext: 6, ..spec.clone() },
             spec.clone(),
         ];
@@ -768,7 +779,9 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
             touched.pulls.push((spec.points[0] + DVec3::new(7.0, 3.0, 0.0), DVec3::new(9.0, 0.0, -6.0)));
             step(&mut lawn, &touched, "a touch after settings", k);
         }
-        // (and what was kept was used: most steps laid fewer than half the tiles)
+        // (and what was kept was used: most steps laid half the tiles or fewer. Fewer than half, until a stand of reeds
+        // became blades leaning several cells out (2026-11-18): the closed lawn's pond is where four tiles meet, and a touch
+        // on it now lays those four and their neighbours, 10 of 20, where the bulrushes it had kept it under half.)
         // (but for the tall grass, 40 high on a lawn 120 by 90: a blade there reaches 35 cells, so a tile is laid from most of the lawn and a touch anywhere reaches most tiles)
         assert!(reused * 3 >= steps || name == "tall", "{name}: {reused} steps of {steps} laid fewer than half of {count} tiles");
     }
@@ -777,7 +790,7 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
 #[test]
 fn a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches() {
     for levels in [1, 2] {
-        let spec = Spec { tube: levels == 2, depth: 6, ..sized(300.0, 240.0, 24) }.snapped();
+        let spec = with(sized(300.0, 240.0, 24), |g| (g.raised, g.reeds) = (levels == 2, 5)).snapped();
         let mut lawn = kept::Lawn::default();
         let first = laid_from(&mut lawn, &spec, Threads::available());
         let all = lawn.laid;
@@ -795,7 +808,7 @@ fn a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches() {
         laid_from(&mut lawn, &spec, Threads::available());
         assert!((1..=9).contains(&lawn.laid), "{levels} level(s): undoing a touch laid {} of {all} tiles", lawn.laid);
         // thicker grass: every tile that has grass, from the ground as it was
-        laid_from(&mut lawn, &Spec { tree: Tree { fullness: 80, ..spec.tree }, ..spec.clone() }, Threads::available());
+        laid_from(&mut lawn, &with(spec.clone(), |g| g.thick = 80), Threads::available());
         assert_eq!(lawn.laid, all);
     }
 }
@@ -807,7 +820,7 @@ fn a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches() {
 /// hand, as if they had been other reeds, and the tile must be laid again.
 #[test]
 fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
-    let spec = Spec { depth: 11, ..two_hollows() }.snapped();
+    let spec = with(two_hollows(), |g| g.reeds = 10).snapped();
     let mut lawn = kept::Lawn::default();
     laid_from(&mut lawn, &spec, Threads::ONE);
     let (at, were) = lawn.tiles.iter().find(|(_, tile)| !tile.stems.is_empty()).map(|(at, tile)| (*at, tile.stems.clone())).expect("no tile has a reed over it");
@@ -832,11 +845,12 @@ fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
 /// own level.
 #[test]
 fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() {
-    let were = [("sculpted", 0xd5a905604c89faedu64), ("rough", 0xd7e6a86f7bd9ad03), ("two hollows", 0x3832e3a0a7b80296), ("tall", 0x50ed6b8d59974b81), ("closed", 0x4e4f45365858131e)];
+    // (all five have reeds, and their numbers were taken again when the reeds became small blades, 2026-11-18: lawns without reeds are as they were)
+    let were = [("sculpted", 0x9dd45cc06fbb2af6u64), ("rough", 0x1db70ba700fe7adf), ("two hollows", 0xf3411e520106463a), ("tall", 0xc2c1fa38a910cb71), ("closed", 0xf33804bb22196ade)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
-        assert!(spec.tree.baubles == 0 && !spec.tube, "{name}");
+        assert!(spec.grass.cliffs == 0 && !spec.grass.raised, "{name}");
         assert_eq!(print_of(&build(spec).unwrap()), was, "{name}");
     }
 }
@@ -844,14 +858,14 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 #[test]
 fn what_is_kept_of_lawns_is_bounded_and_safe_to_build_from_on_several_threads_at_once() {
     // more lawns than are kept, each built, touched and built again, on six threads at once, two of them the same lawn: each build is the lawn built whole
-    let lawns: Vec<Spec> = (0..6).map(|n| Spec { tube: n % 2 == 0, depth: 4, tree: Tree { seed: 40 + (n as u64).min(4), ..Tree::of(Kind::Grass) }, ..sized(150.0, 100.0, 10) }.snapped()).collect();
+    let lawns: Vec<Spec> = (0..6).map(|n| with(sized(150.0, 100.0, 10), |g| (g.raised, g.reeds, g.seed) = (n % 2 == 0, 3, 40 + (n as u64).min(4))).snapped()).collect();
     std::thread::scope(|scope| {
         for spec in &lawns {
             scope.spawn(move || {
                 for (k, pulls) in comings_and_goings(&spec.pulls).into_iter().enumerate() {
                     let now = Spec { pulls, ..spec.clone() };
                     let (built, whole) = (build(&now).unwrap(), fresh_of(&now, Threads::ONE));
-                    assert!(built.bricks == whole.bricks && built.shades == whole.shades && built.solid.to_bits() == whole.volume.to_bits(), "step {k} of the lawn with seed {}", spec.tree.seed);
+                    assert!(built.bricks == whole.bricks && built.shades == whole.shades && built.solid.to_bits() == whole.volume.to_bits(), "step {k} of the lawn with seed {}", spec.grass.seed);
                     let (lawns, bytes) = kept::held();
                     assert!(lawns <= kept::MOST_LAWNS && bytes <= kept::MOST_BYTES, "{lawns} lawns kept, {bytes} bytes");
                 }
@@ -879,7 +893,7 @@ fn a_touch_on_a_large_lawn_is_quicker_from_what_was_kept() {
 
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
 fn plain(long: f64, wide: f64) -> Spec {
-    Spec { protrude: true, depth: 4, tree: Tree { seed: 1, baubles: 2, ..Tree::of(Kind::Grass) }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
+    Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..Grass::default() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
 }
 
 /// Not a test: landscapes of several seeds at three sizes, written as spec files to the folder named by `LAND_OUT`, to be drawn with the `form_picture` example. Run by name with `-- --ignored --nocapture`.
@@ -890,7 +904,7 @@ fn landscapes_to_look_at() {
     for (name, long, wide) in [("small", 80.0, 60.0), ("middling", 180.0, 120.0), ("large", 300.0, 240.0)] {
         for seed in 1..=10u64 {
             let lawn = land::settings(&plain(long, wide));
-            let made = land::compose(&lawn, seed);
+            let made = land::compose(&lawn, seed, None);
             let spec = Spec { pulls: made.pulls.clone(), ..lawn };
             let ground = crate::spec::lawn_ground(&spec).unwrap();
             let plants = land::planting(&ground, seed, 60);
@@ -906,7 +920,7 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
     for (name, long, wide, seeds) in [("small", 80.0, 60.0, 1..=8u64), ("middling", 180.0, 120.0, 1..=8), ("large", 300.0, 240.0, 1..=3)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
-            let made = land::compose(&lawn, seed);
+            let made = land::compose(&lawn, seed, None);
             // always a fall, of six cells or more; touches within what a lawn takes; ponds by the rule (one for every 9,000 cells and one more, from two to six)
             let tall = made.fall.unwrap_or_else(|| panic!("{name}, seed {seed}: no waterfall after {} tries", made.tries + 1));
             // (the patch reaches four cells past its outline each way)
@@ -925,11 +939,11 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
             let (low, high) = places.iter().filter(|p| p.covered).fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.height), high.max(p.height)));
             assert!(high >= 9.0 && low <= -5.0, "{name}, seed {seed}: the ground is from {low} to {high}");
             // the same seed is the same landscape, and another seed another
-            assert_eq!(land::compose(&lawn, seed), made, "{name}, seed {seed}");
-            assert!(land::compose(&lawn, seed + 100).pulls != made.pulls);
+            assert_eq!(land::compose(&lawn, seed, None), made, "{name}, seed {seed}");
+            assert!(land::compose(&lawn, seed + 100, None).pulls != made.pulls);
             // whatever touches the lawn had, and whatever its other settings: only its outline and its water are read
-            let other = Spec { pulls: vec![touch(3.0, 3.0, 9.0, 5.0, 0.0)], tree: Tree { fullness: 90, bend: 5, ..lawn.tree }, rise: Some(9.0), ..lawn.clone() };
-            assert_eq!(land::compose(&other, seed).pulls, made.pulls);
+            let other = with(Spec { pulls: vec![touch(3.0, 3.0, 9.0, 5.0, 0.0)], rise: Some(9.0), ..lawn.clone() }, |g| (g.thick, g.lean) = (90, 5));
+            assert_eq!(land::compose(&other, seed, None).pulls, made.pulls);
             if seed == 1 {
                 // and built, it is the same bricks on one thread and on five
                 let (one, five) = (build_with(&spec, true, Threads::ONE).unwrap(), build_with(&spec, true, Threads::forced(5)).unwrap());
@@ -938,10 +952,38 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
         }
     }
     // a patch with no room for a fall is given touches all the same, and is said to have none; one that is no lawn at all is given nothing
-    let tiny = land::compose(&plain(12.0, 12.0), 1);
+    let tiny = land::compose(&plain(12.0, 12.0), 1, None);
     assert!(tiny.fall.is_none() && !tiny.pulls.is_empty(), "{tiny:?}");
     // (a patch 20 across, 28 with its reach to each side, is the least that has one)
-    assert!((1..=6).all(|seed| land::compose(&plain(20.0, 20.0), seed).fall.is_some()));
+    assert!((1..=6).all(|seed| land::compose(&plain(20.0, 20.0), seed, None).fall.is_some()));
+}
+
+/// Given the way the view looks, the fall is composed facing it: uphill
+/// (from its lower pond to its table) is that way, near it on the first
+/// tries and round the patch on the last (docs/plan/plants.md §5.3.1).
+/// And the same facing is the same landscape, which is what lets another
+/// press of Randomize keep the view the first was made for.
+#[test]
+fn the_fall_faces_the_view_it_was_composed_for() {
+    let lawn = land::settings(&plain(180.0, 120.0));
+    let mut near = 0;
+    let mut all = 0;
+    for seed in 1..=10u64 {
+        for facing in [0, 90, 200, 315] {
+            let made = land::compose(&lawn, seed, Some(facing));
+            assert!(made.fall.is_some(), "seed {seed} facing {facing}: no fall");
+            // the table is the second touch and the lower pond the fourth (see `laid_out`)
+            let way = (made.pulls[1].0 - made.pulls[3].0).truncate();
+            let around = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0][made.tries as usize];
+            let off = (way.y.atan2(way.x).to_degrees() - (facing as f64 + around)).rem_euclid(360.0);
+            assert!(off.min(360.0 - off) < 6.0, "seed {seed} facing {facing}: uphill is {:.0} degrees, after {} tries", way.y.atan2(way.x).to_degrees(), made.tries);
+            assert_eq!(land::compose(&lawn, seed, Some(facing)), made);
+            near += (made.tries <= 4) as usize;
+            all += 1;
+        }
+    }
+    // (most within 50 degrees of the view: the later tries are for a patch with room one way only)
+    assert!(near * 4 >= all * 3, "{near} of {all} within 50 degrees");
 }
 
 #[test]
@@ -949,7 +991,7 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
     use crate::tree::Kind;
     for seed in 1..=5u64 {
         let lawn = land::settings(&plain(180.0, 120.0));
-        let spec = Spec { pulls: land::compose(&lawn, seed).pulls, ..lawn }.snapped();
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
         let ground = crate::spec::lawn_ground(&spec).unwrap();
         let plants = land::planting(&ground, seed, 100);
         let tree = |kind: Kind| matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::Cherry | Kind::Pine | Kind::ScotsPine);

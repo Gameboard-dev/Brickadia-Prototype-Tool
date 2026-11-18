@@ -1,5 +1,5 @@
-//! A maze's bricks: its walls, its floor and the strip that marks the way
-//! through.
+//! A maze's bricks: its walls, its floor, the footpath along its
+//! corridors and the strip that marks the way through.
 //!
 //! The walls are one flat outline, every ring wall and spoke of it
 //! together, fitted by the outline fitter as a circle's band or an arch
@@ -38,6 +38,37 @@ pub const WALL: u8 = 1;
 /// has it: its own seventh number is given the first's colour (see
 /// [`sheet`]).
 pub const SOLUTION: u8 = 7;
+/// The colour number of the first stone of a footpath (see
+/// [`Walls::footpath`]); the stones take this and the seven after it, in
+/// turn. A hedge's own parts and the strip have 0 to 7, so the stones come
+/// after them, and a hedge maze's colours are sixteen (the editor's
+/// `paint::maze_palettes`). With only eight, a stone takes a colour of the
+/// hedge's (see `pattern::colour_of`).
+pub const PATH: u8 = 8;
+
+/// How a footpath's stones are laid: separate stones with ground between
+/// them, scattered along the corridors, and not stones laid edge to edge
+/// filling them, which the user judged too close and hugging the hedges
+/// (2026-11-18). Middles about nine cells apart with a gap of three give
+/// stones of about 22 cells, five across, measured on the usual maze. The
+/// corridors between the hedges' footprints there are 16 to 18 cells
+/// wide, and less the margins ([`PATH_MARGIN`]) and half a gap each side
+/// they take one stone across or two side by side: a line of stones, not
+/// a paving. Middles eight apart with a margin of two, tried first, put
+/// three or four small stones across, which read as gravel. A gap of three
+/// is a stride from stone to stone and no more, so the path is still a
+/// path. As uneven as the stepping stones a curve is laid in start, so
+/// that they are not all one size. The seed is the maze's own.
+const PATH_STONES: crate::pattern::Stones = crate::pattern::Stones { size: 9.0, gap: 3.0, uneven: 0.5, seed: 0 };
+/// How far the ground the stones are laid on keeps from a hedge's
+/// footprint, in cells. The stones keep half their gap further in, so
+/// their edges are four and a half from it, and the fitter's half cell
+/// still leaves the two clear cells of [`PATH_CLEAR`]: a strip of bare
+/// ground (or floor) along the hedge's foot.
+const PATH_MARGIN: f64 = 3.0;
+/// The cells round a hedge's footprint no stone may have a brick in: two
+/// to every side, along a row, a column or a diagonal.
+const PATH_CLEAR: i32 = 2;
 /// The colour number of the strip in a maze of plain walls, which then
 /// needs three colours and not eight: the floor's, the walls' and this.
 /// (With three colours the last number of eight would share the walls'
@@ -99,6 +130,8 @@ pub struct Walls {
     hedge: Option<Arc<Model>>,
     /// the strip that marks the way through, if it is marked
     strip: Option<Stroke>,
+    /// the seed of the footpath's stones, if it has a footpath
+    path: Option<u64>,
     /// the cells of the ground it covers
     min: [i32; 2],
     max: [i32; 2],
@@ -159,7 +192,9 @@ impl Walls {
             let line: Vec<DVec3> = layout.route().into_iter().map(|p| p.extend(0.0)).collect();
             Stroke::new(&line, half, false, Some(0.0))
         });
-        Ok(Walls { layout, low, floor: maze.floor, height: height as i32, hedge, strip, min, max })
+        // (a hedge maze's alone: see `Maze::path`)
+        let path = (maze.path && maze.hedge).then_some(maze.seed);
+        Ok(Walls { layout, low, floor: maze.floor, height: height as i32, hedge, strip, path, min, max })
     }
 
     /// The box the maze fills, in cells.
@@ -231,8 +266,190 @@ impl Walls {
         whole
     }
 
-    /// Negative inside the maze's walls, floor or strip; near a face, no
-    /// more than the distance to it.
+    /// Negative in the maze's corridors, the ground a footpath may cover:
+    /// inside its outside wall's outer face and outside every wall. (Clear
+    /// of the hedges' own cells too, which only their fit knows: see
+    /// [`Walls::footpath`].)
+    fn corridors(&self, p: DVec2) -> f64 {
+        self.layout.ground(p).max(-self.layout.wall(p))
+    }
+
+    /// The footpath: stepping stones, one flat layer a cell thick in the
+    /// corridors, in the layer the hedges stand in, on the floor if there
+    /// is one (the user, 2026-11-18). The stones are separate, with ground
+    /// between them, and keep off the hedges' foot (see [`PATH_STONES`]);
+    /// between them is the floor if there is one and nothing if not, as
+    /// under the rest of the maze. They run along every corridor, through
+    /// the room in the middle and the way in. With the way through marked,
+    /// the stones it crosses are in the strip's colour, a trail to follow,
+    /// and no strip is laid: a strip running on across the ground between
+    /// the stones would be a second path.
+    ///
+    /// The stones are laid by the code that lays stepping stones on any
+    /// flat form (`pattern::lay_stones`), over the corridors held off the
+    /// hedge's footprint as its region, and not by a laying of their own.
+    /// The footprint is every cell any of the hedge's bricks stands over,
+    /// at any height, so a tuft that leans out over a corridor keeps the
+    /// stones from under it.
+    fn footpath(&self, seed: u64, hedge: &[CellBrick], opts: &Opts, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>) -> Fit {
+        // The footprint on a grid over the maze's box and a few cells more,
+        // since a tuft may lean out past the rim beside the way in.
+        let pad = PATH_CLEAR + 4;
+        let (lo, hi) = ([self.min[0] - pad, self.min[1] - pad], [self.max[0] + pad, self.max[1] + pad]);
+        let wide = (hi[0] - lo[0]) as usize;
+        let index = |x: i32, y: i32| (x >= lo[0] && y >= lo[1] && x < hi[0] && y < hi[1]).then(|| (x - lo[0]) as usize + wide * (y - lo[1]) as usize);
+        let mut foot = vec![false; wide * (hi[1] - lo[1]) as usize];
+        for b in hedge {
+            for k in 0..b.ext[0] * b.ext[1] {
+                if let Some(i) = index(b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]) {
+                    foot[i] = true;
+                }
+            }
+        }
+        let on_foot = |x: i32, y: i32| index(x, y).is_some_and(|i| foot[i]);
+        // The cells kept clear round it: those within two of a cell on its edge.
+        let mut clear = vec![true; foot.len()];
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+            if !on_foot(x, y) || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(dx, dy)| on_foot(x + dx, y + dy)) {
+                continue;
+            }
+            for (dx, dy) in (-PATH_CLEAR..=PATH_CLEAR).flat_map(|dy| (-PATH_CLEAR..=PATH_CLEAR).map(move |dx| (dx, dy))) {
+                if let Some(i) = index(x + dx, y + dy) {
+                    clear[i] = false;
+                }
+            }
+        }
+        // How far each corner of the grid is from the footprint: 0 at a
+        // corner of one of its cells, and from there the least over the
+        // corners round it of theirs and the step to them, in two sweeps,
+        // one forwards and one back (a chamfer distance: a step along a
+        // row is 1 and across a diagonal the root of 2, so it is over the
+        // true distance by at most a twelfth, a sixth of a cell at the
+        // margin).
+        // https://en.wikipedia.org/wiki/Distance_transform
+        let corners = wide + 1;
+        let rows = (hi[1] - lo[1] + 1) as usize;
+        let mut near = vec![f64::INFINITY; corners * rows];
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|(x, y)| on_foot(*x, *y)) {
+            let k = (x - lo[0]) as usize + corners * (y - lo[1]) as usize;
+            for corner in [k, k + 1, k + corners, k + corners + 1] {
+                near[corner] = 0.0;
+            }
+        }
+        let diagonal = std::f64::consts::SQRT_2;
+        for k in 0..near.len() {
+            let (x, y) = (k % corners, k / corners);
+            let mut best = near[k];
+            if x > 0 {
+                best = best.min(near[k - 1] + 1.0);
+            }
+            if y > 0 {
+                best = best.min(near[k - corners] + 1.0);
+                if x > 0 {
+                    best = best.min(near[k - corners - 1] + diagonal);
+                }
+                if x + 1 < corners {
+                    best = best.min(near[k - corners + 1] + diagonal);
+                }
+            }
+            near[k] = best;
+        }
+        for k in (0..near.len()).rev() {
+            let (x, y) = (k % corners, k / corners);
+            let mut best = near[k];
+            if x + 1 < corners {
+                best = best.min(near[k + 1] + 1.0);
+            }
+            if y + 1 < rows {
+                best = best.min(near[k + corners] + 1.0);
+                if x + 1 < corners {
+                    best = best.min(near[k + corners + 1] + diagonal);
+                }
+                if x > 0 {
+                    best = best.min(near[k + corners - 1] + diagonal);
+                }
+            }
+            near[k] = best;
+        }
+        // (between the corners of a cell, as the four make it; off the grid, as far as its edge is)
+        let far = pad as f64;
+        let distance = |p: DVec2| {
+            let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
+            if x < lo[0] || y < lo[1] || x >= hi[0] || y >= hi[1] {
+                return far;
+            }
+            let (u, v) = (p.x - x as f64, p.y - y as f64);
+            let k = (x - lo[0]) as usize + corners * (y - lo[1]) as usize;
+            (near[k] * (1.0 - u) + near[k + 1] * u) * (1.0 - v) + (near[k + corners] * (1.0 - u) + near[k + corners + 1] * u) * v
+        };
+        // (a cell of the footprint is outside, by half a cell, whatever the rest says)
+        let region = |p: DVec2| if on_foot(p.x.floor() as i32, p.y.floor() as i32) { 0.5 } else { self.corridors(p).max(PATH_MARGIN - distance(p)) };
+        let settings = crate::pattern::Stones { seed, ..PATH_STONES };
+        let (mut laid, mut numbers) = (Vec::new(), Vec::new());
+        let fit = crate::pattern::lay_stones(&region, &settings, 2, self.min, self.max, self.low + self.floor, 1, opts, &mut laid, &mut numbers);
+        // The fitter may reach half a cell past a stone's outline, which
+        // is kept further than that from the hedge; should a brick still
+        // reach into a cell kept clear, a block is cut into rows of the
+        // cells it has outside them and a sloped brick is left out.
+        let allowed = |x: i32, y: i32| index(x, y).is_none_or(|i| clear[i]);
+        let mut kept: Vec<(CellBrick, u8)> = Vec::new();
+        for (brick, number) in laid.into_iter().zip(numbers) {
+            let cells = (0..brick.ext[0] * brick.ext[1]).map(|k| (brick.min[0] + k % brick.ext[0], brick.min[1] + k / brick.ext[0]));
+            if cells.clone().all(|(x, y)| allowed(x, y)) {
+                kept.push((brick, number));
+            } else if brick.mask == CUBE {
+                for y in brick.min[1]..brick.min[1] + brick.ext[1] {
+                    let mut x = brick.min[0];
+                    while x < brick.min[0] + brick.ext[0] {
+                        let run = (x..brick.min[0] + brick.ext[0]).take_while(|x| allowed(*x, y)).count() as i32;
+                        if run > 0 {
+                            kept.push((CellBrick { mask: CUBE, min: [x, y, brick.min[2]], ext: [run, 1, brick.ext[2]] }, number));
+                        }
+                        x += run.max(1);
+                    }
+                }
+            }
+        }
+        // Which stone each brick is of: the one whose middle is nearest
+        // it, since a stone is the ground nearer its middle than any
+        // other's, drawn in by half the gap. A stone the way through
+        // crosses anywhere, or comes within a gap of, is in the strip's
+        // colour, all of it. (Crossed alone, the strip ran down the gap
+        // between two stones side by side or across the margin at a turn
+        // and marked neither, and a grid maze's trail was in four pieces.)
+        let mut on_way: Vec<bool> = Vec::new();
+        let mut of: Vec<usize> = Vec::new();
+        if let Some(strip) = &self.strip {
+            let stones = crate::pattern::stones(&region, self.min, self.max, &settings);
+            let square = |p: DVec2| ((p.x / settings.size).floor() as i32, (p.y / settings.size).floor() as i32);
+            let mut held: std::collections::HashMap<(i32, i32), Vec<usize>> = std::collections::HashMap::new();
+            for (n, stone) in stones.iter().enumerate() {
+                held.entry(square(stone.at)).or_default().push(n);
+            }
+            on_way = vec![false; stones.len()];
+            for (brick, _) in &kept {
+                let middle = DVec2::new(brick.min[0] as f64 + brick.ext[0] as f64 / 2.0, brick.min[1] as f64 + brick.ext[1] as f64 / 2.0);
+                let (i, j) = square(middle);
+                let nearest = (i - 1..=i + 1).flat_map(|a| (j - 1..=j + 1).map(move |b| (a, b))).filter_map(|key| held.get(&key)).flatten().copied().min_by(|a, b| stones[*a].at.distance(middle).total_cmp(&stones[*b].at.distance(middle)));
+                let n = nearest.unwrap_or(usize::MAX);
+                of.push(n);
+                let crossed = (0..brick.ext[0] * brick.ext[1]).any(|k| strip.eval(DVec3::new((brick.min[0] + k % brick.ext[0]) as f64 + 0.5, (brick.min[1] + k / brick.ext[0]) as f64 + 0.5, 0.0)) < settings.gap);
+                if crossed && n != usize::MAX {
+                    on_way[n] = true;
+                }
+            }
+        }
+        for (n, (brick, number)) in kept.into_iter().enumerate() {
+            bricks.push(brick);
+            // (the stones' own numbers, 0 to 7, as the path's; the way through's stones the strip's)
+            shades.push(if of.get(n).is_some_and(|s| on_way.get(*s) == Some(&true)) { SOLUTION } else { number + PATH });
+        }
+        fit
+    }
+
+    /// Negative inside the maze's walls, floor, footpath or strip; near a
+    /// face, no more than the distance to it. (The footpath as its
+    /// corridors, the hedges' cells not taken out of it.)
     pub fn distance(&self, p: DVec3) -> f64 {
         let flat = p.truncate();
         let slab = |d: f64, from: i32, deep: i32| d.max(from as f64 - p.z).max(p.z - (from + deep) as f64);
@@ -246,6 +463,9 @@ impl Walls {
         }
         if let Some(strip) = &self.strip {
             best = best.min(slab(strip.eval(flat.extend(0.0)), top, 1));
+        }
+        if self.path.is_some() {
+            best = best.min(slab(self.corridors(flat), top, 1));
         }
         best
     }
@@ -261,60 +481,73 @@ impl Walls {
     /// one thread would (see [`crate::par`]).
     pub fn built(&self, mosaic: Option<&Mosaic>, wedges: bool, max_ext: i32, threads: Threads) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
         let opts = Opts { brick_cost: 0.0, max_ext, wedges, threads };
-        let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-        let (mut solid, mut error) = (0.0, 0.0);
+        // (the bricks, their colour numbers, and the volumes of the maze and of where they disagree)
+        let mut out: (Vec<CellBrick>, Vec<u8>, f64, f64) = (Vec::new(), Vec::new(), 0.0, 0.0);
         let top = self.low + self.floor;
         // an outline pushed up through `deep` cells from `from`, in one colour
-        let mut lay = |fit: &Fit, from: i32, deep: i32, shade: u8| {
+        let lay = |out: &mut (Vec<CellBrick>, Vec<u8>, f64, f64), fit: &Fit, from: i32, deep: i32, shade: u8| {
             for piece in &fit.pieces {
                 let mut at = 0;
                 while at < deep {
                     let run = (deep - at).min(max_ext.max(1));
-                    bricks.push(CellBrick { mask: prism(piece.mask), min: [piece.x, piece.y, from + at], ext: [piece.w, piece.h, run] });
-                    shades.push(shade);
+                    out.0.push(CellBrick { mask: prism(piece.mask), min: [piece.x, piece.y, from + at], ext: [piece.w, piece.h, run] });
+                    out.1.push(shade);
                     at += run;
                 }
             }
-            solid += fit.solid * deep as f64;
-            error += fit.error * deep as f64;
+            out.2 += fit.solid * deep as f64;
+            out.3 += fit.error * deep as f64;
         };
         if self.floor > 0 {
-            lay(&fit_planar(&|x, y| self.layout.ground(DVec2::new(x, y)), self.min, self.max, &opts), self.low, self.floor, FLOOR);
+            lay(&mut out, &fit_planar(&|x, y| self.layout.ground(DVec2::new(x, y)), self.min, self.max, &opts), self.low, self.floor, FLOOR);
         }
-        // (the strip before the walls, which may be laid another way: the order of a maze's bricks is floor, strip, walls)
+        // (A hedge is fitted before it is laid, since the footpath is kept
+        // from under its bricks; it is laid last, in its place in the order
+        // of a maze's bricks: floor, footpath, strip, walls.)
+        let hedge = self.hedge.as_ref().map(|hedge| {
+            let (lo, hi) = hedge.bounds();
+            let (min, max) = ((lo - 1.0).floor().to_array().map(|v| v as i32), (hi + 1.0).ceil().to_array().map(|v| v as i32));
+            let fit = crate::fit_volume::fit_volume(&|p| hedge.eval(p), min, max, &crate::fit_volume::Opts { max_ext, wedges, stretch: true, threads });
+            let (solid, error) = (fit.solid, fit.error);
+            let (grown, colours) = hedge.colour(fit.bricks, max_ext, threads);
+            (grown, colours, solid, error)
+        });
+        if let (Some(seed), Some((grown, ..))) = (self.path, &hedge) {
+            let fit = self.footpath(seed, grown, &opts, &mut out.0, &mut out.1);
+            out.2 += fit.solid;
+            out.3 += fit.error;
+        }
+        // (the strip before the walls, which may be laid another way: the order of a maze's bricks is floor, footpath, strip, walls)
+        // (With a footpath the way through is the stones the strip crosses, in its colour, and there is no strip: see `footpath`.)
         let mosaic = mosaic.filter(|mosaic| wrapped(mosaic));
-        if let Some(strip) = &self.strip {
+        if let (Some(strip), None) = (&self.strip, self.path) {
             let shade = if self.hedge.is_some() || mosaic.is_some() { SOLUTION } else { PLAIN_SOLUTION };
-            lay(&fit_planar(&|x, y| strip.eval(DVec3::new(x, y, 0.0)), self.min, self.max, &opts), top, 1, shade);
+            lay(&mut out, &fit_planar(&|x, y| strip.eval(DVec3::new(x, y, 0.0)), self.min, self.max, &opts), top, 1, shade);
         }
-        match &self.hedge {
-            Some(hedge) => {
-                let (lo, hi) = hedge.bounds();
-                let (min, max) = ((lo - 1.0).floor().to_array().map(|v| v as i32), (hi + 1.0).ceil().to_array().map(|v| v as i32));
-                let fit = crate::fit_volume::fit_volume(&|p| hedge.eval(p), min, max, &crate::fit_volume::Opts { max_ext, wedges, stretch: true, threads });
-                let (grown, colours) = hedge.colour(fit.bricks, max_ext, threads);
-                bricks.extend(grown);
+        match hedge {
+            Some((grown, colours, solid, error)) => {
+                out.0.extend(grown);
                 // (a hedge has nothing of the last number, which is the strip's)
-                shades.extend(colours.into_iter().map(|shade| if shade == SOLUTION { WALL } else { shade }));
-                solid += fit.solid;
-                error += fit.error;
+                out.1.extend(colours.into_iter().map(|shade| if shade == SOLUTION { WALL } else { shade }));
+                out.2 += solid;
+                out.3 += error;
             }
             None => {
                 let fit = self.fitted(&opts);
                 match mosaic {
                     Some(mosaic) => {
                         for (brick, shade) in self.patterned(&fit, mosaic, &opts) {
-                            bricks.push(brick);
-                            shades.push(shade);
+                            out.0.push(brick);
+                            out.1.push(shade);
                         }
-                        solid += fit.solid * self.height as f64;
-                        error += fit.error * self.height as f64;
+                        out.2 += fit.solid * self.height as f64;
+                        out.3 += fit.error * self.height as f64;
                     }
-                    None => lay(&fit, top, self.height, WALL),
+                    None => lay(&mut out, &fit, top, self.height, WALL),
                 }
             }
         }
-        (bricks, shades, solid, error)
+        out
     }
 
     /// The walls' fit, cut into courses and coloured by a pattern wrapped

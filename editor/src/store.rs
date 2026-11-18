@@ -69,7 +69,11 @@ const FORM: &str = "[arcs form]";
 /// up whenever what a save holds changes in a way an older reader would
 /// misread, and a save of any other version is refused (see [`forms_in`]).
 /// 2: furniture without styles, and no rule programs (2026-11-17).
-pub const VERSION: u32 = 2;
+/// 3: the lawn a form of its own, `landscape`, with its settings in a
+/// `grass` line where they were kept in a plant's (2026-11-18). A save of
+/// 2 is refused whole and not read across, as the user decided: its lawns
+/// say `tree = grass`, which no plant is now.
+pub const VERSION: u32 = 3;
 const VERSION_LINE: &str = "[brickloft save ";
 
 
@@ -417,9 +421,8 @@ mod tests {
         // saved before they had cliffs: one whose colours the user had taken
         // down to eight did not come back as it was saved.
         let mut state = crate::state::State::new();
-        state.form = crate::state::Menu::Plant;
+        state.form = crate::state::Menu::Landscape;
         state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Grass);
         let sets = crate::paint::palettes("grass");
         assert!(sets.iter().all(|set| set.len() == 14) && state.paint.colours == sets[0]);
         for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200]).collect(), sets[2].to_vec()] {
@@ -468,11 +471,12 @@ mod tests {
         let mut state = crate::state::State::new();
         state.refresh(|| 0.0);
         let text = describe(&state.forms());
-        assert!(text.starts_with("[brickloft save 2]\n") && unpack(text.as_bytes(), false).is_ok());
-        // a save from before the line, a single form's text from before saves held the workspace, and a later version's
-        let earlier = text.replacen("[brickloft save 2]\n", "", 1);
-        let later = text.replacen("[brickloft save 2]", "[brickloft save 9]", 1);
-        for (bytes, says) in [(earlier.as_str(), "earlier"), ("form = sphere\nradius = 9", "earlier"), (later.as_str(), "later version")] {
+        assert!(text.starts_with("[brickloft save 3]\n") && unpack(text.as_bytes(), false).is_ok());
+        // a save from before the line, a single form's text from before saves held the workspace, a save of version 2 (the last before the Landscape form), and a later version's
+        let earlier = text.replacen("[brickloft save 3]\n", "", 1);
+        let two = text.replacen("[brickloft save 3]", "[brickloft save 2]", 1);
+        let later = text.replacen("[brickloft save 3]", "[brickloft save 9]", 1);
+        for (bytes, says) in [(earlier.as_str(), "earlier"), ("form = sphere\nradius = 9", "earlier"), (two.as_str(), "earlier version"), (later.as_str(), "later version")] {
             assert!(unpack(bytes.as_bytes(), false).is_err_and(|why| why.contains(says)), "{bytes}");
         }
     }

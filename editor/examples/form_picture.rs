@@ -77,12 +77,12 @@ fn main() {
     // (a mesh's own colours, where it has them)
     let own = own.or_else(|| brickloft_editor::import::paint_of(&spec).map(|paint| paint.colours.iter().map(|c| c.map(f64::from)).collect()));
     // a pond's water last and seen through, as the editor draws it (ice more solid); and a glazed form's panes the same, as glass
-    let pond = spec.form == brickloft_core::spec::Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass;
+    let pond = spec.form == brickloft_core::spec::Form::Landscape;
     let glazed = brickloft_core::glass::glazed(&spec);
     let water = |n: usize| (pond && built.shades.get(n) == Some(&brickloft_core::tree::WATER)) || (glazed && built.shades.get(n) == Some(&brickloft_core::glass::PANE));
     let order = (0..built.bricks.len()).filter(|n| !water(*n)).chain((0..built.bricks.len()).filter(|n| water(*n)));
     for (n, brick) in order.map(|n| (n, &built.bricks[n])) {
-        canvas.solid = if !water(n) { 1.0 } else if glazed { 0.5 } else if spec.fill { 0.75 } else { 0.41 };
+        canvas.solid = if !water(n) { 1.0 } else if glazed { 0.5 } else if spec.grass.frozen { 0.75 } else { 0.41 };
         if let Some(shade) = built.shades.get(n) {
             canvas.brick = match &own {
                 Some(set) => set[brickloft_core::pattern::colour_of(*shade, set.len())],

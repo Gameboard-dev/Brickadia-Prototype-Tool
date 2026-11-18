@@ -1,4 +1,4 @@
-//! The comma settings of a save (`tree`, `bloom`, `furniture`, `maze`,
+//! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
 //! `mosaic`, `stones`, `glass`, `import`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
@@ -11,8 +11,8 @@
 //! three ways: by [`Write`] to write them, by [`Read`] to read them, and by
 //! [`Names`] to name them in an error. A value is in one place, so the
 //! three cannot disagree. (The test
-//! `every_setting_is_read_from_its_place_in_a_version_2_line` pins each
-//! place to what a version-2 save holds there.)
+//! `every_setting_is_read_from_its_place_in_a_version_3_line` pins each
+//! place to what a version-3 save holds there.)
 //!
 //! A visitor is a trait with three plain structs and no trait objects: a
 //! setting is read once a line, and generic calls cost nothing at that rate.
@@ -30,11 +30,12 @@ use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
 use crate::glass::{Glass, BARS};
+use crate::grass::Grass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
 use crate::pattern::{Mosaic, Stones, STYLES};
-use crate::tree::{Bloom, Tree, FLOWERS};
+use crate::tree::{Bloom, Pot, Tree, FLOWERS};
 
 /// What a comma setting's values are done with, one at a time, in order.
 pub(super) trait Values {
@@ -218,6 +219,10 @@ impl Setting for Tree {
     const KEY: &'static str = "tree";
     const LEAST: usize = 1;
     fn start(first: &str, line: usize) -> Result<Tree, ReadError> {
+        // (grass is a form of its own, with settings of its own: told so, and not that there is no such plant)
+        if first == "grass" {
+            return Err(ReadError::Moved { line, setting: "tree", word: first.to_string(), now: "a lawn is the Landscape form: `form = landscape`, with its settings in `grass`" });
+        }
         Ok(Tree::of(word_of(&crate::tree::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
@@ -239,6 +244,61 @@ impl Setting for Tree {
         Ok(())
     }
     fn finish(self, _: usize) -> Result<Tree, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A plant in a pot (see [`Pot`]): the pot's shape, the plant in it (-1
+/// for none), the pot's height in tenths, and a trellis's lattice,
+/// microbricks between slats, climber and how much the climber covers.
+impl Setting for Pot {
+    const KEY: &'static str = "pot";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Pot, ReadError> {
+        Ok(Pot::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.whole("shape", &mut self.shape)?;
+        v.whole("plant", &mut self.plant)?;
+        v.whole("height", &mut self.height)?;
+        v.whole("lattice", &mut self.lattice)?;
+        v.whole("slats", &mut self.slats)?;
+        v.whole("climber", &mut self.climber)?;
+        v.whole("cover", &mut self.cover)
+    }
+    fn finish(self, _: usize) -> Result<Pot, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A lawn (the Landscape form): which lawn, how thickly its blades grow
+/// and how far they lean (0 to 100), how far below it water stands, how
+/// readily steep ground is a cliff, whether it has raised ponds, how
+/// thickly reeds stand round its water (0 to 10), whether its water is
+/// ice, whether its blades are walked through, and what Randomize last
+/// made of it: how thickly it planted, the landscape's number, and the
+/// way its fall faces in degrees (-1 for none yet).
+impl Setting for Grass {
+    const KEY: &'static str = "grass";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Grass, ReadError> {
+        Ok(Grass::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.seed("seed", &mut self.seed)?;
+        v.whole("thick", &mut self.thick)?;
+        v.whole("lean", &mut self.lean)?;
+        v.whole("water", &mut self.water)?;
+        v.whole("cliffs", &mut self.cliffs)?;
+        v.flag("raised", &mut self.raised)?;
+        v.whole("reeds", &mut self.reeds)?;
+        v.flag("frozen", &mut self.frozen)?;
+        v.flag("passable", &mut self.passable)?;
+        v.whole("foliage", &mut self.foliage)?;
+        v.seed("landscape", &mut self.landscape)?;
+        v.whole("facing", &mut self.facing)
+    }
+    fn finish(self, _: usize) -> Result<Grass, ReadError> {
         Ok(self.clamped())
     }
 }
@@ -276,6 +336,10 @@ impl Setting for Furniture {
     const KEY: &'static str = "furniture";
     const LEAST: usize = 1;
     fn start(first: &str, line: usize) -> Result<Furniture, ReadError> {
+        // (the plants in pots are the Plant form's now: told so, and not that there is no such piece)
+        if ["potted", "basket", "windowbox", "trellis"].contains(&first) {
+            return Err(ReadError::Moved { line, setting: "furniture", word: first.to_string(), now: "plants in pots are the Plant form's Potted category: `form = tree` with `tree = potted` (or basket, windowbox, trellis) and the pot in `pot`" });
+        }
         Ok(Furniture::of(word_of(&crate::furniture::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
@@ -302,8 +366,8 @@ impl Setting for Furniture {
 
 /// A maze: which kind, how many rings, the cells of its first ring, how
 /// they grow outwards, which maze, where its way in is (degrees), how thick
-/// its floor is, and whether its way through is marked and its walls are
-/// hedge.
+/// its floor is, whether its way through is marked, whether its walls are
+/// hedge, and whether a footpath fills its corridors.
 impl Setting for Maze {
     const KEY: &'static str = "maze";
     const LEAST: usize = 1;
@@ -319,7 +383,8 @@ impl Setting for Maze {
         v.whole("entrance", &mut self.entrance)?;
         v.whole("floor", &mut self.floor)?;
         v.flag("solution", &mut self.solution)?;
-        v.flag("hedge", &mut self.hedge)
+        v.flag("hedge", &mut self.hedge)?;
+        v.flag("path", &mut self.path)
     }
     fn finish(self, _: usize) -> Result<Maze, ReadError> {
         Ok(self.clamped())

@@ -65,11 +65,18 @@ pub struct Maze {
     pub solution: bool,
     /// whether the walls are hedge (see [`crate::tree`]) and not built
     pub hedge: bool,
+    /// Whether a footpath of separate stepping stones runs along the
+    /// corridors between the hedges, a cell thick at their foot and kept
+    /// off it (see [`walls::Walls`]). A
+    /// hedge maze's alone: the user asked for it there (2026-11-18), and a
+    /// built wall's colours have no room for the stones' (see
+    /// [`walls::PATH`]).
+    pub path: bool,
 }
 
 impl Default for Maze {
     fn default() -> Self {
-        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false }
+        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false, path: false }
     }
 }
 
@@ -87,8 +94,22 @@ pub const MOST_FLOOR: i32 = 8;
 /// The height of a wall when none is given, in cells: a little over a
 /// player's own, so that the maze cannot be seen over.
 pub const USUAL_HEIGHT: f64 = 30.0;
-/// The radius and wall thickness a maze starts at.
-pub const USUAL_SIZE: (f64, f64) = (120.0, 4.0);
+/// The radius and wall thickness a maze starts at. Six rings at 144 are
+/// 24 apart, a corridor 19 wide between walls 5 thick. They were 120 and
+/// 4, a corridor 16 wide; the user asked on 2026-11-18 for slightly
+/// thicker walls and slightly wider gaps between rings. The radius grows
+/// and not the number of rings, which would change the maze and not its
+/// proportions.
+pub const USUAL_SIZE: (f64, f64) = (144.0, 5.0);
+/// The thickness a maze's walls are given when they become hedge, if they
+/// are thinner: four cells over the least a hedge can be ([`LEAST_HEDGE`]).
+/// They started at the least and looked thin beside the corridors, and at
+/// 8 still did (the user, 2026-11-18). At 10 the usual maze's corridors
+/// are 14 wide between the clipped faces, and 15 or more at 99 places in
+/// 100 where the leaves stand out, against a player 13 wide; it is also
+/// the thickest the usual maze's hedge can be at single microbricks (12 is
+/// over [`walls::MOST_HEDGE`], and would be built at a coarser size).
+pub const USUAL_HEDGE: f64 = LEAST_HEDGE + 4.0;
 /// The least open width a corridor, or a cell between two spokes, may
 /// have, in cells. Under this the walls on either side are within a cell
 /// or two of touching and the fit of one runs into the other.

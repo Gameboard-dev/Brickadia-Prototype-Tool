@@ -325,9 +325,21 @@ $`R = (64 + 16)/8 = 10`$, a flatter arc of a larger circle.
 The other arch kinds are formulas between the same feet (`arch` in
 `curves.rs`). A pointed arch is two arcs meeting at a point at the top,
 each centred on the line between the feet. A triangular arch is two straight
-sides. An elliptical arch is half an ellipse. A parabolic arch is
-$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: at
-the middle $`z = s`$, and at the feet, where $`x = \pm L/2`$, $`z = 0`$. A
+sides. An elliptical arch is half an ellipse. A conic arch is the
+three-point Bézier curve (see [Bézier](#bézier) below), from one foot to the
+other and pulled towards a control point between them, with the weight of
+the middle point as its one setting. At weight 1 it is a parabola, and with
+no control given (as an arch with two feet alone has) it is the parabola
+$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: its
+control is then $`2s`$ above the middle of the feet, since a three-point
+Bézier crowns at $`w H / (1 + w)`$ of its control's height $`H`$. This was
+the Parabolic type until 2026-11-18, when the conic took its place in the
+list. Under weight 1 the conic is part of an ellipse, and over 1 part of a
+hyperbola whose sides straighten towards a triangle; with the control where
+the feet's tangents meet and the weight the cosine of half the arc's angle,
+it is an exact arc of a circle. A high weight sharpens the crown but also
+straightens the sides, so it cannot make a Gothic point, which is two arcs:
+the Pointed type. A
 catenary arch is the shape of a hanging chain turned upside down,
 $`z = s - a\,(\cosh(x/a) - 1)`$. The number $`a`$ sets how sharply the chain
 curves, and no formula gives it directly from the rise, so the program finds
@@ -348,7 +360,9 @@ points are unevenly spread.
 
 ### Bézier
 
-A Bézier curve does not pass through its points. Each point pulls the curve
+A spline in its Bézier mode (the Spline form's **Curve** set to Bézier;
+saved as `form = spline pulled`) is a Bézier curve, which does not pass
+through its points. Each point pulls the curve
 towards itself, and the curve passes near them as a blend. Brickloft uses the
 rational form, with a weight $`w_i`$ for each point $`P_i`$
 (`rational_bezier` in `curves.rs`):
@@ -2230,8 +2244,13 @@ x(t) = \frac{a\,H}{2.7}\left(1 - (1 - t)^{2.7}\right)
 
 to one side of its foot, where $`a`$ is the slope at the foot, set by
 **Lean** up to 0.85. The slope is $`a\,(1 - t)^{1.7}`$, which is steepest
-at the foot and zero at the top. The trunk is swollen at the foot to about
-1.7 times its width higher up, and hardly tapers above that.
+at the foot and zero at the top. The trunk swells slightly at the foot, by
+0.3 of its thickness, and tapers by a fifth from foot to crown; a coconut
+palm's trunk is "slender and slightly swollen at the base"
+([World Agroforestry](https://apps.worldagroforestry.org/treedb/AFTPDFS/Cocos_nucifera.PDF)).
+A date palm swells by three quarters of its thickness, as every palm did
+before 2026-11-18: made a near column, it looked worse to the user on the
+pictures.
 
 The trunk is eight-sided. Its section is taken level and not square to the
 lean, so four of its eight faces lie on the grid's own planes at any lean
@@ -2505,7 +2524,7 @@ one cell outside the plain arch at the most, on any face, and the
 opening keeps its shape. Measured on arches 60 across, 10 thick and 12
 deep, the opening of a round arch is 46 wide and 25 high plain and 45 by
 25 as hedge, a pointed arch's 48 by 44 and 47 by 45, and a parabolic
-arch's 36 by 25 and 37 by 25.
+arch's (now the conic arch at weight 1) 36 by 25 and 37 by 25.
 
 The band is enlarged by that cell because of what was measured without
 it. Held inside the band itself, as a hedge's tufts are held inside its
@@ -2644,7 +2663,9 @@ any outline. It is a surface. Under the blades is a skin of soil two
 cells thick in a colour of its own, so that a patch set on a floor leaves
 no gap and a hill is closed on top. Under a hill there is nothing.
 
-Grass is the one plant that is not fitted. A lawn is a height field with
+A lawn is the Landscape form, with settings of its own
+(`grass::Grass`): it was a kind of plant until 2026-11-18, and kept its
+settings in fields meant for other forms. It is not fitted. A lawn is a height field with
 things standing on it: the ground has one height at each place, so every
 brick can be written down from that height, as a bookcase's are from its
 size (section 7.12). It was first grown as the other plants are, soil,
@@ -2825,11 +2846,21 @@ the surface down.
 A stone is a low dome up to five cells across and two high, lying on
 the bed. Reeds
 stand where the ground is within 2.6 of the water's level, as thickly as
-asked. A reed is a bulrush laid out by rule: a stem one cell wide that
-leans by a cell half way up, a brown head three cells across with its
-four corners sloped and a slope at each end, the stem's tip above the
-head, and a leaf that arches away from the foot. A reed that would stand
-in another is left out. Stones and reeds are placed by numbers worked out
+asked. Each place a reed stands has a stand of three to six blades,
+built after the user's "Smaller Pond Reeds" prefab: 154 micro wedges in
+a stand 23 by 24 cells and 32 tall. A blade is a strip one cell wide
+that leans out from the middle of its stand. It rises in runs of cells,
+each a little over half as tall as the one under it (12, 7, 4, 2, 1 for
+one 26 tall), and steps a cell outwards at the top of each, so it goes
+up straight and curves over. Each run is two upright micro wedges side
+by side, the lower one full at its foot and the upper one full at its
+head, so the strip slants smoothly from one cell to the next. The
+lowest run is the darker green, and one blade in three ends in a brown
+head of runs of 2, 2 and 1. A blade that would stand in another, or in
+the bank, is left out. Until 2026-11-18 a reed was a bulrush with a head
+three cells across, which the user found much too large beside the
+blades of grass. The Plant form's Reeds keep their own size, set by the
+form's Height and spread, and are not changed. Stones and reeds are placed by numbers worked out
 from where they are, so digging a pond leaves the lawn round it as it
 was.
 
@@ -2953,13 +2984,20 @@ order:
 | Mounds | one for every 6,000 cells, from 1 to 7 |
 
 Each hill, pond and mound is set at the place, of twelve tried, that is
-furthest from everything already there. The fall is placed first, and
-which way is uphill comes from the seed.
+furthest from everything already there. The fall is placed first. Uphill
+is the way the editor's view looks when Randomize is first pressed,
+rounded to 5 degrees, so the table is beyond the fall and its cliff faces
+the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn
+keeps that facing, and every later press composes for it. Over MCP it can
+be given; with none, which way is uphill comes from the seed.
 
 The ground is then made, which takes a millisecond or two, and looked
 at. If no stream on it comes down six cells or more, the fall is
 composed again, up to ten times: with a higher table, then turned to
-face another way, then smaller. Each try uses the seed and the number of
+face another way, then smaller. Facing a view, the tries turn by 0, +25,
+-25, +50, -50, +80 and -80 degrees from it and then round the patch, by
+180, +130 and -130, so a patch with room one way only still gets its
+fall; with no view, by 2.4 radians a try. Each try uses the seed and the number of
 the try, so one seed always ends at one landscape. A patch under about
 28 cells across has no room, and is told so.
 
@@ -3146,14 +3184,52 @@ over the whole length if that is shorter. A broadleaf trunk of thickness
 $`g`$ at height $`z`$ has the size
 
 ```math
-g\,\bigl(1 + 0.36\,\rho\,e^{-z / 2.2g}\bigr)
+g\,\bigl(1 + f\,\rho\,e^{-z / h g}\bigr)
 ```
 
-with $`\rho`$ the kind's share of roots, so it widens to its foot by a
-third at most, over about twice its own thickness of height. Buttress
-roots are ridges 0.3 of the trunk thick that run down that flare from no
-higher than half way to the fork, and a kind with $`\rho < 0.7`$ has
-none. A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
+with $`\rho`$ the kind's share of roots, and $`f`$ and $`h`$ the kind's
+flare and the thicknesses of height it dies away over. Buttress roots are
+ridges 0.3 of the trunk thick that run down that flare (no higher than
+half way to the fork) and out along the ground, and a kind with
+$`\rho < 0.7`$ has none. Each kind's foot was set on pictures the user
+judged on 2026-11-18:
+
+| Kind | $`f`$ | $`h`$ | Ridges reach, thicknesses out | Ridges start, thicknesses up | Foot laid |
+|---|---|---|---|---|---|
+| Oak | 0.36 | 2.2 | 1.1 to 1.25 | 2.4 to 3.4 | sloped |
+| Beech | 0.22 | 2.2 | none | none | sloped |
+| Cherry | 0.22 | 1.5 | 1.1 to 1.25 | 1.6 to 2.2 | held |
+| Scots pine | 0.22 | 1.5 | none | none | held |
+| Willow | 0.36 | 2.2 | 1.55 to 1.95 | 2.4 to 3.4 | stepped |
+| Birch | 0.36 | 2.2 | none | none | stepped |
+
+A stepped foot is laid in lengths of one size, as the rest of the trunk
+is. A held foot is held, below three thicknesses up, to one step of the
+lattice over the trunk's size at that height, because the sizes go in
+whole cells of radius: without the hold, a thin trunk one step wider at
+its foot was 1.4 to 1.7 times as wide there however little it flared. A
+sloped foot is one length whose size falls evenly from the ground to the
+trunk's size half way up, over at least the trunk's own radius of height.
+Held, an oak's flare was squeezed into its bottom four layers under a
+straight trunk, which the user saw as a post on a plinth with a ledge
+round its top; sloped, it widens by a cell every five or six layers all
+the way down.
+
+Two tests hold the feet. The first holds each kind's foot to 1.3 times
+its width half way up its clear trunk, more by the taper of a paraboloid
+stem between the two heights and by one size of the lattice at the least.
+That is the stump ratio foresters measure, 1.1 to 1.25 times the width at
+breast height (Wharton's stump equations,
+[USDA NE-322](https://www.archive.org/download/predictingdiamet322whar/predictingdiamet322whar.pdf)),
+with room for the root collar. The feet the user preferred as they were
+have limits measured on them instead: the coconut palm 1.4, the oak 1.55,
+the willow 1.65 (its ridges 2.2 across) and the date palm 1.7. The second
+test finds a plinth: a trunk a cell or more wider at its foot must widen
+over at least three quarters of its own radius of height. It is read from
+the trunk's eight-sided lengths and not from its cells, in which a slope
+of one cell in five and a step look alike.
+
+A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
 and the limbs there share that section by da Vinci's rule. A beech, a willow and a cherry do not divide at one place. Above the
 fork the stem goes on for 5.5 (beech) or 3.6 (willow, cherry) of the
 trunk's thicknesses, and the limbs leave it one after another along that
@@ -3169,6 +3245,20 @@ them. Their trunks are also 0.83 of the thickness their crowns are grown
 from (a birch's 0.71) and narrow by a seventh from foot to fork. Before
 this, six or seven limbs left one point, each under two fifths of the
 trunk's width, so a wide column ended in a collar with thin wood on top.
+
+An oak does divide at one place. Its limbs leave the top of its trunk
+each with its outer side flush with the trunk's: a limb of radius $`r`$
+starts $`s - r`$ from the axis, where $`s`$ is the trunk's size at its
+top on the lattice, and the collar between the limbs starts at $`s`$.
+Until 2026-11-18 the five limbs left from the axis, each under half the
+trunk's width, with a collar three quarters of it. The trunk's top was
+then level round them for a cell and a half to two, a shelf where the
+trunk ended and the branching began, at every size and thickness. A test
+reads the solid from a thickness below the fork to half a thickness
+above: the trunk's mean reach never draws in by 0.8 of a cell from one
+layer to the next, and under a fifth of its section is level on top.
+Only each limb's first point moves, after the crown is grown, so every
+seed keeps its crown.
 
 A pine's decorations are parts of the same solid
 ([core/src/tree.rs](../core/src/tree.rs), `pine`). Baubles are balls of
@@ -3815,12 +3905,49 @@ of each corridor and crosses from one ring to the next along a line
 towards the middle of the maze, through the middle of the outer of the
 two cells, which is inside the gap the two share.
 
+A hedge maze's footpath is a path of separate stepping stones laid by
+the same code as stones on any flat form (`pattern::lay_stones`), one
+layer a cell thick in the layer the hedges stand in, on the floor if
+there is one. The hedge is fitted first. Every cell any of its bricks
+stands over, at any height, is its footprint, and the stones' region is
+the ground inside the rim's outer face and outside every wall that is
+at least 3 cells from the footprint. The distance is found once for
+every corner of the grid, by a chamfer distance transform (two sweeps,
+a step along a row 1 and across a diagonal $`\sqrt 2`$), and between
+corners as the four make it. The stones' middles are about 9 cells
+apart, with a gap of 3 between stones, which gives stones of about 22
+cells, five across, and their edges 4.5 cells from the footprint. The
+corridors of the usual maze are 16 to 18 cells wide between footprints,
+so they take one stone across or two side by side. Until 2026-11-18 the
+stones were laid edge to edge over the whole corridor, to the hedges'
+foot; the user judged them too close together and hugging the edges. A
+brick that still reaches within two cells of the footprint, along a row,
+a column or a diagonal, is cut down to the cells it has clear if it is
+a block and left out if it is sloped.
+
+The way through, when it is marked, is the stones the strip crosses or
+comes within a gap of, in the strip's colour, and no strip is laid: a
+strip running on across the ground between the stones would read as a
+second path. A stone's bricks are known by the stone whose middle is
+nearest them. Taking only the stones the strip crossed left the trail of
+a grid maze in four pieces, where the strip ran down the gap between two
+stones side by side.
+
+A test holds the path to what the user asked for: no stone within two
+cells of the footprint; at least one clear cell between two stones; every
+cell of the corridors within seven cells of a stone; and the stones one
+group when those within five cells of each other are joined, so the path
+runs on through the way in, every corridor and the room. Its marked
+stones are one group by the same rule.
+
 A maze's bricks carry colour numbers, as a pattern's do. With plain
 walls there are three: the floor, the walls and the strip. With a
 texture or hedge there are eight: the first is the floor and also the
 mortar or the hedge's stems, the last is the strip, and the texture's
 own numbers are between. A pattern's seventh feature shares the first
-feature's colour, which leaves the last number free for the strip.
+feature's colour, which leaves the last number free for the strip. A
+footpath's stones take numbers 8 to 15, after the hedge's, so a hedge
+maze's colours are sixteen.
 
 #### What is refused
 

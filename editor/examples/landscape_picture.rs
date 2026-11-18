@@ -1,13 +1,16 @@
 //! Draw a lawn made a landscape by Randomize, with its plants, as a
 //! picture: the bricks the editor would show, without starting it.
 //!
-//!   cargo run --release -p brickloft-editor --example landscape_picture -- long wide seed foliage out.png [turn] [tilt] [zoom] [set]
+//!   cargo run --release -p brickloft-editor --example landscape_picture -- long wide seed foliage out.png [turn] [tilt] [zoom] [set] [facing]
 //!
 //! `long` and `wide` are the lawn's sides in microbricks, `seed` which
 //! landscape, `foliage` how thickly it is planted (0 to 100). `turn` and
 //! `tilt` are as the `form_picture` example has them, `zoom` enlarges
 //! about the middle, and `set` is which of grass's sets of colours the
 //! lawn is in (0 Lawn to 4 Winter), which the plants' colours follow.
+//! `facing` is the way the fall faces, in degrees round from x; if it is
+//! not given it faces the picture's own view, as Randomize faces the
+//! editor's.
 //!
 //! It goes through the editor's own state (`State::randomize_lawn`), so
 //! what is drawn is what one press of the button makes: the lawn's bricks
@@ -15,7 +18,7 @@
 //! gives it.
 
 use brickloft_core::spec::{Form, Spec};
-use brickloft_core::tree::{Kind, Tree};
+use brickloft_core::grass::Grass;
 use brickloft_core::DVec3;
 use brickloft_editor::state::{Menu, State};
 
@@ -30,22 +33,22 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |n: usize, usual: f64| args.get(n).and_then(|a| a.parse::<f64>().ok()).unwrap_or(usual);
     let (Some(to), true) = (args.get(4), args.len() >= 5) else {
-        eprintln!("usage: landscape_picture <long> <wide> <seed> <foliage> <picture.png> [turn] [tilt] [zoom] [set]");
+        eprintln!("usage: landscape_picture <long> <wide> <seed> <foliage> <picture.png> [turn] [tilt] [zoom] [set] [facing]");
         std::process::exit(2);
     };
     let (long, wide, seed, foliage) = (number(0, 180.0), number(1, 120.0), number(2, 1.0) as u64, number(3, 50.0) as i32);
     let (turn, tilt, zoom, set) = (number(5, 35.0).to_radians(), number(6, 35.0).to_radians(), number(7, 1.0), number(8, 0.0) as usize);
+    // (the picture looks back along `turn`, so its view's heading is half a turn round from it, which the fall faces unless told otherwise)
+    let facing = (number(9, number(5, 35.0) + 180.0) / 5.0).round() as i32 * 5 % 360;
     // a lawn with square corners, as one laid out in the editor by its four dots
     let mut state = State::new();
-    state.form = Menu::Plant;
+    state.form = Menu::Landscape;
     state.preset();
-    state.usual_tree(Kind::Grass);
     let corner = |x: f64, y: f64| DVec3::new(x + 0.5, y + 0.5, 0.5);
-    let lawn = Spec { form: Form::Tree, points: vec![corner(-long / 2.0, -wide / 2.0), corner(long / 2.0, -wide / 2.0), corner(long / 2.0, wide / 2.0), corner(-long / 2.0, wide / 2.0)], closed: true, protrude: true, radius: 4.0, depth: 4, tree: Tree { seed: 1, baubles: 2, ..Tree::of(Kind::Grass) }, ..state.full_spec() };
+    let lawn = Spec { form: Form::Landscape, points: vec![corner(-long / 2.0, -wide / 2.0), corner(long / 2.0, -wide / 2.0), corner(long / 2.0, wide / 2.0), corner(-long / 2.0, wide / 2.0)], closed: true, protrude: true, radius: 4.0, grass: Grass { seed: 1, cliffs: 2, reeds: 3, frozen: set == 4, facing, ..Grass::default() }, ..state.full_spec() };
     state.load_spec(lawn);
     let sets = brickloft_editor::paint::palettes("grass");
     state.paint.colours = sets[set.min(sets.len() - 1)].to_vec();
-    state.spec.fill = set == 4;
     state.refresh(|| 0.0);
     let made = state.randomize_lawn(seed, foliage).unwrap_or_else(|why| panic!("no landscape: {why}"));
     state.build_owed_now();
