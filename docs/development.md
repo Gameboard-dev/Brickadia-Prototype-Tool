@@ -37,6 +37,69 @@ path, which **Save report** shows when it writes one.
 The optional browser page is built with `sh build-editor.sh`; see
 [web-page.md](web-page.md).
 
+## Run it hidden, for tests
+
+An agent that runs the editor to test a change starts it hidden, so that
+no window opens on the user's screen (the user, 2026-11-18):
+
+```sh
+cargo run --release -p brickloft-editor -- --claude --hidden --port 0
+```
+
+The program takes these words after its name. `brickloft --help` lists
+them, and a word it does not know stops it with that list, so a mistyped
+`--hidden` cannot open a window by mistake.
+
+| Word | What it does |
+|---|---|
+| a number | Opens on that form of the menu, counted from 0. |
+| `--claude` | Listens for MCP from the start, as ticking **Let Claude drive the editor** does ([mcp.md](mcp.md)). |
+| `--port N` | Listens on port N in place of 7878; port 0 takes any free port. The environment variable `BRICKLOFT_MCP_PORT` gives a port too, and `--port` overrides it. |
+| `--hidden` | Shows no window and puts nothing in the taskbar; the editor is driven over MCP alone. It implies `--claude`, and listens on a free port unless a port is given, so it never takes the port of the user's own editor. |
+| `--size WxH` | Draws at W by H pixels: a hidden editor's frame, 1280x800 unless given, or the inside of a window, which otherwise opens maximised. |
+
+Once listening, the editor prints the port it took on its standard output,
+in one line: `brickloft mcp port 51234`. Connect to
+`http://127.0.0.1:51234/mcp`, and call the `quit` tool when done
+([mcp.md](mcp.md#for-automated-testing)). On Windows, start it from a
+shell that reads its output; PowerShell's `Start-Process` gives it a
+console window of its own unless told `-NoNewWindow`.
+
+A hidden editor still has a window, since OpenGL is reached through one,
+but winit makes it without the flag that puts it on the screen. Each frame
+is drawn in a colour texture and a depth texture of the `--size`, and
+`take_screenshot`, `start_gif` and the screenshot code read from them.
+The pixels of a window that is not on the screen are left undefined by
+OpenGL, and some drivers do not keep them, so the window itself would give
+blank screenshots ([editor/src/window.rs](../editor/src/window.rs),
+`Canvas`). The frame loop is the same one a window runs, paced at sixty
+frames a second by the clock, because no screen paces it.
+
+To check from PowerShell that nothing is shown, list the process's
+top-level windows with `IsWindowVisible`: the window titled Brickloft is
+hidden. `Get-Process brickloft | Select MainWindowHandle` is not a test of
+it. Every winit program on Windows has one more window, a transparent
+16-pixel tool window that receives winit's own messages, which is marked
+visible but is never drawn and never in the taskbar, and
+`MainWindowHandle` names that window.
+
+What differs in a hidden editor:
+
+- The panel is laid out at one pixel to a point, whatever the screen's
+  scaling, so its pictures are alike on every computer.
+- Edges are not smoothed. The window's surface is multisampled; the
+  texture is not.
+- No key or click reaches it. F12 (screenshot), F11 (GIF), Ctrl+C and the
+  panel's buttons cannot be used; `take_screenshot`, `start_gif` and
+  `stop_gif` can.
+- It closes on `quit`, or by itself after 20 minutes with no MCP request.
+- If it cannot have its port, it says why on its standard error and stops
+  with exit code 1.
+
+[editor/tests/hidden.rs](../editor/tests/hidden.rs) runs the program this
+way on every `cargo test`: it reads the port, asks for a screenshot,
+checks its size and that it is not blank, and quits it.
+
 ## Test it
 
 ```sh

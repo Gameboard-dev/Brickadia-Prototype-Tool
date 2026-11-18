@@ -28,7 +28,7 @@
 //! computer, or from a web page open in a browser on it, so:
 //!
 //! - the listener is bound to 127.0.0.1, and is off until the player turns
-//!   it on in the panel;
+//!   it on in the panel (or starts the editor with `--claude` or `--hidden`);
 //! - a request must be addressed to this computer by name (`Host`), and if
 //!   a browser sent it (`Origin`) from a page of this computer, which is the
 //!   protocol's defence against a web page elsewhere reaching a local
@@ -49,14 +49,10 @@ use brickloft_core::spec::Spec;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Duration;
-
-/// The port the editor listens on. Fixed, so that the address the player
-/// gives Claude once goes on working.
-pub const PORT: u16 = 7878;
+use std::time::{Duration, Instant};
 
 /// The versions of the protocol this speaks, newest first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -72,6 +68,12 @@ const SOCKET_WAIT: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(2);
 /// How long the frame loop is given to carry out a tool call.
 const CALL_WAIT: Duration = Duration::from_secs(30);
+/// How long a hidden editor waits with no request before it closes itself
+/// (see `lib::run_form`). An agent that stopped without calling `quit`
+/// would otherwise leave an editor drawing sixty frames a second that the
+/// user cannot see to close. Long enough for an agent to build the program
+/// again between two calls.
+pub const LEFT_BEHIND: Duration = Duration::from_secs(20 * 60);
 
 /// The most forms a workspace may hold when they are set from outside.
 /// (The most points and added points a form may have are the core's, checked
@@ -113,6 +115,27 @@ pub struct Server {
     /// the call before it had put up, and the notice of a call is not part
     /// of what the caller asked to see.
     ripe: usize,
+    /// Whether the `quit` tool may close the editor: only a hidden one,
+    /// which an agent started for itself. A window is the player's, and an
+    /// agent that closed it would take the player's unsaved work with it.
+    pub may_quit: bool,
+    /// when `quit` was called, if it has been
+    quitting: Option<Instant>,
+    /// how many connections are being answered, the one `quit` came on among them
+    open: Arc<AtomicUsize>,
+    /// when the last connection was made, in milliseconds after `began`
+    heard: Arc<AtomicU64>,
+    began: Instant,
+}
+
+/// Counts a connection as open for as long as it is held, however its
+/// thread ends.
+struct Open(Arc<AtomicUsize>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// The widest picture given unless a narrower or wider one is asked for,
@@ -129,15 +152,11 @@ impl Drop for Server {
 }
 
 impl Server {
-    /// Start listening on this computer. `Err` says why not, most often
-    /// that another program has the port.
-    pub fn start() -> Result<Server, String> {
-        Server::start_on(PORT).map(|(server, _)| server)
-    }
-
-    /// [`Server::start`] on a port of the caller's choosing, or on any free
-    /// one for port 0; returns the port taken.
-    fn start_on(port: u16) -> Result<(Server, u16), String> {
+    /// Start listening on this computer, on `port` (7878 unless the
+    /// program was told another: see `launch`), or on any free port for
+    /// port 0; returns the port taken. `Err` says why not, most often that
+    /// another program has the port.
+    pub fn start_on(port: u16) -> Result<(Server, u16), String> {
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("could not listen on port {port}: {e}"))?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         // not blocking, so that the thread can see it has been told to stop
@@ -145,6 +164,8 @@ impl Server {
         let (calls_in, calls) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
+        let (open, heard, began) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicU64::new(0)), Instant::now());
+        let (opened, hearing) = (open.clone(), heard.clone());
         std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -152,13 +173,34 @@ impl Server {
                     // being waited on to close, does not hold up the next
                     Ok((stream, _)) => {
                         let calls = calls_in.clone();
-                        std::thread::spawn(move || serve_one(stream, &calls));
+                        opened.fetch_add(1, Ordering::Relaxed);
+                        hearing.store(began.elapsed().as_millis() as u64, Ordering::Relaxed);
+                        let open = Open(opened.clone());
+                        std::thread::spawn(move || {
+                            serve_one(stream, &calls);
+                            drop(open);
+                        });
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(25)),
                 }
             }
         });
-        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0 }, port))
+        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, open, heard, began }, port))
+    }
+
+    /// Whether the editor is to close now: `quit` has been called, and its
+    /// answer has gone out. Closed the moment the call was read, the editor
+    /// would take the connection down with the answer still in it; so it
+    /// waits for every open connection to finish, which the client ends by
+    /// closing it, or for as long as one may be kept open after its answer.
+    pub fn closed(&self) -> bool {
+        self.quitting.is_some_and(|at| self.open.load(Ordering::Relaxed) == 0 || at.elapsed() > LINGER + SOCKET_WAIT)
+    }
+
+    /// How long since the last connection was made, or since listening
+    /// began if none has been.
+    pub fn idle(&self) -> Duration {
+        self.began.elapsed().saturating_sub(Duration::from_millis(self.heard.load(Ordering::Relaxed)))
     }
 
     /// Carry out the tool calls that have arrived, on the workspace. Called
@@ -167,7 +209,19 @@ impl Server {
         let mut called = Vec::new();
         self.ripe = self.waiting.len();
         while let Ok(call) = self.calls.try_recv() {
-            if call.name == "take_screenshot" {
+            if self.quitting.is_some() {
+                let _ = call.answer.send(Err("the editor is closing".into()));
+                continue;
+            }
+            if call.name == "quit" {
+                let answer = if self.may_quit {
+                    self.quitting = Some(Instant::now());
+                    Ok(Answer::Text("The editor is closing.".into()))
+                } else {
+                    Err("quit closes only an editor started with --hidden. This one has a window, which is the player's to close.".into())
+                };
+                let _ = call.answer.send(answer);
+            } else if call.name == "take_screenshot" {
                 let width = call.arguments.get("max_width").and_then(Value::as_u64).map_or(USUAL_WIDTH, |w| (w as u32).clamp(64, WIDEST));
                 let panel = call.arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
                 self.waiting.push((width, panel, call.answer));
@@ -1149,11 +1203,12 @@ mod tests {
         let mut state = State::new();
         // (but for the picture, which the frame loop gives once it has drawn)
         // (and for a recording, which would be started in the pictures folder of whoever runs the tests: `gif` has its own)
-        for name in tool_names().into_iter().filter(|name| name != "take_screenshot" && name != "start_gif") {
+        // (and for quit, which the frame loop carries out: see `only_a_hidden_editor_is_closed_by_quit_and_once_its_answer_has_gone`)
+        for name in tool_names().into_iter().filter(|name| name != "take_screenshot" && name != "start_gif" && name != "quit") {
             let said = apply(&mut state, &name, &json!({}), || 0.0);
             assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
         }
-        assert_eq!(tool_names().len(), 26);
+        assert_eq!(tool_names().len(), 27);
     }
 
     /// A Bricks form built through the tools: bricks placed, listed, moved,
@@ -1194,8 +1249,8 @@ mod tests {
             apply(&mut state, name, &json!({}), || 0.0).unwrap();
             assert_eq!((state.scene, state.forms()), (scene, forms.clone()), "{name} changed something");
         }
-        // and the address the panel shows is the port listened on
-        assert!(crate::CLAUDE_ADDRESS.starts_with(&format!("http://127.0.0.1:{PORT}/")));
+        // and the address the panel shows is the port listened on, 7878 unless the program was told another
+        assert_eq!(crate::claude_address(state.claude_port), "http://127.0.0.1:7878/mcp");
     }
 
     /// The plants in pots left Furniture for the Plant form's Potted
@@ -1398,6 +1453,49 @@ mod tests {
         drop(server);
         std::thread::sleep(Duration::from_millis(120));
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "still listening after being switched off");
+    }
+
+    /// Call one tool over the socket, carrying out calls on the frame loop
+    /// (this thread) until it has been answered, and give back the answer.
+    fn call_over_the_socket(server: &mut Server, port: u16, body: &'static str) -> String {
+        let asking = std::thread::spawn(move || post(port, &format!("127.0.0.1:{port}"), body));
+        let mut state = State::new();
+        while !asking.is_finished() {
+            server.serve(&mut state, || 0.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        asking.join().unwrap()
+    }
+
+    #[test]
+    fn only_a_hidden_editor_is_closed_by_quit_and_once_its_answer_has_gone() {
+        const QUIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"quit","arguments":{}}}"#;
+        let (mut server, port) = Server::start_on(0).unwrap();
+        assert_ne!(port, 0, "the port taken is said, not the 0 asked for");
+        // an editor with a window is the player's to close
+        let refused = call_over_the_socket(&mut server, port, QUIT);
+        assert!(refused.contains(r#""isError":true"#) && refused.contains("--hidden"), "{refused}");
+        assert!(!server.closed());
+        // a hidden one closes, but not while the answer may still be on its way
+        server.may_quit = true;
+        let asking = std::thread::spawn(move || post(port, &format!("127.0.0.1:{port}"), QUIT));
+        let mut state = State::new();
+        while server.serve(&mut state, || 0.0).is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!server.closed(), "closed with the answer to quit still to be sent");
+        let answer = asking.join().unwrap();
+        assert!(answer.contains(r#""isError":false"#) && answer.contains("closing"), "{answer}");
+        let waited = Instant::now();
+        while !server.closed() {
+            assert!(waited.elapsed() < LINGER + SOCKET_WAIT + Duration::from_secs(2), "not closed once the answer had gone");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // and a call that comes while it closes is told so, not carried out
+        let late = call_over_the_socket(&mut server, port, r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_form","arguments":{"settings":{"form":"cube"}}}}"#);
+        assert!(late.contains(r#""isError":true"#) && late.contains("closing"), "{late}");
+        // a connection was made a moment ago
+        assert!(server.idle() < Duration::from_secs(5), "{:?}", server.idle());
     }
 
     #[test]

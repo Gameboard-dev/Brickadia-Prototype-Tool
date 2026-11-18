@@ -709,6 +709,10 @@ pub struct State {
     pub claude_on: bool,
     /// where the editor is listening for Claude, or why it is not
     pub claude_note: String,
+    /// The port it listens on, once switched on: 7878 unless the program
+    /// was started with another (see `launch`), and the port taken once
+    /// it has listened on any free one (port 0).
+    pub claude_port: u16,
     /// Whether the panel explains a setting when the pointer rests on it,
     /// and shows its "?". Remembered on this computer (see `settings`),
     /// and set from there when the program starts; on to begin with.
@@ -1036,6 +1040,7 @@ impl State {
             claude_on: false,
             tooltips: true,
             claude_note: String::new(),
+            claude_port: crate::launch::PORT,
             camera_at: ([0.0; 3], [1.0, 0.0, 0.0]),
             last_plants: Vec::new(),
             flight: std::collections::VecDeque::new(),

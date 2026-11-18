@@ -383,7 +383,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             if state.claude_on {
                 // the command that tells Claude Code where the editor is, to copy
-                let mut command = format!("claude mcp add --transport http brickloft {}", crate::CLAUDE_ADDRESS);
+                let mut command = format!("claude mcp add --transport http brickloft {}", crate::claude_address(state.claude_port));
                 helped(ui, help("claude_command"), |ui| ui.add(egui::TextEdit::singleline(&mut command).desired_width(190.0)));
             }
         }

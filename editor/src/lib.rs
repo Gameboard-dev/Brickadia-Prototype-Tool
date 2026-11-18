@@ -15,6 +15,7 @@ pub mod crash;
 pub mod gif;
 pub mod icon;
 pub mod import;
+pub mod launch;
 pub mod material;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
@@ -36,10 +37,12 @@ pub mod window;
 pub mod tiles;
 
 
-/// Where the editor listens for Claude. Here and not in `mcp`, which the
-/// browser build has not, so that the panel, which it has, can show it;
-/// `mcp::PORT` is checked against it by a test there.
-pub const CLAUDE_ADDRESS: &str = "http://127.0.0.1:7878/mcp";
+/// Where the editor listens for Claude on `port`. Here and not in `mcp`,
+/// which the browser build has not, so that the panel, which it has, can
+/// show it.
+pub fn claude_address(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
 use brickloft_core::DVec3;
 use state::{Handle, State};
 use three_d::*;
@@ -64,27 +67,53 @@ pub fn start() {
 ///
 /// And it is drawn in through `window::Desk`, which is three-d's window
 /// with the files dropped on it reported (see `window`).
+///
+/// A window opens as large as the screen allows, or with its inside the
+/// `--size` asked for. A hidden editor (`--hidden`, see `launch`) still
+/// has a window, since OpenGL is reached through one, but it is never
+/// shown: winit makes it without the flag that puts a window on the screen
+/// and in the taskbar, and the editor draws off the screen instead (see
+/// `window::Canvas`). The usual way to have OpenGL with no window at all,
+/// a context of its own with no surface (EGL's surfaceless contexts, or
+/// WGL's pbuffers), is one system's way each, and three-d builds its
+/// context from a window only.
+/// https://docs.rs/winit/0.28/winit/window/struct.WindowBuilder.html#method.with_visible
 #[cfg(not(target_arch = "wasm32"))]
-fn open_window() -> Result<window::Desk, WindowError> {
+fn open_window(launch: &launch::Launch) -> Result<window::Desk, WindowError> {
+    use winit::dpi::PhysicalSize;
     use winit::window::{Icon, WindowBuilder};
     let event_loop = winit::event_loop::EventLoop::new();
     // 256 pixels: Windows scales it down for the title bar and up for Alt+Tab
     let icon = |size: u32| Icon::from_rgba(icon::rgba(size), size, size).ok();
-    let builder = WindowBuilder::new().with_title("Brickloft").with_maximized(true).with_window_icon(icon(64));
+    let builder = WindowBuilder::new().with_title("Brickloft").with_window_icon(icon(64)).with_visible(!launch.hidden);
+    let builder = match (launch.hidden, launch.size) {
+        // (small, since nothing is drawn in a hidden window; the system may make it larger)
+        (true, _) => builder.with_inner_size(PhysicalSize::new(64, 64)),
+        (false, Some([w, h])) => builder.with_inner_size(PhysicalSize::new(w, h)),
+        (false, None) => builder.with_maximized(true),
+    };
     // the taskbar and Alt+Tab take their own, larger icon on Windows
     // https://docs.rs/winit/0.28/winit/platform/windows/trait.WindowBuilderExtWindows.html#tymethod.with_taskbar_icon
+    // (and a hidden window is kept out of the taskbar twice over: should
+    // anything ever show it, it still has no button there)
     #[cfg(target_os = "windows")]
     let builder = {
         use winit::platform::windows::WindowBuilderExtWindows;
-        builder.with_taskbar_icon(icon(256))
+        builder.with_taskbar_icon(icon(256)).with_skip_taskbar(launch.hidden)
     };
     let winit_window = builder.build(&event_loop)?;
-    winit_window.focus_window();
-    window::Desk::from_winit_window(winit_window, event_loop, SurfaceSettings::default())
+    match launch.size.filter(|_| launch.hidden) {
+        // (with no multisampling: the hidden window's own surface is never drawn in)
+        Some([w, h]) => window::Desk::from_winit_window(winit_window, event_loop, SurfaceSettings { multisamples: 0, ..SurfaceSettings::default() }).map(|desk| desk.hidden(w, h)),
+        None => {
+            winit_window.focus_window();
+            window::Desk::from_winit_window(winit_window, event_loop, SurfaceSettings::default())
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open_window() -> Result<Window, WindowError> {
+fn open_window(_: &launch::Launch) -> Result<Window, WindowError> {
     Window::new(WindowSettings { title: "Brickloft".into(), ..Default::default() })
 }
 
@@ -129,19 +158,26 @@ fn d(p: Vec3) -> DVec3 {
 
 pub fn run() {
     // (on a cube: the plainest form there is, and the one new forms are added as)
-    run_form(state::Menu::Cube, false);
+    run_form(launch::Launch::default());
 }
 
-/// Open the editor on `form`, if it is one the menu offers (an Imported
-/// form is made by opening a mesh), or else on the form it starts with.
-/// `claude` opens it already listening for Claude (see `mcp`), which is
-/// otherwise switched on in the panel.
-pub fn run_form(form: state::Menu, claude: bool) {
-    let window = match open_window() {
+/// Open the editor as `launch` says (see `launch`): on its form, if it is
+/// one the menu offers (an Imported form is made by opening a mesh), or
+/// else on the form it starts with; listening for Claude (see `mcp`) from
+/// the start if it says so, which is otherwise switched on in the panel;
+/// and in a window or hidden.
+pub fn run_form(launch: launch::Launch) {
+    let window = match open_window(&launch) {
         Ok(window) => window,
         Err(e) => panic!("brickloft editor: could not open a WebGL2 window: {e}. A browser with WebGL2 (or a desktop with OpenGL 3.3) is needed."),
     };
     let context = window.gl();
+    let (form, claude) = (launch.form, launch.claude);
+    #[cfg(not(target_arch = "wasm32"))]
+    let hidden = launch.hidden;
+    // What a hidden editor draws in, in place of its window (see `window::Canvas`).
+    #[cfg(not(target_arch = "wasm32"))]
+    let canvas = window.canvas();
 
     // Brickadia's up is Z, so the camera's is too
     let mut camera = Camera::new_perspective(window.viewport(), vec3(22.0, -42.0, 26.0), vec3(0.0, 0.0, 6.0), vec3(0.0, 0.0, 1.0), degrees(45.0), 0.5, 4000.0);
@@ -296,6 +332,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
+    state.claude_port = launch.port;
     // (and the tooltip switch, for the same reason: see `settings`; anything but "off" is on, so a damaged line leaves the tooltips showing)
     state.tooltips = settings::load().get("tooltips") != Some("off");
     // the leg of a flight the camera is on: where it set out from and
@@ -590,10 +627,30 @@ pub fn run_form(form: state::Menu, claude: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if state.claude_on && claude.is_none() {
-                match mcp::Server::start() {
-                    Ok(server) => {
+                match mcp::Server::start_on(state.claude_port) {
+                    Ok((mut server, port)) => {
+                        // Port 0 is any free port, and the one taken is kept:
+                        // switched off and on again, the editor is where it was.
+                        // It is said on the standard output, for whoever
+                        // started the editor to read and connect to. (Not
+                        // with `println!`, which panics if the output has
+                        // been closed: whoever started it may have gone.)
+                        state.claude_port = port;
+                        {
+                            use std::io::Write;
+                            let mut out = std::io::stdout();
+                            let _ = writeln!(out, "brickloft mcp port {port}").and_then(|_| out.flush());
+                        }
+                        // (only a hidden editor may be closed over MCP: a window is the player's to close)
+                        server.may_quit = hidden;
                         claude = Some(server);
-                        state.claude_note = format!("Listening at {CLAUDE_ADDRESS}");
+                        state.claude_note = format!("Listening at {}", claude_address(port));
+                    }
+                    // A hidden editor that cannot listen can be reached by
+                    // nothing, and nothing would close it: it stops at once.
+                    Err(why) if hidden => {
+                        eprintln!("brickloft: a hidden editor could not start listening for MCP, so it stops: {why}. Start it with --port 0 for any free port.");
+                        std::process::exit(1);
                     }
                     Err(why) => {
                         state.claude_on = false;
@@ -608,6 +665,17 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 // said over the view each time, so that a change the player
                 // did not make is never unexplained
                 let called = server.serve(&mut state, now_ms);
+                // Closed by the `quit` tool once its answer has gone; and a
+                // hidden editor nobody has called on for a long while is
+                // taken to have been left behind by an agent that stopped,
+                // and closes itself: nobody can see it to close it.
+                if server.closed() {
+                    return FrameOutput { exit: true, ..FrameOutput::default() };
+                }
+                if hidden && server.idle() > mcp::LEFT_BEHIND {
+                    eprintln!("brickloft: a hidden editor has had no MCP request for {} minutes, so it closes itself.", mcp::LEFT_BEHIND.as_secs() / 60);
+                    return FrameOutput { exit: true, ..FrameOutput::default() };
+                }
                 if called.iter().any(|name| name == "take_screenshot") {
                     // a picture is of the editor, not of the notice that one was asked for
                     state.toast = None;
@@ -936,6 +1004,10 @@ pub fn run_form(form: state::Menu, claude: bool) {
         }
 
         let lights: [&dyn Light; 3] = [&ambient, &sun, &fill_light];
+        // (a hidden editor's frame is drawn off the screen, at the size asked for: see `window::Canvas`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let screen = canvas.as_ref().map_or_else(|| frame.screen(), window::Canvas::target);
+        #[cfg(target_arch = "wasm32")]
         let screen = frame.screen();
         screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
         screen.render(&camera, &ground, &lights);
