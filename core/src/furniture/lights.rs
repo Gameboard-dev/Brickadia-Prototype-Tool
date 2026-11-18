@@ -89,17 +89,18 @@ pub(super) fn standing(r: &mut Room) {
     let (bx, by) = (centred(lo[0], hi[0], share(w, if floor { 0.8 } else { 0.6 }, 2, w)), centred(lo[1], hi[1], share(d, if floor { 0.8 } else { 0.6 }, 2, d)));
     // (metal most often, as most lamps are; wood on some seeds, unless the set's frames are metal)
     let frame = if set.frame == METAL || set.more < 0.6 { METAL } else { WOOD };
-    octagon(r, [bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + foot], frame);
+    // a round base, a round jar and a pole for the stem: a lamp is turned, and these are the game's round bricks (the bricks phase, 2026-11-18)
+    r.disc([bx.0, by.0, lo[2]], [bx.1, by.1, lo[2] + foot], frame);
     let (sx, sy) = (centred(lo[0], hi[0], 1), centred(lo[1], hi[1], 1));
     let mut from = lo[2] + foot;
     // a table lamp's body: a jar of the second colour for the lower part of the stem, where the seed has one
     if !floor && set.jar && w >= 5 && d >= 5 && low - from >= 3 {
         let (jx, jy) = (centred(lo[0], hi[0], (bx.1 - bx.0 - 2).max(sx.1 - sx.0 + 2)), centred(lo[1], hi[1], (by.1 - by.0 - 2).max(sy.1 - sy.0 + 2)));
         let jar = share(low - from, 0.7, 1, low - from - 1);
-        octagon(r, [jx.0, jy.0, from], [jx.1, jy.1, from + jar], PANEL);
+        r.disc([jx.0, jy.0, from], [jx.1, jy.1, from + jar], PANEL);
         from += jar;
     }
-    r.block([sx.0, sy.0, from], [sx.1, sy.1, low], frame);
+    r.pole([sx.0, sy.0, from], [sx.1, sy.1, low], 2, frame);
 }
 
 /// A chandelier too small for arms: a rose on the ceiling, a rod, and a
