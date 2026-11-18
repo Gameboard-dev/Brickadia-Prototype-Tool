@@ -295,7 +295,9 @@ confirm (Enter deletes, Escape cancels), since Ctrl+Z cannot bring a deleted fil
 its format. One made by an earlier version (every save from before
 2026-11-18, and the text files of one form's settings before that) is
 listed but refused when opened, with a message saying so: open it in the
-version that made it.
+version that made it. A save may come from anyone, so a form in it is held
+to what Claude may send over MCP: at most 64 points, and 12 added points
+(240 touches of the brush for grass). One with more is refused.
 
 ## Patterns
 

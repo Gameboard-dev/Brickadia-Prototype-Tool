@@ -443,6 +443,10 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
             _ => return Err(bad("unknown key")),
         }
     }
+    // (checked once all is read: how many added points a form may have depends on its form and kind, which may come after them)
+    if spec.points.len() > crate::spec::MOST_POINTS || spec.pulls.len() > spec.most_pulls() {
+        return Err(format!("a form takes at most {} points and {} added points, and this one has {} and {}", crate::spec::MOST_POINTS, spec.most_pulls(), spec.points.len(), spec.pulls.len()));
+    }
     Ok(spec)
 }
 
@@ -1301,6 +1305,23 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         assert!(parse_spec("colour = red")
             .unwrap_err()
             .contains("unknown key"));
+    }
+
+    /// A save may be anyone's: one opened from a file is held to the counts
+    /// a tool call over MCP is, of points and of added points (grass's
+    /// touches of a brush among them), whichever order its lines come in.
+    #[test]
+    fn a_save_of_too_many_points_or_pulls_is_refused() {
+        let points = |n: usize| (0..n).map(|i| format!("{i}.5,0.5,0.5")).collect::<Vec<_>>().join("; ");
+        let pulls = |n: usize| (0..n).map(|i| format!("{i}.5,0.5,0.5 > 0,0,1")).collect::<Vec<_>>().join("; ");
+        let most = crate::spec::MOST_POINTS;
+        assert_eq!(parse_spec(&format!("form = spline\npoints = {}", points(most))).unwrap().points.len(), most);
+        let refused = parse_spec(&format!("form = spline\npoints = {}", points(most + 1))).unwrap_err();
+        assert!(refused.contains(&format!("at most {most} points")), "{refused}");
+        let pulled = |form: &str, n: usize| parse_spec(&format!("pulls = {}\n{form}", pulls(n)));
+        assert!(pulled("form = spline", crate::spec::MOST_PULLS).is_ok() && pulled("form = spline", crate::spec::MOST_PULLS + 1).is_err());
+        // (grass's line after its pulls: the limit is grass's all the same)
+        assert!(pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES).is_ok() && pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES + 1).is_err());
     }
 
     #[test]

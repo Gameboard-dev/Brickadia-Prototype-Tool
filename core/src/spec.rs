@@ -271,6 +271,34 @@ pub const MAX_SPAN: f64 = 1000.0;
 /// this bounds its memory at 32 MB, which a browser tab allows comfortably.
 pub const MAX_CELLS: i64 = 32_000_000;
 
+/// The most points a form may have. Checked where a form is read
+/// (`report::parse_spec`), so that a save opened from a file or the
+/// clipboard is held to what a tool call over MCP is: a save may be
+/// anyone's, and a million points within [`MAX_SPAN`] would each be
+/// carried through the curve and its fitter. The editor's MCP route
+/// checks the same number (`mcp::MAX_POINTS`).
+pub const MOST_POINTS: usize = 64;
+
+/// The most points that may be added to (pulls of) one form. The editor's
+/// `state::PULLS`, which its own dragging is held to.
+pub const MOST_PULLS: usize = 12;
+
+/// The most touches of a brush a patch of grass's ground may have, which
+/// are its added points (see `tree_lay`). Far more than another form's
+/// pulls, because a touch costs a little arithmetic for each tuft where a
+/// pull bends a whole curve; a stroke of the brush is tens of touches. The
+/// editor's `state::TOUCHES`.
+pub const MOST_TOUCHES: usize = 240;
+
+impl Spec {
+    /// The most added points this form may have: [`MOST_TOUCHES`] for
+    /// grass, [`MOST_PULLS`] for anything else (the editor's
+    /// `state::most_pulls`).
+    pub fn most_pulls(&self) -> usize {
+        if self.form == Form::Tree && self.tree.kind == crate::tree::Kind::Grass { MOST_TOUCHES } else { MOST_PULLS }
+    }
+}
+
 /// Round a length in cells to whole game units (half cells).
 pub fn snap(v: f64) -> f64 {
     (v * 2.0).round() / 2.0
