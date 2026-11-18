@@ -11,6 +11,8 @@
 
 use brickloft_core::DVec3;
 
+mod plates;
+
 /// A shape's triangles, three unshared vertices each.
 pub struct ShapeMesh {
     pub positions: Vec<[f32; 3]>,
@@ -193,6 +195,8 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     let octagon = vec![[c, 0.0], [1.0 - c, 0.0], [1.0, c], [1.0, 1.0 - c], [1.0 - c, 1.0], [c, 1.0], [0.0, 1.0 - c], [0.0, c]];
     // a whole ellipse in the unit square, from the high y side round, as the game draws a pole's
     let round: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [0.5 + 0.5 * a.sin(), 0.5 + 0.5 * a.cos()]).collect();
+    // (the planes a composed plate's part is cut along, and its box's size in cells, see `plates`)
+    let (mut seams, mut aspect) = (Vec::new(), DVec3::ONE);
     let parts: Vec<Vec<Face>> = match profile {
         Profile::Cylinder | Profile::Wide => vec![prism(&round, 2)],
         // Two cylinders one on the other, each closed: where they meet, the
@@ -221,12 +225,23 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
             clip(clip(prism(&octagon, 2), -DVec3::Z, -0.5), DVec3::new(0.0, 1.0, -1.0), 0.0),
             clip(clip(prism(&octagon, 1), DVec3::new(0.0, -1.0, 1.0), 0.0), DVec3::new(0.0, -1.0, -1.0), -1.0),
         ],
+        _ => {
+            let made = plates::faces(profile, n);
+            (seams, aspect) = (made.seams, made.aspect);
+            made.parts
+        }
     };
     // (to the world: the piece's own frame turned as the brick is, about the box's middle)
     let o = brickloft_core::shapes::ORIENT[orientation as usize % 24];
     let turn = |u: DVec3| DVec3::from_array([0, 1, 2].map(|i| if o.neg >> i & 1 == 1 { 1.0 - u[o.perm[i] as usize] } else { u[o.perm[i] as usize] }));
     let faces: Vec<Face> = parts.concat().into_iter().map(|(corners, normal)| (corners.into_iter().map(turn).collect(), turn(normal) - turn(DVec3::ZERO))).collect();
-    let mut mesh = triangles(&joined(faces));
+    // (the seams and the box's size turned as the faces are: world axis i is own axis perm[i])
+    let seams: Vec<(usize, f64)> = seams.iter().map(|&(axis, at): &(usize, f64)| {
+        let i = (0..3).find(|&i| o.perm[i] as usize == axis).unwrap_or(axis);
+        (i, if o.neg >> i & 1 == 1 { 1.0 - at } else { at })
+    }).collect();
+    let aspect = DVec3::from_array([0, 1, 2].map(|i| aspect[o.perm[i] as usize]));
+    let mut mesh = triangles(&joined(faces), aspect, &seams);
     // The stud marks: on a face that is the piece's top (its own +z end, at
     // the top of its box) or its underside (the -z end, at the foot), each
     // vertex given where it is across the end, in studs. Worked out from
@@ -402,22 +417,29 @@ fn joined(faces: Vec<Face>) -> Vec<Face> {
 
 /// Faces cut into triangles from their middles, each with a line along
 /// its outside edge where that edge is a crease (see [`special_mesh`]).
-fn triangles(faces: &[Face]) -> ShapeMesh {
+/// The angle of a crease is judged in a box `aspect` cells in size, the
+/// box's true shape (all ones but for a composed plate's part). A face on
+/// one of the `seams`, planes where a composed plate's parts meet, has no
+/// lines, and nor has any edge of a face beside it (see `plates`).
+fn triangles(faces: &[Face], aspect: DVec3, seams: &[(usize, f64)]) -> ShapeMesh {
     let key = |p: DVec3| p.to_array().map(|v| (v * 1e6).round() as i64);
     let edge = |p: DVec3, q: DVec3| if key(p) < key(q) { (key(p), key(q)) } else { (key(q), key(p)) };
-    let mut beside: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<DVec3>> = std::collections::HashMap::new();
-    for (corners, normal) in faces {
+    let on_seam: Vec<bool> = faces.iter().map(|(corners, _)| seams.iter().any(|&(axis, at)| corners.iter().all(|p| (p[axis] - at).abs() < 1e-9))).collect();
+    // (a normal in the box's true shape: a unit box's own, untouched, for every piece but a composed plate's)
+    let true_normal = |n: DVec3| if aspect == DVec3::ONE { n } else { (n / aspect).normalize() };
+    let mut beside: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<(DVec3, bool)>> = std::collections::HashMap::new();
+    for ((corners, normal), seam) in faces.iter().zip(&on_seam) {
         for k in 0..corners.len() {
-            beside.entry(edge(corners[k], corners[(k + 1) % corners.len()])).or_default().push(*normal);
+            beside.entry(edge(corners[k], corners[(k + 1) % corners.len()])).or_default().push((true_normal(*normal), *seam));
         }
     }
-    let crease = |p: DVec3, q: DVec3| beside.get(&edge(p, q)).is_none_or(|normals| normals.len() != 2 || normals[0].dot(normals[1]) < 30f64.to_radians().cos());
+    let crease = |p: DVec3, q: DVec3| beside.get(&edge(p, q)).is_none_or(|normals| !normals.iter().any(|n| n.1) && (normals.len() != 2 || normals[0].0.dot(normals[1].0) < 30f64.to_radians().cos()));
     let (mut positions, mut normals, mut rim) = (Vec::new(), Vec::new(), Vec::new());
-    for (corners, normal) in faces {
+    for ((corners, normal), seam) in faces.iter().zip(&on_seam) {
         let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
         for k in 0..corners.len() {
             let (p, q) = (corners[k], corners[(k + 1) % corners.len()]);
-            let line = if crease(p, q) { 0.0 } else { 1.0 };
+            let line = if !seam && crease(p, q) { 0.0 } else { 1.0 };
             for (v, r) in [(middle, 1.0), (p, line), (q, line)] {
                 positions.push([v.x as f32, v.y as f32, v.z as f32]);
                 normals.push([normal.x as f32, normal.y as f32, normal.z as f32]);
@@ -530,7 +552,7 @@ mod tests {
             // a curve of n sides holds sin(2π/n) / (2π/n) of the true curve's area
             let n = sides(level) as f64;
             let expected = match profile {
-                Profile::Cylinder | Profile::Wide | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
+                Profile::Cylinder | Profile::Wide | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped | Profile::DishRound | Profile::DishRoundCorner => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
                 _ => profile.share(),
             };
             assert!((volume - expected).abs() < 1e-5, "{what}: volume {volume}, expected {expected}");
@@ -542,6 +564,58 @@ mod tests {
                     // (each of its eight upright edges, from the face on either side)
                     Profile::Octagon => assert_eq!(lines_up, 16, "{what}"),
                     _ => {}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod composed {
+    use super::*;
+    use brickloft_core::shapes::{CellBrick, CUBE, ORIENT};
+    use brickloft_core::special::{each_drawn, Piece, Special};
+
+    /// A composed plate drawn in its parts, at several sizes and turns, is
+    /// one closed surface: once the faces on the planes where two parts
+    /// meet are taken out (they are inside it), every edge of a triangle is
+    /// an edge of another going the other way, so the parts meet with no
+    /// crack, and no line is drawn along those planes.
+    #[test]
+    fn a_composed_plate_in_parts_is_closed() {
+        for piece in [Piece::DishRound, Piece::DishSquare, Piece::Lattice] {
+            let tall = if piece == Piece::Lattice { 1 } else { 2 };
+            for size in [[5, 5, tall], [10, 10, tall], [15, 15, tall], [10, 20, tall], [5, 15, tall], [25, 10, tall]] {
+                for o in [brickloft_core::shapes::UPRIGHT, 13] {
+                    let perm = ORIENT[o as usize].perm;
+                    let ext = [0, 1, 2].map(|i| size[perm[i] as usize]);
+                    let brick = CellBrick { mask: CUBE, special: Special::new(piece, o), min: [0; 3], ext };
+                    let what = format!("{piece:?} at {size:?} turned {o}");
+                    let key = |p: [f64; 3]| p.map(|v| (v * 1000.0).round() as i64);
+                    let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), i32> = std::collections::HashMap::new();
+                    each_drawn(&brick, |look, lo, part| {
+                        let mesh = look_mesh(look);
+                        // (a plane of the part's box inside the brick's box: where it meets another part)
+                        let inner = |p: [f32; 3]| (0..3).any(|k| [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && (lo[k] + p[k] * part[k] - at).abs() < 1e-5));
+                        for (t, rim) in mesh.positions.chunks_exact(3).zip(mesh.rim.chunks_exact(3)) {
+                            let seam = (0..3).any(|k| [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && t.iter().all(|p| (lo[k] + p[k] * part[k] - at).abs() < 1e-5)));
+                            if seam {
+                                continue;
+                            }
+                            // (no line along an edge where two parts meet)
+                            if rim[1] == 0.0 {
+                                assert!(!(inner(t[1]) && inner(t[2]) && (0..3).any(|k| (t[1][k] - t[2][k]).abs() < 1e-6 && [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && (lo[k] + t[1][k] * part[k] - at).abs() < 1e-5))), "{what}: a line where two parts meet");
+                            }
+                            let world = [t[0], t[1], t[2]].map(|p| [0, 1, 2].map(|k| ((lo[k] + p[k] * part[k]) * ext[k] as f32) as f64));
+                            for (p, q) in [(world[0], world[1]), (world[1], world[2]), (world[2], world[0])] {
+                                *edges.entry((key(p), key(q))).or_default() += 1;
+                            }
+                        }
+                    });
+                    assert!(!edges.is_empty(), "{what}");
+                    for ((p, q), count) in &edges {
+                        assert_eq!(edges.get(&(*q, *p)), Some(count), "{what}: the edge {p:?} to {q:?} has no face on its other side");
+                    }
                 }
             }
         }
@@ -614,3 +688,4 @@ mod marks {
         assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty() && ends(Piece::Pole, 20, [10, 10, 6]).is_empty());
     }
 }
+

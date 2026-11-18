@@ -42,6 +42,7 @@ pub mod mesh;
 pub mod orient;
 pub mod par;
 pub mod pattern;
+pub mod plates;
 pub mod report;
 pub mod sdf;
 pub mod shapes;

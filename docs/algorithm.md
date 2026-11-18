@@ -334,6 +334,40 @@ it had before marks existed. The edges of the squares are smoothed over
 a pixel, and a mark fades out where a stud is under four pixels across,
 gone at two.
 
+#### The composed plates
+
+The round and square dining plates and the thin lattice are composed by
+the game from parts as they are resized. Their shapes and numbers are in
+[plates.rs](../core/src/plates.rs), measured from the user's screenshots
+by a program.
+
+A dining plate is a section turned about its middle: a polygon of how far
+out (a share of the half-width) against how high (a share of its 2
+cells). Its floor is at 0.45 of the height, out to 0.59 of the half-width
+on the round plate and 0.56 on the square; its wall rises to a flat rim at
+0.86 and 0.93; its outer side slopes in to 0.91 at 0.55 of the height on
+the round plate and runs straight down to 0.62 on the square; and its
+underside slopes in to a foot 0.55 and 0.45 across. The round plate is
+turned along circles, the square along squares, so that the square's
+wall meets itself at a mitre on each diagonal.
+
+The lattice holds, in each stud, a square turned 45 degrees out to 0.67
+of a stud from its middle (as $`|x| + |y|`$), cut by the stud's sides into
+ends 0.34 wide, less a hole of the same shape out to 0.3. It fills 0.60
+of the stud, as the screenshot does.
+
+Resized, a dining plate keeps a stud at each corner and stretches what is
+between: the corners are quarters of the dish, the sides between them its
+section pushed along, and the middle its floor. A side one stud long gives
+each of its two corners half. The lattice is a ring to a stud. Each part
+is a look of its own, turned as its place in the plate and the plate's
+turn say (`special::each_drawn`); at 1x1 and 2x2 a dining plate, and at
+2x2 the lattice, is one look, the whole. The planes where two parts meet
+are inside the plate: no line is drawn along them, so the floor and rim
+run on unbroken (`mesh/plates.rs`). The parts' meshes are each closed, and
+a test checks that the parts of a plate at several sizes and turns make
+one closed surface and its true shape.
+
 ### Placed bricks
 
 The Bricks form is the one form with nothing to fit: it is a list of game

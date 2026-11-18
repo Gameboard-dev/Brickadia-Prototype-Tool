@@ -24,7 +24,8 @@
 //!
 //! [`CATALOGUE`] is every brick the editor can draw: the nine microbrick
 //! shapes, the pole, round and octagonal bricks and rounded microbricks of
-//! [`crate::special`], and bricks whose shape is a box (the game's brick,
+//! [`crate::special`], the dining plates and thin lattice of
+//! [`crate::plates`], and bricks whose shape is a box (the game's brick,
 //! tile and plate, and a few basic bricks of box shape), which are drawn as
 //! boxes of their size. More are added here as the renderer learns them.
 //!
@@ -135,9 +136,10 @@ pub const CATALOGUE: [Asset; 36] = [
     fixed("B_2x_Octo_T", "2x octagonal T", Shape::Special(Piece::Tee), [10, 10, 10]),
     fixed("B_2x2F_Octo_Converter_Inv", "2x2 octagon to square", Shape::Special(Piece::Converter), [10, 10, 2]),
     // (resized across both ways only, a stud at a time: see the module's notes)
-    free("BP_SquarePlate", "Square plate", Shape::Box, [5, 5, 2], [5, 5, 0], [10, 10, 2]),
-    free("BP_RoundPlate", "Round plate", Shape::Special(Piece::Pole), [5, 5, 2], [5, 5, 0], [10, 10, 2]),
-    free("BP_LatticeThin", "Thin lattice", Shape::Box, [5, 5, 1], [5, 5, 0], [10, 10, 1]),
+    // (drawn as the game composes them from parts: see `plates`)
+    free("BP_SquarePlate", "Square plate", Shape::Special(Piece::DishSquare), [5, 5, 2], [5, 5, 0], [10, 10, 2]),
+    free("BP_RoundPlate", "Round plate", Shape::Special(Piece::DishRound), [5, 5, 2], [5, 5, 0], [10, 10, 2]),
+    free("BP_LatticeThin", "Thin lattice", Shape::Special(Piece::Lattice), [5, 5, 1], [5, 5, 0], [10, 10, 1]),
     // (the game's tiles take its usual steps: see the module's notes)
     free("PB_DefaultTile", "Tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),
     free("PB_DefaultSmoothTile", "Smooth tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),

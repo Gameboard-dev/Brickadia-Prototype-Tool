@@ -89,15 +89,19 @@ impl Bricks {
         let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
         for (b, [r, g, blue]) in bricks {
-            let look = brickloft_core::special::look(b) as usize;
-            if list_of[look] == usize::MAX {
-                list_of[look] = sorted.len();
-                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
-            }
-            let (_, at, size, colour) = &mut sorted[list_of[look]];
-            at.push(vec3(b.min[0] as f32, b.min[1] as f32, b.min[2] as f32));
-            size.push(vec3(b.ext[0] as f32, b.ext[1] as f32, b.ext[2] as f32));
-            colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
+            // (in each box it is drawn as: its own for most, a composed plate's parts for one of those, as shares of its box)
+            brickloft_core::special::each_drawn(b, |look, lo, part| {
+                let look = look as usize;
+                if list_of[look] == usize::MAX {
+                    list_of[look] = sorted.len();
+                    sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
+                }
+                let (_, at, size, colour) = &mut sorted[list_of[look]];
+                let ext = b.ext.map(|e| e as f32);
+                at.push(vec3(b.min[0] as f32 + lo[0] * ext[0], b.min[1] as f32 + lo[1] * ext[1], b.min[2] as f32 + lo[2] * ext[2]));
+                size.push(vec3(part[0] * ext[0], part[1] * ext[1], part[2] * ext[2]));
+                colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
+            });
         }
         // (a shape the tile had bricks of and has none of now)
         for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {

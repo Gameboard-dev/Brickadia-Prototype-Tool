@@ -1137,9 +1137,16 @@ stud on top (on a round plate, on its lip) and a dark square inlet
 underneath. They are drawn by the editor alone, turn with the brick, and
 change nothing that is copied to the game. No other brick has them,
 poles and microbricks among them. Bricks seen through,
-less than opaque, are drawn as plain tinted glass without them. The thin
-lattice is drawn as a thin plate for now: its pattern of bars is not known
-to the editor. The pole and the two rounded
+less than opaque, are drawn as plain tinted glass without them.
+
+The round and square dining plates and the thin lattice are drawn in
+their true shapes (2026-11-18), measured from the user's screenshots: each
+dining plate a dish with a flat rim, a sunken floor and a sloped underside
+on a foot, and the lattice a diamond ring to a stud. They are resized as
+the game composes them from parts: a dining plate keeps a stud's corners
+and stretches between them, so a round one at 2x4 is a rounded
+rectangle, and the lattice repeats its ring (see
+[algorithm.md](algorithm.md)). The pole and the two rounded
 microbricks can be any size, and a pole may be wider one way than the
 other.
 
