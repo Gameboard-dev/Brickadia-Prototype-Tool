@@ -396,12 +396,23 @@ pub struct Built {
 }
 
 /// The furthest apart, in cells, a form's points may be, and the largest its
-/// radius or rise may be. Far beyond anything buildable (a brick is at most
-/// 80 cells long), and checked before anything is computed: a point dragged
-/// off towards the horizon once asked for a curve millions of cells long,
-/// and the search structures for it exhausted memory before the size check
-/// that would have refused it.
-pub const MAX_SPAN: f64 = 1000.0;
+/// radius or rise may be. Checked before anything is computed: a point
+/// dragged off towards the horizon once asked for a curve millions of cells
+/// long, and the search structures for it exhausted memory before the size
+/// check that would have refused it.
+///
+/// It was 1000, and an oak at the top of a slider that reached it was too
+/// short for the user (2026-11-18). It is 25,000, the ceiling the user
+/// offered for the editor's "Sliders go up to": a fixed bound keeps every
+/// length well inside an `i32` of game units (two to a cell, so 50,000)
+/// and every table sized by a length finite, where no bound at all would
+/// leave each such table to its own guard. It is not what keeps a large
+/// form from using too much memory or time: that is the count of cells
+/// ([`MAX_CELLS`], checked per form at the brick size it is built at) and
+/// the brick budget, so a form inside this span may still be refused as
+/// too many cells, with a message that says so. A plant 2000 tall builds,
+/// in coarser bricks (see `Sizing::FinestAllowed`).
+pub const MAX_SPAN: f64 = 25_000.0;
 
 /// Most cells a build may span. The volume fitter keeps a byte per cell, so
 /// this bounds its memory at 32 MB, which a browser tab allows comfortably.
@@ -1708,9 +1719,7 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let foot = need()?[0];
             let (height, spread) = (spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius);
             let (lay, path) = tree_lay(spec, foot)?;
-            let reach = (spread + height / 2.0) as i64 + 8;
-            let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-            check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8])?;
+            lawn_room(&lay, height, spread)?;
             Ok((Solid::Grass(crate::grass::Model::new(&spec.grass, foot, height, spread, &lay, spec.max_ext, threads)), path))
         }
         Form::Revolve => {
@@ -2530,6 +2539,11 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
     let spec = spec.snapped();
     let foot = *spec.points.first()?;
     let (lay, _) = tree_lay(&spec, foot).ok()?;
+    // (held to the room its build is: the ground keeps a cell for every
+    // cell it covers, and the reach a lawn may ask for (`MAX_SPAN`) is a
+    // ground of billions of them, which Randomize asked for before any
+    // build could refuse it)
+    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius).ok()?;
     Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
@@ -2538,6 +2552,15 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
 pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
     let Some(foot) = spec.points.first().copied() else { return 0.0 };
     crate::tree::ground(&grass_touches(spec, foot), at - foot)
+}
+
+/// Whether a lawn along `lay`, its blades `height` long and reaching
+/// `spread` to each side of its line, is within the cells a build may
+/// have: refused as too large if not.
+fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64) -> Result<(), BuildError> {
+    let reach = (spread + height / 2.0) as i64 + 8;
+    let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8])
 }
 
 fn check_size(sides: &[i64]) -> Result<(), BuildError> {
@@ -3807,6 +3830,18 @@ mod tests {
             ..Spec::default()
         })
         .contains("too large"));
+        // Past the span a form may be (25,000 since 2026-11-18, the user's
+        // ceiling), refused by name; within it but too many cells, refused
+        // as too large, and soon: a sphere, and a lawn whose ground is not
+        // even worked out (`lawn_ground`), which Randomize asked for before
+        // any build could refuse it.
+        let started = std::time::Instant::now();
+        assert!(err(Spec { form: Form::Sphere, points: vec![at(0.5, 0.5, 0.5)], radius: MAX_SPAN + 1.0, ..Spec::default() }).contains("more than 25000 microbricks"));
+        assert!(err(Spec { form: Form::Sphere, points: vec![at(0.5, 0.5, 0.5)], radius: 20_000.0, ..Spec::default() }).contains("too large"));
+        let lawn = Spec { form: Form::Landscape, points: vec![at(-20.5, 0.5, 0.5), at(20.5, 0.5, 0.5)], radius: 20_000.0, rise: Some(5.0), ..Spec::default() };
+        assert!(err(lawn.clone()).contains("too large") && lawn_ground(&lawn).is_none());
+        assert!(lawn_ground(&Spec { radius: 40.0, ..lawn }).is_some());
+        assert!(started.elapsed().as_secs() < 20, "refusing took {:?}", started.elapsed());
         // a point flung far away is refused at once, whatever the form: these
         // used to run out of memory building the curve before any size check
         let far = vec![at(0.0, 0.0, 0.0), at(3.0e7, 0.0, 2.0e6)];

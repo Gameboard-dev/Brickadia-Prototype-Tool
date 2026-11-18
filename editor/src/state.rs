@@ -158,11 +158,11 @@ pub const SPLINES: [(&str, Form); 2] = [("Through its points", Form::Spline), ("
 /// line, which a thicker band does not change.
 pub const LONGEST_SPAN: f64 = 24.0;
 
-/// The furthest a handle may be dragged from the origin, and the largest a
-/// radius or rise may be dragged to, in microbricks. Well inside what the
-/// core will build (`brickloft_core::spec::MAX_SPAN`), so that no drag can ask
-/// for a form it would refuse.
-pub const HANDLE_LIMIT: f64 = 400.0;
+/// How far every size slider goes as the editor starts (`State::max_size`),
+/// in microbricks: what it always was. "Sliders go up to" may raise it to
+/// what the core will build (`brickloft_core::spec::MAX_SPAN`), which was
+/// 1000 itself until the user asked for taller trees (2026-11-18).
+pub const USUAL_MAX_SIZE: f64 = 1000.0;
 
 /// Which coordinate stays fixed while a handle is dragged. `Free` moves it
 /// in the plane facing the camera.
@@ -766,10 +766,12 @@ pub struct State {
     /// whether the form's dots are drawn and can be dragged: off for a
     /// picture of the bricks alone
     pub show_dots: bool,
-    /// How far every slider for a size goes: as far as the core will build
-    /// (`brickloft_core::spec::MAX_SPAN`) unless the user lowers it. It began at
-    /// 60 to keep an even slider fine enough for small forms; the sliders
-    /// are logarithmic now, which does that at any reach.
+    /// How far every slider for a size goes: [`USUAL_MAX_SIZE`] unless the
+    /// user sets it otherwise, from 20 up to as far as the core will build
+    /// (`brickloft_core::spec::MAX_SPAN`). It began at 60 to keep an even
+    /// slider fine enough for small forms; the sliders are logarithmic now,
+    /// which does that at any reach. The dots are dragged as far
+    /// ([`State::handle_limit`]).
     pub max_size: f64,
     /// the box of cells the bricks occupy, low corner and high, for the rulers
     pub bounds: Option<Bounds>,
@@ -1063,7 +1065,7 @@ impl State {
             show_arrows: true,
             show_rings: true,
             show_dots: true,
-            max_size: brickloft_core::spec::MAX_SPAN,
+            max_size: USUAL_MAX_SIZE,
             bounds: None,
             floor_gap: 0.0,
             auto_best: false,
@@ -1222,6 +1224,16 @@ impl State {
         self.scene += 1;
     }
 
+    /// The furthest a handle may be dragged from the origin, and the largest
+    /// a radius or rise may be dragged to, in microbricks: as far as the
+    /// sliders go (`max_size`), so a dot reaches what a slider does. It was
+    /// a fixed 400 while the sliders reached 1000. Held to half of what the
+    /// core will build (`brickloft_core::spec::MAX_SPAN`), so that two dots
+    /// dragged to opposite ends are still a form it builds.
+    pub fn handle_limit(&self) -> f64 {
+        self.max_size.clamp(1.0, brickloft_core::spec::MAX_SPAN / 2.0)
+    }
+
     /// Make the form being edited larger or smaller by `cells` of radius,
     /// if it is one with a single size all round: a circle, a sphere, a
     /// pyramid or a cube (which keeps its proportions as nearly as whole
@@ -1234,7 +1246,7 @@ impl State {
             Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Bricks => false,
         };
         if round {
-            self.spec.radius = (self.spec.radius + cells).clamp(0.5, HANDLE_LIMIT);
+            self.spec.radius = (self.spec.radius + cells).clamp(0.5, self.handle_limit());
         }
         round
     }
@@ -2119,8 +2131,8 @@ impl State {
     fn tune(&mut self, what: Tune, by: f64) {
         match what {
             Tune::Point(i, axis) => self.spec.points[i][axis] += by,
-            Tune::Radius => self.spec.radius = (self.spec.radius + by).clamp(0.5, HANDLE_LIMIT),
-            Tune::Rise => self.spec.rise = Some((self.arch_rise() + by).clamp(0.5, HANDLE_LIMIT)),
+            Tune::Radius => self.spec.radius = (self.spec.radius + by).clamp(0.5, self.handle_limit()),
+            Tune::Rise => self.spec.rise = Some((self.arch_rise() + by).clamp(0.5, self.handle_limit())),
         }
     }
 
@@ -3125,7 +3137,7 @@ impl State {
             if units == 0 {
                 return;
             }
-            let limit = (HANDLE_LIMIT * 2.0) as i32;
+            let limit = (self.handle_limit() * 2.0) as i32;
             let from = self.place[axis];
             self.place[axis] = (self.place[axis] + units).clamp(-limit, limit);
             for other in self.others.iter_mut().filter(|o| goes(o)) {
@@ -3156,7 +3168,7 @@ impl State {
         if units == 0 {
             return;
         }
-        let limit = (HANDLE_LIMIT * 2.0) as i32;
+        let limit = (self.handle_limit() * 2.0) as i32;
         let on = self.spec.on_grid;
         self.place[axis] = (self.place[axis] + units).clamp(-limit, limit);
         for other in self.others.iter_mut().filter(|o| o.spec.on_grid == on) {
@@ -3248,7 +3260,7 @@ impl State {
         if by == [0; 3] {
             return;
         }
-        let limit = (HANDLE_LIMIT * 2.0) as i32;
+        let limit = (self.handle_limit() * 2.0) as i32;
         let from = self.place;
         self.place = [0, 1, 2].map(|k| (self.place[k] + by[k]).clamp(-limit, limit));
         // Stacked, it is clear of them and joined to none. Otherwise joined
@@ -3377,7 +3389,7 @@ impl State {
                 }
                 let along = (level - origin.z) / dir.z;
                 let hit = origin + dir * along - self.standing();
-                let here = DVec3::new(hit.x.round().clamp(-HANDLE_LIMIT, HANDLE_LIMIT), hit.y.round().clamp(-HANDLE_LIMIT, HANDLE_LIMIT), last.z);
+                let here = DVec3::new(hit.x.round().clamp(-self.handle_limit(), self.handle_limit()), hit.y.round().clamp(-self.handle_limit(), self.handle_limit()), last.z);
                 let apart = same.x.max(brickloft_core::tree::LEAST_RANGE) * 0.4;
                 if along > 0.0 && along < 2000.0 && here.truncate().distance(last.truncate()) >= apart {
                     self.spec.pulls.push((here, same));
@@ -3394,7 +3406,7 @@ impl State {
             // where the cursor is, and is followed as it always was.
             let grip = self.held_touch.filter(|(held, _)| *held == i).map_or(0.0, |(_, above)| above);
             let floor = from.z.floor() - from.z;
-            let amount = snap(up - grip).clamp(-HANDLE_LIMIT, HANDLE_LIMIT);
+            let amount = snap(up - grip).clamp(-self.handle_limit(), self.handle_limit());
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
@@ -3418,7 +3430,7 @@ impl State {
             let (axis, (low, high)) = (side / 2, brickloft_core::spec::cube_sides(&snapped, middle)[(side / 2).min(2)]);
             let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
             // on a whole microbrick, never past the side opposite, and no further out than any dot goes
-            let (low, high) = if side % 2 == 0 { ((low + gone).round().clamp(-HANDLE_LIMIT, high - 1.0), high) } else { (low, (high + gone).round().clamp(low + 1.0, HANDLE_LIMIT)) };
+            let (low, high) = if side % 2 == 0 { ((low + gone).round().clamp(-self.handle_limit(), high - 1.0), high) } else { (low, (high + gone).round().clamp(low + 1.0, self.handle_limit())) };
             // The same sides as a middle, half a side and a stretch, which
             // is how the form is kept (see `Form::Cube`): the radius and
             // the other four sides exactly as the build has them now.
@@ -3473,7 +3485,7 @@ impl State {
         }
         let hit = origin + dir * along;
         // and never further from the origin than this, however it got there
-        let limit = HANDLE_LIMIT;
+        let limit = self.handle_limit();
         let hit = hit.clamp(DVec3::splat(-limit), DVec3::splat(limit));
         let step = |v: f64| if self.fine_snap { snap(v) } else { v.floor() + 0.5 };
         // the form's own points are where they would be if it stood at the origin
@@ -3504,37 +3516,37 @@ impl State {
             Handle::Radius => match self.form {
                 Menu::Plant | Menu::Landscape => {
                     let (foot, across) = self.tree_middle();
-                    self.spec.radius = snap((hit - foot).dot(across).abs()).clamp(brickloft_core::tree::LEAST_SPREAD, HANDLE_LIMIT);
+                    self.spec.radius = snap((hit - foot).dot(across).abs()).clamp(brickloft_core::tree::LEAST_SPREAD, self.handle_limit());
                 }
                 Menu::Imported => {
                     // (from its foot: the dot is one radius out if its longest side lies level, and two up if that side is its height)
                     let (foot, along) = (self.spec.points[0], self.radius_dir());
                     let out = (hit - DVec3::new(foot.x, foot.y, foot.z.floor())).dot(along) / (1.0 + along.z);
-                    self.spec.radius = snap(out.abs()).clamp(1.0, HANDLE_LIMIT);
+                    self.spec.radius = snap(out.abs()).clamp(1.0, self.handle_limit());
                 }
                 // (the forms with a radius dot of their own; the others have none, and this is never asked of them)
                 Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture | Menu::Bricks => {
                     let out = (hit - self.spec.points[0]).dot(self.radius_dir());
-                    self.spec.radius = snap(out.abs()).clamp(0.5, HANDLE_LIMIT);
+                    self.spec.radius = snap(out.abs()).clamp(0.5, self.handle_limit());
                 }
             },
             Handle::Rise => match self.form {
                 Menu::Maze => {
                     let height = (hit.z - self.spec.points[0].z.floor() - self.maze_height().1).round();
-                    self.spec.rise = Some(height.clamp(1.0, HANDLE_LIMIT));
+                    self.spec.rise = Some(height.clamp(1.0, self.handle_limit()));
                 }
                 Menu::Plant => {
                     let height = snap(hit.z - self.spec.points[0].z.floor()).round();
-                    self.spec.rise = Some(height.clamp(brickloft_core::tree::Tree::least_height(self.spec.tree.kind), HANDLE_LIMIT));
+                    self.spec.rise = Some(height.clamp(brickloft_core::tree::Tree::least_height(self.spec.tree.kind), self.handle_limit()));
                 }
                 Menu::Landscape => {
                     let height = snap(hit.z - self.spec.points[0].z.floor()).round();
-                    self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, HANDLE_LIMIT));
+                    self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, self.handle_limit()));
                 }
                 // (an arch on its two feet; no other form has a rise dot)
                 Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported | Menu::Bricks => {
                     let mid = (self.spec.points[0] + self.spec.points[1]) / 2.0;
-                    self.spec.rise = Some(snap(hit.z - mid.z).clamp(0.5, HANDLE_LIMIT));
+                    self.spec.rise = Some(snap(hit.z - mid.z).clamp(0.5, self.handle_limit()));
                 }
             },
         }

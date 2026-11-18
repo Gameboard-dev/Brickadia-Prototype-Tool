@@ -438,6 +438,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if fitted {
             helped(ui, help("sliders_go_up_to"), |ui| {
                 ui.label("Sliders go up to");
+                // (to what the core builds, 25,000, which the user chose as the ceiling in place of none, 2026-11-18; it starts at 1000, `state::USUAL_MAX_SIZE`)
                 ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
             });
             helped(ui, help("longest_brick"), |ui| {
@@ -2357,6 +2358,29 @@ mod tests {
             assert_eq!(open, [false, false, false, false, true, true, true, true], "{opened} did not open, or did not stay open");
             assert_eq!(colour, [10, 20, 30, 0], "{opened} changed the colour");
         }
+    }
+
+    /// "Sliders go up to" starts at 1000 and takes any number from 20 to
+    /// what the core builds (25,000, the user's ceiling, 2026-11-18): it
+    /// was held to 1000, so an oak at the top of its height slider was 1000
+    /// tall at the most. The dots are dragged as far as the sliders go.
+    #[test]
+    #[allow(deprecated)]
+    fn sliders_go_up_to_any_size_the_core_builds() {
+        let context = egui::Context::default();
+        let mut state = State::new();
+        assert_eq!(state.max_size, 1000.0);
+        for (asked, kept) in [(20_000.0, 20_000.0), (2000.0, 2000.0), (40_000.0, brickloft_core::spec::MAX_SPAN), (5.0, 20.0)] {
+            state.max_size = asked;
+            let _ = context.run(egui::RawInput::default(), |context| {
+                egui::SidePanel::left("panel").show(context, |ui| show(ui, &mut state));
+            });
+            assert_eq!(state.max_size, kept, "asked for {asked}");
+        }
+        state.max_size = 3000.0;
+        assert_eq!(state.handle_limit(), 3000.0);
+        state.max_size = brickloft_core::spec::MAX_SPAN;
+        assert_eq!(state.handle_limit(), brickloft_core::spec::MAX_SPAN / 2.0);
     }
 
     use std::collections::{BTreeMap, BTreeSet};

@@ -341,8 +341,12 @@ pub struct Tree {
 /// it, so they are few.
 pub const MOST_LIGHTS: usize = 40;
 
-/// The least and most of [`Tree::girth`]: half the usual trunk to twice it.
-pub const GIRTH: (i32, i32) = (50, 200);
+/// The least and most of [`Tree::girth`]: a tenth of the usual trunk to
+/// twice it. The least was half, which the user lowered to a tenth
+/// (2026-11-18) for thinner trunks than a kind's usual. Each kind still
+/// has a least trunk in cells (see `broadleaf`, `pine`, `palm` and
+/// `cypress`), which a small tree reaches above a tenth.
+pub const GIRTH: (i32, i32) = (10, 200);
 
 impl Tree {
     /// The tree of a kind as it starts out (see [`PLANTS`]).
@@ -3815,7 +3819,7 @@ mod tests {
     fn hostile_settings_build_a_tree_or_are_refused() {
         let wild = Tree { fullness: i32::MAX, count: i32::MIN, bend: -7, extras: true, girth: i32::MAX, baubles: 900, lights: 9, seed: u64::MAX, ..Tree::of(Kind::Oak) };
         assert_eq!(wild.clamped(), Tree { fullness: 100, count: 2, bend: 0, extras: true, girth: 200, baubles: 100, lights: 2, seed: u64::MAX, ..Tree::of(Kind::Oak) });
-        assert_eq!(Tree { girth: -3, ..wild }.clamped().girth, 50);
+        assert_eq!(Tree { girth: -3, ..wild }.clamped().girth, 10);
         let built = build(&Spec { tree: wild, radius: 20.0, rise: Some(40.0), ..spec(Kind::Oak, 1) }).unwrap();
         assert!(!built.bricks.is_empty());
         // the smallest there is: too small to be much, and still built
@@ -4829,5 +4833,83 @@ mod tests {
             }
         }
         assert!(faults.is_empty(), "{} faults where trunks divide:\n{}", faults.len(), faults.join("\n"));
+    }
+
+    /// The trunk at the least width the slider gives, a tenth of the usual
+    /// (the user, 2026-11-18): of every kind with a trunk, small, usual
+    /// and large, built in bricks, there is wood (trunk, or a palm's
+    /// rings) in every layer from the ground to its fork, to half way up a
+    /// palm, or to a pine's lowest boughs, near its middle there, and each
+    /// layer's wood touches the next one's. So no trunk vanishes or comes
+    /// apart. The cypress is left out: its stem is inside its foliage, a
+    /// solid there either way. With it, the widths are printed
+    /// (`--nocapture`): each kind's least trunk in cells.
+    #[test]
+    fn a_trunk_at_a_tenth_of_its_width_is_whole_from_the_ground_up() {
+        let mut faults = Vec::new();
+        for kind in grown_kinds().map(|(kind, _)| kind).filter(|kind| Tree::has_trunk(*kind) && *kind != Kind::Cypress) {
+            for size in [0.6, 1.0, 1.5] {
+                let (height, spread) = Tree::usual_size(kind);
+                let spec = Spec { radius: (spread * size).round(), rise: Some((height * size).round()), tree: Tree { girth: GIRTH.0, ..Tree::of(kind) }, ..spec(kind, 1) };
+                let tree = Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius);
+                let built = build(&spec).unwrap();
+                let mut cells = std::collections::HashSet::new();
+                for (b, _) in built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, TRUNK | LIMB)) {
+                    for x in b.min[0]..b.min[0] + b.ext[0] {
+                        for y in b.min[1]..b.min[1] + b.ext[1] {
+                            for z in b.min[2]..b.min[2] + b.ext[2] {
+                                cells.insert([x, y, z]);
+                            }
+                        }
+                    }
+                }
+                let top = match kind {
+                    Kind::Pine => spec.rise.unwrap() * 0.09,
+                    Kind::Palm | Kind::DatePalm => tree.limbs[0].path.last().unwrap().z * 0.5,
+                    _ => tree.limbs[0].path.last().unwrap().z,
+                };
+                let name = format!("{kind:?} at {size} size");
+                let mut last: Vec<[i32; 2]> = Vec::new();
+                let mut widths = Vec::new();
+                for z in 0..top as i32 - 1 {
+                    let middle = level_middle(&tree, z as f64 + 0.5).unwrap_or(glam::DVec2::splat(0.5));
+                    let here: Vec<[i32; 2]> = cells.iter().filter(|c| c[2] == z && (c[0] as f64 + 0.5 - middle.x).hypot(c[1] as f64 + 0.5 - middle.y) <= 3.0).map(|c| [c[0], c[1]]).collect();
+                    if here.is_empty() {
+                        faults.push(format!("{name}: no trunk at {z} up"));
+                        break;
+                    }
+                    if !last.is_empty() && !here.iter().any(|a| last.iter().any(|b| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() <= 1)) {
+                        faults.push(format!("{name}: the trunk at {z} up does not touch the layer under it"));
+                        break;
+                    }
+                    let span = |k: usize| here.iter().map(|c| c[k]).max().unwrap() - here.iter().map(|c| c[k]).min().unwrap() + 1;
+                    widths.push(span(0).max(span(1)));
+                    last = here;
+                }
+                println!("{name}, {} tall, at {}%: {:?} cells across going up", spec.rise.unwrap(), GIRTH.0, widths.iter().step_by((widths.len() / 6).max(1)).collect::<Vec<_>>());
+            }
+        }
+        assert!(faults.is_empty(), "{} trunks not whole:
+{}", faults.len(), faults.join("
+"));
+    }
+
+    /// An oak 2000 tall, past the 1000 a form was held to until the user
+    /// asked for taller trees (2026-11-18): built, in bricks coarser than
+    /// one microbrick, which is how a plant too large for single ones is
+    /// built (`Sizing::FinestAllowed`); as wide as an oak of its usual
+    /// proportions, and as narrow as one of its usual spread. One past
+    /// what a build's cells allow is refused as too large, and soon.
+    #[test]
+    fn an_oak_two_thousand_tall_builds_in_coarser_bricks() {
+        let started = std::time::Instant::now();
+        for spread in [1130.0, 62.0] {
+            let built = build(&Spec { radius: spread, rise: Some(2000.0), ..spec(Kind::Oak, 1) }).unwrap();
+            let top = built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap();
+            assert!(built.grain > 1 && (1900..=2010).contains(&top), "spread {spread}: grain {}, {top} tall", built.grain);
+        }
+        let refused = build(&Spec { radius: 20_000.0, rise: Some(20_000.0), ..spec(Kind::Oak, 1) }).unwrap_err();
+        assert!(refused.contains("too large"), "{refused}");
+        assert!(started.elapsed().as_secs() < 120, "it took {:?}", started.elapsed());
     }
 }

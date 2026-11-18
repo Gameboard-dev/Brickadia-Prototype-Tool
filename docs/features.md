@@ -854,10 +854,12 @@ without the lights, which cost the game something to draw. The editor's
 view shows metal and lights as plain coloured bricks.
 
 Every tree (pine, palm, date palm, oak, beech, birch, willow, Scots pine,
-cypress, cherry) also has **Trunk width**, from 50% to 200% of what is
+cypress, cherry) also has **Trunk width**, from 10% to 200% of what is
 usual for its kind and height. The limbs are thicker or thinner with the
 trunk. A trunk is never made thinner than bricks can show, about three
-microbricks through. Bushes and flowers do not have it: their stems are
+microbricks through (a pine's and a cypress's thin to one higher up, and a
+palm's is three or four), so a small tree reaches that least width above
+10%: an oak 110 tall is 13 microbricks across at 100% and 3 at 10%. Bushes and flowers do not have it: their stems are
 already the thinnest bricks can show.
 
 A flower's **Spread** is half the width of its head, cup or bloom, and a
@@ -1495,7 +1497,7 @@ an alpha (see [mcp.md](mcp.md)).
 | **Simplify** | how much closer a sloped brick must bring a flat outline, or a model from a file, to be worth a brick. 0 is the closest fit; higher is fewer bricks. |
 | **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
 | **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
-| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), 1000 microbricks by default. Lower it for a finer slider. |
+| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), from 20 to 25,000 microbricks, 1000 by default. Lower it for a finer slider. The dots drag as far, up to 12,500 from the middle. 25,000 is the largest any form may be across; a fixed ceiling keeps every length well inside the game's whole-number positions and every table sized by a length finite. A form within it may still be refused as too many cells: an oak 2000 tall builds in coarser bricks, and one 20,000 tall is refused. |
 | **Use ramps and corner pieces** | off builds with cubes alone. |
 
 The panel shows the brick count by kind, the brick size chosen, the

@@ -34,7 +34,8 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     let mut size = 2.0 * s.radius;
     helped(ui, help("import_size"), |ui| ui.add(Slider::new(&mut size, 2.0..=(2.0 * largest).max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Size (longest side)")));
     if size != 2.0 * s.radius && size.is_finite() {
-        s.radius = (size.round() / 2.0).clamp(1.0, crate::state::HANDLE_LIMIT);
+        // (as far as its slider goes: it was held to a radius of 400, the furthest a dot could be dragged, while the slider reached a radius of 1000)
+        s.radius = (size.round() / 2.0).clamp(1.0, largest.clamp(1.0, brickloft_core::spec::MAX_SPAN));
     }
     let up_name = |up: Up| match up {
         Up::Y => "Y (glTF, most OBJ)",
