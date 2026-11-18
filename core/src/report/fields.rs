@@ -29,7 +29,7 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
-use crate::glass::Glass;
+use crate::glass::{Glass, BARS};
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
@@ -434,8 +434,8 @@ impl Setting for Stones {
 }
 
 /// Glass: how wide and how tall its panes are, how wide its posts and its
-/// rails, how many corners a dome's panes have, and how see-through the
-/// glass is. Numbers only, so the first chooses nothing: what is left out
+/// rails, how many corners a dome's panes have at most, how see-through
+/// the glass is, and how its frame is built (`blocks` or `poles`). Numbers only, so the first chooses nothing: what is left out
 /// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
 /// wide and as tall as usual, in the usual frame.
 impl Setting for Glass {
@@ -450,7 +450,8 @@ impl Setting for Glass {
         v.whole("post", &mut self.post)?;
         v.whole("rail", &mut self.rail)?;
         v.whole("corners", &mut self.corners)?;
-        v.whole("transparency", &mut self.clear)
+        v.whole("transparency", &mut self.clear)?;
+        v.word("frame", &mut self.bars, &BARS)
     }
     fn finish(self, _: usize) -> Result<Glass, ReadError> {
         // (from a save, which may be anyone's: kept to what the sliders allow)

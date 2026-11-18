@@ -958,8 +958,10 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             another = Some(laid.seed);
         }
     }
+    // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
+    let used = brickloft_core::glass::corners_used(s);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
-        use brickloft_core::glass::{CURVED_FRAME, LEAST_FRAME, LEAST_PANE, MOST_FRAME, MOST_PANE};
+        use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, MOST_FRAME, MOST_PANE};
         // (a dome's panes are as tall as they are wide, so it has the width alone)
         helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
         if !ball {
@@ -975,15 +977,23 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
         }
         if ball {
-            let named = |corners: i32| if corners == 8 { "Octagons" } else { "Hexagons" };
-            helped(ui, help("glass_corners"), |ui| {
-                ComboBox::from_label("Panes").selected_text(named(glass.corners)).show_ui(ui, |ui| {
-                    // (by their corners, six before eight: the two are a count, and alphabetical happens to agree)
-                    ui.selectable_value(&mut glass.corners, 6, named(6));
-                    ui.selectable_value(&mut glass.corners, 8, named(8));
-                })
-                .response
-            });
+            // a most: a smaller dome has windows of fewer corners, and the line under it says how many
+            helped(ui, help("glass_corners"), |ui| ui.add(Slider::new(&mut glass.corners, 3..=8).text("Corners per window")));
+            if let Some(used) = used.filter(|used| *used != glass.corners) {
+                ui.label(format!("{used} corners at this size."));
+            }
+        }
+        // How the frame is built. Blocks before Poles: alphabetical, which is also the order they were made in.
+        let named = |bars: Bars| if bars == Bars::Poles { "Poles" } else { "Blocks" };
+        helped(ui, help("glass_frame"), |ui| {
+            ComboBox::from_label("Frame").selected_text(named(glass.bars)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut glass.bars, Bars::Blocks, named(Bars::Blocks));
+                ui.selectable_value(&mut glass.bars, Bars::Poles, named(Bars::Poles));
+            })
+            .response
+        });
+        if glass.bars == Bars::Poles {
+            ui.label("Poles are not built yet: the frame is laid as blocks.");
         }
         helped(ui, help("glass_clear"), |ui| ui.add(Slider::new(&mut glass.clear, 0..=100).suffix("%").text("Transparency")));
     }

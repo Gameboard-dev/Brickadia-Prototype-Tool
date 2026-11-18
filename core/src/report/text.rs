@@ -328,7 +328,7 @@ mosaic = {values}
                 max_ext: 40,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
-                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 8, clear: 65 }),
+                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, clear: 65, bars: crate::glass::Bars::Poles }),
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,

@@ -4,9 +4,9 @@
 //! glazed:
 //!
 //! - a sphere, a dome or a segment of one is a geodesic dome: a frame of
-//!   bars along the edges of hexagons, with the twelve pentagons a sphere
-//!   tiled that way must have, or (asked for with eight corners) octagons
-//!   with small square panes where four of them meet;
+//!   bars along the edges of its windows, which have from 3 to 8 corners
+//!   (hexagons with twelve pentagons as it starts out; see [`tiling`]),
+//!   fewer on a dome too small for that many;
 //! - an arch is a greenhouse: ribs that follow the arch's curve, one at
 //!   each end and more between, and purlins that run the arch's depth,
 //!   one at each foot and more between;
@@ -31,13 +31,23 @@
 //! Unlike the tile patterns of [`crate::pattern`], which colour a form's
 //! bricks and leave it as it was fitted, glass decides which bricks there
 //! are: a pane is thinner than the frame round it, so the bricks of the
-//! plain form cannot be kept and coloured. The form is fitted cell by cell
-//! against one solid, the bars' part of the wall together with the sheet
-//! of glass, with the shapes and the scoring `fit_volume` uses, so the
-//! sides of a bar slope with ramps and corner pieces as any surface does.
-//! Each cell holds one brick, and that brick is frame or glass by which of
-//! the two fills more of its cell. The cells are then joined into bricks,
-//! frame with frame and glass with glass, so that no brick is half glass.
+//! plain form cannot be kept and coloured. Each cell of the form's box is
+//! first told frame or glass by where its middle lies, and is then fitted
+//! against the frame's solid (the whole wall) or the glass's (the thin
+//! sheet), with the shapes and the scoring `fit_volume` uses. The cells
+//! are then joined into bricks, frame with frame and glass with glass, so
+//! that no brick is half glass. Telling the cells apart first, and not
+//! fitting the frame and the glass as two separate solids, keeps the two
+//! from overlapping: each cell belongs to one of them and is fitted once.
+//!
+//! So the side of a bar, where frame meets glass, is a step of whole
+//! cells: the frame is blocks. Fitting those cells against frame and glass
+//! together, so that a bar's side sloped with ramps and corner pieces, was
+//! tried; the user found it looked worse and asked for the blocks back
+//! (2026-11-18). The frame still follows the form's own curved faces as
+//! any fitted surface does, since a frame cell is fitted against the
+//! curved wall. A second way to lay the frame, as poles on grids of their
+//! own at the bars' angles, is designed in `docs/plan/glass.md`.
 //!
 //! A sphere, an arch or a circle glazed this way is fitted cell by cell,
 //! and not by the fitters that lay the plain form as long facets
@@ -51,7 +61,6 @@ use crate::sdf::{Region, Stroke};
 use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
-use std::collections::HashMap;
 
 /// How a form is glazed: the settings a form carries for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,13 +80,34 @@ pub struct Glass {
     /// How wide a bar across is: a box's rails, an arch's purlins, the rim
     /// of a dome, and a circle's rings and rim.
     pub rail: i32,
-    /// The corners of a dome's panes: 6 for hexagons (with twelve
-    /// pentagons), 8 for octagons (with small squares between them).
-    /// Other forms take no notice of it.
+    /// The most corners a dome's windows have, 3 to 8: 3 triangles, 4
+    /// squares, 5 pentagons, 6 hexagons (with twelve pentagons), 8 octagons
+    /// (with small squares between them), and 7, which no tiling of a
+    /// sphere has, 6. A dome too small for windows of so many corners has
+    /// fewer (see [`tiling::corners_used`]). Other forms take no notice of it.
     pub corners: i32,
     /// How see-through the panes are, 0 to 100 percent (see [`intensity`]).
     pub clear: i32,
+    /// How the frame is built (see [`Bars`]).
+    pub bars: Bars,
 }
+
+/// How a glazed form's frame is built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bars {
+    /// Of the form's own microbricks, on its own grid: every cell of the
+    /// wall is frame or glass, so a bar at an angle to the grid is a
+    /// staircase of whole cells. The only way built so far.
+    Blocks,
+    /// Of poles, each on a grid of its own turned to lie along its bar,
+    /// with a microbrick at each joint where bars meet, and each pane on a
+    /// grid in its own plane. Designed (`docs/plan/glass.md`) and not yet
+    /// built: a form asking for it is built as [`Bars::Blocks`] until it is.
+    Poles,
+}
+
+/// The save words of the ways a frame is built.
+pub const BARS: [(Bars, &str); 2] = [(Bars::Blocks, "blocks"), (Bars::Poles, "poles")];
 
 /// The narrowest a pane may be asked to be. A hexagon five microbricks
 /// across is a blob with a bar round it: its six corners are a microbrick
@@ -125,14 +155,13 @@ impl Glass {
     /// a little over half the 30 by 18 of the user's greenhouse, so that a
     /// dome of radius 30 has some forty of them; posts and rails 2 wide;
     /// hexagons; and 80% see-through.
-    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, clear: 80 };
+    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, clear: 80, bars: Bars::Blocks };
 
-    /// Each setting brought within what it may be: the corners to 6 or 8,
-    /// whichever is nearer.
+    /// Each setting brought within what it may be.
     pub fn clamped(self) -> Glass {
         let pane = |v: i32| v.clamp(LEAST_PANE, MOST_PANE);
         let bar = |v: i32| v.clamp(LEAST_FRAME, MOST_FRAME);
-        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: if self.corners >= 7 { 8 } else { 6 }, clear: self.clear.clamp(0, 100) }
+        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: self.corners.clamp(3, 8), clear: self.clear.clamp(0, 100), bars: self.bars }
     }
 }
 
@@ -168,27 +197,20 @@ pub fn glazed(spec: &Spec) -> bool {
     spec.glass.is_some() && suits(spec.form)
 }
 
+/// How many corners a glazed sphere's windows have at its size, which may
+/// be fewer than its glass asks for (see [`tiling::corners_used`]); `None`
+/// for any other form. For the panel and MCP to say so.
+pub fn corners_used(spec: &Spec) -> Option<i32> {
+    let glass = spec.glass.filter(|_| spec.form == Form::Sphere)?.clamped();
+    let radius = (spec.stretch.max(DVec3::splat(0.05)) * spec.radius).min_element();
+    Some(tiling::corners_used(radius, glass.post.max(CURVED_FRAME) as f64, glass.corners))
+}
+
 /// How far into a cell's neighbours a value at its corners can be trusted:
 /// half the cell's diagonal. A cell whose eight corners are all further
 /// than this outside a solid has none of it, and all further inside is
 /// whole. (`fit_volume`'s own `CELL_REACH`, for the same test.)
 const CELL_REACH: f64 = 0.87;
-
-/// How far from the side of a bar a cell's middle must be for the bar to
-/// be all through the cell or nowhere in it. Half the cell's diagonal, and
-/// a little more: the distance to a bar is a true distance on a sphere,
-/// but along an arch's curve or round an octagon's cell it is measured
-/// over the surface, which on the inside of a curve stretches it a little.
-const BAR_REACH: f64 = 1.0;
-
-/// How the side of a bar is fitted: [`BAR_REACH`], so that a cell near it
-/// is fitted against frame and glass together (see [`Cell::met`]). At 0,
-/// every cell is told frame or glass by its middle alone and fitted whole
-/// to its part, which is how glass was first laid, with the side of a bar
-/// a staircase of whole cells: kept so that the two can be measured
-/// against each other (the test `how_much_frame`).
-#[derive(Clone, Copy)]
-struct Sides(f64);
 
 /// A form glazed: its bricks, frame and pane told apart in `shades`.
 /// `None` where the form is not one that is glazed, or is one in a shape
@@ -225,15 +247,13 @@ struct Choice {
     mask: u8,
     /// the solid's samples in the cell, where the surface crosses it
     bits: Option<u64>,
-    /// how many of the cell's samples the solid fills, how many the brick
-    /// gets wrong, and how many are the frame's (for measuring)
+    /// how many of the cell's samples the solid fills, and how many the brick gets wrong
     inside: u32,
     wrong: u32,
-    framed: u32,
 }
 
 impl Choice {
-    const WHOLE: Choice = Choice { mask: CUBE, bits: None, inside: (K * K * K) as u32, wrong: 0, framed: 0 };
+    const WHOLE: Choice = Choice { mask: CUBE, bits: None, inside: (K * K * K) as u32, wrong: 0 };
 
     /// From the samples the solid fills and the corners it holds: the
     /// least disagreement, then the shape whose corners best match the
@@ -247,12 +267,7 @@ impl Choice {
             *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
         }
         let (mask, pattern) = offered[least_unshared(&scores[..offered.len()], 2)];
-        Choice { mask, bits: Some(bits), inside: bits.count_ones(), wrong: (bits ^ pattern).count_ones(), framed: 0 }
-    }
-
-    /// This choice with `framed` of its samples the frame's.
-    fn framed(self, framed: u32) -> Choice {
-        Choice { framed, ..self }
+        Choice { mask, bits: Some(bits), inside: bits.count_ones(), wrong: (bits ^ pattern).count_ones() }
     }
 }
 
@@ -311,51 +326,18 @@ impl Cell {
         Some(Choice::of(bits, corners, wedges))
     }
 
-    /// The cell fitted where frame and glass meet, and which of them it is
-    /// (`true` for glass).
-    ///
-    /// `wall` is the frame's wall, `sheet` the glass's sheet, and `bar`
-    /// how far a place is outside the bars (negative inside). The frame is
-    /// the wall where the bars are, and the glass the sheet where they are
-    /// not. A cell well inside a bar is the wall's, and one well clear of
-    /// every bar the sheet's, each fitted as it was. A cell near the side
-    /// of a bar is fitted against the frame and the glass together, so the
-    /// bar's side is fitted as any surface is, with ramps and corner pieces
-    /// where it runs at an angle to the grid; and the cell is whichever of
-    /// the two fills more of it. Told by its middle alone, as it once was,
-    /// a cell was all frame or all glass to the whole depth of the wall,
-    /// and the side of a bar was a staircase of whole cells.
-    ///
-    /// The two together are one solid with no seam between frame and
-    /// glass, so no hole is left between a bar and its pane. Where each
-    /// cell takes the part that fills more of it, the frame has as many
-    /// cells as the bars fill, on average, and a bar is no wider than it was.
-    fn met(&self, wall: &impl Fn(DVec3) -> f64, sheet: &impl Fn(DVec3) -> f64, bar: &impl Fn(DVec3) -> f64, sides: Sides, wedges: bool) -> Option<(Choice, bool)> {
-        let at_middle = bar(self.middle);
-        if at_middle < -sides.0 || (sides.0 == 0.0 && at_middle <= 0.0) {
-            return self.fitted(wall, wedges).map(|c| (c.framed(c.inside), false));
+    /// The cell as frame or glass, and which it is (`true` for glass):
+    /// frame where its middle is inside a bar (`bar` is how far a place is
+    /// outside the bars, negative inside), fitted against the frame's
+    /// `wall`, and glass elsewhere, fitted against the glass's `sheet`.
+    /// The whole cell is one or the other, so the side of a bar is a step
+    /// of whole cells.
+    fn told(&self, wall: &impl Fn(DVec3) -> f64, sheet: &impl Fn(DVec3) -> f64, bar: &impl Fn(DVec3) -> f64, wedges: bool) -> Option<(Choice, bool)> {
+        if bar(self.middle) <= 0.0 {
+            self.fitted(wall, wedges).map(|c| (c, false))
+        } else {
+            self.fitted(sheet, wedges).map(|c| (c, true))
         }
-        if at_middle > sides.0 {
-            return self.fitted(sheet, wedges).map(|c| (c, true));
-        }
-        let frame = |p: DVec3| wall(p).max(bar(p));
-        let glass = |p: DVec3| sheet(p).max(-bar(p));
-        let both = |p: DVec3| frame(p).min(glass(p));
-        let corner = self.corner.map(both);
-        if corner.iter().all(|&v| v > CELL_REACH) {
-            return None;
-        }
-        let (mut bits, mut framed, mut glazed) = (0u64, 0u32, 0u32);
-        for (s, p) in self.point.iter().enumerate() {
-            let (f, g) = (frame(*p) < 0.0, glass(*p) < 0.0);
-            bits |= ((f || g) as u64) << s;
-            framed += f as u32;
-            glazed += g as u32;
-        }
-        let corners = (0..8).fold(0u8, |m, c| m | ((corner[c] <= 0.0) as u8) << c);
-        let choice = Choice::of(bits, corners, wedges).framed(framed);
-        // (as many of each: the middle decides)
-        Some((choice, glazed > framed || (glazed == framed && at_middle > 0.0)))
     }
 }
 
@@ -387,16 +369,13 @@ struct Laid {
     sampled: Vec<(usize, u64)>,
     inside: u64,
     wrong: u64,
-    /// how many samples are the frame's: the frame's volume as it would be
-    /// built exactly, to measure the bricks' against
-    framed: u64,
 }
 
 impl Laid {
     /// `None` for a box of more than [`crate::spec::MAX_CELLS`] cells.
     fn new(min: [i32; 3], n: [usize; 3]) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= crate::spec::MAX_CELLS).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], sampled: Vec::new(), inside: 0, wrong: 0, framed: 0 })
+        (cells as i64 <= crate::spec::MAX_CELLS).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -413,7 +392,6 @@ impl Laid {
         }
         self.inside += choice.inside as u64;
         self.wrong += choice.wrong as u64;
-        self.framed += choice.framed as u64;
     }
 
     /// The cells as bricks: spikes taken off and ramps stretched over the
@@ -610,7 +588,7 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     across[a][at[a]] || across[b][at[b]]
                 });
                 if pane || frame {
-                    laid.put(index, Choice { framed: if frame { 64 } else { 0 }, ..Choice::WHOLE }, pane);
+                    laid.put(index, Choice::WHOLE, pane);
                 }
             }
         }
@@ -692,7 +670,7 @@ fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> 
     let wall = |p: DVec3| stroke.eval(p);
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
     let wedges = spec.wedges;
-    pushed(axis, flat, |cell| [cell.fitted(&wall, wedges).map(|c| (c.framed(c.inside), false)), cell.met(&wall, &sheet, &bar, Sides(BAR_REACH), wedges)], |w| if ribs[w] { 0 } else { 1 })
+    pushed(axis, flat, |cell| [cell.fitted(&wall, wedges).map(|c| (c, false)), cell.told(&wall, &sheet, &bar, wedges)], |w| if ribs[w] { 0 } else { 1 })
 }
 
 /// A circle glazed as a round window, after the user's own: a rim round
@@ -790,299 +768,14 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -
     // full and kept, as the plain disc keeps them.
     const SWELL: f64 = 0.15;
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y)) - SWELL;
-    let frame = |p: DVec3| wall(p).max(bar(p));
+    let nothing = |_: DVec3| f64::INFINITY;
     // the pane's slices of the depth: the middle one, or the middle two of an even depth
     let depth = flat.depth.max(1);
     let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
     let from = (depth - thick) / 2;
     let wedges = spec.wedges;
-    pushed(axis, flat, |cell| [cell.fitted(&frame, wedges).map(|c| (c.framed(c.inside), false)), cell.met(&wall, &wall, &bar, Sides(BAR_REACH), wedges)], |w| (from..from + thick).contains(&(w as i32)) as usize)
-}
-
-/// How a dome's frame is laid out over its surface: where the bars are,
-/// as the distance from any place to the middle of the nearest bar.
-enum Lattice {
-    /// Hexagons and twelve pentagons: the cells of the points of an
-    /// icosahedron whose triangles are each cut into `frequency` squared
-    /// smaller ones, pushed out onto the sphere. This is the geodesic
-    /// sphere's own layout: a point where five triangles meet (one of the
-    /// icosahedron's twelve corners) has a pentagon round it, and every
-    /// other point six, a hexagon. Its cells are the places nearer that
-    /// point than any other (its Voronoi cells), so a bar is where two
-    /// points are equally near.
-    /// https://en.wikipedia.org/wiki/Geodesic_polyhedron
-    /// https://en.wikipedia.org/wiki/Goldberg_polyhedron
-    Hexagons(Sites),
-    /// Octagons with small squares between them: each face of a cube, its
-    /// corners pushed out onto the sphere, cut into `across` by `across`
-    /// cells of equal angle, each cell an octagon and each place where
-    /// four meet a square turned on its corner (the truncated square
-    /// tiling). Where three faces of the cube meet the square is a
-    /// triangle, eight in all. `across` is odd, so that an octagon crowns
-    /// the dome.
-    /// https://en.wikipedia.org/wiki/Truncated_square_tiling
-    Octagons { across: usize },
-}
-
-impl Lattice {
-    /// The lattice for a sphere of `radius` with panes about `pane` across
-    /// and bars `bar` wide, `corners` choosing which.
-    ///
-    /// A hexagon's middle is one edge of the small triangles from the next,
-    /// and an icosahedron's edge spans an angle of arctan 2 (63.4 degrees)
-    /// at its middle, so at frequency `f` the middles are `radius *
-    /// atan(2) / f` apart over the surface, which is a pane and a bar. An
-    /// octagon's are a quarter turn over the number across.
-    ///
-    /// A dome always has a frame. One too small for even the fewest panes
-    /// of the least width has them anyway, smaller: at frequency 1 the
-    /// hexagons are twelve pentagons, a dodecahedron, and at one octagon to
-    /// a face the octagons are a cube's corners cut off.
-    fn new(radius: f64, pane: i32, bar: f64, corners: i32) -> Lattice {
-        let span = if corners == 8 { std::f64::consts::FRAC_PI_2 } else { 2f64.atan() } * radius;
-        let most = if corners == 8 { MOST_FACE_CELLS } else { MOST_FREQUENCY };
-        let count = panes(span, pane as f64 + bar, bar).min(most);
-        if corners == 8 {
-            // (odd: the next odd number up from an even one, unless that is past the bound)
-            let across = if count % 2 == 1 { count } else if count < most { count + 1 } else { count - 1 };
-            Lattice::Octagons { across: across.max(1) }
-        } else {
-            Lattice::Hexagons(Sites::new(count))
-        }
-    }
-
-    /// How far `q`, a place measured from the dome's middle, is from the
-    /// middle of the nearest bar, in cells.
-    fn distance(&self, q: DVec3) -> f64 {
-        match self {
-            Lattice::Hexagons(sites) => sites.distance(q),
-            Lattice::Octagons { across } => octagon_distance(q, *across),
-        }
-    }
-
-    /// The bars near one cell, to be asked of each of its samples: for the
-    /// hexagons, the few planes between the nearest point to `q` (the
-    /// cell's middle) and its neighbours that may be the nearest bar
-    /// anywhere in the cell, found once for the cell and not once for each
-    /// of its 72 samples; the octagons are asked as they are.
-    fn near(&self, q: DVec3) -> Near {
-        match self {
-            Lattice::Hexagons(sites) => Near::Planes(sites.planes(q)),
-            Lattice::Octagons { across } => Near::Octagons(*across),
-        }
-    }
-}
-
-/// The bars near one cell of a dome (see [`Lattice::near`]).
-enum Near {
-    /// up to eight planes through the middle, by their normals; a place's
-    /// distance to the nearest is the nearest bar's
-    Planes(([DVec3; 8], usize)),
-    /// an octagon lattice with so many cells along a face of its cube
-    Octagons(usize),
-}
-
-impl Near {
-    fn distance(&self, q: DVec3) -> f64 {
-        match self {
-            Near::Planes((normals, count)) => normals[..*count].iter().map(|n| q.dot(*n).abs()).fold(f64::INFINITY, f64::min),
-            Near::Octagons(across) => octagon_distance(q, *across),
-        }
-    }
-}
-
-/// The points of a geodesic sphere of some frequency, on the unit sphere,
-/// filed in a grid of buckets so that the few near any place are found
-/// without looking at them all (as `sdf::PolyDist` files a path's pieces:
-/// one flat list, indexed by bucket).
-struct Sites {
-    at: Vec<DVec3>,
-    /// the side of a bucket, and how many there are along each axis of the cube about the sphere
-    side: f64,
-    dims: usize,
-    /// bucket `b` holds `items[start[b]..start[b + 1]]`
-    start: Vec<u32>,
-    items: Vec<u32>,
-}
-
-impl Sites {
-    /// The points for `frequency`: 10 f^2 + 2 of them.
-    ///
-    /// The icosahedron is the one with corners at (0, ±1, ±φ) and the
-    /// other two turns of those, turned about x so that one corner is
-    /// straight up. A pentagon then crowns a dome, and the points are their
-    /// own mirror image across x, exactly, since a turn about x leaves x
-    /// alone. Each point is rounded to a fine grid once it is made, so that
-    /// a point on the edge two triangles share is the same number from
-    /// both, and the points are exactly mirror images of each other and
-    /// not to within rounding.
-    fn new(frequency: usize) -> Sites {
-        let f = frequency.max(1);
-        let phi = (1.0 + 5f64.sqrt()) / 2.0;
-        let mut corners = Vec::with_capacity(12);
-        for a in [-1.0, 1.0] {
-            for b in [-phi, phi] {
-                corners.extend([DVec3::new(0.0, a, b), DVec3::new(a, b, 0.0), DVec3::new(b, 0.0, a)]);
-            }
-        }
-        let (sin, cos) = (1.0 / phi).atan().sin_cos();
-        let corners: Vec<DVec3> = corners.into_iter().map(|v| DVec3::new(v.x, v.y * cos - v.z * sin, v.y * sin + v.z * cos).normalize()).collect();
-        // (neighbouring corners of an icosahedron are 63 degrees apart, and the rest 117 or 180)
-        let next = |i: usize, j: usize| corners[i].dot(corners[j]) > 0.0;
-        const FINE: f64 = (1u64 << 30) as f64;
-        let key = |v: DVec3| v.to_array().map(|c| (c * FINE).round() as i64);
-        let mut found: HashMap<[i64; 3], ()> = HashMap::new();
-        for i in 0..12 {
-            for j in i + 1..12 {
-                for k in j + 1..12 {
-                    if !(next(i, j) && next(j, k) && next(i, k)) {
-                        continue;
-                    }
-                    let (a, b, c) = (corners[i], corners[j], corners[k]);
-                    for u in 0..=f {
-                        for v in 0..=f - u {
-                            let w = f - u - v;
-                            found.insert(key((a * w as f64 + b * u as f64 + c * v as f64).normalize()), ());
-                        }
-                    }
-                }
-            }
-        }
-        // (in a fixed order, which a map does not keep)
-        let mut keys: Vec<[i64; 3]> = found.into_keys().collect();
-        keys.sort_unstable();
-        let at: Vec<DVec3> = keys.into_iter().map(|k| DVec3::new(k[0] as f64, k[1] as f64, k[2] as f64) / FINE).collect();
-        // A bucket's side is 1.8 times the distance between neighbouring
-        // points, so the 27 buckets round any place hold every point within
-        // that of it: the nearest point (at most 0.6 of the distance off)
-        // and all of its neighbours (1.15 from it).
-        let side = 1.8 * 2f64.atan() / f as f64;
-        let dims = (2.0 / side).ceil() as usize + 1;
-        let bucket = |v: DVec3| v.to_array().map(|c| (((c + 1.0) / side).floor().max(0.0) as usize).min(dims - 1));
-        let index = |b: [usize; 3]| b[0] + dims * (b[1] + dims * b[2]);
-        let mut start = vec![0u32; dims * dims * dims + 1];
-        for v in &at {
-            start[index(bucket(*v)) + 1] += 1;
-        }
-        for b in 1..start.len() {
-            start[b] += start[b - 1];
-        }
-        let mut items = vec![0u32; at.len()];
-        let mut next_free = start.clone();
-        for (i, v) in at.iter().enumerate() {
-            let b = index(bucket(*v));
-            items[next_free[b] as usize] = i as u32;
-            next_free[b] += 1;
-        }
-        Sites { at, side, dims, start, items }
-    }
-
-    /// Each point that may be near `q`: those in the bucket of the place
-    /// on the unit sphere in its direction and the 26 round it.
-    fn each_near(&self, q: DVec3, mut visit: impl FnMut(DVec3)) {
-        let u = q.normalize_or_zero();
-        let b = u.to_array().map(|c| (((c + 1.0) / self.side).floor().max(0.0) as usize).min(self.dims - 1));
-        let (from, to) = (b.map(|c| c.saturating_sub(1)), b.map(|c| (c + 2).min(self.dims)));
-        for z in from[2]..to[2] {
-            for y in from[1]..to[1] {
-                for x in from[0]..to[0] {
-                    let bucket = x + self.dims * (y + self.dims * z);
-                    for &i in &self.items[self.start[bucket] as usize..self.start[bucket + 1] as usize] {
-                        visit(self.at[i as usize]);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The point nearest `q` in direction: the one `q` has the largest
-    /// share of, the points being all one distance from the middle.
-    fn nearest(&self, q: DVec3) -> Option<DVec3> {
-        let (mut a, mut most) = (None, f64::NEG_INFINITY);
-        self.each_near(q, |v| {
-            if q.dot(v) > most {
-                (a, most) = (Some(v), q.dot(v));
-            }
-        });
-        a
-    }
-
-    /// How far `q` is from the nearest bar: from the nearest plane halfway
-    /// between its nearest point `a` and another `b`. The points are all one
-    /// distance from the middle, so that plane passes through the middle,
-    /// square to `a - b`, and the distance is `q . (a - b) / |a - b|`: a
-    /// true distance in cells, at any distance from the middle. The least
-    /// over every `b` is the distance to the edge of `a`'s cell.
-    ///
-    /// Two passes over the few points near, and no list of them kept: this
-    /// is asked once for every cell of a dome's wall, and a list would be an
-    /// allocation each time.
-    fn distance(&self, q: DVec3) -> f64 {
-        let Some(a) = self.nearest(q) else { return 0.0 };
-        let mut least = f64::INFINITY;
-        self.each_near(q, |b| {
-            if b != a {
-                least = least.min(q.dot(a - b) / (a - b).length());
-            }
-        });
-        least.max(0.0)
-    }
-
-    /// The planes between `q`'s nearest point and those of its neighbours
-    /// whose plane may be the nearest bar anywhere within a cell of `q`:
-    /// those no more than two cells further from `q` than the nearest
-    /// (a cell's samples are within 0.87 of its middle, and a plane's
-    /// distance changes no faster than the place). Eight at the most,
-    /// which is more than a cell ever has near it: a hexagon's corner is
-    /// three planes.
-    ///
-    /// A place across one of these planes is in the neighbour's cell, and
-    /// its distance to the plane is still its distance to the bar between
-    /// the two, so the distance is taken either side of the plane.
-    fn planes(&self, q: DVec3) -> ([DVec3; 8], usize) {
-        let mut found = ([DVec3::ZERO; 8], 0);
-        let Some(a) = self.nearest(q) else { return found };
-        let least = self.distance(q);
-        self.each_near(q, |b| {
-            if b != a && found.1 < 8 {
-                let normal = (a - b) / (a - b).length();
-                if q.dot(normal) <= least + 2.0 {
-                    found.0[found.1] = normal;
-                    found.1 += 1;
-                }
-            }
-        });
-        found
-    }
-}
-
-/// How far `q` is from the middle of the nearest bar of the octagon
-/// lattice with `across` cells along each face of its cube, in cells.
-///
-/// The face is the one `q` points through (its largest coordinate), and
-/// the place on it is measured as two angles from the face's middle, each
-/// over the angle of one cell: so an octagon's middle is at whole numbers
-/// (`across` being odd) and the lines between cells at halves. Within a
-/// cell, the bars are the sides of the square turned on its corner at each
-/// corner of the cell, reaching `k` along the cell's sides, and the cell's
-/// sides between those squares. `k` is 1 / (2 + √2) of a cell, which makes
-/// the octagon's eight sides equal.
-fn octagon_distance(q: DVec3, across: usize) -> f64 {
-    let a = q.abs();
-    let k = if a.z >= a.x && a.z >= a.y { 2 } else if a.y >= a.x { 1 } else { 0 };
-    let (i, j) = ((k + 1) % 3, (k + 2) % 3);
-    let step = std::f64::consts::FRAC_PI_2 / across as f64;
-    // (from the nearest cell's middle, in cells: odd under a mirror, since `round` is)
-    let off = |c: f64| {
-        let x = (c / a[k]).atan() / step;
-        0.5 - (x - x.round()).abs()
-    };
-    let (dx, dy) = (off(q[i]), off(q[j]));
-    let corner = 1.0 / (2.0 + 2f64.sqrt());
-    let to_square = ((dx + dy) - corner).abs() / 2f64.sqrt();
-    let to_side_x = if dy >= corner { dx } else { dx.hypot(corner - dy) };
-    let to_side_y = if dx >= corner { dy } else { dy.hypot(corner - dx) };
-    to_square.min(to_side_x).min(to_side_y) * step * q.length()
+    // (in a slice that stands proud of the pane, a cell off the bars is empty)
+    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar, wedges), cell.told(&wall, &wall, &bar, wedges)], |w| (from..from + thick).contains(&(w as i32)) as usize)
 }
 
 /// A sphere, a dome or a segment glazed (see the module's notes).
@@ -1098,9 +791,6 @@ fn octagon_distance(q: DVec3, across: usize) -> f64 {
 ///
 /// An ellipsoid is laid out as the sphere of its shortest radius squashed
 /// to it, so its bars are wider along its longer axes, in proportion.
-fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
-    sphere_with(spec, glass, threads, Sides(BAR_REACH))
-}
 
 /// A dome's solids: its wall, its sheet of glass and its bars, as
 /// distance functions, in one place for the fitting and for measuring it.
@@ -1115,7 +805,7 @@ struct Dome {
     rail: f64,
     half_pane: f64,
     squash: DVec3,
-    lattice: Lattice,
+    tiling: tiling::Tiling,
 }
 
 impl Dome {
@@ -1128,7 +818,7 @@ impl Dome {
         let (lo, hi) = spec.cut.map_or((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi)| (plane(middle.z + lo), plane(middle.z + hi)));
         let wall = spec.thick.clamp(1.0, shortest);
         let post = glass.post.max(CURVED_FRAME) as f64;
-        Some(Dome { middle, radii, lo, hi, wall, post, rail: glass.rail as f64, half_pane: (CURVED_PANE / 2.0).min(wall / 2.0), squash: DVec3::splat(shortest) / radii, lattice: Lattice::new(shortest, glass.width, post, glass.corners) })
+        Some(Dome { middle, radii, lo, hi, wall, post, rail: glass.rail as f64, half_pane: (CURVED_PANE / 2.0).min(wall / 2.0), squash: DVec3::splat(shortest) / radii, tiling: tiling::Tiling::new(shortest, glass.width, post, glass.corners) })
     }
 
     /// How far outside the ellipsoid of radii `r` the place `q` (from the
@@ -1153,14 +843,13 @@ impl Dome {
         (p.z - self.lo - self.rail).min(self.hi - self.rail - p.z)
     }
 
-    /// How far outside every bar a place is, asked of the whole lattice.
+    /// How far outside every bar a place is.
     fn bar(&self, p: DVec3) -> f64 {
-        (self.lattice.distance((p - self.middle) * self.squash) - self.post / 2.0).min(self.rim(p))
+        (self.tiling.distance((p - self.middle) * self.squash) - self.post / 2.0).min(self.rim(p))
     }
 }
 
-/// [`sphere`], with the sides of its bars fitted as `sides` says.
-fn sphere_with(spec: &Spec, glass: Glass, threads: Threads, sides: Sides) -> Option<Laid> {
+fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
     let dome = Dome::new(spec, glass)?;
     let (radii, middle) = (dome.radii, dome.middle);
     let mut low = (middle - radii).floor().to_array().map(|v| v as i32);
@@ -1187,11 +876,7 @@ fn sphere_with(spec: &Spec, glass: Glass, threads: Threads, sides: Sides) -> Opt
                 if full(cell.middle) > CELL_REACH {
                     continue;
                 }
-                // the bars near this cell, found once for it and asked of each of its samples
-                let near = dome.lattice.near((cell.middle - middle) * dome.squash);
-                let at_middle = dome.bar(cell.middle);
-                let bar = |p: DVec3| if p == cell.middle { at_middle } else { (near.distance((p - middle) * dome.squash) - dome.post / 2.0).min(dome.rim(p)) };
-                if let Some((choice, pane)) = cell.met(&full, &sheet, &bar, sides, wedges) {
+                if let Some((choice, pane)) = cell.told(&full, &sheet, &|p| dome.bar(p), wedges) {
                     cells.push((x + n[0] * y, choice, pane));
                 }
             }
@@ -1205,6 +890,8 @@ fn sphere_with(spec: &Spec, glass: Glass, threads: Threads, sides: Sides) -> Opt
     }
     Some(laid)
 }
+
+mod tiling;
 
 #[cfg(test)]
 mod tests;

@@ -683,6 +683,8 @@ fn workspace(state: &State) -> Value {
                 "added_points": spec.pulls.iter().map(|(at, by)| json!({ "at": rounded(*at), "pulled_by": rounded(*by) })).collect::<Vec<_>>(),
                 "box_in_grid": extents[index].as_ref().map(|e| json!({ "low": rounded(e.low), "high": rounded(e.high), "size": rounded(e.high - e.low) })),
                 "box_in_world": extents[index].as_ref().map(|e| json!({ "low": rounded(e.world_low), "high": rounded(e.world_high), "centre": rounded(e.centre_in_world(spec)) })),
+                // (a glazed dome's windows may have fewer corners than its glass asks for, at its size)
+                "glass_corners_used": brickloft_core::glass::corners_used(spec),
                 "bricks": built.bricks.len(),
                 "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
                 "not_built_because": problem,
@@ -1340,8 +1342,10 @@ mod tests {
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8, 60] } }), || 0.0).unwrap());
-        assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, clear: 60 }));
-        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("12,20,2,3,8,60"), Mode::Pattern, crate::paint::palette("glass")));
+        assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, clear: 60, bars: brickloft_core::glass::Bars::Blocks }));
+        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("12,20,2,3,8,60,blocks"), Mode::Pattern, crate::paint::palette("glass")));
+        // a dome of radius 20 is too small for octagons, and the windows it has are told back
+        assert_eq!(added["forms"][0]["glass_corners_used"].as_i64(), Some(6));
         // its glass drawn seen through, in the glass's colour
         assert_eq!(state.waters()[0].map(|w| w.0), Some(crate::paint::palette("glass")[1]));
         assert!(state.built.shades.contains(&PANE) && state.built.shades.len() == state.built.bricks.len());
