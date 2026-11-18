@@ -26,8 +26,8 @@ user has judged its pictures.
 | 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
 | 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
 | 6. Pole, round and octagonal bricks | Done | the pole, round and octagonal bricks and the rounded microbricks as bricks of their own (furniture.md Part 1): exporter, renderer, paste, counts; the coffee table on poles, round legs, tops and pedestals, the lamp's stem, the bar stool. Question 30 has a default | a73ad4c, 30dfb8a |
-| 7. New content | Not started | | |
-| 8. Prefab paste, then aligned grids stage 1 | Not started | | |
+| 7. Brick placer and prefab paste | In progress, branch `placer` | | |
+| 8. New content, then aligned grids stage 1 | Not started | | |
 | 9. TRELLIS.2 and the PROMPT bar | Not started | | |
 | 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |
 
@@ -615,7 +615,31 @@ Answered on 2026-11-18, before phase 5 began:
     asks for what it means. A post, leg or stem is a pole at any length;
     a seat, foot or top is the fixed brick where one is exactly its size.
 
-### Before phase 7: new content
+### Before phase 7: the brick placer and prefab paste
+
+Settled when the phase began (2026-11-18), the user to overrule:
+
+- 27: the missing-brick list is kept in the per-device folder phase 4 made
+  (`places::device()`, `%LOCALAPPDATA%rickloft\missing-bricks.txt`).
+- 28: a basic brick whose shape is a box (a 1x1 brick, a plate, a tile) is
+  shown as a box of its true size, from `brdb`'s sizes, not dropped; the
+  missing list names only what the editor cannot draw. The list is shown
+  in the editor. A pasted group is edited brick by brick (the user asked
+  for the placer).
+
+
+27. **Where the missing-brick list is kept.** The brief says the editor's
+    own folder. The project rule is that nothing is written beside the
+    program.
+    - furniture.md proposes `Documents/brickloft/missing-bricks.txt`.
+    - trellis.md proposes a per-device folder (`%LOCALAPPDATA%\brickloft`)
+      that the tooltip switch and the service's token could share.
+28. **Pasted bricks:**
+    - Should full-size box bricks show as plain boxes or be dropped?
+    - Should the list be visible in the editor?
+    - Can a pasted group be edited brick by brick?
+
+### Before phase 8: new content
 
 16. **Pillars:**
     - Composite as a Corinthian setting, or not at all?
@@ -666,19 +690,6 @@ Answered on 2026-11-18, before phase 5 began:
     - Four-poster as a design on Bed rather than its own kind?
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
-
-### Before phase 8: prefab paste
-
-27. **Where the missing-brick list is kept.** The brief says the editor's
-    own folder. The project rule is that nothing is written beside the
-    program.
-    - furniture.md proposes `Documents/brickloft/missing-bricks.txt`.
-    - trellis.md proposes a per-device folder (`%LOCALAPPDATA%\brickloft`)
-      that the tooltip switch and the service's token could share.
-28. **Pasted bricks:**
-    - Should full-size box bricks show as plain boxes or be dropped?
-    - Should the list be visible in the editor?
-    - Can a pasted group be edited brick by brick?
 
 ### Before phase 9: TRELLIS.2
 
@@ -734,7 +745,18 @@ Answered on 2026-11-18, before phase 5 began:
    - The Bézier merge.
 6. **Pole, round and octagonal bricks** in the exporter and renderer; the
    bar stool, tables and plants that use them.
-7. **New content:**
+7. **The brick placer and prefab paste** (the user, 2026-11-18): a
+   palette of brick icons dragged into the view; a Bricks form of single
+   bricks that never overlap on one grid and never join by smooth union;
+   Move and Resize modes, snapped to the grid, resizing only as the game
+   allows each brick; a pasted prefab becomes such a form, with the list
+   of missing bricks.
+   - Then aligned grids stage 1: the mesh converter turns its grid to suit
+     the mesh, before the statues of phase 9 are made from meshes
+     (aligned-grids.md).
+   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
+     on grids of their own (aligned-grids.md).
+8. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
@@ -742,12 +764,6 @@ Answered on 2026-11-18, before phase 5 began:
      the Arch's Filled setting for the arched window, the Tiffany lamp,
      chandeliers, four-poster beds.
    - The Staircase, with its spiral.
-8. **Prefab paste** with the list of missing bricks.
-   - Then aligned grids stage 1: the mesh converter turns its grid to suit
-     the mesh, before the statues of phase 9 are made from meshes
-     (aligned-grids.md).
-   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
-     on grids of their own (aligned-grids.md).
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
 10. **The Victorian mansion,** after the interview and once the strategy
@@ -755,7 +771,8 @@ Answered on 2026-11-18, before phase 5 began:
     judged on pictures: the plan, the stair, the roof, the porch, windows
     and doors in walls, the plants, then the whole house.
 
-The bricks phase was moved ahead of new content at the user's suggestion
+The brick placer joined prefab paste and both moved ahead of new content
+at the user's request (2026-11-18). The bricks phase was moved ahead of new content at the user's suggestion
 (2026-11-18): the new furniture uses the pole, round and octagonal bricks
 (the coffee table's legs, the staircase's central post, stools' seats, the
 porch's turned posts), so each piece is built with them from the start and
