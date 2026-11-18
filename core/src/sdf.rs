@@ -290,6 +290,13 @@ pub enum Region {
     /// only where the path is smooth: round a corner its outer edge is an
     /// arc, and a rectangle's corners are square.
     Frame(Fill, Fill),
+    /// An arch's band standing on its legs (see `spec::legs`): the band,
+    /// run on down as plain piers or not, with the rectangles that square
+    /// its ends above the legs, and nothing below `floor` (the springing,
+    /// where a column carries it; `-inf` where the band runs down to the
+    /// ground). The band is kept apart for whatever needs to know how far
+    /// along it a place is: a glazed arch's purlins.
+    Legs { band: Stroke, squares: Vec<Fill>, floor: f64 },
 }
 
 impl Region {
@@ -299,6 +306,7 @@ impl Region {
             Region::Fill(f) => f.eval(p),
             Region::Both(s, f) => s.eval(p.extend(0.0)).min(f.eval(p)),
             Region::Frame(outer, hole) => outer.eval(p).max(-hole.eval(p)),
+            Region::Legs { band, squares, floor } => squares.iter().map(|f| f.eval(p)).fold(band.eval(p.extend(0.0)), f64::min).max(floor - p.y),
         }
     }
 }

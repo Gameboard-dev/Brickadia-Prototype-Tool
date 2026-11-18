@@ -71,7 +71,7 @@
 
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
 use crate::par::Threads;
-use crate::sdf::{Region, Stroke};
+use crate::sdf::{Fill, Region, Stroke};
 use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
@@ -281,7 +281,13 @@ pub fn glazed(spec: &Spec) -> bool {
 /// The depth a form is built at: a glazed circle's at least
 /// [`LEAST_WINDOW`], and any other form's as asked.
 pub fn depth(spec: &Spec) -> i32 {
-    if glazed(spec) && spec.form == Form::Circle { spec.depth.max(LEAST_WINDOW) } else { spec.depth }
+    if glazed(spec) && (spec.form == Form::Circle || arched_window(spec)) { spec.depth.max(LEAST_WINDOW) } else { spec.depth }
+}
+
+/// Whether a form is a filled, glazed arch: the arched window, glazed
+/// through its depth as a round window is (see [`window`]).
+pub fn arched_window(spec: &Spec) -> bool {
+    glazed(spec) && spec.fill && !spec.tube && !spec.hedged() && matches!(spec.form, Form::Arch(_))
 }
 
 /// Whether a window glazed through its thickness is asked to be thinner
@@ -294,6 +300,7 @@ pub fn held_deeper(spec: &Spec) -> bool {
     }
     match spec.form {
         Form::Circle => spec.depth < LEAST_WINDOW,
+        Form::Arch(_) => arched_window(spec) && spec.depth < LEAST_WINDOW,
         Form::Cube => match built_box(spec) {
             Some((true, _)) => asked_wall(spec) < LEAST_WINDOW,
             Some((false, len)) => len.iter().min().is_some_and(|&l| l < LEAST_WINDOW),
@@ -387,7 +394,8 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
     let glass = spec.glass?.clamped();
     match (spec.form, solid) {
         (Form::Sphere, _) => sphere(spec, glass, threads),
-        (Form::Arch(_), Solid::Flat { region: Region::Stroke(stroke), axis, min, max, w0, depth }) => arch(spec, glass, stroke, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
+        (Form::Arch(_), Solid::Flat { region: region @ (Region::Stroke(stroke) | Region::Legs { band: stroke, .. }), axis, min, max, w0, depth }) => arch(spec, glass, region, stroke, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
+        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
         (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
         (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
         _ => None,
@@ -887,7 +895,7 @@ fn pushed<const WAYS: usize>(axis: usize, flat: Flat, ways: impl Fn(&Cell) -> [O
 /// of a purlin are steps of whole cells. The band's own curved faces, and
 /// the pane's, are fitted with sloped shapes ([`Faces::Sloped`]), as the
 /// roof of the user's greenhouse is laid with wedges.
-fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
+fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
     let rail = glass.rail.max(CURVED_FRAME) as f64;
     let half_pane = (CURVED_PANE / 2.0).min(stroke.half());
     // how far along the band's middle each of its pieces starts
@@ -912,10 +920,109 @@ fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> 
         from_nearest(&purlins, s) - rail / 2.0
     };
     let ribs = bars(flat.depth, glass.post, glass.width).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, glass.post, glass.width));
-    let wall = |p: DVec3| stroke.eval(p);
+    // (the arch's whole outline: its band, run on down its piers, and the rectangles that square it above them; see `spec::legs`)
+    let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y));
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
     let faces = faces(spec);
     pushed(axis, flat, |cell| [cell.against(&wall, faces).map(|c| (c, false)), cell.told(&wall, &sheet, &bar, faces)], |w| if ribs[w] { 0 } else { 1 })
+}
+
+/// How the bars of an arched window's head are laid: down from its
+/// springing line in a grid, and in its head one of two ways.
+///
+/// AWAITING THE USER (2026-11-18): the rule that chooses between the two
+/// is the coordinator's proposal, built to be swapped. A head at least
+/// half as tall as the window is wide (a round arch, a pointed one) is
+/// laid as a cathedral window's: its mullions run on up into the head,
+/// and a band of tracery follows the arch inside the frame. A flatter head
+/// (a segmental, an elliptical or a low triangular arch) is laid as a
+/// round window's: spokes from the middle of the springing line out to
+/// the arch, and rings about the same middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Head {
+    Cathedral,
+    Radial,
+}
+
+/// Which way an arched window's head is barred, by its height (`rise`,
+/// the arch's crown above its springing) against its width (`span`, foot
+/// to foot). See [`Head`]: the rule awaits the user.
+pub fn head(rise: f64, span: f64) -> Head {
+    if rise >= span / 2.0 - 0.5 { Head::Cathedral } else { Head::Radial }
+}
+
+/// A filled arch glazed as a window: the arched window of the stained
+/// glass plan (docs/plan/glass.md, The arched window), its head the
+/// arch's own curve, as the user asked.
+///
+/// The outline is the band and everything it encloses down to its feet
+/// (or, on legs, down to the ground): `stroke` the band, which is the
+/// window's frame, and `fill` the opening. A sill a rail tall runs along
+/// the bottom. Below the springing the opening is barred as a box's face
+/// is, posts the glass's width apart and rails its height apart; the
+/// head is barred as [`head`] chooses. The frame is the window's whole
+/// depth, at least [`LEAST_WINDOW`], and the pane a cell or two thick at
+/// its middle, as a round window's is; a cell is frame or glass by its
+/// middle (see [`Cell::told`]), so the bars' sides are steps of whole
+/// cells, and the outline's own curved faces are sloped.
+fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, flat: Flat) -> Option<Laid> {
+    let (post, rail) = (glass.post.max(LEAST_FRAME) as f64, glass.rail.max(LEAST_FRAME) as f64);
+    let pieces = stroke.pieces();
+    let (first, last) = (pieces.first()?.0, pieces.last()?.1);
+    // the opening's bottom, its springing (the arch's feet: the curve's lowest points that are not legs) and its sides
+    let bottom = first.y.min(last.y);
+    let ends: Vec<DVec3> = pieces.iter().map(|p| p.0).chain([last]).collect();
+    let crown = ends.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    let half = stroke.half();
+    let (left, right) = (first.x.min(last.x) + half, first.x.max(last.x) - half);
+    // the springing: the lowest place where the band leaves the upright, found from where it turns inward
+    let spring = ends.iter().filter(|p| (p.x - first.x).abs() > 0.25 && (p.x - last.x).abs() > 0.25).map(|p| p.y).fold(crown, f64::min).min(crown);
+    let middle = (left + right) / 2.0;
+    let width = right - left;
+    let posts = middles(width, post, glass.width as f64).into_iter().map(|m| left + m).collect::<Vec<f64>>();
+    let rails = middles((spring - bottom - rail).max(0.0), rail, glass.height as f64).into_iter().map(|m| bottom + rail + m).filter(|m| *m < spring - rail).collect::<Vec<f64>>();
+    let layout = head(crown - spring, width + 2.0 * half);
+    let rings = middles(width / 2.0, rail, glass.height as f64);
+    let spokes = ((std::f64::consts::PI * width / 2.0) / (glass.width as f64 + post)).round().max(2.0) as usize;
+    let bar = |p: DVec3| {
+        let at = DVec2::new(p.x, p.y);
+        // the band, the sill and the bars of the lower part
+        let mut nearest = stroke.eval(p).min(at.y - (bottom + rail));
+        if at.y < spring || layout == Head::Cathedral {
+            nearest = nearest.min(from_nearest(&posts, at.x) - post / 2.0);
+        }
+        if at.y < spring {
+            nearest = nearest.min(from_nearest(&rails, at.y) - rail / 2.0);
+            // (the springing line itself, a rail across under the head)
+            nearest = nearest.min((at.y - spring).abs() - rail / 2.0);
+        } else {
+            match layout {
+                // a band of tracery inside the frame, following the arch a pane's height in
+                Head::Cathedral => nearest = nearest.min((stroke.nearest(p).d - (half + glass.height as f64 + rail / 2.0)).abs() - rail / 2.0),
+                Head::Radial => {
+                    let q = at - DVec2::new(middle, spring);
+                    let r = q.length();
+                    nearest = nearest.min(from_nearest(&rings, r) - rail / 2.0);
+                    // spokes, folded about the middle so that the head is its own mirror image
+                    let step = std::f64::consts::PI / spokes as f64;
+                    let angle = q.y.atan2(q.x.abs());
+                    let off = angle - (angle / step).round() * step;
+                    nearest = nearest.min(r * off.sin().abs() - post / 2.0);
+                }
+            }
+        }
+        nearest
+    };
+    // (swollen a little, as the round window's outline is, so that a cell exactly half in is kept)
+    const SWELL: f64 = 0.15;
+    let wall = |p: DVec3| stroke.eval(p).min(fill.eval(DVec2::new(p.x, p.y))) - SWELL;
+    let nothing = |_: DVec3| f64::INFINITY;
+    let depth = flat.depth.max(1);
+    let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
+    let from = (depth - thick) / 2;
+    let faces = faces(spec);
+    let _ = spec;
+    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar, faces), cell.told(&wall, &wall, &bar, faces)], |w| (from..from + thick).contains(&(w as i32)) as usize)
 }
 
 /// A circle glazed as a round window, after the user's own: a rim round

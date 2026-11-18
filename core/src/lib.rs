@@ -16,6 +16,7 @@
 //! - [`furniture`] lays out furniture board by board, with no fitting
 //! - [`grass`] lays out a lawn from the height of its ground, cell by cell, with no fitting
 //! - [`maze`] lays out a maze and builds its walls
+//! - [`pillar`] lays out a pillar or a colonnade part by part, and the column under an arch's foot
 //! - [`mesh`] stands a mesh from a file in the lattice and fits it
 //! - [`blend`] joins the forms on one grid, or takes one away from another
 //! - [`spec`] ties them together: a [`spec::Spec`] in, bricks out
@@ -43,6 +44,7 @@ pub mod mesh;
 pub mod orient;
 pub mod par;
 pub mod pattern;
+pub mod pillar;
 pub mod plates;
 pub mod progress;
 pub mod report;

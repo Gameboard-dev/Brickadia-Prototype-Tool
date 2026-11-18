@@ -768,6 +768,8 @@ pub fn run_form(launch: launch::Launch) {
         #[cfg(target_arch = "wasm32")]
         let rebuilt = state.refresh(now_ms);
         // (and the forms set down without bricks, a landscape's plants, are built one at a time behind it: see `State::build_owed`)
+        // (an arch on legs among the others, whose ground has moved since it was built, is built again: see `State::settle_legs`)
+        state.settle_legs();
         let rebuilt = state.build_owed() || rebuilt;
         // (a mesh file read behind the window is made a form once it has been: see `State::drop_mesh`)
         #[cfg(not(target_arch = "wasm32"))]
@@ -780,7 +782,7 @@ pub fn run_form(launch: launch::Launch) {
             // the floor sits under the lowest brick of any form, or a lawn's own ground, less the gap asked for, and is open over a pond dug below it (see `floor`)
             let edited = state.full_spec();
             let forms: Vec<floor::Placed> = state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).chain([(&edited, state.place, state.bounds, &state.built.bricks[..])]).collect();
-            let at = floor::level(&forms) - state.floor_gap as f32;
+            let at = floor::drawn(&forms, state.floor_gap);
             ground.geometry = Mesh::new(&context, &floor::mesh(&forms, at));
             ground.set_transformation(Mat4::from_translation(vec3(0.0, 0.0, at - 0.02)));
         }

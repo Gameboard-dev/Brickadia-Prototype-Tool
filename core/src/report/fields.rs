@@ -1,5 +1,5 @@
 //! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
-//! `mosaic`, `stones`, `glass`, `import`), each listed once.
+//! `mosaic`, `stones`, `glass`, `import`, `pillar`, `legs`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
 //! oak, the seventh of them, 80% full. Its writer and its reader were
@@ -35,6 +35,8 @@ use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
 use crate::pattern::{Mosaic, Stones, STYLES};
+use crate::pillar::{Pillar, ORDERS};
+use crate::spec::Legs;
 use crate::tree::{Bloom, Pot, Tree, FLOWERS};
 
 /// What a comma setting's values are done with, one at a time, in order.
@@ -395,6 +397,69 @@ impl Setting for Maze {
         Ok(self.clamped())
     }
 }
+
+/// A pillar: its order, then whether it is square (a pilaster), fluted,
+/// on a base (Doric), Composite (Corinthian), on a pedestal and under an
+/// entablature (1 or 0 each), the turns of a Solomonic twist, the shafts
+/// of a clustered pier, how many stand in a row and the clear space
+/// between them in diameters.
+impl Setting for Pillar {
+    const KEY: &'static str = "pillar";
+    const LEAST: usize = 1;
+    fn start(first: &str, line: usize) -> Result<Pillar, ReadError> {
+        Ok(Pillar { order: word_of(&ORDERS, first, line, Self::KEY, "order")?, ..Pillar::default() })
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.word("order", &mut self.order, &ORDERS)?;
+        v.flag("square", &mut self.square)?;
+        v.flag("fluted", &mut self.fluted)?;
+        v.flag("base", &mut self.base)?;
+        v.flag("composite", &mut self.composite)?;
+        v.flag("pedestal", &mut self.pedestal)?;
+        v.flag("entablature", &mut self.entablature)?;
+        v.whole("turns", &mut self.turns)?;
+        v.whole("shafts", &mut self.shafts)?;
+        v.whole("count", &mut self.count)?;
+        v.number("spacing", &mut self.spacing)
+    }
+    fn finish(self, _: usize) -> Result<Pillar, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// An arch's legs: the height of the ground they stand on, whether each
+/// has an impost (1 or 0), how tall its plinth is (0 for none), and its
+/// column's order, or `none` for a plain pier. Numbers first, so the first
+/// chooses nothing: `legs = 0` is plain piers down to 0.
+impl Setting for Legs {
+    const KEY: &'static str = "legs";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Legs, ReadError> {
+        Ok(Legs::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.number("ground", &mut self.ground)?;
+        v.flag("impost", &mut self.impost)?;
+        v.whole("plinth", &mut self.plinth)?;
+        v.word("column", &mut self.column, &COLUMNS)
+    }
+    fn finish(self, _: usize) -> Result<Legs, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// A leg's column, as a save words it: `none`, or an order's word.
+const COLUMNS: [(Option<crate::pillar::Order>, &str); 9] = [
+    (None, "none"),
+    (Some(crate::pillar::Order::Pier), "pier"),
+    (Some(crate::pillar::Order::Tuscan), "tuscan"),
+    (Some(crate::pillar::Order::Doric), "doric"),
+    (Some(crate::pillar::Order::Ionic), "ionic"),
+    (Some(crate::pillar::Order::Corinthian), "corinthian"),
+    (Some(crate::pillar::Order::Solomonic), "solomonic"),
+    (Some(crate::pillar::Order::Clustered), "clustered"),
+    (Some(crate::pillar::Order::Cushion), "cushion"),
+];
 
 /// A mesh from a file: its name in the imports folder (or `none`), which
 /// way is up in the file, the fitter, the size under which loose pieces are
