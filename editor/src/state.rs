@@ -9,7 +9,7 @@ use brickloft_core::spec::{build, snap, Built, Form, Spec};
 use brickloft_core::DVec3;
 
 mod bricks;
-pub use bricks::BrickMode;
+pub use bricks::{Goes, Landing};
 
 /// A form as the menu has it.
 ///
@@ -27,7 +27,9 @@ pub use bricks::BrickMode;
 /// A torus is the Circle as a round tube, and an arc through three points
 /// is an Arch with three, so neither has an entry. Imported is not in the
 /// menu ([`Menu::OFFERED`]): a mesh is opened by dropping or pasting its
-/// file. A save names its forms in words and not by these (see
+/// file. Nor is Bricks: it holds the bricks dropped from the palette, which
+/// is over the view whatever form is edited, and the first brick dropped
+/// on a grid makes one (the user, 2026-11-18). A save names its forms in words and not by these (see
 /// `brickloft_core::report::spec_text`), so their order is the menu's
 /// alone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,8 +54,10 @@ pub enum Menu {
 
 impl Menu {
     /// The entries of the Form list, in its order. (Plant, then Furniture
-    /// and the Maze after it, as they were asked for.)
-    pub const OFFERED: [Menu; 12] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze, Menu::Bricks];
+    /// and the Maze after it, as they were asked for.) Bricks was last, and
+    /// the palette was reached by choosing it; the user asked for the
+    /// palette in every form instead (2026-11-18).
+    pub const OFFERED: [Menu; 11] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
 
     /// What the menu and the workspace's list call it.
     pub fn name(self) -> &'static str {
@@ -740,6 +744,9 @@ pub struct State {
     /// where the panel ends, in screen points: a saved form dragged past it
     /// is being dropped on the view
     pub panel_right: f32,
+    /// where the bar of bricks to place ends, in screen points down from
+    /// the top: the view is what lies right of the panel and below the bar
+    pub view_top: f32,
     /// whether the rulers are drawn
     pub show_ruler: bool,
     /// whether the arrows that move a grid, and the rings that turn it,
@@ -807,12 +814,12 @@ pub struct State {
     /// the form: undo and a save leave it out, as they leave out which form
     /// is picked.
     pub selected: Vec<usize>,
-    /// whether dragging a picked brick moves it or pulls a side of it
-    pub brick_mode: BrickMode,
+    /// where a brick carried from the palette over the view would land, drawn there as it is carried (see `State::carry_brick`)
+    pub carried: Option<Landing>,
     /// the colour bricks from the palette are placed in, and the picked are painted
     pub brick_colour: crate::paint::Rgba,
-    /// a side of a brick being pulled: which brick, the brick as it was, and the side's middle then
-    resize_from: Option<(usize, brickloft_core::bricks::Brick, DVec3)>,
+    /// A side of a brick being pulled (see `State::resize_brick`).
+    resize_from: Option<bricks::Pull>,
     /// Bricks the last paste left out, by name, and the number of each:
     /// shown in the panel until another paste (see `missing`).
     pub left_out: Vec<(String, usize)>,
@@ -860,8 +867,17 @@ type JoinKey = (Spec, [i32; 3], usize, bool);
 /// What a form's drawn bricks depend on (see [`State::drawn_from`]): how it
 /// is described and coloured, where it stands, whether it is picked, and
 /// how many bricks it was built of and how; and, while forms are joined,
-/// the number of the workspace's last change.
-pub type DrawnFrom = (Spec, Paint, [i32; 3], bool, usize, bool, Option<u64>);
+/// the number of the workspace's last change. Last, for the form being
+/// edited, the form its bricks were built from (`State::built_from`).
+///
+/// That last is for a form built behind the window. Its bricks change a
+/// frame or more after the form does, and the view had drawn the old
+/// bricks for the new form by then; when the new ones came the form was
+/// the same and, after a move or a resize, so was the number of bricks,
+/// and they were not drawn until the next change. A brick moved in a
+/// large paste stayed where it had been (found 2026-11-18, looking into
+/// the user's report of bricks placed and not seen).
+pub type DrawnFrom = (Spec, Paint, [i32; 3], bool, usize, bool, Option<u64>, Option<Spec>);
 
 /// How far along the line through `from` in direction `a` the ray from
 /// `origin` along `dir` comes nearest it; `None` if the ray runs along the
@@ -1031,6 +1047,7 @@ impl State {
             scene: 0,
             open_adds: false,
             panel_right: 0.0,
+            view_top: 0.0,
             show_ruler: true,
             show_arrows: true,
             show_rings: true,
@@ -1055,7 +1072,7 @@ impl State {
             lift: false,
             stack: false,
             selected: Vec::new(),
-            brick_mode: BrickMode::Move,
+            carried: None,
             brick_colour: crate::paint::UNPAINTED,
             resize_from: None,
             left_out: Vec::new(),
@@ -2805,8 +2822,9 @@ impl State {
         // (not while a form is dragged, when joined forms are drawn each as its own: see `painted`)
         let apart = self.moving && !self.spec.carve && !self.others.iter().any(|o| o.spec.carve);
         let joined = (!apart && (self.spec.blend.is_some() || self.others.iter().any(|o| o.spec.blend.is_some()))).then_some(self.scene);
-        let own = (Spec { grid: LEVEL, grid_at: [0.0; 3], ..self.full_spec() }, self.paint.clone(), [0; 3], false, self.built.bricks.len(), self.built.unmeasured, joined);
-        let rest = self.others.iter().map(|o| (o.spec.clone(), o.paint.clone(), o.place, o.picked, o.built.bricks.len(), o.built.unmeasured, joined)).collect();
+        let own = (Spec { grid: LEVEL, grid_at: [0.0; 3], ..self.full_spec() }, self.paint.clone(), [0; 3], false, self.built.bricks.len(), self.built.unmeasured, joined, self.built_from.clone());
+        // (the others' bricks are made with them, and are never behind them)
+        let rest = self.others.iter().map(|o| (o.spec.clone(), o.paint.clone(), o.place, o.picked, o.built.bricks.len(), o.built.unmeasured, joined, None)).collect();
         (own, rest)
     }
 
@@ -2919,12 +2937,12 @@ impl State {
         all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
         match self.form {
+            // the sides of the brick picked, those it may be resized along (see `brick_sides`); first, since a Bricks form's points are not read and a paste may give it none
+            Menu::Bricks => all.extend(self.brick_sides()),
             _ if p.is_empty() => {}
             // (a curve through points has no dot but its points)
             Menu::Arch if p.len() != 2 => {}
             Menu::Spline | Menu::Revolve => {}
-            // the sides of the brick being resized, those it may be resized along (see `brick_sides`)
-            Menu::Bricks => all.extend(self.brick_sides()),
             Menu::Arch => all.push((Handle::Rise, (p[0] + p[1]) / 2.0 + DVec3::Z * self.arch_rise())),
             Menu::Circle | Menu::Sphere | Menu::Pyramid => all.push((Handle::Radius, p[0] + self.radius_dir() * self.spec.radius)),
             // A mesh: one dot at the end of its longest side, for its size.
@@ -2984,6 +3002,10 @@ impl State {
     /// They stand at the middle of the forms they move: the one being
     /// edited and any on its grid picked with it (see `slide_grid`).
     pub fn gizmo(&self) -> Option<(DVec3, [f64; 3])> {
+        // (with bricks picked in a Bricks form, at them, to move them alone: see `slide_bricks`)
+        if let Some(theirs) = self.picked_gizmo() {
+            return Some(theirs);
+        }
         let (lo, hi) = self.grid_box()?;
         // A quarter of the way out to the furthest side of what is on the
         // grid: it grows and shrinks with the grid, and leaves most of it
@@ -3245,7 +3267,12 @@ impl State {
             return;
         }
         if let Handle::Slide(axis) = handle {
-            self.slide_grid(axis, origin, dir);
+            // (the bricks picked, if there are any; otherwise the grid and all on it)
+            if self.selection().is_empty() {
+                self.slide_grid(axis, origin, dir);
+            } else {
+                self.slide_bricks(axis, origin, dir);
+            }
             return;
         }
         // Everything else is done within the form's grid: the cursor's ray
@@ -3384,6 +3411,8 @@ impl State {
             return;
         }
         let normal = match (handle, self.lock) {
+            // (placed bricks with Ctrl held: on the level through the point held, so that they keep their height: see `move_bricks`)
+            (Handle::Bricks, _) if self.stack => DVec3::Z,
             (Handle::Point(_) | Handle::Move | Handle::Bricks, Lock::Axis(a)) => DVec3::AXES[a],
             _ => view,
         };
@@ -3642,10 +3671,11 @@ mod tests {
 
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
-        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze", "Bricks"]);
-        // each entry's form is under that entry again
+        // (no Bricks: a Bricks form is made by dropping a brick from the palette, which every form has)
+        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
+        // each entry's form is under that entry again, and so is each form the list leaves out
         let mut state = State::new();
-        for menu in Menu::OFFERED.into_iter().chain([Menu::Imported]) {
+        for menu in Menu::OFFERED.into_iter().chain([Menu::Imported, Menu::Bricks]) {
             assert_eq!(Menu::of(state.form_for(menu)), menu, "{}", menu.name());
         }
         // and an arch with three points or more is an arc or a curve, under Arch still
@@ -3691,7 +3721,8 @@ mod tests {
     fn every_preset_builds() {
         let mut state = State::new();
         // (but a mesh, which has nothing to build until a file is opened for it: see `import::tests`)
-        for form in Menu::OFFERED {
+        // (and a Bricks form, which the list leaves out and MCP's add_form still starts)
+        for form in Menu::OFFERED.into_iter().chain([Menu::Bricks]) {
             state.form = form;
             state.preset();
             assert!(state.refresh(|| 0.0));

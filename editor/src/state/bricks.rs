@@ -2,6 +2,15 @@
 //! them, moving, resizing and turning them, all on the form's grid and none
 //! into another brick on that grid (see `brickloft_core::bricks`).
 //!
+//! # Moving and resizing without modes
+//!
+//! A picked brick is moved by dragging it or one of its three arrows, and
+//! resized by dragging a dot on one of its sides; the dots are always
+//! there while one brick is picked. There were two modes, Move and Resize,
+//! with a key each; the user asked for them to go (2026-11-18), since a
+//! press on a dot, on an arrow and on the brick itself are three different
+//! places and need no mode to tell them apart.
+//!
 //! A child of `state` so that it reaches the workspace's own fields; kept
 //! apart because it is one feature, and `state.rs` is long enough.
 //!
@@ -21,14 +30,25 @@ use brickloft_core::bricks::{Brick, CATALOGUE};
 use brickloft_core::spec::{Form, Spec};
 use brickloft_core::DVec3;
 
-/// What dragging a picked brick does: move it, or pull one of its sides.
-/// A key for each, M and R, and a switch in the panel (the user asked for
-/// the two modes, 2026-11-18).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum BrickMode {
-    #[default]
-    Move,
-    Resize,
+/// A side of a brick being pulled by its dot: which brick and which
+/// side, the brick as it was when the pull began and that side's middle
+/// then, and the brick as the pull last left it.
+///
+/// The pull is measured from where it began, so that the size follows the
+/// pointer and rounds to the same step on every frame. It belongs to one
+/// side of one brick, as that brick was last left: a pull of one side once
+/// carried on into the pull of another, starting it from the brick before
+/// the first pull and from the first side's middle, so that resizing along
+/// x and then along y put x back (the user, 2026-11-18). A pull of another
+/// side, or of a brick changed since by anything else (an undo, a turn, a
+/// move), begins afresh from the brick as it is.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pull {
+    brick: usize,
+    side: usize,
+    start: Brick,
+    at: DVec3,
+    left: Brick,
 }
 
 /// How far a placed or moved brick is looked for a free place from where it
@@ -52,6 +72,36 @@ fn meet(a: &Units, b: &Units) -> bool {
 fn around(boxes: &[Units]) -> Option<Units> {
     let first = *boxes.first()?;
     Some(boxes.iter().fold(first, |(lo, hi), (l, h)| ([0, 1, 2].map(|k| lo[k].min(l[k])), [0, 1, 2].map(|k| hi[k].max(h[k])))))
+}
+
+/// Which form a brick dropped from the palette goes into: the one being
+/// edited, another already there (by its number among the others), or a
+/// Bricks form made for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Goes {
+    Edited,
+    Other(usize),
+    New,
+}
+
+/// Where a brick carried from the palette would land if let go of now.
+/// Worked out as the pointer moves over the view, drawn there as the brick
+/// itself, and placed as it is when let go, so that what is placed is what
+/// was shown (the user asked to see the brick and not its icon,
+/// 2026-11-18).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Landing {
+    pub asset: u16,
+    /// the brick, in the cells of the form it goes into
+    pub brick: Brick,
+    pub into: Goes,
+    /// the grid of that form (only `on_grid`, `grid` and `grid_at` are set)
+    pub grid: Spec,
+    /// where that form stands, in units: a new form stands at its grid's origin
+    pub place: [i32; 3],
+    /// whether there is room for it: if not, it is where it was asked to
+    /// go, drawn as refused, and not placed
+    pub room: bool,
 }
 
 impl State {
@@ -79,51 +129,78 @@ impl State {
         self.selected.clear();
     }
 
-    /// Every brick box in the way of the bricks of the form being edited,
-    /// in units, near `near`: the form's own bricks but those numbered in
-    /// `moving`, and the bricks of every other form on its grid.
-    fn in_the_way(&self, moving: &[usize], near: &Units) -> Vec<Units> {
-        let mut taken: Vec<Units> = self.spec.bricks.iter().enumerate().filter(|(n, _)| !moving.contains(n)).map(|(_, b)| units(b.min, b.ext(), self.place)).filter(|u| meet(u, near)).collect();
-        for other in self.others.iter().filter(|o| self.in_my_way(&o.spec)) {
-            let Some((lo, hi)) = other.bounds else { continue };
-            if !meet(&units(lo, [0, 1, 2].map(|k| hi[k] - lo[k]), other.place), near) {
-                continue;
+    /// Every brick box in the way of bricks put into form `into`, standing
+    /// at `place` on the grid of `grid`, in units, near `near`: every brick
+    /// of every form on that grid but those of `into` numbered in `moving`.
+    /// The form a brick goes into need not be the one being edited: a
+    /// brick carried from the palette is tried where it would land before
+    /// any form is switched to or made.
+    fn in_the_way(&self, into: Goes, grid: &Spec, moving: &[usize], near: &Units) -> Vec<Units> {
+        let on_it = |spec: &Spec| spec.on_grid == grid.on_grid || (!on_own_grid(spec) && !on_own_grid(grid));
+        // (a Bricks form's own list, which a build behind the window may not have caught up with; any other form's bricks as built)
+        let boxes = |placed: bool, spec: &Spec, built: &super::Built, place: [i32; 3], skip: &[usize]| -> Vec<Units> {
+            if placed {
+                spec.bricks.iter().enumerate().filter(|(n, _)| !skip.contains(n)).map(|(_, b)| units(b.min, b.ext(), place)).filter(|u| meet(u, near)).collect()
+            } else {
+                built.bricks.iter().map(|b| units(b.min, b.ext, place)).filter(|u| meet(u, near)).collect()
             }
-            taken.extend(other.built.bricks.iter().map(|b| units(b.min, b.ext, other.place)).filter(|u| meet(u, near)));
+        };
+        let near_box = |bounds: Option<([i32; 3], [i32; 3])>, place: [i32; 3]| bounds.is_some_and(|(lo, hi)| meet(&units(lo, [0, 1, 2].map(|k| hi[k] - lo[k]), place), near));
+        let mut taken = Vec::new();
+        // the form being edited: always, if they go into it, since its bounds may not yet hold its newest bricks
+        if into == Goes::Edited || (on_it(&self.spec) && near_box(self.bounds, self.place)) {
+            taken.extend(boxes(self.is_bricks(), &self.spec, &self.built, self.place, if into == Goes::Edited { moving } else { &[] }));
+        }
+        for (k, other) in self.others.iter().enumerate().filter(|(_, o)| on_it(&o.spec)) {
+            if into == Goes::Other(k) || near_box(other.bounds, other.place) {
+                taken.extend(boxes(other.spec.form == Form::Bricks, &other.spec, &other.built, other.place, if into == Goes::Other(k) { moving } else { &[] }));
+            }
         }
         taken
     }
 
-    /// Whether `bricks`, standing in the form being edited in place of
-    /// those numbered `moving`, overlap nothing in their way.
-    pub(super) fn bricks_fit(&self, bricks: &[Brick], moving: &[usize]) -> bool {
-        let boxes: Vec<Units> = bricks.iter().map(|b| units(b.min, b.ext(), self.place)).collect();
+    /// Whether `bricks`, standing in form `into` (at `place`, on the grid
+    /// of `grid`) in place of those numbered `moving`, overlap nothing.
+    fn fits(&self, into: Goes, grid: &Spec, place: [i32; 3], bricks: &[Brick], moving: &[usize]) -> bool {
+        let boxes: Vec<Units> = bricks.iter().map(|b| units(b.min, b.ext(), place)).collect();
         let Some(near) = around(&boxes) else { return true };
-        let taken = self.in_the_way(moving, &near);
+        let taken = self.in_the_way(into, grid, moving, &near);
         // (and not into each other: a turn or a paste of several may)
         let among = boxes.iter().enumerate().any(|(i, a)| boxes[i + 1..].iter().any(|b| meet(a, b)));
         !among && !boxes.iter().any(|b| taken.iter().any(|t| meet(b, t)))
     }
 
+    /// Whether `bricks`, standing in the form being edited in place of
+    /// those numbered `moving`, overlap nothing in their way.
+    pub(super) fn bricks_fit(&self, bricks: &[Brick], moving: &[usize]) -> bool {
+        self.fits(Goes::Edited, &self.spec, self.place, bricks, moving)
+    }
+
     /// `bricks` moved by `by` cells, or as near that as they fit: the
     /// nearest free place out along `out`, then up, then to the sides, as a
     /// form stacked with Ctrl comes to rest on top of or beside what is in
-    /// its way. `None` if there is none within [`LOOK_FOR_ROOM`].
-    fn room_for(&self, bricks: &[Brick], moving: &[usize], by: [i32; 3], out: [i32; 3]) -> Option<[i32; 3]> {
+    /// its way. `None` if there is none within [`LOOK_FOR_ROOM`]. In form
+    /// `into`, standing at `place` on the grid of `grid`.
+    fn room_in(&self, into: Goes, grid: &Spec, place: [i32; 3], bricks: &[Brick], moving: &[usize], by: [i32; 3], out: [i32; 3]) -> Option<[i32; 3]> {
         let shifted = |shift: [i32; 3]| -> Vec<Brick> { bricks.iter().map(|b| Brick { min: [0, 1, 2].map(|k| b.min[k] + shift[k]), ..*b }).collect() };
-        if self.bricks_fit(&shifted(by), moving) {
+        if self.fits(into, grid, place, &shifted(by), moving) {
             return Some(by);
         }
         let ways = [out, [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
         for d in 1..=LOOK_FOR_ROOM {
             for way in ways.iter().filter(|w| **w != [0; 3]) {
                 let shift = [0, 1, 2].map(|k| by[k] + way[k] * d);
-                if self.bricks_fit(&shifted(shift), moving) {
+                if self.fits(into, grid, place, &shifted(shift), moving) {
                     return Some(shift);
                 }
             }
         }
         None
+    }
+
+    /// [`State::room_in`] the form being edited.
+    fn room_for(&self, bricks: &[Brick], moving: &[usize], by: [i32; 3], out: [i32; 3]) -> Option<[i32; 3]> {
+        self.room_in(Goes::Edited, &self.spec, self.place, bricks, moving, by, out)
     }
 
     /// The brick of the form being edited at a point of the view that a
@@ -172,45 +249,58 @@ impl State {
         Some(picked)
     }
 
-    /// A brick dropped from the palette at a pixel whose ray runs from
-    /// `origin` along `dir`: `hit` is where it met a brick and which form's
-    /// (0 the form being edited), and `floor` the height of the floor drawn
-    /// under everything, which it lands on if it met nothing.
+    /// The height of the floor drawn under everything, in cells: under the
+    /// lowest brick of any form, less the gap asked for. A brick dropped
+    /// where the ray meets no brick lands on it.
+    pub fn floor(&self) -> f64 {
+        let lowest = self.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.0[2] + i.place[2])).chain(self.bounds.map(|b| 2 * b.0[2] + self.place[2])).min().unwrap_or(0);
+        lowest as f64 / 2.0 - self.floor_gap
+    }
+
+    /// Where a brick of `asset` dropped from the palette would land, at a
+    /// pixel whose ray runs from `origin` along `dir`: `hit` is where it
+    /// met a brick and which form's (0 the form being edited), and `floor`
+    /// the height of the floor drawn under everything, which it lands on if
+    /// it met nothing. Nothing is changed: the brick is tried where it
+    /// would go before any form is switched to or made, so that it can be
+    /// shown there while it is carried (see [`Landing`]).
     ///
     /// It goes into the form being edited if that is a Bricks form on the
     /// grid it lands on; else into a Bricks form already on that grid (the
-    /// one it landed on, if it is one); else a new Bricks form is made on
-    /// that grid. Fewer forms each holding more bricks: a brick dropped
-    /// beside another is one form with it, and the forms list does not grow
-    /// by one for every brick. Against the face it landed on, in the middle
-    /// of where it landed across it, or as near as there is room. Says what
-    /// happened.
-    pub fn drop_brick(&mut self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> String {
-        let Some(entry) = CATALOGUE.get(asset as usize) else { return "No such brick.".into() };
+    /// one it landed on, if it is one); else a new Bricks form is to be
+    /// made on that grid. Fewer forms each holding more bricks: a brick
+    /// dropped beside another is one form with it, and the forms list does
+    /// not grow by one for every brick. Against the face it landed on, in
+    /// the middle of where it landed across it, or as near as there is
+    /// room. An error says why it cannot land at all.
+    pub fn landing(&self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> Result<Landing, String> {
+        if CATALOGUE.get(asset as usize).is_none() {
+            return Err("No such brick.".into());
+        }
         // the grid it lands on: that of the form it landed on, or the world's
-        let landed: Option<Spec> = hit.and_then(|(_, form)| if form == 0 { Some(self.full_spec()) } else { self.others.get(form - 1).map(|o| o.spec.clone()) });
+        let landed: Option<&Spec> = hit.and_then(|(_, form)| if form == 0 { Some(&self.spec) } else { self.others.get(form - 1).map(|o| &o.spec) });
         let world = Spec { on_grid: 0, ..Spec::default() };
-        let grid = landed.clone().unwrap_or(world);
-        let same_grid = |spec: &Spec| if on_own_grid(&grid) { spec.on_grid == grid.on_grid } else { !on_own_grid(spec) };
-        if !(self.is_bricks() && same_grid(&self.spec)) {
-            let into = match hit {
+        let grid = landed.unwrap_or(&world);
+        let same_grid = |spec: &Spec| if on_own_grid(grid) { spec.on_grid == grid.on_grid } else { !on_own_grid(spec) };
+        let (into, on, place) = if self.is_bricks() && same_grid(&self.spec) {
+            (Goes::Edited, &self.spec, self.place)
+        } else {
+            let other = match hit {
                 Some((_, form)) if form > 0 && self.others[form - 1].spec.form == Form::Bricks => Some(form - 1),
                 _ => self.others.iter().position(|o| o.spec.form == Form::Bricks && same_grid(&o.spec)),
             };
-            match into {
-                Some(other) => self.activate(other),
-                None => {
-                    let fresh = Spec { form: Form::Bricks, points: super::usual_points(Menu::Bricks, 0.0).0, on_grid: grid.on_grid, grid: grid.grid, grid_at: grid.grid_at, bricks: Default::default(), ..Spec::default() };
-                    self.add_form_at(fresh, Some([0; 3]));
-                    self.form = Menu::Bricks;
-                }
+            match other {
+                Some(k) => (Goes::Other(k), &self.others[k].spec, self.others[k].place),
+                None => (Goes::New, grid, [0; 3]),
             }
-        }
+        };
+        let grid = Spec { on_grid: on.on_grid, grid: on.grid, grid_at: on.grid_at, ..Spec::default() };
+        let standing = DVec3::new(place[0] as f64, place[1] as f64, place[2] as f64) / 2.0;
         // where it landed, in the form's cells, and the face it landed on
         let (point, face) = match hit {
             Some((at, _)) => {
-                let p = into_grid(&self.spec, at) - self.standing();
-                let d = turned_way(self.spec.grid, dir, true);
+                let p = into_grid(&grid, at) - standing;
+                let d = turned_way(grid.grid, dir, true);
                 // (the axis on whose whole-cell plane the point lies is the face's; it faces back along the ray. On an edge, where it lies on two, the one the ray runs most along.)
                 let off = |a: usize| (p[a] - p[a].round()).abs();
                 let least = (0..3).map(off).fold(f64::INFINITY, f64::min);
@@ -222,13 +312,13 @@ impl State {
             None => {
                 // on the floor, if the ray comes down to it in front of the eye
                 if dir.z >= -1e-6 {
-                    return "Drop a brick on the floor or on a brick.".into();
+                    return Err("Drop a brick on the floor or on a brick.".into());
                 }
                 let along = (floor - origin.z) / dir.z;
                 if !(0.0..4000.0).contains(&along) {
-                    return "Drop a brick nearer.".into();
+                    return Err("Drop a brick nearer.".into());
                 }
-                (into_grid(&self.spec, origin + dir * along) - self.standing(), [0, 0, 1])
+                (into_grid(&grid, origin + dir * along) - standing, [0, 0, 1])
             }
         };
         let mut brick = Brick::new(asset, [0; 3], self.brick_colour);
@@ -239,17 +329,92 @@ impl State {
             Some(false) => point[k].round() as i32 - ext[k],
             None => (point[k] - ext[k] as f64 / 2.0).round() as i32,
         });
-        let Some(shift) = self.room_for(&[brick], &[], [0; 3], face) else { return format!("No room for a {} there.", entry.label.to_lowercase()) };
-        brick.min = [0, 1, 2].map(|k| brick.min[k] + shift[k]);
-        std::sync::Arc::make_mut(&mut self.spec.bricks).push(brick);
+        let shift = self.room_in(into, &grid, place, &[brick], &[], [0; 3], face);
+        if let Some(shift) = shift {
+            brick.min = [0, 1, 2].map(|k| brick.min[k] + shift[k]);
+        }
+        Ok(Landing { asset, brick, into, grid, place, room: shift.is_some() })
+    }
+
+    /// A brick dropped from the palette: placed where [`State::landing`]
+    /// says, and picked. Says what happened.
+    pub fn drop_brick(&mut self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> String {
+        match self.landing(asset, origin, dir, hit, floor) {
+            Ok(landing) => self.place_landing(landing),
+            Err(why) => why,
+        }
+    }
+
+    /// Place a brick where `landing` says: into the form it names, made
+    /// first if it is a new one. Refused, and nothing switched to or made,
+    /// if there is no room there now: Claude may have put a brick there
+    /// since it was shown. Says what happened.
+    pub fn place_landing(&mut self, landing: Landing) -> String {
+        let name = CATALOGUE.get(landing.asset as usize).map_or("brick".to_string(), |entry| entry.label.to_lowercase());
+        let into = match landing.into {
+            Goes::Other(k) if k >= self.others.len() => return format!("No room for a {name} there."),
+            into => into,
+        };
+        if !landing.room || !self.fits(into, &landing.grid, landing.place, &[landing.brick], &[]) {
+            return format!("No room for a {name} there.");
+        }
+        match into {
+            Goes::Edited => {}
+            Goes::Other(k) => self.activate(k),
+            Goes::New => {
+                let g = &landing.grid;
+                let fresh = Spec { form: Form::Bricks, points: super::usual_points(Menu::Bricks, 0.0).0, on_grid: g.on_grid, grid: g.grid, grid_at: g.grid_at, bricks: Default::default(), ..Spec::default() };
+                self.add_form_at(fresh, Some(landing.place));
+                self.form = Menu::Bricks;
+            }
+        }
+        std::sync::Arc::make_mut(&mut self.spec.bricks).push(landing.brick);
         self.selected = vec![self.spec.bricks.len() - 1];
+        self.carried = None;
         self.scene += 1;
-        format!("Placed a {}", entry.label.to_lowercase())
+        format!("Placed a {name}")
+    }
+
+    /// A brick carried from the palette over the view, at a pixel whose ray
+    /// runs from `origin` along `dir` (as [`State::landing`]): where it
+    /// would land is kept in `carried`, for the view to draw it there.
+    /// Nowhere to land (a ray into the sky) shows nothing.
+    pub fn carry_brick(&mut self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) {
+        let now = self.landing(asset, origin, dir, hit, floor).ok();
+        if now != self.carried {
+            self.carried = now;
+            self.scene += 1;
+        }
+    }
+
+    /// No brick is carried over the view any more: it was let go, taken
+    /// back over the panel, or put down with Escape.
+    pub fn stop_carrying(&mut self) {
+        if self.carried.take().is_some() {
+            self.scene += 1;
+        }
+    }
+
+    /// The brick carried from the palette, as the view draws it: its box in
+    /// the cells of the form it would go into, where that form stands, its
+    /// grid's place and angle, its colour, and whether there is room for it.
+    pub fn carried_drawn(&self) -> Option<(brickloft_core::shapes::CellBrick, [i32; 3], ([f64; 3], [f64; 4]), [u8; 4], bool)> {
+        let l = self.carried.as_ref()?;
+        Some((l.brick.cell(), l.place, (l.grid.grid_at, l.grid.grid), l.brick.colour, l.room))
     }
 
     /// Move the bricks picked by whole cells, to follow the pointer from
     /// `at` (where the drag has hold of them) to `hit`. A brick in the way
     /// stops them: they come to rest on top of it or beside it.
+    ///
+    /// With Ctrl held (`stack`, which a drag sets from the keys as it
+    /// goes), they keep their height: dragged towards the camera on the
+    /// plane facing it they went down through the floor, and the user asked
+    /// for Ctrl to keep them level (2026-11-18). The drag is then on the
+    /// level plane through the point held (see `State::drag`), and a brick
+    /// in the way stops them short of it on that level, never on top. For a
+    /// form, Ctrl means stack and not join; placed bricks never join, so
+    /// the key is free for this.
     pub(super) fn move_bricks(&mut self, at: DVec3, hit: DVec3) {
         let picked = self.selection();
         if picked.is_empty() {
@@ -259,11 +424,16 @@ impl State {
         if let super::Lock::Axis(a) = self.lock {
             by[a] = 0;
         }
+        let level = self.stack;
+        if level {
+            by[2] = 0;
+        }
         if by == [0; 3] {
             return;
         }
         let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
-        let Some(by) = self.room_for(&bricks, &picked, by, [0; 3]) else { return };
+        let by = if level { self.short_of(&bricks, &picked, by) } else { self.room_for(&bricks, &picked, by, [0; 3]) };
+        let Some(by) = by.filter(|by| *by != [0; 3]) else { return };
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
         for &n in &picked {
             all[n].min = [0, 1, 2].map(|k| all[n].min[k] + by[k]);
@@ -272,14 +442,63 @@ impl State {
         self.scene += 1;
     }
 
-    /// The dots on the sides of the brick being resized (the last one
-    /// picked), in Resize mode: one on each side it may be resized along,
-    /// and none on a basic brick, which has one size. In the form's cells.
-    pub(super) fn brick_sides(&self) -> Vec<(Handle, DVec3)> {
-        let Some(&n) = self.selection().last() else { return Vec::new() };
-        if self.brick_mode != BrickMode::Resize {
-            return Vec::new();
+    /// The furthest of `by`, or of whole steps back along it towards none,
+    /// that `bricks` (the form's bricks numbered `picked`) can be moved by
+    /// without overlapping a brick: a move that stops short of what is in
+    /// its way, and never goes round it. `None` if it cannot move at all.
+    fn short_of(&self, bricks: &[Brick], picked: &[usize], by: [i32; 3]) -> Option<[i32; 3]> {
+        let steps = by.iter().map(|v| v.abs()).max().unwrap_or(0);
+        (1..=steps).rev().map(|s| by.map(|v| (v as f64 * s as f64 / steps as f64).round() as i32)).find(|shift| {
+            let moved: Vec<Brick> = bricks.iter().map(|b| Brick { min: [0, 1, 2].map(|k| b.min[k] + shift[k]), ..*b }).collect();
+            self.bricks_fit(&moved, picked)
+        })
+    }
+
+    /// The middle of the bricks picked, and how far out their arrows reach,
+    /// for the arrows that move them (see `State::gizmo`): out past the
+    /// box round them by a few cells, so that the arrows stick out of the
+    /// bricks they move. `None` with none picked.
+    pub(super) fn picked_gizmo(&self) -> Option<(DVec3, [f64; 3])> {
+        let picked = self.selection();
+        let lo = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].min[k]).min());
+        let hi = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].max()[k]).max());
+        let (lo, hi) = (DVec3::new(lo[0]? as f64, lo[1]? as f64, lo[2]? as f64), DVec3::new(hi[0]? as f64, hi[1]? as f64, hi[2]? as f64));
+        let middle = super::out_of_grid(&self.spec, (lo + hi) / 2.0 + self.standing());
+        Some((middle, [0, 1, 2].map(|k| (hi[k] - lo[k]) / 2.0 + 3.0)))
+    }
+
+    /// Move the bricks picked along arrow `axis`, in whole cells, to where
+    /// the cursor's ray passes the arrow's line, from where the arrow was
+    /// taken hold of (`grab`, see `State::hold_arrow`). A brick in the way
+    /// stops them short of it. Along the grid's own axis, which on a grid
+    /// at an angle is not quite the world's axis the arrow is drawn along.
+    pub(super) fn slide_bricks(&mut self, axis: usize, origin: DVec3, dir: DVec3) {
+        let picked = self.selection();
+        let Some(at) = self.grab.filter(|_| !picked.is_empty()) else { return };
+        let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
+        let mut by = [0; 3];
+        by[axis] = gone.round() as i32;
+        if by == [0; 3] {
+            return;
         }
+        let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
+        let Some(by) = self.short_of(&bricks, &picked, by) else { return };
+        let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
+        for &n in &picked {
+            all[n].min = [0, 1, 2].map(|k| all[n].min[k] + by[k]);
+        }
+        self.grab = Some(at + DVec3::AXES[axis] * by[axis] as f64);
+        self.scene += 1;
+    }
+
+    /// The dots on the sides of the brick picked, while it is the only one:
+    /// one on each side it may be resized along, and none on a basic brick,
+    /// which has one size. In the form's cells. With several picked there
+    /// are none, since a dot would resize one of them only and say nothing
+    /// of which; the arrows move them all.
+    pub(super) fn brick_sides(&self) -> Vec<(Handle, DVec3)> {
+        let picked = self.selection();
+        let [n] = picked[..] else { return Vec::new() };
         let b = self.spec.bricks[n];
         let (lo, hi) = (b.min, b.max());
         let middle = DVec3::new((lo[0] + hi[0]) as f64, (lo[1] + hi[1]) as f64, (lo[2] + hi[2]) as f64) / 2.0;
@@ -303,14 +522,14 @@ impl State {
     pub(super) fn resize_brick(&mut self, side: usize, origin: DVec3, dir: DVec3) {
         let Some(&n) = self.selection().last() else { return };
         let axis = (side / 2).min(2);
+        let now = self.spec.bricks[n];
         let (start, at) = match self.resize_from {
-            Some((m, start, at)) if m == n => (start, at),
+            Some(pull) if pull.brick == n && pull.side == side && pull.left == now => (pull.start, pull.at),
             _ => {
-                let b = self.spec.bricks[n];
-                let mut at = DVec3::new((b.min[0] + b.max()[0]) as f64, (b.min[1] + b.max()[1]) as f64, (b.min[2] + b.max()[2]) as f64) / 2.0;
-                at[axis] = if side % 2 == 0 { b.min[axis] } else { b.max()[axis] } as f64;
-                self.resize_from = Some((n, b, at));
-                (b, at)
+                let mut at = DVec3::new((now.min[0] + now.max()[0]) as f64, (now.min[1] + now.max()[1]) as f64, (now.min[2] + now.max()[2]) as f64) / 2.0;
+                at[axis] = if side % 2 == 0 { now.min[axis] } else { now.max()[axis] } as f64;
+                self.resize_from = Some(Pull { brick: n, side, start: now, at, left: now });
+                (now, at)
             }
         };
         let Some(gone) = along_line(at + self.standing(), DVec3::AXES[axis], origin, dir) else { return };
@@ -330,6 +549,9 @@ impl State {
                 if self.spec.bricks[n] != b {
                     std::sync::Arc::make_mut(&mut self.spec.bricks)[n] = b;
                     self.scene += 1;
+                }
+                if let Some(pull) = &mut self.resize_from {
+                    pull.left = b;
                 }
                 return;
             }
@@ -565,7 +787,6 @@ mod tests {
         // pulled out along +x from 0..2 towards the other brick at 4: it stops at 4
         let mut state = holding(vec![wedge, Brick { min: [4, 0, 0], ..wedge }]);
         state.selected = vec![0];
-        state.brick_mode = BrickMode::Resize;
         let sides = state.brick_sides();
         assert_eq!(sides.len(), 6, "a wedge resizes along all three axes, its slope too");
         state.resize_brick(1, DVec3::new(9.0, 1.0, 40.0), DVec3::new(0.0, 0.0, -1.0));
@@ -592,20 +813,20 @@ mod tests {
     fn illegal_resizes_are_refused_by_asset() {
         let round = Brick::new(find("B_1x1_Round").unwrap(), [0, 0, 0], [255; 4]);
         let mut state = holding(vec![round]);
-        (state.selected, state.brick_mode) = (vec![0], BrickMode::Resize);
+        state.selected = vec![0];
         assert!(state.brick_sides().is_empty());
         state.resize_brick(1, DVec3::new(9.0, 2.0, 40.0), DVec3::new(0.0, 0.0, -1.0));
         assert_eq!(state.spec.bricks[0], round);
         let plate = Brick::new(find("BP_SquarePlate").unwrap(), [0, 0, 0], [255; 4]);
         let mut state = holding(vec![plate]);
-        (state.selected, state.brick_mode) = (vec![0], BrickMode::Resize);
+        state.selected = vec![0];
         assert_eq!(state.brick_sides().iter().map(|s| s.0).collect::<Vec<_>>(), (0..4).map(Handle::Face).collect::<Vec<_>>());
         // pulled 7 out along +x: a stud at a time, so 5
         state.resize_brick(1, DVec3::new(17.0, 5.0, 40.0), DVec3::new(0.0, 0.0, -1.0));
         assert_eq!(state.spec.bricks[0].size, [15, 10, 2]);
         let pole = Brick::new(find("PB_DefaultPole").unwrap(), [0, 0, 0], [255; 4]);
         let mut state = holding(vec![pole]);
-        (state.selected, state.brick_mode) = (vec![0], BrickMode::Resize);
+        state.selected = vec![0];
         assert_eq!(state.brick_sides().len(), 6, "a pole: both widths and its length");
         state.resize_brick(3, DVec3::new(1.0, 5.0, 40.0), DVec3::new(0.0, 0.0, -1.0));
         assert_eq!(state.spec.bricks[0].size, [2, 5, 6], "an oval pole");
@@ -630,6 +851,76 @@ mod tests {
         state.others[0].spec.grid = [0.0, 0.0, 0.38268343, 0.9238795];
         state.spec.on_grid = 0;
         assert!(into(&state), "the cube is on a grid of its own");
+    }
+
+    /// A brick resized along x, then y, then z keeps all three sizes, and
+    /// they stay through an undo and a redo of the second. Each pull began
+    /// from the brick before the first and put the earlier sizes back (the
+    /// user, 2026-11-18). The pointer is moved as the view moves it: a ray
+    /// straight down for x and y, and one along -y for z.
+    #[test]
+    fn a_resize_along_one_axis_keeps_the_others() {
+        let mut state = holding(vec![Brick::new(0, [0, 0, 0], [255; 4])]);
+        state.selected = vec![0];
+        let down = DVec3::new(0.0, 0.0, -1.0);
+        // the +x side out to 6: a drag of several frames, let go of, and recorded as the panel records it
+        for x in [3.0, 5.0, 6.0] {
+            state.resize_brick(1, DVec3::new(x, 1.0, 40.0), down);
+        }
+        state.record();
+        assert_eq!(state.spec.bricks[0].size, [6, 2, 2]);
+        // then the +y side out to 5
+        for y in [3.0, 5.0] {
+            state.resize_brick(3, DVec3::new(1.0, y, 40.0), down);
+        }
+        state.record();
+        assert_eq!(state.spec.bricks[0].size, [6, 5, 2], "the resize along y lost the one along x");
+        // then the top out to 4
+        state.resize_brick(5, DVec3::new(1.0, -40.0, 4.0), DVec3::new(0.0, 1.0, 0.0));
+        state.record();
+        assert_eq!(state.spec.bricks[0].size, [6, 5, 4], "the resize along z lost an earlier one");
+        // the second taken back and given again; the first stays throughout
+        state.undo();
+        assert_eq!(state.spec.bricks[0].size, [6, 5, 2]);
+        state.undo();
+        assert_eq!(state.spec.bricks[0].size, [6, 2, 2]);
+        state.redo();
+        assert_eq!(state.spec.bricks[0].size, [6, 5, 2]);
+        state.redo();
+        assert_eq!(state.spec.bricks[0].size, [6, 5, 4]);
+        // and a pull of the +x side after the undo (which lets the bricks picked go) starts from the brick as it is, not as it was before
+        state.undo();
+        state.selected = vec![0];
+        state.resize_brick(1, DVec3::new(8.0, 1.0, 40.0), down);
+        assert_eq!(state.spec.bricks[0].size, [8, 5, 2]);
+        assert_eq!(state.spec.bricks[0].min, [0, 0, 0], "the side opposite moved");
+    }
+
+    /// A brick moved in a Bricks form slow enough to be built behind the
+    /// window, as a large paste is, is drawn where it went once that build
+    /// is done: the view is told its bricks have changed.
+    #[test]
+    fn a_brick_moved_in_a_form_built_behind_the_window_is_drawn_where_it_went() {
+        let brick = Brick::new(0, [0, 0, 0], [255; 4]);
+        let mut state = holding(vec![brick, Brick { min: [10, 0, 0], ..brick }]);
+        // (as a form slow to build would leave it)
+        state.build_ms = 1000.0;
+        state.selected = vec![0];
+        state.move_bricks(DVec3::ZERO, DVec3::new(0.0, 4.0, 0.0));
+        assert!(!state.refresh_behind(|| 0.0) && state.fitting());
+        // what the view draws from in this frame: the form as it is now, with the bricks it had
+        let shown = state.drawn_from().0;
+        let mut done = false;
+        for _ in 0..4000 {
+            if state.refresh_behind(|| 0.0) {
+                done = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(done, "the build behind the window never came");
+        assert!(state.painted().iter().any(|(cell, ..)| cell.min == [0, 4, 0]), "the build has the brick where it was");
+        assert!(state.drawn_from().0 != shown, "the view would go on drawing the brick where it was");
     }
 
     /// Placing, moving, resizing, turning and deleting are each one step to undo.

@@ -10,7 +10,9 @@ and two of the game's positional units, so half steps are single units.
 
 <img src="images/window.png" width="700" alt="The editor's window: the settings panel on the left and an arch in the 3D view, with its dots, rulers, arrows and rings">
 
-A 3D view of the bricks, with a panel down the left side. The form being
+A 3D view of the bricks, with a panel down the left side and a bar of
+bricks to place across the top of the view (see
+[Placing bricks](#placing-bricks)). The form being
 edited is drawn in its colours with its **dots**; other forms are drawn a
 little darker. Each setting in the panel has a small **?** at the end of
 its line. Rest the pointer anywhere on that line (the setting's name, its
@@ -69,7 +71,7 @@ until you tick it.
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
 | **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
 | **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
-| **Bricks** | none: its bricks are where they were put | Single game bricks placed from the palette or pasted from the game, each moved, resized and turned on its own (see [Placing bricks](#placing-bricks)). |
+| **Bricks** | none: its bricks are where they were put | Not in the **Form** list. Single game bricks dropped from the palette or pasted from the game, each moved, resized and turned on its own. The first brick dropped on a grid makes one (see [Placing bricks](#placing-bricks)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
 ### The cube
@@ -319,9 +321,12 @@ One with more is refused.
 
 ## Placing bricks
 
-The **Bricks** form holds single game bricks, each where it was put. It is
-for building by hand, and for a prefab pasted from the game, which becomes
-one (see [Prefabs from the game](#prefabs-from-the-game)).
+Single game bricks can be placed whatever form is being edited, from the
+palette across the top of the view. They are kept in a **Bricks** form,
+which holds each brick where it was put. The **Form** list does not offer
+it: the first brick dropped on a grid makes one, and clicking one of its
+bricks edits it (the user, 2026-11-18). A prefab pasted from the game
+becomes one too (see [Prefabs from the game](#prefabs-from-the-game)).
 
 A Bricks form joins nothing by a smooth union, and nothing joins it. Two
 bricks on one grid never overlap, whether they are in the same form or in
@@ -331,13 +336,27 @@ stops on top of it or beside it, as Ctrl stops a form against any other.
 
 ### The palette
 
-**Bricks to place**, under the **Form** list, shows every brick the editor
-can draw as an icon. Rest the pointer on one for its name, unless the
-tooltips are off. Drag an icon into the view to place that brick:
+**Bricks to place**, the bar across the top of the view, shows every
+brick the editor can draw as an icon, in as many rows as the view's width
+needs, and stays there whatever form is edited and however far the panel
+is scrolled. The colour button at its start is the colour the next brick
+comes in; the icons are drawn in it. Rest the pointer on an icon for its
+name, unless the tooltips are off. Drag an icon into the view to place
+that brick.
+
+Carried over the view, the brick itself is drawn where it would land, in
+its colour and the view's light, inside a pale glass a hair larger than
+it, and it moves with the pointer a microbrick at a time; its icon is not
+drawn there (the user, 2026-11-18). Where there is no room for it, it is
+drawn as red glass alone. Let go, it is placed exactly where it was
+shown. Over the panel and the bar, where it cannot land, the icon follows
+the pointer instead. Escape, or letting go over the panel or the bar,
+puts it back and places nothing.
 
 - It lands against the face of the brick or form under the pointer, or on
   the floor if there is nothing there, centred on the pointer across that
-  face and snapped to the microbrick grid.
+  face and snapped to the microbrick grid. It lands under the pointer on a
+  screen scaled above 100% too.
 - If that spot is taken, it goes to the nearest free place out from the
   face, then up, then to the sides.
 - It goes into the form being edited if that is a Bricks form on the grid
@@ -349,8 +368,9 @@ tooltips are off. Drag an icon into the view to place that brick:
   size that shows its shape if it can be resized: 2 microbricks each way
   for a microbrick shape, 2 across and 6 long for a pole, 2 stud widths
   (10 microbricks) across for a plate.
-- It comes in the colour shown under **Colour** in the Bricks section,
-  plain at first, and it is the brick picked afterwards.
+- It comes in the bar's colour, plain at first, and it is the brick
+  picked afterwards, in the Bricks form it went into, which is then the
+  form being edited.
 
 | Bricks | Sizes |
 |---|---|
@@ -373,21 +393,40 @@ to those picked or let one go. The picked bricks are outlined in light
 blue. Clicking a brick of another Bricks form edits that form and picks
 the brick. Picking by dragging a rectangle is not offered yet.
 
-The Bricks section of the panel, in place of the texture and colour
-settings, has two modes:
+While a Bricks form is edited, the panel shows **Placed bricks** where the
+**Form** list is, and the Bricks section under it in place of the size,
+texture and colour settings. The list is left out because choosing a form
+there would make the Bricks form that form and drop its bricks: another
+form is edited by clicking it, or added with **Add to this grid**.
 
-- **Move (M):** dragging a picked brick moves every picked brick, a whole
-  microbrick at a time. A brick in the way stops them: they come to rest
-  on top of it or beside it. **Bricks move** keeps them to a plane, as
-  **Dots move** does for a form's dots.
-- **Resize (R):** the brick picked last shows a light blue dot on each
-  side the game lets it be resized along, and none at all if it is a
-  basic brick of one size. Drag a dot to move that side, in the steps the
-  game resizes the brick by; the side opposite stays. A brick in the way
-  stops the side short of it.
+Picked bricks are moved and resized with no mode to choose: where the
+press lands decides (the user, 2026-11-18).
 
-The section also shows how many bricks the form has and how many are
-picked, names the brick picked last and its size, and has the picked
+- **A dot:** a brick picked alone has a light blue dot on each side the
+  game lets it be resized along, and none at all if it is a basic brick
+  of one size. Drag a dot to move that side, in the steps the game
+  resizes the brick by; the side opposite stays. A brick in the way stops
+  the side short of it. Each resize starts from the brick's size as it
+  is, so a resize along y keeps one made along x. With several bricks
+  picked there are no dots, since a dot would resize one of them alone.
+- **An arrow:** the red, green and blue arrows stand at the picked
+  bricks, and dragging one moves them all along its axis a microbrick at
+  a time, stopping short of a brick in the way. With none picked, the
+  arrows move the form's grid, as they do for any form.
+- **The brick itself:** dragging a picked brick moves every picked brick
+  a microbrick at a time, in the plane facing the camera. A brick in the
+  way stops them: they come to rest on top of it or beside it. With
+  **Ctrl** held they keep their height: they move on the level through
+  the point held, and a brick in the way stops them short of it. Ctrl can
+  be pressed or let go during the drag. (For a form, Ctrl + drag sets it
+  down on top of or beside other forms instead of joining them; placed
+  bricks never join, so for them Ctrl keeps the level.)
+- **Anywhere else:** the view's usual mouse actions.
+
+**Bricks move** in the section keeps a drag of the brick itself to a
+plane, as **Dots move** does for a form's dots. The section also shows
+how many bricks the form has and how many are picked, names the brick
+picked last and its size, and has the picked
 bricks' **Colour** and **Material** (plastic, metallic, glow, translucent,
 hologram; a colour with alpha under 255 is the game's glass, as everywhere
 in the editor). **Turn picked** turns them a quarter turn about X, Y or Z,
@@ -396,7 +435,7 @@ together, about the middle of the box round them. **Delete picked** and
 
 | Key | What it does in a Bricks form |
 |---|---|
-| M, R | Move mode, Resize mode |
+| Ctrl, during a drag of a picked brick | keep the picked bricks at their height |
 | X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
 | Delete | delete the picked bricks; with none picked, the form |
 | Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
@@ -429,8 +468,8 @@ world's grid, set down beside what is there:
   example prefabs was pasted and copied back this way and compared brick
   by brick.
 - Bricks the editor cannot draw are left out, and one message names them
-  with how many of each. Their names are shown in the palette under
-  **Left out of the last paste**, and every name ever left out is added to
+  with how many of each. Their names are shown in the panel, under the
+  **Form** list, as **Left out of the last paste**, and every name ever left out is added to
   `missing-bricks.txt` beside the settings file (see [The window](#the-window)),
   in `%LOCALAPPDATA%\brickloft` on Windows or `~/.config/brickloft` on
   macOS and Linux: one name to a line, sorted. If the file cannot be read
@@ -1521,7 +1560,7 @@ passes a megabyte.
 | Click a form | edit it |
 | Drag a form by its bricks | move it within its grid |
 | Drag a form | move it, into another form if that is where, and join the two |
-| Ctrl + drag a form | move it onto or beside the forms in its way, not joined |
+| Ctrl + drag a form | move it onto or beside the forms in its way, not joined (for placed bricks, Ctrl keeps their height instead) |
 | Drag a dot | reshape the form; on a cube, move one side |
 | Drag an arrow | move the form being edited and any picked with it |
 | Drag a ring | turn the whole grid |
@@ -1535,7 +1574,9 @@ passes a megabyte.
 | Delete | remove the form being edited, or the bricks picked in a Bricks form |
 | Drag a brick from the palette into the view | place it (see [Placing bricks](#placing-bricks)) |
 | Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
-| M, R | a Bricks form's Move and Resize modes |
+| Drag a picked brick, or one of its arrows | move the picked bricks; with Ctrl, at their height |
+| Drag a light blue dot of a picked brick | resize that side |
+| Escape while a brick from the palette is carried | put it back |
 | X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
 | Ctrl + scroll | resize a circle, sphere, pyramid, cube, plant, piece of furniture or model from a file |
 | Drop a `.glb`, `.obj` or `.ply` file on the window | build it (see [Meshes from files](#meshes-from-files)) |

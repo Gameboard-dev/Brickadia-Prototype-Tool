@@ -1660,6 +1660,49 @@ $`0.45 S`$ for Cone and Dome, $`0.55 S`$ for Irregular.
 > place, colour, material and intensity (the example `bricks_picture paste`
 > checks it).
 
+> **Changed on 2026-11-18** (branch `placefix`), after the user tried the
+> placer in the editor.
+>
+> - The palette is a bar across the top of the view, there whatever form
+>   is edited, with the colour of the next brick at its start. Bricks is no
+>   longer in the Form list (`Menu::OFFERED`). `Form::Bricks` stays as the
+>   form that holds placed bricks, saves them and is pasted into: the first
+>   brick dropped on a grid makes one, a click on one of its bricks edits
+>   it, and MCP's `add_form` with `form = bricks` still starts one. While
+>   one is edited the panel shows "Placed bricks" in place of the Form
+>   list, and the Bricks section, with **Bricks move** in it, in place of
+>   the size, texture and colour settings.
+> - No dropped brick was ever placed. The drop of a saved form is looked
+>   for first, and it took egui's drag-and-drop payload without looking at
+>   its type: `DragAndDrop::take_payload` empties the one slot before it
+>   downcasts, so the palette's brick was thrown away. Both drops now take
+>   only a payload of their own type. The earlier tests called
+>   `State::drop_brick` directly and so never met it; the test
+>   `a_brick_dragged_from_the_bar_onto_the_view_is_placed_and_drawn`
+>   drives egui with pointer events at screen scales 1, 1.5 and 2, through
+>   the pixel and ray of the view (`palette::view_ray`), to the brick built
+>   and handed to the view.
+> - A resize along one axis after another put the first back. The pull of
+>   a side kept the brick as it was when a pull of that brick first began,
+>   and the pull of another side went on from it. A pull now belongs to
+>   one side of one brick as it was last left (`state::bricks::Pull`).
+> - Found on the way: the form being edited, when built behind the window,
+>   was not drawn again when its bricks came if their number had not
+>   changed, so a brick moved in a large paste stayed where it was on
+>   screen. `DrawnFrom` now holds the form its bricks were built from.
+> - A brick carried from the palette over the view is drawn where it would
+>   land, lit and in its colour inside a pale glass, or as red glass where
+>   there is no room, and is placed exactly as shown (`state::bricks::Landing`,
+>   worked out before any form is switched to or made; `palette::carry`).
+>   Its icon follows the pointer only over the panel and the bar. Escape,
+>   or letting go off the view, puts it back.
+> - The Move and Resize modes and their keys M and R are gone. A brick
+>   picked alone always has its side dots; the arrows stand at the picked
+>   bricks and slide them along an axis, stopping short of a brick; a drag
+>   of a picked brick moves the picked bricks, and with Ctrl held keeps
+>   them on the level through the point held. With several picked there
+>   are no dots.
+
 ### 7.1 Research summary
 
 Today `brz::read` refuses any file that names an asset outside the nine

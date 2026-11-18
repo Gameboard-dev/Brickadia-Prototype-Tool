@@ -422,8 +422,8 @@ The microbrick shapes, the pole and the two rounded microbricks follow the
 game's own rules. A wedge's slope is resized like any other axis. The
 plates and the lattice are resized across both ways and never in
 thickness, as the user found in the game; their step of a stud is
-inferred, as are the tiles' steps. Resize mode offers a dot on each side
-of a brick whose own axis there has a step, so a basic brick shows none. A
+inferred, as are the tiles' steps. A brick picked alone has a dot on each
+side whose own axis there has a step, so a basic brick shows none. A
 side is dragged in whole steps, and a size the rule refuses or an overlap
 stops it at the last size allowed.
 

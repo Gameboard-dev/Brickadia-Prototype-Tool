@@ -107,6 +107,9 @@ file, the entry is a server of type `http` with the URL above.
 
 The brick tools refuse a change whole, saying why, if it would overlap a
 brick on the form's grid or make a size the game has not got of an asset.
+The panel's **Form** list has no Bricks entry, since the palette over the
+view makes a Bricks form when a brick is dropped, but `add_form` with
+`form = bricks` still starts one, holding one microbrick, for these tools.
 
 The tools that only ask (`get_workspace`, `take_screenshot`,
 `measure_between`, `get_camera`, `list_meshes`, `list_brick_assets` and
