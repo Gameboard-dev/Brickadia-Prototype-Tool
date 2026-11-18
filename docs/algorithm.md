@@ -303,13 +303,25 @@ therefore sees its true shape.
 
 #### Drawing
 
-Each piece in each of the ways it can lie is one *look*, 72
-in all. A curve is drawn at 16, 24 or 32 sides to the whole circle by
+Each piece in each of the ways it can lie is one *look*, 78
+in all. A round brick's two ends carry different stud marks, so a 2x2
+round brick upside down is a look of its own, though its shape is the
+same cylinder. A curve is drawn at 16, 24 or 32 sides to the whole circle by
 its radius, as the game draws a pole. The editor's mesh of a look is
 built from convex parts, each a prism of its section cut by flat planes.
 Faces two parts share are left out. A line is drawn along an edge where
 two faces meet at more than 30 degrees: round each end of a pole, but not
 down its sides.
+
+The round bricks' ends carry the game's stud marks, drawn by the brick
+shader ([brick.frag](../editor/src/shaders/brick.frag)) as a pattern, with
+no picture file. Each vertex of an end's faces carries which mark it has
+and where it lies across the end, in studs, in the piece's own frame; the
+shader takes the fraction of that for the place within one stud's square.
+A top's square is raised: its middle 40% is flat, and its four sides are
+lit as if sloping down towards the square's edge. An underside's middle
+40% is a dark inlet, edged by a thin bevel sloping in. Every other face
+carries no mark, and its pixels are drawn as before.
 
 ### Placed bricks
 

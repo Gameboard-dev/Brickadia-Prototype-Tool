@@ -26,6 +26,14 @@ pub struct ShapeMesh {
     /// spare three-number attribute is the vertex colour, which is wanted
     /// for the brick's own colour.
     pub rim: Vec<f32>,
+    /// Per vertex, the game's stud mark the face shows, for the round
+    /// bricks' ends alone: which (0 none, 1 the raised stud of a top, 2 the
+    /// inlet of an underside) and where the vertex is across the end, in
+    /// studs from the end's low corner in the piece's own frame. The
+    /// fragment shader tiles the mark once a stud from there
+    /// (shaders/brick.frag). Zero for every other face, and so for every
+    /// other brick, whose look is unchanged.
+    pub decal: Vec<[f32; 3]>,
 }
 
 /// Triangles for the shape with corner mask `mask`, in a unit box from
@@ -73,7 +81,8 @@ pub fn shape_mesh(mask: u8) -> ShapeMesh {
             }
             emit(face, normal);
         }
-        return ShapeMesh { positions, normals, rim };
+        let decal = vec![[0.0; 3]; positions.len()];
+        return ShapeMesh { positions, normals, rim, decal };
     }
     let points: Vec<DVec3> = (0..8u8)
         .filter(|c| mask >> c & 1 == 1)
@@ -105,7 +114,8 @@ pub fn shape_mesh(mask: u8) -> ShapeMesh {
             }
         }
     }
-    ShapeMesh { positions, normals, rim }
+    let decal = vec![[0.0; 3]; positions.len()];
+    ShapeMesh { positions, normals, rim, decal }
 }
 
 /// Triangles for a look number (see `brickloft_core::special::look`): a
@@ -143,7 +153,7 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     // a whole ellipse in the unit square, from the high y side round, as the game draws a pole's
     let round: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [0.5 + 0.5 * a.sin(), 0.5 + 0.5 * a.cos()]).collect();
     let parts: Vec<Vec<Face>> = match profile {
-        Profile::Cylinder => vec![prism(&round, 2)],
+        Profile::Cylinder | Profile::Wide => vec![prism(&round, 2)],
         // Two cylinders one on the other, each closed: where they meet, the
         // smaller one's end lies inside the larger's, hidden, and the step
         // between them has its line round it. (One surface of revolution
@@ -175,7 +185,38 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     let o = brickloft_core::shapes::ORIENT[orientation as usize % 24];
     let turn = |u: DVec3| DVec3::from_array([0, 1, 2].map(|i| if o.neg >> i & 1 == 1 { 1.0 - u[o.perm[i] as usize] } else { u[o.perm[i] as usize] }));
     let faces: Vec<Face> = parts.concat().into_iter().map(|(corners, normal)| (corners.into_iter().map(turn).collect(), turn(normal) - turn(DVec3::ZERO))).collect();
-    triangles(&joined(faces))
+    let mut mesh = triangles(&joined(faces));
+    // The stud marks: on a face that is the piece's top (its own +z end, at
+    // the top of its box) or its underside (the -z end, at the foot), each
+    // vertex given where it is across the end, in studs. Worked out from
+    // the triangles as turned, each turned back into the piece's own frame,
+    // so that the marks go wherever the turn takes the ends. (A round
+    // plate's lip is its top; the disc's ring round the lip has no mark.)
+    if let Some(studs) = profile.studs() {
+        let back = |w: [f32; 3]| {
+            let mut u = [0.0f32; 3];
+            for i in 0..3 {
+                u[o.perm[i] as usize] = if o.neg >> i & 1 == 1 { 1.0 - w[i] } else { w[i] };
+            }
+            u
+        };
+        let back_way = |w: [f32; 3]| {
+            let mut u = [0.0f32; 3];
+            for i in 0..3 {
+                u[o.perm[i] as usize] = if o.neg >> i & 1 == 1 { -w[i] } else { w[i] };
+            }
+            u
+        };
+        for (t, corners) in mesh.positions.chunks_exact(3).enumerate() {
+            let up = back_way(mesh.normals[3 * t])[2];
+            let own: Vec<[f32; 3]> = corners.iter().map(|c| back(*c)).collect();
+            let kind = if up > 0.99 && own.iter().all(|u| u[2] > 0.999) { 1.0 } else if up < -0.99 && own.iter().all(|u| u[2] < 0.001) { 2.0 } else { continue };
+            for (k, u) in own.iter().enumerate() {
+                mesh.decal[3 * t + k] = [kind, u[0] * studs as f32, u[1] * studs as f32];
+            }
+        }
+    }
+    mesh
 }
 
 /// A section drawn in towards the middle of the unit square, to `share` of its size.
@@ -348,7 +389,8 @@ fn triangles(faces: &[Face]) -> ShapeMesh {
             }
         }
     }
-    ShapeMesh { positions, normals, rim }
+    let decal = vec![[0.0; 3]; positions.len()];
+    ShapeMesh { positions, normals, rim, decal }
 }
 
 /// A thin ring of radius 1 about the z axis, as triangles: its corners,
@@ -380,7 +422,7 @@ mod tests {
     #[test]
     fn every_shape_is_closed_and_has_its_volume() {
         for mask in all_masks() {
-            let ShapeMesh { positions, normals, rim } = shape_mesh(mask);
+            let ShapeMesh { positions, normals, rim, .. } = shape_mesh(mask);
             assert_eq!(positions.len() % 3, 0);
             // divergence theorem: a closed, outward-facing mesh's volume is
             // the sum over triangles of (a . (b x c)) / 6
@@ -429,7 +471,7 @@ mod tests {
         let key = |p: [f32; 3]| p.map(|v| (v * 4096.0).round() as i32);
         for look in looks().into_iter().filter(|l| *l >= LOOKS_FROM) {
             let (profile, orientation, level) = look_of(look).unwrap();
-            let ShapeMesh { positions, normals, rim } = look_mesh(look);
+            let ShapeMesh { positions, normals, rim, .. } = look_mesh(look);
             let what = format!("{profile:?} at {orientation}, level {level}");
             assert!(!positions.is_empty() && positions.len() % 3 == 0, "{what}");
             let mut volume = 0.0;
@@ -452,7 +494,7 @@ mod tests {
             // a curve of n sides holds sin(2π/n) / (2π/n) of the true curve's area
             let n = sides(level) as f64;
             let expected = match profile {
-                Profile::Cylinder | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
+                Profile::Cylinder | Profile::Wide | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
                 _ => profile.share(),
             };
             assert!((volume - expected).abs() < 1e-5, "{what}: volume {volume}, expected {expected}");
@@ -467,5 +509,45 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod marks {
+    use super::*;
+    use brickloft_core::special::{look_of, looks, Piece, Special};
+
+    /// Stud marks are on the round bricks' ends alone: no microbrick, pole
+    /// or other piece carries one. A round brick upright has its top mark
+    /// on its top end and its underside mark under it; upside down or on
+    /// its side the marks go with its ends; the 2x2's ends are two studs
+    /// across.
+    #[test]
+    fn only_the_round_bricks_ends_carry_stud_marks_and_they_turn_with_them() {
+        for look in looks() {
+            let marked = look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
+            let mesh = look_mesh(look);
+            assert_eq!(mesh.decal.len(), mesh.positions.len());
+            if !marked {
+                assert!(mesh.decal.iter().all(|d| *d == [0.0; 3]), "look {look} has a mark");
+            }
+        }
+        // each marked triangle: its mark, the middle of its z, of its x, and how far across the end its corners reach
+        let ends = |piece: Piece, orientation: u8, ext: [i32; 3]| -> Vec<(f32, f32, f32, f32)> {
+            let mesh = look_mesh(Special::new(piece, orientation).look(ext).unwrap());
+            mesh.positions.chunks_exact(3).zip(mesh.decal.chunks_exact(3)).filter(|(_, d)| d[0][0] > 0.0).map(|(t, d)| (d[0][0], t.iter().map(|p| p[2]).sum::<f32>() / 3.0, t.iter().map(|p| p[0]).sum::<f32>() / 3.0, d.iter().map(|v| v[1].max(v[2])).fold(0.0f32, f32::max))).collect()
+        };
+        let up = ends(Piece::Round, 16, [5, 5, 6]);
+        assert!(up.iter().any(|e| e.0 == 1.0) && up.iter().any(|e| e.0 == 2.0));
+        assert!(up.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }) && up.iter().all(|e| e.3 <= 1.0001));
+        // upside down (Z- 0): the other way round, two studs across
+        let down = ends(Piece::RoundWide, 20, [10, 10, 6]);
+        assert!(down.iter().any(|e| e.0 == 2.0) && down.iter().all(|e| if e.0 == 2.0 { e.1 > 0.999 } else { e.1 < 0.001 }));
+        assert!(down.iter().any(|e| e.3 > 1.5), "a 2x2 end is two studs across");
+        // on its side along x (X+ 270): its ends face along x
+        let side = ends(Piece::RoundPlate, 3, [2, 5, 5]);
+        assert!(!side.is_empty() && side.iter().all(|e| e.2 < 0.001 || e.2 > 0.999));
+        // a pole has none, though it is the 2x2's cylinder
+        assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty());
     }
 }

@@ -54,7 +54,9 @@
 //! side on the low x face and its curve reaching the high x face; the
 //! rounded corner a quarter of an ellipse whose centre is the low x, low y
 //! edge. The fixed bricks have no size to tell their shape by. A round
-//! brick is taken to be a plain cylinder up its z (its stud is not drawn),
+//! brick is taken to be a plain cylinder up its z (its studs are not
+//! modelled; the editor draws the game's stud marks on its ends instead,
+//! see [`Profile::studs`]),
 //! an octagonal piece a regular octagon with flats on the sides of its box.
 //! The octagonal elbow and T are taken to be pipe fittings, each with an
 //! arm out through the low z face (the face that stands on studs) and the
@@ -127,8 +129,9 @@ pub const NARROW: f64 = 16.0 / 20.0;
 pub const BODY: f64 = 0.5;
 pub const LIP: f64 = 12.0 / 20.0;
 
-/// The shape a piece is, in its own frame. Two pieces may be one shape: a
-/// pole and a round brick are both a cylinder, and are drawn alike.
+/// The shape a piece is, in its own frame. Two pieces of one shape are
+/// drawn alike; a pole and a 2x2 round brick are both cylinders, but are
+/// two profiles because only the brick has stud marks on its ends.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
 pub enum Profile {
@@ -143,9 +146,12 @@ pub enum Profile {
     Footed,
     /// a disc with a narrower disc on top: a round plate
     Lipped,
+    /// a 2x2 round brick or plate: a cylinder as a pole is, but with the
+    /// game's stud marks on its ends, which a pole has not
+    Wide,
 }
 
-pub const PROFILES: [Profile; 9] = [Profile::Cylinder, Profile::Octagon, Profile::Elbow, Profile::Tee, Profile::Converter, Profile::Half, Profile::Corner, Profile::Footed, Profile::Lipped];
+pub const PROFILES: [Profile; 10] = [Profile::Cylinder, Profile::Octagon, Profile::Elbow, Profile::Tee, Profile::Converter, Profile::Half, Profile::Corner, Profile::Footed, Profile::Lipped, Profile::Wide];
 
 /// How far the diagonal flats of a regular octagon in a square from -1 to
 /// 1 each way are from its middle, as |x| + |y|: its corners are at
@@ -156,7 +162,8 @@ pub const OCTAGON: f64 = std::f64::consts::SQRT_2;
 impl Piece {
     pub fn profile(self) -> Profile {
         match self {
-            Piece::Pole | Piece::RoundWide => Profile::Cylinder,
+            Piece::Pole => Profile::Cylinder,
+            Piece::RoundWide => Profile::Wide,
             Piece::Round => Profile::Footed,
             Piece::RoundPlate => Profile::Lipped,
             Piece::Octo => Profile::Octagon,
@@ -198,7 +205,7 @@ impl Profile {
         // (the same point measured from the box's middle, -1 to 1)
         let (a, b, c) = (2.0 * x - 1.0, 2.0 * y - 1.0, 2.0 * z - 1.0);
         match self {
-            Profile::Cylinder => a * a + b * b <= 1.0,
+            Profile::Cylinder | Profile::Wide => a * a + b * b <= 1.0,
             Profile::Octagon => octagon(a, b),
             // Two arms, out through the low z face and the high y face,
             // meeting on the plane between them as a mitred pipe bend
@@ -217,13 +224,28 @@ impl Profile {
         }
     }
 
+    /// How many of the game's studs its ends are across, for the marks
+    /// the editor draws on them (see the editor's `mesh::special_mesh`);
+    /// `None` for a piece with no stud marks. Only the round bricks and
+    /// plates have them: the user asked for them there alone (2026-11-18),
+    /// where the game shows them and a plain disc looks unfinished. Each
+    /// is made at one size across (5 or 10 cells, see the table above), so
+    /// the count goes by the profile and not by the brick's size.
+    pub fn studs(self) -> Option<u32> {
+        match self {
+            Profile::Footed | Profile::Lipped => Some(1),
+            Profile::Wide => Some(2),
+            _ => None,
+        }
+    }
+
     /// How much of its box the shape fills.
     pub fn share(self) -> f64 {
         // (the square's corners the octagon cuts off are triangles of legs 2 - √2, in a box of side 2)
         let cut = (2.0 - OCTAGON) * (2.0 - OCTAGON);
         match self {
             // a circle, half of one in a box half as deep, and a quarter in a box a quarter the size
-            Profile::Cylinder | Profile::Half | Profile::Corner => std::f64::consts::FRAC_PI_4,
+            Profile::Cylinder | Profile::Wide | Profile::Half | Profile::Corner => std::f64::consts::FRAC_PI_4,
             Profile::Footed => std::f64::consts::FRAC_PI_4 * (FOOT * NARROW * NARROW + 1.0 - FOOT),
             Profile::Lipped => std::f64::consts::FRAC_PI_4 * (BODY + (1.0 - BODY) * LIP * LIP),
             // a mitred bend is the octagon all along its two arms: what the bend leaves out on one side of the mitre it puts in on the other
@@ -438,7 +460,7 @@ impl Special {
             d
         };
         match piece.profile() {
-            Profile::Cylinder => ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, 0.0, 1.0)),
+            Profile::Cylinder | Profile::Wide => ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, 0.0, 1.0)),
             Profile::Octagon => octagon(0, 1).max(slab(2, 0.0, 1.0)),
             Profile::Elbow => {
                 // the upright arm below the mitre, the arm along y beyond it
@@ -513,7 +535,7 @@ pub const LEVELS: usize = 3;
 /// half of one whose radius is the larger of twice its depth and its width.
 fn detail(profile: Profile, [x, y, _]: [i32; 3]) -> usize {
     let radius = match profile {
-        Profile::Cylinder | Profile::Footed | Profile::Lipped => x.max(y),
+        Profile::Cylinder | Profile::Footed | Profile::Lipped | Profile::Wide => x.max(y),
         Profile::Half => (2 * x).max(y),
         Profile::Corner => 2 * x.max(y),
         _ => return 0,
@@ -559,9 +581,9 @@ struct Tables {
     /// each distinct shape: its profile, and the first orientation that gives it
     looks: Vec<(Profile, u8)>,
     /// by profile and orientation, which of `looks`
-    look: [[u8; 24]; 9],
+    look: [[u8; 24]; 10],
     /// by profile, orientation and axis, the orientation of the mirror image
-    mirror: [[[u8; 3]; 24]; 9],
+    mirror: [[[u8; 3]; 24]; 10],
 }
 
 /// The points a shape is told apart by: the middles of a grid of 9 each
@@ -579,10 +601,18 @@ fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
         let mut looks = Vec::new();
-        let mut look = [[0u8; 24]; 9];
-        let mut mirror = [[[0u8; 3]; 24]; 9];
+        let mut look = [[0u8; 24]; 10];
+        let mut mirror = [[[0u8; 3]; 24]; 10];
         for profile in PROFILES {
-            let shapes: Vec<Vec<bool>> = (0..24u8).map(|o| samples(|t| profile.inside(local(o, t)))).collect();
+            // (a piece with stud marks is told by which end is its top as well as by its shape: a 2x2 round brick upside down is the same cylinder, with its marks the other way)
+            let key = |inside: &dyn Fn([f64; 3]) -> [f64; 3]| -> Vec<bool> {
+                let mut key = samples(|t| profile.inside(inside(t)));
+                if profile.studs().is_some() {
+                    key.extend(samples(|t| inside(t)[2] > 0.5));
+                }
+                key
+            };
+            let shapes: Vec<Vec<bool>> = (0..24u8).map(|o| key(&|t| local(o, t))).collect();
             for o in 0..24 {
                 match (0..o).find(|&first| shapes[first] == shapes[o]) {
                     Some(first) => look[profile as usize][o] = look[profile as usize][first],
@@ -592,9 +622,9 @@ fn tables() -> &'static Tables {
                     }
                 }
                 for axis in 0..3 {
-                    let flipped = samples(|mut t| {
+                    let flipped = key(&|mut t: [f64; 3]| {
                         t[axis] = 1.0 - t[axis];
-                        profile.inside(local(o as u8, t))
+                        local(o as u8, t)
                     });
                     let found = shapes.iter().position(|s| *s == flipped).expect("every piece has a plane of symmetry, so its mirror image is the piece turned");
                     mirror[profile as usize][o][axis] = found as u8;
@@ -750,13 +780,14 @@ mod tests {
         // of three; the elbow's two arms and the T's branch are on twelve
         // pairs of faces; the converter has six faces to stand its octagon
         // on, and the round brick and plate six ways to stand
-        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6]);
+        // (the 2x2 round brick, a cylinder, six too: its ends carry different stud marks)
+        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6, 6]);
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 6]));
         assert_ne!(Special::new(Piece::RoundPlate, UPRIGHT).look([5, 5, 2]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 2]));
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Pole, ALONG[0]).look([6, 5, 5]));
         let level = |ext| look_of(Special::new(Piece::Pole, UPRIGHT).look(ext).unwrap()).unwrap().2;
         assert_eq!([level([2, 2, 9]), level([4, 4, 9]), level([5, 5, 9]), level([40, 40, 2])], [0, 1, 2, 2]);
-        assert_eq!(looks().len(), crate::shapes::all_masks().len() + 72 * LEVELS);
+        assert_eq!(looks().len(), crate::shapes::all_masks().len() + 78 * LEVELS);
         assert_eq!(look(&CellBrick { mask: CUBE, special: Special::NONE, min: [0; 3], ext: [1; 3] }), CUBE as u16);
     }
 }

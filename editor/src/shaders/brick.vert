@@ -19,6 +19,9 @@ uniform mat4 modelMatrix;
 in vec3 position;
 // how near the rim of its face the corner is: 0 on it, 1 at the middle
 in float rim;
+// the stud mark of its face: which (0 none, 1 top, 2 underside) and where
+// across the end, in studs (see mesh.rs, ShapeMesh::decal)
+in vec3 decal;
 // the brick: its lowest corner, its size, and its colour (linear)
 in vec3 brick_at;
 in vec3 brick_size;
@@ -34,7 +37,10 @@ void main()
     vec4 world = modelMatrix * vec4(brick_at + position * brick_size, 1.0);
     gl_Position = viewProjection * world;
     pos = world.xyz / world.w;
-    uvs = vec2(rim, 0.0);
-    col = brick_colour;
+    // (the mark carried as the other bricks' meshes carry it, so that one
+    // fragment shader reads both: which and how far along the end's first
+    // axis in uvs.y, how far along its second, halved, in col.a)
+    uvs = vec2(rim, decal.x * 10.0 + decal.y);
+    col = vec4(brick_colour.rgb, decal.z * 0.5);
     instance_id = gl_InstanceID;
 }

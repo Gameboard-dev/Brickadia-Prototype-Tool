@@ -170,18 +170,31 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // with no bricks is not drawn (see where they are rendered), so the
     // looks no form uses cost a few buffers made once.
     let looks = brickloft_core::special::looks();
-    let shape_of = |look: u16| {
+    // (with the stud marks for the solid bricks' material; without them for
+    // the glass, water and ghosts, whose colour's alpha is how clear they
+    // are and would be changed by an alpha carrying a mark)
+    let shape_marked = |look: u16, marked: bool| {
         let shape = mesh::look_mesh(look);
         CpuMesh {
             positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
             normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
-            // the first texture coordinate carries how near the rim of
-            // its face a vertex is; the second is unused
-            uvs: Some(shape.rim.iter().map(|r| vec2(*r, 0.0)).collect()),
+            // The first texture coordinate carries how near the rim of
+            // its face a vertex is. The second, and the vertex colour's
+            // alpha, carry a round brick's stud mark (see brick.vert, which
+            // packs it the same way): which mark, times 10, plus how far
+            // along the end's first axis, in studs; and how far along its
+            // second, halved. Every other face has 0 and an alpha of 1,
+            // and its colour is the instance's alone (white times it).
+            // The brick's colour is the instance's, so the vertex colour is
+            // free to carry it; a solid brick's instance alpha is 1, so
+            // the product keeps it.
+            uvs: Some(shape.rim.iter().zip(&shape.decal).map(|(r, d)| vec2(*r, if marked { d[0] * 10.0 + d[1] } else { 0.0 })).collect()),
+            colors: marked.then(|| shape.decal.iter().map(|d| Srgba::new(255, 255, 255, if d[0] == 0.0 { 255 } else { (d[2] * 0.5 * 255.0).round().clamp(0.0, 255.0) as u8 })).collect()),
             ..Default::default()
         }
     };
-    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), material::BrickMaterial::default())).collect();
+    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())).collect();
+    let shape_of = |look: u16| shape_marked(look, false);
     let mut own_tiles = tiles::Tiles::default();
     let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from

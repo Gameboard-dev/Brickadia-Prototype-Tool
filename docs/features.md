@@ -1130,7 +1130,12 @@ The round and octagonal bricks other than the pole cannot be resized: the
 game makes them at one size each. A round brick stands on a narrower band
 at its foot, and a round plate has a smaller raised disc on its top, as in
 the game. The editor draws both so (2026-11-18), in the proportions of the
-LDraw library's parts for them (see [algorithm.md](algorithm.md)). The thin
+LDraw library's parts for them (see [algorithm.md](algorithm.md)). The
+ends of the round bricks and plates carry the game's stud marks, one to
+a stud across, cut off by the round edge as in the game: a raised square
+stud on top (on a round plate, on its lip) and a dark square inlet
+underneath. They are drawn by the editor alone, turn with the brick, and
+change nothing that is copied to the game. No other brick has them. The thin
 lattice is drawn as a thin plate for now: its pattern of bars is not known
 to the editor. The pole and the two rounded
 microbricks can be any size, and a pole may be wider one way than the

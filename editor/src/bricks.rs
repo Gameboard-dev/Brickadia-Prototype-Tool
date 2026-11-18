@@ -40,6 +40,8 @@ const VERTEX: &str = include_str!("shaders/brick.vert");
 struct Shape {
     positions: VertexBuffer<Vec3>,
     rim: VertexBuffer<f32>,
+    /// the stud mark on each vertex's face, if any (see `mesh::ShapeMesh::decal`)
+    decal: VertexBuffer<Vec3>,
     tiles: BTreeMap<Key, Batch>,
 }
 
@@ -106,7 +108,8 @@ impl Bricks {
             let shape = self.shapes.entry(look).or_insert_with(|| {
                 let mesh = crate::mesh::look_mesh(look);
                 let positions: Vec<Vec3> = mesh.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect();
-                Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &mesh.rim), tiles: BTreeMap::new() }
+                let decal: Vec<Vec3> = mesh.decal.iter().map(|d| vec3(d[0], d[1], d[2])).collect();
+                Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &mesh.rim), decal: VertexBuffer::new_with_data(context, &decal), tiles: BTreeMap::new() }
             });
             let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));
             let high = at.iter().zip(&size).fold(vec3(f32::MIN, f32::MIN, f32::MIN), |high, (p, s)| vec3(high.x.max(p.x + s.x), high.y.max(p.y + s.y), high.z.max(p.z + s.z)));
@@ -167,6 +170,9 @@ impl Geometry for Bricks {
                 // (a pass that draws no lines, the shadows' or a click's, has no use for the rim or the colour, and its program has neither)
                 if program.requires_attribute("rim") {
                     program.use_vertex_attribute("rim", &shape.rim);
+                }
+                if program.requires_attribute("decal") {
+                    program.use_vertex_attribute("decal", &shape.decal);
                 }
                 program.use_instance_attribute("brick_at", &batch.at);
                 program.use_instance_attribute("brick_size", &batch.size);

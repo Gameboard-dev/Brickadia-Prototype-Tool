@@ -11,7 +11,8 @@ uniform float roughness;
 in vec3 pos;
 // the brick's colour: one per brick, already linear
 in vec4 col;
-// x is 0 on the rim of the face and 1 at its middle (see mesh.rs)
+// x is 0 on the rim of the face and 1 at its middle (see mesh.rs); y and
+// col.a carry a round brick's stud mark (see brick.vert and lib.rs)
 in vec2 uvs;
 
 layout (location = 0) out vec4 outColor;
@@ -24,7 +25,46 @@ void main()
     vec3 normal = normalize(cross(dFdx(pos), dFdy(pos)));
     if (dot(normal, cameraPosition - pos) < 0.0) normal = -normal;
 
-    vec3 lit = calculate_lighting(cameraPosition, col.rgb, pos, normal, 0.0, roughness, 1.0);
+    // The game's stud mark on a round brick's end (the user asked for it,
+    // 2026-11-18): drawn here, as a pattern and not a picture, once for
+    // every stud across the end. Every other face has none and is lit as
+    // it always was.
+    float mark = uvs.y < 9.5 ? 0.0 : (uvs.y < 19.5 ? 1.0 : 2.0);
+    vec3 shading = normal;
+    float shade = 1.0;
+    if (mark > 0.0) {
+        // where across the end, in studs, and where within this stud's square, from its middle (-0.5 to 0.5)
+        vec2 at = vec2(uvs.y - 10.0 * mark, col.a * 2.0);
+        vec2 d = fract(at) - 0.5;
+        // The directions the end's two axes run in the world, from how the
+        // position and the mark change across the pixel, so that a mark is
+        // lit right however the brick is turned. (The tangent frame from
+        // screen derivatives: SchÃ¼ler, "Normal mapping without precomputed
+        // tangents", ShaderX5, 2006.)
+        vec3 dpx = dFdx(pos), dpy = dFdy(pos);
+        vec2 dax = dFdx(at), day = dFdy(at);
+        vec3 across = dpx * day.y - dpy * dax.y;
+        vec3 along = dpy * dax.x - dpx * day.x;
+        // (each scaled by the determinant's sign, which is negative where the end is seen mirrored on screen)
+        float turned = sign(dax.x * day.y - dax.y * day.x);
+        vec3 alongU = normalize(across * turned), alongV = normalize(along * turned);
+        // the side of the square the pixel is towards: +u, -u, +v or -v
+        vec3 side = abs(d.x) > abs(d.y) ? alongU * sign(d.x) : alongV * sign(d.y);
+        float edge = max(abs(d.x), abs(d.y));
+        if (mark < 1.5) {
+            // the top: a raised square, its flat top 40% of the stud across, its four sides sloping down to the square's edge
+            if (edge > 0.2) shading = normalize(normal + 0.7 * side);
+        } else {
+            // the underside: flat, with a dark square inlet 40% across in the middle, edged by a thin bevel sloping in
+            if (edge < 0.2) {
+                shade = 0.22;
+            } else if (edge < 0.235) {
+                shading = normalize(normal - 0.9 * side);
+            }
+        }
+    }
+
+    vec3 lit = calculate_lighting(cameraPosition, col.rgb, pos, shading, 0.0, roughness, 1.0) * shade;
     // a little darker underneath, as under an open sky
     lit *= mix(0.72, 1.0, normal.z * 0.5 + 0.5);
 
