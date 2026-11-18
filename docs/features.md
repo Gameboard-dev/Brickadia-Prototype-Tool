@@ -1519,9 +1519,14 @@ The camera is flown.
 | Space or E, Q | rise, sink |
 | Shift held | fly faster |
 
-The rulers give the form's lengths in microbricks. **Floor below
-form** lowers the floor so a form can be looked at from underneath. The
-floor is see-through from below, and lowering it changes no bricks.
+The rulers give the form's lengths in microbricks. The floor lies under
+the lowest form in the workspace: under a form's lowest brick, or for a
+landscape at its own ground, the level its edge slopes down to, and not
+at the bed of a pond dug below that. Over such a pond the floor is left
+open, so its water shows.
+**Floor below form** lowers the floor so a form can be looked at from
+underneath. The floor is see-through from below, and lowering it changes
+no bricks.
 
 ## Screenshots
 

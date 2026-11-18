@@ -11,6 +11,7 @@ pub mod brz;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crash;
+pub mod floor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gif;
 pub mod icon;
@@ -766,9 +767,12 @@ pub fn run_form(launch: launch::Launch) {
         let rebuilt = state.build_owed() || rebuilt;
         if rebuilt || first || shown_gap != state.floor_gap || shown_scene != state.scene {
             shown_gap = state.floor_gap;
-            // the floor sits under the lowest brick of any form, less the gap asked for
-            let lowest = state.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.0[2] + i.place[2])).chain(state.bounds.map(|b| 2 * b.0[2] + state.place[2])).min().unwrap_or(0) as f32 / 2.0;
-            ground.set_transformation(Mat4::from_translation(vec3(0.0, 0.0, lowest - state.floor_gap as f32 - 0.02)) * Mat4::from_scale(600.0));
+            // the floor sits under the lowest brick of any form, or a lawn's own ground, less the gap asked for, and is open over a pond dug below it (see `floor`)
+            let edited = state.full_spec();
+            let forms: Vec<floor::Placed> = state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).chain([(&edited, state.place, state.bounds, &state.built.bricks[..])]).collect();
+            let at = floor::level(&forms) - state.floor_gap as f32;
+            ground.geometry = Mesh::new(&context, &floor::mesh(&forms, at));
+            ground.set_transformation(Mat4::from_translation(vec3(0.0, 0.0, at - 0.02)));
         }
         if rebuilt || first || shown_scene != state.scene {
             shown_scene = state.scene;
