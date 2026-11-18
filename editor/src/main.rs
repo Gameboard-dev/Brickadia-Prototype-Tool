@@ -2,14 +2,23 @@
 //! `brickloft 5` opens on the sixth form in the menu, and `brickloft --claude` opens
 //! already listening for Claude (see `brickloft_editor::mcp`), for a script that
 //! starts the editor and Claude together. Without it the listener is off
-//! until the box in the panel is ticked.
+//! until the box in the panel is ticked. `--port`, `--hidden` and `--size`
+//! are for an agent that runs the editor to test it: see `brickloft_editor::launch`.
 
 fn main() {
     // (first of all, so that a crash while starting is on record too)
     brickloft_editor::crash::log_to_file();
+    use brickloft_editor::launch;
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // (by its place in the menu, counted from 0: see `Menu::OFFERED`)
-    use brickloft_editor::state::Menu;
-    let form = args.iter().find_map(|a| a.parse::<usize>().ok()).and_then(|n| Menu::OFFERED.get(n).copied()).unwrap_or(Menu::Cube);
-    brickloft_editor::run_form(form, args.iter().any(|a| a == "--claude"));
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{}", launch::USAGE);
+        return;
+    }
+    match launch::parse(&args, std::env::var("BRICKLOFT_MCP_PORT").ok().as_deref()) {
+        Ok(launch) => brickloft_editor::run_form(launch),
+        Err(why) => {
+            eprintln!("brickloft: {why}\n\n{}", launch::USAGE);
+            std::process::exit(2);
+        }
+    }
 }

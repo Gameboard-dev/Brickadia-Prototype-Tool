@@ -799,6 +799,17 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "quit",
+      "title": "Close the editor",
+      "annotations": { "destructiveHint": true },
+      "description": "Close the editor, once this answer has been sent. Only an editor started with --hidden closes, which is one an agent started for its own tests; an editor with a window is the player's, and the call is refused. Call it when a test is done, so that no hidden editor is left running. Nothing is saved.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ]
 }

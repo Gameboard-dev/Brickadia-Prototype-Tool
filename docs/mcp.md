@@ -9,11 +9,12 @@ change happen in the editor's window.
 
 The connection uses the [Model Context Protocol](https://modelcontextprotocol.io)
 (MCP), the standard way for an AI assistant to call tools that a program
-offers. The editor is the MCP server and offers twenty tools. Claude Code, or
+offers. The editor is the MCP server and offers twenty-seven tools. Claude Code, or
 any other MCP client, is the client that calls them.
 
 - [What Claude can do](#what-claude-can-do)
 - [Setting it up](#setting-it-up)
+- [For automated testing](#for-automated-testing)
 - [The tools](#the-tools)
 - [Coordinates](#coordinates)
 - [Security and privacy](#security-and-privacy)
@@ -75,6 +76,38 @@ brickloft --claude
 Other MCP clients take the same address. In a client configured by a JSON
 file, the entry is a server of type `http` with the URL above.
 
+`--port N` makes the editor listen on port N in place of 7878, and so does
+the environment variable `BRICKLOFT_MCP_PORT`; the panel then shows that
+port's address.
+
+## For automated testing
+
+An agent that tests the editor runs an editor of its own, hidden, so that
+no window opens on your screen and your editor's port is left to you.
+Before the hidden mode, an agent's editor opened in front of you and
+listened on 7878, so your clicks could reach the agent's session.
+
+1. Start the editor with its standard output read:
+
+   ```sh
+   brickloft --claude --hidden --port 0
+   cargo run --release -p brickloft-editor -- --claude --hidden --port 0   # the same, from the source
+   ```
+
+2. Read the port it took from the line it prints, `brickloft mcp port 51234`.
+3. Connect an MCP client to `http://127.0.0.1:51234/mcp`, or post JSON-RPC
+   messages there as [editor/tests/hidden.rs](../editor/tests/hidden.rs)
+   does, and call the tools. `take_screenshot` returns the hidden editor's
+   frame, 1280 by 800 pixels unless `--size` gave another size.
+4. Call `quit` when done. The editor closes once the answer has been sent.
+
+`quit` closes only an editor started with `--hidden`. An editor with a
+window is yours, and the tool refuses to close it. A hidden editor that
+has had no request for 20 minutes closes itself, so an agent that stopped
+without calling `quit` does not leave one running unseen.
+[development.md](development.md#run-it-hidden-for-tests) describes the
+options and what a hidden editor cannot do.
+
 ## The tools
 
 | Tool | What it does |
@@ -104,6 +137,7 @@ file, the entry is a server of type `http` with the URL above.
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
+| `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
 brick on the form's grid or make a size the game has not got of an asset.
@@ -633,7 +667,7 @@ The connection is built on the rule that nothing arriving over it is
 trusted.
 
 **It is off by default.** The editor listens only while the box is ticked
-(or after `--claude`), and the setting is not remembered between runs.
+(or after `--claude` or `--hidden`), and the setting is not remembered between runs.
 
 **It listens on this computer only.** The listener is bound to
 `127.0.0.1`, the address that means "this computer", so no other machine on
@@ -703,8 +737,10 @@ macOS and Linux and holds no file paths.
 - The connection is part of the desktop program only. A browser page
   cannot listen for connections, so the optional browser build has no such
   box.
-- One port, 7878, is used. If another program has it, the box unticks
-  itself and the panel says why.
+- One port is used, 7878 unless `--port` gives another. If another
+  program has it, the box unticks itself and the panel says why. A hidden
+  editor that cannot have its port stops, saying why on its standard
+  error.
 - Claude cannot yet read a point cloud or copy the workspace to the
   clipboard. Both are planned (see [future-work.md](future-work.md)).
 - The live tests so far were made with a script acting as the client. The
