@@ -853,18 +853,19 @@ tetrahedron's four at the smallest, and always have a frame.
 
 **Plant** grows a tree, a bush or a flower: a pine, a palm or an oak; a
 beech; a boxwood bush, a hedge or a hydrangea; peonies, sunflowers,
-tulips or petunias; a stand of reeds; or a plant in a pot. They are one
+tulips or petunias; a stand of reeds; a cactus or a succulent; a
+mushroom or a bracket fungus; a climbing vine; or a plant in a pot. They are one
 form with a **Kind** because they are set and coloured the same way: a
 height, a spread, three settings and a seed. Each kind is grown by a
 method of its own, from the facts of how that plant grows: how they are
 made is in [algorithm.md](algorithm.md), section 7.10.
 
 A kind is chosen in two lists. **Category** is Bush, Cacti & succulents,
-Flower, Potted or Tree, and **Kind** lists that category's kinds. Both
-lists are alphabetical. Fungi has no kinds yet and is not listed. A
-category keeps the kind last chosen in it, so going back to Tree finds
-the tree you had. The reeds are a bush, and the yucca is in Cacti &
-succulents.
+Flower, Fungi, Potted or Tree, and **Kind** lists that category's kinds.
+Both lists are alphabetical. A category keeps the kind last chosen in it,
+so going back to Tree finds the tree you had. The reeds are a bush, the
+yucca is in Cacti & succulents, and the climbing vine is in Potted beside
+the trellis.
 
 <img src="images/tree-pine-decorated.png" width="330" alt="A pine with a gold star on its leader and red and gold baubles under the ends of its boughs"> <img src="images/tree-oak-autumn.png" width="330" alt="An oak in its early autumn colours: gold leaves in clumps, orange in their shade, on dark spreading limbs">
 
@@ -912,6 +913,20 @@ more settings mean something different for each kind.
 | Sunflower | **Flowers in the clump**, 1 to 12 | **Petal and leaf size** | **Nod of the head** | none |
 | Tulip | **Flowers in the clump**, 1 to 12 | **Leaf size** | **How open the cup is** | none |
 | Single flower | none | **Petals** | **How open it is**: a closed bud to full blown | **Sepals under it** |
+| Saguaro | **Arms**, 0 to 8 | **Spines** | **Droop of the arms** | **Flowers and fruit** |
+| Organ pipe cactus | **Stems**, 3 to 30 | **Spines** | **Splay** | **In flower** |
+| Barrel cactus | **Ribs**, 8 to 40 | **Spine length** | **Lean** | **In flower** |
+| Candelabra euphorbia | **Branches**, 4 to 40 | **Crown density** | **How far the branches run out** | **Flowers and capsules** |
+| Prickly pear | **Pads**, 3 to 60 | **Pad size** | **Sprawl** | **Flowers and fruit** |
+| Agave | **Leaves**, 8 to 60 | **Leaf width** | **Recurve of the leaves** | **In flower, on its mast** |
+| Aloe | **Leaves**, 8 to 40 | **Leaf width** | **Spread of the leaves** | **In flower** |
+| Echeveria | **Leaves**, 12 to 80 | **Offsets** | **How open** | **In flower** |
+| Fly agaric, Porcini, Parasol, Shaggy ink cap, Field mushroom | **How many**, 1 to 30 | warts, net, scales or shagginess | **Stage**, from button or egg to old | none |
+| Chanterelle | **How many** | **Depth of the false gills** | **Waviness of the margin** | none |
+| Morel | **How many** | **Stalk length** | **Yellow to black** | **Cap free at its foot** |
+| Puffball | **How many** | **Warts** | **Ball to pear** | **Ripe** |
+| Bracket fungus | **Tiers**, 1 to 12 | **Thickness** | **Wavy edges** | **On a stump of its own** |
+| Climbing vine | **Stems from its foot**, 1 to 12 | **Leaves** | **How far its stems wander** | **Small flowers** |
 
 A pine is dressed as a Christmas tree with **Star**, **Baubles** (how
 many, 0 for none), **Tinsel** (a garland wound round it, as tight to
@@ -936,6 +951,17 @@ already the thinnest bricks can show.
 
 A flower's **Spread** is half the width of its head, cup or bloom, and a
 clump is as many flowers as you ask for, each its own height.
+
+**Small flowers.** Daisies, daffodils, tulips, peonies, petunias and a
+bed under 20 microbricks tall, and sunflowers under 32, are built at the
+scale of the user's own small builds: stems one microbrick thick, leaves
+two wide and one thick slanting up, and heads one or two microbricks
+thick and two to four across, with a few low leaves at the foot in place
+of the game's fern brick. A small sunflower's head faces sideways, a two
+by two brown middle ringed with petals. They stand down to 6 microbricks
+tall, and their Spread sets how far apart they stand. The bed's and the
+sunflower's last colour sets are the user's own colours. A flower in a
+pot is never built small.
 
 <img src="images/plant-rose.png" width="330" alt="A single red rose, most of the way open, with green sepals under it"> <img src="images/plant-rose-lying.png" width="330" alt="The same rose tipped over on a short stem, with loose petals on the floor beside it">
 
@@ -1015,12 +1041,46 @@ finest brick size that fits, so the **Height** slider never stops
 short. A tree can be turned, flipped, moved, joined to other forms and
 put on a grid of its own like any form. It cannot be mirrored.
 
+### Cacti and succulents
+
+Nine kinds, the most distinct of the thirteen in the plan: the saguaro,
+the organ pipe, the barrel and the candelabra euphorbia, each a ribbed
+column; the prickly pear's flat pads; and the agave, aloe, echeveria and
+yucca, each a rosette. Ribs are as many as a stem's girth can show, a cell
+deep, and a stem too thin for them is smooth. The saguaro is drawn
+thicker than life so that its ribs show. **Trunk**, on the yucca and the
+aloe, stands the rosette on a trunk that forks into smaller rosettes: a
+Joshua tree or a quiver tree.
+
+### Fungi
+
+The fly agaric, porcini, parasol, shaggy ink cap, chanterelle, field
+mushroom, morel, puffball and bracket fungus. **Standing** sets how a
+fungus grows: one alone, a troop scattered round, a clump from one base
+(leaning outwards), or a fairy ring. A single one's Spread is half its
+cap's width; a group's is how far it reaches. Built large, any of them is
+a giant mushroom: gills under a cap from 10 microbricks across, warts as
+pointed cones on a large fly agaric, and a cap over 40 across built as a
+shell. A bracket fungus grows against the far (high y) side of its box,
+so it can be set against a tree or a wall, or on a stump of its own.
+
+### The climbing vine
+
+The **Climbing vine**, in Potted beside the trellis, grows as the user's
+Creeping Vine prefab does: one stem at its foot that branches as it
+climbs, narrow for its lowest third and spreading widest between a half
+and four fifths of its height, with leaves and small flowers all through
+it. **Climbs** sets what it climbs: a wall just behind its dot, where it
+lies flat against the wall's face, or a wooden post at its dot, round
+which it winds and leans out.
+
 ### Potted
 
 The Potted category holds the plants in pots: a **Potted plant**, a
 **Hanging basket**, a **Window box**, and a **Trellis** in a planter with a
-climber. They were kinds of furniture until 2026-11-18, and they build
-the same bricks they did. Each fills a box, as it did as furniture, set
+climber, and the **Climbing vine** (above), which is grown as a plant is
+and has a plant's settings. The four in pots were kinds of furniture
+until 2026-11-18, and they build the same bricks they did. Each fills a box, as it did as furniture, set
 by **Width** and its depth and height, and these settings of its own take
 the place of the three a plant has:
 

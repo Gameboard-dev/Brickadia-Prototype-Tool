@@ -299,7 +299,10 @@ fn gills(g: &mut Grown, top: DVec3, up: DVec3, cap: &Cap, rs: f64) {
     let series = ((TAU * cap.r / 2.0 / full as f64).log2().ceil().clamp(0.0, 3.0)) as u32;
     let n = full << series;
     let (u, v) = (across(up), up.cross(across(up)));
-    let deep = (cap.r * 0.18).max(1.2);
+    // (0.18 of the radius deep, a few cells at the most: a giant's gills
+    // twenty cells deep were half its bricks, behind the first few rows
+    // where nothing sees them)
+    let deep = (cap.r * 0.18).clamp(1.2, 4.5);
     let rows = (deep / 1.1).ceil() as usize;
     for j in 0..n {
         // how far in it reaches: all the way, or a half, a quarter or an eighth of the way out
