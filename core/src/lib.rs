@@ -8,11 +8,16 @@
 //! - [`fit_planar`] and [`fit_volume`] turn solids into bricks; [`fit_round`]
 //!   builds spheres and ellipsoids as one faceted solid, and [`fit_stack`]
 //!   round tubes as stacked outlines joined by sloped pieces
-//! - [`pattern`] fills a flat region with stepping stones in place of solid brick
-//! - [`tree`] grows a pine, a palm or an oak as one solid of many parts
-//! - [`furniture`] lays out a bookcase board by board and book by book, with no fitting
+//! - [`fit_lathe`], [`fit_pyramid`] and [`fit_ribbon`] lay out a turned
+//!   profile, a pyramid, and a tube or band whose curve rises and falls; [`shapes`] is the
+//!   microbrick shapes themselves
+//! - [`pattern`] lays a flat region as stepping stones or as a mosaic of coloured tiles
+//! - [`tree`] grows a tree, a bush or a flower as one solid of many parts
+//! - [`furniture`] lays out furniture board by board, with no fitting
 //! - [`grass`] lays out a lawn from the height of its ground, cell by cell, with no fitting
 //! - [`maze`] lays out a maze and builds its walls
+//! - [`mesh`] stands a mesh from a file in the lattice and fits it
+//! - [`blend`] joins the forms on one grid, or takes one away from another
 //! - [`spec`] ties them together: a [`spec::Spec`] in, bricks out
 //! - [`par`] shares a build's work out over the processor's cores
 //! - [`orient`] maps each brick to a game asset, orientation and size

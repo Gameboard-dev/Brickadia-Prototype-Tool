@@ -110,9 +110,6 @@ and gives the reasons.
 | Mosaic floor | **medallions**, **planks** | a few figures repeated, with bands of a distance measure switched on and off; boards of lengths drawn from the seed |
 | Persian rug | **rug** | a medallion carpet: borders, a medallion of lobed layers, corner pieces, and a field of scrolls packed circle by circle |
 
-A save made by an earlier version may name a pattern that is gone. It
-opens as bricks or cobblestone, whichever is nearer, or with no pattern.
-
 Wave function collapse was written and tried, and later removed. Its
 rules reach a few tiles, so it could not give a stone a size, a rug a
 medallion at its middle, or a floor its symmetry, and the floors it made

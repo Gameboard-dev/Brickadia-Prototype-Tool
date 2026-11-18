@@ -102,7 +102,7 @@ A report has these sections:
 In a section drawing, `#` is brick and form, `O` is brick outside the form,
 `!` is form with no brick, and `.` is neither.
 
-`core/src/report.rs` documents the format.
+`core/src/report.rs` documents the format. The `[spec]` section is a form's save text, written and read by `core/src/report/text.rs`.
 
 ## Layout of the code
 
@@ -114,6 +114,7 @@ core/src/
   orient.rs       corner mask -> the game's asset, orientation and size
   spec.rs         a form's settings -> the right fitter -> bricks
   spec/cube.rs    the cube: a box with its sides on the lattice
+  spec/error.rs   BuildError, why a form could not be built
   fit_volume.rs   cell by cell
   fit_planar.rs   flat outlines
   fit_round.rs    spheres, ellipsoids, domes
@@ -131,6 +132,8 @@ core/src/
   blend.rs        joined forms fitted as one solid where they meet
   par.rs          sharing work out over threads
   report.rs       measuring a fit; the report format
+  report/         a form's save text: text.rs (spec_text and parse_spec), fields.rs (each comma setting
+                  listed once, for writing, reading and naming), error.rs (ReadError, what reading can fail with)
   surface.rs      the surface survey and section drawings
 editor/src/
   lib.rs          the frame loop: events, fit, draw
@@ -177,3 +180,14 @@ the same needs), or any async runtime.
 - Where a method was replaced, the comment keeps the reason and the
   measurement that decided it.
 - Long lines are deliberate; the code is not run through `cargo fmt`.
+- What a kind of thing is, apart from the code that builds it, is one row
+  of one table and not a `match` per fact: a plant kind is a row of
+  `tree::PLANTS` (its save word, category, starting numbers, size, salt,
+  trunk and how it is grown), a form's facts are `spec::Form::facts`, and a
+  save line's comma values are one `values` list in `report/fields.rs`. A
+  new kind or form is then a row, and the compiler or a test names what
+  is missing. A plant's salt is fixed per kind and never its place in the
+  table, so adding a kind changes no other kind's plants.
+- Failures are an enum per feature with one `Display` (`mesh::MeshError`,
+  `report::ReadError`, `spec::BuildError`), so that code and tests tell
+  failures apart by variant and never by the words of a message.

@@ -36,7 +36,7 @@ fn threads(runs: usize) {
         ("ring as a pipe, radius 60", ring.clone()),
         ("lifted tube, radius 60", Spec { pulls: lift.clone(), pull_reach: 30.0, ..ring.clone() }),
         ("lifted band, radius 60", Spec { tube: false, thick: 6.0, depth: 4, pulls: lift, pull_reach: 30.0, ..ring.clone() }),
-        ("torus, radius 40, 8 thick", Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 0.0)], radius: 40.0, thick: 8.0, ..Spec::default() }),
+        ("torus, radius 40, 8 thick", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 40.0, thick: 8.0, tube: true, ..Spec::default() }),
         ("spline band, 320 long, 20 wide", band.clone()),
         ("round arch, span 320", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-160.0, 0.0, 0.0), at(160.0, 0.0, 0.0)], thick: 3.0, depth: 4, ..Spec::default() }),
         ("stepping stones on that band", Spec { stones, ..band.clone() }),
@@ -177,7 +177,8 @@ fn main() {
         (
             "torus, radius 40",
             Spec {
-                form: Form::Torus,
+                form: Form::Circle,
+                tube: true,
                 points: vec![at(0.0, 0.0, 0.0)],
                 radius: 40.0,
                 thick: 8.0,

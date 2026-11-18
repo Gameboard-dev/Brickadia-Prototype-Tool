@@ -73,10 +73,10 @@ const LINGER: Duration = Duration::from_secs(2);
 /// How long the frame loop is given to carry out a tool call.
 const CALL_WAIT: Duration = Duration::from_secs(30);
 
-/// The most forms a workspace may hold, and the most points a form may be
-/// drawn through, when they are set from outside.
+/// The most forms a workspace may hold when they are set from outside.
+/// (The most points and added points a form may have are the core's, checked
+/// where any form's text is read: `brickloft_core::spec::MOST_POINTS`.)
 const MAX_FORMS: usize = 200;
-const MAX_POINTS: usize = 64;
 
 /// What the editor offers: each tool's name, what to tell Claude about it,
 /// and the JSON Schema of what it takes.
@@ -549,11 +549,7 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     // of that folder's own shape: the parser refuses the rest (`brickloft_core::mesh::Import::named`). The mesh is found
     // by that name. A name with no file behind it leaves the form without a mesh, and it is then refused where every
     // change is refused that cannot be built.
-    let spec = crate::store::read_form(&text)?;
-    if spec.points.len() > MAX_POINTS || spec.pulls.len() > crate::state::most_pulls(&spec) {
-        return Err(format!("a form takes at most {MAX_POINTS} points and {} added points", crate::state::most_pulls(&spec)));
-    }
-    Ok(spec)
+    crate::store::read_form(&text)
 }
 
 /// A form's colouring with `changes` made to it.
@@ -901,8 +897,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let hold = three(arguments.get("at"), "at", brickloft_core::spec::MAX_SPAN)?;
             let by = three(arguments.get("pulled_by"), "pulled_by", brickloft_core::spec::MAX_SPAN)?;
             let spec = &mut forms[at].0;
-            if spec.pulls.len() >= crate::state::most_pulls(spec) {
-                return Err(format!("a form takes at most {} added points", crate::state::most_pulls(spec)));
+            if spec.pulls.len() >= spec.most_pulls() {
+                return Err(format!("a form takes at most {} added points", spec.most_pulls()));
             }
             spec.pulls.push((DVec3::from_array(hold), DVec3::from_array(by)));
             if let Some(reach) = arguments.get("reach").filter(|r| !r.is_null()) {
@@ -1400,7 +1396,7 @@ mod tests {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": bad } }), || 0.0).is_err(), "{bad} was accepted");
         }
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": "pine,1,5000,-3,999,7", "radius": 12, "rise": 30 } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, baubles: 50, tinsel: true, lights: 1, ..Tree::of(Kind::Pine) });
+        assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, ..Tree::of(Kind::Pine) });
         // a tree too large to build is refused, and the workspace is as it was
         let before = state.forms();
         assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 990, "rise": 990 } }), || 0.0).is_err());
@@ -1408,7 +1404,7 @@ mod tests {
         // a bush and a flower are kinds of the same form, each at its own size and in its own colours
         for (kind, name) in brickloft_core::tree::KINDS {
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "arch round", "points": [[0.5, 0.5, 0.5], [9.5, 0.5, 0.5]], "radius": 8, "rise": "natural" } }), || 0.0).unwrap();
-            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "plant", "tree": name, "radius": Tree::usual_size(kind).1 / 2.0, "rise": Tree::usual_size(kind).0 / 2.0, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": name, "radius": Tree::usual_size(kind).1 / 2.0, "rise": Tree::usual_size(kind).0 / 2.0, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
             let (spec, paint, _) = &state.forms()[0];
             assert_eq!((spec.form, spec.tree, paint.colours.as_slice()), (brickloft_core::spec::Form::Tree, Tree::of(kind), crate::paint::palette(name)), "{name}");
         }

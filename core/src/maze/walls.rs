@@ -112,7 +112,7 @@ impl Walls {
     /// and `patterned` whether a pattern is to be wrapped along them.
     ///
     /// Refused, with what to change, if it is more than may be built.
-    pub fn new(maze: &Maze, centre: DVec3, radius: f64, thick: f64, height: Option<f64>, tree: &Tree, patterned: bool) -> Result<Walls, String> {
+    pub fn new(maze: &Maze, centre: DVec3, radius: f64, thick: f64, height: Option<f64>, tree: &Tree, patterned: bool) -> Result<Walls, crate::spec::BuildError> {
         let maze = maze.clamped();
         let thick = if maze.hedge { thick.max(LEAST_HEDGE) } else { thick };
         let mut height = height.unwrap_or(USUAL_HEIGHT).round().max(1.0);
@@ -123,16 +123,16 @@ impl Walls {
         // (as thick as the rings left room for, which may be less than was asked: see `Layout::new`)
         let thick = layout.half * 2.0;
         if maze.hedge && thick < LEAST_HEDGE {
-            return Err(format!("the maze's rings are too close for hedges, which are {LEAST_HEDGE} microbricks thick at the least with a corridor of {} between them: make it larger, or give it fewer rings", crate::maze::LEAST_PASSAGE));
+            return Err(format!("the maze's rings are too close for hedges, which are {LEAST_HEDGE} microbricks thick at the least with a corridor of {} between them: make it larger, or give it fewer rings", crate::maze::LEAST_PASSAGE).into());
         }
         let lines = layout.lines();
         let long: f64 = lines.iter().map(|(line, _)| line.windows(2).map(|pair| pair[0].distance(pair[1])).sum::<f64>()).sum();
         let fewer = "give it fewer rings, or make it smaller";
         if long > MOST_WALL as f64 {
-            return Err(format!("the maze is too large to build: its walls are {long:.0} microbricks long in all, and the limit is {MOST_WALL}; {fewer}"));
+            return Err(format!("the maze is too large to build: its walls are {long:.0} microbricks long in all, and the limit is {MOST_WALL}; {fewer}").into());
         }
         if patterned && !maze.hedge && layout.long() * height as usize > MOST_TILES {
-            return Err(format!("the maze is too large to build with a texture on its walls: they are {} tiles, and the limit is {MOST_TILES}; {fewer}, or its walls lower", layout.long() * height as usize));
+            return Err(format!("the maze is too large to build with a texture on its walls: they are {} tiles, and the limit is {MOST_TILES}; {fewer}, or its walls lower", layout.long() * height as usize).into());
         }
         let reach = layout.reach() + 2.0;
         let (lo, hi) = (layout.centre() - reach, layout.centre() + reach);
@@ -141,7 +141,7 @@ impl Walls {
         let foot = DVec3::new(layout.centre().x, layout.centre().y, (low + maze.floor) as f64);
         let hedge = if maze.hedge {
             if long * thick * height > MOST_HEDGE {
-                return Err(format!("the maze is too much hedge to build: {:.0} microbricks of wall, {thick} thick and {height} tall, is {:.0} cubic microbricks of hedge, and the limit is {MOST_HEDGE}; {fewer}, or its walls thinner or lower", long, long * thick * height));
+                return Err(crate::spec::BuildError::TooMuchHedge { maze: true, long, thick, deep: height, most: MOST_HEDGE });
             }
             // (every wall its own line, from the maze's middle as a plant's line is from its foot)
             let lays: Vec<Lay> = lines.iter().map(|(line, closed)| Lay { run: line.iter().map(|p| (*p - layout.centre()).extend(0.0)).collect(), closed: *closed, ..Lay::default() }).collect();

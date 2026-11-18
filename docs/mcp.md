@@ -177,8 +177,8 @@ gives it: the first colour is the ground or the mortar, and the others are
 shared among the pattern's parts.
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `grass`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`
-(`rose`, a kind that is gone, is read as `peony`). Whatever follows it replaces that kind's usual
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `grass`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
+Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
 along a hedge, a hydrangea's heads, the flowers in a clump, a stand's
@@ -319,8 +319,6 @@ are laid.
 
 Left out, the last five are 1, -1, 0, 0 and 0. Cobblestone wants about 60
 for both `uneven` values, because cobbles all alike are a grid of squares.
-A style named by an earlier version of the editor is still read, as
-bricks or cobblestone or as no pattern.
 
 A tile pattern colours a form and does not reshape it. It is laid through
 a flat form, on the flat part of a form that is not flat all over, and on

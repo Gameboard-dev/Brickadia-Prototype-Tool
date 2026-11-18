@@ -1,6 +1,6 @@
 //! The cube: a box with its six sides on the lattice, solid or hollow.
 
-use super::{check_size, curve, plane_axes, Solid, Spec};
+use super::{check_size, curve, plane_axes, BuildError, Solid, Spec};
 use crate::par::Threads;
 use crate::sdf::{Field, Fill, Region};
 use crate::shapes::{CellBrick, CUBE};
@@ -76,7 +76,7 @@ pub fn through(sides: &[(f64, f64); 3]) -> usize {
 ///
 /// It is never a round tube. A pipe bent round four square corners is not
 /// something bricks do well, and the setting is not offered for it.
-pub(super) fn cube(spec: &Spec, middle: DVec3, threads: Threads) -> Result<(Solid, Vec<DVec3>), String> {
+pub(super) fn cube(spec: &Spec, middle: DVec3, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let all = sides(spec, middle);
     let axis = through(&all);
     let (ua, va) = plane_axes(axis);

@@ -295,7 +295,10 @@ confirm (Enter deletes, Escape cancels), since Ctrl+Z cannot bring a deleted fil
 its format. A `.brz` made by an earlier version (every save from before
 2026-11-18) is listed but refused when opened, with a message saying so:
 open it in the version that made it. The text files of one form's
-settings that saves were before that (`.txt`) are not listed at all.
+settings that saves were before that (`.txt`) are not listed at all. A
+save may come from anyone, so a form in it is held to what Claude may
+send over MCP: at most 64 points, and 12 added points (240 touches of the
+brush for grass). One with more is refused.
 
 ## Patterns
 
@@ -525,8 +528,7 @@ most). In the game the star, baubles and tinsel are the metallic
 material and each light is a glowing brick with a small warm point light
 on it. **Lights shine in the game** unticked keeps the glowing bricks
 without the lights, which cost the game something to draw. The editor's
-view shows metal and lights as plain coloured bricks. A pine saved with
-the old **A star and baubles** ticked opens with all of them on.
+view shows metal and lights as plain coloured bricks.
 
 Every tree (pine, palm, date palm, oak, beech, birch, willow, Scots pine,
 cypress, cherry) also has **Trunk width**, from 50% to 200% of what is

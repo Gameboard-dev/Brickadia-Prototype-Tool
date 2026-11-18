@@ -86,37 +86,6 @@ impl Bloom {
     pub fn clamped(self) -> Bloom {
         Bloom { tilt: self.tilt.clamp(0, MOST_TILT), turn: self.turn.rem_euclid(360), ..self }
     }
-
-    /// As a save keeps it: `flower,tilt,turn,stem,fallen`.
-    pub fn text(&self) -> String {
-        format!("{},{},{},{},{}", FLOWERS[self.flower as usize].1, self.tilt, self.turn, self.stem as u8, self.fallen as u8)
-    }
-
-    /// Read from `flower,tilt,turn,stem,fallen` or the first few of them:
-    /// what is not given stays as it starts out.
-    pub fn read(value: &str) -> Result<Bloom, String> {
-        let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-        if parts.len() > 5 {
-            return Err("expected `flower,tilt,turn,stem,fallen`, or the first few of them".into());
-        }
-        let flower = FLOWERS.iter().find(|f| f.1 == parts[0]).ok_or("unknown flower: rose, waterlily or gerbera")?.0;
-        // (numbers from a file, which may be anyone's: a turn of any size is the same turn within one circle)
-        let whole = |text: &str| text.parse::<i64>().map_err(|_| format!("`{text}` is not a whole number"));
-        let mut bloom = Bloom { flower, ..Bloom::default() };
-        if let Some(tilt) = parts.get(1) {
-            bloom.tilt = whole(tilt)?.clamp(0, MOST_TILT as i64) as i32;
-        }
-        if let Some(turn) = parts.get(2) {
-            bloom.turn = whole(turn)?.rem_euclid(360) as i32;
-        }
-        if let Some(stem) = parts.get(3) {
-            bloom.stem = whole(stem)? != 0;
-        }
-        if let Some(fallen) = parts.get(4) {
-            bloom.fallen = whole(fallen)? != 0;
-        }
-        Ok(bloom)
-    }
 }
 
 // The colour numbers of a bloom. They are the plant's eight under other
@@ -731,23 +700,27 @@ mod tests {
 
     #[test]
     fn a_blooms_settings_are_read_back_as_written_and_kept_within_bounds() {
+        // (a bloom is read as a save line of its own: see `report::fields`)
+        let read = |text: &str| crate::report::parse_spec(&format!("bloom = {text}")).map(|spec| spec.tree.bloom);
         for (flower, _) in FLOWERS {
             for bloom in [Bloom { flower, ..Bloom::default() }, Bloom { flower, tilt: 90, turn: 359, stem: true, fallen: false }, Bloom { flower, tilt: 37, turn: 1, stem: false, fallen: true }] {
-                assert_eq!(Bloom::read(&bloom.text()), Ok(bloom));
+                let spec = crate::spec::Spec { tree: Tree { bloom, ..Tree::of(Kind::Flower) }, ..crate::spec::Spec::default() };
+                assert_eq!(crate::report::parse_spec(&crate::report::spec_text(&spec)).map(|spec| spec.tree.bloom), Ok(bloom));
             }
         }
         // the first few alone, and numbers out of range
-        assert_eq!(Bloom::read("waterlily"), Ok(Bloom { flower: Flower::WaterLily, ..Bloom::default() }));
-        assert_eq!(Bloom::read("rose, 30"), Ok(Bloom { tilt: 30, ..Bloom::default() }));
-        assert_eq!(Bloom::read("rose,500,-90,7,0"), Ok(Bloom { tilt: 90, turn: 270, stem: true, ..Bloom::default() }));
+        assert_eq!(read("waterlily"), Ok(Bloom { flower: Flower::WaterLily, ..Bloom::default() }));
+        assert_eq!(read("rose, 30"), Ok(Bloom { tilt: 30, ..Bloom::default() }));
+        assert_eq!(read("rose,500,-90,7,0"), Ok(Bloom { tilt: 90, turn: 270, stem: true, ..Bloom::default() }));
         assert_eq!(Bloom { tilt: -4, turn: 725, ..Bloom::default() }.clamped(), Bloom { tilt: 0, turn: 5, ..Bloom::default() });
         for bad in ["", "tulip", "rose,steep", "rose,1,2,3,4,5", "rose;1", "rose,1e9999"] {
-            assert!(Bloom::read(bad).is_err(), "{bad:?} was read");
+            assert!(read(bad).is_err(), "{bad:?} was read");
         }
     }
 }
 
-#[cfg(test)]
+// (release builds only, as the measurement is: in a debug build its imports would be unused)
+#[cfg(all(test, not(debug_assertions)))]
 mod measured {
     use super::*;
     use crate::par::Threads;
@@ -758,7 +731,6 @@ mod measured {
     /// on a plant's time is `tree::tests::a_tree_a_hundred_tall_builds_in_about_a_second`.
     #[test]
     #[ignore = "a measurement, not a check: run it by name with --nocapture"]
-    #[cfg(not(debug_assertions))]
     fn how_long_a_bloom_takes() {
         let (height, spread) = Tree::usual_size(Kind::Flower);
         for (flower, name) in FLOWERS {

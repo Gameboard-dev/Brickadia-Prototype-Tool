@@ -69,8 +69,7 @@ impl Menu {
         match form {
             // an arc through three points is an arch with three
             Form::Arch(_) | Form::Arc => Menu::Arch,
-            // (`Form::Torus` goes when the core drops it: see `State::load_spec`)
-            Form::Circle | Form::Torus => Menu::Circle,
+            Form::Circle => Menu::Circle,
             Form::Spline => Menu::Spline,
             Form::Bezier => Menu::Bezier,
             Form::Sphere => Menu::Sphere,
@@ -851,21 +850,6 @@ const EDGE_ON: f64 = 0.3;
 
 /// How far from a dragged dot others go with it, in reaches of an added point.
 const FOLLOW_REACH: f64 = 3.0;
-
-/// Most points that may be added to one curve.
-pub const PULLS: usize = 12;
-
-/// The most touches of a brush a patch of grass's ground may have. Far
-/// more than the points another form may be pulled by, because a touch
-/// costs only a little arithmetic for each tuft of grass, where a pull
-/// bends a whole curve or wraps a solid; and a stroke of the brush is
-/// tens of touches.
-pub const TOUCHES: usize = 240;
-
-/// The most added points a form may have (see [`PULLS`] and [`TOUCHES`]).
-pub fn most_pulls(spec: &Spec) -> usize {
-    if spec.form == Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass { TOUCHES } else { PULLS }
-}
 
 /// How many changes can be undone. Each is a few hundred bytes.
 const HISTORY: usize = 200;
@@ -1699,12 +1683,6 @@ impl State {
         // appeared beside the first and was sent to the graphics card
         // before the cube took its place.
         self.build_ms = 0.0;
-        // A torus as MCP may still name one (the core reads `form = torus`):
-        // the Circle as a round tube, which is what it is in the menu.
-        // (These three lines, and `Form::Torus` in `Menu::of`, go when the core drops `Form::Torus`.)
-        if spec.form == Form::Torus {
-            (spec.form, spec.tube, spec.fill) = (Form::Circle, true, false);
-        }
         // a cube is never a round tube (see `brickloft_core::spec::Form::Cube`),
         // whatever the form it was made from left behind
         if spec.form == Form::Cube {
@@ -2964,7 +2942,7 @@ impl State {
             if self.lift {
                 let Some(&(last, same)) = self.spec.pulls.last() else { return };
                 let level = last.z.floor() + brickloft_core::spec::grass_ground(&self.spec.snapped(), last) + self.standing().z;
-                if dir.z.abs() < 1e-6 || self.spec.pulls.len() >= TOUCHES {
+                if dir.z.abs() < 1e-6 || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
                     return;
                 }
                 let along = (level - origin.z) / dir.z;
@@ -3146,7 +3124,7 @@ impl State {
     /// a curve through many points, but then it would be a circle no longer:
     /// its radius could not be changed, nor the bump taken off again.
     pub fn add_pull(&mut self, at: DVec3) -> Option<Handle> {
-        if !self.can_pull() || self.spec.pulls.len() >= most_pulls(&self.full_spec()) {
+        if !self.can_pull() || self.spec.pulls.len() >= self.full_spec().most_pulls() {
             return None;
         }
         // (where it was clicked, as it is in the form's own grid)
@@ -3817,7 +3795,7 @@ mod tests {
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         // and a patch takes far more touches than a form takes added points, up to its own most
-        assert!(state.spec.pulls.len() > PULLS && most_pulls(&state.full_spec()) == TOUCHES);
+        assert!(state.spec.pulls.len() > brickloft_core::spec::MOST_PULLS && state.full_spec().most_pulls() == brickloft_core::spec::MOST_TOUCHES);
         // the line's dots moved, the touches stay as they are
         let before = state.spec.pulls.clone();
         let end = state.handles()[2].1;

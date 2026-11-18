@@ -17,10 +17,15 @@ use crate::shapes::{CellBrick, CUBE, UPRIGHT};
 use glam::{DVec2, DVec3};
 use std::f64::consts::PI;
 
-// In a file of its own, as the newest form and one that shares nothing with
-// the others but the flat outline it ends as.
+// In a file of its own, as one form that shares nothing with the others
+// but the flat outline it ends as.
 mod cube;
-pub use cube::{sides as cube_sides, through as cube_through};
+pub use cube::sides as cube_sides;
+
+// Why a form could not be built, as an enum that automatic brick size can
+// tell apart without reading words.
+mod error;
+pub use error::BuildError;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Form {
@@ -36,8 +41,6 @@ pub enum Form {
     Bezier,
     /// 1 point: a sphere of `radius` about it, scaled by `stretch`
     Sphere,
-    /// 1 point: a ring of `radius` about it, `thick` across
-    Torus,
     /// 2 or more points: a profile spun about the vertical through the first
     Revolve,
     /// 1 point, the middle of its base: a pyramid `radius` to each side of
@@ -63,18 +66,115 @@ pub enum Form {
     Imported,
 }
 
+/// Every form, the arch standing for all its types.
+pub const FORMS: [Form; 13] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Bezier, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Furniture, Form::Maze, Form::Imported];
+
+/// How automatic mode chooses a form's brick size (see `build_upright`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sizing {
+    /// Single microbricks, whatever brick size is asked for: furniture. Its
+    /// boards are a whole number of cells thick and it is exact as it
+    /// stands, so a coarser lattice has nothing to save: shrunk and scaled
+    /// back up, a board 2 thick on bricks of 3 would be 3 thick or gone,
+    /// which is another piece of furniture and not a rougher fit of this
+    /// one. Fewer bricks come from fewer books.
+    Always1,
+    /// Single microbricks when the size is automatic: a maze. Its walls are
+    /// a few cells thick and its corridors are sized to be walked down, so
+    /// at a coarser size the walls are another thickness and the corridors
+    /// another width: a different maze. Fewer bricks come from fewer rings.
+    ///
+    /// Except that one of more hedge than may be built at single
+    /// microbricks ([`BuildError::TooMuchHedge`]) is built at the finest
+    /// size it can be. Refused, it stopped answering: with hedge walls the
+    /// thickness and the ring gap moved their sliders past some point and
+    /// the maze did not change, the last one that could be built standing
+    /// there still. A hedge has no exact thickness to lose, and its
+    /// corridors keep their width to within a brick of the larger size.
+    /// (An arch built as hedge is sized so too: see [`Spec::hedged`].)
+    Finest,
+    /// The finest size that is not refused as too large
+    /// ([`BuildError::TooLarge`]): a plant. Its boughs, twigs and leaflets
+    /// are a cell or two thick, and at a coarser size they are gone and
+    /// what is left is a trunk in a cloud; fewer bricks come from a smaller
+    /// plant or a brick size asked for. But a plant too large for single
+    /// microbricks, refused, stopped growing: past some height the slider
+    /// moved and the plant did not. A plant that large has parts thick
+    /// enough to come through at the coarser size.
+    FinestAllowed,
+    /// From coarse to fine, the finest whose brick count is within the
+    /// budget, held to `Spec::coarsest_grain`: every other form.
+    Budget,
+}
+
+/// What the rest of the library needs to know of a form apart from how it
+/// is built, in one place: a new form is a compile error in
+/// [`Form::facts`] until each is given. They were kept apart (the save
+/// word in the reader and the writer, the points in each arm of
+/// `solid_as_made`, the sizing in `build_upright`'s `if` chain, flatness in
+/// a list in `coarsest_grain`), where a form left out of one list was
+/// silently given the others' rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormFacts {
+    /// Its word in a save. An arch's is followed by its type's.
+    pub word: &'static str,
+    /// The fewest points it is built from.
+    pub points: usize,
+    pub sizing: Sizing,
+    /// Whether it is a flat outline pushed through the grid, so that a
+    /// brick size must divide its depth (unless it is built as a round
+    /// tube, which has no depth of its own).
+    pub flat: bool,
+    /// Whether it is laid out whole, so that points added to it change it
+    /// only where they reach and the rest keeps its layout (see `patched`).
+    pub laid_out: bool,
+}
+
+impl Form {
+    /// The facts of this form (see [`FormFacts`]).
+    pub fn facts(self) -> FormFacts {
+        use Sizing::*;
+        let (word, points, sizing, flat, laid_out) = match self {
+            Form::Arc => ("arc", 3, Budget, true, false),
+            Form::Circle => ("circle", 1, Budget, true, false),
+            Form::Arch(_) => ("arch", 2, Budget, true, false),
+            Form::Spline => ("spline", 2, Budget, true, false),
+            Form::Bezier => ("bezier", 2, Budget, true, false),
+            Form::Sphere => ("sphere", 1, Budget, false, true),
+            Form::Revolve => ("revolve", 2, Budget, false, false),
+            Form::Pyramid => ("pyramid", 1, Budget, false, true),
+            // (flat as it always was: its brick size divides its `depth`, which a cube does
+            // not read. A solid cube is one brick at any size, so this changes nothing for
+            // one; for a hollow one it may hold the size down. Left for a measurement.)
+            Form::Cube => ("cube", 1, Budget, true, false),
+            // (a bush or a flower is a tree of another kind)
+            Form::Tree => ("tree", 1, FinestAllowed, false, false),
+            Form::Furniture => ("furniture", 1, Always1, false, false),
+            Form::Maze => ("maze", 1, Finest, false, false),
+            Form::Imported => ("imported", 1, Budget, false, false),
+        };
+        FormFacts { word, points, sizing, flat, laid_out }
+    }
+}
+
 /// A form to build. Lengths are in cells; points sit in cell space, where
 /// whole numbers are cell corners and halves are cell centres.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Spec {
     pub form: Form,
     pub points: Vec<DVec3>,
-    /// Bezier: how hard each point pulls the curve (1 where missing)
+    /// Bezier: how hard each point pulls the curve (1 where missing). The
+    /// editor also keeps a mark of its own here on a form it made at
+    /// random (its `state::MADE`), which no fitter reads on another form.
     pub weights: Vec<f64>,
     pub radius: f64,
-    /// Sphere: per-axis scale of `radius`, for ellipsoids
+    /// Per-axis scale of `radius`: a sphere's into an ellipsoid, a circle's
+    /// within its plane into an ellipse (and across it, a round tube's
+    /// depth), a pyramid's base, and a cube's or a piece of furniture's
+    /// box. A hedge or reeds with one point: how long, in thicknesses.
     pub stretch: DVec3,
-    /// Arch: crown height above the feet; `None` takes the type's natural one
+    /// How tall: an arch's crown above its feet, a pyramid's apex, a maze's
+    /// walls, a plant. `None` takes what is natural to the form.
     pub rise: Option<f64>,
     /// Width of a curve's band, or of a hollow form's wall
     pub thick: f64,
@@ -85,11 +185,11 @@ pub struct Spec {
     pub closed: bool,
     /// a curve as a round tube instead of a flat band
     pub tube: bool,
-    /// A round tube lying flat, and a torus: built as flat bands of
+    /// A round tube lying flat, a circle's among them: built as flat bands of
     /// different widths laid side by side, each standing proud of the next,
     /// instead of as a pipe with its edges chamfered round.
     pub protrude: bool,
-    /// Circle and Torus: the axis (0, 1, 2) the ring faces
+    /// Circle: the axis (0, 1, 2) the ring faces
     pub plane: usize,
     /// Sphere: keep only heights `lo..hi` relative to its centre. A dome is
     /// `(0, ∞)`; a segment has both ends finite.
@@ -267,6 +367,34 @@ pub const MAX_SPAN: f64 = 1000.0;
 /// this bounds its memory at 32 MB, which a browser tab allows comfortably.
 pub const MAX_CELLS: i64 = 32_000_000;
 
+/// The most points a form may have. Checked where a form is read
+/// (`report::parse_spec`), so that a save opened from a file or the
+/// clipboard is held to what a tool call over MCP is: a save may be
+/// anyone's, and a million points within [`MAX_SPAN`] would each be
+/// carried through the curve and its fitter. The editor's MCP route
+/// checks the same number (`mcp::MAX_POINTS`).
+pub const MOST_POINTS: usize = 64;
+
+/// The most points that may be added to (pulls of) one form. The editor's
+/// `state::PULLS`, which its own dragging is held to.
+pub const MOST_PULLS: usize = 12;
+
+/// The most touches of a brush a patch of grass's ground may have, which
+/// are its added points (see `tree_lay`). Far more than another form's
+/// pulls, because a touch costs a little arithmetic for each tuft where a
+/// pull bends a whole curve; a stroke of the brush is tens of touches. The
+/// editor's `state::TOUCHES`.
+pub const MOST_TOUCHES: usize = 240;
+
+impl Spec {
+    /// The most added points this form may have: [`MOST_TOUCHES`] for
+    /// grass, [`MOST_PULLS`] for anything else (the editor's
+    /// `state::most_pulls`).
+    pub fn most_pulls(&self) -> usize {
+        if self.form == Form::Tree && self.tree.kind == crate::tree::Kind::Grass { MOST_TOUCHES } else { MOST_PULLS }
+    }
+}
+
 /// Round a length in cells to whole game units (half cells).
 pub fn snap(v: f64) -> f64 {
     (v * 2.0).round() / 2.0
@@ -384,6 +512,12 @@ pub fn build_as(spec: &Spec, measured: bool) -> Result<Built, String> {
 /// that the cores are counted once a build and a test can ask for one
 /// thread or several.
 pub fn build_with(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, String> {
+    try_build(spec, measured, threads).map_err(String::from)
+}
+
+/// [`build_with`], with why it failed as a [`BuildError`] and not as words:
+/// for a caller that does something different by why.
+pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, BuildError> {
     let mut built = build_upright(spec, measured, threads)?;
     let turn = Turn::of(&spec.snapped());
     if !turn.is_none() {
@@ -402,12 +536,12 @@ pub fn build_with(spec: &Spec, measured: bool, threads: Threads) -> Result<Built
 /// second, so the editor builds unmeasured then and measures once when the
 /// mouse is let go. An unmeasured build has `unmeasured` set and its `solid`
 /// and `error` at 0.
-fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, String> {
+fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, BuildError> {
     if !(spec.thick > 0.0) || spec.depth < 1 || !(spec.radius > 0.0) || spec.max_ext < 1 {
-        return Err("thickness, depth and radius must all be positive".into());
+        return Err(BuildError::NotPositive);
     }
     if spec.points.iter().any(|p| !p.is_finite()) {
-        return Err("a point is not a number".into());
+        return Err(BuildError::NotANumber);
     }
     let lo = spec.points.iter().fold(DVec3::MAX, |a, p| a.min(*p));
     let hi = spec.points.iter().fold(DVec3::MIN, |a, p| a.max(*p));
@@ -417,15 +551,11 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         || spec.thick > MAX_SPAN
         || spec.depth as f64 > MAX_SPAN;
     if too_far || too_big {
-        return Err(format!("the form is too large to build: nothing may be more than {MAX_SPAN} microbricks across; bring its points closer together"));
+        return Err(BuildError::TooFar { most: MAX_SPAN });
     }
-    // Furniture is laid at single microbricks whatever brick size is asked
-    // for. Its boards are a whole number of cells thick and it is exact as
-    // it stands, so a coarser lattice has nothing to save: shrunk and
-    // scaled back up, a board 2 thick on bricks of 3 would be 3 thick or
-    // gone, which is another piece of furniture and not a rougher fit of
-    // this one. Fewer bricks come from fewer books.
-    if spec.form == Form::Furniture {
+    // (each form's rule is its `Sizing`, whose variants say why each form has the one it has)
+    let sizing = spec.form.facts().sizing;
+    if sizing == Sizing::Always1 {
         return build_at(spec, 1, measured, threads);
     }
     if spec.grain > 0 {
@@ -441,52 +571,33 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
     if spec.mosaic.is_some() {
         return build_at(spec, 1, measured, threads);
     }
-    // And a maze. Its walls are a few cells thick and its corridors are
-    // sized to be walked down, so at a coarser size the walls are another
-    // thickness and the corridors another width: a different maze. Fewer
-    // bricks come from fewer rings.
-    //
-    // A maze of more hedge than may be built at single microbricks is the
-    // exception: it is built at the finest size that it can be. Refused,
-    // it stopped answering: with hedge walls the thickness and the ring
-    // gap moved their sliders past some point and the maze did not
-    // change, the last one that could be built standing there still. A
-    // hedge has no exact thickness to lose, and its corridors keep their
-    // width to within a brick of the larger size.
-    // (and so is a form built as hedge, by the same rule and for the same reason: a tuft is the same few cells at any size of arch)
-    if spec.form == Form::Maze || spec.hedged() {
-        let fine = build_at(spec, 1, measured, threads);
-        if (spec.maze.hedge || spec.hedged()) && fine.as_ref().is_err_and(|e| e.contains("too much hedge")) {
-            for &grain in &GRAINS[1..] {
-                match build_at(spec, grain, measured, threads) {
-                    Err(e) if e.contains("too much hedge") => {}
-                    // (anything else it cannot be at that size, and the first refusal is the one to tell)
-                    Err(_) => break,
-                    built => return built,
+    // (a form built as hedge, by a maze's rule and for its reason: a tuft is the same few cells at any size of arch)
+    match if spec.hedged() { Sizing::Finest } else { sizing } {
+        Sizing::Finest => {
+            let fine = build_at(spec, 1, measured, threads);
+            if matches!(fine, Err(BuildError::TooMuchHedge { .. })) {
+                for &grain in &GRAINS[1..] {
+                    match build_at(spec, grain, measured, threads) {
+                        Err(BuildError::TooMuchHedge { .. }) => {}
+                        // (anything else it cannot be at that size, and the first refusal is the one to tell)
+                        Err(_) => break,
+                        built => return built,
+                    }
                 }
             }
+            return fine;
         }
-        return fine;
-    }
-    // So is a tree, for the same reason: its boughs, twigs and leaflets
-    // are a cell or two thick, and at a coarser size they are gone and
-    // what is left is a trunk in a cloud. A tree is tens of thousands of
-    // bricks; fewer come from a smaller tree or a brick size asked for.
-    //
-    // A tree too large to be fitted at single microbricks is fitted at the
-    // finest size it can be. Refused instead, it stopped growing: past
-    // some height the slider moved and the tree did not, the last one
-    // that could be built standing there still. A tree that large has
-    // parts thick enough to come through at the coarser size.
-    if spec.form == Form::Tree {
-        let mut refused = None;
-        for &grain in &GRAINS {
-            match build_at(spec, grain, measured, threads) {
-                Err(e) if e.contains("too large") => refused = Some(e),
-                other => return other,
+        Sizing::FinestAllowed => {
+            // (the last size's refusal, if every size is refused, is the one to tell)
+            for &grain in &GRAINS[..GRAINS.len() - 1] {
+                match build_at(spec, grain, measured, threads) {
+                    Err(BuildError::TooLarge { .. }) => {}
+                    other => return other,
+                }
             }
+            return build_at(spec, GRAINS[GRAINS.len() - 1], measured, threads);
         }
-        return Err(refused.unwrap_or_default());
+        Sizing::Always1 | Sizing::Budget => {}
     }
     // Automatic brick size: from coarse to fine, keep the finest that is
     // within budget. Coarse to fine because a fit `g` times coarser has about
@@ -518,16 +629,21 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
 /// The brick sizes automatic mode chooses among.
 pub const GRAINS: [i32; 6] = [1, 2, 3, 4, 6, 8];
 
+/// How many bricks across its thickness a ring (a circle built as a round
+/// tube, not filled) must be at the least, when automatic mode chooses its
+/// brick size: the brick size is at most its thickness over this.
+///
+/// Four, as a round solid needs (see `Spec::coarsest_grain`), where any
+/// other curve's band or tube needs two. A ring was a form of its own, the
+/// torus, until it was found to be a circle built as a tube; the torus was
+/// held to four and the circle to two, so the same ring was built in bricks
+/// twice as large under its new name. The user compared a ring of radius 120
+/// and 16 thick: at brick size 4 it is 929 bricks and 12.6% wrong, at 8 it
+/// is 52 bricks and 33.3% wrong, and the coarser one no longer reads as
+/// round. So the torus's rule was kept; 2.0 here would be the circle's old one.
+pub const RING_BRICKS_ACROSS: f64 = 4.0;
+
 impl Spec {
-    /// The largest brick size automatic mode may use.
-    ///
-    /// A wall has to be at least two bricks thick: measured on a shell 2
-    /// thick, bricks 2 across left a third of its volume wrong, because the
-    /// wall then straddles the bricks and half-fills each. A round solid
-    /// needs four across. And a flat form's depth must be a whole number of
-    /// bricks, or coarsening would change how deep it is. Past these limits
-    /// the brick count would fall only because the form was no longer being
-    /// built, so automatic mode stops and reports that it is over budget.
     /// Whether the form is built as hedge: it is asked to be, and is a form
     /// that can be. An arch can. Hedge is grown over any solid that has a
     /// distance function (see [`crate::tree::over`]), and [`curve`] would
@@ -538,16 +654,26 @@ impl Spec {
         self.hedge && matches!(self.form, Form::Arch(_))
     }
 
+    /// The largest brick size automatic mode may use.
+    ///
+    /// A wall has to be at least two bricks thick: measured on a shell 2
+    /// thick, bricks 2 across left a third of its volume wrong, because the
+    /// wall then straddles the bricks and half-fills each. A round solid
+    /// needs four across (a ring too: see [`RING_BRICKS_ACROSS`]). And a
+    /// flat form's depth must be a whole number of bricks, or coarsening
+    /// would change how deep it is. Past these limits the brick count would
+    /// fall only because the form was no longer being built, so automatic
+    /// mode stops and reports that it is over budget.
     fn coarsest_grain(&self) -> i32 {
         let limit = match self.form {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
-            Form::Torus => self.thick / 4.0,
             // a pyramid is exact at any size: nothing is gained by coarser bricks
             Form::Pyramid => 1.0,
             // a curve pulled out of shape is fitted at the finest size: the
             // bump is the detail wanted, and a band raised to follow its
             // curve is built from the bricks of the finest flat fit
             _ if !self.pulls.is_empty() => 1.0,
+            Form::Circle if self.tube && !self.fill => self.thick / RING_BRICKS_ACROSS,
             Form::Revolve if self.fill => f64::INFINITY,
             Form::Sphere | Form::Revolve => self.thick / 2.0,
             // (a mesh has no thinnest part that is known of: filled, any size may be tried, and the budget decides)
@@ -557,7 +683,7 @@ impl Spec {
             _ if self.fill => f64::INFINITY,
             _ => self.thick / 2.0,
         };
-        let flat = !matches!(self.form, Form::Sphere | Form::Torus | Form::Revolve | Form::Pyramid | Form::Tree | Form::Maze | Form::Imported) && !self.tube;
+        let flat = self.form.facts().flat && !self.tube;
         GRAINS
             .iter()
             .rev()
@@ -588,11 +714,6 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.snapped()
 }
 
-/// Build `spec` with bricks `grain` cells coarse: shrink the form by `grain`,
-/// fit it as usual, and scale the bricks back up. Every microbrick shape can
-/// be stretched by whole cells, so a scaled-up fit is as valid as a fine one;
-/// it has about `grain` squared fewer bricks on a surface and is `grain`
-/// times rougher.
 /// Make bricks the same on both sides of each plane the form itself is
 /// symmetric about. Returns whether anything was changed.
 ///
@@ -620,7 +741,7 @@ pub fn symmetrise(bricks: &mut Vec<CellBrick>, distance: &dyn Fn(DVec3) -> f64) 
         let mirror = |b: &CellBrick| {
             let mut m = *b;
             m.min[k] = twice - b.min[k] - b.ext[k];
-            m.mask = (0..8u8).fold(0u8, |mask, c| mask | (b.mask >> c & 1) << (c ^ (1 << k)));
+            m.mask = crate::shapes::mirror_mask(b.mask, k);
             m
         };
         // Is the form itself symmetric here? Asked at the middle of every
@@ -802,8 +923,8 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
     // the least a side must be each way to be a face, and the most cells a form may fill for its sides to be looked for
     const LEAST_SIDE: i32 = 4;
     const MOST_CELLS: i64 = 1 << 26;
-    let lo = [0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k]).min().unwrap_or(0));
-    let hi = [0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0));
+    // (`else` cannot be taken: there are bricks, as asked above)
+    let Some((lo, hi)) = crate::shapes::bounds(&built.bricks) else { return };
     let size = [0, 1, 2].map(|k| (hi[k] - lo[k]) as i64);
     if size.iter().product::<i64>() > MOST_CELLS {
         return;
@@ -919,7 +1040,12 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
     (built.bricks, built.shades) = (bricks, shades);
 }
 
-fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result<Built, String> {
+/// Build `spec` with bricks `grain` cells coarse: shrink the form by `grain`,
+/// fit it as usual, and scale the bricks back up. Every microbrick shape can
+/// be stretched by whole cells, so a scaled-up fit is as valid as a fine one;
+/// it has about `grain` squared fewer bricks on a surface and is `grain`
+/// times rougher.
+fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result<Built, BuildError> {
     let g = grain.max(1) as f64;
     let coarse = coarse(spec, grain);
     let (solid, path) = solid(&coarse, threads)?;
@@ -987,7 +1113,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
                         threads,
                     )
                 }
-                None => return Err(e),
+                None => return Err(e.into()),
             },
         }
         built.unmeasured = false;
@@ -997,7 +1123,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         for b in &mut built.bricks {
             b.min[k] = twice as i32 - b.min[k] - b.ext[k];
             // each corner of the box changes ends along this axis
-            b.mask = (0..8u8).fold(0u8, |m, c| m | (b.mask >> c & 1) << (c ^ (1 << k)));
+            b.mask = crate::shapes::mirror_mask(b.mask, k);
         }
         for p in &mut built.path {
             p[k] = twice - p[k];
@@ -1202,9 +1328,9 @@ impl Probe {
 /// mirrored after that, is no longer a sphere or a pyramid where it was
 /// pulled. It keeps its own layout wherever the pulls do not reach, and
 /// only what they change is fitted cell by cell (see [`patched`]).
-fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), String> {
+fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (plain, path) = solid_as_made(spec, threads)?;
-    if spec.pulls.is_empty() || !matches!(spec.form, Form::Sphere | Form::Pyramid) {
+    if spec.pulls.is_empty() || !spec.form.facts().laid_out {
         return Ok((plain, path));
     }
     // the solid as it would be laid out with nothing added to it
@@ -1247,7 +1373,7 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), String> {
 /// out. Along the seam the two fits meet as two fits of the same solid do:
 /// nearly, with here and there a sliver's difference.
 #[allow(clippy::too_many_arguments)]
-fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after: Field, lo: DVec3, hi: DVec3, path: Vec<DVec3>, threads: Threads) -> Result<(Solid, Vec<DVec3>), String> {
+fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after: Field, lo: DVec3, hi: DVec3, path: Vec<DVec3>, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (solid, path) = volume(after.clone(), lo, hi, path)?;
     let Solid::Volume { min, max, .. } = solid else { unreachable!() };
     if laid.is_empty() || !spec.wedges {
@@ -1258,10 +1384,7 @@ fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after:
         let middle = DVec3::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5, c[2] as f64 + 0.5);
         as_it_was(middle) && [DVec3::X, DVec3::Y, DVec3::Z].iter().all(|step| as_it_was(middle + *step) && as_it_was(middle - *step))
     };
-    let cells = |b: &CellBrick| {
-        let (m, e) = (b.min, b.ext);
-        (0..e[2]).flat_map(move |z| (0..e[1]).flat_map(move |y| (0..e[0]).map(move |x| [m[0] + x, m[1] + y, m[2] + z])))
-    };
+    let cells = |b: &CellBrick| b.cells();
     let mut bricks: Vec<CellBrick> = Vec::new();
     // single cubes to be joined up again: those left of a cube cut by the
     // change, and those the fitter adds
@@ -1320,45 +1443,25 @@ fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after:
             }
         }
     }
-    if !loose.is_empty() {
-        let lo = [0, 1, 2].map(|k| loose.iter().map(|c| c[k]).min().unwrap());
-        let n = [0, 1, 2].map(|k| (loose.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-        if (n[0] * n[1] * n[2]) as i64 <= MAX_CELLS {
-            let mut grid = vec![0u8; n[0] * n[1] * n[2]];
-            for c in &loose {
-                grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
-            }
-            bricks.extend(fit_volume::merge(grid, n, spec.max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }));
-        } else {
-            bricks.extend(loose.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }));
-        }
-    }
+    bricks.extend(fit_volume::merged(&loose, spec.max_ext));
     // laid out whole and measured afterwards, as a pyramid is
     Ok((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty()), field: after, min, max }, path))
 }
 
 /// [`solid`], before any points added to a sphere or pyramid are applied.
-fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), String> {
-    let need = |n: usize| {
-        if spec.points.len() < n {
-            Err(format!(
-                "this form needs {n} point{}, and has {}",
-                if n == 1 { "" } else { "s" },
-                spec.points.len()
-            ))
-        } else {
-            Ok(&spec.points[..])
-        }
-    };
+fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
+    // (how many points a form needs is one of its facts; each arm asks for them before anything else it does)
+    let needs = spec.form.facts().points;
+    let need = || if spec.points.len() < needs { Err(BuildError::NeedsPoints { needs, has: spec.points.len() }) } else { Ok(&spec.points[..]) };
     match spec.form {
         Form::Arc => {
-            let p = need(3)?;
+            let p = need()?;
             let c = circle3(p[0], p[1], p[2]).ok_or("the three points are in a straight line")?;
             let path = c.path(0.0, if spec.closed { 2.0 * PI } else { c.a2 });
             curve(spec, path, spec.closed, Some(c.normal), threads)
         }
         Form::Circle => {
-            let centre = need(1)?[0];
+            let centre = need()?[0];
             let c = Circle::axis_aligned(centre, spec.radius, spec.plane.min(2));
             // stretched within its own plane, a circle is an ellipse; its
             // stretch across the plane is the depth of a round tube (see `stacked`)
@@ -1368,17 +1471,17 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), S
             curve(spec, path, true, Some(c.normal), threads)
         }
         Form::Arch(kind) => {
-            let p = need(2)?;
+            let p = need()?;
             let rise = spec
                 .rise
                 .unwrap_or_else(|| kind.default_rise(p[0].distance(p[1]) / 2.0));
             let (path, normal) = arch(p[0], p[1], kind, rise, DVec3::Z)?;
             curve(spec, path, false, Some(normal), threads)
         }
-        Form::Spline => curve(spec, catmull_rom(need(2)?, spec.closed)?, spec.closed, None, threads),
-        Form::Bezier => curve(spec, rational_bezier(need(2)?, &spec.weights)?, false, None, threads),
+        Form::Spline => curve(spec, catmull_rom(need()?, spec.closed)?, spec.closed, None, threads),
+        Form::Bezier => curve(spec, rational_bezier(need()?, &spec.weights)?, false, None, threads),
         Form::Sphere => {
-            let center = need(1)?[0];
+            let center = need()?[0];
             let radii = spec.stretch.max(DVec3::splat(0.05)) * spec.radius;
             let (lo, hi) = spec
                 .cut
@@ -1417,11 +1520,8 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), S
                 path,
             ))
         }
-        // A torus is a circle as a round tube, and is built as one. It was a
-        // form of its own while it was fitted cell by cell from a formula.
-        Form::Torus => solid(&Spec { form: Form::Circle, tube: true, fill: false, ..spec.clone() }, threads),
         Form::Pyramid => {
-            let base = need(1)?[0];
+            let base = need()?[0];
             let half = [spec.radius * spec.stretch.x.max(0.05), spec.radius * spec.stretch.y.max(0.05)];
             // not filled, it is hollow: a tent with walls `thick` through, measured straight up
             let pyramid = Pyramid { base, half, height: spec.rise.unwrap_or(spec.radius), max_ext: spec.max_ext, shell: (!spec.fill).then_some(spec.thick) };
@@ -1447,19 +1547,19 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), S
             let Solid::Volume { min, max, .. } = solid else { unreachable!() };
             Ok((Solid::Pyramid { bricks: fit_pyramid(&pyramid), field, min, max }, path))
         }
-        Form::Cube => cube::cube(spec, need(1)?[0], threads),
+        Form::Cube => cube::cube(spec, need()?[0], threads),
         // (its box is a cube's, so that its dots and sizes are a cube's too; it has no curve to draw)
-        Form::Furniture => Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&spec.furniture, cube::sides(spec, need(1)?[0]), spec.max_ext, spec.wedges)?)), Vec::new())),
+        Form::Furniture => Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&spec.furniture, cube::sides(spec, need()?[0]), spec.max_ext, spec.wedges)?)), Vec::new())),
         Form::Maze => {
             // (a rug is not wrapped along walls, and a hedge takes no pattern: see `maze::walls`)
-            let walls = crate::maze::walls::Walls::new(&spec.maze, need(1)?[0], spec.radius, spec.thick, spec.rise, &spec.tree, spec.mosaic.is_some())?;
+            let walls = crate::maze::walls::Walls::new(&spec.maze, need()?[0], spec.radius, spec.thick, spec.rise, &spec.tree, spec.mosaic.is_some())?;
             let (lo, hi) = walls.bounds();
             check_size(&[(hi.x - lo.x) as i64, (hi.y - lo.y) as i64, (hi.z - lo.z) as i64])?;
             Ok((Solid::Maze(Box::new(walls)), Vec::new()))
         }
-        Form::Imported => Ok((Solid::Mesh(Box::new(crate::mesh::Stood::new(&spec.import, need(1)?[0], spec.radius, (!spec.fill).then_some(spec.thick))?)), Vec::new())),
+        Form::Imported => Ok((Solid::Mesh(Box::new(crate::mesh::Stood::new(&spec.import, need()?[0], spec.radius, (!spec.fill).then_some(spec.thick))?)), Vec::new())),
         Form::Tree => {
-            let foot = need(1)?[0];
+            let foot = need()?[0];
             let (usual, _) = crate::tree::Tree::usual_size(spec.tree.kind);
             let (height, spread) = (spec.rise.unwrap_or(usual), spec.radius);
             // Refused by its size before it is grown: a tree's parts are
@@ -1484,7 +1584,7 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), S
             volume(Field::Tree(tree), lo, hi, path)
         }
         Form::Revolve => {
-            let p = need(2)?;
+            let p = need()?;
             let axis = p[0].truncate();
             let profile: Vec<DVec3> = p
                 .iter()
@@ -1679,7 +1779,7 @@ fn curve(
     closed: bool,
     normal: Option<DVec3>,
     threads: Threads,
-) -> Result<(Solid, Vec<DVec3>), String> {
+) -> Result<(Solid, Vec<DVec3>), BuildError> {
     if path.len() < 2 {
         return Err("the curve has no length".into());
     }
@@ -1805,13 +1905,13 @@ pub fn hedge_size(spec: &Spec) -> (f64, f64) {
 ///
 /// More hedge than may be built is refused in the words a maze's is, and
 /// [`build_upright`] then builds it at a larger brick size.
-fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>) -> Result<(Solid, Vec<DVec3>), String> {
+fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (thick, deep) = hedge_size(spec);
     let half = thick / 2.0;
     let long: f64 = path.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
     let most = crate::maze::walls::MOST_HEDGE;
     if long * thick * deep > most {
-        return Err(format!("the form is too much hedge to build: {long:.0} microbricks of it, {thick} thick and {deep} deep, is {:.0} cubic microbricks of hedge, and the limit is {most}; make it smaller, thinner or less deep", long * thick * deep));
+        return Err(BuildError::TooMuchHedge { maze: false, long, thick, deep, most });
     }
     let (field, reach, least) = match normal {
         Some(normal) if !spec.tube => (Field::Band { stroke: Stroke::new(&path, half, closed, Some(0.5)), origin: path[0], normal, half_depth: deep / 2.0 }, half.max(deep / 2.0), half.min(deep / 2.0)),
@@ -1842,7 +1942,7 @@ fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>
 /// cannot be cut. The rest of the pipe stands as it was.
 ///
 /// The columns stand along `axis` wherever the curve climbs gently. Where it
-/// climbs steeply they lie on their sides (see `steep_stretches`).
+/// climbs steeply they lie on their sides (see `stretches`).
 ///
 /// It was first fitted cell by cell where it was lifted, from the tube's
 /// distance function, on the argument that bricks cannot make a round tube
@@ -1920,8 +2020,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
         length.push(length.last().unwrap() + pair[0].distance(pair[1]));
     }
     let lying_at = |i: usize| parts.iter().any(|s| s.axis != axis && length[i] >= s.along.0 && length[i] <= s.along.1);
-    for (i, pair) in path.windows(2).enumerate().filter(|(i, p)| (p[0][axis] - plane).abs() > 1e-6 || (p[1][axis] - plane).abs() > 1e-6 || lying_at(*i) || lying_at(*i + 1)) {
-        let _ = i;
+    for (_, pair) in path.windows(2).enumerate().filter(|(i, p)| (p[0][axis] - plane).abs() > 1e-6 || (p[1][axis] - plane).abs() > 1e-6 || lying_at(*i) || lying_at(*i + 1)) {
         for p in pair {
             let (u, v) = (p[ua].floor() as i32, p[va].floor() as i32);
             for dv in -reach..=reach {
@@ -2008,10 +2107,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
     // with two bricks in one place is not known.
     {
         let mut at: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
-        let cells = |b: &CellBrick| {
-            let (min, ext) = (b.min, b.ext);
-            (0..ext[0] * ext[1] * ext[2]).map(move |k| [min[0] + k % ext[0], min[1] + k / ext[0] % ext[1], min[2] + k / (ext[0] * ext[1])])
-        };
+        let cells = |b: &CellBrick| b.cells();
         // whether a point is inside a brick
         let holds = |b: &CellBrick, p: [f64; 3]| {
             let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
@@ -2051,17 +2147,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
     if !whole.is_empty() {
         whole.sort();
         whole.dedup();
-        let lo = [0, 1, 2].map(|k| whole.iter().map(|c| c[k]).min().unwrap());
-        let n = [0, 1, 2].map(|k| (whole.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-        if (n[0] * n[1] * n[2]) as i64 <= MAX_CELLS {
-            let mut grid = vec![0u8; n[0] * n[1] * n[2]];
-            for c in &whole {
-                grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
-            }
-            bricks.extend(fit_volume::merge(grid, n, spec.max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }));
-        } else {
-            bricks.extend(whole.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }));
-        }
+        bricks.extend(fit_volume::merged(&whole, spec.max_ext));
     }
     bricks
 }
@@ -2282,7 +2368,6 @@ fn stretches(curve: &[DVec3], axis: usize, radius: f64) -> Vec<Stretch> {
             }
             continue;
         }
-        if std::env::var("ARCS_DEBUG").is_ok() { for (k, run) in runs.iter().enumerate() { eprintln!("run {k}: points {}..{} axis {} length {:.1}..{:.1} steepest {:.2}", run.0, run.1, lying[run.0], length[run.0], length[run.1], (run.0..=run.1).map(|i| ways[i][axis].abs()).fold(0.0, f64::max)); } }
         return runs
             .iter()
             .enumerate()
@@ -2603,7 +2688,7 @@ const LONG_RISE: f64 = 1.5;
 /// `plane` along `axis`: the flat band's bricks where the curve is still in
 /// the plane, and columns where it has left it (see `lifted_band`). `None`
 /// if the band is not a flat outline to begin with.
-fn raised(spec: &Spec, path: &[DVec3], closed: bool, axis: usize, plane: f64, threads: Threads) -> Result<Option<(Solid, Vec<DVec3>)>, String> {
+fn raised(spec: &Spec, path: &[DVec3], closed: bool, axis: usize, plane: f64, threads: Threads) -> Result<Option<(Solid, Vec<DVec3>)>, BuildError> {
     let level: Vec<DVec3> = path
         .iter()
         .map(|p| {
@@ -2708,7 +2793,7 @@ fn planar(
     path: Vec<DVec3>,
     closed: bool,
     axis: usize,
-) -> Result<(Solid, Vec<DVec3>), String> {
+) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (ua, va) = plane_axes(axis);
     let half = spec.thick / 2.0;
     // Points sit at cell centres, which centres a band an odd number of cells
@@ -2799,16 +2884,11 @@ fn stacked(
     path: Vec<DVec3>,
     closed: bool,
     axis: usize,
-) -> Result<(Solid, Vec<DVec3>), String> {
+) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (ua, va) = plane_axes(axis);
     let radius = spec.thick / 2.0;
     // as for a flat band: centred on a lattice line if an even number of
     // cells across, on a row of cells if odd (see `planar`)
-    // How many cells across. For bands laid side by side, the thickness to
-    // the nearest cell. For a pipe, whichever of the whole numbers either
-    // side of the thickness gives the octagon nearer the circle in area: a
-    // tube 6.5 across is far closer to an octagon 6 across (28 cells against
-    // the circle's 33) than to one 7 across (41).
     // (how many cells across: see `tube_count`)
     let pipe = spec.wedges && !spec.protrude;
     let count = tube_count(spec);
@@ -2816,7 +2896,7 @@ fn stacked(
     let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
     // A circle may be stretched across its plane, which makes its tube that
     // many times as deep as it is wide: an oval in section.
-    let deep = if matches!(spec.form, Form::Circle | Form::Torus) { spec.stretch[axis].max(0.05) } else { 1.0 };
+    let deep = if spec.form == Form::Circle { spec.stretch[axis].max(0.05) } else { 1.0 };
     let depth = ((count as f64 * deep).round() as i32).max(1);
     let w0 = path[0][axis].floor() as i32 - (depth - 1) / 2;
     let centre = w0 as f64 + depth as f64 / 2.0;
@@ -2908,11 +2988,20 @@ fn volume(
     lo: DVec3,
     hi: DVec3,
     path: Vec<DVec3>,
-) -> Result<(Solid, Vec<DVec3>), String> {
+) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let min = (lo - 1.0).floor().to_array().map(|v| v as i32);
     let max = (hi + 1.0).ceil().to_array().map(|v| v as i32);
     check_size(&[0, 1, 2].map(|i| (max[i] - min[i]) as i64))?;
     Ok((Solid::Volume { field, min, max }, path))
+}
+
+/// A turned form laid out one of the two ways `fit_lathe` knows; `None` if
+/// `solid` is not one or cannot be laid out so.
+fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
+    let Solid::Lathe { profile, axis, far, low, high, .. } = solid else { return None };
+    let section = |out: f64, up: f64| profile.eval(DVec2::new(out, up));
+    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, brick_cost: spec.simplify / (g * g), short_sides, max_ext: spec.max_ext, threads };
+    fit_lathe(&lathe).filter(|_| spec.wedges)
 }
 
 /// Fit bricks to a form that has been shrunk by `g` (see [`build_at`]).
@@ -2923,15 +3012,6 @@ fn volume(
 /// `g` squared: deliberately not by the volume its depth gives each piece,
 /// since depth only pushes the outline through the grid and making the form
 /// deeper must not change how its outline is fitted.
-/// A turned form laid out one of the two ways `fit_lathe` knows; `None` if
-/// `solid` is not one or cannot be laid out so.
-fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
-    let Solid::Lathe { profile, axis, far, low, high, .. } = solid else { return None };
-    let section = |out: f64, up: f64| profile.eval(DVec2::new(out, up));
-    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, brick_cost: spec.simplify / (g * g), short_sides, max_ext: spec.max_ext, threads };
-    fit_lathe(&lathe).filter(|_| spec.wedges)
-}
-
 fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -> Built {
     match solid {
         // nothing to fit, and nothing to measure: the furniture is these bricks
@@ -3138,14 +3218,15 @@ fn fit_layer(
 /// touched, and in place of how far it was pulled, its range, whether it
 /// flattens (anything but 0), and its amount.
 ///
-/// With one point it is straight along x, the form's thickness stretched:
-/// what a hedge was before it had a line, which a saved one still is. The
-/// length was then the thickness times a number, so that widening a hedge
-/// lengthened it. A hedge 240 long made 160 thick was 1,600 long and
-/// three quarters of a million bricks, each change of the slider back took
-/// seconds, and past a point the build was refused and the giant stood.
-/// A line has a length of its own, which the thickness does not touch.
-pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), String> {
+/// With one point it is straight along x, `stretch.x` times its radius
+/// (half its thickness) each way: what a hedge was before it had a line, and what
+/// MCP still asks for by giving a hedge or reeds one point. A length tied
+/// to the thickness lengthens a hedge as it is widened: a hedge 240 long
+/// made 160 thick was 1,600 long and three quarters of a million bricks,
+/// each change of the slider back took seconds, and past a point the build
+/// was refused and the giant stood. So a line has a length of its own,
+/// which the thickness does not touch.
+pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), BuildError> {
     use crate::tree::{Kind, Lay, Tree};
     let level = |p: DVec3| DVec3::new(p.x, p.y, foot.z);
     if !Tree::lies_along(spec.tree.kind) {
@@ -3244,10 +3325,10 @@ pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
     crate::tree::ground(&grass_touches(spec, foot), at - foot)
 }
 
-fn check_size(sides: &[i64]) -> Result<(), String> {
+fn check_size(sides: &[i64]) -> Result<(), BuildError> {
     let cells: i64 = sides.iter().map(|s| (*s).max(1)).product();
     if sides.iter().any(|s| !(0..=100_000).contains(s)) || cells > MAX_CELLS {
-        return Err(format!("the form is too large to build: it spans {cells} cells and the limit is {MAX_CELLS}; make it smaller"));
+        return Err(BuildError::TooLarge { cells, most: MAX_CELLS });
     }
     Ok(())
 }
@@ -3469,8 +3550,9 @@ mod tests {
                 ..base.clone()
             },
             Spec {
-                form: Form::Torus,
+                form: Form::Circle,
                 points: one.clone(),
+                tube: true,
                 ..base.clone()
             },
             Spec {
@@ -3650,7 +3732,7 @@ mod tests {
     fn a_tree_too_large_for_single_microbricks_is_built_at_a_larger_size() {
         let oak = |height: f64| Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: height * 0.55, rise: Some(height), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, ..Default::default() }, ..Spec::default() };
         // (at single microbricks it is over the limit of cells, and is refused)
-        assert!(build(&Spec { grain: 1, ..oak(600.0) }).is_err_and(|e| e.contains("too large")));
+        assert!(matches!(try_build(&Spec { grain: 1, ..oak(600.0) }, true, crate::par::Threads::available()), Err(BuildError::TooLarge { .. })));
         let built = build(&Spec { grain: 0, ..oak(600.0) }).unwrap();
         let top = built.bricks.iter().map(|b| (b.min[2] + b.ext[2]) * built.grain).max().unwrap();
         assert!(built.grain > 1 && top > 400, "grain {}, {top} tall", built.grain);
@@ -3680,7 +3762,7 @@ mod tests {
     #[test]
     fn a_pattern_of_cut_tiles_measures_as_close_to_a_rounded_form_as_no_pattern() {
         // a disc with a rounded rim: the pattern is on its flat top and does not change its shape
-        let disc = |mosaic| Spec { form: Form::Torus, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 40.0, thick: 10.0, fill: true, tube: true, mosaic, ..Spec::default() };
+        let disc = |mosaic| Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 40.0, thick: 10.0, fill: true, tube: true, mosaic, ..Spec::default() };
         let medallions = crate::pattern::STYLES.iter().position(|style| style.name == "medallions").unwrap();
         let plain = build(&disc(None)).unwrap();
         let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
@@ -3806,6 +3888,12 @@ mod tests {
             deep(4).bricks.iter().all(|b| b.ext[1] == 4),
             "the depth is unchanged"
         );
+        // a ring is a round solid, four bricks across at the least (see
+        // `RING_BRICKS_ACROSS`), where a band or a tube along any other curve is two
+        let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 16.0, tube: true, grain: 0, budget: 10, ..Spec::default() };
+        assert_eq!(build(&ring).unwrap().grain, 4);
+        assert_eq!(build(&Spec { thick: 12.0, ..ring.clone() }).unwrap().grain, 3);
+        assert_eq!(build(&Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], ..ring.clone() }).unwrap().grain, 8);
     }
 
     #[test]
@@ -3908,7 +3996,7 @@ mod tests {
     #[test]
     fn a_symmetric_arch_is_fitted_symmetrically() {
         use std::collections::HashSet;
-        let flip = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
         // feet given as they are, not through `at` (which adds half a cell),
         // all on cell centres as the editor places them: an even number of
         // cells apart (the first is where this test's feet always were), an
@@ -4096,12 +4184,12 @@ mod tests {
         // and runs diagonally for much of the way round, where it cannot be
         // fitted with slopes; built outwards from that band the chamfer was
         // lost there and the ring was 29% steps.
-        let ring = Spec { form: Form::Torus, points: vec![at(-1.0, 0.0, 3.0)], radius: 19.0, thick: 6.5, ..Spec::default() };
+        let ring = Spec { form: Form::Circle, points: vec![at(-1.0, 0.0, 3.0)], radius: 19.0, thick: 6.5, tube: true, ..Spec::default() };
         let (_, wide_steps) = stepped(&ring);
         assert!(wide_steps < 0.03, "wide ring {wide_steps}");
 
         // a torus is a pipe along a circle
-        let torus = Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, ..Spec::default() };
+        let torus = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, tube: true, ..Spec::default() };
         let (_, ring_steps) = stepped(&torus);
         let (_, cell_steps) = stepped(&Spec { wedges: false, ..torus.clone() });
         assert!(ring_steps < 0.06 && ring_steps < cell_steps / 2.0, "pipe {ring_steps}, cubes {cell_steps}");
@@ -4124,7 +4212,7 @@ mod tests {
             let mut back: Vec<CellBrick> = flipped.bricks.clone();
             for b in &mut back {
                 b.min[axis] = twice - b.min[axis] - b.ext[axis];
-                b.mask = (0..8u8).fold(0u8, |m, c| m | (b.mask >> c & 1) << (c ^ (1 << axis)));
+                b.mask = crate::shapes::mirror_mask(b.mask, axis);
             }
             assert_eq!(back, plain.bricks);
             // and measured against the mirrored form, it fits exactly as well
@@ -4138,7 +4226,7 @@ mod tests {
     /// cut at a slant, and its two feet came out as different bricks.
     #[test]
     fn a_horseshoe_arch_has_two_feet_alike() {
-        let flip = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
         for (thick, tube) in [(7.0, false), (7.5, true), (3.0, false), (5.0, true)] {
             for rise in [20.0, 24.0, 27.0] {
                 let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, simplify: 0.25, ..Spec::default() };
@@ -4161,7 +4249,7 @@ mod tests {
     #[test]
     fn a_ring_turns_steadily_all_the_way_round() {
         for (radius, thick) in [(38.5, 5.5), (19.0, 6.5), (19.0, 3.0), (26.0, 4.0)] {
-            let spec = Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 1.0)], radius, thick, ..Spec::default() };
+            let spec = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 1.0)], radius, thick, tube: true, ..Spec::default() };
             let built = check(&spec);
             // the wall's upright sloped pieces: one quarter of the outer outline,
             // in order round it, as the angle each side makes with the y axis
@@ -4187,13 +4275,11 @@ mod tests {
     }
 
     #[test]
-    fn a_circle_stretches_fills_and_stands_in_for_the_torus() {
+    fn a_circle_built_as_a_tube_stretches_and_fills() {
         let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, simplify: 0.25, ..Spec::default() };
         let size = |built: &Built, k: usize| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - built.bricks.iter().map(|b| b.min[k]).min().unwrap();
         let plain = check(&ring);
         assert_eq!([size(&plain, 0), size(&plain, 1), size(&plain, 2)], [34, 34, 6]);
-        // a torus is the same thing under its old name
-        assert_eq!(build(&Spec { form: Form::Torus, tube: false, ..ring.clone() }).unwrap().bricks, plain.bricks);
         // stretched within its plane it is an ellipse, and across it a deeper or shallower tube
         let wide = check(&Spec { stretch: DVec3::new(1.5, 1.0, 1.0), ..ring.clone() });
         assert_eq!([size(&wide, 0), size(&wide, 1), size(&wide, 2)], [48, 34, 6]);
