@@ -12,9 +12,11 @@ and two of the game's positional units, so half steps are single units.
 
 A 3D view of the bricks, with a panel down the left side. The form being
 edited is drawn in its colours with its **dots**; other forms are drawn a
-little darker. Each control in the panel has a small **?** beside it. Rest
-the pointer on the **?**, or on the control itself, to read what the
-control does.
+little darker. Each setting in the panel has a small **?** at the end of
+its line. Rest the pointer anywhere on that line (the setting's name, its
+control or the **?**) and a tooltip says what the setting does, with its
+unit or range where that helps. On a line of several buttons, each button
+says what it does and the **?** explains the line.
 
 | Dot | What it is |
 |---|---|
@@ -27,6 +29,23 @@ grid three **rings**, red for x, green for y and blue for z (see [Grids](#grids)
 are drawn a tenth the size of what is on the grid. The **Show** boxes at the
 top of the panel switch the rulers, the rings, the arrows and the form's dots on
 and off, each on its own. Anything hidden cannot be taken hold of either.
+
+**Tooltips**, under the **Show** boxes, switches the tooltips and the **?**
+marks off and on. The choice is kept on this computer from one run to the
+next, in a small text file called `settings` in `%LOCALAPPDATA%\brickloft`
+on Windows, or in `$XDG_CONFIG_HOME/brickloft` (usually
+`~/.config/brickloft`) on macOS and Linux. Each line of the file is one
+setting, such as `tooltips = off`. If the file cannot be read, the tooltips
+are on; if it cannot be written, the switch still holds until the editor
+closes. The browser page keeps the same choice in the page's own storage.
+
+Every drop-down list is in alphabetical order, with **Random** and
+**None** first where a list has them. Lists of sizes and counts (**Brick
+size**, a recording's size and rate, a maze's **Cells double**, a
+chandelier's arms, a bed's pillows) keep the order of their sizes or
+counts instead. The **Kind** list of a plant keeps its own order, and so
+do the groups of the furniture list, whose kinds are in alphabetical order
+within each group.
 
 **Let Claude drive the editor**, also at the top of the panel, lets Claude
 build and change forms while you watch (see [mcp.md](mcp.md)). It is off

@@ -8,7 +8,7 @@
 //! `helped`, and its explanations are in `help.json` with the rest (the
 //! test that every explanation is used reads this file too).
 
-use crate::panel::{help, helped, hint};
+use crate::panel::{help, helped, in_order};
 use crate::state::State;
 use brickloft_core::mesh::form::{FITTERS, MOST_COLOURS, MOST_LOOSE, MOST_SMOOTH, UPS};
 use brickloft_core::mesh::{Fitter, Up};
@@ -43,8 +43,8 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     };
     helped(ui, help("import_up"), |ui| {
         ComboBox::from_label("Up in the file").selected_text(up_name(s.import.up)).show_ui(ui, |ui| {
-            for (up, _) in UPS {
-                ui.selectable_value(&mut s.import.up, up, up_name(up));
+            for n in in_order(&UPS.map(|(up, _)| up_name(up)), 0) {
+                ui.selectable_value(&mut s.import.up, UPS[n].0, up_name(UPS[n].0));
             }
         })
         .response
@@ -57,11 +57,9 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     };
     helped(ui, help("import_fitter"), |ui| {
         ComboBox::from_label("Generation Type").selected_text(fitter_name(s.import.fitter)).show_ui(ui, |ui| {
-            // (in alphabetical order, as every list is to be: see docs/plan/README.md, "Interface")
-            let mut listed = FITTERS;
-            listed.sort_by_key(|(_, name)| *name);
-            for (fitter, _) in listed {
-                ui.selectable_value(&mut s.import.fitter, fitter, fitter_name(fitter));
+            // (in alphabetical order, as every list is: see `panel::in_order`)
+            for n in in_order(&FITTERS.map(|(fitter, _)| fitter_name(fitter)), 0) {
+                ui.selectable_value(&mut s.import.fitter, FITTERS[n].0, fitter_name(FITTERS[n].0));
             }
         })
         .response
@@ -74,10 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("import_smooth"), |ui| ui.add(Slider::new(&mut s.import.smooth, 0..=MOST_SMOOTH).text("Smooth the surface")));
     helped(ui, help("import_colours"), |ui| ui.add(Slider::new(&mut s.import.colours, 0..=MOST_COLOURS).text("Colours")));
     helped(ui, help("import_simplify"), |ui| ui.add(Slider::new(&mut s.simplify, 0.0..=1.5).text("Simplify")));
-    ui.horizontal(|ui| {
-        ui.label("Brick size, Brick budget and Longest brick apply too.");
-        hint(ui, help("import_detail"));
-    });
+    helped(ui, help("import_detail"), |ui| ui.label("Brick size, Brick budget and Longest brick apply too."));
     if s.import != before {
         if s.import.up != before.up || s.import.smooth != before.smooth {
             // the same file stood another way up, or smoothed more or less, is another mesh to index: read again, here

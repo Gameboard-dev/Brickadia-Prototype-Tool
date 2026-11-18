@@ -152,6 +152,7 @@ editor/src/
   send.rs         saving a report and a screenshot
   gif.rs          recording the window as an animated GIF
   places.rs       where each kind of file is kept
+  settings.rs     settings kept on this computer (the tooltip switch), in a file of name = value lines
   crash.rs        writing a crash to brickloft-crash.txt
   icon.rs         the window's icon
 ```

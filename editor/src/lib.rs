@@ -25,6 +25,7 @@ pub mod panel;
 pub mod places;
 pub mod ruler;
 pub mod send;
+pub mod settings;
 pub mod state;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
@@ -245,6 +246,8 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
+    // (and the tooltip switch, for the same reason: see `settings`; anything but "off" is on, so a damaged line leaves the tooltips showing)
+    state.tooltips = settings::load().get("tooltips") != Some("off");
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
     let mut leg: Option<(Vec3, Vec3, f64)> = None;
