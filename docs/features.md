@@ -120,7 +120,8 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 - **Quarter turn X / Y / Z** turns the form a quarter turn within its grid.
   It is the same bricks facing another way, so a pyramid can lie on its side.
 - **Neighbouring dots follow** sets how much of a dragged dot's movement the
-  dots near it share, from 0 (it moves alone) to 1.
+  dots near it share, from 0 (it moves alone) to 1. The share falls away
+  with distance, out to 24 microbricks. A lawn's touches never follow.
 - **Snap to best fit nearby** tries each dot a whole microbrick either way
   (and half a microbrick too when **Snap dots to half microbricks** is on),
   and each size half a microbrick and a whole one either way, and keeps
@@ -547,7 +548,8 @@ more settings mean something different for each kind.
 A pine is dressed as a Christmas tree with **Star**, **Baubles** (how
 many, 0 for none), **Tinsel** (a garland wound round it, as tight to
 the stem or as far out among the boughs as **How far out the tinsel
-hangs** says) and **Lights**
+hangs** says: at 100% it lies on the ends of the boughs, and above that it
+hangs clear of them) and **Lights**
 (none, a string of lights, or candles on the ends of its boughs; 40 at
 most). In the game the star, baubles and tinsel are the metallic
 material and each light is a glowing brick with a small warm point light
@@ -558,8 +560,9 @@ view shows metal and lights as plain coloured bricks.
 Every tree (pine, palm, date palm, oak, beech, birch, willow, Scots pine,
 cypress, cherry) also has **Trunk width**, from 50% to 200% of what is
 usual for its kind and height. The limbs are thicker or thinner with the
-trunk. Bushes and flowers do not have it: their stems are already the
-thinnest bricks can show.
+trunk. A trunk is never made thinner than bricks can show, about three
+microbricks through. Bushes and flowers do not have it: their stems are
+already the thinnest bricks can show.
 
 A flower's **Spread** is half the width of its head, cup or bloom, and a
 clump is as many flowers as you ask for, each its own height.
@@ -803,6 +806,25 @@ three settings of its own under its own names.
 
 <img src="images/furniture-storage.png" width="700" alt="Tall cupboards, low long cupboards with a row of drawers, and chests of drawers, in three rows, one seed to a row"> <img src="images/furniture-lights.png" width="700" alt="Table lamps with drum, cone and globe shades, two standard lamps, chandeliers with two, four and eight lights, a small chandelier that is a single shade, and wall sconces">
 
+A number a setting leaves at the left end of its slider, **by its size**,
+is worked out from the piece's size:
+
+| Kind | Number | By its size |
+|---|---|---|
+| Desk, chest of drawers | drawers | one for every 6 microbricks of height |
+| Cupboard | doors side by side | one for every 14 microbricks of width |
+| Sofa | seats, each with a back cushion | one for each stretch as wide as the seat is deep |
+| Potted plant, window box | the pot's height, in tenths of the whole | three tenths, and nearly half for a tall planter |
+| Trellis | microbricks between one slat and the next | about a seventh of its width |
+
+A few ticks change more than their name says. A bench given **A back**
+takes its height to the top of the back, with the seat a little under half
+way up. A desk without **Drawers at both ends** has drawers at one end and
+two legs at the other. Some seeds give a dining table stretchers whether
+or not they are ticked. A round table top has its corners cut at 45
+degrees, with the legs standing in under it. **Cornice and skirting**, with
+**Use ramps and corner pieces** unticked, are square bands.
+
 **Seed** picks every choice a setting leaves on **Random**: the legs,
 the back, the handles, how heavy the sections are, wood or a thin metal
 frame, panelled or flat fronts, a cornice. **Another** takes the next
@@ -812,7 +834,8 @@ always thin and plain: square legs, no planks, no cornice. A leg is turned or ta
 microbricks and two), so beside a table with turned legs a chair at its
 usual size, whose legs are one microbrick, has square ones. Changing a piece's kind keeps its
 seed. **Make all the furniture match this** gives every other piece in
-the workspace this one's seed and colours in one step.
+the workspace this one's seed and colours in one step. Bookcases are left
+as they are.
 
 <img src="images/furniture-set.png" width="700" alt="One seed's set: a dining table, two chairs, a bench, a low cupboard, a standard lamp, a coffee table with a glass top and a sofa, all in one set of colours">
 
@@ -823,6 +846,8 @@ doors, metal, upholstery, a second cloth, the light of a lamp, pale
 linen, and a top of another stuff. One set therefore paints every piece
 of a room.
 
+A lamp's shade is a drum (a straight-sided ring round the light), a cone
+that slopes in towards its top, or a globe that is light all through.
 A lamp's bulb or flame is written to the game as a glowing brick, and
 with **Lights shine in the game** ticked it also carries a real light: one
 to a lamp and one to each candle, eight at most. Handles, a lamp's stem
@@ -831,7 +856,8 @@ and a metal frame are written in the game's metal.
 A plant in a pot is a pot laid out like the rest with one of the Plant
 form's plants growing in it: a yucca, a box ball, a hydrangea, peonies,
 tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree.
-The plant is fitted as plants are, so these three kinds are slower and
+The plant keeps its own proportions and is grown as large as the box above
+the soil has room for. It is fitted as plants are, so these three kinds are slower and
 heavier than the others: a potted plant is about 1,300 bricks and
 takes about 90 ms (a window box of four plants takes about 1.2 s). **Leaves can be walked through in the game** writes
 the leaves and flowers with their collision off.
@@ -839,7 +865,10 @@ the leaves and flowers with their collision off.
 <img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
 A trellis stands in a planter against the back of its box, so it can be
-set flat against a wall. Its lattice is square, diamond or arched, and a
+set flat against a wall. Its lattice is square (uprights with rails across
+in front of them), diamond (laths at 45 degrees each way inside a frame,
+made of sloped bricks) or arched (a square lattice with a stepped arch for
+its top), and a
 climber grows up it from the soil: ivy, a clematis, a climbing rose or
 wisteria. **Coverage** runs from a young plant with a few short stems to
 one that has nearly reached the top. The lattice always shows through.
@@ -847,7 +876,8 @@ one that has nearly reached the top. The lattice always shows through.
 <img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 A picture hangs flat against the back of its box. A painting is a sunset
-over water, a landscape or an abstract, and a portrait is a cartoon head
+over water, a landscape of hills with firs (on some seeds, mountains or a
+lake), or an abstract of rectangles, bands or arcs. A portrait is a cartoon head
 and shoulders whose skin, hair, clothes and smile the seed picks. Each
 subject has its own sets of colours (a warm sunset and a cool dawn;
 summer, autumn and winter). A picture is drawn a microbrick to a pixel,
@@ -874,15 +904,15 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | Setting | What it does |
 |---|---|
 | **Kind** | **Theta** is rings of corridors about a round room, with walls that are arcs and spokes. **Grid** is square cells about a square room. |
-| **Rings** | How many rings, the room counted as the first, from 2 to 40. Changing it keeps the corridors' width, so the maze grows. |
+| **Rings** | How many rings, the room counted as the first, from 2 to 40. Changing it keeps the corridors' width, so the maze grows. A grid maze has this many cells from its middle to its edge. |
 | **Ring gap** | A corridor and one wall, in microbricks. Changing it keeps the rings and resizes the maze. A corridor is at least 3 between its walls. |
-| **Cells in the first ring** | How many cells spokes cut the first ring into (theta only). |
-| **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. Every 2 is what the older brickmaze tool did. |
+| **Cells in the first ring** | How many cells spokes cut the first ring into, 1 to 64 (theta only). Fewer are used if that many would leave no room to pass between the spokes. |
+| **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. To keep cells square, a ring has twice the cells of the ring inside it wherever its cells would otherwise be more than twice as wide as the corridor. The number only ever doubles, so every spoke lines up with a spoke of the ring outside it. Every 2 is what the older brickmaze tool did. |
 | **Wall thickness** | Whole microbricks. |
 | **Wall height** | How tall the walls stand above the floor. |
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
-| **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. |
+| **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
@@ -957,11 +987,11 @@ missing. Opening the same file there again brings the form back.
 | **Size (longest side)** | The length of the model's longest side in microbricks. The light blue dot sets it by dragging, and Ctrl + scroll changes it too. The model stays standing on its foot. | Twice the size is about four times the bricks and the time, and eight times the memory. The bricks follow the surface more closely, since they are the same size on a larger model. |
 | **Up in the file** | Which of the file's axes points up. It is guessed when the file is opened: Z for a mesh that looks made by a network from a picture, else the axis the mesh has a flat underside along, else Y for `.glb` and `.obj` files and Z for `.ply`. | Changing it reads the file again. |
 | **Generation Type** | **Smoothed** lays ramps and corner pieces in the model's faces, stretched to the whole-number slope nearest each face. **Blocks** uses cubes alone. **Regions** is Smoothed with each flat face that has noise on it found whole and laid as one plane on the grid, moved up to half a microbrick. | On the figure 100 tall, Smoothed is 4,462 bricks at 1.8% discrepancy and Blocks is 1,355 at 4.2% with four times the area of steps. Blocks is two to four times as fast. On a house with a rough roof, Regions is a quarter to a half of Smoothed's bricks, at 0.2 to 1.4 points more discrepancy; on the meshes a network made that were tried, it finds next to nothing flat enough and changes little (see [the algorithm](algorithm.md#713-meshes-made-by-other-programs)). |
-| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**. | The inside costs few bricks either way. |
+| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
 | **Drop loose pieces under** | Leaves out every piece of the build smaller than this that touches no other piece, or that hangs on the rest by a neck two microbricks through or less: the scraps that float round a model made from a photograph. Such a model starts at 12, any other at 0. | The largest piece always stays, and so does a part that is thin all along, such as a chair's leg. A lump on a thicker neck stays too. |
 | **Smooth the surface** | How many times over the model's surface is smoothed before bricks are fitted, which takes small bumps off it and rounds its corners a little. 0 to begin with. | On a cottage made by a network, 40 times over was 4% fewer bricks and 8% less step, a little further from the file's surface. Changing it reads the file again. |
 | **Colours** | How many colours the model's own are reduced to, up to 32. 0 leaves them out. A single brick of one colour among bricks of another is given its neighbours' colour. | More colours are more bricks, since a brick is one colour: the figure is 3,264 bricks in 4 colours and 3,940 in 32. |
-| **Simplify** | What a brick is worth in microbricks of disagreement. Above 0, a stretched piece may stand further from the model for each brick it saves. | At 0.25 the figure is 3,247 bricks in place of 4,462, at 3.1% discrepancy in place of 1.8%. |
+| **Simplify** | What a brick is worth in microbricks of disagreement. Above 0, a stretched piece may stand further from the model for each brick it saves. It changes nothing for **Blocks**. | At 0.25 the figure is 3,247 bricks in place of 4,462, at 3.1% discrepancy in place of 1.8%. Above 0.5 it saves nothing more. |
 
 **Brick size**, **Brick budget** and **Longest brick** apply as they do
 to every form. Bricks of 2 are about a quarter as many as bricks of 1 and
@@ -1012,7 +1042,7 @@ clipboard. Each brick is one colour.
 |---|---|
 | **Simplify** | how much closer a sloped brick must bring a flat outline, or a model from a file, to be worth a brick. 0 is the closest fit; higher is fewer bricks. |
 | **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
-| **Longest brick** | the longest edge one brick may have, 80 by default. |
+| **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
 | **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), 1000 microbricks by default. Lower it for a finer slider. |
 | **Use ramps and corner pieces** | off builds with cubes alone. |
 
@@ -1032,7 +1062,8 @@ The camera is flown.
 | Shift held | fly faster |
 
 The rulers give the form's lengths in microbricks. **Floor below
-form** lowers the floor so a form can be looked at from underneath.
+form** lowers the floor so a form can be looked at from underneath. The
+floor is see-through from below, and lowering it changes no bricks.
 
 ## Screenshots
 
