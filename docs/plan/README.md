@@ -620,7 +620,7 @@ Answered on 2026-11-18, before phase 5 began:
 Settled when the phase began (2026-11-18), the user to overrule:
 
 - 27: the missing-brick list is kept in the per-device folder phase 4 made
-  (`places::device()`, `%LOCALAPPDATA%rickloft\missing-bricks.txt`).
+  (`places::device()`, `%LOCALAPPDATA%\brickloft\missing-bricks.txt`).
 - 28: a basic brick whose shape is a box (a 1x1 brick, a plate, a tile) is
   shown as a box of its true size, from `brdb`'s sizes, not dropped; the
   missing list names only what the editor cannot draw. The list is shown
@@ -751,11 +751,6 @@ Settled when the phase began (2026-11-18), the user to overrule:
    Move and Resize modes, snapped to the grid, resizing only as the game
    allows each brick; a pasted prefab becomes such a form, with the list
    of missing bricks.
-   - Then aligned grids stage 1: the mesh converter turns its grid to suit
-     the mesh, before the statues of phase 9 are made from meshes
-     (aligned-grids.md).
-   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
-     on grids of their own (aligned-grids.md).
 8. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
@@ -764,6 +759,11 @@ Settled when the phase began (2026-11-18), the user to overrule:
      the Arch's Filled setting for the arched window, the Tiffany lamp,
      chandeliers, four-poster beds.
    - The Staircase, with its spiral.
+   - Then aligned grids stage 1: the mesh converter turns its grid to suit
+     the mesh, before the statues of phase 9 are made from meshes
+     (aligned-grids.md).
+   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
+     on grids of their own (aligned-grids.md).
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
 10. **The Victorian mansion,** after the interview and once the strategy
