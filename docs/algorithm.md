@@ -3239,14 +3239,18 @@ A form joined into a lawn asks how far a place is from the lawn's bricks
 
 ##### A lawn saved before
 
-The form is kept as it was, in the same words, so a lawn saved when
-grass was fitted opens. Its ground is the same ground, and it has no
+(A save from before the save format had a version, 2026-11-17, is now
+refused whole, a lawn's among them. This records what the change did to
+a lawn while such saves were still read.)
+
+The form was kept as it was, in the same words, so a lawn saved when
+grass was fitted opened. Its ground is the same ground, and it has no
 cliffs, since the number that sets them was 0 in every lawn saved
 before. A lawn saved with two pond levels has its raised ponds each at
 its own height now, where they shared the lowest, and its streams are
 three cells wide where they were six. Its paint had eight colours, and
-is given the six for cliffs and white water from the set its eight
-belong to (`paint::with_cliffs`). Its blades are the
+was given the six for cliffs and white water from the set its eight
+belonged to. Its blades are the
 same number of tufts on the same grid, and each is in another place with
 another height, since their numbers are worked out differently. Its
 reeds are thinner in the stem and stand in other places along the same

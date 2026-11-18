@@ -49,7 +49,8 @@ pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
     world.meta.bundle.description = describe(forms);
     // Forms whose grid is at an angle go on that grid, frozen where it
     // stands: one grid for all the forms that share it. (That the game takes
-    // such a prefab from the clipboard was tried with `tilted_trial`.)
+    // such a prefab from the clipboard was tried with a trial file, before
+    // the editor turned forms freely.)
     // (asked once of each form, not once of each brick: a plant is grown again to answer)
     let stuffs: Vec<Box<dyn Fn(&brickloft_core::shapes::CellBrick) -> Stuff>> = forms.iter().map(|f| stuff_of(&f.0)).collect();
     let stuff = |form: usize, cell: &brickloft_core::shapes::CellBrick| stuffs.get(form).map_or(Stuff::Solid, |of| of(cell));
@@ -81,7 +82,6 @@ pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
     Ok(world)
 }
 
-/// One of the editor's bricks as the file has it.
 /// What a brick of a form is to the game, beyond its shape and colour.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stuff {
@@ -251,95 +251,62 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
     Box::new(move |cell| made.get(&(cell.mask, cell.min, cell.ext)).copied().unwrap_or(Stuff::Solid))
 }
 
+/// One of the editor's bricks as the file has it.
 fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: Option<[u8; 3]>, place: [i32; 3], stuff: Stuff) -> Result<Brick, String> {
-    {
-        let placed = solver.place(cell).ok_or_else(|| format!("no brick fits the piece at {:?}", cell.min))?;
-        // a brick's size in the file is its half-extent in game units, which
-        // for a microbrick is its size in cells
-        let size = placed.size.map(|s| u16::try_from(s).ok().filter(|s| *s >= 1));
-        let [Some(x), Some(y), Some(z)] = size else {
-            return Err(format!("the piece at {:?} is too large for one brick", cell.min));
-        };
-        let [r, g, b] = colour.unwrap_or(UNPAINTED);
-        // the game numbers orientations as direction * 4 + rotation
-        let direction = [Direction::XPositive, Direction::XNegative, Direction::YPositive, Direction::YNegative, Direction::ZPositive, Direction::ZNegative][placed.orientation as usize / 4];
-        let rotation = [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270][placed.orientation as usize % 4];
-        let brick = Brick {
-            asset: BrickType::Procedural { asset: BString::str(asset(placed.kind)), size: BrickSize { x, y, z } },
-            // a brick's centre in units: its cells', and where its form stands
-            position: (placed.pos[0] + place[0], placed.pos[1] + place[1], placed.pos[2] + place[2]).into(),
-            direction,
-            rotation,
-            color: Color::new(r, g, b),
-            // A blade stops nothing of the player's, no weapon and no
-            // physics object, and can still be pointed at. Water stops
-            // nothing at all, pointing included, so that what lies in a
-            // pond can be reached through it.
-            collision: match stuff {
-                Stuff::Solid | Stuff::Ice | Stuff::Metal | Stuff::Lamp | Stuff::Glow => Collision::default(),
-                Stuff::Blade => Collision { player: false, weapon: false, physics: false, ..Collision::default() },
-                Stuff::Water => Collision { player: false, weapon: false, physics: false, interact: false, ..Collision::default() },
-            },
-            // Water is the game's glass. No brick or material of the
-            // game's is water that this file's writer knows of (its
-            // materials are plastic, glass, translucent plastic, glow,
-            // metallic and hologram). A material has an intensity from 0
-            // to 10, kept in the fourth byte of the brick's colour, 5
-            // unless said; 6 is the 0.6 asked for. Whether more is more
-            // see-through or less on glass is not something the writer's
-            // source says.
-            // Ice is the same glass at 3: by the reading that makes water's
-            // 6 a transparency of 0.6, half as see-through.
-            // A dressed pine's baubles, tinsel and star are the game's metallic material, and its lights the glowing one.
-            material: match stuff {
-                Stuff::Water | Stuff::Ice => brdb::assets::materials::GLASS,
-                Stuff::Metal => brdb::assets::materials::METALLIC,
-                Stuff::Lamp | Stuff::Glow => brdb::assets::materials::GLOW,
-                _ => brdb::assets::materials::PLASTIC,
-            },
-            material_intensity: match stuff {
-                Stuff::Water => WATER_INTENSITY,
-                Stuff::Ice => ICE_INTENSITY,
-                // (as bright as a glowing brick goes)
-                Stuff::Lamp | Stuff::Glow => 10,
-                _ => 5,
-            },
-            ..Default::default()
-        };
-        Ok(if stuff == Stuff::Lamp { brick.with_component(lamp_light()) } else { brick })
-    }
-}
-
-/// A trial file for brick grids at an angle: a flat ring on the world's own
-/// grid, and an arch on a second grid of its own, frozen in place and
-/// tilted 30 degrees about x and then 20 about z.
-///
-/// The game keeps bricks on grids, and a grid other than the world's can
-/// stand at any angle. Whether a prefab holding such a grid can be pasted
-/// from the clipboard as one of bricks alone can is what this file is for
-/// finding out, before the editor is built to turn forms freely.
-pub fn tilted_trial() -> Result<Vec<u8>, String> {
-    use brickloft_core::spec::{build, Form, Spec};
-    use brickloft_core::DVec3;
-    let solver = Solver::new(&Models::default());
-    let mut world = World::new();
-    world.register_all_components();
-    let ring = build(&Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 14.0, thick: 3.0, ..Spec::default() })?;
-    for cell in &ring.bricks {
-        world.bricks.push(brick_for(&solver, cell, Some([90, 150, 220]), [0; 3], Stuff::Solid)?);
-    }
-    let arch = build(&Spec { points: vec![DVec3::new(-7.5, 0.5, 0.5), DVec3::new(8.5, 0.5, 0.5)], thick: 3.0, depth: 3, ..Spec::default() })?;
-    let on_grid: Vec<Brick> = arch.bricks.iter().map(|cell| brick_for(&solver, cell, Some([230, 150, 60]), [0; 3], Stuff::Solid)).collect::<Result<_, _>>()?;
-    // a quarter of a turn is two halves: the turn about x, then the turn about z
-    let (half_x, half_z) = (15f32.to_radians(), 10f32.to_radians());
-    let (about_x, about_z) = ([half_x.sin(), 0.0, 0.0, half_x.cos()], [0.0, 0.0, half_z.sin(), half_z.cos()]);
-    // the product of two quaternions (x, y, z, w): https://en.wikipedia.org/wiki/Quaternion#Hamilton_product
-    let both = |a: [f32; 4], b: [f32; 4]| [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
-    let [x, y, z, w] = both(about_z, about_x);
-    let grid = brdb::Entity { frozen: true, location: (0.0, 0.0, 60.0).into(), rotation: brdb::Quat4f { x, y, z, w }, ..Default::default() };
-    world.add_brick_grid(grid, on_grid);
-    world.make_prefab();
-    world.to_brz_vec().map_err(|e| e.to_string())
+    let placed = solver.place(cell).ok_or_else(|| format!("no brick fits the piece at {:?}", cell.min))?;
+    // a brick's size in the file is its half-extent in game units, which
+    // for a microbrick is its size in cells
+    let size = placed.size.map(|s| u16::try_from(s).ok().filter(|s| *s >= 1));
+    let [Some(x), Some(y), Some(z)] = size else {
+        return Err(format!("the piece at {:?} is too large for one brick", cell.min));
+    };
+    let [r, g, b] = colour.unwrap_or(UNPAINTED);
+    // the game numbers orientations as direction * 4 + rotation
+    let direction = [Direction::XPositive, Direction::XNegative, Direction::YPositive, Direction::YNegative, Direction::ZPositive, Direction::ZNegative][placed.orientation as usize / 4];
+    let rotation = [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270][placed.orientation as usize % 4];
+    let brick = Brick {
+        asset: BrickType::Procedural { asset: BString::str(asset(placed.kind)), size: BrickSize { x, y, z } },
+        // a brick's centre in units: its cells', and where its form stands
+        position: (placed.pos[0] + place[0], placed.pos[1] + place[1], placed.pos[2] + place[2]).into(),
+        direction,
+        rotation,
+        color: Color::new(r, g, b),
+        // A blade stops nothing of the player's, no weapon and no
+        // physics object, and can still be pointed at. Water stops
+        // nothing at all, pointing included, so that what lies in a
+        // pond can be reached through it.
+        collision: match stuff {
+            Stuff::Solid | Stuff::Ice | Stuff::Metal | Stuff::Lamp | Stuff::Glow => Collision::default(),
+            Stuff::Blade => Collision { player: false, weapon: false, physics: false, ..Collision::default() },
+            Stuff::Water => Collision { player: false, weapon: false, physics: false, interact: false, ..Collision::default() },
+        },
+        // Water is the game's glass. No brick or material of the
+        // game's is water that this file's writer knows of (its
+        // materials are plastic, glass, translucent plastic, glow,
+        // metallic and hologram). A material has an intensity from 0
+        // to 10, kept in the fourth byte of the brick's colour, 5
+        // unless said; 6 is the 0.6 asked for. Whether more is more
+        // see-through or less on glass is not something the writer's
+        // source says.
+        // Ice is the same glass at 3: by the reading that makes water's
+        // 6 a transparency of 0.6, half as see-through.
+        // A dressed pine's baubles, tinsel and star are the game's metallic material, and its lights the glowing one.
+        material: match stuff {
+            Stuff::Water | Stuff::Ice => brdb::assets::materials::GLASS,
+            Stuff::Metal => brdb::assets::materials::METALLIC,
+            Stuff::Lamp | Stuff::Glow => brdb::assets::materials::GLOW,
+            _ => brdb::assets::materials::PLASTIC,
+        },
+        material_intensity: match stuff {
+            Stuff::Water => WATER_INTENSITY,
+            Stuff::Ice => ICE_INTENSITY,
+            // (as bright as a glowing brick goes)
+            Stuff::Lamp | Stuff::Glow => 10,
+            _ => 5,
+        },
+        ..Default::default()
+    };
+    Ok(if stuff == Stuff::Lamp { brick.with_component(lamp_light()) } else { brick })
 }
 
 /// Write the workspace to `brickloft-build.brz` in the program's temporary
@@ -397,7 +364,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Placed>, String> {
         let more = foreign.len().saturating_sub(6);
         foreign.truncate(6);
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        return Err(format!("it holds bricks this editor does not have: {}{more}. Only the five microbricks can be shown.", foreign.join(", ")));
+        return Err(format!("it holds bricks this editor does not have: {}{more}. Only the microbricks this editor builds with can be shown.", foreign.join(", ")));
     }
     let bundle = file.bundle_json().map_err(|e| format!("its description cannot be read ({e})"))?;
     let forms = forms_in(&bundle.description)?;
@@ -450,17 +417,6 @@ mod tests {
     use crate::paint::Paint;
     use brickloft_core::shapes::{all_masks, CellBrick};
     use brdb::{BrFsReader, Brz, IntoReader};
-
-    #[test]
-    fn the_tilted_trial_is_a_file_with_two_grids_of_bricks() {
-        let bytes = tilted_trial().unwrap();
-        let archive = Brz::read_slice(&bytes).unwrap().into_reader();
-        // the ring on the world's grid, and the arch on one of its own
-        let grids = archive.brick_chunk_index(1).map(|c| c.len()).unwrap_or(0);
-        assert!(archive.brick_chunk_index(1).is_ok(), "the world's grid is missing");
-        assert!(grids > 0);
-        assert!(archive.entity_chunk_index().unwrap().len() >= 1, "no second grid");
-    }
 
     /// Read back out of the file itself, chunk by chunk: what the game is given.
     #[test]

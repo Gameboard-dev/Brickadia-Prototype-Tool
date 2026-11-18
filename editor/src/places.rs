@@ -49,12 +49,6 @@ pub fn imports() -> Result<PathBuf, String> {
     Ok(home()?.join("Documents").join(OURS).join("imports"))
 }
 
-/// Where saved forms were kept while the program was called omegga-arcs,
-/// for `store` to bring them from.
-pub fn forms_once_at() -> Option<PathBuf> {
-    Some(home().ok()?.join("Documents").join("omegga-arcs").join("forms"))
-}
-
 /// Where screenshots and GIF recordings go, made if it is not there.
 pub fn screenshots() -> Result<PathBuf, String> {
     made(home()?.join("Pictures").join(OURS))

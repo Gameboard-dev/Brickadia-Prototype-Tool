@@ -385,7 +385,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 for (axis, name) in ["X", "Y", "Z"].iter().enumerate().filter(|(axis, _)| *axis != s.plane.min(2)) {
                     helped(ui, help("stretch_circle"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
                 }
-                // (a circle from before, deepened across its plane, is as round as its Thickness makes it from the next change on)
+                // (none across its plane: a change of Facing would otherwise leave the stretch it had within the old plane across the new one)
                 s.stretch[s.plane.min(2)] = 1.0;
             }
             CUBE => {
@@ -477,7 +477,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
-            // (nor is a rule program, which is its grid's cells)
             TREE | FURNITURE | MAZE | IMPORTED => {}
             _ => {
                 helped(ui, help("fill_curve"), |ui| ui.checkbox(&mut s.fill, "Fill the area the curve encloses"));
@@ -564,7 +563,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // (not a tree, which is no one's mirror image, nor a maze, which would then have two ways through; they can still be flipped)
         // (nor furniture: a bookcase's carcass is its own mirror image already, and its books are not meant to be)
         // (nor a mesh: it is fitted from its triangles, and half of it mirrored would be another mesh)
-        // (nor a rule program, whose bricks are its grid's and are neither mirrored nor flipped: it can still be turned)
         if !matches!(state.form, TREE | FURNITURE | MAZE | IMPORTED) {
             ui.horizontal(|ui| {
                 ui.label("Mirror").on_hover_text(help("mirror"));
@@ -1278,8 +1276,8 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
 }
 
-/// The controls of a piece of furniture: its kind, its style, its
-/// colours, its three sizes, and the settings of its kind.
+/// The controls of a piece of furniture: its kind, its colours, its
+/// three sizes, and the settings of its kind.
 fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::furniture::{settings, Field, Kind, GROUPS, KINDS, LEAST_BAY, LEAST_SPACING, MOST_BOARD, MOST_PLINTH, MOST_SHELVES};
     let titled = |kind: Kind| GROUPS.iter().flat_map(|group| group.1.iter()).find(|k| k.0 == kind).map_or("", |k| k.1);
@@ -1701,7 +1699,7 @@ mod tests {
     fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
         let written: BTreeMap<String, String> = serde_json::from_str(include_str!("help.json")).expect("help.json is not a list of names and sentences");
         // the names this file asks for: whatever follows `help("`, up to the next quote
-        // (in this file and in the ones that lay out a mesh's settings and a rule program's, which use the same explanations)
+        // (in this file and in the one that lays out a mesh's settings, which uses the same explanations)
         let asked: BTreeSet<&str> = concat!(include_str!("panel.rs"), include_str!("import/panel.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
         assert!(asked.len() > 50, "only {} names were found: the search for them is broken", asked.len());
         for name in &asked {

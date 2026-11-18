@@ -104,16 +104,6 @@ In a section drawing, `#` is brick and form, `O` is brick outside the form,
 
 `core/src/report.rs` documents the format.
 
-## The grid-at-an-angle trial
-
-```sh
-cargo run -p brickloft-editor --example grid_trial
-```
-
-writes `brickloft-grid-trial.brz`: a flat ring on the world's grid and an arch on
-a second grid tilted 30° and 20°. It was written to find out whether the
-game accepts a prefab with a tilted grid from the clipboard (it does).
-
 ## Layout of the code
 
 ```

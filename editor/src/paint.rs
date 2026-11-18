@@ -34,7 +34,7 @@ const STEPS: f64 = 6.0;
 #[derive(Clone, PartialEq, Debug)]
 pub struct Paint {
     pub mode: Mode,
-    /// one to four colours, as sRGB bytes
+    /// the colours, as sRGB bytes: one to [`MOST_COLOURS`]
     pub colours: Vec<[u8; 3]>,
     /// the direction a blend or stripes run in: 0, 1, 2 for x, y, z
     pub axis: usize,
@@ -514,25 +514,6 @@ pub fn furniture_paint(f: &brickloft_core::furniture::Furniture) -> &'static [[u
 /// The colours a mosaic of a style starts in.
 pub fn palette(style: &str) -> &'static [[u8; 3]] {
     palettes(style)[0]
-}
-
-/// Give a lawn saved before it had cliffs the colours its cliffs and
-/// falls are painted in.
-///
-/// A lawn's parts were eight and its paint had eight colours. A part
-/// numbered past a paint's colours goes round them again
-/// (`brickloft_core::pattern::colour_of`), so in such a paint rock would
-/// be the green of a blade and the white water under a fall the colour
-/// of sand. The six colours added are those of the set its eight are the
-/// start of, or, for colours of the user's own, of the first set.
-pub fn with_cliffs(spec: &brickloft_core::spec::Spec, paint: &mut Paint) {
-    let grass = spec.form == brickloft_core::spec::Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass;
-    if !grass || paint.mode != Mode::Pattern || paint.colours.len() != USUAL_COLOURS {
-        return;
-    }
-    let sets = palettes("grass");
-    let set = sets.iter().find(|set| set[..USUAL_COLOURS] == paint.colours[..]).unwrap_or(&sets[0]);
-    paint.colours.extend_from_slice(&set[USUAL_COLOURS..]);
 }
 
 /// The most colours a paint may have: one for each number a form may

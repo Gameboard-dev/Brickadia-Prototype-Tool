@@ -44,7 +44,7 @@
 use crate::paint::{Mode, Paint};
 use crate::state::{out_of_grid, Leg, Placed, State};
 use brickloft_core::DVec3;
-use brickloft_core::report::{parse_spec, spec_text};
+use brickloft_core::report::spec_text;
 use brickloft_core::spec::Spec;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
@@ -530,12 +530,11 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
         };
         text += &format!("{key} = {value}\n");
     }
-    let mut spec = parse_spec(&text)?;
     // A form of a mesh says which mesh by its name in the imports folder, and nothing reaches here that is not a name
     // of that folder's own shape: the parser refuses the rest (`brickloft_core::mesh::Import::named`). The mesh is found
     // by that name. A name with no file behind it leaves the form without a mesh, and it is then refused where every
     // change is refused that cannot be built.
-    crate::import::attach(&mut spec);
+    let spec = crate::store::read_form(&text)?;
     if spec.points.len() > MAX_POINTS || spec.pulls.len() > crate::state::most_pulls(&spec) {
         return Err(format!("a form takes at most {MAX_POINTS} points and {} added points", crate::state::most_pulls(&spec)));
     }

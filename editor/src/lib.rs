@@ -241,6 +241,8 @@ pub fn run_form(form: usize, claude: bool) {
     let mut shown_gap = f64::NAN;
 
     let mut state = State::new();
+    // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
+    state.list_saved();
     state.claude_on = claude;
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
@@ -297,7 +299,7 @@ pub fn run_form(form: usize, claude: bool) {
         // handles take the mouse before the camera does
         for event in frame.events.iter_mut() {
             match event {
-                // Shift + right click on a point that was added takes it off again
+                // Alt + right click on a point that was added takes it off again
                 Event::MousePress { button: MouseButton::Right, position, modifiers, handled, .. } if !*handled && modifiers.alt => {
                     if let Ok(Some(hit)) = pick(&context, &camera, *position, &handle_mesh, Cull::Back) {
                         if let Some((Handle::Pull(which), _)) = shown_handles.get(hit.instance_id as usize) {

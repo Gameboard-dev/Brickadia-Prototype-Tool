@@ -8,9 +8,7 @@ use brickloft_core::shapes::CellBrick;
 use brickloft_core::spec::{build, snap, Built, Form, Spec};
 use brickloft_core::DVec3;
 
-/// The forms on offer, in menu order. `Form` itself carries the arch type,
-/// so the menu works on this index and the arch type is kept beside it.
-/// The forms in the menu. A torus is the Circle as a round tube, and an arc
+/// The forms in the menu, in its order. A torus is the Circle as a round tube, and an arc
 /// through three points is an Arch with three, so neither has an entry.
 pub const FORMS: [&str; 12] = ["Arch", "Circle", "Spline", "Bézier", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Furniture", "Maze", "Imported"];
 
@@ -35,8 +33,6 @@ pub const MAZE: usize = 10;
 // (Last, as the newest. Its place may change like any other's: a save says `imported`.)
 pub const IMPORTED: usize = 11;
 
-/// Most points an arch may have: two feet and up to six between.
-pub const ARCH_POINTS: usize = 8;
 pub const ARCHES: [(&str, ArchType); 6] = [
     ("Round", ArchType::Round),
     ("Pointed", ArchType::Pointed),
@@ -425,7 +421,6 @@ pub struct State {
     pub save_name: String,
     pub new_folder: String,
     pub store_note: String,
-    /// the path typed for a mesh file to open (see [`State::open_mesh`])
     /// the folders and the chosen folder's forms, read when they may have
     /// changed and not on every frame
     pub folders: Vec<String>,
@@ -686,7 +681,9 @@ impl State {
         state.spec.grain = 0;
         state.spec.budget = 2500;
         state.preset();
-        state.list_saved();
+        // (The saved forms are not listed here but by the window, before its
+        // first frame: see `lib::run_form`. Tests make a `State` by the
+        // hundred, and each one listed a folder in the user's home.)
         state
     }
 
@@ -1439,7 +1436,8 @@ impl State {
         // appeared beside the first and was sent to the graphics card
         // before the cube took its place.
         self.build_ms = 0.0;
-        // a torus saved by an earlier version: the same thing under its new name
+        // A torus as MCP may still name one (the core reads `form = torus`):
+        // the Circle as a round tube, which is what it is in the menu.
         if spec.form == Form::Torus {
             (spec.form, spec.tube, spec.fill) = (Form::Circle, true, false);
         }
@@ -1465,7 +1463,7 @@ impl State {
             self.build_ms = 4.0 * SLOW_BUILD_MS;
         }
         self.spec = spec;
-        // (a hedge saved before it had a line is given the line it was)
+        // (a hedge given one point, as MCP may give one, is given its line)
         self.lay_tree();
     }
 
@@ -1752,7 +1750,9 @@ impl State {
     /// A hedge had one point and a length worked out from its thickness,
     /// so that making it thicker made it longer (see
     /// `brickloft_core::spec::tree_lay`). Its ends are dots now, and its
-    /// length is where they are.
+    /// length is where they are. A hedge given one point and a stretch
+    /// along x is laid as long as that says: MCP's `add_form` and
+    /// `update_form` take a hedge that way (see `mcp_tools.json`).
     fn lay_tree(&mut self) {
         use brickloft_core::tree::{Kind, Tree};
         if self.form != TREE {
@@ -1762,7 +1762,7 @@ impl State {
         let at = self.spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
         if Tree::lies_along(kind) {
             if self.spec.points.len() < 2 {
-                // (as long as it was, if it was stretched; else three times its thickness, or for grass a patch a little longer than wide)
+                // (as long as its stretch says, as MCP gives it; else three times its thickness, or for grass a patch a little longer than wide)
                 let long = if self.spec.stretch.x > 1.0 { self.spec.radius * self.spec.stretch.x } else if kind == Kind::Grass { 30.0 } else { (self.spec.radius * brickloft_core::tree::HEDGE_LENGTH).round() };
                 self.spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
             }
@@ -1851,7 +1851,7 @@ impl State {
         self.spec.tree = Tree { seed: self.spec.tree.seed, ..Tree::of(kind) };
         // (A new lawn has cliffs where its ground is made steep, at the
         // middle setting; the number is one a pine keeps its baubles in.
-        // A lawn saved before there were cliffs has 0 there and none.)
+        // MCP's lawn has none unless asked: see `mcp_tools.json`.)
         if kind == brickloft_core::tree::Kind::Grass {
             self.spec.tree.baubles = 2;
         }
@@ -2812,7 +2812,6 @@ impl State {
         // the form's own points are where they would be if it stood at the origin
         let standing = self.standing();
         let (hit, at) = if handle == Handle::Move { (hit, at) } else { (hit - standing, at - standing) };
-        let _ = at;
         match handle {
             Handle::Point(i) => {
                 let mut to = DVec3::new(step(hit.x), step(hit.y), step(hit.z));
@@ -2868,15 +2867,8 @@ impl State {
         }
     }
 
-    pub fn can_add_points(&self) -> bool {
-        matches!(self.form, ARCH | SPLINE | BEZIER | REVOLVE)
-    }
-
-    /// Add a point. To an arch, between its feet: the first at its crown,
-    /// each one after half way between the last two, so that the feet stay
-    /// its ends. To the other curves, a little beyond the last.
-    /// Whether points can be added to the form to pull it out of shape.
-    /// Every form on offer takes them.
+    /// Whether points can be added to the form to pull it out of shape
+    /// (Alt + click).
     pub fn can_pull(&self) -> bool {
         // (but a tree, which is grown and not drawn; a hedge and reeds are bent by them as a curve is, and grass's ground is raised)
         // (nor a maze, whose walls are where its cells are)
@@ -2939,47 +2931,10 @@ impl State {
         self.form == TREE && self.spec.tree.kind == brickloft_core::tree::Kind::Grass
     }
 
-    /// Take off the point added last.
-    pub fn remove_pull(&mut self) {
-        self.spec.pulls.pop();
-    }
-
-    /// Take off one added point, by its number: Shift + right click on it.
+    /// Take off one added point, by its number: Alt + right click on it.
     pub fn remove_pull_at(&mut self, which: usize) {
         if which < self.spec.pulls.len() {
             self.spec.pulls.remove(which);
-        }
-    }
-
-    pub fn add_point(&mut self) {
-        let grid = |q: DVec3| DVec3::new(q.x.floor() + 0.5, q.y.floor() + 0.5, q.z.floor() + 0.5);
-        if self.form == ARCH {
-            let n = self.spec.points.len();
-            if n >= ARCH_POINTS || n < 2 {
-                return;
-            }
-            let p = &self.spec.points;
-            let between = if n == 2 { (p[0] + p[1]) / 2.0 + DVec3::Z * self.arch_rise() } else { (p[n - 2] + p[n - 1]) / 2.0 };
-            self.spec.points.insert(n - 1, grid(between));
-            return;
-        }
-        let p = &mut self.spec.points;
-        let n = p.len();
-        let step = if n >= 2 { p[n - 1] - p[n - 2] } else { DVec3::new(4.0, 0.0, 0.0) };
-        let next = p[n - 1] + step.clamp_length(2.0, 6.0);
-        p.push(grid(next));
-        if self.form == BEZIER {
-            self.spec.weights.resize(self.spec.points.len(), 1.0);
-        }
-    }
-
-    /// Take a point away: from an arch the last one between its feet, from
-    /// the other curves the last. Two always stay.
-    pub fn remove_point(&mut self) {
-        let n = self.spec.points.len();
-        if n > 2 {
-            self.spec.points.remove(if self.form == ARCH { n - 2 } else { n - 1 });
-            self.spec.weights.truncate(self.spec.points.len());
         }
     }
 }
@@ -3098,42 +3053,25 @@ mod tests {
         }
     }
 
-    /// From saved reports: a 2-thick ring of radius 12.5 came out with its
-    /// walls half a cell off the grid, and best fit had to move it to radius
-    /// 13 or 12. A ring is now set on the grid whatever its radius.
     #[test]
-    fn an_arch_takes_more_points_and_gives_them_back() {
+    fn an_arc_through_three_points_opens_as_an_arch_with_three() {
+        // (as a save or MCP gives one: the panel has no way to add a point the form is drawn through)
         let mut state = State::new();
         state.form = ARCH;
         state.preset();
         let feet = state.spec.points.clone();
         assert!(state.has_rise() && matches!(state.full_spec().form, Form::Arch(_)));
-        // a third point goes in at the crown, and the arch is the arc through all three
-        state.add_point();
-        assert_eq!(state.spec.points.len(), 3);
-        assert_eq!((state.spec.points[0], state.spec.points[2]), (feet[0], feet[1]));
-        assert!(state.spec.points[1].z > feet[0].z + 4.0 && state.spec.points[1].x.abs() < 1.0);
-        assert!(!state.has_rise() && state.full_spec().form == Form::Arc);
-        assert!(state.refresh(|| 0.0) && state.problem.is_none());
-        // more make it the curve through them all, up to the limit, with the feet still its ends
-        for _ in 0..10 {
-            state.add_point();
-        }
-        assert_eq!(state.spec.points.len(), ARCH_POINTS);
-        assert_eq!((state.spec.points[0], state.spec.points[ARCH_POINTS - 1]), (feet[0], feet[1]));
-        assert_eq!(state.full_spec().form, Form::Spline);
-        assert!(state.handles().iter().all(|(h, _)| *h != Handle::Rise));
-        // and taken away again, down to the two feet
-        for _ in 0..10 {
-            state.remove_point();
-        }
-        assert_eq!(state.spec.points, feet);
-        // a saved arc opens as an arch with three points
         let mut arc = state.full_spec();
         arc.form = Form::Arc;
         arc.points.insert(1, cell(0.0, 0.0, 6.0));
         state.load_spec(arc);
-        assert_eq!((state.form, state.spec.points.len()), (ARCH, 3));
+        assert_eq!((state.form, state.spec.points.len(), state.spec.points[0], state.spec.points[2]), (ARCH, 3, feet[0], feet[1]));
+        assert!(!state.has_rise() && state.full_spec().form == Form::Arc);
+        assert!(state.refresh(|| 0.0) && state.problem.is_none());
+        // and with more, the curve through them all
+        state.spec.points.insert(2, cell(4.0, 0.0, 4.0));
+        assert_eq!(state.full_spec().form, Form::Spline);
+        assert!(state.handles().iter().all(|(h, _)| *h != Handle::Rise));
     }
 
     #[test]
@@ -3266,7 +3204,7 @@ mod tests {
         state.remove_pull_at(7);
         assert_eq!(state.spec.pulls, vec![first]);
         // taken off again, it is round again; and a solid has no such points
-        state.remove_pull();
+        state.remove_pull_at(0);
         state.refresh(|| 0.0);
         assert_eq!(far(&state, out), top_before);
         // a sphere takes a point where its surface is clicked, and bulges there
@@ -3504,7 +3442,7 @@ mod tests {
         let on = state.built.path[state.built.path.len() / 4];
         let added = state.add_pull(on + state.standing()).expect("no point could be added to a hedge");
         assert_eq!(added, Handle::Pull(0));
-        // a hedge saved before it had a line: one point and a stretch. It opens as long as it was, with its ends as dots.
+        // a hedge given one point and a stretch, as MCP may give one: it is laid as long as the stretch says, with its ends as dots
         let old = Spec { form: Form::Tree, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, rise: Some(30.0), stretch: DVec3::new(6.0, 1.0, 1.0), tree: brickloft_core::tree::Tree::of(Kind::Hedge), ..Spec::default() };
         state.load_spec(old);
         assert_eq!((state.spec.points.len(), state.spec.points[2].x - state.spec.points[0].x, state.spec.stretch), (3, 120.0, DVec3::ONE));

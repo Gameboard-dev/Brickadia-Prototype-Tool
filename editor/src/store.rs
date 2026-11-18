@@ -25,21 +25,39 @@
 //! that half-understands an old file gives a form that is not what was
 //! saved, and every such rule is code kept for files that grow fewer.
 //! Before saves were prefabs they were text files of one form's settings,
-//! `<name>.txt`. Those are still listed, and refused as any old save is.
+//! `<name>.txt`. Those are not listed: only `.brz` files are saves now
+//! (the user's choice, 2026-11-18), and a text file left in a folder is
+//! the user's to keep or delete.
 //!
 //! Folder and form names come from a text box, and on the desktop they
 //! become part of a file path, so only [`clean`] names are ever used.
 
 use crate::paint::{Mode, Paint};
-
-/// The way of colouring each number in a saved form stands for. A save
-/// holds the number, so the list keeps its length and order for good. 3
-/// was a speckled blend and 4 each piece its own colour, which the
-/// editor no longer has: a save that used them opens as the nearest
-/// thing, a blend and the pattern's own colours.
-const SAVED_MODES: [Mode; 6] = [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Blend, Mode::Pattern, Mode::Pattern];
 use crate::state::{Painted, Placed};
 use brickloft_core::report::{parse_spec, spec_text};
+use brickloft_core::spec::Spec;
+
+/// The number a save writes for a way of colouring. A save holds the
+/// number, so each keeps its number for good. 3 was a speckled blend and 5
+/// each piece its own colour. No save of this format holds either (both
+/// went before the version line came in, and `describe` wrote 1 and 4 for
+/// what they were read as), so they are refused as any number this editor
+/// has no colouring for is, and are not given out again. A `match` and
+/// not a list, so that a colouring added to [`Mode`] does not build until
+/// it has a number.
+fn saved_number(mode: Mode) -> usize {
+    match mode {
+        Mode::Solid => 0,
+        Mode::Blend => 1,
+        Mode::Stripes => 2,
+        Mode::Pattern => 4,
+    }
+}
+
+/// The reverse of [`saved_number`].
+fn saved_mode(number: usize) -> Option<Mode> {
+    [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Pattern].into_iter().find(|mode| saved_number(*mode) == number)
+}
 
 /// The line that begins each form in a file's description. (It keeps the
 /// program's first name, as do the names a browser keeps saves under below:
@@ -64,7 +82,7 @@ const VERSION_LINE: &str = "[brickloft save ";
 pub fn describe(forms: &[Placed]) -> String {
     let mut text = format!("{VERSION_LINE}{VERSION}]\n");
     for (spec, paint, place) in forms {
-        let mode = SAVED_MODES.iter().position(|m| *m == paint.mode).unwrap_or(0);
+        let mode = saved_number(paint.mode);
         let colours: Vec<String> = paint.colours.iter().map(|c| format!("{},{},{}", c[0], c[1], c[2])).collect();
         text += &format!("{FORM}\nplace {} {} {}\npaint {mode} {} {} {}\n{}", place[0], place[1], place[2], paint.axis, paint.width, colours.join(" "), spec_text(spec));
     }
@@ -85,15 +103,10 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
         _ => return Err("it was saved by an earlier version of Brickloft, whose saves this version does not open. Open it in that version.".into()),
     }
     for part in description.split(FORM).skip(1) {
-        // where it stands, in units; a file from before forms had a place has none
-        let part = part.trim_start();
-        let (place, part) = match part.strip_prefix("place ").and_then(|rest| rest.split_once('\n')) {
-            Some((line, rest)) => {
-                let units: Vec<i32> = line.split_whitespace().filter_map(|v| v.parse().ok()).collect();
-                (<[i32; 3]>::try_from(units).map_err(|_| "where a form stands cannot be read")?.map(|u| u.clamp(-800, 800)), rest)
-            }
-            None => ([0; 3], part),
-        };
+        // where it stands, in units: `describe` always writes it
+        let (line, part) = part.trim_start().strip_prefix("place ").and_then(|rest| rest.split_once('\n')).ok_or("a form in it does not say where it stands")?;
+        let units: Vec<i32> = line.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let place = <[i32; 3]>::try_from(units).map_err(|_| "where a form stands cannot be read")?.map(|u| u.clamp(-800, 800));
         let (first, spec) = part.split_once('\n').ok_or("a form in it is cut short")?;
         let mut words = first.strip_prefix("paint ").ok_or("a form in it has no colours")?.split_whitespace();
         let mut number = || words.next().and_then(|w| w.parse::<usize>().ok());
@@ -106,14 +119,24 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
             .collect();
         // (as many as a paint may have: four was the most until a pattern could have eight, and a form in a pattern's eight colours could then be copied and not pasted)
         let colours = colours.filter(|c| c.len() <= crate::paint::MOST_COLOURS).ok_or("a form's colours cannot be read")?;
-        let mut paint = Paint { mode: *SAVED_MODES.get(mode).ok_or("a form's colouring is not one this editor has")?, colours, axis: axis.min(2), width: width.clamp(1, 1000) as i32 };
-        let mut spec = parse_spec(spec)?;
-        // (a form of a mesh says only the mesh's name: the mesh is found in the imports folder, if it is there)
-        crate::import::attach(&mut spec);
-        crate::paint::with_cliffs(&spec, &mut paint);
-        forms.push((spec, paint, place));
+        let paint = Paint { mode: saved_mode(mode).ok_or("a form's colouring is not one this editor has")?, colours, axis: axis.min(2), width: width.clamp(1, 1000) as i32 };
+        forms.push((read_form(spec)?, paint, place));
     }
     Ok(forms)
+}
+
+/// A form's settings from the text a save keeps them in, with its mesh
+/// found if it is a mesh's (a form of a mesh says only the mesh's name: the
+/// mesh is found in the imports folder, if it is there).
+///
+/// The one way the editor reads a form's text, for a save and for MCP
+/// alike, so that what the reader's errors become is decided here and
+/// nowhere else: `to_string` serves the reader's `String` and any error
+/// type of its own with a `Display`.
+pub fn read_form(text: &str) -> Result<Spec, String> {
+    let mut spec = parse_spec(text).map_err(|e| e.to_string())?;
+    crate::import::attach(&mut spec);
+    Ok(spec)
 }
 
 /// The workspace as the bytes of a save.
@@ -192,31 +215,17 @@ mod files {
     /// Where saves are kept: see `places`. With no home folder to put them
     /// in, a folder that cannot exist, so that nothing is listed and a save
     /// says why it failed.
+    ///
+    /// (Saves found where the program kept them under its earlier names,
+    /// `arcs-forms` and `Documents/omegga-arcs`, were once copied here.
+    /// Every one is of an earlier save format and is refused when opened,
+    /// so the copying went with the other rules kept for old saves.)
     fn root() -> PathBuf {
-        let Ok(root) = crate::places::forms() else { return PathBuf::new().join("\0no home folder") };
-        // Saves have been kept in two other places: `arcs-forms` beside
-        // where the program was started, and then `Documents/omegga-arcs`,
-        // which was the program's name. The first time the present folder
-        // is wanted, saves found in the later of those are copied over (and
-        // left where they were), so that neither move loses anyone's forms.
-        let before = [crate::places::forms_once_at(), Some(std::env::current_dir().unwrap_or_default().join("arcs-forms"))];
-        if let Some(old) = before.into_iter().flatten().find(|old| old.is_dir()).filter(|_| !root.exists()) {
-            for folder in names(old.clone(), true) {
-                let (from, to) = (old.join(&folder), root.join(&folder));
-                if std::fs::create_dir_all(&to).is_ok() {
-                    for name in names(from.clone(), false) {
-                        for ext in ["brz", "txt"] {
-                            let _ = std::fs::copy(from.join(format!("{name}.{ext}")), to.join(format!("{name}.{ext}")));
-                        }
-                    }
-                }
-            }
-        }
-        root
+        crate::places::forms().unwrap_or_else(|_| PathBuf::new().join("\0no home folder"))
     }
 
     /// Names of the entries of `dir` that are folders (or, if not, saves:
-    /// `.brz` files, and the `.txt` files of earlier versions).
+    /// `.brz` files).
     fn names(dir: PathBuf, folders: bool) -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
         entries
@@ -226,7 +235,7 @@ mod files {
                 let name = if folders {
                     path.is_dir().then(|| path.file_name()?.to_str().map(str::to_string))?
                 } else {
-                    path.extension().is_some_and(|x| x == "brz" || x == "txt").then(|| path.file_stem()?.to_str().map(str::to_string))?
+                    path.extension().is_some_and(|x| x == "brz").then(|| path.file_stem()?.to_str().map(str::to_string))?
                 }?;
                 // a file put there by hand under a name the editor would not
                 // have given is left alone, not listed
@@ -248,8 +257,6 @@ mod files {
         let Ok(folder) = clean(folder) else { return Vec::new() };
         let mut found = names(root().join(folder), false);
         found.sort_by_key(|s| s.to_lowercase());
-        // one name saved both ways is one save: see `read`
-        found.dedup();
         found
     }
 
@@ -267,32 +274,23 @@ mod files {
         Ok(format!("Saved to {}", path.display()))
     }
 
-    /// Delete a save: its .brz, and the .txt of the same name an earlier
-    /// version may have left, which would otherwise be listed in its place.
+    /// Delete a save.
     pub fn remove(folder: &str, name: &str) -> Result<(), String> {
-        let stem = root().join(clean(folder)?).join(clean(name)?);
-        let mut gone = false;
-        for ext in ["brz", "txt"] {
-            let path = stem.with_extension(ext);
-            if path.is_file() {
-                std::fs::remove_file(&path).map_err(|e| format!("could not delete {}: {e}", path.display()))?;
-                gone = true;
-            }
+        let path = root().join(clean(folder)?).join(clean(name)?).with_extension("brz");
+        if !path.is_file() {
+            return Err("that form is no longer there".into());
         }
-        if gone { Ok(()) } else { Err("that form is no longer there".into()) }
+        std::fs::remove_file(&path).map_err(|e| format!("could not delete {}: {e}", path.display()))
     }
 
-    /// A save's bytes, and whether they are a .brz file's. Where a name was
-    /// saved both ways, the .brz is the later one and is the one read.
+    /// A save's bytes, and whether they are a .brz file's: on the desktop they always are.
     pub fn read(folder: &str, name: &str) -> Result<(Vec<u8>, bool), String> {
-        let stem = root().join(clean(folder)?).join(clean(name)?);
-        let prefab = stem.with_extension("brz").is_file();
-        let path = stem.with_extension(if prefab { "brz" } else { "txt" });
+        let path = root().join(clean(folder)?).join(clean(name)?).with_extension("brz");
         let size = std::fs::metadata(&path).map_err(|e| format!("could not open {}: {e}", path.display()))?.len();
         if size > crate::brz::MAX_FILE {
             return Err(format!("{} is {size} bytes, more than the editor will read", path.display()));
         }
-        std::fs::read(&path).map(|bytes| (bytes, prefab)).map_err(|e| format!("could not open {}: {e}", path.display()))
+        std::fs::read(&path).map(|bytes| (bytes, true)).map_err(|e| format!("could not open {}: {e}", path.display()))
     }
 }
 
@@ -414,25 +412,38 @@ mod tests {
     }
 
     #[test]
-    fn a_lawn_saved_before_it_had_cliffs_opens_with_colours_for_them() {
+    fn a_lawn_keeps_the_colours_it_was_saved_with_however_many() {
+        // A lawn of eight colours was given six more on opening, for lawns
+        // saved before they had cliffs: one whose colours the user had taken
+        // down to eight did not come back as it was saved.
         let mut state = crate::state::State::new();
         state.form = crate::state::TREE;
         state.preset();
         state.usual_tree(brickloft_core::tree::Kind::Grass);
         let sets = crate::paint::palettes("grass");
         assert!(sets.iter().all(|set| set.len() == 14) && state.paint.colours == sets[0]);
-        // as it was saved: the eight colours of the Winter set, and of the user's own
-        let own: Vec<[u8; 3]> = (0..8).map(|n| [n * 30, 10, 200]).collect();
-        for (eight, wanted) in [(sets[4][..8].to_vec(), sets[4].to_vec()), (own.clone(), [&own[..], &sets[0][8..]].concat())] {
-            state.paint.colours = eight;
-            let opened = unpack(describe(&state.forms()).as_bytes(), false).unwrap();
-            assert_eq!(opened[0].1.colours, wanted);
+        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200]).collect(), sets[2].to_vec()] {
+            state.paint.colours = colours.clone();
+            assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours, colours);
         }
-        // a lawn in fourteen opens as it is, and no other form is given colours it did not have
-        state.paint.colours = sets[2].to_vec();
-        assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours, sets[2]);
-        state.usual_tree(brickloft_core::tree::Kind::Tulip);
-        assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours.len(), 8);
+    }
+
+    #[test]
+    fn a_form_that_does_not_say_where_it_stands_or_has_a_retired_colouring_is_refused() {
+        let mut state = crate::state::State::new();
+        state.refresh(|| 0.0);
+        let text = describe(&state.forms());
+        assert!(text.contains("\nplace ") && text.contains("\npaint 0 "));
+        // a hand-edited save without the line, and the two numbers of colourings no save of this version holds
+        let placeless: String = text.lines().filter(|line| !line.starts_with("place ")).map(|line| format!("{line}\n")).collect();
+        for bad in [placeless, text.replacen("\npaint 0 ", "\npaint 3 ", 1), text.replacen("\npaint 0 ", "\npaint 5 ", 1)] {
+            assert!(unpack(bad.as_bytes(), false).is_err(), "{bad}");
+        }
+        // and every colouring there is comes back as itself
+        for mode in [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Pattern] {
+            state.paint.mode = mode;
+            assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.mode, mode);
+        }
     }
 
     #[test]
