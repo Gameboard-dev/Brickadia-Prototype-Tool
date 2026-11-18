@@ -27,7 +27,6 @@ fn form_name(form: Form) -> String {
         Form::Spline => "spline".into(),
         Form::Bezier => "bezier".into(),
         Form::Sphere => "sphere".into(),
-        Form::Torus => "torus".into(),
         Form::Revolve => "revolve".into(),
         Form::Pyramid => "pyramid".into(),
         Form::Cube => "cube".into(),
@@ -95,29 +94,29 @@ pub fn spec_text(spec: &Spec) -> String {
     line("blend", spec.blend.map_or("none".into(), number));
     // whether a joined form is taken away from the forms it joins
     line("carve", spec.carve.to_string());
-    // whether the form is built as clipped hedge (an arch is); a save from before it could be has no line for it
+    // whether the form is built as clipped hedge (an arch is)
     line("hedge", spec.hedge.to_string());
     // stepping stones: how far apart, the gap, how uneven, and which scattering
-    // a mosaic: which style, the size of its boards or bricks, the bevel of its slabs, the border's width, which filling, and for masonry whether there is mortar (1 or 0), the stagger, whether the courses are upright (1 or 0) and how uneven they are along and across. (The third value is whether bricks are bevelled, 1 or 0. It was once how deep the bevel was, so any number above 0 is read as bevelled. The eleventh was an unevenness in depth, which is gone: it is written as 0 so that the values keep their places, and read and left unused. The twelfth is whether planks are grooved or cobblestone's mortar is sunk, 1 or 0. It is apart from the third because the third was once a bevel that cobblestone had too and was taken from it: a file from then says 1 there, and must not come back with its mortar sunk.)
+    // a mosaic: which style, the size of its boards or bricks, the bevel of its slabs, the border's width, which filling, and for masonry whether there is mortar (1 or 0), the stagger, whether the courses are upright (1 or 0) and how uneven they are along and across. (The third value is whether bricks are bevelled, 1 or 0. The eleventh is always 0 and is read and left unused: it held an unevenness in depth, which is gone. The twelfth is whether planks are grooved or cobblestone's mortar is sunk, 1 or 0. Both are what a version-2 save holds, so the bevel stays split between the third and the twelfth and the eleventh keeps its place until the format's version next changes: docs/plan/audit-core.md, finding 12.)
     line("mosaic", spec.mosaic.map_or("none".into(), |m| {
         let name = crate::pattern::STYLES[m.style.min(crate::pattern::STYLES.len() - 1)].name;
         format!("{},{},{},{},{},{},{},{},{},{},0,{}", name, m.size, (m.bevel && name == "bricks") as u8, m.border, m.seed, m.mortar as u8, m.stagger, m.upright as u8, m.uneven[0], m.uneven[1], (m.bevel && name != "bricks") as u8)
     }));
-    // a tree: which kind, which one of it, how full, how many (tiers, fronds or limbs), how bent, whether it has its extras (1 or 0), and how thick its trunk is (a percentage of the usual; a save from before trunks could be set has none, and is read as 100)
+    // a tree: which kind, which one of it, how full, how many (tiers, fronds or limbs), how bent, whether it has its extras (1 or 0), and how thick its trunk is (a percentage of the usual: left out, as MCP may leave it, 100)
     // (and a pine's decorations: how many baubles, whether tinsel, which lights, and whether they shine in the game)
     line("tree", format!("{},{},{},{},{},{},{},{},{},{},{},{}", crate::tree::KINDS[spec.tree.kind as usize].1, spec.tree.seed, spec.tree.fullness, spec.tree.count, spec.tree.bend, spec.tree.extras as u8, spec.tree.girth, spec.tree.baubles, spec.tree.tinsel as u8, spec.tree.lights, spec.tree.shine as u8, spec.tree.hang));
-    // a single flower head: which flower, how far it is tipped over and which way round (degrees), and whether it has a stem and fallen petals (1 or 0). A line of its own and not more values on the tree's, where it would stand after six of a pine's decorations: a rose tipped over is then `bloom = rose,30` and not a count to twelve. A save from before there were single flowers has no such line.
+    // a single flower head: which flower, how far it is tipped over and which way round (degrees), and whether it has a stem and fallen petals (1 or 0). A line of its own and not more values on the tree's, where it would stand after six of a pine's decorations: a rose tipped over is then `bloom = rose,30` and not a count to twelve.
     line("bloom", spec.tree.bloom.text());
     // furniture: which kind, which arrangement of books, how thick its boards are, how many shelves (0 for as many as fit at the spacing), the spacing, the widest a bay may be (0 for no uprights), how tall its plinth is, whether it has a back and mouldings (1 or 0), and how full of books it is, 0 to 100
     {
         let f = &spec.furniture;
-        // (and after those, which were all there was while a bookcase was the one kind: a number and two choices of the kind's own, something it may have or not, and whether its lights shine, each 1 or 0)
+        // (and after those, which are a bookcase's: a number and two choices of the kind's own, something it may have or not, and whether its lights shine, each 1 or 0)
         line("furniture", format!("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", crate::furniture::KINDS[f.kind as usize].1, f.seed, f.board, f.shelves, f.spacing, f.bay, f.plinth, f.back as u8, f.moulding as u8, f.books, f.count, f.choice, f.second, f.extra as u8, f.shine as u8));
     }
     // a maze: which kind, how many rings, the cells of its first ring, how they grow outwards, which maze, where its way in is (degrees), how thick its floor is, and whether its way through is marked and its walls are hedge (each 1 or 0)
     let m = &spec.maze;
     line("maze", format!("{},{},{},{},{},{},{},{},{}", crate::maze::KINDS[m.kind as usize].1, m.rings, m.divisions, m.grow, m.seed, m.entrance, m.floor, m.solution as u8, m.hedge as u8));
-    // a mesh from a file: its name in the imports folder (or `none`), which way is up in the file (x, y or z), the fitter (smoothed, blocks or regions), the size under which loose pieces are dropped (0 keeps all), how many colours its own are reduced to (0 for none), and how many times over its surface is smoothed before it is fitted (0 for not at all). A save from before meshes could be opened has no such line.
+    // a mesh from a file: its name in the imports folder (or `none`), which way is up in the file (x, y or z), the fitter (smoothed, blocks or regions), the size under which loose pieces are dropped (0 keeps all), how many colours its own are reduced to (0 for none), and how many times over its surface is smoothed before it is fitted (0 for not at all).
     line("import", spec.import.text());
     line("stones", spec.stones.map_or("none".into(), |s| format!("{},{},{},{}", number(s.size), number(s.gap), number(s.uneven), s.seed)));
     s
@@ -178,17 +177,16 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                     ("spline", _) => Form::Spline,
                     ("bezier", _) => Form::Bezier,
                     ("sphere", _) => Form::Sphere,
-                    ("torus", _) => Form::Torus,
                     ("revolve", _) => Form::Revolve,
                     ("pyramid", _) => Form::Pyramid,
                     ("cube", _) => Form::Cube,
                     // (a bush or a flower is a tree of another kind)
-                    ("tree" | "plant", _) => Form::Tree,
+                    ("tree", _) => Form::Tree,
                     ("furniture", _) => Form::Furniture,
                     ("maze", _) => Form::Maze,
                     ("imported", _) => Form::Imported,
                     ("arch", kind) => {
-                        let kind = kind.unwrap_or("round");
+                        let kind = kind.unwrap_or("");
                         let found: Option<ArchType> = ARCH_TYPES
                             .into_iter()
                             .find(|k| format!("{k:?}").to_lowercase() == kind);
@@ -272,7 +270,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
             "grain" => spec.grain = whole(value)? as i32,
             "budget" => spec.budget = whole(value)?.max(0) as usize,
             "max_ext" => spec.max_ext = whole(value)? as i32,
-            // (a file from before forms could be joined has no such line, and its form stands clear)
+            // (with no such line, as every key left out keeps its default, a form stands clear)
             "blend" => {
                 spec.blend = if value == "none" {
                     None
@@ -280,7 +278,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                     Some(num(value).ok().filter(|k| (0.0..=crate::blend::MAX_BLEND).contains(k)).ok_or_else(|| bad("expected `none`, or a blend from 0 to 6"))?)
                 }
             }
-            // (a file from before a form could be taken away has no such line, and its form adds)
+            // (with no such line a form adds)
             "carve" => spec.carve = flag(value)?,
             "hedge" => spec.hedge = flag(value)?,
             "mosaic" => {
@@ -288,41 +286,21 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                     None
                 } else {
                     let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-                    // (five values, or eight, nine, ten or eleven: the later ones came later, and a file from before them means mortar, every course moved by its own amount, level courses, and pieces all alike)
-                    let wrong = || bad("expected `style,size,bevel,border,seed`, with `,mortar,stagger,upright` and then `,uneven_along,uneven_across,uneven_in_depth` and then `,depth` after it or not, or `none`");
+                    // (five values, ten or twelve, as MCP sends them: left out, the five after the first five are mortar, every course moved by its own amount, level courses, and pieces all alike, and the last two a 0 and no depth)
+                    let wrong = || bad("expected `style,size,bevel,border,seed`, with `,mortar,stagger,upright,uneven_along,uneven_across` after it or not, and then `,0,depth` or not, or `none`");
                     let ([style, size, bevel, border, seed], more) = (match parts.get(..5) { Some([a, b, c, d, e]) => [*a, *b, *c, *d, *e], _ => return Err(wrong()) }, &parts[5.min(parts.len())..]);
                     let share = |text: &str| -> Result<i32, String> { Ok((whole(text)?.clamp(0, 100)) as i32) };
                     // (the twelfth value, where there is one: see `spec_text`)
                     let (more, depth) = match more {
-                        [first @ .., depth] if more.len() == 7 => (first, whole(depth)? != 0),
+                        [first @ .., _, depth] if more.len() == 7 => (first, whole(depth)? != 0),
                         _ => (more, false),
                     };
                     let (mortar, stagger, upright, uneven) = match more {
-                        [] => (true, -1, false, None),
-                        [mortar, stagger, upright] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, None),
-                        // (one number for uneven was all there was for a while: it stood for along and across alike)
-                        [mortar, stagger, upright, uneven] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, Some([share(uneven)?, share(uneven)?])),
-                        [mortar, stagger, upright, along, across] | [mortar, stagger, upright, along, across, _] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, Some([share(along)?, share(across)?])),
+                        [] => (true, -1, false, [0; 2]),
+                        [mortar, stagger, upright, along, across] => (whole(mortar)? != 0, (whole(stagger)?.clamp(-1, 100)) as i32, whole(upright)? != 0, [share(along)?, share(across)?]),
                         _ => return Err(wrong()),
                     };
-                    // Styles that are gone. Masonry was bricks and stones
-                    // in one, told apart by how uneven: it is read as
-                    // whichever it was nearer. Slabs were squared stones
-                    // of many sizes, which uneven bricks are, and their
-                    // bevel was a corner cut off flat, which nothing has
-                    // now. A snowflake is no pattern.
-                    let (style, uneven) = match (style, uneven) {
-                        ("masonry", Some(uneven)) if uneven[0] > 50 => ("cobblestone", uneven),
-                        ("masonry", uneven) => ("bricks", uneven.unwrap_or([0; 2])),
-                        ("slabs", uneven) => ("bricks", uneven.unwrap_or([60, 40])),
-                        (style, uneven) => (style, uneven.unwrap_or([0; 2])),
-                    };
-                    // (slabs' bevel was a corner cut off flat, which nothing has now)
-                    let bevel = (whole(bevel)? > 0 && style == "bricks" && parts[0] != "slabs") || (depth && matches!(style, "planks" | "cobblestone"));
-                    if style == "snowflake" {
-                        spec.mosaic = None;
-                        continue;
-                    }
+                    let bevel = (whole(bevel)? != 0 && style == "bricks") || (depth && matches!(style, "planks" | "cobblestone"));
                     let style = crate::pattern::STYLES.iter().position(|s| s.name == style).ok_or_else(|| bad("unknown mosaic style"))?;
                     // (sizes from a file, which may be anyone's: kept to what the sliders allow)
                     Some(crate::pattern::Mosaic { style, size: (whole(size)?.clamp(1, 16)) as i32, bevel, border: (whole(border)?.clamp(0, 8)) as i32, seed: seed.parse().map_err(|_| bad("the seed is a whole number"))?, mortar, stagger, upright, uneven })
@@ -336,11 +314,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                 if parts.len() > 12 {
                     return Err(bad("expected `kind,seed,fullness,count,bend,extras,girth,baubles,tinsel,lights,shine,hang`, or the first few of them"));
                 }
-                // (the rose bush is gone: read as the flower nearest it, the peony)
-                let named = if parts[0] == "rose" { "peony" } else { parts[0] };
-                let kind = crate::tree::KINDS.iter().find(|k| k.1 == named).ok_or_else(|| bad("unknown kind of tree: pine, palm, oak, beech, boxwood, hedge, peony, sunflower, tulip, hydrangea, petunia, reeds, grass, birch, willow, datepalm, scotspine, cypress, yucca, daisy, daffodil, bed, cherry or flower"))?.0;
-                // (a rose's own numbers meant canes and blooms, and are no peony's: it comes as a peony starts out, of the same seed)
-                let parts = if parts[0] == "rose" { &parts[..parts.len().min(2)] } else { &parts[..] };
+                let kind = crate::tree::KINDS.iter().find(|k| k.1 == parts[0]).ok_or_else(|| bad("unknown kind of tree: pine, palm, oak, beech, boxwood, hedge, peony, sunflower, tulip, hydrangea, petunia, reeds, grass, birch, willow, datepalm, scotspine, cypress, yucca, daisy, daffodil, bed, cherry or flower"))?.0;
                 let mut tree = crate::tree::Tree::of(kind);
                 // (which flower a single flower is has a line of its own, which may have been read already)
                 tree.bloom = spec.tree.bloom;
@@ -364,10 +338,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                 if let Some(girth) = parts.get(6) {
                     tree.girth = whole(girth)?.clamp(crate::tree::GIRTH.0 as _, crate::tree::GIRTH.1 as _) as i32;
                 }
-                // A pine saved when it had one tickbox for a star and baubles says nothing of how it is dressed: ticked, it is a tree with all of it on.
-                if parts.len() <= 7 && kind == crate::tree::Kind::Pine && tree.extras {
-                    (tree.baubles, tree.tinsel, tree.lights) = (50, true, 1);
-                }
                 if let Some(baubles) = parts.get(7) {
                     tree.baubles = within(baubles)?;
                 }
@@ -380,7 +350,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, String> {
                 if let Some(shine) = parts.get(10) {
                     tree.shine = whole(shine)? != 0;
                 }
-                // (how far out a pine's tinsel hangs: a save from before it could be set has it where it starts)
+                // (how far out a pine's tinsel hangs: left out, it is where it starts)
                 if let Some(hang) = parts.get(11) {
                     tree.hang = whole(hang)?.clamp(crate::tree::HANG.0 as _, crate::tree::HANG.1 as _) as i32;
                 }
@@ -1193,24 +1163,20 @@ mod tests {
     }
 
     #[test]
-    fn a_mosaic_is_read_in_every_form_it_has_been_written_in() {
+    fn a_mosaic_is_read_in_every_form_mcp_sends() {
         let read = |values: &str| parse_spec(&format!("[spec]
 form = circle
 points = 0.5,0.5,0.5
 mosaic = {values}
 ")).map(|spec| spec.mosaic);
-        let named = |mosaic: &crate::pattern::Mosaic| crate::pattern::STYLES[mosaic.style].name;
-        // five values, as at first: mortar, courses each moved by their own amount, level, all alike
+        // five values: mortar, courses each moved by their own amount, level, all alike
         let short = read("bricks,2,1,0,7").unwrap().unwrap();
-        assert_eq!((named(&short), short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, -1, false, [0, 0]));
-        // eight, nine (one number for uneven), ten, and eleven (with an unevenness in depth that is no more)
-        assert_eq!(read("bricks,2,0,0,7,0,50,1").unwrap().unwrap().stagger, 50);
-        assert_eq!(read("bricks,2,0,0,7,0,50,1,30").unwrap().unwrap().uneven, [30, 30]);
+        assert_eq!((crate::pattern::STYLES[short.style].name, short.size, short.bevel, short.seed, short.mortar, short.stagger, short.upright, short.uneven), ("bricks", 2, true, 7, true, -1, false, [0, 0]));
+        // ten
         let ten = read("bricks,3,1,0,7,0,50,1,40,30").unwrap().unwrap();
-        assert_eq!((ten.bevel, ten.mortar, ten.upright, ten.uneven), (true, false, true, [40, 30]));
-        assert_eq!(read("cobblestone,2,0,0,7,1,-1,0,60,50,70").unwrap().unwrap().uneven, [60, 50]);
-        // only bricks are bevelled, whatever a file says; a bevel once had a depth, and any depth is a bevel
-        assert!(!read("cobblestone,2,1,0,7").unwrap().unwrap().bevel && read("bricks,2,3,0,7").unwrap().unwrap().bevel);
+        assert_eq!((ten.bevel, ten.mortar, ten.stagger, ten.upright, ten.uneven), (true, false, 50, true, [40, 30]));
+        // only bricks are bevelled, whatever a file says
+        assert!(!read("cobblestone,2,1,0,7").unwrap().unwrap().bevel);
         // planks' grooves and cobblestone's sunk mortar are the twelfth value, and are written and read back as it
         assert!(read("cobblestone,2,0,0,7,1,-1,0,60,60,0,1").unwrap().unwrap().bevel && read("planks,2,0,0,7,1,-1,0,0,0,0,1").unwrap().unwrap().bevel);
         assert!(!read("cobblestone,2,1,0,7,1,-1,0,60,60,0,0").unwrap().unwrap().bevel && !read("rug,2,0,0,7,1,-1,0,0,0,0,1").unwrap().unwrap().bevel);
@@ -1218,18 +1184,13 @@ mosaic = {values}
             let depth = crate::pattern::Mosaic { style: crate::pattern::STYLES.iter().position(|s| s.name == style).unwrap(), bevel: true, ..ten };
             assert_eq!(parse_spec(&spec_text(&Spec { mosaic: Some(depth), ..Spec::default() })).unwrap().mosaic, Some(depth), "{style}");
         }
-        // the styles that are gone: masonry by how uneven it was, slabs as uneven bricks with no bevel, a snowflake as no pattern
-        assert_eq!(named(&read("masonry,2,1,0,7,1,-1,0,20").unwrap().unwrap()), "bricks");
-        assert_eq!(named(&read("masonry,2,1,0,7,1,-1,0,80").unwrap().unwrap()), "cobblestone");
-        let slabs = read("slabs,2,2,0,7").unwrap().unwrap();
-        assert_eq!((named(&slabs), slabs.bevel, slabs.uneven), ("bricks", false, [60, 40]));
-        assert_eq!(read("snowflake,2,1,0,7").unwrap(), None);
         assert_eq!(read("none").unwrap(), None);
         // what is written is read back the same
         let text = spec_text(&Spec { mosaic: Some(ten), ..Spec::default() });
         assert_eq!(parse_spec(&text).unwrap().mosaic, Some(ten));
         // and what is no mosaic is refused
-        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1", "bricks,2,0,0,7,1,50,0,1,2,3,1,4", "tartan,2,0,0,7", "bricks,2,x,0,7"] {
+        // (and so are the lengths and styles of earlier versions, which no save of this one holds: eight, nine and eleven values, masonry, slabs and a snowflake)
+        for wrong in ["bricks,2,0,0", "bricks,2,0,0,7,1", "bricks,2,0,0,7,1,50,0,1,2,3,1,4", "tartan,2,0,0,7", "bricks,2,x,0,7", "bricks,2,0,0,7,0,50,1", "bricks,2,0,0,7,0,50,1,30", "cobblestone,2,0,0,7,1,-1,0,60,50,70", "masonry,2,1,0,7", "slabs,2,2,0,7", "snowflake,2,1,0,7"] {
             assert!(read(wrong).is_err(), "{wrong} was read");
         }
     }
@@ -1284,37 +1245,36 @@ mosaic = {values}
             Spec { form: Form::Furniture, points: vec![at(1.0, 2.0, 11.5)], radius: 5.5, stretch: DVec3::new(1.0, 1.0, 2.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Chair, seed: 77, books: 40, count: 3, choice: 2, second: 1, extra: true, shine: false, ..crate::furniture::Furniture::of(crate::furniture::Kind::Chair) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(1.0, 2.0, 28.0)], radius: 5.0, furniture: crate::furniture::Furniture { seed: 31, ..crate::furniture::Furniture::of(crate::furniture::Kind::Trellis) }, ..Spec::default() },
         ];
-        // a save from before a trunk's width could be set has no number for it, and its tree is as it was
+        // a short line, as MCP sends one: what is left out is as the kind starts out, and what is out of range is brought within it
         assert_eq!(parse_spec("form = tree
 tree = oak,7,100,2,0,0").unwrap().tree.girth, 100);
         assert_eq!(parse_spec("form = tree
 tree = oak,7,100,2,0,0,900").unwrap().tree.girth, 200);
-        // a pine from when it had one tickbox for its decorations: ticked, it has them all; unticked, none
-        let old = parse_spec("form = tree
+        // a pine's one tick is its star, and its decorations are the values after it, none of them on unless given
+        let ticked = parse_spec("form = tree
 tree = pine,1,60,15,50,1").unwrap().tree;
-        assert_eq!((old.extras, old.baubles, old.tinsel, old.lights, old.shine), (true, 50, true, 1, true));
-        let plain = parse_spec("form = tree
-tree = pine,1,60,15,50,0").unwrap().tree;
-        assert_eq!((plain.extras, plain.baubles, plain.tinsel, plain.lights), (false, 0, false, 0));
-        // a save from before forms could be joined has no line for it, and one out of range is refused
+        assert_eq!((ticked.extras, ticked.baubles, ticked.tinsel, ticked.lights, ticked.shine), (true, 0, false, 0, true));
+        let dressed = parse_spec("form = tree
+tree = pine,1,60,15,50,1,100,50,1,1").unwrap().tree;
+        assert_eq!((dressed.extras, dressed.baubles, dressed.tinsel, dressed.lights), (true, 50, true, 1));
+        // a key left out keeps its default, and a blend out of range is refused
         assert_eq!(parse_spec("form = sphere").unwrap().blend, None);
         assert_eq!(parse_spec("blend = 0").unwrap().blend, Some(0.0));
         assert!(["blend = 7", "blend = -1", "blend = inf", "blend = nan", "blend = round"].iter().all(|line| parse_spec(line).is_err()));
-        // a save from before meshes could be opened has no line for one; a name that is not a mesh's own name is refused, a path most of all
+        // with no line a form has no mesh; a name that is not a mesh's own name is refused, a path most of all
         assert_eq!(parse_spec("form = sphere").unwrap().import, Spec::default().import);
         assert_eq!(parse_spec("form = imported").unwrap().import.name, "");
         assert!(["import = ../../x.glb", "import = C:\\x.glb", "import = model.glb", "import = 0123456789abcdef.glb,q"].iter().all(|line| parse_spec(line).is_err()));
-        // nor has one from before a form could be taken away
         assert!(!parse_spec("blend = 2").unwrap().carve && parse_spec("carve = true").unwrap().carve && parse_spec("carve = 1").is_err());
-        let old = parse_spec("form = furniture
+        let short = parse_spec("form = furniture
 furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
-        assert_eq!(old, crate::furniture::Furniture { seed: 7, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) });
+        assert_eq!(short, crate::furniture::Furniture { seed: 7, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) });
         assert!(parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,modern").is_err() && parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,1,2,3,1,1,9").is_err() && parse_spec("furniture = stool").is_err());
-        // nor has one from before a form could be built as hedge
         assert!(!parse_spec("form = arch round").unwrap().hedge && parse_spec("hedge = true").unwrap().hedge && parse_spec("hedge = 1").is_err());
-        // a rule program, which the editor no longer builds, is refused, as is its line in a form of another kind
-        assert!(parse_spec("form = program").is_err() && parse_spec("form = cube
-program = SeaVilla").is_err());
+        // the words of earlier versions are no form: a torus (a circle built as a tube), a plant (a tree), an arch with no type
+        for old in ["form = torus", "form = plant", "form = arch", "form = tree\ntree = rose"] {
+            assert!(parse_spec(old).is_err(), "{old} was read");
+        }
         for spec in specs {
             assert_eq!(parse_spec(&spec_text(&spec)).unwrap(), spec);
         }
@@ -1324,7 +1284,6 @@ program = SeaVilla").is_err());
             Form::Spline,
             Form::Bezier,
             Form::Sphere,
-            Form::Torus,
             Form::Revolve,
             Form::Pyramid,
             Form::Cube,

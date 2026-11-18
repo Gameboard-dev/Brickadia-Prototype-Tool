@@ -3913,9 +3913,6 @@ mod tests {
         assert_eq!(clump.limbs.iter().filter(|l| l.level == 0).count(), Tree::of(Kind::Peony).count as usize);
         assert!(clump.limbs.iter().filter(|l| l.level == 1).count() >= 9);
         assert!(clump.bounds().1.z > height * 0.85 && clump.bounds().1.z < height * 1.15);
-        // the rose bush that was: read as a peony of the same seed
-        let old = crate::report::parse_spec("form = tree\ntree = rose,7,60,9,50,1\n").unwrap();
-        assert_eq!(old.tree, Tree { seed: 7, ..Tree::of(Kind::Peony) });
     }
 
     #[test]

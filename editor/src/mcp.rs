@@ -1433,7 +1433,7 @@ mod tests {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": bad } }), || 0.0).is_err(), "{bad} was accepted");
         }
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": "pine,1,5000,-3,999,7", "radius": 12, "rise": 30 } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, baubles: 50, tinsel: true, lights: 1, ..Tree::of(Kind::Pine) });
+        assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, ..Tree::of(Kind::Pine) });
         // a tree too large to build is refused, and the workspace is as it was
         let before = state.forms();
         assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 990, "rise": 990 } }), || 0.0).is_err());
@@ -1441,7 +1441,7 @@ mod tests {
         // a bush and a flower are kinds of the same form, each at its own size and in its own colours
         for (kind, name) in brickloft_core::tree::KINDS {
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "arch round", "points": [[0.5, 0.5, 0.5], [9.5, 0.5, 0.5]], "radius": 8, "rise": "natural" } }), || 0.0).unwrap();
-            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "plant", "tree": name, "radius": Tree::usual_size(kind).1 / 2.0, "rise": Tree::usual_size(kind).0 / 2.0, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": name, "radius": Tree::usual_size(kind).1 / 2.0, "rise": Tree::usual_size(kind).0 / 2.0, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
             let (spec, paint, _) = &state.forms()[0];
             assert_eq!((spec.form, spec.tree, paint.colours.as_slice()), (brickloft_core::spec::Form::Tree, Tree::of(kind), crate::paint::palette(name)), "{name}");
         }

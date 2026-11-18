@@ -36,8 +36,6 @@ pub enum Form {
     Bezier,
     /// 1 point: a sphere of `radius` about it, scaled by `stretch`
     Sphere,
-    /// 1 point: a ring of `radius` about it, `thick` across
-    Torus,
     /// 2 or more points: a profile spun about the vertical through the first
     Revolve,
     /// 1 point, the middle of its base: a pyramid `radius` to each side of
@@ -85,11 +83,11 @@ pub struct Spec {
     pub closed: bool,
     /// a curve as a round tube instead of a flat band
     pub tube: bool,
-    /// A round tube lying flat, and a torus: built as flat bands of
+    /// A round tube lying flat, a circle's among them: built as flat bands of
     /// different widths laid side by side, each standing proud of the next,
     /// instead of as a pipe with its edges chamfered round.
     pub protrude: bool,
-    /// Circle and Torus: the axis (0, 1, 2) the ring faces
+    /// Circle: the axis (0, 1, 2) the ring faces
     pub plane: usize,
     /// Sphere: keep only heights `lo..hi` relative to its centre. A dome is
     /// `(0, ∞)`; a segment has both ends finite.
@@ -518,6 +516,20 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
 /// The brick sizes automatic mode chooses among.
 pub const GRAINS: [i32; 6] = [1, 2, 3, 4, 6, 8];
 
+/// How many bricks across its thickness a ring (a circle built as a round
+/// tube, not filled) must be at the least, when automatic mode chooses its
+/// brick size: the brick size is at most its thickness over this.
+///
+/// Four, as a round solid needs (see `Spec::coarsest_grain`), where any
+/// other curve's band or tube needs two. A ring was a form of its own, the
+/// torus, until it was found to be a circle built as a tube; the torus was
+/// held to four and the circle to two, so the same ring was built in bricks
+/// twice as large under its new name. The user compared a ring of radius 120
+/// and 16 thick: at brick size 4 it is 929 bricks and 12.6% wrong, at 8 it
+/// is 52 bricks and 33.3% wrong, and the coarser one no longer reads as
+/// round. So the torus's rule was kept; 2.0 here would be the circle's old one.
+pub const RING_BRICKS_ACROSS: f64 = 4.0;
+
 impl Spec {
     /// The largest brick size automatic mode may use.
     ///
@@ -541,13 +553,13 @@ impl Spec {
     fn coarsest_grain(&self) -> i32 {
         let limit = match self.form {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
-            Form::Torus => self.thick / 4.0,
             // a pyramid is exact at any size: nothing is gained by coarser bricks
             Form::Pyramid => 1.0,
             // a curve pulled out of shape is fitted at the finest size: the
             // bump is the detail wanted, and a band raised to follow its
             // curve is built from the bricks of the finest flat fit
             _ if !self.pulls.is_empty() => 1.0,
+            Form::Circle if self.tube && !self.fill => self.thick / RING_BRICKS_ACROSS,
             Form::Revolve if self.fill => f64::INFINITY,
             Form::Sphere | Form::Revolve => self.thick / 2.0,
             // (a mesh has no thinnest part that is known of: filled, any size may be tried, and the budget decides)
@@ -557,7 +569,7 @@ impl Spec {
             _ if self.fill => f64::INFINITY,
             _ => self.thick / 2.0,
         };
-        let flat = !matches!(self.form, Form::Sphere | Form::Torus | Form::Revolve | Form::Pyramid | Form::Tree | Form::Maze | Form::Imported) && !self.tube;
+        let flat = !matches!(self.form, Form::Sphere | Form::Revolve | Form::Pyramid | Form::Tree | Form::Maze | Form::Imported) && !self.tube;
         GRAINS
             .iter()
             .rev()
@@ -1417,9 +1429,6 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), S
                 path,
             ))
         }
-        // A torus is a circle as a round tube, and is built as one. It was a
-        // form of its own while it was fitted cell by cell from a formula.
-        Form::Torus => solid(&Spec { form: Form::Circle, tube: true, fill: false, ..spec.clone() }, threads),
         Form::Pyramid => {
             let base = need(1)?[0];
             let half = [spec.radius * spec.stretch.x.max(0.05), spec.radius * spec.stretch.y.max(0.05)];
@@ -2816,7 +2825,7 @@ fn stacked(
     let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
     // A circle may be stretched across its plane, which makes its tube that
     // many times as deep as it is wide: an oval in section.
-    let deep = if matches!(spec.form, Form::Circle | Form::Torus) { spec.stretch[axis].max(0.05) } else { 1.0 };
+    let deep = if spec.form == Form::Circle { spec.stretch[axis].max(0.05) } else { 1.0 };
     let depth = ((count as f64 * deep).round() as i32).max(1);
     let w0 = path[0][axis].floor() as i32 - (depth - 1) / 2;
     let centre = w0 as f64 + depth as f64 / 2.0;
@@ -3469,8 +3478,9 @@ mod tests {
                 ..base.clone()
             },
             Spec {
-                form: Form::Torus,
+                form: Form::Circle,
                 points: one.clone(),
+                tube: true,
                 ..base.clone()
             },
             Spec {
@@ -3680,7 +3690,7 @@ mod tests {
     #[test]
     fn a_pattern_of_cut_tiles_measures_as_close_to_a_rounded_form_as_no_pattern() {
         // a disc with a rounded rim: the pattern is on its flat top and does not change its shape
-        let disc = |mosaic| Spec { form: Form::Torus, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 40.0, thick: 10.0, fill: true, tube: true, mosaic, ..Spec::default() };
+        let disc = |mosaic| Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 40.0, thick: 10.0, fill: true, tube: true, mosaic, ..Spec::default() };
         let medallions = crate::pattern::STYLES.iter().position(|style| style.name == "medallions").unwrap();
         let plain = build(&disc(None)).unwrap();
         let built = build(&disc(Some(crate::pattern::Mosaic { style: medallions, size: 2, bevel: false, border: 0, seed: 14, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
@@ -3806,6 +3816,12 @@ mod tests {
             deep(4).bricks.iter().all(|b| b.ext[1] == 4),
             "the depth is unchanged"
         );
+        // a ring is a round solid, four bricks across at the least (see
+        // `RING_BRICKS_ACROSS`), where a band or a tube along any other curve is two
+        let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 16.0, tube: true, grain: 0, budget: 10, ..Spec::default() };
+        assert_eq!(build(&ring).unwrap().grain, 4);
+        assert_eq!(build(&Spec { thick: 12.0, ..ring.clone() }).unwrap().grain, 3);
+        assert_eq!(build(&Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], ..ring.clone() }).unwrap().grain, 8);
     }
 
     #[test]
@@ -4096,12 +4112,12 @@ mod tests {
         // and runs diagonally for much of the way round, where it cannot be
         // fitted with slopes; built outwards from that band the chamfer was
         // lost there and the ring was 29% steps.
-        let ring = Spec { form: Form::Torus, points: vec![at(-1.0, 0.0, 3.0)], radius: 19.0, thick: 6.5, ..Spec::default() };
+        let ring = Spec { form: Form::Circle, points: vec![at(-1.0, 0.0, 3.0)], radius: 19.0, thick: 6.5, tube: true, ..Spec::default() };
         let (_, wide_steps) = stepped(&ring);
         assert!(wide_steps < 0.03, "wide ring {wide_steps}");
 
         // a torus is a pipe along a circle
-        let torus = Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, ..Spec::default() };
+        let torus = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, tube: true, ..Spec::default() };
         let (_, ring_steps) = stepped(&torus);
         let (_, cell_steps) = stepped(&Spec { wedges: false, ..torus.clone() });
         assert!(ring_steps < 0.06 && ring_steps < cell_steps / 2.0, "pipe {ring_steps}, cubes {cell_steps}");
@@ -4161,7 +4177,7 @@ mod tests {
     #[test]
     fn a_ring_turns_steadily_all_the_way_round() {
         for (radius, thick) in [(38.5, 5.5), (19.0, 6.5), (19.0, 3.0), (26.0, 4.0)] {
-            let spec = Spec { form: Form::Torus, points: vec![at(0.0, 0.0, 1.0)], radius, thick, ..Spec::default() };
+            let spec = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 1.0)], radius, thick, tube: true, ..Spec::default() };
             let built = check(&spec);
             // the wall's upright sloped pieces: one quarter of the outer outline,
             // in order round it, as the angle each side makes with the y axis
@@ -4187,13 +4203,11 @@ mod tests {
     }
 
     #[test]
-    fn a_circle_stretches_fills_and_stands_in_for_the_torus() {
+    fn a_circle_built_as_a_tube_stretches_and_fills() {
         let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, simplify: 0.25, ..Spec::default() };
         let size = |built: &Built, k: usize| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - built.bricks.iter().map(|b| b.min[k]).min().unwrap();
         let plain = check(&ring);
         assert_eq!([size(&plain, 0), size(&plain, 1), size(&plain, 2)], [34, 34, 6]);
-        // a torus is the same thing under its old name
-        assert_eq!(build(&Spec { form: Form::Torus, tube: false, ..ring.clone() }).unwrap().bricks, plain.bricks);
         // stretched within its plane it is an ellipse, and across it a deeper or shallower tube
         let wide = check(&Spec { stretch: DVec3::new(1.5, 1.0, 1.0), ..ring.clone() });
         assert_eq!([size(&wide, 0), size(&wide, 1), size(&wide, 2)], [48, 34, 6]);

@@ -5600,8 +5600,15 @@ much of it, and it is followed $`g`$ times as coarsely.
 A sphere of radius 28 at brick size 1 and at brick size 4.
 
 **Automatic** tries sizes 8, 6, 4, 3, 2 and 1 in that order and keeps the
-finest that is within the brick budget. It keeps a wall at least two bricks
-thick and a round solid at least four bricks to its radius. Past those limits the brick count would fall only because the form
+finest that is within the brick budget. It keeps a wall or a band at least
+two bricks thick, a solid sphere at least four bricks to its radius, and a
+ring (a circle built as a round tube) at least four bricks across its
+thickness (`RING_BRICKS_ACROSS` in `spec.rs`). The ring was the torus, a
+form of its own held to four, until it was found to be a circle built as a
+tube, which as a curve was held to two. The torus's rule was kept: a ring of
+radius 120 and 16 thick is 929 bricks and 12.6% discrepancy at brick size 4,
+and 52 bricks and 33.3% at size 8, where it no longer reads as round. Past
+those limits the brick count would fall only because the form
 was no longer being built. The search goes from coarse to fine because a fit
 $`g`$ times coarser has about $`g^3`$ fewer cells to look at, so every size
 tried on the way costs less than the one finally kept.

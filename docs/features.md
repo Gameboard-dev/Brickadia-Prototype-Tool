@@ -525,8 +525,7 @@ most). In the game the star, baubles and tinsel are the metallic
 material and each light is a glowing brick with a small warm point light
 on it. **Lights shine in the game** unticked keeps the glowing bricks
 without the lights, which cost the game something to draw. The editor's
-view shows metal and lights as plain coloured bricks. A pine saved with
-the old **A star and baubles** ticked opens with all of them on.
+view shows metal and lights as plain coloured bricks.
 
 Every tree (pine, palm, date palm, oak, beech, birch, willow, Scots pine,
 cypress, cherry) also has **Trunk width**, from 50% to 200% of what is

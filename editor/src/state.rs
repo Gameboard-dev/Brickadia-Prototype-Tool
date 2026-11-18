@@ -194,7 +194,7 @@ pub(crate) fn form_index(form: Form) -> usize {
     match form {
         // an arc through three points is an arch with three
         Form::Arch(_) | Form::Arc => ARCH,
-        Form::Circle | Form::Torus => CIRCLE,
+        Form::Circle => CIRCLE,
         Form::Spline => SPLINE,
         Form::Bezier => BEZIER,
         Form::Sphere => SPHERE,
@@ -1439,10 +1439,6 @@ impl State {
         // appeared beside the first and was sent to the graphics card
         // before the cube took its place.
         self.build_ms = 0.0;
-        // a torus saved by an earlier version: the same thing under its new name
-        if spec.form == Form::Torus {
-            (spec.form, spec.tube, spec.fill) = (Form::Circle, true, false);
-        }
         // a cube is never a round tube (see `brickloft_core::spec::Form::Cube`),
         // whatever the form it was made from left behind
         if spec.form == Form::Cube {
