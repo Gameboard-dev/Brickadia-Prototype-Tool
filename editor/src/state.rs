@@ -1675,6 +1675,19 @@ impl State {
                 None => paint.colour_along(brick, lo, hi, axis, back),
             }
         };
+        // A brick of a blend or stripes cut where the colour changes along
+        // it (see `Paint::cut_along`): each piece its own colour. Any other
+        // brick whole, in `colour`.
+        let cut = |form: usize, brick: &CellBrick, colour: Option<[u8; 3]>| -> Vec<(CellBrick, Option<[u8; 3]>)> {
+            let (built, paint, bounds, _, spec) = forms[form];
+            let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
+            if patterned || !matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
+                return vec![(*brick, colour)];
+            }
+            let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
+            let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
+            paint.cut_along(brick, lo, hi, axis, back)
+        };
         // (nothing joined: every form's bricks are its own, and there is nothing to put together)
         //
         // Nor while a form is being dragged, unless one is cut out of
@@ -1687,7 +1700,9 @@ impl State {
         // again the moment the drag ends.
         if forms.iter().all(|form| form.4.blend.is_none()) || (self.moving && !forms.iter().any(|form| form.4.carve)) {
             for (form, (built, .., place, _)) in forms.iter().enumerate() {
-                all.extend(built.bricks.iter().enumerate().map(|(n, brick)| (*brick, colour_of(form, Some(n), brick), form, *place)));
+                for (n, brick) in built.bricks.iter().enumerate() {
+                    all.extend(cut(form, brick, colour_of(form, Some(n), brick)).into_iter().map(|(piece, colour)| (piece, colour, form, *place)));
+                }
             }
             return all;
         }
@@ -1699,7 +1714,7 @@ impl State {
             for piece in pieces.iter().filter(|piece| piece.member == form) {
                 let colour = colour_of(form, piece.from, &piece.brick);
                 if !piece.loose {
-                    all.push((piece.brick, colour, form, *place));
+                    all.extend(cut(form, &piece.brick, colour).into_iter().map(|(brick, colour)| (brick, colour, form, *place)));
                     continue;
                 }
                 let tone = tones.iter().position(|known| *known == colour).unwrap_or_else(|| {
@@ -4513,20 +4528,33 @@ mod tests {
                 state.spec.flip[2] = flipped;
                 state.refresh(|| 0.0);
                 assert!(state.problem.is_none(), "{:?}", state.problem);
-                let colours: Vec<Option<[u8; 3]>> = state.painted().iter().map(|brick| brick.1).collect();
-                (colours, state.built.bricks.clone())
+                // (each brick of a blend or stripes is cut where its colour changes, so the painted bricks are not the built ones one for one)
+                let painted: Vec<(CellBrick, Option<[u8; 3]>)> = state.painted().iter().map(|brick| (brick.0, brick.1)).collect();
+                (painted, state.built.bricks.clone())
+            };
+            // how much of the plant is each colour, which turning or flipping it does not change
+            let shares = |painted: &[(CellBrick, Option<[u8; 3]>)]| {
+                let mut shares: Vec<(Option<[u8; 3]>, i64)> = Vec::new();
+                for (brick, colour) in painted {
+                    match shares.iter_mut().find(|(c, _)| c == colour) {
+                        Some((_, room)) => *room += (brick.volume() * 8.0).round() as i64,
+                        None => shares.push((*colour, (brick.volume() * 8.0).round() as i64)),
+                    }
+                }
+                shares.sort();
+                shares
             };
             // as it grew: the first colour at its foot, others above, and in a blend the last at its top (stripes come round again)
             let (upright, bricks) = plant(&[], false);
-            let (foot, top) = (bricks.iter().enumerate().min_by_key(|(_, b)| b.min[2]).unwrap().0, bricks.iter().enumerate().max_by_key(|(_, b)| b.min[2] + b.ext[2]).unwrap().0);
-            assert!(upright[foot] == Some([200, 0, 0]) && (mode == crate::paint::Mode::Stripes || upright[top] == Some([0, 0, 200])) && upright.iter().collect::<std::collections::HashSet<_>>().len() >= 3, "{mode:?}: {:?} at its foot, {:?} at its top", upright[foot], upright[top]);
+            let foot = upright.iter().min_by_key(|(b, _)| b.min[2]).unwrap().1;
+            let top = upright.iter().max_by_key(|(b, _)| b.min[2] + b.ext[2]).unwrap().1;
+            assert!(foot == Some([200, 0, 0]) && (mode == crate::paint::Mode::Stripes || top == Some([0, 0, 200])) && shares(&upright).len() >= 3, "{mode:?}: {foot:?} at its foot, {top:?} at its top");
             // Laid on its side about x, about y, both, upside down, and upside down on its side:
-            // each brick the colour it was (a build turned or flipped is the same bricks in the same order).
+            // as much of each colour as upright (a build turned or flipped is the same bricks, cut at the same changes of colour).
             for (turns, flipped) in [(&[0usize][..], false), (&[1], false), (&[0, 1], false), (&[2, 0, 0], false), (&[], true), (&[1], true)] {
-                let (colours, turned) = plant(turns, flipped);
+                let (painted, turned) = plant(turns, flipped);
                 assert!(turned.len() == bricks.len() && (turns.is_empty() && !flipped || turned != bricks));
-                let wrong = colours.iter().zip(&upright).filter(|(a, b)| a != b).count();
-                assert_eq!(wrong, 0, "{mode:?}, turned {turns:?}, flipped {flipped}: {wrong} of {} bricks are another colour than they were upright", bricks.len());
+                assert_eq!(shares(&painted), shares(&upright), "{mode:?}, turned {turns:?}, flipped {flipped}: the colours are not where they were upright");
             }
         }
     }

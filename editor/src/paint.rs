@@ -607,6 +607,44 @@ impl Paint {
     }
 }
 
+impl Paint {
+    /// `brick` cut across `axis` wherever a blend or stripes change colour
+    /// along it, each piece with its colour (see [`Paint::colour_along`]).
+    ///
+    /// A brick is one colour, taken where its middle is. A form is fitted
+    /// in the fewest bricks that fit it, and a plain box of a usual size is
+    /// one brick or a few, so a blend across it was one colour, the middle
+    /// one, and was seen only on a box long enough to be cut by the longest
+    /// brick (the user, 2026-11-18: three colours blended over a cube of a
+    /// usual size showed none of them). Cut at each change, a blend has a
+    /// step for every cell along the way up to its [`STEPS`] between two
+    /// colours, whatever the size of the form, at the cost of the bricks
+    /// the cuts make.
+    ///
+    /// A brick is cut only if its shape is the same in every layer along
+    /// `axis` (a box, or a slope that lies across it), so that each piece
+    /// is the same shape cut shorter; one sloped along the way keeps its one
+    /// colour. Any other way of colouring leaves the brick whole.
+    pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Vec<(CellBrick, Option<[u8; 3]>)> {
+        let whole = || vec![(*brick, self.colour_along(brick, lo, hi, axis, back))];
+        let even = (0..8u8).all(|c| (brick.mask >> c & 1) == (brick.mask >> (c ^ (1 << axis)) & 1));
+        if !matches!(self.mode, Mode::Blend | Mode::Stripes) || self.colours.len() < 2 || brick.ext[axis] < 2 || !even {
+            return whole();
+        }
+        let mut pieces: Vec<(CellBrick, Option<[u8; 3]>)> = Vec::new();
+        for layer in brick.min[axis]..brick.min[axis] + brick.ext[axis] {
+            let mut slice = *brick;
+            (slice.min[axis], slice.ext[axis]) = (layer, 1);
+            let colour = self.colour_along(&slice, lo, hi, axis, back);
+            match pieces.last_mut() {
+                Some((piece, was)) if *was == colour => piece.ext[axis] += 1,
+                _ => pieces.push((slice, colour)),
+            }
+        }
+        pieces
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -662,6 +700,26 @@ mod tests {
         // one colour is one colour, whatever the mode
         let single = Paint { colours: vec![BLUE], ..paint(Mode::Blend) };
         assert_eq!(single.colour(&brick(4), [0; 3], [1, 1, 20]), Some(BLUE));
+    }
+
+    #[test]
+    fn a_brick_is_cut_where_a_blend_or_stripes_change_colour_along_it() {
+        // a cube of 20 cells laid as one brick, blended up it through three colours
+        let cube = CellBrick { mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
+        let three = Paint { colours: vec![RED, [0, 200, 0], BLUE], ..paint(Mode::Blend) };
+        let pieces = three.cut_along(&cube, [0; 3], [20; 3], 2, false);
+        // every colour of the three is there, in order from the foot, and the pieces fill the brick exactly
+        let colours: Vec<[u8; 3]> = pieces.iter().map(|p| p.1.unwrap()).collect();
+        assert!(colours.len() > 6 && colours[0] == RED && colours.contains(&[0, 200, 0]) && *colours.last().unwrap() == BLUE, "{colours:?}");
+        assert_eq!(pieces.iter().map(|p| p.0.ext[2]).sum::<i32>(), 20);
+        assert!(pieces.windows(2).all(|w| w[0].0.min[2] + w[0].0.ext[2] == w[1].0.min[2] && w[0].1 != w[1].1));
+        // stripes 3 wide: cut every 3 cells
+        let stripes = paint(Mode::Stripes);
+        assert_eq!(stripes.cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 7);
+        // one colour, or a slope that runs along the way: left whole
+        assert_eq!(paint(Mode::Solid).cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 1);
+        let ramp = CellBrick { mask: 0b0011_1111, ..cube };
+        assert_eq!(three.cut_along(&ramp, [0; 3], [20; 3], 2, false).len(), 1);
     }
 
     #[test]

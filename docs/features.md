@@ -1034,7 +1034,14 @@ Click a colour to change it. **+** adds a colour and **-** takes the last
 one away. Right-click a colour and choose **Copy colour**, then right-click
 another and choose **Paste colour**, to make the two the same. The copied
 colour is kept inside the editor, so a form copied with Ctrl+C stays on the
-clipboard. Each brick is one colour.
+clipboard.
+
+Each brick is one colour. For a blend or stripes, a brick that runs along
+the chosen axis is cut wherever the colour changes, so the blend shows on a
+form of any size: a cube 20 microbricks tall blended through three colours
+changes colour every few microbricks up it, where it would otherwise be one
+brick of one colour. The cuts add bricks. A sloped brick whose slope runs
+along the axis cannot be cut into the same shape, and keeps one colour.
 
 ## Fit and brick count
 
