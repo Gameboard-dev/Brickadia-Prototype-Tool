@@ -619,12 +619,12 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
         // (a cube's depth is one of its three lengths)
         if is_curve {
-            // (a round window is at least 3 deep, so that its pane is set into its frame on both faces: see `brickloft_core::glass::LEAST_ROUND_DEPTH`)
+            // (a round window is at least 3 deep, so that its pane is set into its frame on both faces: see `brickloft_core::glass::LEAST_WINDOW`)
             let round_window = state.form == Menu::Circle && brickloft_core::glass::glazed(s);
-            let least = if round_window { brickloft_core::glass::LEAST_ROUND_DEPTH } else { 1 };
+            let least = if round_window { brickloft_core::glass::LEAST_WINDOW } else { 1 };
             helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, least..=(largest as i32).max(least)).logarithmic(true).text("Depth")));
             if round_window && s.depth < least {
-                told(ui.label(format!("A round window is at least {least} deep.")), help("glass_round_depth"));
+                told(ui.label(format!("A round window is at least {least} deep.")), help("glass_window_depth"));
             }
         }
         // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
@@ -983,7 +983,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         if s.glass.is_some() {
             match state.form {
                 Menu::Cube => s.thick = s.thick.max(3.0),
-                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_ROUND_DEPTH),
+                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_WINDOW),
                 _ => s.thick = s.thick.max(4.0),
             }
         }
@@ -1040,8 +1040,13 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
     let used = brickloft_core::glass::corners_used(s);
+    // (a box glazed as one window is at least 3 through, as a round window is deep: said where its sizes ask for less, since it is built so)
+    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(s);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
-        use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, MOST_FRAME, MOST_PANE};
+        use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE};
+        if held {
+            told(ui.label(format!("A window is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
+        }
         // (a dome's panes are as tall as they are wide, so it has the width alone)
         helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
         if !ball {

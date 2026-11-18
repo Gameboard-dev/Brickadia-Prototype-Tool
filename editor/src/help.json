@@ -61,7 +61,7 @@
   "glass_height": "About how tall each pane is between two rails, 6 to 64 microbricks. On an arch, along its curve; on a circle, from one ring to the next.",
   "glass_post": "How wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes.",
   "glass_rail": "How wide each bar across is, 1 to 4 microbricks: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim.",
-  "glass_round_depth": "A round window is at least 3 microbricks deep, so that its pane, 1 thick at the middle, sits inside the frame on both faces.",
+  "glass_window_depth": "A round window, or a box glazed as one window, is at least 3 microbricks deep, so that its pane, 1 thick at the middle, sits inside the frame on both faces.",
   "glass_width": "About how wide each pane is between two posts, 6 to 64 microbricks. The panes are made alike and as near this as a whole number of them allows.",
   "go_to_folder": "Opens this folder of saves in your file manager.",
   "grass_action": "Elevation raises or lowers the ground as you drag up or down after Alt + click. Flatten brings it to the height where you click.",

@@ -60,12 +60,12 @@ fn every_brick_is_frame_or_glass_and_both_are_there() {
     }
 }
 
-/// A glazed form is cubes alone, the user's request for glazed domes
-/// (2026-11-18), taken to every glazed form: no ramp, wedge or corner
-/// piece on a bar's side or on the form's own curved faces, at any size.
+/// A glazed sphere or dome is cubes alone, the user's request
+/// (2026-11-18): no ramp, wedge or corner piece on a bar's side or on its
+/// own curved faces, at any size.
 #[test]
-fn a_glazed_form_is_cubes_alone() {
-    let mut forms = vec![("sphere".to_string(), ball(6)), ("greenhouse".to_string(), greenhouse()), ("room".to_string(), room()), ("window".to_string(), window()), ("round window".to_string(), rose())];
+fn a_glazed_sphere_is_cubes_alone() {
+    let mut forms = vec![("sphere".to_string(), ball(6))];
     for corners in CORNERS {
         for radius in [5.0, 10.0, 30.0] {
             forms.push((format!("{corners}-cornered dome of radius {radius}"), Spec { radius, ..dome(corners) }));
@@ -76,6 +76,69 @@ fn a_glazed_form_is_cubes_alone() {
         let sloped = built.bricks.iter().filter(|b| b.mask != CUBE).count();
         assert_eq!(sloped, 0, "{name}: {sloped} of {} bricks are not cubes", built.bricks.len());
     }
+}
+
+/// A greenhouse and a round window keep the sloped pieces of their own
+/// faces, as the user asked (2026-11-18), and a bar's sides stay steps of
+/// whole cells: every brick that is not a cube lies on the form's own
+/// surface. Across the face (x and z) that is within a cell of the frame's
+/// faces or the pane's, measured from the form's curve: a greenhouse 9
+/// thick has its frame's faces 4.5 either side of its curve and its pane's
+/// 1, and a bar's side lies between, at least 1.75 from both. A round
+/// window's frame has its outline, its curve, as its only sloped face, and
+/// its glass none.
+#[test]
+fn an_arch_and_a_circle_slope_only_on_their_own_faces() {
+    // (how far a place across the face is from the curve, a path of points)
+    let from_curve = |path: &[DVec3], p: DVec2| {
+        let flat = |v: DVec3| DVec2::new(v.x, v.z);
+        path.windows(2).map(|w| {
+            let (a, b) = (flat(w[0]), flat(w[1]));
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+            p.distance(a + (b - a) * t)
+        }).fold(f64::INFINITY, f64::min)
+    };
+    let arch = glazed(Spec { thick: 9.0, ..greenhouse() });
+    let window = glazed(Spec { depth: 7, ..rose() });
+    // (the frame's face and the pane's, from the curve; the window's glass has none)
+    for (name, built, faces) in [("greenhouse", &arch, [4.5, 1.0]), ("round window", &window, [0.0, f64::INFINITY])] {
+        let mut sloped = 0;
+        for (brick, &part) in built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.mask != CUBE) {
+            for c in brick.cells() {
+                let d = from_curve(&built.path, DVec2::new(c[0] as f64 + 0.5, c[2] as f64 + 0.5));
+                let face = faces[(part == PANE) as usize];
+                assert!((d - face).abs() <= 1.0, "{name}: a sloped {} cell at {c:?} is {d:.2} from the curve, off its face at {face}", if part == PANE { "glass" } else { "frame" });
+                sloped += 1;
+            }
+        }
+        assert!(sloped > 0, "{name}: no sloped faces");
+    }
+}
+
+/// A box glazed as one window through a length of 1 or 2 is built a cell
+/// deeper on each face, so that its pane is set into the frame on both
+/// faces, as a round window's is (the user's request, 2026-11-18); and the
+/// panel is told so.
+#[test]
+fn a_thin_window_is_held_to_three_through() {
+    for (through, built_deep) in [(1, 3), (2, 4), (3, 3), (5, 5)] {
+        // (a solid box 20 by `through` by 16; a stretch is never under 0.05, so a box of radius 10 is the largest that can be 1 through)
+        let spec = Spec { radius: 10.0, points: vec![DVec3::new(0.5, 0.5, 8.5)], stretch: DVec3::new(1.0, through as f64 / 20.0, 0.8), ..window() };
+        assert_eq!(held_deeper(&spec), through < LEAST_WINDOW, "{through} through");
+        let at = parts(&glazed(spec));
+        let slices = |part: u8| -> Vec<i32> {
+            let mut ys: Vec<i32> = at.iter().filter(|(_, s)| **s == part).map(|(c, _)| c[1]).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            ys
+        };
+        let (frame, glass) = (slices(FRAME), slices(PANE));
+        assert_eq!(frame.len(), built_deep, "{through} through: the frame's slices {frame:?}");
+        assert_eq!(glass.len(), if built_deep % 2 == 1 { 1 } else { 2 }, "{through} through: the glass's slices {glass:?}");
+        assert!(glass[0] > frame[0] && glass[0] - frame[0] == frame[frame.len() - 1] - glass[glass.len() - 1], "{through} through: the pane is not set in at the middle, {glass:?} in {frame:?}");
+    }
+    // (a round window asked for 2 is told; a dome never)
+    assert!(held_deeper(&Spec { depth: 2, ..rose() }) && !held_deeper(&rose()) && !held_deeper(&dome(6)));
 }
 
 #[test]
@@ -241,7 +304,7 @@ fn a_glass_room_has_a_floor_of_frame() {
 /// than the frame, so that the rim, the rings, the spokes and the boss
 /// stand proud of the glass on both faces (the user's request,
 /// 2026-11-18). A circle asked to be 1 or 2 deep, where the pane would be
-/// as thick as the frame, is built [`LEAST_ROUND_DEPTH`] deep.
+/// as thick as the frame, is built [`LEAST_WINDOW`] deep.
 #[test]
 fn a_round_window_has_its_pane_set_into_its_frame() {
     for depth in 1..=6 {
@@ -255,7 +318,7 @@ fn a_round_window_has_its_pane_set_into_its_frame() {
             ys
         };
         let (frame, glass) = (slices(FRAME), slices(PANE));
-        let built_deep = depth.max(LEAST_ROUND_DEPTH);
+        let built_deep = depth.max(LEAST_WINDOW);
         assert_eq!(frame.len() as i32, built_deep, "depth {depth}: the frame's slices {frame:?}");
         assert_eq!(glass.len(), if built_deep % 2 == 1 { 1 } else { 2 }, "depth {depth}: the glass's slices {glass:?}");
         // as far in from both faces
@@ -451,7 +514,7 @@ fn how_long_glazing_takes() {
 fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
     let spec = spec.snapped();
     let glass = spec.glass.unwrap().clamped();
-    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(80);
+    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE);
     let dome = Dome::new(&spec, glass).unwrap();
     let mut held: HashMap<[i32; 3], &crate::shapes::CellBrick> = HashMap::new();
     for b in &built.bricks {

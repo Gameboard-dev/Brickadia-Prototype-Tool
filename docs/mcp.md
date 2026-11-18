@@ -366,7 +366,7 @@ is the space between two rails.
 | `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
 | `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
-| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each a whole cube of frame or of glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
+| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 
 Left out, the values are 16, 16, 2, 2, 6, 80 and `blocks`.
 
@@ -389,13 +389,15 @@ sheet at the middle of the wall: 2 microbricks thick on a sphere or an
 arch, and 1 or 2 on a box or a circle, so that it is always at the
 middle. Give `thick` 4 on a sphere or an arch and 3 on a box for a frame
 that stands proud of the glass on both faces. A circle is built at least
-3 deep whatever its `depth`, so that its pane is set into the frame on
-both faces. A sphere's wall is a shell `thick` through even with `fill`
-true. A box with room inside it is one with `fill` false that is longer
-along every side than twice its `thick`. A glazed form is whole cubes
-alone: each cell is kept where its middle lies inside the frame or the
-pane, so a bar's sides and the form's curved faces are steps of whole
-cells, with no ramps or wedges.
+3 deep whatever its `depth`, and a box glazed as one window at least 3
+through (a box 1 or 2 through grows a cell on each face), so that the
+pane is set into the frame on both faces. A sphere's wall is a shell
+`thick` through even with `fill` true. A box with room inside it is one
+with `fill` false that is longer along every side than twice its
+`thick`. Each cell is frame or glass by where its middle lies, so a bar's
+sides are steps of whole cells. A glazed sphere is whole cubes alone,
+with no ramps or wedges on its curved faces; an arch's curved faces and a
+circle's outline keep their ramps and wedges.
 
 Glass is laid at single microbricks whatever `grain` and `budget` say,
 because its bars are one or two microbricks wide. A dome of radius 30 is

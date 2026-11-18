@@ -562,7 +562,7 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
     }
     // (glazed, at single microbricks whatever size is asked for: its bars are one or two microbricks wide, and coarser there is no bar; see `glass`)
     if crate::glass::glazed(spec) {
-        // (and a round window at least deep enough for its pane to be set into its frame on both faces: see `glass::LEAST_ROUND_DEPTH`)
+        // (and a round window at least deep enough for its pane to be set into its frame on both faces: see `glass::LEAST_WINDOW`; a box glazed as one window is held to it in `glass::cube`)
         let depth = crate::glass::depth(spec);
         if depth != spec.depth {
             return build_at(&Spec { depth, ..spec.clone() }, 1, measured, threads);

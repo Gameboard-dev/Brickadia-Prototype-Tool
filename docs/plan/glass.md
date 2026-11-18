@@ -89,12 +89,14 @@ ever found to be otherwise.
 Every form is laid by one method. Three distance functions describe it:
 the wall, which is the frame's; a thin sheet at the middle of the wall,
 which is the glass's; and the bars. Each cell of the form's box is told
-frame or glass by where its middle lies, and is then kept as a whole cube
-where its middle is inside the wall (frame) or the sheet (glass), and
-left empty where it is not. The frame's cells are then joined into bricks
-among themselves, and the glass's among themselves, so that no brick is
-half glass. A glazed form is therefore cubes alone: the side of a bar and
-the form's own curved faces, inside and out, are steps of whole cells.
+frame or glass by where its middle lies, and is then laid against the
+wall (frame) or the sheet (glass). On a sphere or a dome a cell is kept
+as a whole cube where its middle is inside, and left empty where it is
+not. On an arch or a circle it is fitted with the 30 unit shapes and the
+scoring of `fit_volume`, so its own curved faces slope. The frame's cells
+are then joined into bricks among themselves, and the glass's among
+themselves, so that no brick is half glass. The side of a bar is a step
+of whole cells on every form.
 
 Sloped bar sides were tried and taken out. After the first pictures the
 user asked "whether the framing could use ramps and corner wedges to make
@@ -123,11 +125,19 @@ meant only cubes to be used in the domes ... using ramps/wedges this way
 for the dome is not justified, results in an uglier outline, and makes it
 more asymmetrical ... the sphere/dome WITHOUT the glass texture remains
 unchanged. The geodesic texture applied limits it to only placing cubes."
-Each cell is now decided by its middle alone, on every glazed form: the
-dome, the greenhouse, the round window and the box, which was cubes
-already. The plain sphere does not reach this code, and a test pins its
-bricks at five radii, whole, cut to a dome and filled, to those it had
-before the change.
+Each cell of a glazed sphere is now decided by its middle alone. The
+plain sphere does not reach this code, and a test pins its bricks at
+five radii, whole, cut to a dome and filled, to those it had before the
+change. The greenhouse and the round window were made cubes alone in the
+same change; shown them so, the user asked for their sloped faces back:
+"Yes. Definitely." They are fitted as before, and like the roof of
+`Windowed.brz` and the ring of `Circular Window.brz` their curved faces
+have ramps and wedges, while their bars' sides stay steps. The test
+`an_arch_and_a_circle_slope_only_on_their_own_faces` checks that every
+sloped cell of a greenhouse 9 thick lies within a cell of the frame's
+faces or the pane's, where a sloped bar side would lie between them, and
+that a round window's lie on its outline. It failed, as it should, with
+the bars' sides sloped again.
 
 Measured cell by cell, the sloped dome was already the mirror image of
 itself across x, its stretched ramps included, at radii 30 and 60. So
@@ -147,7 +157,7 @@ Glass in the panel raises the Thickness to 4 on a sphere or an arch and 3
 on a box, and a circle's Depth to 3.
 
 A round window is also built at least 3 deep whatever its Depth says
-(`glass::LEAST_ROUND_DEPTH`). After the third pictures the user wrote:
+(`glass::LEAST_WINDOW`). After the third pictures the user wrote:
 "For the round window, the pane is the same thickness as the glass, which
 doesn't look right. The pane needs to be centred, thinner than its frame
 and set into it on both sides." The window was right at a Depth of 3 or
@@ -157,9 +167,12 @@ glazed over MCP, given glass in a save, or turned down to 1 or 2
 afterwards had its pane fill the whole depth, as thick as its frame. Now
 the build takes the depth up to 3, the panel's Depth slider starts at 3
 for a round window, and a line under it says "A round window is at least
-3 deep." when a saved window asks for less. A box built as one window
-through a length of 1 or 2 has the same flaw; the user has not asked about
-it, and a thin box is more often a wall than a window.
+3 deep." when a saved window asks for less. A box glazed as one window
+through a length of 1 or 2 had the same flaw, and the user asked for it
+to be held to 3 as well: it grows a cell on each face, 1 through to 3 and
+2 to 4, so that its middle stays where it was, and the panel says "A
+window is at least 3 thick." The test `a_thin_window_is_held_to_three_through`
+checks both.
 
 ### A sphere or a dome: windows of 3, 5, 6 or 8 corners
 
@@ -245,6 +258,36 @@ arch too shallow for a pane between its end ribs has no ribs and is
 glazed along its curve alone; a band too short for a pane between its
 feet is all frame. A filled arch, an arch built as a round tube and an
 arch of hedge are built plain, because none of them has a band to glaze.
+The band's curved faces, inside and out, and the pane's are fitted with
+ramps and wedges, as the roof of the user's greenhouse is laid.
+
+A greenhouse with upright walls under its roof, like the user's
+`Windowed.brz`, will come from the arch's pillars, the piers to the
+ground planned in [architecture.md](architecture.md) Part 2, and not from
+a form of its own (the user, 2026-11-18). A glazed arch with pillars then
+has glazed walls. The pillars are not built yet. For glass, that work
+must do the following.
+
+- Lay the pier as part of the band. `glass::arch` glazes only a
+  `Region::Stroke`, and the plan's union of the band and two rectangles
+  (`Region::With`) would be built plain. A plain pier is the band run on
+  straight down from each foot to the ground, `thick` wide, so it can be
+  the same stroke with one more piece at each end. The glazing then needs
+  no change: the purlins, counted along the band's middle, run on down the
+  piers as the walls' rails, with one at each foot on the ground as a
+  sill, and the ribs, slices across the depth, become the walls' posts in
+  line with the roof's.
+- Keep the joint whole. Where the curve leaves its foot at a slant, the
+  plan cuts the band square and runs the rectangle up to the outer edge;
+  as one stroke the joint is a corner of its middle line, and the length
+  along it, from which the purlins are placed, must not jump there.
+- Decide the plinth and the column. A plinth is a box under the pier, and
+  a column is round; neither is a band. With glass, a plain pier is what
+  is glazed; a plinth can stay plain frame under the wall, and whether a
+  column is offered with glass at all is a question for the user then.
+- Extend the tests. The symmetry test's greenhouse from foot to foot, and
+  `an_arch_and_a_circle_slope_only_on_their_own_faces`, should take an
+  arch with pillars, whose upright walls are flat and so have no slopes.
 
 ### A box
 
@@ -263,7 +306,8 @@ The user's greenhouse is rebuilt from three forms: two thin boxes for the
 side walls, with panes 30 wide and 18 tall, posts of 3 and rails of 1,
 and a triangular arch for the roof, with panes 30 along its depth and 20
 up its slope. Its walls come out as the user's do: nine bays of two rows
-of panes 18 tall.
+of panes 18 tall, 3 thick. Until the arch's pillars are built (see An
+arch above), this is how a greenhouse with upright walls is made.
 
 ### A circle
 
@@ -319,7 +363,9 @@ with one each in `editor/src/brz.rs` and `editor/src/mcp.rs`.
 | `a_window_has_its_pane_at_the_middle_of_a_frame_through_its_depth` | A pane off the middle of the wall, or a bar short of the wall's depth |
 | `panes_are_within_the_limits` | A pane narrower than 6 or wider than 64 at any length from 3 to 400 with every bar width, panes of unequal width, bars that are not their own mirror image |
 | `a_window_has_panes_and_bars_of_the_sizes_asked` | Pane width and height swapped or ignored |
-| `a_glazed_form_is_cubes_alone` | A ramp, wedge or corner piece on any glazed form: a sphere, domes of every number of corners at radii 5, 10 and 30, a greenhouse, a room, a window and a round window |
+| `a_glazed_sphere_is_cubes_alone` | A ramp, wedge or corner piece on a glazed sphere, or on domes of every number of corners at radii 5, 10 and 30 |
+| `an_arch_and_a_circle_slope_only_on_their_own_faces` | A greenhouse or a round window with no sloped faces, or with a sloped piece off its own surface, such as on a bar's side |
+| `a_thin_window_is_held_to_three_through` | A box glazed as one window 1 or 2 through built so, with its pane as thick as its frame, or off the middle; the panel not told |
 | `a_dome_is_closed_and_has_a_pane_at_the_top` | A hole in the dome in any of 400 directions, a frame in pieces, no window at the top, for 3, 5, 6 and 8 corners |
 | `a_domes_bars_keep_their_width` | A frame more than a twentieth off its exact volume, for every number of corners |
 | `each_number_of_corners_is_its_own_tiling` | A tiling with the wrong edges: the tetrahedron's 6, the dodecahedron's 30, the 120 of hexagons at frequency 2, the truncated cube's 36, and the octahedron's 12 |
@@ -362,7 +408,14 @@ windows have from 3 to 8 corners, fewer on a smaller dome. After the third
 pictures: a glazed sphere or dome is cubes alone, and the plain sphere is
 unchanged; the slider offers 3, 5, 6 and 8 corners and skips 4 and 7,
 which answers whether 7 should be 6; and a round window's pane is centred,
-thinner than its frame and set into it on both faces.
+thinner than its frame and set into it on both faces. After the fourth
+pictures the user accepted them, the round window at radius 40 in
+particular, and answered the open questions: pentagons going straight to
+triangles below a radius of 7.2 is acceptable; the greenhouse and the
+round window keep the sloped faces of their curves, and domes and spheres
+stay cubes alone; a box glazed as one window is held to 3 through as the
+round window is; the round window's layout is right; and a greenhouse's
+upright walls will come from the arch's pillars.
 
 ## Mode 2: handover
 
@@ -411,16 +464,5 @@ overlap, but different brick grids can." The setting is in place
 
 ## Open questions
 
-1. Are the step-down sizes right without squares? With posts of 2 a dome
-   has pentagons below a radius of 14.5 and goes straight to triangles
-   below 7.2.
-2. Is a round window's look right: one boss, rings from the pane height,
-   spokes doubling outwards? The pictures are at radius 10, 20 and 40.
-3. Should a greenhouse with upright walls and a pitched roof be one form?
-   The user's example is three forms in Brickloft.
-4. The greenhouse and the round window are cubes alone, as the dome now
-   is. The user's own greenhouse has a roof of wedges, and their round
-   window a ring of wedges: should either keep sloped faces?
-5. A box glazed as one window through a length of 1 or 2 has its pane as
-   thick as its frame, as the round window had. Should it be held to 3
-   as well?
+1. When the arch's pillars are built, is a column offered with glass, and
+   is a plinth under a glazed wall plain frame?

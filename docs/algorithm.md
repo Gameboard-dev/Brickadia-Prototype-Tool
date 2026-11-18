@@ -4921,8 +4921,7 @@ built at all. And the plain sphere and arch are laid as long facets
 (7.2 and 7.3) that cross the bars at every angle, so a facet would be
 part bar and part glass, and one brick has one material.
 
-So glass is laid cell by cell, each cell a whole cube or nothing. Three
-distance functions (section 5) describe the form: the wall, which is the frame's; a thin sheet at the
+So glass is laid cell by cell. Three distance functions (section 5) describe the form: the wall, which is the frame's; a thin sheet at the
 middle of the wall, which is the glass's; and the bars, as how far a
 place is outside the nearest bar. For the user's own greenhouse the pane
 is a microbrick thick in a frame two to four deep, and that proportion is
@@ -4932,34 +4931,43 @@ kept: the frame stands proud of the glass on both faces.
 
 Each cell of the form's box is told frame or glass by where its middle
 lies: frame within half a bar of a bar's middle, glass elsewhere
-(`Cell::told`). A frame cell is then kept, as a whole cube, where its
-middle is inside the wall, and a glass cell where its middle is inside
-the sheet (`Cell::kept`). For example, a cell at the middle of a hexagon
-is glass, and is kept only if it lies in the thin sheet at the middle of
-the wall; a cell on a bar is frame, and is kept anywhere in the wall,
-which is thicker. The frame's cells are joined into bricks among
-themselves and the glass's among themselves (`merge`), so that no brick
-is half glass.
+(`Cell::told`). A frame cell is then laid against the wall, and a glass
+cell against the sheet, in one of two ways (`Faces`). On a sphere or a
+dome a cell is a whole cube where its middle is inside its solid, and
+nothing where it is not (`Cell::kept`). On an arch or a circle it holds
+whichever of the 30 unit shapes of the cell-by-cell fitter (7.1) best
+matches its solid (`Cell::fitted`), and lone corner pieces are then taken
+off (`drop_spikes`) and ramps stretched over gentle slopes
+(`stretch_ramps`), each stretched ramp taking the part its middle cell
+is. For example, a cell at the middle of a hexagon is glass, and is kept
+only if it lies in the thin sheet at the middle of the wall; a cell on a
+bar is frame, and is kept anywhere in the wall, which is thicker. The
+frame's cells are joined into bricks among themselves and the glass's
+among themselves (`merge`), so that no brick is half glass.
 
-Telling the cells apart before keeping them keeps the frame and the glass
-from overlapping: each cell belongs to one part. A glazed form is cubes
-alone, so the side of a bar, where frame meets glass, and the form's own
-curved faces, inside and out, are steps of whole cells. Sloped pieces
-were tried twice and taken out. Fitting the cells at a bar's side against
-frame and glass together, so that the side sloped with ramps and corner
-pieces, was a fifth closer to the bars built exactly and cost a tenth
-more bricks, and the user found it looked worse. Fitting every cell with
-the 30 unit shapes of the cell-by-cell fitter (7.1), so that the dome's
-faces sloped, was the first version; the user found that its ramps and
-wedges gave the dome an uglier outline and made it look less symmetric,
-and asked for cubes alone. A cell decided by its middle alone has a
-mirror image decided the same way, so a glazed form is the mirror image of
-itself wherever its form and its bars are. The form without glass is
-fitted as before (7.2 and 7.3), with its sloped pieces.
+Telling the cells apart before laying them keeps the frame and the glass
+from overlapping: each cell belongs to one part. The side of a bar, where
+frame meets glass, is therefore a step of whole cells on every form: a
+sloped shape comes only where the wall's or the sheet's own surface
+crosses a cell. Fitting the cells at a bar's side against frame and glass
+together, so that the side sloped with ramps and corner pieces, was a
+fifth closer to the bars built exactly and cost a tenth more bricks, and
+the user found it looked worse.
 
-The samples of the cell-by-cell fitter are still counted where the
-form's surface crosses a cell, but only to measure the fit: the
-discrepancy is the samples the cube, or the empty cell, gets wrong.
+A dome's own faces were first fitted with the unit shapes too; the user
+found that its ramps and wedges gave the dome an uglier outline and made
+it look less symmetric, and asked for cubes alone. A cell decided by its
+middle alone has a mirror image decided the same way, so a glazed dome
+is the mirror image of itself wherever its tiling is. Shown the
+greenhouse and the round window in cubes, the user asked for their
+sloped faces back, as their own examples have them, so those two keep
+the fitting of the first version. The sphere without glass is fitted as
+before (7.3), with its sloped pieces.
+
+Where the faces are cubes, the samples of the cell-by-cell fitter are
+still counted where the form's surface crosses a cell, but only to
+measure the fit: the discrepancy is the samples the cube, or the empty
+cell, gets wrong.
 
 Each brick's part is its colour number (`Built::shades`): 0 for the frame
 and 1 for the glass. The editor writes a brick of part 1 as the game's
@@ -4973,9 +4981,11 @@ at an angle to the grid leaves holes: where it passes between the
 middles of two cells, neither middle is inside it, and both are left
 empty. On a box or a circle the sheet lies along the grid and is 1 cell
 thick where the wall's depth is odd and 2 where it is even, so that it is
-always at the middle. A round window is built at least 3 deep whatever
-its Depth (`glass::LEAST_ROUND_DEPTH`): at a depth of 1 or 2 the pane
-would fill the whole depth and be as thick as its frame. A bar that runs at an angle to the grid is 2 cells
+always at the middle. A round window, and a box glazed as one window, is
+built at least 3 deep whatever its size (`glass::LEAST_WINDOW`): at a
+depth of 1 or 2 the pane would fill the whole depth and be as thick as
+its frame. A box 1 or 2 through grows a cell on each face, so that its
+middle stays where it was. A bar that runs at an angle to the grid is 2 cells
 wide at the least for the same reason: a band of cells whose middles lie
 within half a bar of a line is unbroken only if the bar is as wide as a
 cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.

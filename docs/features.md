@@ -517,19 +517,22 @@ wall, so the frame stands proud of the glass on both faces. A pane is 2
 microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle,
 whichever puts it at the middle. Choosing glass raises the Thickness to 4
 on a sphere or an arch and to 3 on a box, and a circle's Depth to 3: the
-least that lets the frame stand proud. A round window is built at least 3
-deep whatever its Depth, so that its pane is set into the frame on both
-faces; its Depth slider starts at 3, and the panel says so under it when
-a saved window asks for less. A solid sphere is glazed as a shell of its
-Thickness as well.
+least that lets the frame stand proud. A round window, and a box glazed
+as one window, is built at least 3 deep whatever its size says, so that
+its pane is set into the frame on both faces: a round window's Depth
+slider starts at 3, and the panel says so when a saved window or a thin
+box asks for less. A box 1 or 2 through grows a microbrick on each face. A
+solid sphere is glazed as a shell of its Thickness as well.
 
-A glazed form is built of whole microbricks alone, with no ramps or
-wedges. Each microbrick is kept where its middle lies inside the frame or
-the pane and left out where it does not, so both the side of a bar that
-runs at an angle to the grid and the form's own curved faces are steps of
-whole microbricks. Deciding by the middle keeps a dome the mirror image of
-itself across the planes it shares with the grid. The same form without
-glass is built as before, with ramps and wedges on its curves.
+Each microbrick is frame or glass by where its middle lies, so the side
+of a bar that runs at an angle to the grid is a step of whole microbricks
+on every form. A glazed sphere or dome is whole microbricks alone, with
+no ramps or wedges: each is kept where its middle lies inside the frame
+or the pane. Deciding by the middle keeps a dome the mirror image of
+itself across the planes it shares with the grid. A greenhouse's curved
+roof and a round window's outline keep their ramps and wedges, as the
+plain forms have them. The same sphere without glass is built as before,
+with ramps and wedges on its curves.
 
 The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts. Rails are the ones across, so its height
