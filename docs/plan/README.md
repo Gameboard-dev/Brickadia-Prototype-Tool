@@ -489,6 +489,9 @@ of phase 1" above.
 
 Answered on 2026-11-18, before phase 5 began:
 
+- 8: the arch's pillars always reach down to the floor (no length
+  setting). The impost is an optional tick. The Pillars tick is greyed
+  out on an arch that is uneven (tilted off level).
 - 9: Parabolic leaves the arch list; the Conic arch at weight 1 is the
   same curve.
 - 10: Spline's Bézier mode offers neither Closed nor a "Make it an arch"
