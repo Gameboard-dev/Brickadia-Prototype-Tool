@@ -562,8 +562,9 @@ of phase 1" above.
     | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
     | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
 
-    - No hexagonal brick is in the file. The octagonal bricks are taken to
-      be what "hexagonal" meant; to confirm with the user.
+    - No hexagonal brick is in the file. The user confirmed that the
+      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
+      is pole, round and octagonal bricks.
     - The two rounded microbricks are procedural, so a leg or post of any
       size can be rounded with them, where the fixed round bricks fit only
       a seat or a foot (the research note above).
