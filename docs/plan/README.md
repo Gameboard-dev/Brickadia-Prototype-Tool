@@ -487,6 +487,23 @@ of phase 1" above.
     - Is 1.4 right for the coconut palm, against 1.3 for every other trunk?
     - Do the buttress ridges stay?
 
+Answered on 2026-11-18, before phase 5 began:
+
+- 9: Parabolic leaves the arch list; the Conic arch at weight 1 is the
+  same curve.
+- 10: Spline's Bézier mode offers neither Closed nor a "Make it an arch"
+  button.
+- 11: Reeds go in Bush.
+- 12: every drop-down is alphabetical, the plant categories, the plant
+  kinds and the furniture groups among them.
+- 13: Potted offers a bare pot.
+- 14 and 15, left to the phase's judgement: the Landscape saves its
+  foliage density and landscape number in the form, and another Randomize
+  keeps the view's facing; fungi join Randomize once they exist (phase 6).
+  The coconut palm keeps its limit of 1.4, and the buttress ridges stay,
+  shortened as plants.md §6 proposes. The user can overrule any of these
+  on the pictures.
+
 ### Before phase 6: new content
 
 16. **Pillars:**
