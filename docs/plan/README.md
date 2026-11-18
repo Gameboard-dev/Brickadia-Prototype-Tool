@@ -9,7 +9,56 @@ every decision already made, what the research found that changes the plan,
 and the questions still open.
 
 The work happens on the branch `claude/procedural-gen-refactor-uvnjdw`, and
-the user checks the result at the end of every phase.
+the user checks the result at the end of every phase. [Progress](#progress)
+below says where each phase stands.
+
+## Progress
+
+Updated 2026-11-18. Commits are on `claude/procedural-gen-refactor-uvnjdw`
+unless a branch is named. Work on a branch of its own is merged once the
+user has judged its pictures.
+
+| Phase | Status | What it delivered | Commits |
+|---|---|---|---|
+| 1. Research and plan | Done | this folder; the user's answers from the end of the phase | 55a3ef2, 7ae59fb |
+| 2. Removals | Done | MarkovJunior, `wfc.rs`, `generate/`, the mesh trial and the import pane removed; the furniture styles and eight kinds removed; saves record their version and any other is refused | be55a2b to 9cf6028, d1bb7d9 |
+| 3. Codebase audit | Done | the audit (audit-core.md, audit-editor.md) and its six editor fixes and core half | 4344e7f, 0cb74bd to d84048e, 1821bb6 |
+| 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
+| 5. Fixes and organisation | In progress, branch `fixes` | done: the Randomize timing test, maze defaults, trunk feet, small reeds round a lawn's water, the Landscape form (saves now version 3), plant categories with the Potted move and bare pots. Left: the Bézier merge with the Conic arch, thicker hedges, willow, date palm and birch put back, the oak's shelf, the maze footpath | see `docs/plan/phase5-handover.md` on `fixes` |
+| 6. Pole, round and octagonal bricks | Not started | | |
+| 7. New content | Not started | | |
+| 8. Prefab paste, then aligned grids stage 1 | Not started | | |
+| 9. TRELLIS.2 and the PROMPT bar | Not started | | |
+| 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |
+
+Work done alongside the phases, at the user's request:
+
+| Work | Status | Commits |
+|---|---|---|
+| The Regions fitter, chosen under Generation Type | Done | 7480174, 8f1bc34 |
+| The coffee table, with a pane of glass in a wooden frame | Done | 9eacaa8 |
+| Sunk mortar for bricks and cobblestone, on every face | Done | 51e6e7a, cf5dbf1 |
+| Forms dragged into others are joined by a smooth union; Ctrl stacks them | Done | 8da02e0 |
+| Added points only on the lawn's terrain; one Elevation brush | Done | 4bcbd0e |
+| The colour wheel no longer closes as it opens | Done | 5bcdb14 |
+| A blend or stripes shown on a form of any size | Done | 2324a07 |
+| The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Last changes under way, branch `glass`; the user approved the domes and round windows | see `docs/plan/glass.md` on `glass` |
+| Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
+| Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
+
+Waiting on the user:
+
+- The glass branch's last pictures (greenhouse, round windows, a thin
+  glazed box), then the merge.
+- Phase 5's pictures once its last items are done, and its open questions:
+  the colour of the reed heads, whether Fungi is listed while empty, and
+  whether a separate "Bare pot" kind is wanted.
+- Before phase 6: where a fixed brick and a resizable one fit equally,
+  which the exporter uses (question 30).
+- Before phase 7: the chandelier's lights, drops and Brass design
+  (question 24), among the questions under "Before phase 7".
+- Before phase 10: a step's height and the steepest walkable slope,
+  measured in the game (question 38), and the interview (question 37).
 
 ## The blueprints
 
