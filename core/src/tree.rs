@@ -106,8 +106,176 @@ pub enum Kind {
     Flower,
 }
 
-/// The kinds on offer, with the names they are written and read by.
-pub const KINDS: [(Kind, &str); 24] = [(Kind::Pine, "pine"), (Kind::Palm, "palm"), (Kind::Oak, "oak"), (Kind::Beech, "beech"), (Kind::Boxwood, "boxwood"), (Kind::Hedge, "hedge"), (Kind::Peony, "peony"), (Kind::Sunflower, "sunflower"), (Kind::Tulip, "tulip"), (Kind::Hydrangea, "hydrangea"), (Kind::Petunia, "petunia"), (Kind::Reeds, "reeds"), (Kind::Grass, "grass"), (Kind::Birch, "birch"), (Kind::Willow, "willow"), (Kind::DatePalm, "datepalm"), (Kind::ScotsPine, "scotspine"), (Kind::Cypress, "cypress"), (Kind::Yucca, "yucca"), (Kind::Daisy, "daisy"), (Kind::Daffodil, "daffodil"), (Kind::Bed, "bed"), (Kind::Cherry, "cherry"), (Kind::Flower, "flower")];
+/// Which group of plants a kind is in. Every kind has one; the editor's
+/// menu does not group by it yet (phase 5 of docs/plan/plants.md), and
+/// `Potted` and `Fungi` have no kinds yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Tree,
+    Flower,
+    Bush,
+    Potted,
+    Fungi,
+    /// cacti and succulents
+    Succulent,
+    /// grass, which is to become the Landscape form's
+    Grass,
+}
+
+impl Category {
+    /// Its name in a menu.
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::Tree => "Tree",
+            Category::Flower => "Flower",
+            Category::Bush => "Bush",
+            Category::Potted => "Potted",
+            Category::Fungi => "Fungi",
+            Category::Succulent => "Cacti & succulents",
+            Category::Grass => "Grass",
+        }
+    }
+}
+
+/// How a kind is grown.
+#[derive(Clone, Copy)]
+enum Grow {
+    /// one function of the plant, its height and its spread
+    Plain(fn(&mut Grown, &Tree, f64, f64)),
+    /// [`broadleaf`] with a habit of its own; `fallen` for a kind whose
+    /// line, closed, means fallen blossom under it (the cherry)
+    Broadleaf { habit: &'static Habit, fallen: bool },
+    /// grown straight and laid along its line, or each of several lines:
+    /// a hedge, or a stand of reeds (see `Model::grown`)
+    Along,
+    /// not grown here: laid out cell by cell in [`crate::grass`]
+    Laid,
+}
+
+/// One kind of plant: everything about it but the code that grows it.
+///
+/// Each of these was a `match` over every kind of its own (eight of
+/// them), kept in step by hand; at the forty-odd kinds that phases 5 and 6
+/// bring, that was some 360 arms. A new kind is now one row and its
+/// growing function. Plain data and plain `fn` pointers rather than a
+/// trait object per kind: a plant is grown once a build and its row read
+/// a few times a build, so neither costs anything, and a row reads as one
+/// line.
+#[derive(Clone, Copy)]
+pub struct Plant {
+    pub kind: Kind,
+    /// its word in a save
+    pub word: &'static str,
+    pub category: Category,
+    /// fullness, count and bend as it starts out
+    pub start: (i32, i32, i32),
+    /// the fewest and most of whatever `count` counts
+    pub count: (i32, i32),
+    /// the height and spread it starts at, in cells
+    pub size: (f64, f64),
+    /// the least it may be tall, in cells
+    pub least_height: f64,
+    /// Added to the numbers its seed gives, so that each kind has numbers
+    /// of its own from one seed. Fixed per kind and never its place in this
+    /// table, so that a kind added or taken out changes no other kind's
+    /// plants: no kind has 4, which a kind that is gone had.
+    pub salt: u64,
+    /// whether it has a trunk whose thickness `Tree::girth` sets
+    pub trunk: bool,
+    /// whether it lies along a line the form's points give (see [`Lay`])
+    pub along: bool,
+    grow: Grow,
+}
+
+/// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
+/// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
+/// The comments on sizes say why a kind starts at the size it does.
+pub const PLANTS: [Plant; 24] = {
+    use Category::*;
+    use Grow::*;
+    #[allow(clippy::too_many_arguments)]
+    const fn row(kind: Kind, word: &'static str, category: Category, start: (i32, i32, i32), count: (i32, i32), size: (f64, f64), salt: u64, trunk: bool, grow: Grow) -> Plant {
+        Plant { kind, word, category, start, count, size, least_height: LEAST_HEIGHT, salt, trunk, along: false, grow }
+    }
+    [
+        row(Kind::Pine, "pine", Tree, (60, 15, 50), (4, 40), (140.0, 36.0), 0, true, Plain(pine)),
+        row(Kind::Palm, "palm", Tree, (60, 20, 45), (5, 40), (120.0, 44.0), 1, true, Plain(coconut_palm)),
+        row(Kind::Oak, "oak", Tree, (60, 5, 50), (2, 7), (110.0, 62.0), 2, true, Broadleaf { habit: &OAK, fallen: false }),
+        // (a beech is about three quarters as wide as it is tall)
+        row(Kind::Beech, "beech", Tree, (65, 6, 30), (3, 9), (140.0, 52.0), 7, true, Broadleaf { habit: &BEECH, fallen: false }),
+        row(Kind::Boxwood, "boxwood", Bush, (60, 6, 40), (2, 12), (40.0, 21.0), 3, false, Plain(boxwood)),
+        // a hedge's spread is half its thickness; its length is apart (see [`Model::with_length`])
+        Plant { along: true, ..row(Kind::Hedge, "hedge", Bush, (60, 5, 25), (1, 40), (36.0, 12.0), 8, false, Along) },
+        // a peony's spread is half the width of a full-blown bloom
+        row(Kind::Peony, "peony", Flower, (60, 3, 75), (1, 9), (56.0, 10.0), 9, false, Plain(peony)),
+        // a flower's spread is its head's: half the width of a
+        // sunflower's head, petals and all, and of a tulip's cup
+        row(Kind::Sunflower, "sunflower", Flower, (60, 3, 40), (1, 12), (90.0, 17.0), 5, false, Plain(sunflower)),
+        row(Kind::Tulip, "tulip", Flower, (60, 5, 30), (1, 12), (64.0, 6.0), 6, false, Plain(tulip)),
+        row(Kind::Hydrangea, "hydrangea", Bush, (60, 9, 30), (1, 24), (46.0, 28.0), 10, false, Plain(hydrangea)),
+        // (a petunia is a hand high and several across)
+        row(Kind::Petunia, "petunia", Flower, (60, 26, 40), (3, 80), (20.0, 26.0), 11, false, Plain(petunia)),
+        // a stand of reeds' spread is half its width; its length is apart, as a hedge's is
+        Plant { along: true, ..row(Kind::Reeds, "reeds", Bush, (60, 24, 35), (1, 120), (84.0, 10.0), 12, false, Along) },
+        // Grass's height is its blades', and its spread how far it reaches
+        // to each side of its line (short and thick: a lawn; longer and
+        // thinner, rough grass). Its count is how far below it water
+        // stands, 0 for none. Short, so under a dozen cells is allowed.
+        Plant { along: true, least_height: 3.0, ..row(Kind::Grass, "grass", Grass, (70, 3, 30), (0, 40), (5.0, 20.0), 13, false, Laid) },
+        row(Kind::Birch, "birch", Tree, (60, 8, 35), (3, 9), (130.0, 34.0), 14, true, Broadleaf { habit: &BIRCH, fallen: false }),
+        row(Kind::Willow, "willow", Tree, (60, 5, 45), (3, 9), (100.0, 58.0), 15, true, Broadleaf { habit: &WILLOW, fallen: false }),
+        row(Kind::DatePalm, "datepalm", Tree, (60, 34, 10), (8, 60), (120.0, 40.0), 16, true, Plain(date_palm)),
+        row(Kind::ScotsPine, "scotspine", Tree, (60, 5, 55), (3, 9), (130.0, 44.0), 17, true, Broadleaf { habit: &SCOTS, fallen: false }),
+        // (one column: its count has nothing to count)
+        row(Kind::Cypress, "cypress", Tree, (60, 1, 15), (1, 1), (110.0, 11.0), 18, true, Plain(cypress)),
+        row(Kind::Yucca, "yucca", Succulent, (55, 34, 25), (8, 80), (34.0, 24.0), 19, false, Plain(yucca)),
+        // a daisy's and a daffodil's spread is half the width of its flower
+        row(Kind::Daisy, "daisy", Flower, (50, 7, 30), (1, 20), (40.0, 6.0), 20, false, Plain(daisies)),
+        row(Kind::Daffodil, "daffodil", Flower, (50, 5, 30), (1, 20), (46.0, 6.0), 21, false, Plain(daffodils)),
+        // a bed's spread is how far the bed reaches
+        row(Kind::Bed, "bed", Flower, (50, 14, 40), (2, 40), (56.0, 36.0), 22, false, Plain(bed)),
+        // (wider than it is tall)
+        row(Kind::Cherry, "cherry", Tree, (60, 7, 40), (3, 9), (84.0, 56.0), 23, true, Broadleaf { habit: &CHERRY, fallen: true }),
+        // A single flower's spread is half the width of the bloom full
+        // blown, and its height the bloom's own depth. Its count is unused;
+        // its bend is how open it is.
+        row(Kind::Flower, "flower", Flower, (60, 1, 60), (1, 1), (28.0, 24.0), 24, false, Plain(bloom::flower)),
+    ]
+};
+
+/// The kinds on offer, with the names they are written and read by: the
+/// first two columns of [`PLANTS`], as the editor reads them.
+pub const KINDS: [(Kind, &str); 24] = {
+    let mut kinds = [(Kind::Pine, ""); 24];
+    let mut i = 0;
+    while i < PLANTS.len() {
+        kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
+        i += 1;
+    }
+    kinds
+};
+
+impl Kind {
+    /// This kind's row of [`PLANTS`].
+    pub fn plant(self) -> &'static Plant {
+        &PLANTS[self as usize]
+    }
+}
+
+// The growing functions that take more than a plant's own four numbers,
+// as the table's `Plain` wants them.
+fn coconut_palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
+    palm(g, tree, height, spread, false)
+}
+fn date_palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
+    palm(g, tree, height, spread, true)
+}
+fn daisies(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
+    clump(g, tree, height, spread, daisy_at)
+}
+fn daffodils(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
+    clump(g, tree, height, spread, daffodil_at)
+}
 
 /// How a tree is grown: the settings a form carries for it. Its height is
 /// the form's `rise` and its spread the form's `radius`.
@@ -156,62 +324,15 @@ pub const MOST_LIGHTS: usize = 40;
 pub const GIRTH: (i32, i32) = (50, 200);
 
 impl Tree {
-    /// The tree of a kind as it starts out.
+    /// The tree of a kind as it starts out (see [`PLANTS`]).
     pub fn of(kind: Kind) -> Tree {
-        let (fullness, count, bend) = match kind {
-            Kind::Pine => (60, 15, 50),
-            Kind::Palm => (60, 20, 45),
-            Kind::Oak => (60, 5, 50),
-            Kind::Beech => (65, 6, 30),
-            Kind::Boxwood => (60, 6, 40),
-            Kind::Hedge => (60, 5, 25),
-            Kind::Peony => (60, 3, 75),
-            Kind::Sunflower => (60, 3, 40),
-            Kind::Tulip => (60, 5, 30),
-            Kind::Hydrangea => (60, 9, 30),
-            Kind::Petunia => (60, 26, 40),
-            Kind::Reeds => (60, 24, 35),
-            // (its count is how far below it water stands)
-            Kind::Grass => (70, 3, 30),
-            Kind::Birch => (60, 8, 35),
-            Kind::Willow => (60, 5, 45),
-            Kind::DatePalm => (60, 34, 10),
-            Kind::ScotsPine => (60, 5, 55),
-            Kind::Cypress => (60, 1, 15),
-            Kind::Yucca => (55, 34, 25),
-            Kind::Daisy => (50, 7, 30),
-            Kind::Daffodil => (50, 5, 30),
-            Kind::Bed => (50, 14, 40),
-            Kind::Cherry => (60, 7, 40),
-            // (its count is unused; its bend is how open it is)
-            Kind::Flower => (60, 1, 60),
-        };
+        let (fullness, count, bend) = kind.plant().start;
         Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default() }
     }
 
     /// The fewest and most of whatever `count` counts, for a kind.
     pub fn count_range(kind: Kind) -> (i32, i32) {
-        match kind {
-            Kind::Pine => (4, 40),
-            Kind::Palm => (5, 40),
-            Kind::Oak => (2, 7),
-            Kind::Beech => (3, 9),
-            Kind::Boxwood => (2, 12),
-            Kind::Hedge => (1, 40),
-            Kind::Peony => (1, 9),
-            Kind::Sunflower | Kind::Tulip => (1, 12),
-            Kind::Hydrangea => (1, 24),
-            Kind::Petunia => (3, 80),
-            Kind::Reeds => (1, 120),
-            // (grass has nothing to count)
-            Kind::Cypress | Kind::Flower => (1, 1),
-            Kind::Grass => (0, 40),
-            Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cherry => (3, 9),
-            Kind::DatePalm => (8, 60),
-            Kind::Yucca => (8, 80),
-            Kind::Daisy | Kind::Daffodil => (1, 20),
-            Kind::Bed => (2, 40),
-        }
+        kind.plant().count
     }
 
     /// The same settings, each within what it may be: a tree read from a
@@ -226,7 +347,7 @@ impl Tree {
     /// already, which is the least a brick can show, and half of that
     /// would be nothing and twice it a post.
     pub fn has_trunk(kind: Kind) -> bool {
-        matches!(kind, Kind::Pine | Kind::Palm | Kind::DatePalm | Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cypress | Kind::Cherry)
+        kind.plant().trunk
     }
 
     /// What a trunk's usual thickness is multiplied by.
@@ -237,60 +358,21 @@ impl Tree {
     /// The least a plant of a kind may be tall, in cells. Grass is short;
     /// under a dozen cells nothing else has room for a stem with anything on it.
     pub fn least_height(kind: Kind) -> f64 {
-        if kind == Kind::Grass { 3.0 } else { LEAST_HEIGHT }
+        kind.plant().least_height
     }
 
     /// Whether a kind lies along a line the form's points give (see [`Lay`]).
     pub fn lies_along(kind: Kind) -> bool {
-        matches!(kind, Kind::Hedge | Kind::Reeds | Kind::Grass)
+        kind.plant().along
     }
 
     /// The height and spread a tree of a kind starts at, in cells. Large,
     /// because a tree's detail is a cell or two across at any size: a
     /// small tree has room for its outline and nothing more.
     pub fn usual_size(kind: Kind) -> (f64, f64) {
-        match kind {
-            Kind::Pine => (140.0, 36.0),
-            Kind::Palm => (120.0, 44.0),
-            Kind::Oak => (110.0, 62.0),
-            // (a beech is about three quarters as wide as it is tall)
-            Kind::Beech => (140.0, 52.0),
-            Kind::Boxwood => (40.0, 21.0),
-            // a hedge's spread is half its thickness; its length is apart (see [`Model::with_length`])
-            Kind::Hedge => (36.0, 12.0),
-            // a peony's spread is half the width of a full-blown bloom
-            Kind::Peony => (56.0, 10.0),
-            // a flower's spread is its head's: half the width of a
-            // sunflower's head, petals and all, and of a tulip's cup
-            Kind::Sunflower => (90.0, 17.0),
-            Kind::Tulip => (64.0, 6.0),
-            Kind::Hydrangea => (46.0, 28.0),
-            // (a petunia is a hand high and several across)
-            Kind::Petunia => (20.0, 26.0),
-            // a stand of reeds' spread is half its width; its length is apart, as a hedge's is
-            Kind::Reeds => (84.0, 10.0),
-            // grass's height is its blades', and its spread how far it reaches to each side of its line
-            // (short and thick: a lawn. Longer and thinner it is rough grass.)
-            Kind::Grass => (5.0, 20.0),
-            Kind::Birch => (130.0, 34.0),
-            Kind::Willow => (100.0, 58.0),
-            Kind::DatePalm => (120.0, 40.0),
-            Kind::ScotsPine => (130.0, 44.0),
-            Kind::Cypress => (110.0, 11.0),
-            Kind::Yucca => (34.0, 24.0),
-            // a daisy's and a daffodil's spread is half the width of its flower
-            Kind::Daisy => (40.0, 6.0),
-            Kind::Daffodil => (46.0, 6.0),
-            // a bed's is how far the bed reaches
-            Kind::Bed => (56.0, 36.0),
-            // (wider than it is tall)
-            Kind::Cherry => (84.0, 56.0),
-            // a single flower's spread is half the width of the bloom full blown, and its height the bloom's own depth
-            Kind::Flower => (28.0, 24.0),
-        }
+        kind.plant().size
     }
 }
-
 impl Default for Tree {
     fn default() -> Self {
         Tree::of(Kind::Pine)
@@ -682,53 +764,15 @@ impl Model {
         let lay = lays.first().unwrap_or(&none);
         let tree = tree.clamped();
         let (height, spread) = (height.max(Tree::least_height(tree.kind)), spread.max(LEAST_SPREAD));
-        // each kind has numbers of its own from one seed
-        // (by name and not by its place in the list, so that a kind
-        // added to the list does not change the plants the others grow)
-        let salt = 0x7EE5_0001u64 + match tree.kind {
-            Kind::Pine => 0,
-            Kind::Palm => 1,
-            Kind::Oak => 2,
-            Kind::Boxwood => 3,
-            Kind::Sunflower => 5,
-            Kind::Tulip => 6,
-            Kind::Beech => 7,
-            Kind::Hedge => 8,
-            Kind::Peony => 9,
-            Kind::Hydrangea => 10,
-            Kind::Petunia => 11,
-            Kind::Reeds => 12,
-            Kind::Grass => 13,
-            Kind::Birch => 14,
-            Kind::Willow => 15,
-            Kind::DatePalm => 16,
-            Kind::ScotsPine => 17,
-            Kind::Cypress => 18,
-            Kind::Yucca => 19,
-            Kind::Daisy => 20,
-            Kind::Daffodil => 21,
-            Kind::Bed => 22,
-            Kind::Cherry => 23,
-            Kind::Flower => 24,
-        };
+        // each kind has numbers of its own from one seed (see `Plant::salt`)
+        let salt = 0x7EE5_0001u64 + tree.kind.plant().salt;
         let mut grown = Grown { parts: Vec::new(), limbs: Vec::new(), forks: Vec::new(), numbers: Numbers(tree.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt) };
-        match tree.kind {
-            Kind::Pine => pine(&mut grown, &tree, height, spread),
-            Kind::Palm => palm(&mut grown, &tree, height, spread, false),
-            Kind::DatePalm => palm(&mut grown, &tree, height, spread, true),
-            Kind::Birch => broadleaf(&mut grown, &tree, height, spread, &BIRCH, false),
-            Kind::Willow => broadleaf(&mut grown, &tree, height, spread, &WILLOW, false),
-            Kind::ScotsPine => broadleaf(&mut grown, &tree, height, spread, &SCOTS, false),
-            Kind::Cypress => cypress(&mut grown, &tree, height, spread),
-            Kind::Yucca => yucca(&mut grown, &tree, height, spread),
-            Kind::Daisy => clump(&mut grown, &tree, height, spread, daisy_at),
-            Kind::Daffodil => clump(&mut grown, &tree, height, spread, daffodil_at),
-            Kind::Bed => bed(&mut grown, &tree, height, spread),
-            Kind::Oak => broadleaf(&mut grown, &tree, height, spread, &OAK, false),
-            Kind::Cherry => broadleaf(&mut grown, &tree, height, spread, &CHERRY, lay.closed),
-            Kind::Beech => broadleaf(&mut grown, &tree, height, spread, &BEECH, false),
-            Kind::Hedge if over.is_some() => over::hedge(&mut grown, &tree, over.unwrap()),
-            Kind::Hedge | Kind::Reeds => {
+        match (tree.kind.plant().grow, over) {
+            // (hedge grown over a solid, which only `Model::over` asks for, and of a hedge)
+            (_, Some(over)) if tree.kind == Kind::Hedge => over::hedge(&mut grown, &tree, over),
+            (Grow::Plain(grow), _) => grow(&mut grown, &tree, height, spread),
+            (Grow::Broadleaf { habit, fallen }, _) => broadleaf(&mut grown, &tree, height, spread, habit, fallen && lay.closed),
+            (Grow::Along, _) => {
                 // grown straight, then laid along its line (see [`Grown::lay_along`]); of several lines, each line's after the last's
                 let runs: Vec<Run> = lays.iter().map(Run::new).collect();
                 let all: f64 = runs.iter().map(|run| run.long()).sum();
@@ -769,14 +813,7 @@ impl Model {
                 }
             }
             // (grass is not grown: it is laid out, cell by cell, in `crate::grass`)
-            Kind::Grass => {}
-            Kind::Peony => peony(&mut grown, &tree, height, spread),
-            Kind::Hydrangea => hydrangea(&mut grown, &tree, height, spread),
-            Kind::Petunia => petunia(&mut grown, &tree, height, spread),
-            Kind::Boxwood => boxwood(&mut grown, &tree, height, spread),
-            Kind::Sunflower => sunflower(&mut grown, &tree, height, spread),
-            Kind::Tulip => tulip(&mut grown, &tree, height, spread),
-            Kind::Flower => bloom::flower(&mut grown, &tree, height, spread),
+            (Grow::Laid, _) => {}
         }
         // grown standing on the origin; moved to where it stands, on the
         // floor of the cell its point is in
@@ -3331,6 +3368,21 @@ mod tests {
 
     fn is_leaf(shade: u8) -> bool {
         matches!(shade, LEAF | LEAF_DARK | LEAF_LIGHT | TOP)
+    }
+
+    /// `PLANTS[kind as usize]` is the kind's own row, so that `Kind::plant`
+    /// may look a kind up by its number; each kind's word and salt is its
+    /// own; and the kinds that grow along a line are the ones `Grow::Along` or
+    /// `Grow::Laid` grows.
+    #[test]
+    fn every_kind_has_its_own_row() {
+        for (i, plant) in PLANTS.iter().enumerate() {
+            assert_eq!(plant.kind as usize, i, "{:?}", plant.kind);
+            assert_eq!(PLANTS.iter().filter(|p| p.word == plant.word || p.salt == plant.salt).count(), 1, "{:?}", plant.kind);
+            assert_eq!(plant.along, matches!(plant.grow, Grow::Along | Grow::Laid), "{:?}", plant.kind);
+        }
+        assert_eq!(KINDS.map(|k| k.0), PLANTS.map(|p| p.kind));
+        assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree)), "only a tree has a trunk, and every tree has one");
     }
 
     #[test]

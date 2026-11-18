@@ -190,3 +190,14 @@ the same needs), or any async runtime.
 - Where a method was replaced, the comment keeps the reason and the
   measurement that decided it.
 - Long lines are deliberate; the code is not run through `cargo fmt`.
+- What a kind of thing is, apart from the code that builds it, is one row
+  of one table and not a `match` per fact: a plant kind is a row of
+  `tree::PLANTS` (its save word, category, starting numbers, size, salt,
+  trunk and how it is grown), a form's facts are `spec::Form::facts`, and a
+  save line's comma values are one `values` list in `report/fields.rs`. A
+  new kind or form is then a row, and the compiler or a test names what
+  is missing. A plant's salt is fixed per kind and never its place in the
+  table, so adding a kind changes no other kind's plants.
+- Failures are an enum per feature with one `Display` (`mesh::MeshError`,
+  `report::ReadError`, `spec::BuildError`), so that code and tests tell
+  failures apart by variant and never by the words of a message.
