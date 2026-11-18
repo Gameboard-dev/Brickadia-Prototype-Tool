@@ -111,7 +111,7 @@ pub enum Sizing {
 /// is built, in one place: a new form is a compile error in
 /// [`Form::facts`] until each is given. They were kept apart (the save
 /// word in the reader and the writer, the points in each arm of
-/// `solid_as_made`, the sizing in `build_upright`'s `if` chain, flatness in
+/// `solid`, the sizing in `build_upright`'s `if` chain, flatness in
 /// a list in `coarsest_grain`), where a form left out of one list was
 /// silently given the others' rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,35 +125,32 @@ pub struct FormFacts {
     /// brick size must divide its depth (unless it is built as a round
     /// tube, which has no depth of its own).
     pub flat: bool,
-    /// Whether it is laid out whole, so that points added to it change it
-    /// only where they reach and the rest keeps its layout (see `patched`).
-    pub laid_out: bool,
 }
 
 impl Form {
     /// The facts of this form (see [`FormFacts`]).
     pub fn facts(self) -> FormFacts {
         use Sizing::*;
-        let (word, points, sizing, flat, laid_out) = match self {
-            Form::Arc => ("arc", 3, Budget, true, false),
-            Form::Circle => ("circle", 1, Budget, true, false),
-            Form::Arch(_) => ("arch", 2, Budget, true, false),
-            Form::Spline => ("spline", 2, Budget, true, false),
-            Form::Bezier => ("bezier", 2, Budget, true, false),
-            Form::Sphere => ("sphere", 1, Budget, false, true),
-            Form::Revolve => ("revolve", 2, Budget, false, false),
-            Form::Pyramid => ("pyramid", 1, Budget, false, true),
+        let (word, points, sizing, flat) = match self {
+            Form::Arc => ("arc", 3, Budget, true),
+            Form::Circle => ("circle", 1, Budget, true),
+            Form::Arch(_) => ("arch", 2, Budget, true),
+            Form::Spline => ("spline", 2, Budget, true),
+            Form::Bezier => ("bezier", 2, Budget, true),
+            Form::Sphere => ("sphere", 1, Budget, false),
+            Form::Revolve => ("revolve", 2, Budget, false),
+            Form::Pyramid => ("pyramid", 1, Budget, false),
             // (flat as it always was: its brick size divides its `depth`, which a cube does
             // not read. A solid cube is one brick at any size, so this changes nothing for
             // one; for a hollow one it may hold the size down. Left for a measurement.)
-            Form::Cube => ("cube", 1, Budget, true, false),
+            Form::Cube => ("cube", 1, Budget, true),
             // (a bush or a flower is a tree of another kind)
-            Form::Tree => ("tree", 1, FinestAllowed, false, false),
-            Form::Furniture => ("furniture", 1, Always1, false, false),
-            Form::Maze => ("maze", 1, Finest, false, false),
-            Form::Imported => ("imported", 1, Budget, false, false),
+            Form::Tree => ("tree", 1, FinestAllowed, false),
+            Form::Furniture => ("furniture", 1, Always1, false),
+            Form::Maze => ("maze", 1, Finest, false),
+            Form::Imported => ("imported", 1, Budget, false),
         };
-        FormFacts { word, points, sizing, flat, laid_out }
+        FormFacts { word, points, sizing, flat }
     }
 }
 
@@ -243,10 +240,16 @@ pub struct Spec {
     /// Which grid the form is on. Forms with the same number share a grid:
     /// they are turned and moved together, and kept clear of each other.
     pub on_grid: u32,
-    /// Places where a curve is pulled out of its shape: a point on it, and
-    /// how far that point is moved. The curve to either side follows, less
-    /// and less, out to `pull_reach` along it (see [`pulled`]). Curves only:
-    /// a sphere, a pyramid or a turned form has none.
+    /// The touches of a brush on a lawn's ground (grass, the `Tree` form
+    /// of kind `Grass`): where each touched, and its range, what it does
+    /// and its amount (see `grass_touches`). `pull_reach` is the range of
+    /// a touch saved without one.
+    ///
+    /// They were once points added to any form to pull it out of shape,
+    /// hence the names. That was removed from every form but the lawn,
+    /// because it gave bad results on the sphere and the rest: a save that
+    /// gives another form any is refused (`ReadError::PullsOffGrass`), and
+    /// nothing builds them.
     pub pulls: Vec<(DVec3, DVec3)>,
     pub pull_reach: f64,
     /// A flat band or filled outline laid as stepping stones with gaps
@@ -375,23 +378,17 @@ pub const MAX_CELLS: i64 = 32_000_000;
 /// checks the same number (`mcp::MAX_POINTS`).
 pub const MOST_POINTS: usize = 64;
 
-/// The most points that may be added to (pulls of) one form. The editor's
-/// `state::PULLS`, which its own dragging is held to.
-pub const MOST_PULLS: usize = 12;
-
 /// The most touches of a brush a patch of grass's ground may have, which
-/// are its added points (see `tree_lay`). Far more than another form's
-/// pulls, because a touch costs a little arithmetic for each tuft where a
-/// pull bends a whole curve; a stroke of the brush is tens of touches. The
-/// editor's `state::TOUCHES`.
+/// are its added points (see `tree_lay`); no other form has any. A stroke
+/// of the brush is tens of touches, and each costs a little arithmetic for
+/// each tuft. The editor's dragging is held to it too.
 pub const MOST_TOUCHES: usize = 240;
 
 impl Spec {
-    /// The most added points this form may have: [`MOST_TOUCHES`] for
-    /// grass, [`MOST_PULLS`] for anything else (the editor's
-    /// `state::most_pulls`).
-    pub fn most_pulls(&self) -> usize {
-        if self.form == Form::Tree && self.tree.kind == crate::tree::Kind::Grass { MOST_TOUCHES } else { MOST_PULLS }
+    /// Whether this is a patch of grass, the one form whose added points
+    /// (`pulls`) are read: they are the touches of the brush on its ground.
+    pub fn is_grass(&self) -> bool {
+        self.form == Form::Tree && self.tree.kind == crate::tree::Kind::Grass
     }
 }
 
@@ -417,7 +414,7 @@ impl Spec {
         s.thick = snap(s.thick).max(0.5);
         s.rise = s.rise.map(|r| snap(r).max(0.5));
         s.cut = s.cut.map(|(lo, hi)| (snap(lo), snap(hi)));
-        // (where a pull takes hold need not be on the grid: it is only looked for along the curve)
+        // (a lawn's touches: where each touched is kept as it is, its range and amount on the grid)
         for pull in &mut s.pulls {
             pull.1 = DVec3::new(snap(pull.1.x), snap(pull.1.y), snap(pull.1.z));
         }
@@ -669,10 +666,6 @@ impl Spec {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
             // a pyramid is exact at any size: nothing is gained by coarser bricks
             Form::Pyramid => 1.0,
-            // a curve pulled out of shape is fitted at the finest size: the
-            // bump is the detail wanted, and a band raised to follow its
-            // curve is built from the bricks of the finest flat fit
-            _ if !self.pulls.is_empty() => 1.0,
             Form::Circle if self.tube && !self.fill => self.thick / RING_BRICKS_ACROSS,
             Form::Revolve if self.fill => f64::INFINITY,
             Form::Sphere | Form::Revolve => self.thick / 2.0,
@@ -1494,132 +1487,12 @@ impl Probe {
 
 /// The form of an already snapped spec, and its curve for drawing.
 ///
-/// A sphere or a pyramid with points added to it (`Spec::pulls`), or
-/// mirrored after that, is no longer a sphere or a pyramid where it was
-/// pulled. It keeps its own layout wherever the pulls do not reach, and
-/// only what they change is fitted cell by cell (see [`patched`]).
+/// (A sphere or a pyramid with points added to it was once warped here
+/// and refitted cell by cell where the points reached, `Field::Warp` and
+/// `patched`. Added points were removed from every form but a lawn's
+/// ground, which is built by the plant code: they gave bad results on the
+/// sphere and the rest.)
 fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
-    let (plain, path) = solid_as_made(spec, threads)?;
-    if spec.pulls.is_empty() || !spec.form.facts().laid_out {
-        return Ok((plain, path));
-    }
-    // the solid as it would be laid out with nothing added to it
-    let laid = fit(spec, &plain, Vec::new(), 1.0, threads).bricks;
-    let (Solid::Round { field, min, max, .. } | Solid::Pyramid { field, min, max, .. } | Solid::Volume { field, min, max }) = plain else {
-        return Ok((plain, path));
-    };
-    let before = field.clone();
-    let reach = spec.pull_reach.max(0.5);
-    let furthest = spec.pulls.iter().map(|(_, by)| by.length()).fold(0.0, f64::max);
-    // each pull stretches space by up to its length over half its reach, a quarter turn of the cosine
-    let stretch: f64 = spec.pulls.iter().map(|(_, by)| by.length() * PI / (2.0 * reach)).sum();
-    let mut field = Field::Warp { inner: Box::new(field), pulls: folded_pulls(spec), reach, scale: 1.0 / (1.0 + stretch) };
-    for axis in (0..3).filter(|a| spec.mirror[*a]) {
-        if let Some(plane) = mirror_plane(spec, axis) {
-            field = Field::Mirror { inner: Box::new(field), axis, plane };
-        }
-    }
-    let (lo, hi) = (min.map(|v| v as f64), max.map(|v| v as f64));
-    patched(spec, laid, &before, 1.0 / (1.0 + stretch), field, DVec3::from_array(lo) - furthest, DVec3::from_array(hi) + furthest, path, threads)
-}
-
-/// A form laid out whole, then changed in places: its own bricks kept
-/// wherever the change does not reach, and the changed part fitted cell by
-/// cell in their place.
-///
-/// `laid` are the bricks of the form as it was, `before` its distance
-/// function then and `after` its distance function now, which is `scale`
-/// times `before` wherever nothing has changed.
-///
-/// One point added to a ring or a sphere used to hand the whole of it to
-/// the cell-by-cell fitter, which is rougher than a layout everywhere and
-/// not only where the point was added (report 30: a ring 70 across, a fifth
-/// of its faces steps, for one bump on its side).
-///
-/// A cell is unchanged if the form's distance is as it was at the cell's
-/// middle and one cell to each side of it. A brick is kept if all its cells
-/// are unchanged; a cube is kept cell by cell. The fitter then fills the
-/// changed cells and no others, so no cell is filled twice and none is left
-/// out. Along the seam the two fits meet as two fits of the same solid do:
-/// nearly, with here and there a sliver's difference.
-#[allow(clippy::too_many_arguments)]
-fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after: Field, lo: DVec3, hi: DVec3, path: Vec<DVec3>, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
-    let (solid, path) = volume(after.clone(), lo, hi, path)?;
-    let Solid::Volume { min, max, .. } = solid else { unreachable!() };
-    if laid.is_empty() || !spec.wedges {
-        return Ok((Solid::Volume { field: after, min, max }, path));
-    }
-    let as_it_was = |p: DVec3| (before.eval(p) * scale - after.eval(p)).abs() < 1e-6;
-    let unchanged = |c: [i32; 3]| {
-        let middle = DVec3::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5, c[2] as f64 + 0.5);
-        as_it_was(middle) && [DVec3::X, DVec3::Y, DVec3::Z].iter().all(|step| as_it_was(middle + *step) && as_it_was(middle - *step))
-    };
-    let cells = |b: &CellBrick| b.cells();
-    let mut bricks: Vec<CellBrick> = Vec::new();
-    // single cubes to be joined up again: those left of a cube cut by the
-    // change, and those the fitter adds
-    let mut loose: Vec<[i32; 3]> = Vec::new();
-    // the box of everything that changed
-    let (mut from, mut to) = ([i32::MAX; 3], [i32::MIN; 3]);
-    let mut changed_at = |c: [i32; 3]| {
-        for k in 0..3 {
-            (from[k], to[k]) = (from[k].min(c[k]), to[k].max(c[k] + 1));
-        }
-    };
-    for b in &laid {
-        let same: Vec<bool> = cells(b).map(unchanged).collect();
-        if same.iter().all(|s| *s) {
-            bricks.push(*b);
-        } else if b.mask == CUBE {
-            for (cell, same) in cells(b).zip(same) {
-                if same { loose.push(cell) } else { changed_at(cell) }
-            }
-        } else {
-            cells(b).for_each(&mut changed_at);
-        }
-    }
-    // and wherever a point was pulled to, which may be clear of every brick there was
-    let margin = spec.pull_reach + 2.0;
-    let mut places: Vec<DVec3> = folded_pulls(spec).iter().flat_map(|(at, by)| [*at, *at + *by]).collect();
-    // and their mirror images, where the form is mirrored
-    for axis in (0..3).filter(|a| spec.mirror[*a]) {
-        if let Some(plane) = mirror_plane(spec, axis) {
-            let images: Vec<DVec3> = places
-                .iter()
-                .map(|p| {
-                    let mut q = *p;
-                    q[axis] = 2.0 * plane - p[axis];
-                    q
-                })
-                .collect();
-            places.extend(images);
-        }
-    }
-    for p in places {
-        changed_at((p - margin).floor().to_array().map(|v| v as i32));
-        changed_at((p + margin).ceil().to_array().map(|v| v as i32));
-    }
-    let from = [0, 1, 2].map(|k| from[k].max(min[k]) - 1);
-    let to = [0, 1, 2].map(|k| to[k].min(max[k]) + 1);
-    if (0..3).all(|k| to[k] > from[k]) {
-        // every ramp one cell long, so that each can be taken or left by its own cell
-        let opts = fit_volume::Opts { max_ext: spec.max_ext, wedges: true, stretch: false, threads };
-        for b in fit_volume(&|p| after.eval(p), from, to, &opts).bricks {
-            if b.mask == CUBE {
-                loose.extend(cells(&b).filter(|c| !unchanged(*c)));
-            } else {
-                // a sloped brick longer than a cell is a ramp joined along its length: cell by cell again
-                bricks.extend(cells(&b).filter(|c| !unchanged(*c)).map(|c| CellBrick { mask: b.mask, min: c, ext: [1; 3] }).filter(|_| b.ext.iter().filter(|e| **e > 1).count() <= 1));
-            }
-        }
-    }
-    bricks.extend(fit_volume::merged(&loose, spec.max_ext));
-    // laid out whole and measured afterwards, as a pyramid is
-    Ok((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty()), field: after, min, max }, path))
-}
-
-/// [`solid`], before any points added to a sphere or pyramid are applied.
-fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     // (how many points a form needs is one of its facts; each arm asks for them before anything else it does)
     let needs = spec.form.facts().points;
     let need = || if spec.points.len() < needs { Err(BuildError::NeedsPoints { needs, has: spec.points.len() }) } else { Ok(&spec.points[..]) };
@@ -1628,7 +1501,7 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), B
             let p = need()?;
             let c = circle3(p[0], p[1], p[2]).ok_or("the three points are in a straight line")?;
             let path = c.path(0.0, if spec.closed { 2.0 * PI } else { c.a2 });
-            curve(spec, path, spec.closed, Some(c.normal), threads)
+            curve(spec, path, spec.closed, Some(c.normal))
         }
         Form::Circle => {
             let centre = need()?[0];
@@ -1638,7 +1511,7 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), B
             let mut within = spec.stretch.max(DVec3::splat(0.05));
             within[spec.plane.min(2)] = 1.0;
             let path = c.path(0.0, 2.0 * PI).into_iter().map(|p| centre + (p - centre) * within).collect();
-            curve(spec, path, true, Some(c.normal), threads)
+            curve(spec, path, true, Some(c.normal))
         }
         Form::Arch(kind) => {
             let p = need()?;
@@ -1646,10 +1519,10 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), B
                 .rise
                 .unwrap_or_else(|| kind.default_rise(p[0].distance(p[1]) / 2.0));
             let (path, normal) = arch(p[0], p[1], kind, rise, DVec3::Z)?;
-            curve(spec, path, false, Some(normal), threads)
+            curve(spec, path, false, Some(normal))
         }
-        Form::Spline => curve(spec, catmull_rom(need()?, spec.closed)?, spec.closed, None, threads),
-        Form::Bezier => curve(spec, rational_bezier(need()?, &spec.weights)?, false, None, threads),
+        Form::Spline => curve(spec, catmull_rom(need()?, spec.closed)?, spec.closed, None),
+        Form::Bezier => curve(spec, rational_bezier(need()?, &spec.weights)?, false, None),
         Form::Sphere => {
             let center = need()?[0];
             let radii = spec.stretch.max(DVec3::splat(0.05)) * spec.radius;
@@ -1717,7 +1590,7 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), B
             let Solid::Volume { min, max, .. } = solid else { unreachable!() };
             Ok((Solid::Pyramid { bricks: fit_pyramid(&pyramid), field, min, max }, path))
         }
-        Form::Cube => cube::cube(spec, need()?[0], threads),
+        Form::Cube => cube::cube(spec, need()?[0]),
         // (its box is a cube's, so that its dots and sizes are a cube's too; it has no curve to draw)
         Form::Furniture => Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&spec.furniture, cube::sides(spec, need()?[0]), spec.max_ext, spec.wedges)?)), Vec::new())),
         Form::Maze => {
@@ -1761,19 +1634,9 @@ fn solid_as_made(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), B
                 .map(|q| DVec3::new(q.truncate().distance(axis), q.z, 0.0))
                 .collect();
             let path = catmull_rom(&profile, false)?;
-            // Points added to the profile pull it as they pull any curve,
-            // within the half-plane it is drawn in: each by how far out
-            // from the axis and how far up it was dragged.
-            let pulls: Vec<(DVec3, DVec3)> = spec
-                .pulls
-                .iter()
-                .map(|(at, by)| {
-                    let out = at.truncate() - axis;
-                    let outwards = if out.length() > 1e-9 { out.normalize() } else { DVec2::X };
-                    (DVec3::new(out.length(), at.z, 0.0), DVec3::new(by.truncate().dot(outwards), by.z, 0.0))
-                })
-                .collect();
-            let path: Vec<DVec3> = pulled(&path, false, &pulls, spec.pull_reach).into_iter().map(|q| DVec3::new(q.x.max(0.0), q.y, 0.0)).collect();
+            // (the spline through the profile's points can swing past the
+            // axis between two points near it: held to the axis's own side)
+            let path: Vec<DVec3> = path.into_iter().map(|q| DVec3::new(q.x.max(0.0), q.y, 0.0)).collect();
             let region = if spec.fill {
                 // close the profile along the axis
                 let mut poly: Vec<DVec2> = path.iter().map(|q| q.truncate()).collect();
@@ -1806,27 +1669,6 @@ fn mirror_plane(spec: &Spec, axis: usize) -> Option<f64> {
     let lo = spec.points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
     let hi = spec.points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
     lo.is_finite().then(|| snap((lo + hi) / 2.0))
-}
-
-/// A form's added points as they act once it is mirrored: one added on the
-/// high side of a mirror is carried over to the low side, where it does
-/// what it would have done, and the mirror then shows it on both.
-///
-/// Mirroring keeps the low side of a form and replaces the high side with
-/// its image. A point added on the high side used to be replaced with the
-/// rest of that side, and so did nothing at all (report 33): whoever adds a
-/// point to a mirrored form means it to count, whichever side they added
-/// it on.
-pub fn folded_pulls(spec: &Spec) -> Vec<(DVec3, DVec3)> {
-    let mut pulls = spec.pulls.clone();
-    for axis in (0..3).filter(|a| spec.mirror[*a]) {
-        let Some(plane) = mirror_plane(spec, axis) else { continue };
-        for (at, by) in pulls.iter_mut().filter(|(at, _)| at[axis] > plane) {
-            at[axis] = 2.0 * plane - at[axis];
-            by[axis] = -by[axis];
-        }
-    }
-    pulls
 }
 
 /// A curve made its own mirror image along `axis` about the plane at
@@ -1896,76 +1738,28 @@ pub fn mirrored(path: &[DVec3], closed: bool, axis: usize, plane: f64) -> Vec<DV
     kept.into_iter().chain(back).collect()
 }
 
-/// A curve with its pulls applied: each pull moves the point of the curve
-/// nearest where it takes hold, and the curve within `reach` of there along
-/// its length by less the further off it is, falling away as a cosine does
-/// so that the bump joins the rest of the curve without a corner.
-///
-/// Distance is measured along the curve, not straight across: a pull on one
-/// side of a narrow loop then leaves the other side alone. The curve is cut
-/// finer first, to pieces of half a cell, since a straight run of it is one
-/// long piece that could only move by its ends.
-pub fn pulled(path: &[DVec3], closed: bool, pulls: &[(DVec3, DVec3)], reach: f64) -> Vec<DVec3> {
-    if pulls.is_empty() || path.len() < 2 {
-        return path.to_vec();
-    }
-    let mut fine = Vec::new();
-    let ends = if closed { path.len() } else { path.len() - 1 };
-    for i in 0..ends {
-        let (a, b) = (path[i], path[(i + 1) % path.len()]);
-        let pieces = (a.distance(b) / 0.5).ceil().max(1.0) as usize;
-        fine.extend((0..pieces).map(|k| a + (b - a) * (k as f64 / pieces as f64)));
-    }
-    if !closed {
-        fine.push(path[path.len() - 1]);
-    }
-    // how far along the curve each point is
-    let mut along = vec![0.0; fine.len()];
-    for i in 1..fine.len() {
-        along[i] = along[i - 1] + fine[i].distance(fine[i - 1]);
-    }
-    let whole = along[fine.len() - 1] + if closed { fine[fine.len() - 1].distance(fine[0]) } else { 0.0 };
-    let reach = reach.max(0.5);
-    let mut moved = fine.clone();
-    for (at, by) in pulls {
-        let held = (0..fine.len()).min_by(|a, b| fine[*a].distance_squared(*at).total_cmp(&fine[*b].distance_squared(*at))).unwrap();
-        for i in 0..fine.len() {
-            let mut d = (along[i] - along[held]).abs();
-            if closed {
-                d = d.min(whole - d);
-            }
-            if d < reach {
-                moved[i] += *by * (0.5 * (1.0 + (PI * d / reach).cos()));
-            }
-        }
-    }
-    moved
-}
-
 /// A curve as a flat band, a filled outline or a tube.
 fn curve(
     spec: &Spec,
     path: Vec<DVec3>,
     closed: bool,
     normal: Option<DVec3>,
-    threads: Threads,
 ) -> Result<(Solid, Vec<DVec3>), BuildError> {
     if path.len() < 2 {
         return Err("the curve has no length".into());
     }
-    // the axis it lies flat across before anything is done to it
-    let lay_across = (0..3).rev().find(|&a| path.iter().all(|p| (p[a] - path[0][a]).abs() < 1e-6) && normal.is_none_or(|n| n[a].abs() > 1.0 - 1e-9));
-    let lay_at = path[0];
-    // Pulled out of its plane, a curve has no plane any more. A flat band
-    // is then raised to follow it (below); anything else is built as a
-    // curve in space is, a round tube fitted cell by cell.
-    let (path, normal) = if spec.pulls.is_empty() {
-        (path, normal)
-    } else {
-        let in_plane = normal.is_some_and(|n| spec.pulls.iter().all(|(_, by)| by.dot(n).abs() < 1e-9));
-        (pulled(&path, closed, &folded_pulls(spec), spec.pull_reach), normal.filter(|_| in_plane))
-    };
-    // then made its own mirror image, along each axis asked for
+    // Made its own mirror image, along each axis asked for. A curve that
+    // lies flat stays flat: `mirrored` changes only the coordinate along the
+    // mirror's axis, and a curve lying flat across that same axis never
+    // crosses the mirror, and is returned as it is.
+    //
+    // (A curve pulled out of its plane by an added point was once raised
+    // here into columns between two sloped surfaces, `raised` and
+    // `lifted_tube`. Added points were removed from every form but a
+    // lawn's ground, because they gave bad results on the sphere and the
+    // rest, and a curve that does not lie in one plane has never come this
+    // way without them: it is fitted cell by cell as a tube or a band,
+    // below.)
     let mut path = path;
     for axis in (0..3).filter(|a| spec.mirror[*a]) {
         if let Some(plane) = mirror_plane(spec, axis) {
@@ -1974,48 +1768,6 @@ fn curve(
     }
     if spec.hedged() {
         return hedge_over(spec, path, closed, normal);
-    }
-    if let (Some(axis), false, false) = (lay_across, spec.tube, spec.fill) {
-        if path.iter().any(|p| (p[axis] - lay_at[axis]).abs() > 1e-6) {
-            if let Some(raised) = raised(spec, &path, closed, axis, lay_at[axis], threads)? {
-                return Ok(raised);
-            }
-        }
-    }
-    // A round tube pulled out of its plane keeps its pipe wherever the pull
-    // does not reach, and is built in columns where it does (see
-    // `lifted_tube`). Not one made oval, whose pipe is not the plain tube
-    // the pulled curve is measured as.
-    if let (Some(axis), true) = (lay_across, spec.tube) {
-        let half = spec.thick / 2.0;
-        let round = (spec.stretch[axis] - 1.0).abs() < 1e-9 && !spec.fill;
-        if round && path.iter().any(|p| (p[axis] - lay_at[axis]).abs() > 1e-6) {
-            let level: Vec<DVec3> = path
-                .iter()
-                .map(|p| {
-                    let mut q = *p;
-                    q[axis] = lay_at[axis];
-                    q
-                })
-                .collect();
-            let (flat, _) = stacked(spec, level.clone(), closed, axis)?;
-            let laid = fit(spec, &flat, Vec::new(), 1.0, threads).bricks;
-            // The pipe may have been moved half a cell in its plane to land
-            // on the lattice (see `stacked` and `lay_band`). What it is measured
-            // against, and lifted along, is the curve moved the same way:
-            // asked of `lay_band` itself, where it was once guessed from where
-            // the bricks ended, which knew only a move all one way.
-            let off = off_lattice(&level, closed, plane_axes(axis).0, tube_count(spec));
-            let (path, _) = lay_band(spec, &path, closed, off, axis);
-            let after = Field::Tube(Stroke::new(&path, half, closed, Some(0.5)));
-            let lo = path.iter().fold(DVec3::MAX, |a, p| a.min(*p)).min(level.iter().fold(DVec3::MAX, |a, p| a.min(*p))) - half - 1.0;
-            let hi = path.iter().fold(DVec3::MIN, |a, p| a.max(*p)).max(level.iter().fold(DVec3::MIN, |a, p| a.max(*p))) + half + 1.0;
-            let bricks = lifted_tube(spec, &laid, &path, axis, lay_at[axis], half);
-            let (solid, path) = volume(after.clone(), lo, hi, path)?;
-            let Solid::Volume { min, max, .. } = solid else { unreachable!() };
-            // laid out whole and measured afterwards, as a pyramid is
-            return Ok((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty() && spec.wedges), field: after, min, max }, path));
-        }
     }
     // the axis the curve lies flat across, if any: every point shares that coordinate
     let flat = (0..3).rev().find(|&a| {
@@ -2098,803 +1850,6 @@ fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>
     let hedge = std::sync::Arc::new(crate::tree::Model::over(&spec.tree, foot, &over));
     let (grown_lo, grown_hi) = hedge.bounds();
     volume(Field::Tree(hedge), grown_lo, grown_hi, path)
-}
-
-/// A round tube whose curve has been pulled out of the plane it lay in, at
-/// `plane` along `axis` (`path` being the curve where the pipe was laid): the
-/// bricks of the flat pipe `laid` wherever the
-/// curve is still in the plane, and columns between the tube's under side
-/// and its top wherever it has left it (see `tube_columns`).
-///
-/// The ground is shared out a cell at a time: a cell under a lifted part of
-/// the curve is rebuilt from top to bottom, and so is every cell under a
-/// sloped brick of the pipe that reaches into one, since such a brick
-/// cannot be cut. The rest of the pipe stands as it was.
-///
-/// The columns stand along `axis` wherever the curve climbs gently. Where it
-/// climbs steeply they lie on their sides (see `stretches`).
-///
-/// It was first fitted cell by cell where it was lifted, from the tube's
-/// distance function, on the argument that bricks cannot make a round tube
-/// at a slant. They can, near enough: the tube's top and its under side are
-/// each a surface over the ground, and a surface is sloped bricks.
-fn lifted_tube(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f64, radius: f64) -> Vec<CellBrick> {
-    if laid.is_empty() {
-        return Vec::new();
-    }
-    // the flat pipe's section: as tall as it was laid, its chamfer the
-    // regular octagon's (see `chamfer_of` where the pipe is laid out)
-    let count = (2.0 * radius).round() as i32;
-    let chamfer = ((count as f64 * (1.0 - std::f64::consts::FRAC_1_SQRT_2)).round() as i32).min((count - 1) / 2) as f64;
-    let half_tall = (laid.iter().map(|b| b.min[axis] + b.ext[axis]).max().unwrap() - laid.iter().map(|b| b.min[axis]).min().unwrap()) as f64 / 2.0;
-    lifted(spec, laid, path, axis, plane, &Section::Pipe { radius, chamfer, half_tall })
-}
-
-/// A flat band whose curve has been pulled out of the plane it lay in, built
-/// as a lifted tube is (see `lifted_tube`): the bricks `laid` of the flat
-/// band wherever the curve is still in the plane, and columns between the
-/// band's under side and its top wherever it has left it. `run_on` is how
-/// far the flat band runs on past each end of an open curve.
-///
-/// It was first built from the flat band's own bricks, each moved to the
-/// height of the curve where it stood, with a sloped brick on top and the
-/// one that answers it underneath (`fit_ribbon::fit_ribbon`, since taken
-/// out). That kept the outline the flat fitter had found, and failed in
-/// two ways. A long three-cornered brick of the outline cannot be bent, so
-/// where the curve climbed along one it was moved whole and stood out of
-/// the band as a slab. And where the curve climbed more than a cell per
-/// cell, a cell's corners were further apart than the band is deep and the
-/// cell became a plain block: a staircase. Of a ring two cells deep with a
-/// point pulled seven and a half cells up, a quarter of the outside was
-/// stepped faces. Columns give up the fitted outline where the band is
-/// lifted, for whole cells with their notches filled, and gain a top and an
-/// under side that meet edge to edge and can be laid on their sides.
-fn lifted_band(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f64, run_on: f64) -> Vec<CellBrick> {
-    if laid.is_empty() {
-        return Vec::new();
-    }
-    let half_deep = (laid.iter().map(|b| b.min[axis] + b.ext[axis]).max().unwrap() - laid.iter().map(|b| b.min[axis]).min().unwrap()) as f64 / 2.0;
-    lifted(spec, laid, path, axis, plane, &Section::Band { across: axis, half_thick: spec.thick / 2.0, half_deep, run_on })
-}
-
-/// What `lifted_tube` and `lifted_band` share: the flat form's bricks kept
-/// where the curve is in its plane, columns of `section` where it is not.
-fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f64, section: &Section) -> Vec<CellBrick> {
-    use std::collections::HashSet;
-    let (ua, va) = plane_axes(axis);
-    let radius = section.reach();
-    // the middle of the flat pipe along the axis, which its curve runs through
-    let centre = (laid.iter().map(|b| b.min[axis]).min().unwrap() + laid.iter().map(|b| b.min[axis] + b.ext[axis]).max().unwrap()) as f64 / 2.0;
-    // the curve where the bricks are: the pipe's middle may be half a cell off the plane
-    let curve: Vec<DVec3> = path
-        .iter()
-        .map(|p| {
-            let mut q = *p;
-            q[axis] += centre - plane;
-            q
-        })
-        .collect();
-    let closed = path.len() > 2 && path[0].distance(path[path.len() - 1]) < 1e-6;
-    let ground = |b: &CellBrick| {
-        let (u, v, wu, wv) = (b.min[ua], b.min[va], b.ext[ua], b.ext[va]);
-        (0..wv).flat_map(move |j| (0..wu).map(move |i| (u + i, v + j)))
-    };
-    // the ground under the lifted part, a cell beyond the tube's own width each way
-    let reach = radius.ceil() as i32 + 2;
-    let mut lifted: HashSet<(i32, i32)> = HashSet::new();
-    // (and under every stretch built lying down, as far as its seams reach:
-    // none of the pipe may be left standing where those columns go)
-    let parts = stretches(&curve, axis, radius);
-    let mut length = vec![0.0];
-    for pair in curve.windows(2) {
-        length.push(length.last().unwrap() + pair[0].distance(pair[1]));
-    }
-    let lying_at = |i: usize| parts.iter().any(|s| s.axis != axis && length[i] >= s.along.0 && length[i] <= s.along.1);
-    for (_, pair) in path.windows(2).enumerate().filter(|(i, p)| (p[0][axis] - plane).abs() > 1e-6 || (p[1][axis] - plane).abs() > 1e-6 || lying_at(*i) || lying_at(*i + 1)) {
-        for p in pair {
-            let (u, v) = (p[ua].floor() as i32, p[va].floor() as i32);
-            for dv in -reach..=reach {
-                for du in -reach..=reach {
-                    lifted.insert((u + du, v + dv));
-                }
-            }
-        }
-    }
-    // and under every sloped brick of the pipe that reaches into it
-    loop {
-        let before = lifted.len();
-        for b in laid.iter().filter(|b| b.mask != CUBE) {
-            if ground(b).any(|c| lifted.contains(&c)) {
-                lifted.extend(ground(b));
-            }
-        }
-        if lifted.len() == before {
-            break;
-        }
-    }
-    let mut bricks: Vec<CellBrick> = Vec::new();
-    let mut whole: Vec<[i32; 3]> = Vec::new();
-    for b in laid {
-        if b.mask != CUBE {
-            if !ground(b).any(|c| lifted.contains(&c)) {
-                bricks.push(*b);
-            }
-            continue;
-        }
-        if !ground(b).any(|c| lifted.contains(&c)) {
-            bricks.push(*b);
-            continue;
-        }
-        // a cube cut by the lifted ground: what is left of it, cell by cell
-        for cell in ground(b).filter(|c| !lifted.contains(c)) {
-            for w in 0..b.ext[axis] {
-                let mut at = [0; 3];
-                (at[ua], at[va], at[axis]) = (cell.0, cell.1, b.min[axis] + w);
-                whole.push(at);
-            }
-        }
-    }
-    let mut lifted: Vec<(i32, i32)> = lifted.into_iter().collect();
-    lifted.sort();
-    // upright columns over the lifted ground, and columns lying along each
-    // level axis over the ground they lie across, each for its own stretches
-    for lying in 0..3 {
-        if !parts.iter().any(|s| s.axis == lying) {
-            continue;
-        }
-        let (ub, vb) = plane_axes(lying);
-        let within = |cell: (i32, i32), at: f64| parts.iter().any(|s| s.axis == lying && s.holds(&|c| if c == ub { cell.0 } else { cell.1 }, at));
-        let cells = if lying == axis {
-            lifted.clone()
-        } else {
-            let mut cells: Vec<(i32, i32)> = Vec::new();
-            // (every other point of the curve: its points are closer together than the reach)
-            for (_, p) in curve.iter().enumerate().filter(|(i, _)| i % 2 == 0 && parts.iter().any(|s| s.axis == lying && length[*i] >= s.along.0 && length[*i] <= s.along.1)) {
-                let (u, v) = (p[ub].floor() as i32, p[vb].floor() as i32);
-                cells.extend((-reach..=reach).flat_map(|dv| (-reach..=reach).map(move |du| (u + du, v + dv))));
-            }
-            cells.sort();
-            cells.dedup();
-            cells
-        };
-        // a band standing upright has the flat band's own outline (see `tube_columns`)
-        let plan: &[CellBrick] = if lying == axis && matches!(section, Section::Band { .. }) { laid } else { &[] };
-        let (pieces, blocks) = tube_columns(&curve, closed, lying, section, &cells, plan, &within, spec.max_ext);
-        bricks.extend(crate::fit_ribbon::in_rows(pieces, spec.max_ext));
-        whole.extend(blocks);
-    }
-    // No room in two bricks. The stretches are each built to keep to their
-    // own ground, but where columns lying one way meet columns standing, in
-    // a tight turn of the curve, the two do not agree to the cell on where
-    // the tube's surface is, and a few bricks of one were found inside the
-    // other. Each brick is taken in turn, the pipe's own first, and one
-    // that shares room with a brick already taken is left out. Two bricks may share a
-    // cell and no room (the two halves of a cell folded along its diagonal,
-    // one of them often taller than the other), so sharing a cell is not
-    // the test: each cell two bricks share is sampled, and they share room
-    // if a sample is inside both. What is lost is a brick's worth of the
-    // surface in a place that was wrong either way; what the game would do
-    // with two bricks in one place is not known.
-    {
-        let mut at: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
-        let cells = |b: &CellBrick| b.cells();
-        // whether a point is inside a brick
-        let holds = |b: &CellBrick, p: [f64; 3]| {
-            let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-            crate::shapes::shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, u[0], u[1], u[2]))
-        };
-        // The whole cells are taken first. A sloped brick found inside one
-        // is the one that is out of place: taking the whole cell out for it
-        // instead opened a pocket in the tube's side on some forms.
-        let solid: std::collections::HashSet<[i32; 3]> = whole.iter().copied().collect();
-        let mut kept: Vec<CellBrick> = Vec::with_capacity(bricks.len());
-        for b in bricks.drain(..) {
-            if b.mask != CUBE && cells(&b).any(|c| solid.contains(&c) && (0..27).any(|k| holds(&b, [c[0] as f64 + (k % 3) as f64 / 3.0 + 0.17, c[1] as f64 + (k / 3 % 3) as f64 / 3.0 + 0.15, c[2] as f64 + (k / 9) as f64 / 3.0 + 0.19]))) {
-                continue;
-            }
-            let clashes = cells(&b).any(|c| {
-                at.get(&c).is_some_and(|others| {
-                    // 27 points of the cell, clear of its faces
-                    (0..27).any(|k| {
-                        let p = [c[0] as f64 + (k % 3) as f64 / 3.0 + 0.17, c[1] as f64 + (k / 3 % 3) as f64 / 3.0 + 0.15, c[2] as f64 + (k / 9) as f64 / 3.0 + 0.19];
-                        holds(&b, p) && others.iter().any(|o| holds(&kept[*o], p))
-                    })
-                })
-            });
-            if clashes {
-                continue;
-            }
-            for c in cells(&b) {
-                at.entry(c).or_default().push(kept.len());
-            }
-            kept.push(b);
-        }
-        let kept_is_cube: Vec<bool> = kept.iter().map(|b| b.mask == CUBE).collect();
-        bricks = kept;
-        // (a whole cell the pipe's own cube already fills is said once)
-        whole.retain(|c| !at.get(c).is_some_and(|there| there.iter().any(|o| kept_is_cube[*o])));
-    }
-    if !whole.is_empty() {
-        whole.sort();
-        whole.dedup();
-        bricks.extend(fit_volume::merged(&whole, spec.max_ext));
-    }
-    bricks
-}
-
-/// What a lifted form is across its curve.
-enum Section {
-    /// The eight-sided section of a pipe: half its width, how far its
-    /// chamfer reaches in from each side, and half its height.
-    Pipe { radius: f64, chamfer: f64, half_tall: f64 },
-    /// A band's rectangle, standing square to the curve: `half_thick` to
-    /// each side in the plane across `across` that the band lay in, and
-    /// `half_deep` to each side the other way (see `sdf::Stroke::rail`).
-    /// Past each end of an open curve it runs `run_on` further.
-    Band { across: usize, half_thick: f64, half_deep: f64, run_on: f64 },
-}
-
-impl Section {
-    /// How far from its curve the section reaches, at most.
-    fn reach(&self) -> f64 {
-        match *self {
-            Section::Pipe { radius, .. } => radius,
-            Section::Band { half_thick, half_deep, .. } => half_thick.hypot(half_deep),
-        }
-    }
-}
-
-/// A band's columns along the axis `lying`, over the point (u, v) of the
-/// plane across it, from the part of the curve nearest that point as seen
-/// along the axis: `at` on the curve, running `way`. Returns how far outside
-/// the band's walls the point is (negative inside them), the middle of the
-/// band along the axis there, half its length along the axis, and half its
-/// length square to its faces.
-///
-/// A rectangle has two pairs of faces. The pair that faces more nearly
-/// along the columns is their top and their under side; the other pair is
-/// the walls the columns stop at. Standing upright the band's faces in its
-/// plane are always walls, exactly upright, and its top and under side are
-/// the two faces across the axis. Lying down it depends on which way the
-/// curve runs: across the columns, the band's two faces in its plane are
-/// top and under side and the other two are walls.
-///
-/// The walls are taken to run straight along the columns, which they do
-/// only when the curve runs square to them. Otherwise the rectangle is
-/// built as the slanted four-sided figure with the same top, under side
-/// and width through its middle. The alternative, taking each column from
-/// where it enters the true rectangle to where it leaves, ends the top and
-/// the under side in an edge where they meet, and a solid thinner than it
-/// climbs across a cell is a plain block (see `fit_ribbon::Ground::lay`).
-fn band_over(across: usize, half_thick: f64, half_deep: f64, lying: usize, at: DVec3, way: DVec3, u: f64, v: f64) -> (f64, f64, f64, f64) {
-    let (ub, vb) = plane_axes(lying);
-    let (side, upward) = crate::sdf::rail_frame(way, across);
-    let (roof, half_roof, wall, half_wall) = if upward[lying].abs() >= side[lying].abs() { (upward, half_deep, side, half_thick) } else { (side, half_thick, upward, half_deep) };
-    let mut off = DVec3::ZERO;
-    (off[ub], off[vb]) = (u, v);
-    let off = off - at;
-    // (a pair of faces is never taken as top and under side when it faces less than 45 degrees off square to the columns, unless the curve runs along them)
-    let facing = roof[lying].abs().max(1e-3) * roof[lying].signum();
-    let middle = -off.dot(roof) / facing;
-    (((off.dot(wall) + middle * wall[lying]).abs() - half_wall), middle, half_roof / facing.abs(), half_roof)
-}
-
-/// Where two stretches of a tube built along different axes meet: a lattice
-/// plane at `at` across the axis `across`, which the curve goes through
-/// `length` along its own length. Within `reach` of that along the curve, a
-/// stretch keeps to its own side of the plane.
-#[derive(Clone, Copy)]
-struct Seam {
-    across: usize,
-    at: i32,
-    length: f64,
-    reach: f64,
-    /// whether the stretch this belongs to is on the low side of the plane
-    below: bool,
-}
-
-/// A stretch of a lifted tube built in columns along `axis`: the part of
-/// the curve from `along.0` to `along.1` of its length, cut off at each end
-/// where the next stretch takes over.
-struct Stretch {
-    axis: usize,
-    along: (f64, f64),
-    ends: Vec<Seam>,
-}
-
-impl Stretch {
-    /// Whether a column belongs to this stretch, given the cell it stands
-    /// over (as its place along each axis of the ground) and how far along
-    /// the curve's length the pass it is built from is.
-    fn holds(&self, cell: &dyn Fn(usize) -> i32, length: f64) -> bool {
-        length >= self.along.0 && length <= self.along.1 && self.ends.iter().all(|s| (length - s.length).abs() > s.reach || (cell(s.across) < s.at) == s.below)
-    }
-}
-
-/// How much less of the curve's way must go along another axis than along
-/// the one its columns lie along now before the columns are turned: a
-/// change of axis is a seam, and is not worth making for a small gain.
-const LEAN: f64 = 0.3;
-
-/// How steeply the curve must climb along its columns, in cells up per
-/// cell along, before a stretch is worth laying on its side: a little
-/// under the one in one past which upright columns cannot follow it.
-const STEEP: f64 = 0.85;
-
-/// The curve of a lifted tube in stretches, each built in columns along the
-/// axis the curve is most nearly square to there.
-///
-/// A tube built in columns is a top and an under side over the ground the
-/// columns stand on. Where its curve climbs along the columns more than a
-/// cell per cell, those two surfaces are steeper than any brick one cell
-/// square can follow smoothly: on upright columns alone, a tube climbing
-/// four cells in three came out as a comb of tall fins. But a curve cannot
-/// run steeply along all three axes at once. Along the axis it runs least
-/// along it climbs at most seven cells in ten, so the columns are laid
-/// along that axis, and a tube rising in a plane of the grid is built from
-/// the side, as the level tube it is seen from there.
-///
-/// Columns along two axes share the third. Where one stretch gives way to
-/// the next, both are cut off square at a lattice plane across that third
-/// axis, which the curve is then running mostly along, and each keeps to
-/// its own side of it. That needs the tube to cross the plane once: a
-/// seam the curve does not get clear of, or a stretch too short to get
-/// clear of both of its seams, is given up and the two stretches built as
-/// one.
-fn stretches(curve: &[DVec3], axis: usize, radius: f64) -> Vec<Stretch> {
-    let n = curve.len();
-    let everything = |axis: usize| vec![Stretch { axis, along: (f64::NEG_INFINITY, f64::INFINITY), ends: Vec::new() }];
-    if n < 3 {
-        return everything(axis);
-    }
-    let mut length = vec![0.0];
-    for pair in curve.windows(2) {
-        length.push(length.last().unwrap() + pair[0].distance(pair[1]));
-    }
-    // which way the curve runs at each point, over a few cells so that a kink between two points does not count
-    let ways: Vec<DVec3> = (0..n)
-        .map(|i| {
-            let (mut a, mut b) = (i, i);
-            while a > 0 && length[i] - length[a] < 2.0 {
-                a -= 1;
-            }
-            while b + 1 < n && length[b] - length[i] < 2.0 {
-                b += 1;
-            }
-            (curve[b] - curve[a]).normalize_or_zero()
-        })
-        .collect();
-    let mut lying = vec![axis; n];
-    let mut now = axis;
-    for i in 0..n {
-        let run = ways[i].abs();
-        let least = (0..3).min_by(|a, b| run[*a].total_cmp(&run[*b])).unwrap();
-        if run[least] < run[now] - LEAN {
-            now = least;
-        }
-        lying[i] = now;
-    }
-    // clear of a seam's plane: further from it than the tube reaches, climbing as steeply as it may
-    let clear = 1.3 * radius + 2.0;
-    for _ in 0..n {
-        // runs of one axis, as their first and last points
-        let mut runs: Vec<(usize, usize)> = Vec::new();
-        for i in 0..n {
-            match runs.last_mut() {
-                Some(run) if lying[run.0] == lying[i] => run.1 = i,
-                _ => runs.push((i, i)),
-            }
-        }
-        // A stretch lying down costs a seam at each end, where the two ways
-        // of building do not meet to the cell. It is worth that only where
-        // upright columns would do badly: where the curve climbs steeply.
-        if let Some(run) = runs.iter().find(|run| lying[run.0] != axis && (run.0..=run.1).map(|i| ways[i][axis].abs()).fold(0.0, f64::max) < STEEP) {
-            for i in run.0..=run.1 {
-                lying[i] = axis;
-            }
-            continue;
-        }
-        let mut seams: Vec<Seam> = Vec::new();
-        let mut given_up = None;
-        for k in 1..runs.len() {
-            let (before, after) = (runs[k - 1], runs[k]);
-            let (a, b) = (lying[before.0], lying[after.0]);
-            let across = 3 - a - b;
-            let at = curve[after.0][across].round() as i32;
-            let sign = ways[after.0][across].signum();
-            // how far the curve is past the plane, the way it is going
-            let past = |i: usize| sign * (curve[i][across] - at as f64);
-            // the nearest points either side from which the rest of each run is clear of the plane
-            // The nearest point either side from which the curve stays clear
-            // of the plane for a tube's width more. Columns along two axes
-            // do not agree to the cell on how far along the curve a part of
-            // the tube is, so where a stretch's hold on its side of the
-            // plane ends, the tube has to be well on that side already.
-            let window = 2.0 * radius + 2.0;
-            let stays = |i: usize, back: bool| (0..n).filter(|j| if back { *j <= i && length[i] - length[*j] <= window } else { *j >= i && length[*j] - length[i] <= window }).all(|j| if back { past(j) <= -clear } else { past(j) >= clear });
-            let back = (before.0..=before.1).rev().find(|i| stays(*i, true));
-            let on = (after.0..=after.1).find(|i| stays(*i, false));
-            match (back, on) {
-                (Some(back), Some(on)) if ways[after.0][across].abs() >= 0.3 => {
-                    let reach = (length[after.0] - length[back]).max(length[on] - length[after.0]) + window / 2.0;
-                    seams.push(Seam { across, at, length: length[after.0], reach, below: sign > 0.0 });
-                }
-                _ => {
-                    given_up = Some(k);
-                    break;
-                }
-            }
-        }
-        if let Some(k) = given_up {
-            // The stretch lying down is stood up again: upright columns are
-            // what the rest of the tube is built in, so they can always take
-            // over. Between two stretches lying along different axes, the
-            // shorter is.
-            let (before, after) = (runs[k - 1], runs[k]);
-            let shorter = if length[before.1] - length[before.0] < length[after.1] - length[after.0] { before } else { after };
-            let up = if lying[before.0] == axis { after } else if lying[after.0] == axis { before } else { shorter };
-            for i in up.0..=up.1 {
-                lying[i] = axis;
-            }
-            continue;
-        }
-        return runs
-            .iter()
-            .enumerate()
-            .map(|(k, run)| {
-                let mut ends = Vec::new();
-                let mut along = (f64::NEG_INFINITY, f64::INFINITY);
-                if k > 0 {
-                    let seam = seams[k - 1];
-                    ends.push(Seam { below: !seam.below, ..seam });
-                    along.0 = seam.length - seam.reach;
-                }
-                if k < seams.len() {
-                    let seam = seams[k];
-                    ends.push(seam);
-                    along.1 = seam.length + seam.reach;
-                }
-                Stretch { axis: lying[run.0], along, ends }
-            })
-            .collect();
-    }
-    everything(axis)
-}
-
-/// Columns of a round tube along `curve`, lying along `axis`, over the cells
-/// `cells` of the plane across it (see `fit_ribbon::Ground`). `wanted` says
-/// whether to build the column over a cell for a pass of the curve, given
-/// how far along the curve's length that pass is.
-///
-/// The tube has the flat pipe's eight-sided section, moved straight along
-/// the axis with the curve: a level top, a chamfer at 45 degrees each side,
-/// and an upright wall. It was first given a round section. A round section's
-/// top falls away ever more steeply towards its sides, and a surface
-/// steeper than one cell up per cell across cannot be made of bricks one
-/// cell square: the sides came out as tall slivers standing proud of one
-/// another. On a tube 11 across, pulled up 25, a fifteenth of the outside
-/// was stepped faces that way.
-///
-/// `plan` is the bricks of a flat band whose ground this is, if the columns
-/// stand along the axis the band lay flat across (and nothing otherwise).
-/// Seen along that axis a lifted band has the outline it had flat, which
-/// those bricks fit with long three-cornered bricks as whole cells cannot.
-/// So the ground is then theirs: a cell for each cell of a block, and half
-/// a box for each three-cornered brick (see `LONG_RISE`).
-fn tube_columns(curve: &[DVec3], closed: bool, axis: usize, section: &Section, cells: &[(i32, i32)], plan: &[CellBrick], wanted: &dyn Fn((i32, i32), f64) -> bool, max_ext: i32) -> (Vec<CellBrick>, Vec<[i32; 3]>) {
-    use std::collections::HashSet;
-    let (ua, va) = plane_axes(axis);
-    let radius = section.reach();
-    // How far along the curve each of its points is, measured over the
-    // ground. A curve pulled about can pass over the same ground twice, at
-    // two heights: a loop seen from above. The tube is then two tubes
-    // there, one above the other, and each has to be built from its own
-    // stretch of the curve. Taken from whichever stretch was nearer, corner
-    // by corner, a cell where the two cross got some corners from each and
-    // was joined from the height of one to the height of the other: a
-    // blade the whole way between them. So a stretch is named by how far
-    // along the curve it is, and looked for only that near.
-    let mut along_at = vec![0.0];
-    let mut length = vec![0.0];
-    for pair in curve.windows(2) {
-        along_at.push(along_at.last().unwrap() + DVec2::new(pair[1][ua] - pair[0][ua], pair[1][va] - pair[0][va]).length());
-        length.push(length.last().unwrap() + pair[0].distance(pair[1]));
-    }
-    let whole = *along_at.last().unwrap();
-    // how far apart along the curve two places on it are, the short way round
-    let apart = |a: f64, b: f64| {
-        let d = (a - b).abs();
-        if closed { d.min(whole - d) } else { d }
-    };
-    // how far along the curve's own length a place that far along it over the ground is
-    let length_at = |about: f64| {
-        let i = along_at.partition_point(|a| *a <= about).clamp(1, along_at.len() - 1);
-        let span = along_at[i] - along_at[i - 1];
-        length[i - 1] + (length[i] - length[i - 1]) * if span > 1e-9 { ((about - along_at[i - 1]) / span).clamp(0.0, 1.0) } else { 0.0 }
-    };
-    // further apart than this along the curve, two places over one cell are two passes
-    let same_pass = 3.0 * radius + 4.0;
-    // the part of the curve nearest a point of the ground, within reach of
-    // `about` along it if that is given: how far off, how high, how steep,
-    // and how far along; and the lowest and highest the curve is anywhere
-    // over the tube's width of the point; and where that part of the curve
-    // is and which way it runs
-    let near_about = |u: f64, v: f64, about: Option<f64>| {
-        let at = DVec2::new(u, v);
-        let mut best = (f64::INFINITY, 0.0, 0.0, 0.0);
-        let mut place = (DVec3::ZERO, DVec3::ZERO);
-        let mut heights = (f64::INFINITY, f64::NEG_INFINITY);
-        for (i, pair) in curve.windows(2).enumerate() {
-            if about.is_some_and(|s| apart(s, (along_at[i] + along_at[i + 1]) / 2.0) > same_pass) {
-                continue;
-            }
-            let (a, b) = (DVec2::new(pair[0][ua], pair[0][va]), DVec2::new(pair[1][ua], pair[1][va]));
-            let along = b - a;
-            let length = along.length();
-            let t = if length > 1e-9 { ((at - a).dot(along) / (length * length)).clamp(0.0, 1.0) } else { 0.0 };
-            let off = (a + along * t).distance(at);
-            if off < radius + 1.0 {
-                for end in pair {
-                    heights = (heights.0.min(end[axis]), heights.1.max(end[axis]));
-                }
-            }
-            if off < best.0 {
-                let rise = pair[1][axis] - pair[0][axis];
-                best = (off, pair[0][axis] + rise * t, if length > 1e-9 { rise / length } else { 0.0 }, along_at[i] + length * t);
-                place = (pair[0] + (pair[1] - pair[0]) * t, (pair[1] - pair[0]).normalize_or_zero());
-            }
-        }
-        (best.0, best.1, best.2, best.3, heights, place)
-    };
-    // each pass of the curve within the tube's wall of a point of the
-    // ground, as how far along the curve it comes nearest
-    let passes = |u: f64, v: f64| {
-        let at = DVec2::new(u, v);
-        let mut found: Vec<(f64, f64)> = Vec::new(); // (how far along, how far off), nearest of each pass
-        for (i, pair) in curve.windows(2).enumerate() {
-            let (a, b) = (DVec2::new(pair[0][ua], pair[0][va]), DVec2::new(pair[1][ua], pair[1][va]));
-            let along = b - a;
-            let length = along.length();
-            let t = if length > 1e-9 { ((at - a).dot(along) / (length * length)).clamp(0.0, 1.0) } else { 0.0 };
-            let off = (a + along * t).distance(at);
-            if off >= radius {
-                continue;
-            }
-            // A band is not as wide every way as it reaches at most: the
-            // point has to be within its walls, and short of its end if
-            // this is the end of an open curve.
-            if let Section::Band { across, half_thick, half_deep, run_on } = *section {
-                let (place, way) = (pair[0] + (pair[1] - pair[0]) * t, (pair[1] - pair[0]).normalize_or_zero());
-                let (outside, middle, _, _) = band_over(across, half_thick, half_deep, axis, place, way, u, v);
-                let mut from = DVec3::ZERO;
-                (from[ua], from[va], from[axis]) = (u, v, middle);
-                let past = (from - place).dot(way);
-                let ended = !closed && ((i == 0 && t <= 0.0 && -past > run_on) || (i + 2 == curve.len() && t >= 1.0 && past > run_on));
-                if outside >= 0.0 || ended {
-                    continue;
-                }
-            }
-            let here = along_at[i] + length * t;
-            match found.iter_mut().find(|f| apart(f.0, here) <= same_pass) {
-                Some(pass) if off < pass.1 => *pass = (here, off),
-                Some(_) => {}
-                None => found.push((here, off)),
-            }
-        }
-        found.into_iter().map(|f| f.0).collect::<Vec<f64>>()
-    };
-    // Under side and top. Across the tube the top is level as far as the
-    // chamfer, falls one for one across it, and from the wall outwards
-    // stays at the wall's top, so that a cell at the wall has all four of
-    // its corners at the wall's height and not one of them at nothing. The
-    // tube's section stands square to its curve, so
-    // where the curve climbs it is that much taller measured straight up.
-    // That holds while the curve keeps climbing for the tube's whole width.
-    // Where it turns straight up for a short way, the rule alone makes the
-    // tube as tall as the climb is steep, a blade far above and below the
-    // curve: so the tube is never taken further than its own half height
-    // past the lowest and highest the curve is over that ground.
-    //
-    // A band has no chamfer, and its top is not level across it when it
-    // lies on its side: see `band_over`. It is held to the same limit.
-    let span = |u: f64, v: f64, about: f64| {
-        let (off, lift, slope, _, (lowest, highest), (place, way)) = near_about(u, v, Some(about));
-        let (lift, tall, half_tall) = match *section {
-            Section::Pipe { radius, chamfer, half_tall } => (lift, (half_tall - (off - (radius - chamfer)).clamp(0.0, chamfer)) * (1.0 + slope * slope).sqrt(), half_tall),
-            Section::Band { across, half_thick, half_deep, .. } => {
-                let (_, middle, half_long, half_roof) = band_over(across, half_thick, half_deep, axis, place, way, u, v);
-                (middle, half_long, half_roof)
-            }
-        };
-        let (lowest, highest) = if lowest <= highest { (lowest.min(lift), highest.max(lift)) } else { (lift, lift) };
-        ((lift - tall).max(lowest - half_tall), (lift + tall).min(highest + half_tall))
-    };
-    // The tube stands over the cells whose middles are within its wall,
-    // once for each pass of the curve over them. Two passes at heights that
-    // meet are the tube running through itself: the lower one is built and
-    // the other left out there, since no cell can be in two bricks.
-    let mut over: std::collections::HashMap<(i32, i32), Vec<f64>> = std::collections::HashMap::new();
-    // A flat band's own bricks, where they are given. `open` is then the
-    // ground left to the rule above: under the three-cornered bricks that
-    // are not kept. `long` is the ones that are, by their three corners
-    // (the square one first) and the pass of the curve they belong to.
-    let lifted: HashSet<(i32, i32)> = if plan.is_empty() { HashSet::new() } else { cells.iter().copied().collect() };
-    let mut open: HashSet<(i32, i32)> = HashSet::new();
-    let mut long: Vec<([(i32, i32); 3], f64)> = Vec::new();
-    for b in plan {
-        let (u, v, wu, wv) = (b.min[ua], b.min[va], b.ext[ua], b.ext[va]);
-        let under = (0..wv).flat_map(move |j| (0..wu).map(move |i| (u + i, v + j)));
-        // the pass of the curve a point of the ground is nearest, and whether its columns are wanted here
-        let pass = |c: (i32, i32)| {
-            let about = near_about(c.0 as f64 + 0.5, c.1 as f64 + 0.5, None).3;
-            Some(about).filter(|a| wanted(c, length_at(*a)))
-        };
-        if b.mask == CUBE {
-            for c in under.filter(|c| lifted.contains(c)) {
-                if let Some(about) = pass(c) {
-                    over.insert(c, vec![about]);
-                }
-            }
-            continue;
-        }
-        // the corners of its box it stands on, numbered as a brick's are
-        let foot: Vec<usize> = (0..4usize).filter(|k| b.mask >> ((k & 1) << ua | (k >> 1) << va) & 1 == 1).collect();
-        let upright = crate::shapes::shape_info(b.mask).is_some_and(|i| i.kind == crate::shapes::Kind::Ramp && i.axis as usize == axis) && foot.len() == 3;
-        let about = pass((u + wu / 2, v + wv / 2)).filter(|_| upright && under.clone().all(|c| lifted.contains(&c) && pass(c).is_some()));
-        let corner = |k: usize| (u + (k as i32 & 1) * wu, v + (k as i32 >> 1) * wv);
-        let kept = about.filter(|about| {
-            let tops = foot.iter().map(|k| span(corner(*k).0 as f64, corner(*k).1 as f64, *about).1);
-            let (low, high) = tops.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| (lo.min(t), hi.max(t)));
-            high - low <= LONG_RISE
-        });
-        match kept {
-            Some(about) => {
-                let square = 3 - (0..4).find(|k| !foot.contains(k)).unwrap();
-                let ends: Vec<usize> = foot.iter().copied().filter(|k| *k != square).collect();
-                long.push(([corner(square), corner(ends[0]), corner(ends[1])], about));
-            }
-            None => open.extend(under.filter(|c| lifted.contains(c))),
-        }
-    }
-    for &(u, v) in cells.iter().filter(|c| plan.is_empty() || open.contains(c)) {
-        let (mid_u, mid_v) = (u as f64 + 0.5, v as f64 + 0.5);
-        let mut found: Vec<(f64, f64, f64)> = passes(mid_u, mid_v)
-            .into_iter()
-            .filter(|about| wanted((u, v), length_at(*about)))
-            .map(|about| {
-                let (under, top) = span(mid_u, mid_v, about);
-                (under, top, about)
-            })
-            .collect();
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut kept: Vec<(f64, f64, f64)> = Vec::new();
-        for pass in found {
-            // (two cells of air between them: corners are rounded, and a
-            // steep pass is taller at its corners than at its middle)
-            if kept.last().is_none_or(|below| pass.0 - below.1 >= 2.0) {
-                kept.push(pass);
-            }
-        }
-        if !kept.is_empty() {
-            over.insert((u, v), kept.into_iter().map(|k| k.2).collect());
-        }
-    }
-    let mut cells: Vec<(i32, i32)> = over.keys().copied().collect();
-    cells.sort();
-    // The ground of the lifted part, its cells sharing their corners (see
-    // `fit_ribbon::Ground`). Where the curve passes twice there are two
-    // tubes over one corner, so a corner is known by its place and by how
-    // far along the curve the pass over it is.
-    let mut ground = crate::fit_ribbon::Ground { at: Vec::new(), wanted: Vec::new(), squares: Vec::new(), halves: Vec::new() };
-    let mut numbered: std::collections::HashMap<(i32, i32), Vec<(f64, usize)>> = std::collections::HashMap::new();
-    let mut corner = |ground: &mut crate::fit_ribbon::Ground, p: (i32, i32), about: f64| -> usize {
-        let known = numbered.entry(p).or_default();
-        if let Some(k) = known.iter().find(|k| apart(k.0, about) <= same_pass) {
-            return k.1;
-        }
-        ground.at.push(p);
-        ground.wanted.push(span(p.0 as f64, p.1 as f64, about));
-        known.push((about, ground.at.len() - 1));
-        ground.at.len() - 1
-    };
-    for &(u, v) in &cells {
-        for &about in &over[&(u, v)] {
-            let corners = [(u, v), (u + 1, v), (u, v + 1), (u + 1, v + 1)].map(|p| corner(&mut ground, p, about));
-            ground.squares.push((corners, span(u as f64 + 0.5, v as f64 + 0.5, about)));
-        }
-    }
-    // The wall. Whole cells give it the outline of a staircase wherever the
-    // tube runs askew of the grid, every tread and riser of it an upright
-    // face pointing the wrong way. Each notch of that staircase, a cell
-    // outside the tube with the tube on two sides of it that meet, is
-    // filled with half a cell: a ramp standing on end, its sloped face
-    // closing the notch. A staircase of one across and one along becomes a
-    // flat wall at 45 degrees, and a shallower one loses its inside
-    // corners. The half cell's corners are corners of the whole cells
-    // beside it, so its top and its under side are the wall's.
-    let inside: HashSet<(i32, i32)> = cells.iter().copied().collect();
-    let mut notches: Vec<(i32, i32)> = cells.iter().flat_map(|&(u, v)| [(u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)]).filter(|c| !inside.contains(c)).collect();
-    notches.sort();
-    notches.dedup();
-    for (u, v) in notches.into_iter().filter(|c| plan.is_empty() || open.contains(c)) {
-        for (sx, sy) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
-            if !(inside.contains(&(u + sx, v)) && inside.contains(&(u, v + sy)) && !inside.contains(&(u - sx, v)) && !inside.contains(&(u, v - sy))) {
-                continue;
-            }
-            // (where the curve passes twice there are two walls, one over
-            // the other, and a notch of one need not be a notch of the
-            // other: those are left as they are)
-            let (&[about], &[other]) = (over[&(u + sx, v)].as_slice(), over[&(u, v + sy)].as_slice()) else { continue };
-            // (nor is a cell the caller keeps for other columns filled from here)
-            if apart(about, other) > same_pass || !wanted((u, v), length_at(about)) {
-                continue;
-            }
-            let (ox, oy) = ((sx > 0) as i32, (sy > 0) as i32);
-            // the half cell's corners on the ground: where the tube's two
-            // sides meet, then the far end of each of them
-            let plan = [(u + ox, v + oy), (u + 1 - ox, v + oy), (u + ox, v + 1 - oy)];
-            let corners = plan.map(|p| corner(&mut ground, p, about));
-            ground.halves.push(corners);
-            break;
-        }
-    }
-    for (plan, about) in long {
-        let corners = plan.map(|p| corner(&mut ground, p, about));
-        ground.halves.push(corners);
-    }
-    ground.lay(axis, max_ext)
-}
-
-/// How far the top of a lifted band may climb from one corner of a
-/// three-cornered brick of its flat outline to another, in cells, for the
-/// brick to be kept as half a box with one sloped brick on top and one
-/// underneath. One brick cannot follow a top that bends along it, and
-/// cannot be sloped both on top and underneath when the band climbs along
-/// its long side (see `fit_ribbon::cap_of`), so a brick the band climbs
-/// further over is given up for whole cells with their notches filled.
-const LONG_RISE: f64 = 1.5;
-
-/// A flat band whose curve has been pulled out of the plane it lay in, at
-/// `plane` along `axis`: the flat band's bricks where the curve is still in
-/// the plane, and columns where it has left it (see `lifted_band`). `None`
-/// if the band is not a flat outline to begin with.
-fn raised(spec: &Spec, path: &[DVec3], closed: bool, axis: usize, plane: f64, threads: Threads) -> Result<Option<(Solid, Vec<DVec3>)>, BuildError> {
-    let level: Vec<DVec3> = path
-        .iter()
-        .map(|p| {
-            let mut q = *p;
-            q[axis] = plane;
-            q
-        })
-        .collect();
-    let off = band_off(spec, &level, closed, axis);
-    let (flat, _) = planar(spec, level, closed, axis)?;
-    let Solid::Flat { w0, depth, .. } = &flat else { return Ok(None) };
-    let (w0, depth) = (*w0, *depth);
-    let laid = fit(spec, &flat, Vec::new(), 1.0, threads).bricks;
-    // the curve where the flat band was laid: moved as the band was, if it was (see `lay_band`)
-    let (aside, run_on) = lay_band(spec, path, closed, off, axis);
-    let bricks = lifted_band(spec, &laid, &aside, axis, plane, run_on);
-    // What it is measured against: the band along the curve through the
-    // middle of the flat band's depth, which is half a cell off the curve's
-    // own plane when the depth is even.
-    let through: Vec<DVec3> = aside
-        .iter()
-        .map(|p| {
-            let mut q = *p;
-            q[axis] += w0 as f64 + depth as f64 / 2.0 - plane;
-            q
-        })
-        .collect();
-    let (half_thick, half_deep) = (spec.thick / 2.0, depth as f64 / 2.0);
-    let reach = half_thick.hypot(half_deep);
-    let field = Field::Rail { stroke: Stroke::new(&through, reach, closed, Some(run_on)), axis, half_thick, half_deep };
-    let lo = through.iter().fold(DVec3::MAX, |a, p| a.min(*p)) - reach - 1.0;
-    let hi = through.iter().fold(DVec3::MIN, |a, p| a.max(*p)) + reach + 1.0;
-    let (solid, path) = volume(field.clone(), lo, hi, path.to_vec())?;
-    let Solid::Volume { min, max, .. } = solid else { unreachable!() };
-    // laid out whole and measured afterwards, as a pyramid is
-    Ok(Some((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty() && spec.wedges), field, min, max }, path)))
 }
 
 /// Whether a flat band along `path` has to be moved half a cell to land on
@@ -3385,12 +2340,13 @@ fn fit_layer(
 /// drawing and for points to take hold of.
 ///
 /// With two points or more the line is the smooth curve through them, as
-/// a spline's is, closed if the form is, and for a hedge or reeds bent
-/// further by any points added to it, as any curve is. Grass's added
-/// points are the touches of a brush on its ground (see
-/// [`crate::tree::Sculpt`]) and leave its line alone: each is where it
-/// touched, and in place of how far it was pulled, its range, whether it
-/// flattens (anything but 0), and its amount.
+/// a spline's is, closed if the form is. Grass's added points are the
+/// touches of a brush on its ground (see [`crate::tree::Sculpt`]) and
+/// leave its line alone: each is where it touched, and in place of how far
+/// it was pulled, its range, whether it flattens (anything but 0), and its
+/// amount. (A hedge or reeds were once bent further by points added to
+/// their line. Added points were removed from every form but a lawn's
+/// ground, because they gave bad results everywhere else.)
 ///
 /// With one point it is straight along x, `stretch.x` times its radius
 /// (half its thickness) each way: what a hedge was before it had a line, and what
@@ -3407,7 +2363,7 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
         // (a cherry's `closed`, which a tree has no other use for, is whether its fallen petals lie under it)
         return Ok((Lay { closed: spec.tree.kind == Kind::Cherry && spec.closed, ..Lay::default() }, Vec::new()));
     }
-    let mut path: Vec<DVec3> = if spec.points.len() < 2 {
+    let path: Vec<DVec3> = if spec.points.len() < 2 {
         let long = spec.radius * spec.stretch.x.clamp(1.0, MAX_SPAN);
         vec![foot - DVec3::X * long, foot + DVec3::X * long]
     } else {
@@ -3418,10 +2374,6 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
     };
     let closed = spec.closed && spec.points.len() > 2;
     let grass = spec.tree.kind == Kind::Grass;
-    if !grass && !spec.pulls.is_empty() {
-        let flat: Vec<(DVec3, DVec3)> = spec.pulls.iter().map(|(at, by)| (level(*at), DVec3::new(by.x, by.y, 0.0))).collect();
-        path = pulled(&path, closed, &flat, spec.pull_reach);
-    }
     let mounds = if grass { grass_touches(spec, foot) } else { Vec::new() };
     // (grass: water stands `count` below it, 0 for none; and `depth`, which a plant has no other use for, is how thickly reeds stand round it: one more than so many tenths, since a depth is 1 at least)
     let water = (grass && spec.tree.count > 0).then(|| -(spec.tree.count as f64));
@@ -4576,168 +3528,37 @@ mod tests {
         assert!(bowl < 0.085 && vase < 0.05, "bowl {bowl}, vase {vase}");
     }
 
+    /// A spline through points at different heights that also wander from
+    /// side to side lies in no plane of the grid. It is fitted cell by cell
+    /// along its curve, as a band or a tube, mirrored or not. (A flat curve
+    /// pulled out of its plane by an added point was once raised in columns
+    /// between two sloped surfaces. That went with added points on every
+    /// form but grass, and a curve like this one never came that way.)
     #[test]
-    fn a_pull_moves_the_curve_near_it_and_leaves_the_rest() {
-        // a ring of radius 20 in the upright plane, pulled 6 up at its top and 4 in at one side
-        let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, plane: 1, thick: 2.0, ..Spec::default() };
-        let (top, side) = (at(0.0, 0.0, 20.0), at(20.0, 0.0, 0.0));
-        let both = Spec { pulls: vec![(top, DVec3::new(0.0, 0.0, 6.0)), (side, DVec3::new(-4.0, 0.0, 0.0))], pull_reach: 10.0, ..ring.clone() };
-        let (plain, bumped) = (build(&ring).unwrap(), check(&both));
-        let highest = |b: &Built| b.bricks.iter().map(|k| k.min[2] + k.ext[2]).max().unwrap();
-        let widest = |b: &Built| b.bricks.iter().map(|k| k.min[0] + k.ext[0]).max().unwrap();
-        let lowest = |b: &Built| b.bricks.iter().map(|k| k.min[2]).min().unwrap();
-        assert_eq!(highest(&bumped), highest(&plain) + 6, "the top went up by the pull");
-        // the bottom, far round the ring from both, has not moved
-        assert_eq!(lowest(&bumped), lowest(&plain));
-        // the side pulled in is no longer the widest part, which is now just above or below it
-        assert!(widest(&bumped) <= widest(&plain));
-        // still flat in its plane, so still a band of whole bricks one deep
-        assert!(bumped.bricks.iter().all(|b| b.min[1] == plain.bricks[0].min[1] && b.ext[1] == plain.bricks[0].ext[1]));
-        // the curve itself: the point held moves by exactly the pull, a point beyond its reach not at all
-        let path: Vec<DVec3> = (0..360).map(|d| (d as f64).to_radians()).map(|a| DVec3::new(20.0 * a.cos(), 0.0, 20.0 * a.sin())).collect();
-        let moved = pulled(&path, true, &[(DVec3::new(0.0, 0.0, 20.0), DVec3::new(0.0, 0.0, 6.0))], 10.0);
-        let top_now = moved.iter().map(|p| p.z).fold(f64::MIN, f64::max);
-        assert!((top_now - 26.0).abs() < 1e-6, "{top_now}");
-        assert!(moved.iter().all(|p| p.z >= -20.0 - 1e-9) && moved.iter().any(|p| (p.z + 20.0).abs() < 1e-6));
-        // smooth: no two neighbours of the finer curve further apart than a cell
-        assert!(moved.windows(2).all(|w| w[0].distance(w[1]) < 1.0));
-        // Out of its plane the band keeps its outline and is raised to
-        // follow the curve: sloped bricks above and below, far fewer bricks
-        // and far fewer steps than the same curve fitted cell by cell as a tube.
-        let lifted = Spec { pulls: vec![(top, DVec3::new(0.0, 5.0, 0.0))], thick: 3.0, ..ring.clone() };
-        let leaning = build(&lifted).unwrap();
-        assert!(leaning.bricks.iter().any(|b| b.min[1] >= 4), "nothing was pulled out of the plane");
-        let stepped = |spec: &Spec, built: &Built| {
-            let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), built).unwrap();
-            survey.stepped / survey.area
-        };
-        let tube = Spec { tube: true, ..lifted.clone() };
-        let as_tube = build(&tube).unwrap();
-        let (band_steps, tube_steps) = (stepped(&lifted, &leaning), stepped(&tube, &as_tube));
-        // (the tube keeps its pipe where it was not lifted: see `patched`)
-        assert!(band_steps < 0.12 && tube_steps < 0.12, "the band is {band_steps} steps, a tube {tube_steps}");
-        // Seen along its axis it is the flat ring still: the same cells of
-        // the plane, but for a few under the three-cornered bricks of the
-        // outline it climbs too steeply over to keep (see `LONG_RISE`).
-        let plan = |b: &Built| -> HashSet<[i32; 2]> { b.bricks.iter().flat_map(|k| (0..k.ext[0]).flat_map(move |x| (0..k.ext[2]).map(move |z| [k.min[0] + x, k.min[2] + z]))).collect() };
-        let (now, flat) = (plan(&leaning), plan(&build(&Spec { thick: 3.0, ..ring }).unwrap()));
-        let changed = now.symmetric_difference(&flat).count();
-        assert!(changed * 50 <= flat.len(), "{changed} of the plan's {} cells are not the flat ring's", flat.len());
-    }
-
-    #[test]
-    fn a_band_pulled_up_steeply_is_sloped_not_stepped() {
-        // (the forms of two saved reports: small rings two deep, one point
-        // pulled seven and a half cells up and another three and a half)
-        let pulls = vec![(DVec3::new(-0.2841371226364836, -7.461477813377575, 0.5), DVec3::new(0.0, 0.0, 7.5)), (DVec3::new(2.0607225761290264, 8.346282243225843, 0.5), DVec3::new(0.0, 0.0, 3.5))];
-        let ring = Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 8.0, depth: 2, pulls, pull_reach: 8.0, simplify: 0.25, ..Spec::default() };
-        // Built from the flat band's bricks moved up and down, 23.9% of the
-        // thin one's outside was stepped faces and 16.3% of the thick one's.
-        for (thick, most) in [(2.0, 0.15), (3.5, 0.12)] {
-            let spec = Spec { thick, ..ring.clone() };
-            let built = build(&spec).unwrap();
+    fn a_curve_in_no_plane_is_fitted_along_it() {
+        let points = vec![at(-15.0, 0.0, 0.0), at(-5.0, 6.0, 8.0), at(5.0, -4.0, 16.0), at(15.0, 3.0, 4.0)];
+        for (tube, mirror) in [(false, [false; 3]), (true, [false; 3]), (false, [false, false, true]), (true, [true, false, false])] {
+            let spec = Spec { form: Form::Spline, points: points.clone(), thick: 4.0, depth: 3, tube, mirror, ..Spec::default() };
+            let built = check(&spec);
+            let span = |k: usize| (built.bricks.iter().map(|b| b.min[k]).min().unwrap(), built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap());
+            if mirror == [false; 3] {
+                // from below its lowest point to above its highest, and across the other two axes
+                let ((west, east), (south, north), (low, high)) = (span(0), span(1), span(2));
+                assert!(west <= -15 && east >= 16 && low <= 0 && high >= 17 && south <= -4 && north >= 7, "tube {tube}: x {west} to {east}, y {south} to {north}, z {low} to {high}");
+            } else {
+                // about as far to each side of the mirror, half way between its points' lowest and highest: x 0.5, z 8.5
+                // (to a cell: a curve fitted cell by cell is not held to its own mirror image brick for brick)
+                let (axis, twice) = if mirror[0] { (0, 1) } else { (2, 17) };
+                let (from, to) = span(axis);
+                assert!((from + to - twice).abs() <= 1, "tube {tube}, mirror {mirror:?}: from {from} to {to}");
+            }
+            // every brick on the curve: its middle no more than a cell outside the form
             let probe = Probe::new(&spec, built.grain).unwrap();
-            let survey = crate::surface::survey(&probe, &built).unwrap();
-            assert!(survey.stepped / survey.area < most, "thick {thick}: {} stepped", survey.stepped / survey.area);
-            // it went up by the pull
-            assert!(built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() >= 8);
-            // No point is in two bricks, and no brick stands out of the
-            // band: a long brick of the outline moved whole stood a cell
-            // and a half clear of it.
-            let mut held_by: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
-            for (n, b) in built.bricks.iter().enumerate() {
-                for k in 0..b.ext[0] * b.ext[1] * b.ext[2] {
-                    held_by.entry([b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0] % b.ext[1], b.min[2] + k / (b.ext[0] * b.ext[1])]).or_default().push(n);
-                }
-            }
-            for (cell, bricks) in &held_by {
-                for k in 0..64 {
-                    let p = [cell[0] as f64 + ((k % 4) as f64 + 0.37) / 4.0, cell[1] as f64 + ((k / 4 % 4) as f64 + 0.41) / 4.0, cell[2] as f64 + ((k / 16) as f64 + 0.43) / 4.0];
-                    let held = bricks
-                        .iter()
-                        .filter(|n| {
-                            let b = &built.bricks[**n];
-                            let u = [0, 1, 2].map(|i| (p[i] - b.min[i] as f64) / b.ext[i] as f64);
-                            crate::shapes::inside_shape(shape_info(b.mask).unwrap(), u[0], u[1], u[2])
-                        })
-                        .count();
-                    assert!(held <= 1, "thick {thick}: {held} bricks hold {p:?}");
-                    assert!(held == 0 || probe.distance(DVec3::from_array(p)) < 1.25, "thick {thick}: a brick holds {p:?}, {} outside the band", probe.distance(DVec3::from_array(p)));
-                }
+            for b in &built.bricks {
+                let middle = DVec3::from_array([0, 1, 2].map(|k| b.min[k] as f64 + b.ext[k] as f64 / 2.0));
+                assert!(probe.distance(middle) < 1.0, "tube {tube}, mirror {mirror:?}: {b:?} stands off the curve");
             }
         }
-    }
-
-    #[test]
-    fn a_thick_tube_pulled_up_steeply_keeps_its_sides_smooth() {
-        // (the form of a saved report: a ring 11 thick, one side pulled up 25)
-        let ring = Spec { form: Form::Circle, points: vec![at(0.5, 0.5, 0.5)], radius: 44.0, thick: 11.0, tube: true, simplify: 0.25, ..Spec::default() };
-        let pulled = Spec { pulls: vec![(DVec3::new(-18.5, -8.5, 0.5), DVec3::new(3.5, -7.0, 25.0))], pull_reach: 40.0, ..ring };
-        let built = build(&pulled).unwrap();
-        let survey = crate::surface::survey(&Probe::new(&pulled, built.grain).unwrap(), &built).unwrap();
-        // with a round section where it is lifted, 6.7% was stepped; with each cell rounding its own corners, 4.9%
-        assert!(survey.stepped / survey.area < 0.04, "{} stepped", survey.stepped / survey.area);
-        // (and 4071 bricks, before the ramps side by side were joined)
-        assert!(built.bricks.len() < 3800, "{} bricks", built.bricks.len());
-        assert!(built.error < 0.16 * built.solid, "{} wrong of {}", built.error, built.solid);
-    }
-
-    #[test]
-    fn a_tube_pulled_into_a_loop_stays_within_reach_of_its_curve() {
-        // (the form of a saved report: six points pulled about until the
-        // ring crossed over itself and, in one place, ran straight up)
-        let ring = Spec { form: Form::Circle, points: vec![at(0.5, 0.5, 0.5)], radius: 44.0, thick: 11.0, tube: true, simplify: 0.25, ..Spec::default() };
-        let pulls = vec![
-            (DVec3::new(-18.48, -8.48, 0.5), DVec3::new(-27.5, 0.0, 19.5)),
-            (DVec3::new(6.10, 44.13, 0.5), DVec3::new(13.0, 0.0, -7.0)),
-            (DVec3::new(14.41, -41.06, 0.5), DVec3::new(37.5, 0.0, 19.5)),
-            (DVec3::new(-23.48, -38.50, 6.74), DVec3::new(-11.0, 0.0, -19.5)),
-            (DVec3::new(42.68, 11.19, 0.5), DVec3::new(14.5, 0.0, -24.5)),
-            (DVec3::new(33.78, 33.45, 4.64), DVec3::new(-35.5, 0.0, -64.0)),
-        ];
-        let spec = Spec { pulls, pull_reach: 40.0, ..ring };
-        let built = build(&spec).unwrap();
-        // no brick further above or below the curve than the tube is thick:
-        // it stood 120 above it and 60 below
-        let (low, high) = built.path.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.z), hi.max(p.z)));
-        let (bottom, top) = (built.bricks.iter().map(|b| b.min[2]).min().unwrap() as f64, built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() as f64);
-        assert!(top <= high + 8.0 && bottom >= low - 8.0, "bricks from {bottom} to {top}, the curve from {low} to {high}");
-        // Where the curve climbs steeply the tube is built in columns lying
-        // on their sides. In upright columns throughout, 17.9% of it was wrong.
-        assert!(built.error < 0.16 * built.solid, "{} wrong of {}", built.error, built.solid);
-        // The stretches built one way and the other meet without sharing
-        // any room and without a gap: no point is in two bricks, and every
-        // point well inside the tube is in one.
-        let mut held_by: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
-        for (n, b) in built.bricks.iter().enumerate() {
-            for k in 0..b.ext[0] * b.ext[1] * b.ext[2] {
-                held_by.entry([b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0] % b.ext[1], b.min[2] + k / (b.ext[0] * b.ext[1])]).or_default().push(n);
-            }
-        }
-        let probe = Probe::new(&spec, built.grain).unwrap();
-        let (lo, hi) = (built.bricks.iter().fold([i32::MAX; 3], |a, b| [0, 1, 2].map(|k| a[k].min(b.min[k]))), built.bricks.iter().fold([i32::MIN; 3], |a, b| [0, 1, 2].map(|k| a[k].max(b.min[k] + b.ext[k]))));
-        let (mut inside, mut empty) = (0, 0);
-        let n = 56;
-        for k in 0..n * n * n {
-            let t = [(k % n) as f64 + 0.31, (k / n % n) as f64 + 0.47, (k / (n * n)) as f64 + 0.29].map(|v| v / n as f64);
-            let p = [0, 1, 2].map(|i| lo[i] as f64 + t[i] * (hi[i] - lo[i]) as f64);
-            let held = held_by.get(&p.map(|v| v.floor() as i32)).map_or(0, |bricks| {
-                bricks
-                    .iter()
-                    .filter(|n| {
-                        let b = &built.bricks[**n];
-                        let u = [0, 1, 2].map(|i| (p[i] - b.min[i] as f64) / b.ext[i] as f64);
-                        crate::shapes::inside_shape(shape_info(b.mask).unwrap(), u[0], u[1], u[2])
-                    })
-                    .count()
-            });
-            assert!(held <= 1, "{held} bricks hold {p:?}");
-            if probe.distance(DVec3::from_array(p)) < -2.5 {
-                inside += 1;
-                empty += (held == 0) as i32;
-            }
-        }
-        assert!(inside > 1500 && empty * 200 <= inside, "{empty} of {inside} points well inside the tube are in no brick");
     }
 
     #[test]
@@ -4754,7 +3575,6 @@ mod tests {
             ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], thick: 6.0, depth: 40, ..base.clone() }),
             ("disc", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 4.0, depth: 30, fill: true, ..base.clone() }),
             ("torus", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 10.0, tube: true, ..base.clone() }),
-            ("lifted torus", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 10.0, tube: true, pulls: vec![(at(-60.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 30.0))], pull_reach: 30.0, ..base.clone() }),
             ("bell", Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 60.0), at(30.0, 0.0, 40.0), at(50.0, 0.0, 0.0)], thick: 4.0, ..base.clone() }),
         ];
         for (name, spec) in forms {
@@ -4762,58 +3582,6 @@ mod tests {
             let worst = built.bricks.iter().flat_map(|b| b.ext).max().unwrap();
             assert!(worst <= longest, "{name}: a brick {worst} long at brick size {}, with {longest} allowed", built.grain);
         }
-    }
-
-    #[test]
-    fn a_point_added_to_a_laid_out_form_changes_it_only_there() {
-        let key = |b: &CellBrick| (b.mask, b.min, b.ext);
-        let kept = |plain: &Built, pulled: &Built| {
-            let now: HashSet<(u8, [i32; 3], [i32; 3])> = pulled.bricks.iter().map(key).collect();
-            plain.bricks.iter().filter(|b| now.contains(&key(b))).count() as f64 / plain.bricks.len() as f64
-        };
-        let stepped = |spec: &Spec, built: &Built| {
-            let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), built).unwrap();
-            survey.stepped / survey.area
-        };
-        let no_two_share = |built: &Built| {
-            let mut seen = HashSet::new();
-            built.bricks.iter().all(|b| (0..b.ext[0]).all(|x| (0..b.ext[1]).all(|y| (0..b.ext[2]).all(|z| seen.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z])))))
-        };
-        // a ball with a bump pulled out of one side: the rest of it is the ball's own bricks
-        let ball = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, fill: true, ..Spec::default() };
-        let lump = Spec { pulls: vec![(at(20.0, 0.0, 0.0), DVec3::new(6.0, 0.0, 0.0))], pull_reach: 8.0, ..ball.clone() };
-        let (round, lumpy) = (build(&ball).unwrap(), build(&lump).unwrap());
-        assert!(kept(&round, &lumpy) > 0.7, "only {} of the ball's bricks are left", kept(&round, &lumpy));
-        assert!(no_two_share(&lumpy));
-        assert!(stepped(&lump, &lumpy) < 0.08, "{} stepped", stepped(&lump, &lumpy));
-        assert!(lumpy.error < 0.05 * lumpy.solid, "{} wrong of {}", lumpy.error, lumpy.solid);
-        assert!(lumpy.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap() >= round.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap() + 4);
-        // a large ring as a round tube, one side of it lifted: the far side is the pipe still
-        let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 30.0, thick: 8.0, tube: true, ..Spec::default() };
-        let lifted = Spec { pulls: vec![(at(-30.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 6.0))], pull_reach: 10.0, ..ring.clone() };
-        let (flat, raised) = (build(&ring).unwrap(), build(&lifted).unwrap());
-        assert!(kept(&flat, &raised) > 0.5, "only {} of the pipe's bricks are left", kept(&flat, &raised));
-        // No point is in two bricks. (Not `no_two_share`: where it is lifted
-        // the tube is built of half squares, two to a box.) Looked for over
-        // the lifted part, where the new bricks and the kept ones meet.
-        for k in 0..30 * 30 * 30 {
-            let t = [(k % 30) as f64 + 0.31, (k / 30 % 30) as f64 + 0.47, (k / 900) as f64 + 0.29].map(|v| v / 30.0);
-            let p = [-46.0 + t[0] * 32.0, -22.0 + t[1] * 44.0, -6.0 + t[2] * 20.0];
-            let held = raised
-                .bricks
-                .iter()
-                .filter(|b| {
-                    let u = [0, 1, 2].map(|i| (p[i] - b.min[i] as f64) / b.ext[i] as f64);
-                    u.iter().all(|v| (0.0..1.0).contains(v)) && crate::shapes::inside_shape(shape_info(b.mask).unwrap(), u[0], u[1], u[2])
-                })
-                .count();
-            assert!(held <= 1, "{held} bricks hold {p:?}");
-        }
-        assert!(stepped(&lifted, &raised) < 0.08, "{} stepped", stepped(&lifted, &raised));
-        assert!(raised.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() >= flat.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() + 4);
-        // every brick it keeps on the far side is one the plain ring has
-        let plain: HashSet<(u8, [i32; 3], [i32; 3])> = flat.bricks.iter().map(key).collect();
-        assert!(raised.bricks.iter().filter(|b| b.min[0] > 5).all(|b| plain.contains(&key(b))));
     }
 
     #[test]
@@ -4866,41 +3634,6 @@ mod tests {
         right.sort();
         assert_eq!(left, right);
 
-        // a ring pulled out on its low side comes out on the other side too
-        let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, plane: 1, thick: 2.0, pulls: vec![(at(-20.0, 0.0, 0.0), DVec3::new(-5.0, 0.0, 0.0))], pull_reach: 8.0, ..Spec::default() };
-        let reach = |b: &Built| (b.bricks.iter().map(|k| k.min[0]).min().unwrap(), b.bricks.iter().map(|k| k.min[0] + k.ext[0]).max().unwrap());
-        let (one, two) = (reach(&build(&ring).unwrap()), reach(&check(&Spec { mirror: [true, false, false], ..ring.clone() })));
-        assert_eq!(one.0, two.0);
-        // (about the ring's own middle, which is on a lattice line or in the middle of a cell)
-        assert!(two.0 + two.1 == 0 || two.0 + two.1 == 1, "the bump is on one side only: {two:?}");
-        assert!(two.1 > one.1 + 3);
-
-        // A ball with a point pulled out of its side is no longer round, and
-        // still builds; mirrored, it bulges on both sides alike.
-        let ball = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 10.0, fill: true, ..Spec::default() };
-        let lump = Spec { pulls: vec![(at(-10.0, 0.0, 0.0), DVec3::new(-6.0, 0.0, 0.0))], pull_reach: 8.0, ..ball.clone() };
-        let (round, lumpy, both) = (reach(&build(&ball).unwrap()), reach(&build(&lump).unwrap()), reach(&build(&Spec { mirror: [true, false, false], ..lump.clone() }).unwrap()));
-        assert!(lumpy.0 <= round.0 - 4 && lumpy.1 == round.1, "round {round:?}, pulled {lumpy:?}");
-        assert!(both.0 == lumpy.0 && both.1 >= round.1 + 4 && both.0 + both.1 == 1, "mirrored {both:?}");
-        // and a turned form's profile takes a point as a curve does: wider all round at that height
-        let vase = Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 20.0), at(6.0, 0.0, 10.0), at(8.0, 0.0, 0.0)], thick: 2.0, fill: true, ..Spec::default() };
-        let belly = Spec { pulls: vec![(at(6.0, 0.0, 10.0), DVec3::new(5.0, 0.0, 0.0))], pull_reach: 6.0, ..vase.clone() };
-        let (slim, wide) = (reach(&build(&vase).unwrap()), reach(&check(&belly)));
-        assert!(wide.1 >= slim.1 + 2 && wide.0 <= slim.0 - 2, "slim {slim:?}, pulled {wide:?}");
-
-        // A point added on the high side of a mirror counts as much as one on
-        // the low side: the ring bulges on both sides either way, and the same.
-        let high = Spec { pulls: vec![(at(20.0, 0.0, 0.0), DVec3::new(5.0, 0.0, 0.0))], mirror: [true, false, false], ..ring.clone() };
-        let low = Spec { mirror: [true, false, false], ..ring.clone() };
-        let (from_high, from_low) = (build(&high).unwrap(), build(&low).unwrap());
-        let key = |b: &Built| {
-            let mut all: Vec<(u8, [i32; 3], [i32; 3])> = b.bricks.iter().map(|k| (k.mask, k.min, k.ext)).collect();
-            all.sort();
-            all
-        };
-        assert_eq!(key(&from_high), key(&from_low));
-        assert!(reach(&from_high).1 > one.1 + 3);
-
         // the curve itself: an open one kept from whichever end is low, a closed one round its low side
         let open = [DVec3::new(-4.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 3.0), DVec3::new(2.0, 0.0, 5.0), DVec3::new(6.0, 0.0, 9.0)];
         let made = mirrored(&open, false, 0, 1.0);
@@ -4914,6 +3647,13 @@ mod tests {
         // crossing the middle three times, there is no one low side: left as it is
         let wavy = [DVec3::new(-2.0, 0.0, 0.0), DVec3::new(2.0, 0.0, 1.0), DVec3::new(-2.0, 0.0, 2.0), DVec3::new(2.0, 0.0, 3.0)];
         assert_eq!(mirrored(&wavy, false, 0, 0.0), wavy.to_vec());
+        // and mirrored along the axis it lies flat across, a flat curve is
+        // left as it is, on either side of the mirror: it never leaves its
+        // plane (see `curve`)
+        for plane in [-1.0, 0.0, 1.0] {
+            assert_eq!(mirrored(&open, false, 1, plane), open.to_vec());
+            assert_eq!(mirrored(&square, true, 1, plane), square.to_vec());
+        }
     }
 
     #[test]
@@ -5027,7 +3767,8 @@ mod tests {
         use crate::pattern::{Mosaic, Stones};
         let ball = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, fill: true, ..Spec::default() };
         let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 24.0, thick: 6.0, tube: true, ..Spec::default() };
-        let lift = vec![(at(-24.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 9.0))];
+        // a curve through points at different heights and across both of the other axes, in no plane
+        let climbing: Vec<DVec3> = vec![at(-24.0, 0.0, 0.0), at(-8.0, 10.0, 6.0), at(8.0, -6.0, 14.0), at(24.0, 4.0, 5.0)];
         let wavy: Vec<DVec3> = (0..5).map(|i| at(i as f64 * 20.0 - 40.0, if i % 2 == 0 { -8.0 } else { 8.0 }, 0.0)).collect();
         let band = Spec { form: Form::Spline, points: wavy, thick: 14.0, depth: 2, ..Spec::default() };
         let floor = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 26.0, fill: true, depth: 3, ..Spec::default() };
@@ -5039,15 +3780,14 @@ mod tests {
             ("ellipsoid, brick size chosen for it", Spec { stretch: DVec3::new(1.0, 0.7, 1.3), grain: 0, budget: 300, ..ball.clone() }),
             // fitted cell by cell, a row of blocks at a time
             ("thin hollow sphere", Spec { fill: false, thick: 2.0, ..ball.clone() }),
-            ("sphere with a point pulled out", Spec { pulls: vec![(at(14.0, 0.0, 0.0), DVec3::new(5.0, 0.0, 0.0))], pull_reach: 8.0, ..ball.clone() }),
             // circles fitted together
             ("bell", Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 29.0), at(17.0, 0.0, 9.0), at(24.0, 0.0, 16.0)], thick: 3.5, ..Spec::default() }),
             ("vase, filled", Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 20.0), at(6.0, 0.0, 10.0), at(8.0, 0.0, 0.0)], fill: true, ..Spec::default() }),
             // outlines sampled together
             ("ring as a pipe", ring.clone()),
             ("ring as stacked bands", Spec { protrude: true, ..ring.clone() }),
-            ("lifted tube", Spec { pulls: lift.clone(), pull_reach: 12.0, ..ring.clone() }),
-            ("lifted band", Spec { tube: false, thick: 4.0, depth: 3, pulls: lift, pull_reach: 12.0, ..ring.clone() }),
+            ("tube along a curve in no plane", Spec { form: Form::Spline, points: climbing.clone(), thick: 5.0, tube: true, ..Spec::default() }),
+            ("band along a curve in no plane", Spec { form: Form::Spline, points: climbing, thick: 4.0, depth: 3, ..Spec::default() }),
             ("band along a spline", band.clone()),
             ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-30.0, 0.0, 0.0), at(30.0, 0.0, 0.0)], thick: 3.0, depth: 4, simplify: 0.25, ..Spec::default() }),
             ("pyramid", Spec { form: Form::Pyramid, points: vec![at(0.0, 0.0, 0.0)], radius: 12.0, fill: true, ..Spec::default() }),

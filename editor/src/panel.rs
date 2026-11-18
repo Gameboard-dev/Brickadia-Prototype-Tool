@@ -278,7 +278,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let panel = egui::Panel::left("settings").show_inside(ui, |ui| {
       egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Brickloft");
-        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Dragged into another form, it goes in and the two are joined; Ctrl + drag sets it down on top of or beside it instead. Alt + click on a form adds a point there to pull it out of shape, and Alt + right-click takes one off; on a circle it moves within the circle's plane, or out of it with Ctrl held.");
+        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Dragged into another form, it goes in and the two are joined; Ctrl + drag sets it down on top of or beside it instead. On grass, Alt + click shapes the ground (see its brush below).");
         ui.label("View: right-drag looks around (right over backwards if you like), middle-click turns to face what the cursor is on, W A S D fly, Space or E rises, Q sinks, and Shift held flies faster.");
         ui.separator();
 
@@ -542,7 +542,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve {
             helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
         }
-        // (grass's added points are touches of a brush, each with a range of its own: see `tree`)
+        // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
         let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
         if !s.pulls.is_empty() && brushed {
             if ui.button(format!("Undo the last touch ({})", s.pulls.len())).clicked() {
@@ -554,17 +554,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 state.touched = None;
             }
         }
-        if !s.pulls.is_empty() && !brushed {
-            helped(ui, help("reach_of_added_points"), |ui| ui.add(Slider::new(&mut s.pull_reach, 1.0..=largest).logarithmic(true).step_by(0.5).text("Reach of added points")));
-            if ui.button(format!("Remove the last added point ({})", s.pulls.len())).clicked() {
-                s.pulls.pop();
-            }
-            // said where it applies, since the difference is large and not obvious
-            let across = s.plane.min(2);
-            if state.form == Menu::Circle && s.pulls.iter().any(|(_, by)| by[across] != 0.0) {
-                ui.label("A point pulled out of the circle's plane is built of sloped pieces where it was pulled, and is less smooth there than one pulled within the plane, more so the steeper it climbs. To tilt the whole circle, drag one of its rings.");
-            }
-        }
+        // (Other forms once took added points too, with a slider for their
+        // reach and a button to take the last off. They were removed from
+        // every form but grass, because they gave bad results on them.)
         // Only for a form that has been joined: moving or reshaping it into
         // another is what joins one, and a slider for a blend with nothing to blend into would be
         // one more control that does nothing.
@@ -622,8 +614,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         });
 
         // (There were Add point and Remove point buttons here, for the dots a
-        // form is drawn through. Alt + click and Alt + right-click on the
-        // form add and remove a point on any form, and are the one way now.)
+        // form is drawn through. They went when Alt + click and Alt +
+        // right-click added and removed points on any form; that is grass's
+        // brush alone now.)
 
         ui.separator();
         let lock_name = |l: Lock| match l {
@@ -1198,7 +1191,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     if Tree::lies_along(kind) {
         // (its length is its line's: there is no slider for it, which once tied it to the thickness)
-        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it. Alt + click on it adds a point to bend it further." });
+        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it." });
         if s.points.len() > 2 {
             helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, if kind == Kind::Grass { "Closed outline, filled" } else { "Closed loop" }));
         }
@@ -1458,46 +1451,50 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// with a wide range do what strokes do, one at a time.
 fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usize>, s: &mut brickloft_core::spec::Spec, largest: f64) {
     use crate::state::{Action, Brush, SHARP};
-    ui.label("Shape the ground: Alt + click on the grass touches it with this brush. Keep the button down and hold Ctrl to paint a stroke of touches as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
+    ui.label("Shape the ground: Alt + click on the grass and, with the button still down, drag up to raise the ground there or down to lower it. Then hold Ctrl as well to paint a stroke of touches at that height as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
     let named = |action: Action| match action {
-        Action::Up => "Push up",
-        Action::Down => "Push down",
+        Action::Elevation => "Elevation",
         Action::Flatten => "Flatten",
     };
     // the touch being changed, if there is one: the sliders show it, and change it and the brush together
     let touch = touched.filter(|i| *i < s.pulls.len());
     if let Some(i) = touch {
         let by = s.pulls[i].1;
-        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else if by.z < 0.0 { Action::Down } else { Action::Up }, by.y >= SHARP);
-        if !Brush::flattens(by) {
-            brush.amount = by.z.abs();
-        }
+        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else { Action::Elevation }, by.y >= SHARP);
     }
     let was = *brush;
     helped(ui, help("grass_action"), |ui| {
         ComboBox::from_label("Brush").selected_text(named(brush.action)).show_ui(ui, |ui| {
-            for action in [Action::Up, Action::Down, Action::Flatten] {
+            for action in [Action::Elevation, Action::Flatten] {
                 ui.selectable_value(&mut brush.action, action, named(action));
             }
         })
         .response
     });
     helped(ui, help("grass_range"), |ui| ui.add(Slider::new(&mut brush.range, brickloft_core::tree::LEAST_RANGE..=largest.min(200.0)).logarithmic(true).step_by(1.0).text("Range")));
+    // A touch already made has its height or level here. A new one has
+    // none to set: Elevation's is how far the mouse is dragged, and
+    // Flatten's the height of the ground where it is clicked. (There was
+    // an Intensity slider for the pushes up and down, set before the
+    // click. With one Elevation mode the drag says how far, and which
+    // way, so the slider went.)
     let mut level = touch.map_or(0.0, |i| s.pulls[i].1.z);
-    if brush.action == Action::Flatten && touch.is_some() {
-        helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=largest.min(100.0)).step_by(0.5).text("Level")));
-    } else if brush.action != Action::Flatten {
-        helped(ui, help("grass_intensity"), |ui| ui.add(Slider::new(&mut brush.amount, 0.5..=largest.min(100.0)).logarithmic(true).step_by(0.5).text("Intensity")));
+    if touch.is_some() {
+        let most = largest.min(100.0);
+        match brush.action {
+            Action::Flatten => helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=most).step_by(0.5).text("Level"))),
+            Action::Elevation => helped(ui, help("grass_height"), |ui| ui.add(Slider::new(&mut level, -most..=most).step_by(0.5).text("Height"))),
+        };
     }
     // (A sharp edge is what makes a cliff under a level top: the easing
-    // brush is steepest half way out, `pi * intensity / (2 * range)`, which
-    // passes 45 degrees only where the intensity is two thirds of the range.)
+    // brush is steepest half way out, `pi * height / (2 * range)`, which
+    // passes 45 degrees only where the height is two thirds of the range.)
     helped(ui, help("grass_sharp"), |ui| ui.checkbox(&mut brush.sharp, "Sharp edge (a table or a pit with steep sides)"));
     if let Some(i) = touch {
         let was_level = s.pulls[i].1.z;
         if *brush != was || level != was_level {
-            // (made a flattening touch, it flattens to the height it had pushed to)
-            s.pulls[i].1 = brush.touch(level.max(0.0));
+            // (made a flattening touch, it flattens to the height it had raised the ground to, or to the floor if it had lowered it)
+            s.pulls[i].1 = brush.touch(if brush.action == Action::Flatten { level.max(0.0) } else { level });
         }
         ui.horizontal(|ui| {
             ui.label(format!("Changing touch {} of {}.", i + 1, s.pulls.len()));

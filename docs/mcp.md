@@ -92,9 +92,9 @@ file, the entry is a server of type `http` with the URL above.
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, and lowers the floor. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
-| `add_pull_point` | Adds a point that pulls the form out of shape at one place (an orange dot), as Alt + click and a drag do. |
-| `move_pull_point` | Changes how far an added point pulls the form. |
-| `remove_pull_point` | Takes an added point off, so the form goes back to its own shape there. |
+| `add_pull_point` | Grass only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
+| `move_pull_point` | Grass only: changes what one touch of the brush does. |
+| `remove_pull_point` | Grass only: takes one touch off, so the ground is as the other touches leave it. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 
@@ -135,7 +135,7 @@ The settings Claude can give:
 | `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pulls |
 | `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
-| `pulls`, `pull_reach` | Points added to pull the form out of shape, and their reach |
+| `pulls`, `pull_reach` | Grass only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
 | `tree` | `[kind, seed, fullness, count, bend, extras]` says which plant a `tree` form is (a tree, a bush or a flower); only the kind is needed (see below) |
 | `hedge` | `true` builds an arch as clipped hedge, grown as the `tree` setting says a hedge is (`hedge,seed,fullness,count,bend,extras`); `false` for plain brick |
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
@@ -189,8 +189,8 @@ an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh
 hedge, reeds or grass given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
-as long as `radius`. On grass, `add_pull_point` is a touch of the brush
-that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
+as long as `radius`. On grass, and on no other form, `add_pull_point` is a
+touch of the brush that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
 amount]`, with `flatten` 0 for a push (a negative amount pushes down) and
 16 to flatten the ground to the height `amount`. `protrude` true gives a hedge, reeds or grass sharp corners at its
 points. Grass's `count` is how far below it water stands (0 for none): a
