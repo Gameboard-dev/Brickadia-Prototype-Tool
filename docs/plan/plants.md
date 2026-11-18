@@ -28,6 +28,7 @@ Contents:
 4. [The potted move](#part-4-the-potted-move)
 5. [The Landscape form](#part-5-the-landscape-form)
 6. [Trunk audit](#part-6-trunk-audit)
+7. [The user's small builds](#part-7-the-users-small-builds-smaller-flowers-and-the-climbing-vine)
 
 ---
 
@@ -183,6 +184,26 @@ tall is a ball.
 ---
 
 ## Part 2. Cacti and succulents
+
+**Done in phase 8 (2026-11-18).** What was built differs from the design
+below in these ways:
+
+- Nine kinds, as the user chose (question 2.7.1): Saguaro, Organ pipe,
+  Barrel, Candelabra, Prickly pear, Agave, Aloe, Echeveria, and the Yucca
+  that was there. Cholla, Pincushion, Jade plant and String of pearls are
+  not built.
+- Trunk is a setting of the yucca and the aloe (question 2.7.2), saved as
+  a line of its own, `trunk = 0..100`: a Joshua tree and a quiver tree.
+  The saguaro is drawn thicker than life (question 2.7.3).
+- The pads, spoons and shelves are the proposed `Shape::Disc`, turned by a
+  quaternion rather than a matrix (four numbers where nine would enlarge
+  every part).
+- Areoles are small pale balls on the crests, not a colour rule; spines
+  are cones 0.9 thick, since thinner ones at a slant fitted as floating
+  cells. The yucca's threads, the round and pole bricks (2.3.8) and the
+  hooked spines' second cone on small barrels are left for later.
+- Usual sizes: the agave 40 by 32 and the aloe 30 by 18, half their
+  widths, where the table gave widths; the organ pipe's spread 30.
 
 ### 2.1 Research summary
 
@@ -557,6 +578,27 @@ in rosette or pad width for the others.
 ---
 
 ## Part 3. Fungi, including giant mushrooms
+
+**Done in phase 8 (2026-11-18).** The nine kinds, without the stinkhorn
+and the bonnet and with no mushroom houses (questions 3.7.1 and 3.7.3).
+What differs from the design below:
+
+- The caps are not fitted by the lathe fitter (3.3.1): that fits a
+  form's whole solid. They are a new part, `Shape::Spun`, a round cone in
+  the half-plane spun about an axis, whose distance is exact; a leaning
+  clump member uses the same part about its own axis.
+- The habit is the `Group` enum (`Habit` was taken by the broadleaf
+  trees), saved as `fungus = single|troop|clump|ring`.
+- The morel's pits, the puffball's cracks and the porcini's net are
+  colour (Worley's pattern), not sunk.
+- The morel's fullness is its stalk length, and the chanterelle's false
+  gills do not fork.
+- Fungi are not planted by the Landscape's Randomize (question 3.7.2 is
+  still open).
+- A fly agaric 250 tall (its cap 234 across) is 153,000 to 162,000
+  bricks and takes about 4 s in release, not the 2 s and 150,000 of
+  3.6: its cap's two faces alone are some 86,000 cells. Gills are held to
+  4.5 cells deep, which brought it down from 256,000.
 
 ### 3.1 Research summary
 
@@ -1502,3 +1544,54 @@ bugs"); the measurements above show it would.
    like every other trunk? The source says "slightly swollen".
 2. Should the buttress ridges on the oak, willow and cherry stay at all
    once the flare is smaller, or go, leaving a plain flared foot?
+
+---
+
+## Part 7. The user's small builds: smaller flowers and the climbing vine
+
+**Done in phase 8 (2026-11-18).** The user built three prefabs in the game
+as models (`New Examples/`), and asked for flowers at their size and a
+climbing vine that grows as theirs does. Each was read from its file brick
+by brick and measured by a program; a microbrick is two of the game's
+units.
+
+### Smaller flowers from the user's examples
+
+| Prefab | Bricks | Measured |
+|---|---|---|
+| `Smaller Flowers.brz` | 94: 90 micro wedges (1 to 4 long), 3 `B_Fern`, 1 `B_Small_Flower` | 15 by 21 microbricks and 12 tall over ferns on the ground; ten heads, each one microbrick thick: four 1x1 wedges round a point (two across) or four 1x2 wedges in a pinwheel (three across); leaves as pairs of wedges side by side, two wide, one to four long, slanting up; no stems of microbricks (the fixed bricks and the stacked leaves stand for them). Colours: greens (92, 130, 38) and (83, 108, 50), sepals (124, 164, 64), heads magenta (136, 46, 113) and mauve (113, 69, 102) |
+| `Smaller Sunflowers.brz` | 120: 89 micro wedges, 20 microbricks, 5 `B_Fern`, 3 `B_Small_Flower`, 1 `B_Branch` | 24 by 31 and 23 tall; six heads 11 to 23 above the ground, each one microbrick thick facing sideways: a 2x2 brown (124, 85, 53) middle, orange (246, 166, 56) petals above, below and to the sides, paler (251, 191, 85) tips at the corners; leaves as pairs of wedges 3 to 8 long; one green (83, 108, 50); a 1x1x4 microbrick stem at the foot |
+
+Built as `tree::small`: a daisy, daffodil, tulip, peony, petunia or bed
+under 20 cells tall, or a sunflower under 32, has stems one cell thick,
+leaves two wide and one thick, and heads two or three across and one or
+two thick, on the cell lattice so the fitter cuts the slants into wedges,
+with a few low leaves at the foot for the fern brick. The flowers stand on
+a lattice a head's width and a cell apart. The bed and the sunflower each
+have a last colour set in the user's measured colours. These kinds may
+now be 6 tall. A plant in a pot is not built small (it was pinned, and a
+tulip in a small pot had changed). The landscape's planted flowers, 9 to
+20 tall, are now built small too.
+
+### The climbing vine
+
+`Creeping Vine.brz` is 224 fixed bricks, all one green (38, 92, 38): 71
+`B_Fern`, 54 `B_2x2F_Octo_Converter_Inv`, 45 `B_Flower`, 26
+`B_Small_Flower`, 14 `B_Branch`, 9 `B_1x1F_Octo` and 5 `B_2x2F_Round`. It
+is 88 microbricks tall. Measured in tenths of its height, it is one stem at
+its foot, 8 by 5 across, widening to 27 by 21 at three tenths and 35 by 59
+at four, and 55 by 67 at its widest (seven tenths), drawn in to 35 by 34
+at its top. Its spread is 10.6, 16.1 and 19.9 microbricks (one standard
+deviation) along its three principal axes, so it is a bush on one stem
+more than a flat sheet.
+
+Built as `tree::vine`, the kind `vine` in Potted beside the trellis, grown
+as a plant is: shoots that rise, wander and branch within that outline,
+stems a microbrick thick, leaves two wide and one thick, small flowers two
+across. **Climbs** is a wall just behind its point, on whose face it lies
+flat, or a post at its point, round which it winds and leans out; saved
+as `vine = wall|post`. Its leaves are written solid in the game:
+`spec::plant`, which tells the exporter which bricks are leaves, leaves out
+the whole Potted category, and is in `spec.rs`, which was another stream's
+to change during this work.
+

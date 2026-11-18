@@ -3864,6 +3864,163 @@ gains least from threads. Its 4,289 parts lie on one another in a
 sixth of the room, so each sample has more of them to be compared
 with. Where a bud's time goes was not measured further.
 
+#### Cacti and succulents
+
+Nine kinds, chosen by the user from the thirteen the plan proposed
+(2026-11-18), are grown by four builders
+([succulent.rs](../core/src/tree/succulent.rs)).
+
+**A ribbed stem** (saguaro, organ pipe, barrel, the candelabra's
+branches) is the union of a core as thick as its grooves and one round
+cone tube along each crest. A radius modulated by angle,
+$`r(\theta) = R(1 - a + a\lvert\cos(n\theta/2)\rvert^p)`$, was proposed and
+not used: as a distance its slope is unbounded at a groove, and the fitter
+skips space by trusting distances. With $`n`$ tubes of radius $`\rho`$
+whose middles are $`c = R - \rho`$ from the axis, the outline half way
+between two crests is at
+
+```math
+r_{\mathrm{groove}} = c\cos\frac{\pi}{n} + \sqrt{\rho^2 - c^2\sin^2\frac{\pi}{n}}
+```
+
+and $`\rho`$ is found by halving an interval until the groove is as deep
+as asked, a cell at the least. A rib reads as one when its crest is at
+least 2.5 cells from the next, so a stem of radius $`R`$ has at most
+$`\lfloor 2\pi R / 2.5 \rfloor`$ ribs; a kind's natural count is held to
+that, and a stem too thin for three is smooth. The tubes follow the
+stem's line in a frame carried along it without twisting, so a saguaro's
+arm keeps its ribs round its elbow. Areoles are small pale balls a third
+of a cell proud of each crest, every three or four cells, alternate
+crests offset by half a step; a large stem's spines are round cones 0.9
+of a cell thick, the least whose cells are one piece at any slant (a
+thinner spine at a slant fitted as cells floating clear of the plant).
+The saguaro's trunk is a twelfth of its height in radius, thicker than
+life (about a twentieth), so that its ribs show at the sizes the editor
+builds, as the user chose.
+
+**Pads** (the prickly pear) are flattened balls at any angle, a new part:
+an ellipsoid with a turn (a quaternion) that takes a point into its own
+frame, where its value is the axis-aligned ellipsoid's. Turning changes no
+length, so the value is still never more than the distance. Each pad bears
+one to three more on its upper rim, turned 20 to 50 degrees from it and
+facing a new way, none overlapping another, all within the plant's box.
+
+**Rosettes** (agave, aloe, echeveria, and the yucca as before) set leaf
+$`k`$ a golden angle round from the last, at an angle from upright that
+grows with its age. An agave's leaf is three ribs, the middle one lower,
+so it is broad and channelled, with teeth along its edges and a dark
+spine at its tip; a yucca's blade is two thin ribs, so the two are no
+longer one plant in bricks. An aloe's leaves are flecked white by a rule
+of colour on its leaves (value noise). An echeveria's are spoons, turned
+flattened balls with a point, round a heart, with small rosettes round it
+as fullness rises.
+
+**Trunk** stands a yucca or an aloe on a trunk a third of its height or
+more, forking one to four times by how high Trunk is. A quiver tree forks
+in two each time, in a plane a quarter turn from the last, so its crown
+is a dome of even tips; a Joshua tree forks unevenly into two or three
+crooked arms. A smaller rosette of the kind is grown at each tip and moved
+there, as a bed's flowers are. At Trunk 0 the yucca is grown by the code
+it always was, and is the same bricks.
+
+#### Fungi
+
+Nine kinds ([fungus.rs](../core/src/tree/fungus.rs)), without the
+stinkhorn and the bonnet, as the user chose. A mushroom is round about its
+stem but for its gills, warts and scales, so its cap, ring and bulb are a
+second new part: a round cone in the half-plane through an axis, spun
+about the axis. Its distance is the section's, which for a solid of
+revolution is the true distance, so it is exact as a round cone is. A cap
+is a chain of these along the middle of its flesh, each as thick as the
+flesh is there:
+
+```math
+z_{\mathrm{top}}(r) = H\sqrt{1 - (r/R)^{\alpha}}, \qquad z_{\mathrm{under}}(r) = -B\sqrt{1 - (r/R)^2} + U\,(1 - (r/R)^2)
+```
+
+with $`R`$ the cap's radius, $`H`$ its height, $`\alpha`$ from 2 (a dome)
+to 4 and more (a flat disc), $`B`$ how far a button closes round the stem
+and $`U`$ how far an open cap's underside rises to it. Bend, the stage,
+moves these numbers: a fly agaric's cap is a closed ball at 0, a dome, and
+flat with an upturned margin at 100. A stack of flattened balls and a
+chain of round cones up the axis were the two ways to make a cap from the
+parts there were: the first is not a lower bound on the distance once
+stacked, and the second swells a flat cap into balls as wide as it. The
+plan proposed the Revolve form's lathe fitter; it fits a form's whole
+solid, where a cap is one part of a plant among its gills and warts,
+fitted cell by cell. A spun part's axis is the stem's own at its top, so a
+leaning member of a clump is built the same way.
+
+A thin skin of the cap's colour is laid along its top and one of the
+gills' along its underside, so a cell at either face takes that face's
+colour. From a radius of 10 the gills are sheets one cell thick, one cell
+apart at the margin, so the margin holds $`N = \lfloor 2\pi R/2 \rfloor`$;
+only those that fit round the stem at that spacing run all the way in,
+and the rest are shorter, in up to three series (half way, a quarter, an
+eighth), and at most 4.5 cells deep. Over a radius of 40 the cap is its
+two skins over a hollow, so a giant's bricks grow with its surface: a fly
+agaric 250 tall is about 160,000 bricks and four seconds, most of them
+the two faces of a cap 234 microbricks across. Gills as deep as a fifth of
+the radius were 256,000. Warts are spread over a cap by
+Vogel's model and cones on a giant. A morel's pits, a ripe puffball's
+cracks and a porcini's net are drawn by colour with Worley's cellular
+pattern (a cell is a ridge where its distances to the nearest two of a
+lattice of jittered points differ by under a cell); they are not sunk, as
+that would make the distance's steps sharper than it says. A parasol's
+snakeskin is bands with a zigzag edge round its stem; a bracket's shelves
+are turned flattened balls, banded in growth zones on top and with pores
+underneath by colour. A bracket with no stump is cut off at the high y
+side of its box by a plain maximum with a half-space, which keeps the
+value under the distance.
+
+Single, troop, clump and ring are where the members stand: one alone,
+scattered by Vogel's model with sizes and stages varied, leaning out from
+a shared base, or on a circle with jitter.
+
+#### Small flowers
+
+The user built small flowers and sunflowers in the game as models to
+match (2026-11-18). Measured from their files brick by brick, the flowers
+stand 6 to 13 microbricks tall, ten heads in 15 by 21; a head is one
+microbrick thick and two across (four wedges round a point) or three
+(four longer wedges round a middle); a leaf is a pair of wedges side by
+side, two wide and one to four long, slanting up. The sunflowers stand up
+to 23 tall, with heads one thick facing sideways, a two by two brown
+middle ringed with orange petals and paler tips, and leaves three to eight
+long. Their colours were read from the files too.
+
+A daisy, daffodil, tulip, peony, petunia or bed under 20 cells tall, or a
+sunflower under 32, is built that way ([small.rs](../core/src/tree/small.rs)).
+Every part is placed on the lattice of cells and is as thin as the user's:
+a stem is a round cone of radius 0.55 standing in the middle of its cell,
+which takes the cells its line runs through and no others; a leaf is a
+turned flattened ball two cells wide and one thick; a head is a flattened
+ball centred on a cell or on the corner of four, so it covers three or two
+cells across. The flowers stand on a lattice of places a head's width and
+a cell apart, so no two heads touch. The full-size flowers' parts are two
+cells thick at the least, and under 20 cells tall they were blobs on
+sticks. A plant in a pot is grown as it was before (`Model::in_pot`):
+pinned brick for brick, a tulip in a small pot came out small, and was
+caught.
+
+#### The climbing vine
+
+The user's Creeping Vine prefab, measured the same way, is 88 microbricks
+tall: one stem at its foot, narrow for its lowest third (8 to 27 across)
+and spreading to 55 by 67 between a half and four fifths of its height,
+drawn in again at its top, one green all through. Its leaves, flowers and
+stems are the game's fixed fern, flower, branch and octagonal plate
+bricks, which the editor cannot draw, so here they are microbricks and
+wedges ([vine.rs](../core/src/tree/vine.rs)).
+
+Shoots grow step by step: each rises, wanders, and now and then puts out
+a side shoot, less often the deeper it is, until it reaches the top or the
+outline measured from the prefab. A side shoot heads outwards until it
+nears the outline; without that each turned up at once, and a vine on a
+wall was a column one stem wide. On a wall every shoot keeps to the wall's
+face and its leaves stand in front; round a post the shoots wind up its
+surface and lean out from it as the vine spreads.
+
 #### One colour for each part
 
 Every part carries a number: the trunk or stem, leaves, leaves in shade,

@@ -241,6 +241,9 @@ The settings Claude can give:
 | `hedge` | `true` builds an arch as clipped hedge, grown as the `tree` setting says a hedge is (`hedge,seed,fullness,count,bend,extras`); `false` for plain brick |
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
 | `pot` | `[shape, plant, height, lattice, slats, climber, cover]` says how a plant in a pot is made: a `tree` of the kind `potted`, `basket`, `windowbox` or `trellis` (see below) |
+| `trunk` | `0` to `100`: how tall a trunk a `yucca` or an `aloe` stands on, branching into rosettes (a Joshua tree, a quiver tree); 0 for a rosette on the ground |
+| `fungus` | how fungi stand: `single`, `troop`, `clump` or `ring` (a fairy ring) |
+| `vine` | what a `vine` climbs: `wall` or `post` |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
@@ -293,7 +296,7 @@ was before colours had an alpha (see
 [features.md](features.md#transparency)).
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`; the cacti and succulents `saguaro`, `organpipe`, `barrel`, `candelabra`, `pricklypear`, `agave`, `aloe` and `echeveria`; the fungi `flyagaric`, `porcini`, `parasol`, `inkcap`, `chanterelle`, `mushroom`, `morel`, `puffball` and `bracket`; or `vine`, the climbing vine.
 Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
@@ -364,8 +367,24 @@ beside it. The two settings are kept apart so that a tilt is the second
 value of `bloom` and not the fourteenth of `tree`, after a pine's
 decorations. A bloom is 3,000 to 7,000 bricks.
 
+Phase 8's kinds (2026-11-18) take the same values, each meaning what
+the Plant form's panel names it (see
+[features.md](features.md#plants)): a saguaro's count is its arms, a
+barrel's its ribs, a fungus's how many grow together, a bracket's its
+shelves, a vine's its stems. A fungus's bend is its stage, from a button
+or egg (0) to old (100). Three settings of a few kinds are lines of their
+own, written in a save only for a kind that has them, so a save of any
+other plant reads as it did: `trunk` for a yucca or aloe, `fungus` for a
+fungus but the bracket, and `vine` for a vine. `{"tree": "aloe", "trunk":
+80}` is a quiver tree; `{"tree": "mushroom,1,30,12", "fungus": "ring"}` a
+fairy ring of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
+post. A word that is no group or way of climbing is refused, naming
+those there are. A daisy, daffodil, tulip, peony, petunia or bed sent a
+`rise` under 20, or a sunflower under 32, is built as small flowers, as
+the user builds them.
+
 The plants in pots are four kinds of `tree`, the Plant form's Potted
-category: `potted` (a plant in a pot), `basket` (a hanging basket),
+category (the climbing vine is in it too, but grown as a plant is): `potted` (a plant in a pot), `basket` (a hanging basket),
 `windowbox` and `trellis` (a trellis in a planter with a climber). They
 were kinds of furniture until 2026-11-18, and `furniture = potted` (or
 `basket`, `windowbox`, `trellis`) is refused with where they went. Each
