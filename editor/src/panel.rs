@@ -160,7 +160,7 @@ pub(crate) fn in_order(names: &[&str], kept: usize) -> Vec<usize> {
 /// The Colours list of a kind's named sets, with "Your own" shown for
 /// colours that are none of them. Puts the set chosen in `paint`, and
 /// returns which it was, if one was. (A plant's and a piece of furniture's.)
-fn named_sets(ui: &mut Ui, paint: &mut crate::paint::Paint, sets: &[&[[u8; 3]]], names: &[&str], text: &str) -> Option<usize> {
+fn named_sets(ui: &mut Ui, paint: &mut crate::paint::Paint, sets: &[Vec<crate::paint::Rgba>], names: &[&str], text: &str) -> Option<usize> {
     let now = sets.iter().position(|set| paint.mode == Mode::Pattern && paint.colours == *set);
     let mut choice = now;
     helped(ui, text, |ui| {
@@ -971,7 +971,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         }
     };
     // the sets of colours a choice comes in, which for a maze have the floor and the way through among them
-    let sets = |choice: usize| if walls { crate::paint::maze_palettes(named(choice)) } else { crate::paint::palettes(named(choice)).iter().map(|set| set.to_vec()).collect() };
+    let sets = |choice: usize| if walls { crate::paint::maze_palettes(named(choice)) } else { crate::paint::palettes(named(choice)) };
     let before = if s.glass.is_some() && glazes { glassy } else if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
     // (a maze given a rug or stones from outside has plain walls: see `brickloft_core::maze::walls::wrapped`)
     let before = if offered(before) { before } else { 0 };
@@ -1130,7 +1130,9 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         if glass.bars == Bars::Poles {
             ui.label("Poles are not built yet: the frame is laid as blocks.");
         }
-        helped(ui, help("glass_clear"), |ui| ui.add(Slider::new(&mut glass.clear, 0..=100).suffix("%").text("Transparency")));
+        // (How see-through the panes are is the alpha of their colour, the
+        // second, below; the Transparency slider that was here is gone, as
+        // the user asked when colours were given an alpha, 2026-11-18.)
         // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
         if state.form == Menu::Cube {
             helped(ui, help("glass_floor"), |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, "Solid floor")));
@@ -1389,7 +1391,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // which of the kind's sets of colours, if it is in one of them
     let (sets, names) = (crate::paint::palettes(named), crate::paint::tree_palette_names(named));
-    if named_sets(ui, &mut state.paint, sets, names, help("tree_colours")).is_some() {
+    if named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")).is_some() {
         // (the view is drawn again: the colour controls further down look
         // for a change made in them, and this one was made before they
         // looked, so a tree stayed in its old colours until something
@@ -1603,7 +1605,7 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
 fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::grass::{LEAST_HEIGHT, MOST_CLIFFS, MOST_WATER, USUAL_SIZE};
     let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
-    if let Some(n) = named_sets(ui, &mut state.paint, sets, names, help("tree_colours")) {
+    if let Some(n) = named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")) {
         // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
         state.spec.grass.frozen = names[n] == "Winter";
         state.scene += 1;
@@ -1694,7 +1696,7 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     let picked_before = state.paint.mode == Mode::Pattern && state.paint.colours == crate::paint::furniture_paint(&state.spec.furniture);
     let colours = state.spec.furniture.colours();
     let (sets, names) = (crate::paint::palettes(colours), crate::paint::furniture_palette_names(colours));
-    if named_sets(ui, &mut state.paint, sets, names, help("furniture_colours")).is_some() {
+    if named_sets(ui, &mut state.paint, &sets, names, help("furniture_colours")).is_some() {
         // (drawn again now: see the same lines of `tree`)
         state.scene += 1;
     }
@@ -1862,6 +1864,19 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
 /// One colour of a form: a button that opens the colour wheel when
 /// clicked, and a menu to copy the colour or paste one when right-clicked.
 ///
+/// The wheel edits the alpha too, as a blend and no more (egui's
+/// `Alpha::OnlyBlend`): the user asked for colours with alpha, 2026-11-18,
+/// and the game has see-through glass and no additive colour, which
+/// `BlendOrAdditive` would offer. It edits an `Hsva` made from the colour
+/// and not egui's `Color32`, which holds the colour multiplied by its
+/// alpha: at an alpha of 0 the colour would be lost, and at 51, a pane's,
+/// each part kept to a fifth of its steps. The colour is written back only
+/// when the wheel changes it, so drawing the button does not round it
+/// afresh each frame; and the `Hsva` it was last changed to is kept, so
+/// that a grey keeps the hue it was dragged from, as egui's own buttons
+/// keep it in their cache.
+/// https://docs.rs/egui/latest/egui/widgets/color_picker/enum.Alpha.html
+///
 /// The menu has an id of its own. egui gives the wheel the id of the
 /// button with "popup" added, and a context menu takes the same one by
 /// default (`Popup::default_response_id`, egui 0.34), so the two were one
@@ -1869,15 +1884,24 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
 /// in the frame the wheel opened, and the wheel shut as soon as it was
 /// clicked open (the user, 2026-11-18).
 /// https://docs.rs/egui/latest/egui/containers/popup/struct.Popup.html#method.id
-fn colour_button(ui: &mut Ui, colour: &mut [u8; 3]) -> egui::Response {
+fn colour_button(ui: &mut Ui, colour: &mut crate::paint::Rgba) -> egui::Response {
+    use egui::ecolor::Hsva;
+    use egui::widgets::color_picker::{color_edit_button_hsva, Alpha};
     let copied = egui::Id::new("copied colour");
-    let button = ui.color_edit_button_srgb(colour);
+    let last = egui::Id::new("colour last edited");
+    let kept: Option<(crate::paint::Rgba, Hsva)> = ui.data(|data| data.get_temp(last));
+    let mut hsva = kept.filter(|k| k.0 == *colour).map_or_else(|| Hsva::from_srgba_unmultiplied(*colour), |k| k.1);
+    let button = color_edit_button_hsva(ui, &mut hsva, Alpha::OnlyBlend);
+    if button.changed() {
+        *colour = hsva.to_srgba_unmultiplied();
+        ui.data_mut(|data| data.insert_temp(last, (*colour, hsva)));
+    }
     egui::Popup::context_menu(&button).id(button.id.with("copy or paste")).show(|ui| {
         if ui.button("Copy colour").clicked() {
             ui.data_mut(|data| data.insert_temp(copied, *colour));
             ui.close();
         }
-        let held: Option<[u8; 3]> = ui.data(|data| data.get_temp(copied));
+        let held: Option<crate::paint::Rgba> = ui.data(|data| data.get_temp(copied));
         if ui.add_enabled(held.is_some(), egui::Button::new("Paste colour")).clicked() {
             *colour = held.unwrap_or(*colour);
             ui.close();
@@ -1922,7 +1946,7 @@ fn colours(ui: &mut Ui, state: &mut State) {
                 colour_button(ui, colour);
             }
             if most > 1 && paint.colours.len() < most && told(ui.small_button("+"), help("colour_more")).clicked() {
-                paint.colours.push([230, 230, 230]);
+                paint.colours.push(crate::paint::opaque([230, 230, 230]));
             }
             if most > 1 && paint.colours.len() > 2 && told(ui.small_button("-"), help("colour_fewer")).clicked() {
                 paint.colours.pop();
@@ -2240,7 +2264,8 @@ mod tests {
         // because the copy-and-paste menu shared its pop-up's id.
         for (button, opened) in [(egui::PointerButton::Primary, "the colour wheel"), (egui::PointerButton::Secondary, "the copy-and-paste menu")] {
             let context = egui::Context::default();
-            let mut colour = [10, 20, 30];
+            // (wholly clear, which a colour multiplied by its alpha would lose: drawing the button and opening it changes nothing of it)
+            let mut colour = [10, 20, 30, 0];
             let mut at = None;
             let mut open = Vec::new();
             for frame in 0..8 {
@@ -2258,6 +2283,7 @@ mod tests {
                 open.push(egui::Popup::is_any_open(&context));
             }
             assert_eq!(open, [false, false, false, false, true, true, true, true], "{opened} did not open, or did not stay open");
+            assert_eq!(colour, [10, 20, 30, 0], "{opened} changed the colour");
         }
     }
 

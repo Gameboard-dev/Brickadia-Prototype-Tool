@@ -499,9 +499,12 @@ impl Setting for Stones {
 }
 
 /// Glass: how wide and how tall its panes are, how wide its posts and its
-/// rails, how many corners a dome's panes have at most, how see-through
-/// the glass is, how its frame is built (`blocks` or `poles`), and whether
-/// a glass box has a solid floor (1 or 0). Numbers only, so the first chooses nothing: what is left out
+/// rails, how many corners a dome's panes have at most, how its frame is
+/// built (`blocks` or `poles`), and whether a glass box has a solid floor
+/// (1 or 0). How see-through the panes are is the alpha of their colour,
+/// kept with the colours (the user, 2026-11-18). A save made while it was
+/// a sixth value here is refused: that value is read as the frame, which
+/// no number is, and the format is unreleased, so no rule is kept for it. Numbers only, so the first chooses nothing: what is left out
 /// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
 /// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
 /// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
@@ -518,7 +521,6 @@ impl Setting for Glass {
         v.whole("post", &mut self.post)?;
         v.whole("rail", &mut self.rail)?;
         v.whole("corners", &mut self.corners)?;
-        v.whole("transparency", &mut self.clear)?;
         v.word("frame", &mut self.bars, &BARS)?;
         v.flag("floor", &mut self.floor)
     }

@@ -143,7 +143,7 @@ The settings Claude can give:
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
-| `glass` | `[width, height, post, rail, corners, transparency, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
+| `glass` | `[width, height, post, rail, corners, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -177,6 +177,17 @@ A colour has a `mode` (`one`, `blend`, `stripes` or `pattern`), one to eight
 `stripe_width`. The mode `pattern` gives each brick the colour its pattern
 gives it: the first colour is the ground or the mortar, and the others are
 shared among the pattern's parts.
+
+A colour written `#rrggbbaa` has an alpha, `ff` opaque and `00` clear. A
+brick whose colour has an alpha under `ff` is written to the game as its
+Glass material, at an intensity of 0 (opaque) to 10 (clear) from the
+alpha, rounded to the nearest of those eleven steps: `80` is 5 and `33`
+is 8. Alphas from `f3` to `fe` are glass at 0, not seen through but with
+the glass's shine. A blend fades the alpha along with the hue. The
+workspace gives an opaque colour as `#rrggbb` and any other as
+`#rrggbbaa`, so a form whose colours are all opaque is told back as it
+was before colours had an alpha (see
+[features.md](features.md#transparency)).
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
 `hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
@@ -410,11 +421,16 @@ is the space between two rails.
 | `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
-| `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
 | `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 | `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
 
-Left out, the values are 16, 16, 2, 2, 6, 80, `blocks` and 0.
+Left out, the values are 16, 16, 2, 2, 6, `blocks` and 0.
+
+How see-through the panes are is not a value of `glass` but the alpha of
+the glass colour, the second: glass comes in colours whose panes are
+`33`, eight tenths clear, and `"colours": ["#3d3d40", "#eae0d6cc"]` makes
+them nearly opaque. A `glass` whose sixth value is a number, as it was
+when the sixth was the transparency, is refused.
 
 A dome's windows step down to fewer corners as it gets smaller: wherever
 its smallest window, at the fewest windows its tiling can have, would be
@@ -465,7 +481,7 @@ and purlins 2:
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [30, 20, 3, 2, 6, 80, "blocks"] }
+    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [30, 20, 3, 2, 6, "blocks"] }
   }
 }
 ```

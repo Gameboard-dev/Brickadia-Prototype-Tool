@@ -552,7 +552,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     settle(&mut state);
     let first = state.built.bricks.len();
     assert!(first > 50 && state.built.shades.len() == first && state.problem.is_none(), "{first} bricks, {:?}", state.problem);
-    let colours: std::collections::HashSet<[u8; 3]> = state.painted().iter().filter_map(|brick| brick.1).collect();
+    let colours: std::collections::HashSet<crate::paint::Rgba> = state.painted().iter().filter_map(|brick| brick.1).collect();
     assert!(colours.len() >= 3 && colours.iter().all(|c| state.paint.colours.contains(c)));
     // its dot is at the end of its longest side, half way up (a ball is as long each way, and the first way is x); it stands on the floor
     let (handle, dot) = *state.handles().iter().find(|h| h.0 == crate::state::Handle::Radius).unwrap();

@@ -83,11 +83,16 @@ const VERSION_LINE: &str = "[brickloft save ";
 /// were fitted to. With the forms written beside them, a file copied from
 /// the editor pastes back as forms that can still be reshaped, not as a
 /// fixed lump; the game ignores the description.
+///
+/// A colour is its red, green and blue with commas between, and its alpha
+/// as a fourth number only when it is less than opaque: `214,208,196` is
+/// opaque and `234,224,214,51` a pane eight tenths clear. An opaque colour
+/// is then written as it was before colours had an alpha (2026-11-18).
 pub fn describe(forms: &[Placed]) -> String {
     let mut text = format!("{VERSION_LINE}{VERSION}]\n");
     for (spec, paint, place) in forms {
         let mode = saved_number(paint.mode);
-        let colours: Vec<String> = paint.colours.iter().map(|c| format!("{},{},{}", c[0], c[1], c[2])).collect();
+        let colours: Vec<String> = paint.colours.iter().map(|c| if c[3] < crate::paint::OPAQUE { format!("{},{},{},{}", c[0], c[1], c[2], c[3]) } else { format!("{},{},{}", c[0], c[1], c[2]) }).collect();
         text += &format!("{FORM}\nplace {} {} {}\npaint {mode} {} {} {}\n{}", place[0], place[1], place[2], paint.axis, paint.width, colours.join(" "), spec_text(spec));
     }
     text
@@ -115,10 +120,15 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
         let mut words = first.strip_prefix("paint ").ok_or("a form in it has no colours")?.split_whitespace();
         let mut number = || words.next().and_then(|w| w.parse::<usize>().ok());
         let (Some(mode), Some(axis), Some(width)) = (number(), number(), number()) else { return Err("a form's colours cannot be read".into()) };
-        let colours: Option<Vec<[u8; 3]>> = words
+        // (three numbers, opaque, or four with the alpha: see `describe`; anything else is no colour)
+        let colours: Option<Vec<crate::paint::Rgba>> = words
             .map(|w| {
-                let parts: Vec<u8> = w.split(',').filter_map(|v| v.parse().ok()).collect();
-                <[u8; 3]>::try_from(parts).ok()
+                let parts: Vec<u8> = w.split(',').map(|v| v.parse().ok()).collect::<Option<_>>()?;
+                match parts[..] {
+                    [r, g, b] => Some([r, g, b, crate::paint::OPAQUE]),
+                    [r, g, b, a] => Some([r, g, b, a]),
+                    _ => None,
+                }
             })
             .collect();
         // (as many as a paint may have: four was the most until a pattern could have eight, and a form in a pattern's eight colours could then be copied and not pasted)
@@ -395,7 +405,7 @@ mod tests {
     /// its own, and the plain one being edited.
     fn workspace() -> crate::state::State {
         let mut state = crate::state::State::new();
-        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30], [20, 40, 220]], axis: 0, width: 3 };
+        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30, 255], [20, 40, 220, 90]], axis: 0, width: 3 };
         state.add_copy();
         state.add_grid();
         state.spec.grid = [0.0, 0.0, 0.6, 0.8];
@@ -425,9 +435,27 @@ mod tests {
         state.preset();
         let sets = crate::paint::palettes("grass");
         assert!(sets.iter().all(|set| set.len() == 14) && state.paint.colours == sets[0]);
-        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200]).collect(), sets[2].to_vec()] {
+        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200, 255]).collect(), sets[2].to_vec()] {
             state.paint.colours = colours.clone();
             assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours, colours);
+        }
+    }
+
+    #[test]
+    fn a_colours_alpha_is_saved_only_when_it_is_less_than_opaque() {
+        let mut state = crate::state::State::new();
+        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30, 255], [20, 40, 220, 0], [9, 8, 7, 254], [1, 2, 3, 51]], axis: 2, width: 2 };
+        state.refresh(|| 0.0);
+        let text = describe(&state.forms());
+        // opaque, three numbers as before alpha; less than opaque, a fourth
+        assert!(text.contains("\npaint 1 2 2 200,30,30 20,40,220,0 9,8,7,254 1,2,3,51\n"), "{text}");
+        assert_eq!(unpack(text.as_bytes(), false).unwrap()[0].1.colours, state.paint.colours);
+        // a save's colours written before they had an alpha open as opaque
+        let before = text.replacen("\npaint 1 2 2 200,30,30 20,40,220,0 9,8,7,254 1,2,3,51\n", "\npaint 1 2 2 200,30,30 20,40,220\n", 1);
+        assert_eq!(unpack(before.as_bytes(), false).unwrap()[0].1.colours, vec![[200, 30, 30, 255], [20, 40, 220, 255]]);
+        // two numbers, five, or one past a byte is no colour
+        for bad in ["20,40", "20,40,220,9,9", "20,40,220,256", "20,40,,220"] {
+            assert!(unpack(text.replacen("20,40,220,0", bad, 1).as_bytes(), false).is_err(), "{bad}");
         }
     }
 

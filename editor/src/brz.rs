@@ -99,9 +99,9 @@ enum Stuff {
     Lamp,
     /// the same with no light on it, for a tree whose lights are not to shine in the game
     Glow,
-    /// a pane of a glazed form: the game's glass, solid, at this intensity
-    /// (see `brickloft_core::glass::intensity`)
-    Pane(u8),
+    /// a pane of a glazed form: the game's glass, solid, at the intensity
+    /// its colour's alpha gives (see `brickloft_core::glass::intensity`)
+    Pane,
 }
 
 /// The light on a lamp of a dressed pine: a point light of a warm white,
@@ -267,7 +267,7 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
 }
 
 /// What each brick of a glazed form is: its panes the game's glass, at the
-/// intensity its transparency gives, and its frame plain and solid.
+/// intensity its colour's alpha gives, and its frame plain and solid.
 ///
 /// By the part the build gave each brick, and not by its colour, which a
 /// player may change: the form is built again here as the workspace built
@@ -276,14 +276,27 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
 /// and is written as plain plastic.
 fn glass_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::shapes::CellBrick) -> Stuff> {
     let lone = brickloft_core::spec::Spec { blend: None, ..spec.clone() };
-    let (Some(glass), Ok(built)) = (spec.glass, brickloft_core::spec::build(&lone)) else { return Box::new(|_| Stuff::Solid) };
-    let pane = Stuff::Pane(brickloft_core::glass::intensity(glass.clear));
+    let (Some(_), Ok(built)) = (spec.glass, brickloft_core::spec::build(&lone)) else { return Box::new(|_| Stuff::Solid) };
     let panes: std::collections::HashSet<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == brickloft_core::glass::PANE).map(|(b, _)| (b.mask, b.min, b.ext)).collect();
-    Box::new(move |cell| if panes.contains(&(cell.mask, cell.min, cell.ext)) { pane } else { Stuff::Solid })
+    Box::new(move |cell| if panes.contains(&(cell.mask, cell.min, cell.ext)) { Stuff::Pane } else { Stuff::Solid })
 }
 
 /// One of the editor's bricks as the file has it.
-fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: Option<[u8; 3]>, place: [i32; 3], stuff: Stuff) -> Result<Brick, String> {
+///
+/// A brick whose colour is less than opaque is the game's glass, at the
+/// intensity its alpha gives (`brickloft_core::glass::intensity`: the
+/// nearest of eleven steps, an alpha of 243 or more being glass not seen
+/// through), whatever else it is. A brick of the game is red, green and
+/// blue, and only its material makes it see-through. Glass is the
+/// material chosen for that (2026-11-18): the user has seen in the game
+/// how its intensity runs, and the writer's other see-through material,
+/// translucent plastic, has an intensity nobody here has tried. What the
+/// brick stops and any light on it are still its kind's, so water of a colour
+/// with an alpha is still walked through, and a lamp still carries its
+/// light. An opaque brick is written as it was before colours had an
+/// alpha, except a glazed form's pane, which is glass whatever its colour:
+/// glass not seen through when its colour is opaque.
+fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: Option<crate::paint::Rgba>, place: [i32; 3], stuff: Stuff) -> Result<Brick, String> {
     let placed = solver.place(cell).ok_or_else(|| format!("no brick fits the piece at {:?}", cell.min))?;
     // a brick's size in the file is its half-extent in game units, which
     // for a microbrick is its size in cells
@@ -291,7 +304,8 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
     let [Some(x), Some(y), Some(z)] = size else {
         return Err(format!("the piece at {:?} is too large for one brick", cell.min));
     };
-    let [r, g, b] = colour.unwrap_or(UNPAINTED);
+    let [r, g, b, alpha] = colour.unwrap_or(UNPAINTED);
+    let see_through = alpha < crate::paint::OPAQUE;
     // the game numbers orientations as direction * 4 + rotation
     let direction = [Direction::XPositive, Direction::XNegative, Direction::YPositive, Direction::YNegative, Direction::ZPositive, Direction::ZNegative][placed.orientation as usize / 4];
     let rotation = [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270][placed.orientation as usize % 4];
@@ -307,7 +321,7 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         // nothing at all, pointing included, so that what lies in a
         // pond can be reached through it.
         collision: match stuff {
-            Stuff::Solid | Stuff::Ice | Stuff::Metal | Stuff::Lamp | Stuff::Glow | Stuff::Pane(_) => Collision::default(),
+            Stuff::Solid | Stuff::Ice | Stuff::Metal | Stuff::Lamp | Stuff::Glow | Stuff::Pane => Collision::default(),
             Stuff::Blade => Collision { player: false, weapon: false, physics: false, ..Collision::default() },
             Stuff::Water => Collision { player: false, weapon: false, physics: false, interact: false, ..Collision::default() },
         },
@@ -320,22 +334,24 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         // see-through or less on glass is not something the writer's
         // source says; the user, who has looked in the game, says 0 is
         // opaque and 10 fully clear (2026-11-18), the reading this was
-        // chosen by. A glazed form's panes are written by it too (see
-        // `brickloft_core::glass::intensity`).
+        // chosen by. A colour's alpha, and with it a glazed form's panes,
+        // is written by it too (see `brickloft_core::glass::intensity`).
         // Ice is the same glass at 3: by the reading that makes water's
         // 6 a transparency of 0.6, half as see-through.
         // A dressed pine's baubles, tinsel and star are the game's metallic material, and its lights the glowing one.
         material: match stuff {
-            // (and a glazed form's panes)
-            Stuff::Water | Stuff::Ice | Stuff::Pane(_) => brdb::assets::materials::GLASS,
+            // (and a glazed form's panes, and any brick seen through by its alpha)
+            _ if see_through => brdb::assets::materials::GLASS,
+            Stuff::Water | Stuff::Ice | Stuff::Pane => brdb::assets::materials::GLASS,
             Stuff::Metal => brdb::assets::materials::METALLIC,
             Stuff::Lamp | Stuff::Glow => brdb::assets::materials::GLOW,
             _ => brdb::assets::materials::PLASTIC,
         },
         material_intensity: match stuff {
+            _ if see_through => brickloft_core::glass::intensity(alpha),
             Stuff::Water => WATER_INTENSITY,
             Stuff::Ice => ICE_INTENSITY,
-            Stuff::Pane(intensity) => intensity,
+            Stuff::Pane => brickloft_core::glass::intensity(alpha),
             // (as bright as a glowing brick goes)
             Stuff::Lamp | Stuff::Glow => 10,
             _ => 5,
@@ -455,32 +471,68 @@ mod tests {
     use brdb::{BrFsReader, Brz, IntoReader};
 
     /// Glass: every pane brick of a glazed dome, greenhouse and box is the
-    /// game's glass at the intensity its transparency gives, and every
-    /// frame brick is plain plastic; turned on its side, a dome is glazed
-    /// the same.
+    /// game's glass at the intensity the pane colour's alpha gives, and
+    /// every frame brick is plain plastic; turned on its side, a dome is
+    /// glazed the same.
     #[test]
     fn a_glazed_forms_panes_are_glass_and_its_frame_is_not() {
         use brickloft_core::glass::{intensity, Glass, FRAME, PANE};
         use brickloft_core::spec::{build, Form};
         use brickloft_core::DVec3;
-        let glass = Glass { clear: 65, ..Glass::USUAL };
+        let glass = Glass::USUAL;
+        // the glass's own colours, the panes at the alpha they start at, and then at others: 0 is clear, 166 a little over a third, and opaque glass not seen through
+        let colours = crate::paint::palette("glass");
+        assert_eq!(colours[PANE as usize][3], crate::paint::PANE_ALPHA);
         let dome = Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 20.0, thick: 4.0, cut: Some((0.0, f64::INFINITY)), glass: Some(glass), ..Spec::default() };
         let greenhouse = Spec { form: Form::Arch(brickloft_core::curves::ArchType::Round), points: vec![DVec3::new(-15.5, 0.5, 0.5), DVec3::new(15.5, 0.5, 0.5)], thick: 4.0, depth: 30, glass: Some(glass), ..Spec::default() };
         let room = Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 10.0)], radius: 20.0, stretch: DVec3::new(1.0, 0.5, 0.5), thick: 3.0, glass: Some(glass), ..Spec::default() };
-        for spec in [dome.clone(), Spec { turned: 3, ..dome }, greenhouse, room] {
+        for (spec, alpha) in [(dome.clone(), crate::paint::PANE_ALPHA), (Spec { turned: 3, ..dome }, 0), (greenhouse, 166), (room, 255)] {
             let built = build(&spec).unwrap();
-            let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
-            let world = prefab(&bricks, &[(spec.clone(), Paint::default(), [0; 3])]).unwrap();
+            let paint = Paint { mode: crate::paint::Mode::Pattern, colours: vec![colours[0], [colours[1][0], colours[1][1], colours[1][2], alpha]], ..Paint::default() };
+            let bricks: Vec<Painted> = built.bricks.iter().zip(&built.shades).map(|(c, s)| (*c, paint.shade(*s), 0, [0; 3])).collect();
+            let world = prefab(&bricks, &[(spec.clone(), paint, [0; 3])]).unwrap();
             let mut seen = [0; 2];
+            let written = if brickloft_core::glass::CLEARER_AT_HIGHER { [(crate::paint::PANE_ALPHA, 8), (0, 10), (166, 3), (255, 0)] } else { [(crate::paint::PANE_ALPHA, 2), (0, 0), (166, 7), (255, 10)] };
+            assert_eq!(written.iter().find(|w| w.0 == alpha).unwrap().1, intensity(alpha));
             for (brick, shade) in world.bricks.iter().zip(&built.shades) {
                 match *shade {
-                    PANE => assert!(brick.material == brdb::assets::materials::GLASS && brick.material_intensity == intensity(65) && brick.collision.player, "{:?}", spec.form),
+                    PANE => assert!(brick.material == brdb::assets::materials::GLASS && brick.material_intensity == intensity(alpha) && brick.collision.player, "{:?}", spec.form),
                     FRAME => assert!(brick.material == brdb::assets::materials::PLASTIC && brick.material_intensity == 5, "{:?}", spec.form),
                     other => panic!("a brick of part {other}"),
                 }
                 seen[*shade as usize] += 1;
             }
             assert!(seen[0] > 0 && seen[1] > 0, "{:?}: {seen:?}", spec.form);
+        }
+    }
+
+    /// Any brick whose colour is less than opaque is the game's glass, at
+    /// the intensity its alpha gives, and keeps what it stops; one that is
+    /// opaque is plastic at 5 as before. Read back out of the file.
+    #[test]
+    fn a_colour_less_than_opaque_is_written_as_glass_at_its_alphas_intensity() {
+        use brickloft_core::glass::intensity;
+        use brickloft_core::shapes::CUBE;
+        let alphas = [255u8, 254, 243, 242, 200, 128, crate::paint::PANE_ALPHA, 0];
+        let bricks: Vec<Painted> = alphas.iter().enumerate().map(|(n, alpha)| (CellBrick { mask: CUBE, min: [3 * n as i32, 0, 0], ext: [2, 2, 2] }, Some([200, 40, 30, *alpha]), 0, [0; 3])).collect();
+        let world = prefab(&bricks, &[(Spec::default(), Paint::default(), [0; 3])]).unwrap();
+        let archive = Brz::read_slice(&world.to_brz_vec().unwrap()).unwrap().into_reader();
+        let data = archive.read_global_data().unwrap();
+        let mut read: Vec<Brick> = archive.brick_chunk_index(1).unwrap().into_iter().flat_map(|chunk| archive.brick_chunk_soa(1, chunk.index).unwrap().iter_bricks(chunk.index, data.clone()).map(|b| b.unwrap()).collect::<Vec<_>>()).collect();
+        read.sort_by_key(|b| b.position.x);
+        assert_eq!(read.len(), alphas.len());
+        for (brick, alpha) in read.iter().zip(alphas) {
+            // the colour is the same whatever its alpha, and the brick still stops the player
+            assert_eq!((brick.color.r, brick.color.g, brick.color.b, brick.collision.player), (200, 40, 30, true), "alpha {alpha}");
+            if alpha == 255 {
+                assert!(brick.material == brdb::assets::materials::PLASTIC && brick.material_intensity == 5, "alpha {alpha}");
+            } else {
+                assert!(brick.material == brdb::assets::materials::GLASS && brick.material_intensity == intensity(alpha), "alpha {alpha}: {} at {}", brick.material, brick.material_intensity);
+            }
+        }
+        // as the user has it, 0 opaque and 10 clear: just under opaque is glass at 0, and no alpha at all is 10
+        if brickloft_core::glass::CLEARER_AT_HIGHER {
+            assert_eq!(read.iter().map(|b| b.material_intensity).collect::<Vec<_>>(), vec![5, 0, 0, 1, 2, 5, 8, 10]);
         }
     }
 
@@ -674,11 +726,11 @@ mod tests {
             .enumerate()
             .map(|(i, mask)| {
                 let i = i as i32;
-                (CellBrick { mask, min: [i * 7, -3, i % 4], ext: [1 + i % 3, 2, 1 + i % 2] }, (i % 2 == 0).then_some([200, 10, i as u8]), 0, [i % 3, 0, -(i % 2)])
+                (CellBrick { mask, min: [i * 7, -3, i % 4], ext: [1 + i % 3, 2, 1 + i % 2] }, (i % 2 == 0).then_some([200, 10, i as u8, 255]), 0, [i % 3, 0, -(i % 2)])
             })
             .collect();
         let arch = Spec { points: vec![brickloft_core::DVec3::new(-7.5, 0.5, 0.5), brickloft_core::DVec3::new(8.5, 0.5, 0.5)], thick: 3.0, flip: [false, true, false], ..Spec::default() };
-        let blend = Paint { mode: crate::paint::Mode::Stripes, colours: vec![[1, 2, 3], [250, 0, 9]], axis: 0, width: 3 };
+        let blend = Paint { mode: crate::paint::Mode::Stripes, colours: vec![[1, 2, 3, 255], [250, 0, 9, 40]], axis: 0, width: 3 };
         let forms = vec![(arch, blend, [3, 0, -1]), (Spec { form: brickloft_core::spec::Form::Sphere, points: vec![brickloft_core::DVec3::splat(0.5)], ..Spec::default() }, Paint::default(), [0; 3])];
         let world = prefab(&bricks, &forms).unwrap();
         assert_eq!(world.bricks.len(), 125);
@@ -689,7 +741,7 @@ mod tests {
             assert_eq!(brdb::orientation_to_byte(brick.direction, brick.rotation), placed.orientation, "{cell:?}");
             // its cells' middle in units, and where its form stands
             assert_eq!((brick.position.x, brick.position.y, brick.position.z), (placed.pos[0] + place[0], placed.pos[1] + place[1], placed.pos[2] + place[2]));
-            let [r, g, b] = colour.unwrap_or(UNPAINTED);
+            let [r, g, b, _] = colour.unwrap_or(UNPAINTED);
             assert_eq!((brick.color.r, brick.color.g, brick.color.b), (r, g, b));
             let BrickType::Procedural { asset: name, size } = &brick.asset else { panic!("{cell:?} is not a sized brick") };
             assert_eq!(name.to_string(), asset(placed.kind));

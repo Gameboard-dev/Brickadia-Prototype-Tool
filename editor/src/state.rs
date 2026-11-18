@@ -416,7 +416,7 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
 /// all). `None` for a plain form.
 pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
     use crate::paint::{furniture_paint, maze_palettes, maze_texture, palette, Mode};
-    let pattern = |colours: Vec<[u8; 3]>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
+    let pattern = |colours: Vec<crate::paint::Rgba>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
     match form {
         Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
         Menu::Landscape => pattern(palette("grass").to_vec()),
@@ -545,7 +545,26 @@ fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
 /// A brick of the workspace: the brick, its colour (`None` for the player's
 /// own in the game), and which form it belongs to (0 is the one being
 /// edited, then the others in order).
-pub type Painted = (CellBrick, Option<[u8; 3]>, usize, [i32; 3]);
+pub type Painted = (CellBrick, Option<crate::paint::Rgba>, usize, [i32; 3]);
+
+/// How a brick of form `form` in `colour` is drawn if it is drawn seen
+/// through: its colour, with how solid it is drawn (of 255) in place of
+/// its alpha. `None` for a brick drawn solid. `waters` is
+/// [`State::waters`].
+///
+/// A brick whose colour is less than opaque is seen through, whatever its
+/// form, as solid as its alpha's step of the game's glass is drawn (see
+/// `paint::drawn_alpha`). The user asked for colours with alpha
+/// (2026-11-18), and a glazed form's panes, which were seen through by the
+/// form's Transparency, are now seen through by their colour's alpha, as
+/// any brick is. A brick of opaque colour is seen through only if it is a
+/// pond's water.
+pub fn seen_through(waters: &[Option<(crate::paint::Rgba, u8)>], colour: Option<crate::paint::Rgba>, form: usize) -> Option<crate::paint::Rgba> {
+    if let Some([r, g, b, alpha]) = colour.filter(|c| c[3] < crate::paint::OPAQUE) {
+        return Some([r, g, b, crate::paint::drawn_alpha(alpha)]);
+    }
+    waters.get(form).copied().flatten().filter(|water| Some(water.0) == colour).map(|([r, g, b, _], solid)| [r, g, b, solid])
+}
 
 /// A form with how it is coloured and where it stands in the workspace.
 ///
@@ -1701,25 +1720,24 @@ impl State {
     /// for (the fillet itself) is coloured as a brick of the form standing
     /// there would be.
     /// For each form (the one being edited, then the others), the colour
-    /// of its bricks that are drawn seen through and how solid they are
-    /// drawn, of 255: the water of a patch of grass, and more solid its
-    /// ice; and a glazed form's glass, as solid as its transparency says,
-    /// though never so faint that the panes cannot be seen. `None` for a form with no such bricks. Told by colour and not
-    /// by brick, since a brick of a join is not a brick of its form's
-    /// build; a patch whose water has been given the very colour of its
-    /// sand would have its sand seen through as well. It depends on a
-    /// form's spec and paint alone, which are both in [`DrawnFrom`].
-    pub fn waters(&self) -> Vec<Option<([u8; 3], u8)>> {
+    /// of its pond's water, which is drawn seen through, and how solid it
+    /// is drawn, of 255; more solid if it is ice. `None` for a form with no
+    /// pond. Told by colour and not by brick, since a brick of a join is
+    /// not a brick of its form's build; a patch whose water has been given
+    /// the very colour of its sand would have its sand seen through as
+    /// well. It depends on a form's spec and paint alone, which are both in
+    /// [`DrawnFrom`].
+    ///
+    /// Water is seen through by the form's rule and not by its colour's
+    /// alpha, being written to the game as glass whatever its colour (see
+    /// `brz`). Every other brick seen through, a glazed form's panes among
+    /// them, is seen through by its alpha (see [`seen_through`]), which a
+    /// water's colour given an alpha is too.
+    pub fn waters(&self) -> Vec<Option<(crate::paint::Rgba, u8)>> {
         let spec = self.full_spec();
         std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
             let pond = spec.form == Form::Landscape && paint.mode == crate::paint::Mode::Pattern;
-            let glass = spec.glass.filter(|_| brickloft_core::glass::glazed(spec) && paint.mode == crate::paint::Mode::Pattern);
-            // (from 225 for opaque glass down to 25 for clear, of 255: at 0 a pane would not be drawn at
-            // all. 80%, the usual, is 65, a quarter, so a pane is seen and what is behind it is too;
-            // the line from 230 to 80 that this was made glass at 80% nearly half opaque, and through
-            // two panes of a glazed box nearly white, 2026-11-18.)
-            let pane = glass.and_then(|glass| paint.shade(brickloft_core::glass::PANE).map(|colour| (colour, (25 + (100 - glass.clear.clamp(0, 100)) * 2) as u8)));
-            pane.or_else(|| paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 })))
+            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 }))
         }).collect()
     }
 
@@ -1742,7 +1760,7 @@ impl State {
         // A brick of a blend or stripes cut where the colour changes along
         // it (see `Paint::cut_along`): each piece its own colour. Any other
         // brick whole, in `colour`.
-        let cut = |form: usize, brick: &CellBrick, colour: Option<[u8; 3]>| -> Vec<(CellBrick, Option<[u8; 3]>)> {
+        let cut = |form: usize, brick: &CellBrick, colour: Option<crate::paint::Rgba>| -> Vec<(CellBrick, Option<crate::paint::Rgba>)> {
             let (built, paint, bounds, _, spec) = forms[form];
             let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
             if patterned || !matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
@@ -1774,7 +1792,7 @@ impl State {
         for (form, (.., place, spec)) in forms.iter().enumerate() {
             // the single cells left of bricks that were cut, each with the number of its colour, to be joined up again
             let mut loose: Vec<(CellBrick, u8)> = Vec::new();
-            let mut tones: Vec<Option<[u8; 3]>> = Vec::new();
+            let mut tones: Vec<Option<crate::paint::Rgba>> = Vec::new();
             for piece in pieces.iter().filter(|piece| piece.member == form) {
                 let colour = colour_of(form, piece.from, &piece.brick);
                 if !piece.loose {
@@ -4135,7 +4153,7 @@ mod tests {
         let mut state = State::new();
         state.add_grid();
         state.spec.grid = [0.0, 0.0, 0.6, 0.8];
-        state.paint.colours = vec![[9, 8, 7]];
+        state.paint.colours = vec![[9, 8, 7, 255]];
         let saved = state.forms();
         let mut other = State::new();
         other.add_copy();
@@ -4143,7 +4161,7 @@ mod tests {
         let before = other.forms();
         other.open(saved.clone());
         assert_eq!(other.forms(), saved);
-        assert_eq!((other.spec.grid, other.paint.colours.clone()), ([0.0, 0.0, 0.6, 0.8], vec![[9, 8, 7]]));
+        assert_eq!((other.spec.grid, other.paint.colours.clone()), ([0.0, 0.0, 0.6, 0.8], vec![[9, 8, 7, 255]]));
         assert!(other.undo());
         assert_eq!(other.forms(), before);
     }
@@ -4192,14 +4210,14 @@ mod tests {
         let mut state = State::new();
         state.spec = Spec { form: Form::Circle, points: vec![cell(0.0, 0.0, 0.0)], radius: 24.0, fill: true, depth: 1, mosaic: Some(brickloft_core::pattern::Mosaic { style: 1, size: 2, bevel: false, border: 1, seed: 3, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }), ..Spec::default() };
         state.form = Menu::Circle;
-        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::MOSAIC.to_vec(), axis: 2, width: 2 };
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::all_opaque(&crate::paint::MOSAIC), axis: 2, width: 2 };
         state.refresh(|| 0.0);
         assert!(state.problem.is_none(), "{:?}", state.problem);
         assert_eq!(state.built.shades.len(), state.built.bricks.len());
         let painted = state.painted();
         // each brick in the colour of its number, and more than one colour in use
-        assert!(painted.iter().zip(&state.built.shades).all(|(brick, shade)| brick.1 == Some(crate::paint::MOSAIC[brickloft_core::pattern::colour_of(*shade, 4)])));
-        let colours: std::collections::HashSet<[u8; 3]> = painted.iter().filter_map(|p| p.1).collect();
+        assert!(painted.iter().zip(&state.built.shades).all(|(brick, shade)| brick.1 == Some(crate::paint::opaque(crate::paint::MOSAIC[brickloft_core::pattern::colour_of(*shade, 4)]))));
+        let colours: std::collections::HashSet<crate::paint::Rgba> = painted.iter().filter_map(|p| p.1).collect();
         assert!(colours.len() >= 3, "{} colours", colours.len());
         // a quarter turn and a flip leave each brick its colour
         let before: Vec<u8> = state.built.shades.clone();
@@ -4274,7 +4292,7 @@ mod tests {
         state
     }
 
-    fn bricks_where_they_stand(state: &State) -> Vec<(CellBrick, [i32; 3], Option<[u8; 3]>)> {
+    fn bricks_where_they_stand(state: &State) -> Vec<(CellBrick, [i32; 3], Option<crate::paint::Rgba>)> {
         let mut all: Vec<_> = state.painted().into_iter().map(|b| (b.0, b.3, b.1)).collect();
         all.sort_by_key(|(b, place, _)| (*place, b.min, b.ext, b.mask));
         all
@@ -4289,7 +4307,7 @@ mod tests {
         state.spec.blend = Some(4.0);
         state.record();
         let round = bricks_where_they_stand(&state);
-        let room = |all: &[(CellBrick, [i32; 3], Option<[u8; 3]>)]| all.iter().map(|b| b.0.volume()).sum::<f64>();
+        let room = |all: &[(CellBrick, [i32; 3], Option<crate::paint::Rgba>)]| all.iter().map(|b| b.0.volume()).sum::<f64>();
         assert!(room(&round) > room(&sharp) + 20.0, "a blend of 4 added {} cells to the join", room(&round) - room(&sharp));
         // undo takes the blend back and leaves the join; again, and the sphere is out of the cube
         assert!(state.undo());
@@ -4316,7 +4334,7 @@ mod tests {
     fn a_form_cut_out_of_another_builds_none_of_its_own_bricks_and_comes_back_with_undo_a_save_and_a_copy() {
         let mut state = a_sphere_in_a_cube();
         let joined = bricks_where_they_stand(&state);
-        let room = |all: &[(CellBrick, [i32; 3], Option<[u8; 3]>)]| all.iter().map(|b| b.0.volume()).sum::<f64>();
+        let room = |all: &[(CellBrick, [i32; 3], Option<crate::paint::Rgba>)]| all.iter().map(|b| b.0.volume()).sum::<f64>();
         let cube: f64 = state.others[0].built.bricks.iter().map(|b| b.volume()).sum();
         assert!(state.ghosts().is_empty());
         state.spec.carve = true;
@@ -4411,11 +4429,11 @@ mod tests {
         let mut state = a_sphere_in_a_cube();
         state.painted();
         let first = state.joins.borrow().as_ref().map(|j| j.1.clone()).unwrap();
-        state.paint.colours = vec![[200, 30, 30]];
+        state.paint.colours = vec![[200, 30, 30, 255]];
         state.others[0].picked = true;
         let recoloured = state.painted();
         assert!(std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1), "a change of colour put the join together again");
-        assert!(recoloured.iter().any(|b| b.1 == Some([200, 30, 30])));
+        assert!(recoloured.iter().any(|b| b.1 == Some([200, 30, 30, 255])));
         // moving a form, or changing its blend, does
         state.spec.blend = Some(1.0);
         state.painted();
@@ -4490,17 +4508,17 @@ mod tests {
         let mut state = State::new();
         state.spec = Spec { form: Form::Circle, points: vec![cell(0.0, 0.0, 0.0)], radius: 30.0, thick: 16.0, depth: 2, stones: Some(brickloft_core::pattern::Stones { size: 7.0, gap: 1.5, uneven: 0.5, seed: 2 }), ..Spec::default() };
         state.form = Menu::Circle;
-        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::STONE.to_vec(), axis: 2, width: 2 };
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::all_opaque(&crate::paint::STONE), axis: 2, width: 2 };
         state.refresh(|| 0.0);
         assert!(state.problem.is_none(), "{:?}", state.problem);
         let painted = state.painted();
         let pieces = brickloft_core::pattern::pieces(&state.built.bricks);
         // many stones, and every one of the colours in use
         let stones: std::collections::HashSet<u32> = pieces.iter().copied().collect();
-        let colours: std::collections::HashSet<[u8; 3]> = painted.iter().filter_map(|p| p.1).collect();
+        let colours: std::collections::HashSet<crate::paint::Rgba> = painted.iter().filter_map(|p| p.1).collect();
         assert!(stones.len() > 20 && colours.len() == 4, "{} stones in {} colours", stones.len(), colours.len());
         // the bricks of one stone are one colour
-        let mut of_piece: std::collections::HashMap<u32, Option<[u8; 3]>> = std::collections::HashMap::new();
+        let mut of_piece: std::collections::HashMap<u32, Option<crate::paint::Rgba>> = std::collections::HashMap::new();
         for (brick, piece) in painted.iter().zip(&pieces) {
             assert_eq!(*of_piece.entry(*piece).or_insert(brick.1), brick.1, "a stone is in two colours");
         }
@@ -4553,10 +4571,10 @@ mod tests {
         state.activate(0);
         state.refresh(|| 0.0);
         // (a copy is coloured as what it was copied from)
-        state.paint.colours = vec![[10, 200, 30]];
+        state.paint.colours = vec![[10, 200, 30, 255]];
         state.add_copy();
-        assert_eq!(state.paint.colours, vec![[10, 200, 30]]);
-        assert_eq!(state.others.last().unwrap().paint.colours, vec![[10, 200, 30]]);
+        assert_eq!(state.paint.colours, vec![[10, 200, 30, 255]]);
+        assert_eq!(state.others.last().unwrap().paint.colours, vec![[10, 200, 30, 255]]);
         state.remove_active();
         state.paint = Paint::default();
         state.refresh(|| 0.0);
@@ -4728,7 +4746,7 @@ mod tests {
         state.refresh(|| 0.0);
         state.record();
         let bricks = state.built.bricks.as_ptr();
-        state.paint.colours[0] = [10, 20, 30];
+        state.paint.colours[0] = [10, 20, 30, 255];
         state.record();
         assert!(state.undo());
         assert!(!state.refresh(|| 0.0), "the carved form was built again for a change of colour taken back");
@@ -4833,18 +4851,18 @@ mod tests {
                 state.form = Menu::Plant;
                 state.preset();
                 state.usual_tree(brickloft_core::tree::Kind::Tulip);
-                state.paint = Paint { mode, colours: vec![[200, 0, 0], [0, 200, 0], [0, 0, 200]], axis: 2, width: 3 };
+                state.paint = Paint { mode, colours: vec![[200, 0, 0, 255], [0, 200, 0, 255], [0, 0, 200, 255]], axis: 2, width: 3 };
                 turns.iter().for_each(|axis| state.turn(*axis, false));
                 state.spec.flip[2] = flipped;
                 state.refresh(|| 0.0);
                 assert!(state.problem.is_none(), "{:?}", state.problem);
                 // (each brick of a blend or stripes is cut where its colour changes, so the painted bricks are not the built ones one for one)
-                let painted: Vec<(CellBrick, Option<[u8; 3]>)> = state.painted().iter().map(|brick| (brick.0, brick.1)).collect();
+                let painted: Vec<(CellBrick, Option<crate::paint::Rgba>)> = state.painted().iter().map(|brick| (brick.0, brick.1)).collect();
                 (painted, state.built.bricks.clone())
             };
             // how much of the plant is each colour, which turning or flipping it does not change
-            let shares = |painted: &[(CellBrick, Option<[u8; 3]>)]| {
-                let mut shares: Vec<(Option<[u8; 3]>, i64)> = Vec::new();
+            let shares = |painted: &[(CellBrick, Option<crate::paint::Rgba>)]| {
+                let mut shares: Vec<(Option<crate::paint::Rgba>, i64)> = Vec::new();
                 for (brick, colour) in painted {
                     match shares.iter_mut().find(|(c, _)| c == colour) {
                         Some((_, room)) => *room += (brick.volume() * 8.0).round() as i64,
@@ -4858,7 +4876,7 @@ mod tests {
             let (upright, bricks) = plant(&[], false);
             let foot = upright.iter().min_by_key(|(b, _)| b.min[2]).unwrap().1;
             let top = upright.iter().max_by_key(|(b, _)| b.min[2] + b.ext[2]).unwrap().1;
-            assert!(foot == Some([200, 0, 0]) && (mode == crate::paint::Mode::Stripes || top == Some([0, 0, 200])) && shares(&upright).len() >= 3, "{mode:?}: {foot:?} at its foot, {top:?} at its top");
+            assert!(foot == Some([200, 0, 0, 255]) && (mode == crate::paint::Mode::Stripes || top == Some([0, 0, 200, 255])) && shares(&upright).len() >= 3, "{mode:?}: {foot:?} at its foot, {top:?} at its top");
             // Laid on its side about x, about y, both, upside down, and upside down on its side:
             // as much of each colour as upright (a build turned or flipped is the same bricks, cut at the same changes of colour).
             for (turns, flipped) in [(&[0usize][..], false), (&[1], false), (&[0, 1], false), (&[2, 0, 0], false), (&[], true), (&[1], true)] {
@@ -5060,7 +5078,7 @@ mod tests {
                 let bricks = state.painted();
                 let painted = at.elapsed();
                 let at = Instant::now();
-                let changed = tiles.take(bricks.iter().filter(|b| b.2 == 0).map(|(b, colour, ..)| (*b, colour.unwrap_or([0; 3]))));
+                let changed = tiles.take(bricks.iter().filter(|b| b.2 == 0).map(|(b, colour, ..)| (*b, { let [r, g, b, _] = colour.unwrap_or([0; 4]); [r, g, b] })));
                 let given: usize = changed.now.iter().map(|key| tiles.of(key).len()).sum();
                 (painted, at.elapsed(), given, bricks.len())
             };
@@ -5245,7 +5263,7 @@ mod tests {
         let arch = state.full_spec();
         let arch_right = state.bounds.unwrap().1[0];
         state.paint.mode = crate::paint::Mode::Solid;
-        state.paint.colours = vec![[10, 20, 30]];
+        state.paint.colours = vec![[10, 20, 30, 255]];
 
         // add a sphere: it becomes the form being edited, clear of the arch
         let mut sphere = State::new();
@@ -5262,13 +5280,13 @@ mod tests {
         let all = state.painted();
         assert_eq!(all.len(), state.built.bricks.len() + state.others[0].built.bricks.len());
         assert!(all.iter().filter(|b| b.2 == 0).all(|b| b.1 == Some(Paint::default().colours[0])));
-        assert!(all.iter().filter(|b| b.2 == 1).all(|b| b.1 == Some([10, 20, 30])));
+        assert!(all.iter().filter(|b| b.2 == 1).all(|b| b.1 == Some([10, 20, 30, 255])));
 
         // switch to the arch and back: nothing is rebuilt or lost
         let sphere_spec = state.full_spec();
         state.activate(0);
         assert_eq!(state.full_spec(), arch);
-        assert_eq!(state.paint.colours, vec![[10, 20, 30]]);
+        assert_eq!(state.paint.colours, vec![[10, 20, 30, 255]]);
         assert!(!state.refresh(|| 0.0), "its bricks came with it");
         assert_eq!(state.others[0].spec, sphere_spec);
 
@@ -5318,14 +5336,14 @@ mod tests {
         let moved = state.place;
         state.spec.thick = 5.0;
         state.record();
-        state.paint.colours = vec![[1, 2, 3]];
+        state.paint.colours = vec![[1, 2, 3, 255]];
         state.record();
         assert!(state.undo());
-        assert_eq!((state.spec.thick, state.paint.colours.clone()), (5.0, vec![[10, 20, 30]]));
+        assert_eq!((state.spec.thick, state.paint.colours.clone()), (5.0, vec![[10, 20, 30, 255]]));
         assert!(state.undo());
         assert_eq!((state.spec.thick, state.place, state.others.len()), (arch.thick, moved, 1));
         assert!(state.redo() && state.redo() && !state.redo());
-        assert_eq!((state.spec.thick, state.paint.colours.clone()), (5.0, vec![[1, 2, 3]]));
+        assert_eq!((state.spec.thick, state.paint.colours.clone()), (5.0, vec![[1, 2, 3, 255]]));
         // choosing the other form to edit is not a step, and a new change forgets what was undone
         assert!(state.undo());
         state.activate(0);
@@ -5507,7 +5525,7 @@ mod tests {
         let at = state.handles().iter().find(|h| h.0 == Handle::Side(1)).unwrap().1;
         state.drag(Handle::Side(1), at - DVec3::X * 15.0 - DVec3::Y * 80.0, DVec3::Y, DVec3::Y);
         state.spec.mosaic = Some(brickloft_core::pattern::Mosaic { style: 0, size: 2, bevel: false, border: 1, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] });
-        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: vec![[200, 200, 200], [150, 30, 30], [30, 30, 150]], ..Paint::default() };
+        state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: vec![[200, 200, 200, 255], [150, 30, 30, 255], [30, 30, 150, 255]], ..Paint::default() };
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         assert_eq!(state.bounds, Some(([-8, -8, 0], [-6, 9, 17])));
         // tiles, each right through the wall, in more than one colour
@@ -5523,7 +5541,7 @@ mod tests {
         state.form = Menu::Sphere;
         state.preset();
         state.spec.max_ext = 40;
-        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30], [20, 40, 220]], axis: 0, width: 3 };
+        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30, 255], [20, 40, 220, 255]], axis: 0, width: 3 };
         state.spec.on_grid = 3;
         state.spec.grid = [0.0, 0.0, 0.6, 0.8];
         state.refresh(|| 0.0);
@@ -5577,9 +5595,9 @@ mod tests {
         // 36 by 10 by 60, standing on the floor
         assert_eq!(state.bounds, Some(([-18, -5, 0], [18, 5, 60])));
         assert!(state.problem.is_none() && state.built.error == 0.0 && state.built.shades.len() == state.built.bricks.len());
-        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (crate::paint::Mode::Pattern, crate::paint::palette("bookcase")));
+        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (crate::paint::Mode::Pattern, crate::paint::palette("bookcase").as_slice()));
         // its bricks are in its colours: the wood, the back, and several of the books'
-        let seen: std::collections::HashSet<[u8; 3]> = state.painted().iter().filter_map(|b| b.1).collect();
+        let seen: std::collections::HashSet<crate::paint::Rgba> = state.painted().iter().filter_map(|b| b.1).collect();
         assert!(seen.len() >= 6 && seen.iter().all(|c| state.paint.colours.contains(c)), "{} colours", seen.len());
         // a dot at its middle and one on each side, as a cube has; no points are added to it, and nothing about it is searched for
         assert_eq!(state.handles().iter().map(|d| d.0).collect::<Vec<_>>(), [Handle::Point(0)].into_iter().chain((0..6).map(Handle::Side)).collect::<Vec<_>>());
@@ -5684,11 +5702,36 @@ mod tests {
         for (n, ((spec, paint, _), (was, ..))) in after.iter().zip(&before).enumerate() {
             match spec.furniture.kind {
                 Kind::Bookcase => assert_eq!(spec, was, "form {n}"),
-                _ => assert_eq!((spec.furniture.seed, paint.colours.as_slice()), (7, colours), "form {n}"),
+                _ => assert_eq!((spec.furniture.seed, paint.colours.as_slice()), (7, colours.as_slice()), "form {n}"),
             }
         }
         // one step to undo, and nothing to do a second time
         assert_eq!(state.match_furniture(), 2);
         assert!(state.undo());
+    }
+
+    #[test]
+    fn a_brick_of_a_colour_less_than_opaque_is_drawn_seen_through_at_its_step_of_glass() {
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        let drawn = |state: &State| -> Vec<(Option<crate::paint::Rgba>, Option<crate::paint::Rgba>)> {
+            let waters = state.waters();
+            state.painted().iter().map(|b| (b.1, seen_through(&waters, b.1, b.2))).collect()
+        };
+        // opaque, as every form starts: nothing is seen through
+        assert!(drawn(&state).iter().all(|(_, seen)| seen.is_none()));
+        // one colour less than opaque: every brick, in its colour, as solid as its step of glass is drawn
+        state.paint.colours = vec![[30, 60, 90, 120]];
+        state.scene += 1;
+        let all = drawn(&state);
+        assert!(!all.is_empty() && all.iter().all(|(_, seen)| *seen == Some([30, 60, 90, crate::paint::drawn_alpha(120)])));
+        // opaque red blended to clear blue: the bricks at the red end are solid and the rest seen through, ever clearer
+        state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 0, 0, 255], [0, 0, 200, 0]], axis: 0, width: 3 };
+        state.scene += 1;
+        let all = drawn(&state);
+        assert!(all.iter().any(|(_, seen)| seen.is_none()) && all.iter().any(|(_, seen)| seen.is_some()));
+        assert!(all.iter().all(|(colour, seen)| seen.is_some() == (colour.unwrap()[3] < 255)));
+        let steps: std::collections::HashSet<u8> = all.iter().filter_map(|(_, seen)| seen.map(|c| c[3])).collect();
+        assert!(steps.len() >= 3 && steps.iter().all(|a| (25..=225).contains(a)), "{steps:?}");
     }
 }

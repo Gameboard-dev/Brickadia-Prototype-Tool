@@ -58,8 +58,8 @@ size as `New Examples/Creeping Vine.brz` and is a plant.
 
 ## The settings and their limits
 
-A glazed form carries eight settings, saved as one line, `glass =
-width,height,post,rail,corners,transparency,frame,floor`, written only for a form
+A glazed form carries seven settings, saved as one line, `glass =
+width,height,post,rail,corners,frame,floor`, written only for a form
 that has glass, so that the save of any other form is the text it was
 before. Posts are the upright bars, so a pane's width is the space
 between two posts; rails are the bars across, so its height is the space
@@ -70,7 +70,6 @@ between two rails.
 | Pane width and height | 6 to 64 microbricks each | 16 and 16 | Below 6 a hexagon's corners are a microbrick apart and a cell cannot show them. Above 64 a pane is a wall of glass with a frame at its edge. 16 gives a dome of radius 30 about forty panes. A dome takes the width alone. |
 | Post and rail width | 1 to 4 microbricks each, at least 2 at an angle to the grid | 2 and 2 | One microbrick reads on a flat face, as the user's rails do. At an angle a band of cells one wide breaks into cells touching only at their corners. Past 4 the frame is more than the glass. |
 | Corners per window, on a dome | 3, 5, 6 or 8, a most | 6 | Each number its own tiling: triangles, pentagons, hexagons with twelve pentagons, octagons with squares. The user chose these four; a save asking for 4 or 7 is refused. A smaller dome steps down to fewer. |
-| Transparency | 0 to 100% | 80% | The game's intensity, a tenth of this. |
 | Frame | `blocks` or `poles` | `blocks` | Blocks are the form's own microbricks. Poles are Mode 2, designed below and not built: until they are, a frame asked for as poles is built as blocks. |
 | Solid floor | 1 or 0 | 0 | A glass box's bottom face solid frame, or glass like the other five. The user asked for six panes, so it starts off (see A box below). |
 
@@ -80,9 +79,14 @@ then held so that no pane is narrower than 6 or wider than 64, except on
 a dome too small for even its fewest panes to be 6.
 
 The game writes a material's intensity from 0 to 10. The user, who has
-looked in the game, says 0 is fully opaque and 10 fully transparent, so
-the slider writes intensity transparency / 10, rounded: 80% is 8. One
-constant, `glass::CLEARER_AT_HIGHER`, turns the slider round if that is
+looked in the game, says 0 is fully opaque and 10 fully transparent. A
+Transparency setting of 0 to 100%, written as a tenth of it, was the
+sixth value until the user asked for colours with an alpha and for the
+slider to go (2026-11-18). The panes' transparency is now the alpha of
+the pane colour, which starts at 51 of 255, intensity 8, the 80% the
+slider started at; every brick of a colour under 255 is written as glass
+the same way (`glass::intensity`, and features.md, Transparency). One
+constant, `glass::CLEARER_AT_HIGHER`, turns the scale round if that is
 ever found to be otherwise.
 
 ## How each form is glazed
@@ -418,7 +422,7 @@ with one each in `editor/src/brz.rs` and `editor/src/mcp.rs`.
 | `glass_on_another_form_changes_nothing` | A curve given glass built differently from one without |
 | `glass_is_saved_and_read_back` | A setting lost or moved in a save, the solid floor among them, a value out of range kept, corners of 4 or 7 read without a message naming 3, 5, 6 and 8, a save of a form with no glass changed |
 | `a_sphere_without_glass_is_unchanged` | A plain sphere, dome or filled ball of radius 5, 10, 20, 30 or 60 whose bricks differ from those of commit 9960617, before glazed domes were made of cubes |
-| `transparency_maps_to_intensity` | The slider mapped otherwise than this page says, in either direction of the constant |
+| `alpha_maps_to_intensity` | An alpha mapped to another of the eleven steps than the nearest, in either direction of the constant, or 243 to 254 not glass at 0 |
 | `a_dome_is_glazed_when_asked_and_its_glass_is_told_back` (mcp) | Glass not offered or not told back over MCP, the solid floor among it, the wrong colours, the glass not drawn seen through, glass not taken off by `none` |
 
 Several of these failed on a first build and found real faults. The

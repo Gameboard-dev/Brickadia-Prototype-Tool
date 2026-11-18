@@ -186,18 +186,27 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // meshes are a second set and not more instances of the first: a mesh
     // is drawn with one material, and glass is drawn after everything solid.
     let mut ghost_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = masks.iter().map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
-    // The water and ice of ponds (`State::waters`): seen through, so that
-    // the basin shows under them. Sets made as the ghosts' is and drawn
-    // with them after everything solid: tested against the depth of the
-    // solid bricks and leaving none of their own, so what is under water
-    // shows and what stands in front of it still hides it. Two sets, as
-    // the solid bricks have: the other forms' water, then the water of
-    // the form being edited, each made again only when its solid set is.
-    // One set made again on every change of the scene, as it first was,
-    // went through every brick of the workspace once for each of the 125
-    // shapes: 6 to 10 ms a touch on a lawn of 28,000 bricks, and as much
-    // for every step of dragging any form beside one.
-    let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..2).flat_map(|_| masks.iter()).map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
+    // The bricks seen through (`state::seen_through`): the water and ice of
+    // ponds, so that the basin shows under them, and every brick whose
+    // colour is less than opaque, a glazed form's panes among them. Sets
+    // made as the ghosts' is and drawn with them after everything solid:
+    // tested against the depth of the solid bricks and leaving none of
+    // their own, so what is under water shows and what stands in front of
+    // it still hides it. Two sets of each, as the solid bricks have: the
+    // other forms', then those of the form being edited, each made again
+    // only when its solid set is. One set made again on every change of
+    // the scene, as it first was, went through every brick of the
+    // workspace once for each of the 125 shapes: 6 to 10 ms a touch on a
+    // lawn of 28,000 bricks, and as much for every step of dragging any
+    // form beside one.
+    //
+    // Water and the bricks seen through by their alpha are apart (the
+    // first two sets and the last two, `SEEN` below) because a click lands
+    // on the second and not the first. A click on a pond goes through its
+    // water to the bed under it, as it always has, but a form whose colour
+    // is all less than opaque would have nothing to click on if its bricks
+    // let the click through as well.
+    let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..4).flat_map(|_| masks.iter()).map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
     // The seen-through bricks (water, ice, glass, and the ghosts of forms
     // taken away) show the faces that look towards the camera only. Both
     // sides were drawn, so a pane of glass was four faces deep through a
@@ -280,6 +289,10 @@ pub fn run_form(form: state::Menu, claude: bool) {
     let mut owners: Vec<Vec<usize>> = vec![Vec::new(); masks.len()];
     // and the same for the bricks drawn as glass
     let mut ghost_owners: Vec<Vec<usize>> = vec![Vec::new(); masks.len()];
+    // and for those seen through by their colour's alpha, the other forms' and then the edited one's (`water_meshes`)
+    let mut seen_owners: Vec<Vec<usize>> = vec![Vec::new(); 2 * masks.len()];
+    // where in `water_meshes` those seen through by their alpha begin
+    let seen_at = 2 * masks.len();
     // which mask is which place in a set
     let place_of: std::collections::HashMap<u8, usize> = masks.iter().enumerate().map(|(n, &mask)| (mask, n)).collect();
     // whether the shadows are of bricks that have since changed, and when they were last cast
@@ -365,7 +378,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         // (a form that is taken away is taken hold of by its glass, whichever of it or the bricks round its hole is nearer)
                         // (each with the forms its bricks belong to; `None` for the form being edited, whose bricks are all its own)
                         let own: Option<(&dyn Geometry, Option<&Vec<usize>>)> = (own_bricks.geometry.count() > 0).then_some((&own_bricks.geometry, None));
-                        let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&ghost_meshes, &ghost_owners)).collect();
+                        let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&ghost_meshes, &ghost_owners)).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
                         let hit = pick(&context, &camera, *position, drawn.iter().map(|(m, _)| *m), Cull::Back);
                         if let Ok(Some(hit)) = hit {
                             let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()));
@@ -652,17 +665,19 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 // none of it.
                 let bricks = state.painted();
                 let picked = state.picked();
-                // each form's water: its colour and how solid it is drawn
+                // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
                 let waters = state.waters();
-                let is_water = |colour: &Option<[u8; 3]>, form: usize| waters.get(form).copied().flatten().filter(|w| Some(w.0) == *colour);
+                let seen = |colour: &Option<paint::Rgba>, form: usize| state::seen_through(&waters, *colour, form);
                 for (set, now) in now_from.into_iter().enumerate().filter(|(set, _)| stale[*set]) {
                     let own = set == 1;
                     shown_from[set] = Some(now);
-                    // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on)
+                    // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
+                    // a brick seen through by its alpha casts no shadow either, and is clicked on)
                     let mut wet = by_shape();
+                    let mut clear = by_shape();
                     let mut solid = by_shape();
                     for (b, colour, form, place) in bricks.iter().filter(|b| (b.2 == 0) == own) {
-                        let water = is_water(colour, *form);
+                        let water = seen(colour, *form);
                         // (a solid brick of the form being edited needs no matrix: see `bricks`)
                         if own && water.is_none() {
                             continue;
@@ -674,16 +689,18 @@ pub fn run_form(form: state::Menu, claude: bool) {
                             Some(turn) => turn * on_lattice(b, place),
                             None => on_lattice(b, place),
                         };
-                        if let Some(([r, g, blue], how_solid)) = water {
-                            wet[n].0.transformations.push(at);
-                            wet[n].1.push(Srgba::new(r, g, blue, how_solid));
+                        if let Some([r, g, blue, how_solid]) = water {
+                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
+                            into.0.transformations.push(at);
+                            into.1.push(Srgba::new(r, g, blue, how_solid));
+                            into.2.push(*form);
                         } else {
                             // a brick left to the player's colour in the game
                             // is shown in a neutral one; the forms not being
                             // edited are shown a little darker, to tell them
                             // apart (and those picked with the one being
                             // edited, to be copied, only a little)
-                            let [r, g, blue] = colour.unwrap_or(UNPAINTED);
+                            let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
                             let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
                             let shade = |c: u8| (c as f32 * dim) as u8;
                             solid[n].0.transformations.push(at);
@@ -698,6 +715,14 @@ pub fn run_form(form: state::Menu, claude: bool) {
                             object.geometry.set_instances(&instances);
                         }
                     }
+                    let these = seen_at + set * masks.len()..seen_at + (set + 1) * masks.len();
+                    for ((object, (mut instances, colours, owner)), owned) in water_meshes[these].iter_mut().zip(clear).zip(&mut seen_owners[set * masks.len()..(set + 1) * masks.len()]) {
+                        if !colours.is_empty() || object.geometry.instance_count() > 0 {
+                            instances.colors = Some(colours);
+                            object.geometry.set_instances(&instances);
+                        }
+                        *owned = owner;
+                    }
                     if !own {
                         for ((object, (mut instances, colours, owner)), owned) in rest_meshes.iter_mut().zip(solid).zip(owners.iter_mut()) {
                             if !colours.is_empty() || object.geometry.instance_count() > 0 {
@@ -710,7 +735,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                     }
                     // The form being edited: the tiles whose bricks are not
                     // what the card has, and no others (see `tiles`).
-                    let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && is_water(&b.1, 0).is_none()).map(|(b, colour, ..)| (*b, colour.unwrap_or(UNPAINTED))));
+                    let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, ..)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue]) }));
                     for key in &changed.gone {
                         own_bricks.geometry.set_tile(*key, &[]);
                     }
@@ -720,7 +745,9 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 }
             }
             own_bricks.geometry.set_transformation(own_way);
-            for object in &mut water_meshes[masks.len()..] {
+            // (the edited form's water and its bricks seen through by their alpha: the second set of each)
+            let (water, seen) = water_meshes.split_at_mut(seen_at);
+            for object in water[masks.len()..].iter_mut().chain(&mut seen[masks.len()..]) {
                 object.geometry.set_transformation(own_way);
             }
             shadow_due = true;

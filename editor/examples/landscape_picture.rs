@@ -59,13 +59,14 @@ fn main() {
     let (lo, hi) = bricks.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), (brick, _, _, place)| (lo.min(at(brick, *place)), hi.max(at(brick, *place) + DVec3::from_array(brick.ext.map(|e| e as f64)))));
     let towards = DVec3::new(turn.cos() * tilt.cos(), turn.sin() * tilt.cos(), tilt.sin());
     let mut canvas = Canvas::new(SIZE, 2, (lo + hi) / 2.0, zoom * SIZE as f64 / (hi - lo).length() / 1.02, towards);
-    // the water last and seen through, as the editor draws it (ice more solid)
+    // the water last and seen through, as the editor draws it (ice more solid), and any brick of a colour less than opaque with it
     let waters = state.waters();
-    let water = |colour: &Option<[u8; 3]>, form: usize| waters.get(form).copied().flatten().filter(|w| Some(w.0) == *colour);
+    let water = |colour: &Option<brickloft_editor::paint::Rgba>, form: usize| brickloft_editor::state::seen_through(&waters, *colour, form);
     for wet in [false, true] {
         for (brick, colour, form, place) in bricks.iter().filter(|(_, colour, form, _)| water(colour, *form).is_some() == wet) {
-            canvas.solid = water(colour, *form).map_or(1.0, |w| w.1 as f64 / 255.0);
-            canvas.brick = colour.unwrap_or([200, 200, 200]).map(f64::from);
+            canvas.solid = water(colour, *form).map_or(1.0, |w| w[3] as f64 / 255.0);
+            let [r, g, b, _] = colour.unwrap_or([200, 200, 200, 255]);
+            canvas.brick = [r, g, b].map(f64::from);
             canvas.shape(brick.mask, at(brick, *place), DVec3::from_array(brick.ext.map(|v| v as f64)));
         }
     }

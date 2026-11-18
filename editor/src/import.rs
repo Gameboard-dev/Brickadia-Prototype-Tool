@@ -324,7 +324,7 @@ pub fn listed() -> Vec<(String, u64)> {
 /// form that asks for none.
 pub fn paint_of(spec: &Spec) -> Option<crate::paint::Paint> {
     let colours = spec.import.mesh.as_ref()?.palette(spec.import.colours.max(0) as usize);
-    (!colours.is_empty()).then(|| crate::paint::Paint { mode: crate::paint::Mode::Pattern, colours, ..crate::paint::Paint::default() })
+    (!colours.is_empty()).then(|| crate::paint::Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::all_opaque(&colours), ..crate::paint::Paint::default() })
 }
 
 /// `brickloft_core::spec::build`, remembering the last mesh built.
