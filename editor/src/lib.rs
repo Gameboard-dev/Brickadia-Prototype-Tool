@@ -286,6 +286,12 @@ pub fn run_form(form: state::Menu, claude: bool) {
         state.form = form;
         state.preset();
     }
+    // The brick carried from the palette, drawn where it would land as the
+    // bricks are drawn, lit and in its colour (see `palette::carry`): one
+    // mesh of its shape, made again only when another shape is carried.
+    let mut carried_mesh: Option<(u16, Gm<InstancedMesh, material::BrickMaterial>)> = None;
+    // and where it was last worked out for: the brick and the pointer
+    let mut carried_at: Option<(u16, egui::Pos2)> = None;
     let mut dragging: Option<Handle> = None;
     let mut shown_handles: Vec<(Handle, DVec3)> = Vec::new();
     let mut first = true;
@@ -401,7 +407,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                                 // (Alt, and Shift for marking forms: Shift is what
                                 // every other program picks several things with,
                                 // and it was taken here by the adding of points)
-                                // A press on a placed brick picks it (with Shift, adds it to those picked, or lets it go), and in Move mode drags the picked: see `state::bricks`. Another Bricks form is edited first.
+                                // A press on a placed brick picks it (with Shift, adds it to those picked, or lets it go), and drags the picked: see `state::bricks`. Another Bricks form is edited first. (Its dots and arrows, which resize and slide it, were tried above.)
                                 let placed = (form == 0 && state.is_bricks()) || (form > 0 && !modifiers.shift && state.others.get(form - 1).is_some_and(|o| o.spec.form == brickloft_core::spec::Form::Bricks));
                                 if modifiers.alt && form == 0 {
                                     dragging = state.add_pull(d(hit.position));
@@ -410,7 +416,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                                         state.activate(form - 1);
                                     }
                                     let towards = d(camera.view_direction_at_pixel(*position));
-                                    if state.click_brick(d(hit.position), towards, modifiers.shift) == Some(true) && !modifiers.shift && state.brick_mode == state::BrickMode::Move {
+                                    if state.click_brick(d(hit.position), towards, modifiers.shift) == Some(true) && !modifiers.shift {
                                         dragging = Some(Handle::Bricks);
                                     }
                                 } else if modifiers.shift && form > 0 {
@@ -495,17 +501,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         }
                         true
                     }
-                    // The two modes of a Bricks form, and quarter turns of its bricks picked about x, y and z (with Shift the other way). Free keys: the camera has W, A, S, D, Q, E and Space, and Ctrl takes Z and Y.
-                    Key::M if !held && state.is_bricks() => {
-                        state.brick_mode = state::BrickMode::Move;
-                        state.scene += 1;
-                        true
-                    }
-                    Key::R if !held && state.is_bricks() => {
-                        state.brick_mode = state::BrickMode::Resize;
-                        state.scene += 1;
-                        true
-                    }
+                    // Quarter turns of the bricks picked in a Bricks form about x, y and z (with Shift the other way). Free keys: the camera has W, A, S, D, Q, E and Space, and Ctrl takes Z and Y.
                     Key::X | Key::Y | Key::Z if !held && !state.selection().is_empty() => {
                         let axis = match kind { Key::X => 0, Key::Y => 1, _ => 2 };
                         state.record();
@@ -633,19 +629,19 @@ pub fn run_form(form: state::Menu, claude: bool) {
         if asked.level {
             state.level();
         }
-        // A brick from the palette let go of over the view: placed where the
-        // ray through that pixel meets a brick, or else the floor.
-        if let Some((asset, at)) = asked.place {
-            let pixel = PhysicalPoint { x: at.x * frame.device_pixel_ratio, y: frame.viewport.height as f32 - at.y * frame.device_pixel_ratio };
+        // A brick from the palette carried over the view, shown where it
+        // would land, and placed there when let go (see `palette::carry`):
+        // where the ray through the pointer's pixel meets a brick, or else
+        // the floor. (Not the brick carried, which is in none of these.)
+        let hit_at = |pixel: PhysicalPoint| {
             let own: Option<(&dyn Geometry, Option<&Vec<usize>>)> = (own_bricks.geometry.count() > 0).then_some((&own_bricks.geometry, None));
             let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
-            let hit = pick(&context, &camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten().and_then(|hit| {
+            pick(&context, &camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten().and_then(|hit| {
                 let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()))?;
                 Some((d(hit.position), form))
-            });
-            let floor = state.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.0[2] + i.place[2])).chain(state.bounds.map(|b| 2 * b.0[2] + state.place[2])).min().unwrap_or(0) as f64 / 2.0 - state.floor_gap;
-            state.record();
-            let said = state.drop_brick(asset, d(camera.position_at_pixel(pixel)), d(camera.view_direction_at_pixel(pixel)), hit, floor);
+            })
+        };
+        if let Some(said) = palette::carry(&mut state, &camera, frame.device_pixel_ratio, asked.place, asked.carrying, &mut carried_at, hit_at) {
             state.toast = Some((said, None));
         }
         // A search under way is given half of a frame at 60 a second, so
@@ -694,7 +690,22 @@ pub fn run_form(form: state::Menu, claude: bool) {
             let ghosts = state.ghosts();
             // (and the bricks picked in a Bricks form, outlined in a light blue glass a hair larger than each)
             let outlined = state.picked_bricks();
-            if !ghosts.is_empty() || !outlined.is_empty() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
+            // The brick carried from the palette: the brick itself where it
+            // would land, in a glass a hair larger, light where it fits and
+            // red, without the brick, where there is no room for it.
+            let carried = state.carried_drawn().map(|(cell, place, (at, q), colour, room)| {
+                let grid = if q != state::LEVEL { Mat4::from_translation(vec3(at[0] as f32, at[1] as f32, at[2] as f32)) * Mat4::from(Quat::new(q[3] as f32, q[0] as f32, q[1] as f32, q[2] as f32)) } else { Mat4::identity() };
+                (cell, grid * on_lattice(&cell, place), colour, room)
+            });
+            let look = carried.map(|(cell, ..)| brickloft_core::special::look(&cell));
+            if carried_mesh.as_ref().map(|m| m.0) != look {
+                carried_mesh = look.map(|look| (look, Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), material::BrickMaterial::default())));
+            }
+            if let (Some((_, mesh)), Some((_, at, [r, g, b, _], room))) = (carried_mesh.as_mut(), carried) {
+                let shown = if room { Instances { transformations: vec![at], colors: Some(vec![Srgba::new_opaque(r, g, b)]), ..Default::default() } } else { Instances::default() };
+                mesh.geometry.set_instances(&shown);
+            }
+            if !ghosts.is_empty() || !outlined.is_empty() || carried.is_some() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
                 let mut sorted = by_shape();
                 let larger = Mat4::from_translation(vec3(0.5, 0.5, 0.5)) * Mat4::from_scale(1.06) * Mat4::from_translation(vec3(-0.5, -0.5, -0.5));
                 for b in &outlined {
@@ -702,6 +713,13 @@ pub fn run_form(form: state::Menu, claude: bool) {
                     instances.transformations.push(grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, state.place) * larger);
                     colours.push(Srgba::new(90, 200, 255, 110));
                     owner.push(0);
+                }
+                if let Some((cell, at, _, room)) = carried {
+                    if let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(&cell)).map(|&n| &mut sorted[n]) {
+                        instances.transformations.push(at * larger);
+                        colours.push(if room { Srgba::new(255, 255, 255, 70) } else { Srgba::new(235, 70, 60, 150) });
+                        owner.push(0);
+                    }
                 }
                 for (b, form, place) in &ghosts {
                     let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
@@ -840,7 +858,9 @@ pub fn run_form(form: state::Menu, claude: bool) {
             let mut instances = Instances::default();
             let mut colours = Vec::new();
             for (handle, at) in &handles {
-                instances.transformations.push(Mat4::from_translation(v(*at)) * Mat4::from_scale(0.7));
+                // (a placed brick's side dots smaller: on a brick 2 microbricks across, six dots of the usual size hid the brick under them)
+                let size = if matches!(handle, Handle::Face(_)) { 0.35 } else { 0.7 };
+                instances.transformations.push(Mat4::from_translation(v(*at)) * Mat4::from_scale(size));
                 colours.push(match handle {
                     Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => Srgba::new_opaque(250, 250, 250),
                     Handle::Point(_) => Srgba::new_opaque(255, 220, 60),
@@ -886,6 +906,9 @@ pub fn run_form(form: state::Menu, claude: bool) {
         screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
         screen.render(&camera, &ground, &lights);
         screen.render(&camera, rest_meshes.iter().filter(|m| m.geometry.instance_count() > 0), &lights);
+        if let Some((_, mesh)) = carried_mesh.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && state.carried.is_some()) {
+            screen.render(&camera, mesh, &lights);
+        }
         if own_bricks.geometry.count() > 0 {
             screen.render(&camera, &own_bricks, &lights);
         }

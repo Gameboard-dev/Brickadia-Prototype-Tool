@@ -1,7 +1,17 @@
-//! The brick palette: every brick the editor can draw as an icon, to be
-//! dragged into the view and placed (see `State::drop_brick`); and the
-//! panel's section for a Bricks form, its mode, its bricks picked and
-//! their colour.
+//! The brick palette: every brick the editor can draw as an icon, in a bar
+//! across the top of the view, to be dragged into the view and placed (see
+//! `State::drop_brick`); and the panel's section for a Bricks form, its
+//! mode, its bricks picked and their colour.
+//!
+//! # Where the palette is
+//!
+//! Over the view, whatever form is being edited, and not in the panel. It
+//! was in the panel under the Form list, reached by choosing Bricks from
+//! that list, and the user asked for single bricks to be placeable from
+//! any form (2026-11-18). The panel scrolls and the bar does not, so the
+//! bricks stay in reach however far down the panel has been read; and the
+//! 36 bricks take two rows across the view, where the panel's width held
+//! seven to a row.
 //!
 //! # How the icons are drawn
 //!
@@ -22,13 +32,15 @@
 //! wedge, at any scale of the screen and in the browser alike.
 
 use crate::panel::{help, helped, in_order, told};
-use crate::state::{BrickMode, State};
+use crate::state::State;
 use brickloft_core::bricks::{Brick, Material, CATALOGUE, MATERIALS};
+use brickloft_core::DVec3;
 use three_d::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
 use std::sync::OnceLock;
 
-/// How wide an icon is, in points.
-const ICON: f32 = 44.0;
+/// How wide an icon is, in points: small enough that the bar is two rows
+/// across a view 900 points wide.
+const ICON: f32 = 36.0;
 
 /// An icon: its triangles, each three corners in a square from 0 to 1 and
 /// a shade of grey.
@@ -114,50 +126,146 @@ fn paint(ui: &Ui, rect: Rect, drawn: &Drawn, tint: [u8; 3]) {
     ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-/// The palette, under the Form list: a grid of icons, each dragged into
-/// the view to place one of that brick. Resting the pointer on one names
-/// it, unless the tooltips are switched off.
+/// The id of the icon of brick `n` of the catalogue, which is what egui
+/// knows a drag from it by.
+fn icon_id(n: usize) -> egui::Id {
+    egui::Id::new(("brick palette", n))
+}
+
+/// The palette, in the bar over the view: its name, the colour the next
+/// brick is placed in, and an icon of every brick, as many to a row as the
+/// view is wide. Each is dragged into the view to place one of that brick.
+/// Resting the pointer on one names it, unless the tooltips are off.
 pub fn show(ui: &mut Ui, state: &mut State) {
-    egui::CollapsingHeader::new("Bricks to place").default_open(true).show(ui, |ui| {
-        told(ui.label("Drag a brick into the view."), help("palette"));
-        let per_row = ((ui.available_width() / (ICON + 4.0)).floor() as usize).max(1);
+    // The bar's ground takes a press, so that one between the icons does
+    // not go through to the view under it, where it would pick a brick or
+    // turn the camera. Made first, so the icons over it come first. (The
+    // panel needs none: its scrolling area takes every press on it.)
+    // https://docs.rs/egui/latest/egui/struct.Ui.html#method.interact
+    ui.interact(ui.max_rect(), egui::Id::new("brick bar ground"), Sense::click_and_drag());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+        helped(ui, help("palette"), |ui| ui.label("Bricks to place"));
+        // (here as well as with the picked bricks, which a form other than a Bricks form has none of)
+        helped(ui, help("brick_next_colour"), |ui| crate::panel::colour_button(ui, &mut state.brick_colour));
         let tint = [state.brick_colour[0], state.brick_colour[1], state.brick_colour[2]];
-        egui::Grid::new("brick palette").spacing([4.0, 4.0]).show(ui, |ui| {
-            for (n, asset) in CATALOGUE.iter().enumerate() {
-                let id = egui::Id::new(("brick palette", n));
-                let response = ui.dnd_drag_source(id, Carried(n as u16), |ui| {
-                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+        for (n, asset) in CATALOGUE.iter().enumerate() {
+            // Carried over the view, the brick itself is drawn there where
+            // it would land (see `carry`), and its icon is not: two of it
+            // under the pointer would hide what is under it. Over the panel
+            // and the bar, where it cannot land, the icon follows the
+            // pointer so that it is seen to be still carried.
+            let in_view = ui.ctx().is_being_dragged(icon_id(n)) && ui.ctx().pointer_interact_pos().is_some_and(|p| over_view(state, p));
+            // The icon's square is taken in the bar first and the drag
+            // source put in it. Made by `dnd_drag_source` alone, each icon
+            // was a child laid out from the bar's cursor, which wraps to
+            // its own left edge and not the bar's, so the row never wrapped
+            // and ran off the window's right side.
+            let (square, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(square));
+            let response = cell.dnd_drag_source(icon_id(n), Carried(n as u16), |ui| {
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+                if !in_view {
                     ui.painter().rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
                     paint(ui, rect, &icons()[n], tint);
-                    response
-                });
-                if state.tooltips {
-                    response.response.on_hover_text(format!("{}\n{}", asset.label, asset.name));
                 }
-                if (n + 1) % per_row == 0 {
-                    ui.end_row();
-                }
+                response
+            });
+            if state.tooltips {
+                response.response.on_hover_text(format!("{}\n{}", asset.label, asset.name));
             }
-        });
-        missing(ui, state);
+        }
     });
 }
 
 /// A brick let go of over the view this frame: which, and where, in the
 /// panel's points. Taken whether or not it lands on the view, so that it is
-/// not left hanging on the pointer.
+/// not left hanging on the pointer; let go of over the panel or the bar, it
+/// is put back.
 pub fn dropped(ui: &Ui, state: &State) -> Option<(u16, Pos2)> {
     let (released, pointer) = ui.input(|i| (i.pointer.any_released(), i.pointer.interact_pos()));
-    if !released {
+    // (only a brick: taken blind, a saved form being carried would be lost, as a brick once was to that form's drop: see `panel::dropped_form`)
+    if !released || !egui::DragAndDrop::has_payload_of_type::<Carried>(ui.ctx()) {
         return None;
     }
     let carried = egui::DragAndDrop::take_payload::<Carried>(ui.ctx())?;
-    pointer.filter(|p| p.x > state.panel_right).map(|p| (carried.0, p))
+    pointer.filter(|p| over_view(state, *p)).map(|p| (carried.0, p))
+}
+
+/// A brick carried from the palette over the view this frame, and not let
+/// go of: which, and where, in egui's points. (Escape puts it down: egui
+/// then lets go of what is carried, and there is none.)
+pub fn carried(ui: &Ui, state: &State) -> Option<(u16, Pos2)> {
+    let carried = egui::DragAndDrop::payload::<Carried>(ui.ctx())?;
+    let pointer = ui.input(|i| i.pointer.interact_pos())?;
+    over_view(state, pointer).then_some((carried.0, pointer))
+}
+
+/// Whether `p`, in egui's points, is over the view: right of the panel and
+/// below the bar.
+fn over_view(state: &State, p: Pos2) -> bool {
+    p.x > state.panel_right && p.y > state.view_top
+}
+
+/// What a brick from the palette does this frame, as the panel saw it.
+/// Let go of over the view at `place`: placed where it was last shown, so
+/// that what is placed is what was seen, or, if it was never shown, where
+/// it lands at that point. Carried over the view at `carrying`: shown where
+/// it would land (`State::carry_brick`), worked out again only when the
+/// pointer has moved since `last`. Neither: nothing is carried. `hit` is
+/// what the view finds at one of its pixels, the brick met and its form's
+/// number (the GPU's pick, in the editor). Returns what to say when a brick
+/// is let go.
+pub fn carry(state: &mut State, camera: &three_d::Camera, ratio: f32, place: Option<(u16, Pos2)>, carrying: Option<(u16, Pos2)>, last: &mut Option<(u16, Pos2)>, hit: impl Fn(three_d::PhysicalPoint) -> Option<(DVec3, usize)>) -> Option<String> {
+    if let Some((asset, at)) = place {
+        *last = None;
+        let shown = state.carried.take().filter(|landing| landing.asset == asset);
+        state.record();
+        let said = match shown {
+            Some(landing) => state.place_landing(landing),
+            None => {
+                let (pixel, origin, dir) = view_ray(camera, at, ratio);
+                let floor = state.floor();
+                state.drop_brick(asset, origin, dir, hit(pixel), floor)
+            }
+        };
+        // (and what was shown goes, placed or not)
+        state.scene += 1;
+        return Some(said);
+    }
+    match carrying {
+        Some(now) if *last == Some(now) => {}
+        Some((asset, at)) => {
+            *last = Some((asset, at));
+            let (pixel, origin, dir) = view_ray(camera, at, ratio);
+            let floor = state.floor();
+            state.carry_brick(asset, origin, dir, hit(pixel), floor);
+        }
+        None => {
+            *last = None;
+            state.stop_carrying();
+        }
+    }
+    None
+}
+
+/// The pixel of the view under `at`, a point of egui's, and the ray from
+/// the camera through it: where a brick let go of at `at` is looked for.
+///
+/// egui counts points from the top left, and a point is `ratio` pixels
+/// (the screen's scale: 1.5 or 2 on many laptops); three-d counts pixels
+/// from the bottom left. This undoes what three-d's GUI does to a pointer
+/// event before egui sees it (`three_d::GUI::update`), so a brick lands
+/// under the pointer at any scale of the screen.
+pub fn view_ray(camera: &three_d::Camera, at: Pos2, ratio: f32) -> (three_d::PhysicalPoint, DVec3, DVec3) {
+    let pixel = three_d::PhysicalPoint { x: at.x * ratio, y: camera.viewport().height as f32 - at.y * ratio };
+    let (origin, dir) = (camera.position_at_pixel(pixel), camera.view_direction_at_pixel(pixel));
+    (pixel, DVec3::new(origin.x as f64, origin.y as f64, origin.z as f64), DVec3::new(dir.x as f64, dir.y as f64, dir.z as f64))
 }
 
 /// The bricks the last paste left out, and where every name left out is
-/// kept (see `missing`).
-fn missing(ui: &mut Ui, state: &State) {
+/// kept (see `missing`). In the panel under the Form list.
+pub fn missing(ui: &mut Ui, state: &State) {
     if state.left_out.is_empty() {
         return;
     }
@@ -170,15 +278,15 @@ fn missing(ui: &mut Ui, state: &State) {
     });
 }
 
-/// The panel's section for a Bricks form: its two modes, what is picked,
-/// and the colour and material of the bricks picked.
+/// The panel's section for a Bricks form, at the top of the panel where a
+/// form's own settings begin: how picked bricks are moved and resized and
+/// the plane they move in, what is picked, the colour and material of the
+/// bricks picked, and turning, deleting and duplicating them.
 pub fn bricks(ui: &mut Ui, state: &mut State) {
     let picked = state.selection();
-    helped(ui, help("brick_mode"), |ui| {
-        ui.label("Drag picked bricks to");
-        ui.selectable_value(&mut state.brick_mode, BrickMode::Move, "Move (M)");
-        ui.selectable_value(&mut state.brick_mode, BrickMode::Resize, "Resize (R)");
-    });
+    told(ui.label("Drag a picked brick or an arrow to move it, Ctrl to keep it level; drag a dot to resize it."), help("brick_handles"));
+    // (with the line on moving, and not lower down with a form's dots, which a Bricks form has none of)
+    crate::panel::lock_choice(ui, state, "Bricks move");
     let count = state.spec.bricks.len();
     ui.label(format!("{count} brick{}, {} picked", if count == 1 { "" } else { "s" }, picked.len()));
     if let Some(&last) = picked.last() {
@@ -273,4 +381,263 @@ mod tests {
         // a pole and a cube are not drawn alike
         assert_ne!(icons()[0].len(), icons()[brickloft_core::bricks::find("PB_DefaultPole").unwrap() as usize].len());
     }
+
+    /// The window the tests below drive, in pixels, and the camera as the
+    /// editor starts it (`run_form`).
+    const WIDE: u32 = 1600;
+    const HIGH: u32 = 900;
+
+    fn camera() -> three_d::Camera {
+        use three_d::{degrees, vec3};
+        three_d::Camera::new_perspective(three_d::Viewport::new_at_origo(WIDE, HIGH), vec3(22.0, -42.0, 26.0), vec3(0.0, 0.0, 6.0), vec3(0.0, 0.0, 1.0), degrees(45.0), 0.5, 4000.0)
+    }
+
+    /// A pixel of the window as egui is told of it: what three-d's GUI does
+    /// to a pointer event (`three_d::GUI::update`), whose pixels count from
+    /// the bottom left, for egui, whose points count from the top left.
+    fn to_egui(pixel: [f32; 2], ratio: f32) -> Pos2 {
+        Pos2::new(pixel[0] / ratio, (HIGH as f32 - pixel[1]) / ratio)
+    }
+
+    /// The editor's frames as far as they go without a GPU, at a screen
+    /// scale of `ratio`: the panel and the bar given the pointer events as
+    /// three-d gives them to egui, then what the editor does with a brick
+    /// carried or let go of (`carry`), with no brick met by the view's
+    /// pick, so that one lands on the floor.
+    struct Window {
+        context: egui::Context,
+        camera: three_d::Camera,
+        ratio: f32,
+        last: Option<(u16, Pos2)>,
+        /// what was said when a brick was let go of, the last time one was
+        said: Option<String>,
+    }
+
+    impl Window {
+        fn new(ratio: f32) -> Window {
+            Window { context: egui::Context::default(), camera: camera(), ratio, last: None, said: None }
+        }
+
+        fn frame(&mut self, state: &mut State, events: Vec<egui::Event>) {
+            self.context.set_pixels_per_point(self.ratio);
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDE as f32, HIGH as f32) / self.ratio)), events, ..Default::default() };
+            let mut asked = None;
+            let _ = self.context.run_ui(input, |ui| asked = Some(crate::panel::show(ui, state)));
+            let asked = asked.expect("the panel was not drawn");
+            if let Some(said) = carry(state, &self.camera, self.ratio, asked.place, asked.carrying, &mut self.last, |_| None) {
+                self.said = Some(said);
+            }
+            state.refresh(|| 0.0);
+        }
+
+        /// The pointer put on an icon of the bar and pressed, then moved in
+        /// steps to `to`, a pixel of the window, and not let go. After each
+        /// step `seen` is told where the brick carried would land.
+        fn carry_to(&mut self, state: &mut State, icon: usize, to: [f32; 2], mut seen: impl FnMut(&State)) {
+            // two frames first, for egui to lay the bar out and know where each icon is
+            for _ in 0..2 {
+                self.frame(state, Vec::new());
+            }
+            let from = self.context.read_response(icon_id(icon)).expect("the icon is not drawn").rect.center();
+            self.frame(state, vec![egui::Event::PointerMoved(from)]);
+            self.frame(state, vec![button(from, true)]);
+            let end = to_egui(to, self.ratio);
+            for step in 1..=8 {
+                self.frame(state, vec![egui::Event::PointerMoved(from + (end - from) * step as f32 / 8.0)]);
+                assert_eq!(self.said, None, "placed before it was let go");
+                seen(state);
+            }
+            assert!(egui::DragAndDrop::has_payload_of_type::<Carried>(&self.context), "the brick is not being carried");
+        }
+
+        /// The pointer let go of where it is, `at` a pixel of the window.
+        fn let_go(&mut self, state: &mut State, at: [f32; 2]) -> Option<String> {
+            self.said = None;
+            self.frame(state, vec![button(to_egui(at, self.ratio), false)]);
+            assert!(!egui::DragAndDrop::has_any_payload(&self.context), "the brick is left hanging on the pointer");
+            assert!(state.carried.is_none(), "the brick is still shown carried");
+            self.said.take()
+        }
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    /// A brick dragged from the bar is shown where it would land as it is
+    /// carried over the view, and placed there, under the pointer, when it
+    /// is let go, at every scale of the screen and while a form other than
+    /// a Bricks form is edited; and its bricks are what the view draws
+    /// next. The whole way the editor takes, but the GPU's pick: pointer
+    /// events, the panel, the pixel and ray of the view, the brick carried,
+    /// the drop, the build, and the bricks handed to the view.
+    ///
+    /// Each drop came to nothing (the user, 2026-11-18): the drop of a
+    /// saved form, looked for first, emptied egui's one slot for what is
+    /// carried whatever was in it, so no brick was left to be placed.
+    #[test]
+    fn a_brick_dragged_from_the_bar_onto_the_view_is_shown_and_placed_and_drawn() {
+        for ratio in [1.0, 1.5, 2.0] {
+            let mut window = Window::new(ratio);
+            let mut state = State::new();
+            state.refresh(|| 0.0);
+            let editing = state.form;
+            assert_ne!(editing, crate::state::Menu::Bricks);
+            // a pixel low in the view and right of the panel, where the floor is seen in front of the camera
+            let to = [0.6 * WIDE as f32, 0.2 * HIGH as f32];
+            // the panel's point back to the window's pixel, and the ray through it
+            let (pixel, origin, dir) = view_ray(&window.camera, to_egui(to, ratio), ratio);
+            assert!((pixel.x - to[0]).abs() < 1e-2 && (pixel.y - to[1]).abs() < 1e-2, "at a scale of {ratio}, the pixel looked under is {pixel:?} for {to:?}");
+            let mut shown = 0;
+            window.carry_to(&mut state, 0, to, |state| shown += state.carried.is_some() as usize);
+            assert!(shown >= 4, "the brick was shown carried over the view {shown} times of 8");
+            let landing = state.carried.clone().expect("the brick is not shown where the pointer is");
+            assert!(landing.room && landing.into == crate::state::Goes::New);
+            // on the floor under the pointer: the ray meets the floor within the brick's footprint
+            let b = landing.brick;
+            let floor = state.floor();
+            let met = origin + dir * ((floor - origin.z) / dir.z);
+            for k in 0..2 {
+                assert!(b.min[k] as f64 - 0.5 <= met[k] && met[k] <= b.max()[k] as f64 + 0.5, "at a scale of {ratio}: the pointer met the floor at {met:?}, the brick is at {:?}", b.min);
+            }
+            assert_eq!(b.min[2] as f64, floor, "not on the floor");
+            assert_eq!(state.others.len(), 0, "a form was made before the brick was let go");
+            let drawn_before = state.drawn_from();
+            assert_eq!(window.let_go(&mut state, to).as_deref(), Some("Placed a microbrick"));
+            // the brick shown is the brick placed, in a Bricks form made for it, the form that was edited kept
+            assert!(state.is_bricks() && state.others.iter().any(|o| crate::state::Menu::of(o.spec.form) == editing));
+            assert_eq!(*state.spec.bricks, vec![b]);
+            // built and handed to the view
+            assert_ne!(state.drawn_from(), drawn_before, "the view would not draw the bricks again");
+            assert!(state.painted().iter().any(|(cell, _, form, _)| *form == 0 && cell.min == b.min && cell.ext == b.ext()), "the brick is not among the bricks drawn");
+            // Another carried to the same spot is shown where it would go,
+            // on top of the first, which is where it is placed, in the same form.
+            let forms = state.others.len();
+            window.carry_to(&mut state, 0, to, |_| {});
+            let on_top = state.carried.clone().expect("the second brick is not shown");
+            assert_eq!(on_top.brick.min, [b.min[0], b.min[1], b.min[2] + 2], "shown where it would overlap the first");
+            window.let_go(&mut state, to);
+            assert_eq!((state.spec.bricks.len(), state.others.len(), state.spec.bricks[1]), (2, forms, on_top.brick));
+            // and with the first form edited again, a third joins them, and no form is made
+            let first = state.others.iter().position(|o| crate::state::Menu::of(o.spec.form) == editing).unwrap();
+            state.activate(first);
+            window.carry_to(&mut state, 0, to, |_| {});
+            assert_eq!(state.carried.as_ref().map(|l| l.into), Some(crate::state::Goes::Other(first)));
+            window.let_go(&mut state, to);
+            assert!(state.is_bricks());
+            assert_eq!((state.spec.bricks.len(), state.others.len()), (3, forms));
+            assert_eq!(brickloft_core::bricks::first_overlap(&state.spec.bricks), None);
+        }
+    }
+
+    /// A brick let go of over the panel or over the bar, or put down with
+    /// Escape, is put back: nothing is placed, and nothing is shown or left
+    /// on the pointer.
+    #[test]
+    fn a_brick_let_go_of_off_the_view_or_put_down_with_escape_is_put_back() {
+        let mut window = Window::new(1.0);
+        let mut state = State::new();
+        let over_view = [0.6 * WIDE as f32, 0.2 * HIGH as f32];
+        // carried over the view, then back over the panel, and let go there
+        window.carry_to(&mut state, 3, over_view, |_| {});
+        assert!(state.carried.is_some());
+        let panel = [40.0, HIGH as f32 / 2.0];
+        window.frame(&mut state, vec![egui::Event::PointerMoved(to_egui(panel, 1.0))]);
+        assert!(state.carried.is_none(), "still shown over the view when over the panel");
+        assert_eq!(window.let_go(&mut state, panel), None);
+        // let go over the bar right of the panel
+        let bar = [0.8 * WIDE as f32, HIGH as f32 - state.view_top / 2.0];
+        assert!(state.view_top > 30.0, "the bar is {} high", state.view_top);
+        // every icon in the window, the bar wrapped to as many rows as it needs
+        let right = (0..CATALOGUE.len()).map(|n| window.context.read_response(icon_id(n)).unwrap().rect.right()).fold(0.0, f32::max);
+        assert!(right <= WIDE as f32, "the bar runs off the window to {right}");
+        window.carry_to(&mut state, 3, bar, |_| {});
+        assert_eq!(window.let_go(&mut state, bar), None);
+        // Escape over the view, and then let go there
+        window.carry_to(&mut state, 3, over_view, |_| {});
+        window.frame(&mut state, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        assert!(state.carried.is_none(), "Escape left the brick shown");
+        assert_eq!(window.let_go(&mut state, over_view), None);
+        assert!(state.others.is_empty() && !state.is_bricks(), "a brick was placed");
+    }
+
+    /// The pixel of the window a point of the world is drawn at, and the ray
+    /// the view casts through it, as a pointer put there gives it.
+    fn ray_at(camera: &three_d::Camera, p: DVec3) -> (DVec3, DVec3) {
+        let pixel = camera.pixel_at_position(three_d::vec3(p.x as f32, p.y as f32, p.z as f32));
+        let (_, origin, dir) = view_ray(camera, to_egui([pixel.x, pixel.y], 1.0), 1.0);
+        (origin, dir)
+    }
+
+    /// A picked brick is moved by an arrow along its axis and by a drag of
+    /// the brick itself, which with Ctrl keeps its height, and resized by
+    /// the dots on its sides, always there while it is picked alone: the
+    /// three things a press on a picked brick can take hold of, now that
+    /// there are no modes (the user, 2026-11-18). Each by the view's ray
+    /// through the pixel the pointer is at, and the calls the editor makes
+    /// for a press and a drag there (`run_form`).
+    #[test]
+    fn a_picked_brick_is_moved_by_its_arrows_and_itself_and_resized_by_its_dots() {
+        use crate::state::Handle;
+        let camera = camera();
+        let view = DVec3::new(-22.0, 42.0, -20.0).normalize();
+        let mut state = State::new();
+        // (built first, so that the Bricks form is set down beside it and clear of it)
+        state.refresh(|| 0.0);
+        state.add_form(brickloft_core::spec::Spec { form: brickloft_core::spec::Form::Bricks, bricks: std::sync::Arc::new(vec![Brick::new(0, [0, 0, 0], [255; 4])]), ..Default::default() });
+        state.refresh(|| 0.0);
+        // (free in the plane facing the camera, and not kept to one as the arch the editor starts on is)
+        state.lock = crate::state::Lock::Free;
+        let standing = state.standing();
+        // picked by a click on its top
+        let top = DVec3::new(1.0, 1.0, 2.0) + standing;
+        let (_, dir) = ray_at(&camera, top);
+        assert_eq!(state.click_brick(top, dir, false), Some(true));
+        assert_eq!(state.handles().iter().filter(|(h, _)| matches!(h, Handle::Face(_))).count(), 6, "the dots of a picked brick are there without a mode");
+        // the x arrow taken hold of a little way along, and dragged 5 further
+        let (middle, reach) = state.gizmo().unwrap();
+        assert!((middle - (DVec3::ONE + standing)).length() < 1e-9 && reach[0] > 1.0, "the arrows are not at the brick picked");
+        let held = middle + DVec3::X * (reach[0] * 0.7);
+        let (origin, dir) = ray_at(&camera, held);
+        assert!(state.hold_arrow(0, origin, dir));
+        let (origin, dir) = ray_at(&camera, held + DVec3::X * 5.0);
+        state.drag(Handle::Slide(0), origin, dir, view);
+        assert_eq!(state.spec.bricks[0].min, [5, 0, 0], "moved by its x arrow");
+        // its body taken hold of on top and dragged towards the camera with
+        // Ctrl: on the level, its height kept
+        let top = DVec3::new(6.0, 1.0, 2.0) + standing;
+        let (_, dir) = ray_at(&camera, top);
+        assert_eq!(state.click_brick(top, dir, false), Some(true));
+        state.stack = true;
+        let (origin, dir) = ray_at(&camera, top - DVec3::Y * 6.0);
+        state.drag(Handle::Bricks, origin, dir, view);
+        assert_eq!(state.spec.bricks[0].min, [5, -6, 0], "with Ctrl, a drag towards the camera changed its height");
+        // Ctrl let go with the pointer still: no jump; then a drag without it goes up as well
+        state.stack = false;
+        state.drag(Handle::Bricks, origin, dir, view);
+        assert_eq!(state.spec.bricks[0].min, [5, -6, 0], "letting go of Ctrl moved it");
+        let (origin, dir) = ray_at(&camera, top - DVec3::Y * 6.0 + DVec3::Z * 4.0);
+        state.drag(Handle::Bricks, origin, dir, view);
+        assert!(state.spec.bricks[0].min[2] > 0, "without Ctrl, a drag up the screen did not lift it");
+        state.record();
+        // its dots: the +x side pulled 3 out, then +y 2, then the top 1, each keeping the others
+        let pull = |state: &mut State, side: usize, by: f64| {
+            let at = state.handles().into_iter().find(|(h, _)| *h == Handle::Face(side)).expect("no dot on that side").1;
+            let (origin, dir) = ray_at(&camera, at);
+            state.drag(Handle::Face(side), origin, dir, view);
+            let (origin, dir) = ray_at(&camera, at + DVec3::AXES[side / 2] * by);
+            state.drag(Handle::Face(side), origin, dir, view);
+            state.record();
+            state.spec.bricks[0].size
+        };
+        assert_eq!(pull(&mut state, 1, 3.0), [5, 2, 2]);
+        assert_eq!(pull(&mut state, 3, 2.0), [5, 4, 2], "the pull along y lost the one along x");
+        assert_eq!(pull(&mut state, 5, 1.0), [5, 4, 3]);
+        // two picked: the arrows move both, and there are no dots
+        state.selected = vec![0];
+        state.place_exactly(Brick::new(0, [0, 10, 0], [255; 4])).unwrap();
+        state.selected = vec![0, 1];
+        assert!(state.handles().is_empty(), "dots with two bricks picked");
+    }
 }
+

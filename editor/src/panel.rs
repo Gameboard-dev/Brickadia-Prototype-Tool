@@ -284,6 +284,8 @@ pub struct Asked {
     pub level: bool,
     /// a brick from the palette let go of over the view: which, and where in the panel's points
     pub place: Option<(u16, egui::Pos2)>,
+    /// a brick from the palette carried over the view and not yet let go: which, and where
+    pub carrying: Option<(u16, egui::Pos2)>,
 }
 
 
@@ -337,7 +339,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             state.toast = None;
         } else {
             let text = text.clone();
-            egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_TOP, [0.0, 16.0]).interactable(false).show(ui.ctx(), |ui| {
+            // (under the bar of bricks to place, which it would otherwise cover)
+            egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_TOP, [0.0, state.view_top + 16.0]).interactable(false).show(ui.ctx(), |ui| {
                 ui.set_opacity((1.0 - (age - SHOWN) / FADE).clamp(0.0, 1.0) as f32);
                 egui::Frame::popup(ui.style()).show(ui, |ui| ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend)));
             });
@@ -345,7 +348,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     }
     // how far a best-fit search has got, in the top right corner while it runs
     if let Some(done) = state.search_progress() {
-        egui::Area::new(egui::Id::new("search progress")).anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0]).interactable(false).show(ui.ctx(), |ui| {
+        egui::Area::new(egui::Id::new("search progress")).anchor(egui::Align2::RIGHT_TOP, [-12.0, state.view_top + 12.0]).interactable(false).show(ui.ctx(), |ui| {
             ui.add(egui::ProgressBar::new(done).desired_width(180.0).text("Finding the best fit"));
         });
     }
@@ -387,18 +390,28 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         ui.separator();
 
         let before = state.form;
-        helped(ui, help("form"), |ui| {
-            ComboBox::from_label("Form").selected_text(state.form.name()).show_ui(ui, |ui| {
-                // (not Imported: a mesh is opened by dropping or pasting its file, and its form is then editable like any other)
-                for n in in_order(&Menu::OFFERED.map(Menu::name), 0) {
-                    ui.selectable_value(&mut state.form, Menu::OFFERED[n], Menu::OFFERED[n].name());
-                }
-            })
-            .response
-        });
+        // Bricks placed from the palette are a form the list does not
+        // offer (the user, 2026-11-18): the first brick dropped on a grid
+        // makes one, and a click on one of its bricks edits it. While one
+        // is edited the list is not shown, because choosing another form
+        // there would make this one that form and drop its bricks; another
+        // form is edited by clicking it or added with Add to this grid.
+        if state.is_bricks() {
+            helped(ui, help("placed_bricks"), |ui| ui.label("Placed bricks"));
+        } else {
+            helped(ui, help("form"), |ui| {
+                ComboBox::from_label("Form").selected_text(state.form.name()).show_ui(ui, |ui| {
+                    // (not Imported: a mesh is opened by dropping or pasting its file, and its form is then editable like any other)
+                    for n in in_order(&Menu::OFFERED.map(Menu::name), 0) {
+                        ui.selectable_value(&mut state.form, Menu::OFFERED[n], Menu::OFFERED[n].name());
+                    }
+                })
+                .response
+            });
+        }
         helped(ui, help("import_file"), |ui| ui.label("Drop or paste a .glb, .obj or .ply file to build it."));
-        // the bricks to drag into the view, for any form (see `palette`)
-        crate::palette::show(ui, state);
+        // (the palette itself is in the bar over the view: see `palette`)
+        crate::palette::missing(ui, state);
         if state.form != before {
             // (the form it was, for what its colours become: see `state::own_paint`, which MCP's tools go by too)
             let was = brickloft_core::spec::Spec { form: state.form_for(before), ..state.spec.clone() };
@@ -407,7 +420,12 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 state.paint = paint;
             }
         }
-        if helped(ui, help("reset_form"), |ui| ui.button("Reset this form")).clicked() {
+        // Placed bricks have no texture and no paint of the form's: each is
+        // its own colour, set in the Bricks section with the bricks picked.
+        // Nor have they a usual size to go back to, or sliders, or a
+        // longest brick: each is a brick of the game at its own size.
+        let fitted = state.form != Menu::Bricks;
+        if fitted && helped(ui, help("reset_form"), |ui| ui.button("Reset this form")).clicked() {
             state.reset();
         }
         // Said here as well as with the figures further down, which are
@@ -417,22 +435,21 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if let Some(problem) = &state.problem {
             ui.colored_label(Color32::from_rgb(255, 120, 100), format!("Not built: {problem}"));
         }
-        helped(ui, help("sliders_go_up_to"), |ui| {
-            ui.label("Sliders go up to");
-            ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
-        });
-        helped(ui, help("longest_brick"), |ui| {
-            ui.label("Longest brick");
-            ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
-        });
+        if fitted {
+            helped(ui, help("sliders_go_up_to"), |ui| {
+                ui.label("Sliders go up to");
+                ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
+            });
+            helped(ui, help("longest_brick"), |ui| {
+                ui.label("Longest brick");
+                ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
+            });
+        }
         // One limit for every slider that sets a size. Each had its own (a
         // depth to 64 beside a radius to 60), so the limit shown was not the
         // limit met. The sliders are logarithmic, since a slider that reaches
         // 1000 in even steps cannot be set to 3.
         let largest = state.max_size;
-        // Placed bricks have no texture and no paint of the form's: each is
-        // its own colour, set in the Bricks section with the bricks picked.
-        let fitted = state.form != Menu::Bricks;
         if fitted {
             texture(ui, state, largest);
         } else {
@@ -754,21 +771,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // brush alone now.)
 
         ui.separator();
-        let lock_name = |l: Lock| match l {
-            Lock::Free => "Facing the camera",
-            Lock::Axis(0) => "Keep X (move in Y and Z)",
-            Lock::Axis(1) => "Keep Y (move in X and Z)",
-            Lock::Axis(_) => "Keep Z (move in X and Y)",
-        };
-        helped(ui, help("dots_move"), |ui| {
-            ComboBox::from_label(if fitted { "Dots move" } else { "Bricks move" }).selected_text(lock_name(state.lock)).show_ui(ui, |ui| {
-                let locks = [Lock::Free, Lock::Axis(0), Lock::Axis(1), Lock::Axis(2)];
-                for n in in_order(&locks.map(lock_name), 0) {
-                    ui.selectable_value(&mut state.lock, locks[n], lock_name(locks[n]));
-                }
-            })
-            .response
-        });
+        // (placed bricks have theirs in the Bricks section, with the mode it limits)
+        if fitted {
+            lock_choice(ui, state, "Dots move");
+        }
         helped(ui, help("floor_below_form"), |ui| ui.add(Slider::new(&mut state.floor_gap, 0.0..=40.0).step_by(1.0).text("Floor below form")));
         if fitted {
         helped(ui, help("snap_half_microbricks"), |ui| ui.checkbox(&mut state.fine_snap, "Snap dots to half microbricks"));
@@ -886,9 +892,36 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
       });
     });
     state.panel_right = panel.response.rect.right();
+    // The bricks to place, across the top of what is left of the window,
+    // over the view, whatever form is edited (see `palette`).
+    let bar = egui::Panel::top("bricks to place").show_inside(ui, |ui| crate::palette::show(ui, state));
+    state.view_top = bar.response.rect.bottom();
     dropped_form(ui, state);
     asked.place = crate::palette::dropped(ui, state);
+    // (after the drop, which takes what was carried when it is let go)
+    asked.carrying = crate::palette::carried(ui, state);
     asked
+}
+
+/// The plane a dragged dot, or a dragged brick, keeps to, named `label`.
+/// One control for both: the drag of a form's dot and of a placed brick
+/// go by the same lock (`State::lock`).
+pub(crate) fn lock_choice(ui: &mut Ui, state: &mut State, label: &str) {
+    let lock_name = |l: Lock| match l {
+        Lock::Free => "Facing the camera",
+        Lock::Axis(0) => "Keep X (move in Y and Z)",
+        Lock::Axis(1) => "Keep Y (move in X and Z)",
+        Lock::Axis(_) => "Keep Z (move in X and Y)",
+    };
+    helped(ui, help("dots_move"), |ui| {
+        ComboBox::from_label(label).selected_text(lock_name(state.lock)).show_ui(ui, |ui| {
+            let locks = [Lock::Free, Lock::Axis(0), Lock::Axis(1), Lock::Axis(2)];
+            for n in in_order(&locks.map(lock_name), 0) {
+                ui.selectable_value(&mut state.lock, locks[n], lock_name(locks[n]));
+            }
+        })
+        .response
+    });
 }
 
 /// The workspace's forms: which is being edited, and adding and removing them.
@@ -1910,7 +1943,7 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
 /// in the frame the wheel opened, and the wheel shut as soon as it was
 /// clicked open (the user, 2026-11-18).
 /// https://docs.rs/egui/latest/egui/containers/popup/struct.Popup.html#method.id
-fn colour_button(ui: &mut Ui, colour: &mut crate::paint::Rgba) -> egui::Response {
+pub(crate) fn colour_button(ui: &mut Ui, colour: &mut crate::paint::Rgba) -> egui::Response {
     use egui::ecolor::Hsva;
     use egui::widgets::color_picker::{color_edit_button_hsva, Alpha};
     let copied = egui::Id::new("copied colour");
@@ -2039,7 +2072,15 @@ fn dropped_form(ui: &mut Ui, state: &mut State) {
         return;
     }
     // taken whether or not it lands on the view, so that it is not left
-    // hanging on the pointer
+    // hanging on the pointer; and only if it is a saved form.
+    // `take_payload` empties the one slot egui has for what is carried
+    // before it looks at its type, so taken blind it threw away a brick
+    // carried from the palette, which this runs before: no brick dropped
+    // on the view was ever placed (the user, 2026-11-18).
+    // https://docs.rs/egui/0.34.3/egui/struct.DragAndDrop.html#method.take_payload
+    if !egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) {
+        return;
+    }
     if let Some(dragged) = egui::DragAndDrop::take_payload::<Dragged>(ui.ctx()) {
         if pointer.is_some_and(|p| p.x > state.panel_right) {
             open_saved(state, &dragged.folder, &dragged.name, true);
