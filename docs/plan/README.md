@@ -24,7 +24,7 @@ user has judged its pictures.
 | 2. Removals | Done | MarkovJunior, `wfc.rs`, `generate/`, the mesh trial and the import pane removed; the furniture styles and eight kinds removed; saves record their version and any other is refused | be55a2b to 9cf6028, d1bb7d9 |
 | 3. Codebase audit | Done | the audit (audit-core.md, audit-editor.md) and its six editor fixes and core half | 4344e7f, 0cb74bd to d84048e, 1821bb6 |
 | 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
-| 5. Fixes and organisation | In progress, branch `fixes` | done: the Randomize timing test, maze defaults, trunk feet, small reeds round a lawn's water, the Landscape form (saves now version 3), plant categories with the Potted move and bare pots. Left: the Bézier merge with the Conic arch, thicker hedges, willow, date palm and birch put back, the oak's shelf, the maze footpath | see `docs/plan/phase5-handover.md` on `fixes` |
+| 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
 | 6. Pole, round and octagonal bricks | Not started | | |
 | 7. New content | Not started | | |
 | 8. Prefab paste, then aligned grids stage 1 | Not started | | |
@@ -43,6 +43,7 @@ Work done alongside the phases, at the user's request:
 | The colour wheel no longer closes as it opens | Done | 5bcdb14 |
 | A blend or stripes shown on a form of any size | Done | 2324a07 |
 | A glazed box: a hollow glass box with a pane set into each face, and an optional solid floor | Done | 59dcb22 |
+| Colours with alpha, written as the game's glass; blend fades alpha; the glass texture's Transparency slider gone | Done | eee3ad3 |
 | Back faces culled, tiles out of view skipped, glass seen through one face a brick | Done | 0c33918 |
 | The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
 | Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
@@ -54,9 +55,6 @@ Waiting on the user:
 - When the arch's legs are built (phase 7): whether a glazed arch's legs
   offer classical columns, and whether a plinth under a glazed wall is
   plain frame (glass.md).
-- Phase 5's pictures once its last items are done, and its open questions:
-  the colour of the reed heads, whether Fungi is listed while empty, and
-  whether a separate "Bare pot" kind is wanted.
 - Before phase 6: where a fixed brick and a resizable one fit equally,
   which the exporter uses (question 30).
 - Before phase 7: the chandelier's lights, drops and Brass design
