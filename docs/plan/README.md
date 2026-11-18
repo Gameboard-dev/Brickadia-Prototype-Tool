@@ -62,6 +62,16 @@ blueprints work within them and do not reopen them.
 - **Bézier** leaves the menu as a form. A three-point arch type takes its
   place for arch heads, and multi-point Bézier becomes a mode of Spline.
   Old saves keep loading (architecture.md §3).
+- **Hedge becomes a texture** (the user, 2026-11-18), in the Texture
+  list beside the patterns, for any form with a solid: a hedge along a
+  Spline or Arc in place of the Hedge plant, a clipped box on a Cube, a
+  topiary ball on a Sphere, an arch of hedge, a hedged ring or disc, and a
+  maze's walls. It is grown by the code that already grows hedge over an
+  arch and a maze (`core/src/tree/over.rs`), which takes any distance
+  function. The Hedge plant leaves the Plant form, and the maze's own
+  Hedge tick becomes the Hedge texture; its colour sets and its density,
+  berries and seed move with it. A follow-up to phase 5, by a fresh agent
+  once phase 5's own items are merged.
 - **Pillar** is a new form with variants, each kept only where it is
   clearly distinct in bricks.
 - **Arch** gets a tick that runs pillars from its two feet down to the
