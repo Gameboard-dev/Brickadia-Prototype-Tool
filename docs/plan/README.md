@@ -219,23 +219,20 @@ three-point arch's dots.
 
 - **Size:** any width and height, set by the furniture box; the box's depth
   is the glass's thickness.
-- **Head:** procedural, shaped like the arch by control points and
-  sliders, not chosen from a list (the user, 2026-11-18). The head is the
-  three-point conic of architecture.md §3: the two springings and a
-  control point, with a weight. Moving the point and the weight gives
-  every head the user and the plan named, and those between:
-
-  | Head | Control point | Weight |
-  |---|---|---|
-  | Flat | on the line between the springings | any |
-  | Gabled (two straight slopes meeting at a point) | above the middle | very high |
-  | Round or elliptical arch | above the middle | below 1 |
-  | Pointed (lancet) | above the middle, two conics meeting at the apex | the Pointiness slider |
-  | Lean-to (one slope) | above one springing | very high |
-  | Shouldered (corners cut) | not one conic: open question | |
-
-  So the window is drawn with the arch's dots in the view, as an arch is,
-  and the furniture box sets only its depth.
+- **Head:** built by the Arch form's own code, not by a curve of the
+  window's own (the user, 2026-11-18). The head is the path
+  `brickloft_core::curves::arch` returns for the two springings, the arch
+  type and the rise, so every head the Arch form can make, the window can
+  have: Round, Pointed, Triangular (a gable), Elliptical, Parabolic and
+  Catenary, and any arch type added to the Arch form later. The arch's
+  dots (its two feet and its crown) are shown in the view and dragged as
+  on an arch, and the furniture box sets only the window's depth.
+  - A **flat** head is the window with no arch: a Head tick, off.
+  - The **shouldered** and **lean-to** heads are not arch types, so the
+    window does not have them unless they are added to the Arch form.
+    That closes the earlier open question of the shouldered head.
+  - If the planned three-point conic arch (architecture.md §3) is added to
+    the Arch form, the window gains it with no work of its own.
 - **Lattice density:** a slider for the lead cames, saddle bars, armature
   and, in an arched head, the tracery.
 - **Glass:** transparent and coloured, in the game's glass material, with
@@ -335,6 +332,25 @@ The user measured the player in the game:
 The code and victorian-mansion.md assumed about 30 cells. Furniture sizes,
 the maze and the mansion's scale take 25 from now on. A step's height and
 the steepest walkable slope (question 38) are still to be measured.
+
+### The user's new example prefabs
+
+The user built these in the game as models to match (2026-11-18). They
+are in `Brickadia/New Examples/`.
+
+| Prefab | Bricks | What it is built from | For |
+|---|---|---|---|
+| `Windowed.brz` | 2,120 | microbricks and wedges: 1,151 glass, 939 plastic, 30 metallic | the Glass texture (with the glass agent) |
+| `Circular Window.brz` | 205 | microbricks, wedges and corner wedges, one `PB_DefaultPole` (4×4×1), all plastic | the Glass texture; the pole (phase 8) |
+| `Creeping Vine.brz` | 224 | `B_Branch`, `B_Fern`, `B_Flower`, `B_Small_Flower`, round and octagonal plates | a climbing plant (phase 5, plants) |
+| `Smaller Flowers.brz` | 94 | `B_Small_Flower`, `B_Fern`, micro wedges | smaller flowers (phase 5) |
+| `Smaller Pond Reeds.brz` | 154 | micro wedges only | smaller reeds (phase 5) |
+| `Smaller Sunflowers.brz` | 120 | `B_Small_Flower`, `B_Fern`, `B_Branch`, microbricks and wedges | smaller sunflowers (phase 5) |
+| `Styled Bench.brz` | 172 | microbricks and wedges | the bench's look (phase 6, furniture) |
+
+The flower, fern and branch bricks are fixed-size game bricks: they can be
+placed and turned but not resized, so a plant built from them keeps their
+sizes.
 
 ### Worktrees
 
@@ -535,9 +551,24 @@ of phase 1" above.
 
 ### Before phase 8: pole, round and hexagonal bricks
 
-29. **The asset names and size rules** of the pole, the round plate and any
-    hexagonal brick, looked up with the user. Is there a hexagonal brick, or
-    was the octagonal plate meant?
+29. **The asset names and size rules.** The user put one of each new
+    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
+    (2026-11-18). Read from it:
+
+    | Kind | Assets | Size |
+    |---|---|---|
+    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
+    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
+    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
+    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
+
+    - No hexagonal brick is in the file. The octagonal bricks are taken to
+      be what "hexagonal" meant; to confirm with the user.
+    - The two rounded microbricks are procedural, so a leg or post of any
+      size can be rounded with them, where the fixed round bricks fit only
+      a seat or a foot (the research note above).
+    - The size of each fixed brick in microbricks is still to be measured,
+      for example by placing it beside microbricks in the game.
 30. **A basic brick or a procedural one:** where both fit exactly, should
     the exporter prefer the basic brick?
 
