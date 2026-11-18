@@ -1606,6 +1606,33 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
     }
 }
 
+/// One colour of a form: a button that opens the colour wheel when
+/// clicked, and a menu to copy the colour or paste one when right-clicked.
+///
+/// The menu has an id of its own. egui gives the wheel the id of the
+/// button with "popup" added, and a context menu takes the same one by
+/// default (`Popup::default_response_id`, egui 0.34), so the two were one
+/// pop-up to egui: the menu, not opened by a right click, closed it again
+/// in the frame the wheel opened, and the wheel shut as soon as it was
+/// clicked open (the user, 2026-11-18).
+/// https://docs.rs/egui/latest/egui/containers/popup/struct.Popup.html#method.id
+fn colour_button(ui: &mut Ui, colour: &mut [u8; 3]) -> egui::Response {
+    let copied = egui::Id::new("copied colour");
+    let button = ui.color_edit_button_srgb(colour);
+    egui::Popup::context_menu(&button).id(button.id.with("copy or paste")).show(|ui| {
+        if ui.button("Copy colour").clicked() {
+            ui.data_mut(|data| data.insert_temp(copied, *colour));
+            ui.close();
+        }
+        let held: Option<[u8; 3]> = ui.data(|data| data.get_temp(copied));
+        if ui.add_enabled(held.is_some(), egui::Button::new("Paste colour")).clicked() {
+            *colour = held.unwrap_or(*colour);
+            ui.close();
+        }
+    });
+    button
+}
+
 /// How the form being edited is coloured.
 fn colours(ui: &mut Ui, state: &mut State) {
     let before = state.paint.clone();
@@ -1637,20 +1664,9 @@ fn colours(ui: &mut Ui, state: &mut State) {
         // it on the other, from the menu a right click on either opens.
         // The copied colour is kept in the panel's own memory and not on
         // the system clipboard, which holds the last prefab copied.
-        let copied = egui::Id::new("copied colour");
         ui.horizontal_wrapped(|ui| {
             for colour in paint.colours.iter_mut().take(most) {
-                ui.color_edit_button_srgb(colour).context_menu(|ui| {
-                    if ui.button("Copy colour").clicked() {
-                        ui.data_mut(|data| data.insert_temp(copied, *colour));
-                        ui.close();
-                    }
-                    let held: Option<[u8; 3]> = ui.data(|data| data.get_temp(copied));
-                    if ui.add_enabled(held.is_some(), egui::Button::new("Paste colour")).clicked() {
-                        *colour = held.unwrap_or(*colour);
-                        ui.close();
-                    }
-                });
+                colour_button(ui, colour);
             }
             if most > 1 && paint.colours.len() < most && told(ui.small_button("+"), help("colour_more")).clicked() {
                 paint.colours.push([230, 230, 230]);
@@ -1940,6 +1956,36 @@ mod tests {
                     assert_eq!(explain_line(ui, &line.response, "what it does").is_some(), on);
                 });
             });
+        }
+    }
+
+    #[test]
+    // (the windowless way of running egui, as in the tests above)
+    #[allow(deprecated)]
+    fn a_colour_button_opens_its_wheel_on_a_click_and_its_menu_on_a_right_click() {
+        // A colour button clicked, and some frames after; then the same for
+        // a right click. The wheel shut in the frame it opened (the bug),
+        // because the copy-and-paste menu shared its pop-up's id.
+        for (button, opened) in [(egui::PointerButton::Primary, "the colour wheel"), (egui::PointerButton::Secondary, "the copy-and-paste menu")] {
+            let context = egui::Context::default();
+            let mut colour = [10, 20, 30];
+            let mut at = None;
+            let mut open = Vec::new();
+            for frame in 0..8 {
+                let mut input = egui::RawInput::default();
+                if let Some(rect) = at {
+                    let pos = egui::Rect::center(&rect);
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    if frame == 3 || frame == 4 {
+                        input.events.push(egui::Event::PointerButton { pos, button, pressed: frame == 3, modifiers: Default::default() });
+                    }
+                }
+                let _ = context.run(input, |context| {
+                    egui::SidePanel::left("panel").show(context, |ui| at = Some(colour_button(ui, &mut colour).rect));
+                });
+                open.push(egui::Popup::is_any_open(&context));
+            }
+            assert_eq!(open, [false, false, false, false, true, true, true, true], "{opened} did not open, or did not stay open");
         }
     }
 
