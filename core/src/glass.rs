@@ -250,6 +250,23 @@ pub fn intensity(alpha: u8) -> u8 {
     if CLEARER_AT_HIGHER { clear } else { 10 - clear }
 }
 
+/// The reverse of [`intensity`]: an alpha the game's glass at `intensity`
+/// (0 to 10) is written from, so that a pane pasted from the game comes in
+/// as a colour with alpha and goes out as the same glass. Never 255, which
+/// would be plastic: glass not seen through is 254.
+pub fn alpha_for(intensity: u8) -> u8 {
+    let clear = if CLEARER_AT_HIGHER { intensity.min(10) } else { 10 - intensity.min(10) } as u32;
+    (255 - (clear * 255 + 5) / 10).min(254) as u8
+}
+
+#[test]
+fn every_intensity_comes_back_from_its_alpha() {
+    for i in 0..=10 {
+        assert_eq!(intensity(alpha_for(i)), i);
+        assert!(alpha_for(i) < 255);
+    }
+}
+
 /// Whether a form is one glass is laid on: a sphere (a dome, a segment),
 /// an arch, a box and a circle. Other forms take no notice of their glass.
 pub fn suits(form: Form) -> bool {

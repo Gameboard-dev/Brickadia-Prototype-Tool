@@ -76,11 +76,15 @@ pub enum Form {
     /// names, `radius` from the middle of its box to each end of its
     /// longest side; `fill` for solid, or a shell `thick` through
     Imported,
+    /// Game bricks placed one at a time, each where it was put: `bricks`
+    /// (see [`crate::bricks`]). Nothing is fitted; its one point is not
+    /// read. It joins nothing and nothing joins it (the user, 2026-11-18).
+    Bricks,
 }
 
 /// Every form, the arch standing for all its types and the spline for both
 /// its modes (`Form::Bezier` is its Bézier mode).
-pub const FORMS: [Form; 13] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported];
+pub const FORMS: [Form; 14] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported, Form::Bricks];
 
 /// How automatic mode chooses a form's brick size (see `build_upright`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +169,7 @@ impl Form {
             Form::Furniture => ("furniture", 1, Always1, false),
             Form::Maze => ("maze", 1, Finest, false),
             Form::Imported => ("imported", 1, Budget, false),
+            Form::Bricks => ("bricks", 1, Always1, false),
         };
         FormFacts { word, points, sizing, flat }
     }
@@ -314,6 +319,13 @@ pub struct Spec {
     pub maze: crate::maze::Maze,
     /// Which mesh a `Form::Imported` is, and how it is fitted (see [`crate::mesh`]). Other forms take no notice of it.
     pub import: crate::mesh::Import,
+    /// The bricks of a `Form::Bricks` (see [`crate::bricks`]). Other forms
+    /// take no notice of them. Shared and not copied: everything that
+    /// remembers a form (undo every frame, the view's notes of what it
+    /// drew) clones its spec, and a pasted prefab may be a hundred
+    /// thousand bricks. Two specs that share the list compare equal at
+    /// once (`Arc`'s `PartialEq` checks the pointer first for `Eq` types).
+    pub bricks: std::sync::Arc<Vec<crate::bricks::Brick>>,
 }
 
 impl Default for Spec {
@@ -354,6 +366,7 @@ impl Default for Spec {
             furniture: crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase),
             maze: crate::maze::Maze::default(),
             import: crate::mesh::Import { colours: crate::mesh::form::USUAL_COLOURS, ..crate::mesh::Import::default() },
+            bricks: Default::default(),
             simplify: 0.0,
             grain: 1,
             budget: 2500,
@@ -539,6 +552,12 @@ pub fn build_with(spec: &Spec, measured: bool, threads: Threads) -> Result<Built
 /// [`build_with`], with why it failed as a [`BuildError`] and not as words:
 /// for a caller that does something different by why.
 pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, BuildError> {
+    // Placed bricks are what they are: nothing to fit, turn or measure.
+    if spec.form == Form::Bricks {
+        let bricks = crate::bricks::cells(&spec.bricks);
+        let solid = bricks.iter().map(CellBrick::volume).sum();
+        return Ok(Built { bricks, solid, grain: 1, ..Built::default() });
+    }
     let mut built = build_upright(spec, measured, threads)?;
     let turn = Turn::of(&spec.snapped());
     if !turn.is_none() {
@@ -1646,6 +1665,8 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             check_size(&[(hi.x - lo.x) as i64, (hi.y - lo.y) as i64, (hi.z - lo.z) as i64])?;
             Ok((Solid::Maze(Box::new(walls)), Vec::new()))
         }
+        // (nothing is fitted to placed bricks, and they join nothing: see `try_build`)
+        Form::Bricks => Err("placed bricks are not a solid to fit".into()),
         Form::Imported => Ok((Solid::Mesh(Box::new(crate::mesh::Stood::new(&spec.import, need()?[0], spec.radius, (!spec.fill).then_some(spec.thick))?)), Vec::new())),
         Form::Tree => {
             let foot = need()?[0];

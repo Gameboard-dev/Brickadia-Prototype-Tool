@@ -40,7 +40,7 @@
 //! |---|---|---|
 //! | [`Piece::Pole`] | `PB_DefaultPole` | any: x and y across (they may differ), z along |
 //! | [`Piece::Round`] | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | 5 or 10 across, 6 tall or a plate 2 |
-//! | [`Piece::Octo`] | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo` | cubes of 5 and 10, a plate 5 by 5 by 2 |
+//! | [`Piece::Octo`] | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo`, `B_2x2F_Octo` | cubes of 5 and 10, plates 5 by 5 and 10 by 10, 2 tall |
 //! | [`Piece::Elbow`] | `B_1x_Octo_90Deg`, `B_2x_Octo_90Deg` | cubes of 5 and 10 |
 //! | [`Piece::Tee`] | `B_1x_Octo_T`, `B_2x_Octo_T` | cubes of 5 and 10 |
 //! | [`Piece::Converter`] | `B_2x2F_Octo_Converter_Inv` | 10 by 10 by 2 |
@@ -227,7 +227,7 @@ const fn fixed(name: &'static str, piece: Piece, size: [i32; 3]) -> Asset {
 }
 
 /// Every brick of this module the editor writes, and reads back.
-pub const ASSETS: [Asset; 15] = [
+pub const ASSETS: [Asset; 16] = [
     Asset { name: "PB_DefaultPole", piece: Piece::Pole, size: None },
     fixed("B_1x1_Round", Piece::Round, [5, 5, 6]),
     fixed("B_1x1F_Round", Piece::Round, [5, 5, 2]),
@@ -236,6 +236,7 @@ pub const ASSETS: [Asset; 15] = [
     fixed("B_1x_Octo", Piece::Octo, [5, 5, 5]),
     fixed("B_2x_Octo", Piece::Octo, [10, 10, 10]),
     fixed("B_1x1F_Octo", Piece::Octo, [5, 5, 2]),
+    fixed("B_2x2F_Octo", Piece::Octo, [10, 10, 2]),
     fixed("B_1x_Octo_90Deg", Piece::Elbow, [5, 5, 5]),
     fixed("B_2x_Octo_90Deg", Piece::Elbow, [10, 10, 10]),
     fixed("B_1x_Octo_T", Piece::Tee, [5, 5, 5]),
@@ -604,6 +605,7 @@ mod tests {
             "B_1x_Octo" | "B_1x_Octo_90Deg" | "B_1x_Octo_T" => [5, 5, 5],
             "B_2x_Octo" | "B_2x_Octo_90Deg" | "B_2x_Octo_T" => [10, 10, 10],
             "B_1x1F_Octo" => [5, 5, 2],
+            "B_2x2F_Octo" => [10, 10, 2],
             "B_2x2F_Octo_Converter_Inv" => [10, 10, 2],
             _ => return None,
         })
