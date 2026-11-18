@@ -861,7 +861,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if spec.points.is_empty() {
                 // set down where the editor would set one down
-                let form = crate::state::form_index(spec.form);
+                let form = crate::state::Menu::of(spec.form);
                 let (points, weights) = crate::state::usual_points(form, crate::state::half_height(form, &spec));
                 spec.points = points;
                 if spec.weights.is_empty() {

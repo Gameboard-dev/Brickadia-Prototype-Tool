@@ -417,7 +417,7 @@ mod tests {
         // saved before they had cliffs: one whose colours the user had taken
         // down to eight did not come back as it was saved.
         let mut state = crate::state::State::new();
-        state.form = crate::state::TREE;
+        state.form = crate::state::Menu::Plant;
         state.preset();
         state.usual_tree(brickloft_core::tree::Kind::Grass);
         let sets = crate::paint::palettes("grass");

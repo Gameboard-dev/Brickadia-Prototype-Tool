@@ -525,12 +525,12 @@ fn settle(state: &mut crate::state::State) {
 #[test]
 fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name() {
     use crate::paint::Mode;
-    use crate::state::{State, IMPORTED};
+    use crate::state::{Menu, State};
     let from = scratch("editor");
     let path = from.join("painted ball.glb");
     std::fs::write(&path, glb(&made::painted_ball(16).parts(30.0))).unwrap();
     let mut state = State::new();
-    state.form = IMPORTED;
+    state.form = Menu::Imported;
     state.preset();
     // (at single microbricks, where a smaller size is fewer bricks: left to the budget, a larger model is fitted in larger bricks)
     state.spec.grain = 1;
@@ -597,7 +597,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     let mut state = State::new();
     let before = state.others.len();
     state.open_mesh(&path.display().to_string(), true);
-    assert_eq!((state.form, state.others.len(), state.spec.import.name.as_str()), (IMPORTED, before + 1, name.as_str()));
+    assert_eq!((state.form, state.others.len(), state.spec.import.name.as_str()), (Menu::Imported, before + 1, name.as_str()));
     // (and built behind the window like any mesh, though the form it took the place of was quick to build)
     assert!(state.built.bricks.is_empty() && !state.refresh_behind(|| 0.0) && state.fitting());
     settle(&mut state);
@@ -612,7 +612,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
 #[test]
 fn a_program_driving_the_editor_names_a_mesh_in_the_folder_and_can_name_nothing_else() {
     use crate::mcp::apply;
-    use crate::state::{State, IMPORTED};
+    use crate::state::{Menu, State};
     let from = scratch("mcp");
     let path = from.join("lumpy.ply");
     std::fs::write(&path, ply(&made::rainbow_ball(12).parts(20.0), true)).unwrap();
@@ -635,7 +635,7 @@ fn a_program_driving_the_editor_names_a_mesh_in_the_folder_and_can_name_nothing_
     assert!(state.others.is_empty());
     // by its name it is added, at the size the editor opens one at, filled, in its own colours, and built
     let added: Value = serde_json::from_str(&apply(&mut state, "add_form", &json!({ "settings": { "form": "imported", "import": name } }), || 0.0).unwrap()).unwrap();
-    assert_eq!((state.form, state.spec.radius, state.spec.fill, state.others.len()), (IMPORTED, crate::state::USUAL_MESH_RADIUS, true, 1));
+    assert_eq!((state.form, state.spec.radius, state.spec.fill, state.others.len()), (Menu::Imported, crate::state::USUAL_MESH_RADIUS, true, 1));
     assert!(added["forms"][0]["bricks"].as_u64() > Some(100) && added["forms"][0]["settings"]["import"] == format!("{name},z,smoothed,0,12,0").as_str(), "{}", added["forms"][0]);
     assert_eq!((state.paint.mode, state.paint.colours.len(), state.built.shades.len()), (crate::paint::Mode::Pattern, 12, state.built.bricks.len()));
     // changed: cubes alone, four colours, and its paint follows
@@ -667,16 +667,16 @@ fn which_way_is_up_is_told_from_a_mesh_a_network_made_and_else_from_what_it_stan
 
 #[test]
 fn a_mesh_dropped_or_pasted_is_a_new_form_whichever_form_is_edited_and_another_file_is_refused() {
-    use crate::state::{State, CUBE, IMPORTED};
+    use crate::state::{Menu, State};
     let from = scratch("take");
     let path = from.join("ball.ply");
     std::fs::write(&path, ply(&ball(), true)).unwrap();
     let mut state = State::new();
-    state.form = CUBE;
+    state.form = Menu::Cube;
     state.preset();
     state.take_file(&path);
     // the cube stays, and the mesh is a form beside it, being edited
-    assert_eq!((state.form, state.others.len()), (IMPORTED, 1));
+    assert_eq!((state.form, state.others.len()), (Menu::Imported, 1));
     assert!(state.alert.is_none() && !state.spec.import.name.is_empty());
     let text = from.join("notes.txt");
     std::fs::write(&text, "not a mesh").unwrap();

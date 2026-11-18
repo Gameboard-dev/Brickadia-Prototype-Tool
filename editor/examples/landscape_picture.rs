@@ -17,7 +17,7 @@
 use brickloft_core::spec::{Form, Spec};
 use brickloft_core::tree::{Kind, Tree};
 use brickloft_core::DVec3;
-use brickloft_editor::state::{State, TREE};
+use brickloft_editor::state::{Menu, State};
 
 #[path = "support/canvas.rs"]
 mod canvas;
@@ -37,7 +37,7 @@ fn main() {
     let (turn, tilt, zoom, set) = (number(5, 35.0).to_radians(), number(6, 35.0).to_radians(), number(7, 1.0), number(8, 0.0) as usize);
     // a lawn with square corners, as one laid out in the editor by its four dots
     let mut state = State::new();
-    state.form = TREE;
+    state.form = Menu::Plant;
     state.preset();
     state.usual_tree(Kind::Grass);
     let corner = |x: f64, y: f64| DVec3::new(x + 0.5, y + 0.5, 0.5);

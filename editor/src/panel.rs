@@ -1,7 +1,7 @@
 //! The side panel: every setting of the form that is not a handle in the view.
 
 use crate::paint::{Mode, MODES};
-use crate::state::{Cut, Lock, State, ARCH, ARCHES, BEZIER, CIRCLE, CUBE, FORMS, FURNITURE, IMPORTED, MAZE, PYRAMID, REVOLVE, SPHERE, SPLINE, TREE};
+use crate::state::{Cut, Lock, Menu, State, ARCHES};
 use brickloft_core::shapes::{shape_info, Kind};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
@@ -267,10 +267,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
 
         let before = state.form;
         helped(ui, help("form"), |ui| {
-            ComboBox::from_label("Form").selected_text(FORMS[state.form]).show_ui(ui, |ui| {
+            ComboBox::from_label("Form").selected_text(state.form.name()).show_ui(ui, |ui| {
                 // (not Imported: a mesh is opened by dropping or pasting its file, and its form is then editable like any other)
-                for (i, name) in FORMS[..IMPORTED].iter().enumerate() {
-                    ui.selectable_value(&mut state.form, i, *name);
+                for menu in Menu::OFFERED {
+                    ui.selectable_value(&mut state.form, menu, menu.name());
                 }
             })
             .response
@@ -280,7 +280,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             // a tree's colours are for a tree's parts: they go when it does (and a maze's with the maze)
             // (and a bookcase's for its wood and its books)
             // (and a mesh's for the mesh)
-            if matches!(before, TREE | FURNITURE | MAZE | IMPORTED) && state.paint.mode == Mode::Pattern {
+            if before.laid_out() && state.paint.mode == Mode::Pattern {
                 state.paint = crate::paint::Paint::default();
             }
             state.preset();
@@ -318,23 +318,23 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         ui.separator();
 
         let arch_feet = state.has_rise();
-        if state.form == TREE {
+        if state.form == Menu::Plant {
             tree(ui, state, largest);
         }
-        if state.form == FURNITURE {
+        if state.form == Menu::Furniture {
             furniture(ui, state, largest);
         }
-        if state.form == MAZE {
+        if state.form == Menu::Maze {
             maze(ui, state, largest);
         }
-        if state.form == IMPORTED {
+        if state.form == Menu::Imported {
             crate::import::panel::show(ui, state, largest);
         }
         let unblended = state.unblended();
         let s = &mut state.spec;
-        let is_curve = state.form <= BEZIER;
+        let is_curve = state.form.curve();
         match state.form {
-            ARCH if arch_feet => {
+            Menu::Arch if arch_feet => {
                 // said where it applies: the cause is not to be guessed from the bricks
                 let (a, b) = (s.points[0], s.points[s.points.len() - 1]);
                 if a.x != b.x && a.y != b.y {
@@ -355,7 +355,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     s.rise = None;
                 }
             }
-            ARCH => {
+            Menu::Arch => {
                 if s.points.len() == 3 {
                     ui.label("The arc through its three points.");
                     helped(ui, help("whole_circle"), |ui| ui.checkbox(&mut s.closed, "Whole circle"));
@@ -363,10 +363,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     ui.label(format!("The curve through its {} points.", s.points.len()));
                 }
             }
-            SPLINE => {
+            Menu::Spline => {
                 helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
             }
-            CIRCLE => {
+            Menu::Circle => {
                 helped(ui, help("facing"), |ui| {
                     ComboBox::from_label("Facing").selected_text(["X", "Y", "Z (flat)"][s.plane.min(2)]).show_ui(ui, |ui| {
                         for (i, name) in ["X", "Y", "Z (flat)"].iter().enumerate() {
@@ -388,7 +388,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 // (none across its plane: a change of Facing would otherwise leave the stretch it had within the old plane across the new one)
                 s.stretch[s.plane.min(2)] = 1.0;
             }
-            CUBE => {
+            Menu::Cube => {
                 // Its three lengths in microbricks, as it is built. The
                 // form keeps half a side and a stretch along each axis
                 // (see `brickloft_core::spec::Form::Cube`), and a slider
@@ -409,14 +409,14 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     }
                 }
             }
-            BEZIER => {
+            Menu::Bezier => {
                 ui.label("Pull of each point (higher draws the curve closer):");
                 s.weights.resize(s.points.len(), 1.0);
                 for (i, w) in s.weights.iter_mut().enumerate() {
                     helped(ui, help("bezier_pull"), |ui| ui.add(Slider::new(w, 0.1..=8.0).logarithmic(true).text(format!("point {}", i + 1))));
                 }
             }
-            SPHERE => {
+            Menu::Sphere => {
                 ui.label("Stretch:");
                 for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
                     helped(ui, help("stretch"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
@@ -434,9 +434,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     helped(ui, help("segment_to"), |ui| ui.add(Slider::new(&mut state.segment.1, -largest..=largest).step_by(0.5).text("to height")));
                 }
             }
-            _ => {}
+            // (a pyramid's and a circle's sizes follow; a revolve is its profile's dots, and a form laid out has its own controls above)
+            Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => {}
         }
-        if state.form == PYRAMID {
+        if state.form == Menu::Pyramid {
             ui.label("Stretch:");
             for (axis, name) in ["X", "Y"].iter().enumerate() {
                 helped(ui, help("stretch"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
@@ -448,37 +449,34 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 s.rise = Some(height);
             }
         }
-        if matches!(state.form, CIRCLE | SPHERE | PYRAMID) {
+        if state.form.one_radius() {
             // A size beyond the slider's reach (set by Ctrl + scroll, or
             // before the reach was lowered) is left as it is: the slider
             // would otherwise put it back to its own top value every frame.
-            let name = match state.form {
-                PYRAMID => "Half its base",
-                _ => "Radius",
-            };
+            let name = if state.form == Menu::Pyramid { "Half its base" } else { "Radius" };
             helped(ui, help("radius"), |ui| ui.add(Slider::new(&mut s.radius, 0.5..=largest).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(name)));
         }
 
         ui.separator();
         // Fill means different things to a curve and to a solid, so say which
         match state.form {
-            SPHERE => {
+            Menu::Sphere => {
                 helped(ui, help("solid_sphere"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a hollow shell)"));
             }
-            REVOLVE => {
+            Menu::Revolve => {
                 helped(ui, help("solid_revolve"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a shell along the profile)"));
             }
-            PYRAMID => {
+            Menu::Pyramid => {
                 helped(ui, help("solid_pyramid"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a hollow tent)"));
             }
             // (no round tube: see `brickloft_core::spec::Form::Cube`)
-            CUBE => {
+            Menu::Cube => {
                 helped(ui, help("solid_cube"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a hollow box or a frame)"));
             }
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
-            TREE | FURNITURE | MAZE | IMPORTED => {}
-            _ => {
+            Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => {}
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => {
                 helped(ui, help("fill_curve"), |ui| ui.checkbox(&mut s.fill, "Fill the area the curve encloses"));
                 helped(ui, help("round_tube"), |ui| ui.checkbox(&mut s.tube, "Round tube instead of a flat band"));
             }
@@ -491,22 +489,22 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 hint(ui, help("tube_section"));
             });
         }
-        let wall = match state.form {
-            SPHERE | REVOLVE | PYRAMID | CUBE | MAZE => "Wall thickness",
-            _ => "Thickness",
-        };
         // (a pyramid's wall is measured straight up, and only a hollow one has any; nor has a solid cube, nor any tree)
-        if !(matches!(state.form, PYRAMID | CUBE) && s.fill) && !matches!(state.form, TREE | FURNITURE | IMPORTED) {
+        let wall = match state.form {
+            Menu::Sphere | Menu::Revolve | Menu::Maze => Some("Wall thickness"),
+            Menu::Pyramid | Menu::Cube => (!s.fill).then_some("Wall thickness"),
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => Some("Thickness"),
+            Menu::Plant | Menu::Furniture | Menu::Imported => None,
+        };
+        if let Some(wall) = wall {
             helped(ui, help("thickness"), |ui| ui.add(Slider::new(&mut s.thick, 0.5..=largest).logarithmic(true).step_by(0.5).text(wall)));
         }
-        if is_curve || state.form == CUBE {
-            // (a cube's depth is one of its three lengths)
-            if state.form != CUBE {
-                helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
-            }
+        // (a cube's depth is one of its three lengths)
+        if is_curve {
+            helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
         }
         // (grass's added points are touches of a brush, each with a range of its own: see `tree`)
-        let brushed = state.form == TREE && s.tree.kind == brickloft_core::tree::Kind::Grass;
+        let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
         if !s.pulls.is_empty() && brushed {
             if ui.button(format!("Undo the last touch ({})", s.pulls.len())).clicked() {
                 s.pulls.pop();
@@ -524,7 +522,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             // said where it applies, since the difference is large and not obvious
             let across = s.plane.min(2);
-            if state.form == CIRCLE && s.pulls.iter().any(|(_, by)| by[across] != 0.0) {
+            if state.form == Menu::Circle && s.pulls.iter().any(|(_, by)| by[across] != 0.0) {
                 ui.label("A point pulled out of the circle's plane is built of sloped pieces where it was pulled, and is less smooth there than one pulled within the plane, more so the steeper it climbs. To tilt the whole circle, drag one of its rings.");
             }
         }
@@ -563,7 +561,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // (not a tree, which is no one's mirror image, nor a maze, which would then have two ways through; they can still be flipped)
         // (nor furniture: a bookcase's carcass is its own mirror image already, and its books are not meant to be)
         // (nor a mesh: it is fitted from its triangles, and half of it mirrored would be another mesh)
-        if !matches!(state.form, TREE | FURNITURE | MAZE | IMPORTED) {
+        if !state.form.laid_out() {
             ui.horizontal(|ui| {
                 ui.label("Mirror").on_hover_text(help("mirror"));
                 for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
@@ -717,7 +715,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
 fn workspace(ui: &mut Ui, state: &mut State) {
     ui.label("Workspace").on_hover_text(help("workspace"));
     let tilted = |spec: &brickloft_core::spec::Spec| if crate::state::on_own_grid(spec) { ", at an angle" } else { "" };
-    ui.label(format!("> {} (editing) on grid {}{}", FORMS[state.form], state.spec.on_grid + 1, tilted(&state.spec)));
+    ui.label(format!("> {} (editing) on grid {}{}", state.form.name(), state.spec.on_grid + 1, tilted(&state.spec)));
     let mut switch = None;
     for (k, item) in state.others.iter().enumerate() {
         let label = format!(" {} {} on grid {}{}", if item.picked { "+" } else { " " }, item.name(), item.spec.on_grid + 1, tilted(&item.spec));
@@ -771,10 +769,10 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // patterns that can be wrapped along a wall (see
     // `brickloft_core::maze::walls`), and one more, hedge, which is not a
     // pattern at all but is chosen in the same breath.
-    let walls = state.form == MAZE;
+    let walls = state.form == Menu::Maze;
     // (and an arch has it too: the same hedge, grown over the arch's own band)
-    let arch = state.form == ARCH;
-    if !(state.form <= BEZIER || state.form == CUBE || walls) {
+    let arch = state.form == Menu::Arch;
+    if !(state.form.curve() || state.form == Menu::Cube || walls) {
         return;
     }
     // A warm tint laid over whichever theme the panel is in, and the
@@ -1365,7 +1363,7 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     let s = &mut state.spec;
     // Its three sizes in microbricks, as a cube's are shown and for a
-    // cube's reason (see `CUBE` above). The width and the depth change
+    // cube's reason (see `Menu::Cube` above). The width and the depth change
     // about its middle. The height changes at its top: a bookcase stands
     // on a floor, and made taller about its middle it would sink into it.
     let snapped = s.snapped();
@@ -1527,7 +1525,7 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
 fn colours(ui: &mut Ui, state: &mut State) {
     let before = state.paint.clone();
     // (a plant's colours go up it: see below)
-    let plant = state.form == TREE;
+    let plant = state.form == Menu::Plant;
     let paint = &mut state.paint;
     let name = MODES.iter().find(|m| m.0 == paint.mode).map_or("", |m| m.1);
     helped(ui, help("colour_mode"), |ui| {
@@ -1719,7 +1717,7 @@ mod tests {
     fn the_panel_draws_every_pattern_on_every_curve_without_panicking() {
         // the panel drawn with no window, as it is every frame, for each form with each pattern chosen
         let styles = brickloft_core::pattern::STYLES.len();
-        for form in 0..4 {
+        for form in Menu::OFFERED.into_iter().filter(|form| form.curve()) {
             for choice in 0..styles + 2 {
                 let mut state = State::new();
                 state.form = form;
@@ -1753,7 +1751,7 @@ mod tests {
         for kind in brickloft_core::maze::KINDS {
             for choice in (0..styles + 3).filter(|choice| *choice != 1) {
                 let mut state = State::new();
-                state.form = MAZE;
+                state.form = Menu::Maze;
                 state.preset();
                 // (small, so that the hedge is quick)
                 (state.spec.radius, state.spec.thick, state.spec.rise) = (60.0, 6.0, Some(14.0));

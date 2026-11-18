@@ -115,13 +115,14 @@ fn d(p: Vec3) -> DVec3 {
 
 pub fn run() {
     // (on a cube: the plainest form there is, and the one new forms are added as)
-    run_form(state::CUBE, false);
+    run_form(state::Menu::Cube, false);
 }
 
-/// Open the editor on one of `state::FORMS`, by its place in that list.
+/// Open the editor on `form`, if it is one the menu offers (an Imported
+/// form is made by opening a mesh), or else on the form it starts with.
 /// `claude` opens it already listening for Claude (see `mcp`), which is
 /// otherwise switched on in the panel.
-pub fn run_form(form: usize, claude: bool) {
+pub fn run_form(form: state::Menu, claude: bool) {
     let window = match open_window() {
         Ok(window) => window,
         Err(e) => panic!("brickloft editor: could not open a WebGL2 window: {e}. A browser with WebGL2 (or a desktop with OpenGL 3.3) is needed."),
@@ -251,7 +252,7 @@ pub fn run_form(form: usize, claude: bool) {
     #[cfg(not(target_arch = "wasm32"))]
     let mut claude: Option<mcp::Server> = None;
     // (only a form the menu offers: an Imported form is made by opening a mesh)
-    if form < state::IMPORTED {
+    if state::Menu::OFFERED.contains(&form) {
         state.form = form;
         state.preset();
     }
