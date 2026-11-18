@@ -250,7 +250,7 @@ fn walls_stand_where_the_layout_says_and_the_way_through_is_open() {
 
 #[test]
 fn a_maze_is_the_same_bricks_on_any_number_of_threads() {
-    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 0, seed: 3, mortar: true, stagger: 50, upright: false, uneven: [30; 2] };
+    let mosaic = |style: usize| Mosaic { style, size: 2, bevel: false, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [30; 2] };
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
     let cobbles = crate::pattern::STYLES.iter().position(|s| s.name == "cobblestone").unwrap();
     let plain = spec(Maze { floor: 2, solution: true, ..maze(Kind::Theta, 4, 5) }, 64.0);
@@ -292,7 +292,7 @@ fn a_texture_colours_the_walls_and_never_moves_them() {
     };
     let shape = solid(&bare);
     for (n, style) in crate::pattern::STYLES.iter().enumerate() {
-        let mosaic = Mosaic { style: n, size: 2, bevel: true, border: 3, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [40; 2] };
+        let mosaic = Mosaic { style: n, size: 2, bevel: true, border: 3, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [40; 2] };
         let built = build(&Spec { mosaic: Some(mosaic), ..plain.clone() }).unwrap();
         assert!(solid(&built) == shape, "{}: the walls are not where they were", style.name);
         assert_eq!((built.solid, built.error), (bare.solid, bare.error), "{}", style.name);
@@ -306,7 +306,7 @@ fn a_texture_colours_the_walls_and_never_moves_them() {
 #[test]
 fn courses_of_bricks_run_level_round_every_ring() {
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
-    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [0; 2] };
+    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2] };
     let built = build(&Spec { mosaic: Some(mosaic), rise: Some(16.0), ..spec(maze(Kind::Theta, 4, 2), 64.0) }).unwrap();
     // At size 2 with mortar a course is 3 cells of brick and 1 of mortar
     // (`pattern::Masonry`). Laid along the walls, every fourth layer of
@@ -330,7 +330,7 @@ fn courses_of_bricks_run_level_round_every_ring() {
 #[test]
 fn where_two_walls_of_a_grid_cross_no_joint_is_smeared_across_the_corner() {
     let bricks = crate::pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap();
-    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [0; 2] };
+    let mosaic = Mosaic { style: bricks, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2] };
     let m = maze(Kind::Grid, 4, 3);
     let built = build(&Spec { mosaic: Some(mosaic), thick: 4.0, rise: Some(16.0), ..spec(m, 84.0) }).unwrap();
     let layout = laid(&m, 84.0, 4.0);

@@ -376,12 +376,13 @@ impl Setting for Mosaic {
     const LEAST: usize = 5;
     fn start(_: &str, _: usize) -> Result<Mosaic, ReadError> {
         // (the first five are always given; left out, the rest are as MCP documents them: mortar, every course moved by its own amount, level courses, pieces all alike)
-        Ok(Mosaic { style: 0, size: 2, bevel: false, border: 0, seed: 0, mortar: true, stagger: -1, upright: false, uneven: [0; 2] })
+        Ok(Mosaic { style: 0, size: 2, bevel: false, border: 0, seed: 0, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         let styles: Vec<(usize, &'static str)> = STYLES.iter().enumerate().map(|(i, s)| (i, s.name)).collect();
         let name = |style: usize| STYLES.get(style).map_or("", |s| s.name);
-        let (mut bricks, mut others) = (self.bevel && name(self.style) == "bricks", self.bevel && name(self.style) != "bricks");
+        // (the twelfth value is the one depth planks, cobblestone and bricks have past a bevel: planks' grooves, the others' sunk mortar)
+        let (mut bricks, mut others) = (self.bevel && name(self.style) == "bricks", (self.bevel && name(self.style) == "planks") || self.sunk);
         v.word("style", &mut self.style, &styles)?;
         v.whole("size", &mut self.size)?;
         v.flag("bevel", &mut bricks)?;
@@ -394,8 +395,10 @@ impl Setting for Mosaic {
         v.whole("uneven_across", &mut self.uneven[1])?;
         v.whole("0", &mut 0)?;
         v.flag("depth", &mut others)?;
-        // (only bricks are bevelled by the third, and only planks and cobblestone by the twelfth, whatever a save says)
-        self.bevel = (bricks && name(self.style) == "bricks") || (others && matches!(name(self.style), "planks" | "cobblestone"));
+        // (only bricks are bevelled by the third, planks grooved by the twelfth, and cobblestone and bricks given sunk mortar by it, whatever a save says; a brick sunk is not bevelled)
+        let masonry = matches!(name(self.style), "bricks" | "cobblestone");
+        self.sunk = others && masonry;
+        self.bevel = (bricks && name(self.style) == "bricks" && !self.sunk) || (others && name(self.style) == "planks");
         Ok(())
     }
     fn finish(self, _: usize) -> Result<Mosaic, ReadError> {

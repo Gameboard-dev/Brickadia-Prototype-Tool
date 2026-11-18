@@ -497,16 +497,20 @@ pub struct Mosaic {
     /// are: 2 is the usual, 1 half that, 4 twice it (medallions and the
     /// rug take no notice of it)
     pub size: i32,
-    /// Whether the pattern has depth, cut one cell into the form's top
-    /// face. What that is depends on the style, and there is one kind to
-    /// each: for bricks, the top cell of each slopes down to its edge all
-    /// round it (see [`Masonry`]); for planks, a groove between one row of
-    /// boards and the next; for cobblestone, the mortar lies a cell below
-    /// the stones (see [`lay_tiles`] for both). Medallions and a rug have
-    /// none.
+    /// Whether the pattern has a bevel or a groove, cut one cell into the
+    /// form's top face: for bricks, the top cell of each slopes down to its
+    /// edge all round it (see [`Masonry`]); for planks, a groove between
+    /// one row of boards and the next (see [`lay_tiles`]). Medallions, a
+    /// rug and cobblestone have none.
     pub bevel: bool,
     /// whether bricks or cobbles have a tile of mortar between them
     pub mortar: bool,
+    /// Whether the mortar between bricks or cobbles lies a cell below
+    /// them, so that they stand proud of it with flat tops and upright
+    /// sides (see [`lay_tiles`]). It needs mortar. On bricks it takes the
+    /// place of a bevel: a brick is bevelled or its mortar sunk, not both,
+    /// since both cut the same top cell.
+    pub sunk: bool,
     /// how far each course of bricks is moved along from the one before,
     /// as so many hundredths of a brick's length: 0 stacks the bricks in
     /// columns, 50 is the half-brick step of a running bond, and anything
@@ -1778,16 +1782,17 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
     // further down, sloping to the brick's edge, and everything else
     // stops a cell short of the wall's face. (A wall one cell deep has no
     // room for it.)
-    let wall = (style.drawn == Drawn::Bricks && settings.bevel && depth >= 2).then(|| Masonry::new(settings, false));
+    let wall = (style.drawn == Drawn::Bricks && settings.bevel && !settings.sunk && depth >= 2).then(|| Masonry::new(settings, false));
     // The depth the other two styles have. Planks: the last row of tiles
     // of every row of boards is one long ramp down to the next row, so
     // that each row stands a cell proud of the one beside it along a
     // straight shadow line, as lapped boards do. (It needs boards three
     // tiles broad or more. A board two tiles broad is then half ramp, and
     // a floor of them looked ribbed like corrugated iron, not boarded:
-    // at the usual size, 2, there are no grooves.) Cobblestone: the mortar's
-    // tiles have no top cell, so the stones stand a cell proud of it with
-    // upright sides. (It needs mortar to sink.)
+    // at the usual size, 2, there are no grooves.) Cobblestone and bricks
+    // with their mortar sunk: the mortar's tiles have no top cell, so the
+    // stones or bricks stand a cell proud of it, flat, with upright sides.
+    // (It needs mortar to sink.)
     //
     // Both are whole cells and ramps as long as a row, which is what a
     // bevel had to be cut down to before it looked clean (see
@@ -1797,7 +1802,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
     // other between boards was tried and takes a board two tiles broad
     // down to a ridge with no level top.
     let grooved = style.drawn == Drawn::Planks && settings.bevel && depth >= 2 && settings.size >= 3;
-    let sunk = style.drawn == Drawn::Cobbles && settings.bevel && depth >= 2 && settings.mortar;
+    let sunk = matches!(style.drawn, Drawn::Cobbles | Drawn::Bricks) && settings.sunk && depth >= 2 && settings.mortar;
     let low = depth - (wall.is_some() || grooved || sunk) as i32;
     let plain_colour = 0;
     let mut tiles = drawn(style.drawn, [across, down], &unbroken, settings, opts.threads);
@@ -2160,7 +2165,7 @@ mod tests {
         let whole_floor = fit_planar(&|x, y| disc(DVec2::new(x, y)), min, max, &Opts::default());
         for (style, named) in STYLES.iter().enumerate() {
             let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-            let settings = Mosaic { style, size: 2, bevel: false, border: 1, seed: 7, mortar: true, stagger: -1, upright: false, uneven: [0; 2] };
+            let settings = Mosaic { style, size: 2, bevel: false, border: 1, seed: 7, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] };
             let fit = lay_mosaic(&disc, &settings, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
             let name = named.name;
             assert_eq!(bricks.len(), shades.len(), "{name}");
@@ -2197,7 +2202,7 @@ mod tests {
             let name = named.name;
             let lay = |seed: u64| {
                 let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-                lay_mosaic(&floor, &Mosaic { style, size: 2, bevel: false, border: 1, seed, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
+                lay_mosaic(&floor, &Mosaic { style, size: 2, bevel: false, border: 1, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, 2, min, max, 0, 1, &Opts::default(), &mut bricks, &mut shades);
                 (bricks, shades)
             };
             for seed in [1, 5, 12] {
@@ -2231,7 +2236,7 @@ mod tests {
         // A rug 128 by 80: its main border is 8 tiles between guards of
         // 4, and both its sides are a whole number of swings of 8.
         let (across, down) = (128, 80);
-        let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+        let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
         let tile = |i: usize, j: usize| tiles[j * across + i];
         // Round a corner the frame is its own mirror image in the
         // corner's diagonal, which swaps a tile's top right and bottom
@@ -2254,7 +2259,7 @@ mod tests {
         assert_eq!(tile(63, 7)[1..], [ON_CUT, ON_CUT, 3], "the top side's middle");
         assert_eq!(tile(7, 39)[1..], [ON_CUT, ON_CUT, 3], "the left side's middle");
         // a side that is not a multiple of the border's breadth closes too
-        let tiles = drawn(Drawn::Rug, [120, 80], &vec![true; 120 * 80], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+        let tiles = drawn(Drawn::Rug, [120, 80], &vec![true; 120 * 80], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
         assert_eq!(tiles[7 * 120 + 59][1..], [ON_CUT, ON_CUT, 3], "the top side's middle, 120 across");
     }
 
@@ -2264,7 +2269,7 @@ mod tests {
         for across in (4..=70).step_by(3) {
             for down in (4..=70).step_by(5) {
                 for seed in [2, 9] {
-                    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                    let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
                     assert!(tiles.iter().flatten().all(|colour| *colour < 8 || *colour == ON_CUT), "{across} by {down}, seed {seed}");
                 }
             }
@@ -2275,7 +2280,7 @@ mod tests {
     /// (FNV-1a, <http://www.isthe.com/chongo/tech/comp/fnv/>: the standard
     /// library's own hash is free to change from one version to the next.)
     fn rug_number(across: usize, down: usize, seed: u64) -> u64 {
-        let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+        let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
         tiles.iter().flatten().fold(0xcbf2_9ce4_8422_2325u64, |hash, colour| (hash ^ *colour as u64).wrapping_mul(0x0100_0000_01b3))
     }
 
@@ -2291,7 +2296,7 @@ mod tests {
     fn a_small_rug_is_whole_parts_and_its_own_mirror_image() {
         for (across, down) in [(36, 28), (40, 31), (47, 30), (33, 44), (46, 46), (60, 26)] {
             for seed in [1, 4, 9] {
-                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
                 // (the rectangle the rug is set out in: an even number of tiles each way)
                 let (wide, deep) = (across / 2 * 2, down / 2 * 2);
                 let tile = |i: usize, j: usize| tiles[j * across + i];
@@ -2329,7 +2334,7 @@ mod tests {
         // A mirror image swaps a tile's corners: left with right, or top with bottom.
         for (across, down) in [(120, 80), (90, 132), (250, 160)] {
             for seed in 0..12 {
-                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                let tiles = drawn(Drawn::Rug, [across, down], &vec![true; across * down], &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
                 for j in 0..down {
                     for i in 0..across {
                         let [a, b, c, d] = tiles[j * across + i];
@@ -2355,7 +2360,7 @@ mod tests {
             let took = (0..5)
                 .map(|_| {
                     let started = std::time::Instant::now();
-                    let tiles = drawn(Drawn::Rug, [across, down], &whole, &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
+                    let tiles = drawn(Drawn::Rug, [across, down], &whole, &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
                     assert_eq!(tiles.len(), across * down);
                     started.elapsed().as_millis()
                 })
@@ -2412,7 +2417,7 @@ mod tests {
     #[test]
     fn bricks_are_rectangles_however_uneven_and_cobbles_are_stones_of_any_shape() {
         let (across, down) = (90, 40);
-        let wall = |seed: u64, size: i32, mortar: bool, stagger: i32, upright: bool, uneven: [i32; 2]| Mosaic { style: 0, size, bevel: false, border: 0, seed, mortar, stagger, upright, uneven };
+        let wall = |seed: u64, size: i32, mortar: bool, stagger: i32, upright: bool, uneven: [i32; 2]| Mosaic { style: 0, size, bevel: false, border: 0, seed, mortar, sunk: false, stagger, upright, uneven };
         let laid = |kind: Drawn, across: usize, settings: Mosaic| -> Vec<Tile> { drawn(kind, [across, down], &vec![true; across * down], &settings, Threads::ONE) };
         // bricks: no tile is cut; a course is three tiles of brick and one of mortar; a brick is eight tiles and one of mortar
         let bricks = laid(Drawn::Bricks, across, wall(4, 2, true, -1, false, [0; 2]));
@@ -2475,7 +2480,7 @@ mod tests {
         let lay = |name: &str, deep: i32, bevel: bool, uneven: [i32; 2]| {
             let style = STYLES.iter().position(|s| s.name == name).unwrap();
             let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-            lay_mosaic(&floor, &Mosaic { style, size: 2, bevel, border: 0, seed: 3, mortar: true, stagger: 50, upright: false, uneven }, 2, [-30, -20], [30, 20], 0, deep, &Opts::default(), &mut bricks, &mut shades);
+            lay_mosaic(&floor, &Mosaic { style, size: 2, bevel, border: 0, seed: 3, mortar: true, sunk: false, stagger: 50, upright: false, uneven }, 2, [-30, -20], [30, 20], 0, deep, &Opts::default(), &mut bricks, &mut shades);
             (bricks, shades)
         };
         use crate::shapes::Kind;
@@ -2516,7 +2521,7 @@ mod tests {
         let lay = |name: &str, size: i32, bevel: bool, mortar: bool| {
             let style = STYLES.iter().position(|s| s.name == name).unwrap();
             let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-            lay_mosaic(&floor, &Mosaic { style, size, bevel, border: 0, seed: 3, mortar, stagger: 50, upright: false, uneven: [60, 60] }, 2, [-30, -20], [30, 20], 0, 3, &Opts::default(), &mut bricks, &mut shades);
+            lay_mosaic(&floor, &Mosaic { style, size, bevel: bevel && name != "cobblestone", border: 0, seed: 3, mortar, sunk: bevel && name == "cobblestone", stagger: 50, upright: false, uneven: [60, 60] }, 2, [-30, -20], [30, 20], 0, 3, &Opts::default(), &mut bricks, &mut shades);
             (bricks, shades)
         };
         // (no two bricks share room, but the two halves of a tile cut in two, which share its box and fill half each)
@@ -2617,7 +2622,7 @@ mod tests {
         let floor = |p: DVec2| ((p.x - 62.5).abs() - 60.5).max((p.y - 46.5).abs() - 39.5);
         let style = STYLES.iter().position(|s| s.name == "rug").unwrap();
         let (mut bricks, mut shades) = (Vec::new(), Vec::new());
-        lay_mosaic(&floor, &Mosaic { style, size: 4, bevel: false, border: 0, seed: 2, mortar: true, stagger: -1, upright: false, uneven: [0; 2] }, 2, [2, 7], [123, 86], 0, 1, &Opts::default(), &mut bricks, &mut shades);
+        lay_mosaic(&floor, &Mosaic { style, size: 4, bevel: false, border: 0, seed: 2, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, 2, [2, 7], [123, 86], 0, 1, &Opts::default(), &mut bricks, &mut shades);
         // the coloured bricks reach as near one side of the floor as the other
         let coloured = || bricks.iter().zip(&shades).filter(|(_, shade)| **shade != 0).map(|(brick, _)| brick);
         for (axis, (low, high)) in [(2, 123), (7, 86)].into_iter().enumerate() {

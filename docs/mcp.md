@@ -309,7 +309,7 @@ are laid.
 | `size` | how large the boards, bricks or cobbles are: 2 is usual, the panel's slider goes from 1 to 8, and up to 16 is accepted |
 | `bevel` | bricks only: 1 slopes the top microbrick of every brick down to its edge, and 0 leaves the tops flat. The form must be 2 or more deep. For every other style it is read as 0. |
 | `border` | how many microbricks of plain ground are left round the edge, 0 to 8 |
-| `depth` | the twelfth value, after a 0 that holds the eleventh place: 1 grooves planks of size 3 or more, or lays cobblestone's mortar one microbrick below its stones, and 0 leaves them flat. The form must be 2 or more deep. For every other style it is read as 0. |
+| `depth` | the twelfth value, after a 0 that holds the eleventh place: 1 grooves planks of size 3 or more, or lays the mortar of cobblestone or bricks one microbrick below the stones or bricks (in place of a bricks' bevel), and 0 leaves them flat. The form must be 2 or more deep. For every other style it is read as 0. |
 | `seed` | any whole number, each a different pattern |
 | `mortar` | bricks and cobblestone: 1 for a microbrick of mortar between pieces, 0 for none |
 | `stagger` | bricks: how far each course is moved along from the one before, in hundredths of a brick's length. 50 is the usual bond, 0 stacks the bricks, and -1 moves each course by an amount of its own. |

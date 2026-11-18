@@ -856,7 +856,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // a maze's walls: hedge or not, and a pattern or none; and their colours with them, as a tree's kind brings its own
         s.maze.hedge = choice == hedge;
         s.stones = None;
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
+        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
         // (a hedge is thicker than a wall need be, and no thinner than a hedge can be; and it is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
         if s.maze.hedge {
             s.thick = s.thick.max(brickloft_core::maze::LEAST_HEDGE);
@@ -880,7 +880,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         s.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
         // (`then` and not `then_some`, which works its value out whether or not it is wanted: with the stepping stones chosen that was 1 - 2, and the editor stopped)
         // (cobbles start uneven: all alike, they are a grid of squares)
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
+        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
         // A pattern is its colours, and each has colours of its
         // own to start in (a rug's reds and golds, a floor of
         // planks' browns). They are brought in with the pattern
@@ -936,20 +936,34 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             helped(ui, help("pattern_uneven_across"), |ui| ui.add(Slider::new(&mut laid.uneven[1], 0..=100).suffix("%").text("Uneven across")));
             helped(ui, help("pattern_mortar"), |ui| ui.checkbox(&mut laid.mortar, "Mortar between"));
         }
-        // The one depth each of these two styles has, off unless asked
-        // for (see `brickloft_core::pattern::Mosaic::bevel`). Each is
+        // The depth each of these styles has, off unless asked for (see
+        // `brickloft_core::pattern::Mosaic::bevel` and `sunk`). Each is
         // offered only where it would do something: sunk mortar needs
         // mortar, and grooves boards three microbricks broad or more.
         if style == "cobblestone" && laid.mortar {
-            helped(ui, help("pattern_sunk"), |ui| ui.checkbox(&mut laid.bevel, "Mortar sunk"));
+            helped(ui, help("pattern_sunk"), |ui| ui.checkbox(&mut laid.sunk, "Mortar sunk"));
         }
         if style == "planks" && laid.size >= 3 {
             helped(ui, help("pattern_grooved"), |ui| ui.checkbox(&mut laid.bevel, "Grooved"));
         }
         if style == "bricks" {
-            // (not on a maze's walls, where a bevel would take a cell off the wall's face)
+            // (not on a maze's walls, where either would take a cell off the wall's face)
             if !walls {
-                helped(ui, help("pattern_bevel"), |ui| ui.checkbox(&mut laid.bevel, "Bevelled"));
+                // Flat, bevelled, or flat with the mortar sunk: one choice, since the last two cut the same top cell of a brick.
+                let named = |bevel: bool, sunk: bool| if sunk { "Mortar sunk" } else if bevel { "Bevelled" } else { "Flat" };
+                let mut choice = (laid.bevel && !laid.sunk, laid.sunk && laid.mortar);
+                helped(ui, help("pattern_bevel"), |ui| {
+                    ComboBox::from_label("Tops").selected_text(named(choice.0, choice.1)).show_ui(ui, |ui| {
+                        // (in alphabetical order, as every list is to be; Mortar sunk only where there is mortar)
+                        ui.selectable_value(&mut choice, (true, false), "Bevelled");
+                        ui.selectable_value(&mut choice, (false, false), "Flat");
+                        if laid.mortar {
+                            ui.selectable_value(&mut choice, (false, true), "Mortar sunk");
+                        }
+                    })
+                    .response
+                });
+                (laid.bevel, laid.sunk) = choice;
             }
             // below nothing, every course is moved along by an amount of its own
             let mut uneven = laid.stagger < 0;
@@ -1702,7 +1716,7 @@ mod tests {
                 state.preset();
                 state.refresh(|| 0.0);
                 state.spec.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-                state.spec.mosaic = (choice >= 2).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: -1, upright: false, uneven: [0; 2] });
+                state.spec.mosaic = (choice >= 2).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] });
                 if choice != 0 {
                     state.paint.mode = Mode::Pattern;
                     state.paint.colours = crate::paint::palette(if choice == 1 { "stepping stones" } else { brickloft_core::pattern::STYLES[choice - 2].name }).to_vec();
@@ -1734,7 +1748,7 @@ mod tests {
                 // (small, so that the hedge is quick)
                 (state.spec.radius, state.spec.thick, state.spec.rise) = (60.0, 6.0, Some(14.0));
                 state.spec.maze = brickloft_core::maze::Maze { kind: kind.0, rings: 3, hedge: choice == styles + 2, floor: 1, solution: true, ..state.spec.maze };
-                state.spec.mosaic = (2..styles + 2).contains(&choice).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, stagger: 50, upright: false, uneven: [0; 2] });
+                state.spec.mosaic = (2..styles + 2).contains(&choice).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2] });
                 state.paint.colours = crate::paint::maze_palettes(crate::paint::maze_texture(&state.spec))[0].clone();
                 let context = egui::Context::default();
                 for _ in 0..3 {
