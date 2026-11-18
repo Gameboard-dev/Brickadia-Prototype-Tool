@@ -504,7 +504,7 @@ Answered on 2026-11-18, before phase 5 began:
   shortened as plants.md §6 proposes. The user can overrule any of these
   on the pictures.
 
-### Before phase 6: new content
+### Before phase 7: new content
 
 16. **Pillars:**
     - Composite as a Corinthian setting, or not at all?
@@ -556,7 +556,7 @@ Answered on 2026-11-18, before phase 5 began:
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
 
-### Before phase 7: prefab paste
+### Before phase 8: prefab paste
 
 27. **Where the missing-brick list is kept.** The brief says the editor's
     own folder. The project rule is that nothing is written beside the
@@ -569,7 +569,7 @@ Answered on 2026-11-18, before phase 5 began:
     - Should the list be visible in the editor?
     - Can a pasted group be edited brick by brick?
 
-### Before phase 8: pole, round and hexagonal bricks
+### Before phase 6: pole, round and octagonal bricks
 
 29. **The asset names and size rules.** The user put one of each new
     brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
@@ -588,8 +588,14 @@ Answered on 2026-11-18, before phase 5 began:
     - The two rounded microbricks are procedural, so a leg or post of any
       size can be rounded with them, where the fixed round bricks fit only
       a seat or a foot (the research note above).
-    - The size of each fixed brick in microbricks is still to be measured,
-      for example by placing it beside microbricks in the game.
+    - Every brick in the file stands on the same floor (the microbricks,
+      1 cell tall, have their middles 1 game unit up), so each fixed
+      brick's height follows from the height of its middle: the round
+      bricks are 6 cells tall and their plates (F) 2; the 1× octagonal
+      pieces 5 and the 2× pieces 10; the octagonal plates 2. The widths
+      are taken from the names (1× is one stud, 5 cells; 2× two, 10 cells)
+      and the octagonal pieces read as cubes, as pipe pieces are. The
+      bricks phase confirms each against the game's own outline.
 30. **A basic brick or a procedural one:** where both fit exactly, should
     the exporter prefer the basic brick?
 
@@ -645,21 +651,29 @@ Answered on 2026-11-18, before phase 5 began:
    - Maze defaults, trunks.
    - The Landscape form, Plant categories and the potted move.
    - The Bézier merge.
-6. **New content:**
+6. **Pole, round and octagonal bricks** in the exporter and renderer; the
+   bar stool, tables and plants that use them.
+7. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
    - The Staircase, with its spiral.
-7. **Prefab paste** with the list of missing bricks.
-8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
-   bar stool, tables and plants that use them.
+8. **Prefab paste** with the list of missing bricks.
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
 10. **The Victorian mansion,** after the interview and once the strategy
     for each of its parts is settled (question 39). Built in steps, each
     judged on pictures: the plan, the stair, the roof, the porch, windows
     and doors in walls, the plants, then the whole house.
+
+The bricks phase was moved ahead of new content at the user's suggestion
+(2026-11-18): the new furniture uses the pole, round and octagonal bricks
+(the coffee table's legs, the staircase's central post, stools' seats, the
+porch's turned posts), so each piece is built with them from the start and
+not rebuilt after. The other plan documents (furniture.md and the rest)
+were written before the move: there, "phase 6" means new content and
+"phase 8" these bricks.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP
 tools are updated as forms change.
