@@ -58,8 +58,8 @@ size as `New Examples/Creeping Vine.brz` and is a plant.
 
 ## The settings and their limits
 
-A glazed form carries seven settings, saved as one line, `glass =
-width,height,post,rail,corners,transparency,frame`, written only for a form
+A glazed form carries eight settings, saved as one line, `glass =
+width,height,post,rail,corners,transparency,frame,floor`, written only for a form
 that has glass, so that the save of any other form is the text it was
 before. Posts are the upright bars, so a pane's width is the space
 between two posts; rails are the bars across, so its height is the space
@@ -72,6 +72,7 @@ between two rails.
 | Corners per window, on a dome | 3, 5, 6 or 8, a most | 6 | Each number its own tiling: triangles, pentagons, hexagons with twelve pentagons, octagons with squares. The user chose these four; a save asking for 4 or 7 is refused. A smaller dome steps down to fewer. |
 | Transparency | 0 to 100% | 80% | The game's intensity, a tenth of this. |
 | Frame | `blocks` or `poles` | `blocks` | Blocks are the form's own microbricks. Poles are Mode 2, designed below and not built: until they are, a frame asked for as poles is built as blocks. |
+| Solid floor | 1 or 0 | 0 | A glass box's bottom face solid frame, or glass like the other five. The user asked for six panes, so it starts off (see A box below). |
 
 The panes along a face, a band or a dome are made alike, to a microbrick,
 and as near the asked size as a whole number of them allows; the count is
@@ -172,7 +173,8 @@ through a length of 1 or 2 had the same flaw, and the user asked for it
 to be held to 3 as well: it grows a cell on each face, 1 through to 3 and
 2 to 4, so that its middle stays where it was, and the panel says "A
 window is at least 3 thick." The test `a_thin_window_is_held_to_three_through`
-checks both.
+checks both. Each wall of a glass box is held to 3 the same way, and the
+panel then says "A glazed wall is at least 3 thick."
 
 ### A sphere or a dome: windows of 3, 5, 6 or 8 corners
 
@@ -291,16 +293,52 @@ must do the following.
 
 ### A box
 
-A box becomes a window grid. A box with room inside it (not filled, and
-longer along every side than twice its Thickness) is a glass room: each
-of its walls and its roof has a frame round its edge and bars across both
-ways, with the pane at the middle of the wall's depth, and it stands on a
-floor of frame, as the user asked. Along x and y the bars are posts, and
-along z rails, so a wall's panes are as wide and as tall as asked and the
-roof's are the width both ways. A cell in two walls at once is on an edge
-of the box and is frame. Any other box, a solid one or one too thin for a
-room, is one window through its shortest length, the axis the plain cube
-lays a pattern through.
+A box becomes a hollow glass box, whether it is filled or not. The user
+wrote (2026-11-18): "There is an issue with Glass texture for cubes. It
+only sets one glass pane for a cube, incorrectly, in the centre. It needs
+one independent glass inset for each face of the cube. Six in total."
+Until then a box was glazed on its walls and roof only when it was hollow
+and long enough, and a filled box, the Cube's usual state, was one window
+through its shortest length with a single pane in the middle.
+
+Now each of the six faces is a wall of its own: a frame round its edge,
+bars across it both ways, and panes at the middle of the wall's depth, so
+the frame stands proud of the glass inside the box as well as out. The
+inside is empty. A cell in two walls at once is on an edge or a corner of
+the box and is frame. Along x and y the bars are posts, and along z
+rails, so a side wall's panes are as wide and as tall as asked and the
+roof's and the floor's are the width both ways. The wall is the box's
+Thickness, held to at least 3 (`LEAST_WINDOW`), since a wall of 1 or 2
+cannot hold a pane thinner than itself at its middle.
+
+Each face counts its bars along its own opening, the part inside the
+walls that cross it at its edges, with those walls standing for the two
+end bars. Counted along the whole side, as a window is, every pane next
+to an edge was a cell narrower than the rest with walls of 3 and posts of
+2, because the wall covered part of it. Two faces that share an edge have
+the same opening along it and so the same bars, which meet at the edge.
+
+**Solid floor** makes the bottom face solid frame, as the glass room's
+floor was before, for a greenhouse standing on solid ground. It starts
+off, because the user asked for six panes. It is the eighth value of the
+glass save line; the save format is unreleased, so the version stays 3.
+
+A box too thin to hold two walls back to back with a gap between them is
+one window through its shortest length, the axis the plain cube lays a
+pattern through. The rule is that a box is a glass box when every side is
+longer than twice its wall (the wall held to 3, as above), so with the
+usual walls every side must be 7 or more. The gap keeps the two windows
+apart: with none, the two walls of a box 6 through would be one slab with
+two panes in it. A window less than 3 through is held to 3, as before,
+so a pane-like box 20 by 1 by 16 is a window 3 thick with its pane at the
+middle.
+
+The panel greys the cube's **Solid** tick while the box has glass, and a
+line under it says "Glazed, a box is hollow whatever Solid says." The
+tick keeps its value for when the glass is taken off. The **Wall
+thickness** slider, hidden on a solid cube, is shown on a glazed one, and
+the **Solid floor** tick is greyed on a box glazed as one window, which
+has no floor.
 
 The user's greenhouse is rebuilt from three forms: two thin boxes for the
 side walls, with panes 30 wide and 18 tall, posts of 3 and rails of 1,
@@ -344,9 +382,9 @@ a tenth of a second. Glass is laid at single microbricks whatever Brick size and
 budget say, because a bar two microbricks wide has no coarser form.
 
 On an arch the purlins follow the band's length and the ribs its depth,
-each counted as a face's bars are. On a box each face is counted along
-its own two sides, and the bars of neighbouring faces meet at the edge,
-since both are counted from the same length. A round window of radius 10
+each counted as a face's bars are. On a glass box each face is counted
+along its own opening, and the bars of neighbouring faces meet at the
+edge, since both are counted from the same opening. A round window of radius 10
 with the usual settings is mostly frame: the boss, one ring, a cross of
 spokes and the rim; at radius 20 it has eight spokes, and at 40 two rings
 of panes.
@@ -358,29 +396,30 @@ with one each in `editor/src/brz.rs` and `editor/src/mcp.rs`.
 
 | Test | What it would catch |
 |---|---|
-| `a_glazed_forms_panes_are_glass_and_its_frame_is_not` (brz) | A pane written as plastic, a bar written as glass, or the wrong intensity, on a dome, a dome turned on its side, a greenhouse and a room |
+| `a_glazed_forms_panes_are_glass_and_its_frame_is_not` (brz) | A pane written as plastic, a bar written as glass, or the wrong intensity, on a dome, a dome turned on its side, a greenhouse and a glass box |
 | `every_brick_is_frame_or_glass_and_both_are_there` | A brick with no part, a form all frame or all glass, two bricks in one cell, on every form |
 | `a_window_has_its_pane_at_the_middle_of_a_frame_through_its_depth` | A pane off the middle of the wall, or a bar short of the wall's depth |
 | `panes_are_within_the_limits` | A pane narrower than 6 or wider than 64 at any length from 3 to 400 with every bar width, panes of unequal width, bars that are not their own mirror image |
 | `a_window_has_panes_and_bars_of_the_sizes_asked` | Pane width and height swapped or ignored |
 | `a_glazed_sphere_is_cubes_alone` | A ramp, wedge or corner piece on a glazed sphere, or on domes of every number of corners at radii 5, 10 and 30 |
 | `an_arch_and_a_circle_slope_only_on_their_own_faces` | A greenhouse or a round window with no sloped faces, or with a sloped piece off its own surface, such as on a bar's side |
-| `a_thin_window_is_held_to_three_through` | A box glazed as one window 1 or 2 through built so, with its pane as thick as its frame, or off the middle; the panel not told |
+| `a_thin_window_is_held_to_three_through` | A box glazed as one window 1 or 2 through built so, with its pane as thick as its frame, or off the middle; the panel not told; a box 5 or 6 through taken for a glass box, or one 7 through not; a glass box's walls of 1 or 2 built so, or the panel not told |
 | `a_dome_is_closed_and_has_a_pane_at_the_top` | A hole in the dome in any of 400 directions, a frame in pieces, no window at the top, for 3, 5, 6 and 8 corners |
 | `a_domes_bars_keep_their_width` | A frame more than a twentieth off its exact volume, for every number of corners |
 | `each_number_of_corners_is_its_own_tiling` | A tiling with the wrong edges: the tetrahedron's 6, the dodecahedron's 30, the 120 of hexagons at frequency 2, the truncated cube's 36, and the octahedron's 12 |
 | `a_smaller_dome_has_windows_of_fewer_corners` | The step-down at the wrong sizes or through 4 or 7, a number set in code not taken to the one offered below it, or the number used not told |
-| `a_glass_room_has_a_floor_of_frame` | Glass in a room's floor, or none in its roof |
+| `a_glazed_box_is_a_hollow_box_of_six_glazed_faces` | A filled cube 30 on a side, or a box 60 by 20 by 20, glazed with a face of no glass, glass in the floor with Solid floor on or none without it, anything inside, glass on an edge or on either surface of its wall, a pane with frame beside it along the wall's depth, a bar short of the wall's depth, or a filled box glazed otherwise than the same box hollow |
+| `a_box_without_glass_is_unchanged` | A plain box, solid or hollow, about 30 on a side, 60 by 20 by 20 or 20 by 1 by 16, whose bricks differ from those of commit 88dadd9, before the glass box |
 | `a_round_window_has_a_boss_and_spokes` | A round window without its boss or its cross of spokes, or without glass |
 | `a_round_window_has_its_pane_set_into_its_frame` | A round window at a Depth of 1 to 6 whose pane fills its depth, is off its middle, or is not 1 thick (2 at an even depth); a window built less than 3 deep |
 | `a_small_sphere_still_has_a_frame` | A small dome with no frame above its rim, at radius 4.5 to 10 |
-| `a_symmetric_form_is_glazed_symmetrically` | A cell whose image is not the same part: domes of every number of corners at radii 10, 30 and 60 across x, octagon domes across y and x = y as well, spheres of 5, 6 and 8 corners through their middle, a room, a window, a greenhouse and a round window across their mirror planes |
+| `a_symmetric_form_is_glazed_symmetrically` | A cell whose image is not the same part: domes of every number of corners at radii 10, 30 and 60 across x, octagon domes across y and x = y as well, spheres of 5, 6 and 8 corners through their middle, a glass box and a glass cube across x, y and z (with a solid floor, not across z), a window, a greenhouse and a round window across their mirror planes |
 | `glazing_is_the_same_every_time_and_on_any_number_of_threads` | Bricks that depend on the run or the number of threads |
 | `glass_on_another_form_changes_nothing` | A curve given glass built differently from one without |
-| `glass_is_saved_and_read_back` | A setting lost or moved in a save, a value out of range kept, corners of 4 or 7 read without a message naming 3, 5, 6 and 8, a save of a form with no glass changed |
+| `glass_is_saved_and_read_back` | A setting lost or moved in a save, the solid floor among them, a value out of range kept, corners of 4 or 7 read without a message naming 3, 5, 6 and 8, a save of a form with no glass changed |
 | `a_sphere_without_glass_is_unchanged` | A plain sphere, dome or filled ball of radius 5, 10, 20, 30 or 60 whose bricks differ from those of commit 9960617, before glazed domes were made of cubes |
 | `transparency_maps_to_intensity` | The slider mapped otherwise than this page says, in either direction of the constant |
-| `a_dome_is_glazed_when_asked_and_its_glass_is_told_back` (mcp) | Glass not offered or not told back over MCP, the wrong colours, the glass not drawn seen through, glass not taken off by `none` |
+| `a_dome_is_glazed_when_asked_and_its_glass_is_told_back` (mcp) | Glass not offered or not told back over MCP, the solid floor among it, the wrong colours, the glass not drawn seen through, glass not taken off by `none` |
 
 Several of these failed on a first build and found real faults. The
 symmetry test found that an even number of panes in an odd length put the
@@ -415,7 +454,12 @@ triangles below a radius of 7.2 is acceptable; the greenhouse and the
 round window keep the sloped faces of their curves, and domes and spheres
 stay cubes alone; a box glazed as one window is held to 3 through as the
 round window is; the round window's layout is right; and a greenhouse's
-upright walls will come from the arch's pillars.
+upright walls will come from the arch's pillars. On seeing a glazed cube
+with one pane in its middle, the user decided that a glazed box, filled
+or not, is a hollow glass box with each face glazed on its own and its
+edges and corners frame; that a Solid floor tick makes the bottom face
+frame; and that a box too thin for two faces back to back stays one
+window.
 
 ## Mode 2: handover
 

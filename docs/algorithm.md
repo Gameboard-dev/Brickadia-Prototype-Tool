@@ -4905,8 +4905,8 @@ beside Smoothed and is not the usual fitter.
 Glass glazes a sphere, an arch, a box or a circle: a frame of bars with
 panes of the game's Glass material between them
 ([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
-dome, an arch a greenhouse, a box a window grid and a circle a round
-window. This section explains how each cell is told frame or glass, how
+dome, an arch a greenhouse, a box a hollow glass box and a circle a
+round window. This section explains how each cell is told frame or glass, how
 the bars of each form are placed, and how a dome's windows are laid out
 with 3, 5, 6 or 8 corners.
 
@@ -4981,11 +4981,11 @@ at an angle to the grid leaves holes: where it passes between the
 middles of two cells, neither middle is inside it, and both are left
 empty. On a box or a circle the sheet lies along the grid and is 1 cell
 thick where the wall's depth is odd and 2 where it is even, so that it is
-always at the middle. A round window, and a box glazed as one window, is
-built at least 3 deep whatever its size (`glass::LEAST_WINDOW`): at a
-depth of 1 or 2 the pane would fill the whole depth and be as thick as
-its frame. A box 1 or 2 through grows a cell on each face, so that its
-middle stays where it was. A bar that runs at an angle to the grid is 2 cells
+always at the middle. A round window, a box glazed as one window and
+each wall of a glass box are built at least 3 deep whatever their size
+(`glass::LEAST_WINDOW`): at a depth of 1 or 2 the pane would fill the
+whole depth and be as thick as its frame. A box 1 or 2 through grows a
+cell on each face, so that its middle stays where it was. A bar that runs at an angle to the grid is 2 cells
 wide at the least for the same reason: a band of cells whose middles lie
 within half a bar of a line is unbroken only if the bar is as wide as a
 cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.
@@ -4995,9 +4995,9 @@ cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.
 The bars are of two kinds, each with a width of its own: posts, the
 upright ones, and rails, the ones across. A pane's width is the space
 between two posts, and its height the space between two rails. On a box
-the bars along x and y are posts and those along z are rails, so a wall's
-panes are as wide and as tall as asked and a roof's are the width both
-ways. On an arch the ribs are posts and the purlins rails; on a dome the
+the bars along x and y are posts and those along z are rails, so a side
+wall's panes are as wide and as tall as asked and the roof's and the
+floor's are the width both ways. On an arch the ribs are posts and the purlins rails; on a dome the
 bars are posts and the rim a rail; on a circle the spokes are posts and
 the rings and the rim rails.
 
@@ -5024,8 +5024,28 @@ one side, so $`n`$ is moved by one to an odd number.
 Along the curve of an arch the same count is made on the band's length,
 measured along its middle, and the purlins are placed where they fall
 (`middles`). A place in the band is given its length along it by the
-nearest point of the band's middle (`Stroke::nearest`). A glass room
-stands on a floor of frame: of its six walls, the lowest is all frame.
+nearest point of the band's middle (`Stroke::nearest`).
+
+#### The glass box
+
+A glazed box, solid or not, is a hollow glass box when every side holds
+two walls with a gap of at least a cell between them (`has_room`): each
+side longer than twice the wall, where the wall is the box's Thickness
+held to at least 3. Each of the six faces is then a wall of its own, with
+the frame round its edge, the bars across it and its panes at the middle
+of its depth, and the inside is empty. A cell in two walls at once is on
+an edge or a corner of the box, and is frame. With the glass's solid
+floor, the lowest wall is all frame, as a greenhouse stands on solid
+ground; without it, which is the usual, all six faces are glass. A box
+that fails the test, such as a pane 20 by 1 by 16, is one window through
+its shortest length, as before.
+
+Each face counts its bars along its opening, the part inside the walls
+that cross it at its edges, with those walls standing for the two end
+bars (`framed`). Counted along the whole side, as a window is, each pane
+next to an edge lost the part of it that the wall covered: with walls of 3
+and posts of 2, a cell. Two faces that share an edge have the same
+opening along it and so the same bars, which meet at the edge.
 
 #### The round window
 

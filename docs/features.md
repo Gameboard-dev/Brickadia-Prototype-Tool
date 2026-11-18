@@ -500,7 +500,7 @@ section 7.14.
 |---|---|
 | a sphere, a dome or a segment | a geodesic dome, its windows of 3, 5, 6 or 8 corners: triangles, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
-| a cube | a window grid. A hollow box with room inside is glazed on its walls and its roof, with a frame round each and bars across it, and stands on a floor of frame. A solid box, or one too thin for a room, is one window through its shortest length. |
+| a cube | a hollow glass box, whether **Solid** is ticked or not. Each of its six faces is a window grid of its own, with a frame round its edge, bars across it and panes set into the wall, and the inside is empty. **Solid floor** makes the bottom face frame to stand on. A box too thin to hold two walls with a gap between them is one window through its shortest length. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
 
 <img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame, with a rail round its rim"> <img src="images/glass-dome-octagons.png" width="340" alt="The same dome glazed with octagons, with small square panes where four octagons meet">
@@ -517,12 +517,22 @@ wall, so the frame stands proud of the glass on both faces. A pane is 2
 microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle,
 whichever puts it at the middle. Choosing glass raises the Thickness to 4
 on a sphere or an arch and to 3 on a box, and a circle's Depth to 3: the
-least that lets the frame stand proud. A round window, and a box glazed
-as one window, is built at least 3 deep whatever its size says, so that
-its pane is set into the frame on both faces: a round window's Depth
-slider starts at 3, and the panel says so when a saved window or a thin
-box asks for less. A box 1 or 2 through grows a microbrick on each face. A
-solid sphere is glazed as a shell of its Thickness as well.
+least that lets the frame stand proud. A round window, a box glazed as
+one window and each wall of a glass box are built at least 3 deep
+whatever their size says, so that the pane is set into the frame on both
+faces: a round window's Depth slider starts at 3, and the panel says so
+when a saved window, a thin box or a glass box's Thickness asks for less.
+A box 1 or 2 through grows a microbrick on each face. A solid sphere is
+glazed as a shell of its Thickness as well.
+
+A box is a glass box when every side is longer than twice its wall, so
+that two walls fit back to back with a gap between them: with walls of 3,
+every side 7 or more. Otherwise it is one window through its shortest
+length, such as a pane 20 by 1 by 16. A glazed box is hollow either way,
+so the **Solid** tick is greyed while the box has glass, with a line
+saying why, and the **Wall thickness** slider is shown. Each face counts
+its own bars across the opening inside its edges, so all its panes are
+alike, and two faces that share an edge have their bars meet there.
 
 Each microbrick is frame or glass by where its middle lies, so the side
 of a bar that runs at an angle to the grid is a step of whole microbricks
@@ -547,6 +557,7 @@ is the space between two rails.
 | **Corners per window** | the most corners a dome's windows have: 3 (triangles), 5 (pentagons), 6 (hexagons with twelve pentagons) or 8 (octagons with squares). The slider steps through these four alone. A smaller dome has fewer, and the panel says how many are used. |
 | **Transparency** | how see-through the glass is, from 0% opaque to 100% clear. The panes are the game's Glass material at an intensity of a tenth of this: 80% is 8. |
 | **Frame** | **Blocks**, the form's own microbricks; or **Poles**, poles on grids of their own at the bars' angles, which is designed and not built yet, and is laid as blocks |
+| **Solid floor** | on a glass box, makes the bottom face solid frame to stand on, as a greenhouse stands on solid ground. Unticked, the usual, all six faces are glass. A box glazed as one window has no floor, and the tick is greyed. |
 
 A bar that runs at an angle to the grid (a dome's bars, an arch's
 purlins, a circle's rings and spokes) is at least 2 microbricks wide,
