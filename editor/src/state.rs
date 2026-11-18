@@ -557,6 +557,26 @@ pub fn on_own_grid(spec: &Spec) -> bool {
     spec.grid != LEVEL
 }
 
+/// What a form's own bricks depend on: its spec less where its grid
+/// stands and at what angle, which grid it is, and what it is joined to
+/// and how (a join is other bricks, put together in `pieces`).
+///
+/// The key every cache of a form's bricks is kept under: what was built
+/// (`built_from`), a build behind the window, a plant owed its bricks, the
+/// bricks `restore` keeps, and the last mesh built (`import::built`). It
+/// was written out at each, and `restore`'s copy left `carve` in where
+/// `rebuild` took it out, so a form cut out of another never matched and
+/// was built again after every undo, redo, open and change from MCP.
+pub(crate) fn as_fitted(spec: &Spec) -> Spec {
+    Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..spec.clone() }
+}
+
+/// The number a join is told a form's grid by: every level grid is the
+/// world's one grid, whatever its number, and a grid at an angle is its own.
+fn join_grid(spec: &Spec) -> u32 {
+    if on_own_grid(spec) { spec.on_grid + 1 } else { 0 }
+}
+
 /// Where a point of a form's grid is in the world: turned by the grid's
 /// angle, then moved to where the grid is.
 pub fn out_of_grid(spec: &Spec, p: DVec3) -> DVec3 {
@@ -708,7 +728,7 @@ impl State {
         self.problem = None;
         // its bricks are current: nothing to rebuild until it is changed
         // (unless it has none yet, and was waiting its turn to be built: then it is built as the form being edited is)
-        self.built_from = (!item.owed).then(|| Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..self.full_spec() });
+        self.built_from = (!item.owed).then(|| as_fitted(&self.full_spec()));
         self.scene += 1;
     }
 
@@ -949,8 +969,7 @@ impl State {
         }
         self.catch_up();
         self.record();
-        let fitted = |state: &State| Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..state.full_spec() };
-        let composed = land::compose(&fitted(self), seed);
+        let composed = land::compose(&as_fitted(&self.full_spec()), seed);
         if composed.pulls.is_empty() {
             return Err("The lawn is too small to make a landscape of".into());
         }
@@ -968,7 +987,7 @@ impl State {
         self.others.retain(|other| !State::is_made(&other.spec, &other.paint, other.place, lawn));
         let replaced = before - self.others.len();
         // and those that belong on this ground are set down
-        let ground = brickloft_core::spec::lawn_ground(&fitted(self)).ok_or("the lawn has no ground")?;
+        let ground = brickloft_core::spec::lawn_ground(&as_fitted(&self.full_spec())).ok_or("the lawn has no ground")?;
         let season = crate::paint::palettes("grass").iter().position(|colours| self.paint.mode == crate::paint::Mode::Pattern && self.paint.colours == *colours).unwrap_or(0);
         let mut plants = Vec::new();
         for planted in land::planting(&ground, seed, density) {
@@ -1000,14 +1019,13 @@ impl State {
     /// long and the first would be seen no sooner.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed(&mut self) -> bool {
-        let fitted = |spec: &Spec| Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..spec.clone() };
         let mut arrived = false;
         if let Some(owed) = self.owed.take() {
             match owed.answer.try_recv() {
                 Ok(result) => {
                     // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
                     let built = result.unwrap_or_default();
-                    for item in self.others.iter_mut().filter(|item| item.owed && fitted(&item.spec) == owed.of) {
+                    for item in self.others.iter_mut().filter(|item| item.owed && as_fitted(&item.spec) == owed.of) {
                         (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
                     }
                     self.scene += 1;
@@ -1021,7 +1039,7 @@ impl State {
             }
         }
         if let Some(next) = self.others.iter().find(|item| item.owed) {
-            let of = fitted(&next.spec);
+            let of = as_fitted(&next.spec);
             let (answer_to, answer) = std::sync::mpsc::channel();
             let spec = of.clone();
             std::thread::spawn(move || {
@@ -1152,17 +1170,16 @@ impl State {
         // cube then built the lawn beside it afresh, a second or more for
         // a large one, and so did every change Claude made through MCP,
         // which puts the workspace back whole each time.
-        let fitted = |spec: &Spec| Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, ..spec.clone() };
         // (but for a form still waiting for its bricks, which has none to keep)
-        let mut kept: Vec<(Spec, Built, Option<Bounds>)> = std::mem::take(&mut self.others).into_iter().filter(|o| !o.owed).map(|o| (fitted(&o.spec), o.built, o.bounds)).collect();
-        let mine = fitted(&self.full_spec());
+        let mut kept: Vec<(Spec, Built, Option<Bounds>)> = std::mem::take(&mut self.others).into_iter().filter(|o| !o.owed).map(|o| (as_fitted(&o.spec), o.built, o.bounds)).collect();
+        let mine = as_fitted(&self.full_spec());
         if self.built_from.as_ref() == Some(&mine) && self.problem.is_none() && !self.built.unmeasured {
             kept.push((mine, std::mem::take(&mut self.built), self.bounds));
         }
         // (and the bricks set aside the last time, for a form that comes back: see below)
         kept.append(&mut self.spare);
         let mut again = |spec: &Spec| -> Option<(Built, Option<Bounds>)> {
-            let wanted = fitted(spec);
+            let wanted = as_fitted(spec);
             let at = kept.iter().position(|(from, ..)| *from == wanted)?;
             // (taken, not copied, unless another of the snapshot's forms is the same again)
             Some(kept.iter().skip(at + 1).any(|(from, ..)| *from == wanted).then(|| (kept[at].1.clone(), kept[at].2)).unwrap_or_else(|| { let (_, built, bounds) = kept.swap_remove(at); (built, bounds) }))
@@ -1191,7 +1208,7 @@ impl State {
         self.built_from = None;
         if let Some((built, bounds)) = own {
             (self.built, self.bounds, self.problem) = (built, bounds, None);
-            self.built_from = Some(fitted(&self.full_spec()));
+            self.built_from = Some(as_fitted(&self.full_spec()));
         } else if self.form == IMPORTED {
             // (a mesh is built behind the window, and until it is, it is not drawn as the bricks of whatever was here before)
             (self.built, self.bounds) = (Built::default(), None);
@@ -1264,8 +1281,7 @@ impl State {
         // (one at a time, each from where the ones before it now stand)
         for n in 0..count {
             let to = {
-                let grid = |spec: &Spec| if on_own_grid(spec) { spec.on_grid + 1 } else { 0 };
-                let members: Vec<Member> = std::iter::once((&self.spec, &self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: grid(spec) }).collect();
+                let members: Vec<Member> = std::iter::once((&self.spec, &self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: join_grid(spec) }).collect();
                 brickloft_core::blend::settled(&members, n, if n == 0 { lean } else { [0; 3] })
             };
             let place = if n == 0 { &mut self.place } else { &mut self.others[n - 1].place };
@@ -1321,15 +1337,14 @@ impl State {
     /// included, and a join is a few milliseconds of fitting that none of
     /// those alter.
     fn pieces(&self, forms: &[(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)]) -> std::rc::Rc<Vec<Piece>> {
-        // (forms on level grids share the world's grid, whatever their numbers)
-        let grid = |spec: &Spec| if on_own_grid(spec) { spec.on_grid + 1 } else { 0 };
-        let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
+        // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
+        let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
         if let Some((from, pieces)) = &*self.joins.borrow() {
             if *from == key {
                 return pieces.clone();
             }
         }
-        let members: Vec<Member> = forms.iter().map(|(built, _, _, place, spec)| Member { spec, built, place: *place, grid: grid(spec) }).collect();
+        let members: Vec<Member> = forms.iter().map(|(built, _, _, place, spec)| Member { spec, built, place: *place, grid: join_grid(spec) }).collect();
         let pieces = std::rc::Rc::new(brickloft_core::blend::union(&members));
         *self.joins.borrow_mut() = Some((key, pieces.clone()));
         pieces
@@ -2026,7 +2041,7 @@ impl State {
     /// thought of among them.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn refresh_behind(&mut self, now_ms: impl Fn() -> f64 + Copy) -> bool {
-        let wanted = |state: &State| Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..state.full_spec() };
+        let wanted = |state: &State| as_fitted(&state.full_spec());
         let mut taken = false;
         if let Some(behind) = self.behind.take() {
             match behind.answer.try_recv() {
@@ -2109,7 +2124,7 @@ impl State {
             self.scene += 1;
         }
         // (the angle of its grid changes nothing about how a form is fitted, nor does what it is joined to)
-        let spec = Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..self.full_spec() };
+        let spec = as_fitted(&self.full_spec());
         // Built while something was being dragged, a form is left unmeasured
         // (see `brickloft_core::spec::build_as`): once the mouse is let go it is
         // built again, measured this time.
@@ -4110,6 +4125,23 @@ mod tests {
         state.refresh(|| 0.0);
         assert_eq!(state.built.bricks[0].ext, size);
         assert_eq!(state.others[0].built.bricks.as_ptr(), bricks);
+    }
+
+    #[test]
+    fn taking_back_a_change_of_colour_builds_nothing_of_a_form_cut_out_of_another() {
+        // (`restore` once kept a form's bricks under a key that did not strip
+        // `carve`, which `rebuild` does: a carved form being edited was built
+        // again after every undo, redo, open and change from MCP)
+        let mut state = a_sphere_in_a_cube();
+        state.spec.carve = true;
+        state.refresh(|| 0.0);
+        state.record();
+        let bricks = state.built.bricks.as_ptr();
+        state.paint.colours[0] = [10, 20, 30];
+        state.record();
+        assert!(state.undo());
+        assert!(!state.refresh(|| 0.0), "the carved form was built again for a change of colour taken back");
+        assert_eq!(state.built.bricks.as_ptr(), bricks);
     }
 
     #[test]

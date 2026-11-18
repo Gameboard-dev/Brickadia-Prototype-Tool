@@ -344,7 +344,7 @@ pub fn built(spec: &Spec) -> Result<Built, String> {
     }
     static LAST: Mutex<Option<(Spec, u64, Built)>> = Mutex::new(None);
     // (where it stands among other forms changes none of its bricks)
-    let key = Spec { grid: [0.0, 0.0, 0.0, 1.0], grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..spec.clone() };
+    let key = crate::state::as_fitted(spec);
     // (two specs are the same whether or not the mesh is in hand, so which mesh it was is kept beside)
     let id = spec.import.mesh.as_ref().map_or(0, |mesh| mesh.id);
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
