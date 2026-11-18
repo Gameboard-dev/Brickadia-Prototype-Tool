@@ -711,6 +711,9 @@ Settled when the phase began (2026-11-18), the user to overrule:
     - Curtains drawn as a choice?
     - The Elizabethan design?
     - Four-poster as a design on Bed rather than its own kind?
+    - Answered (2026-11-18): chandeliers' number of lights and their
+      detail grow with the chandelier's size; the plain Brass design is
+      removed. Beds: curtains optional; Elizabethan among several styles.
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
 
