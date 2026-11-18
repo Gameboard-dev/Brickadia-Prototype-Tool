@@ -430,7 +430,7 @@ fn the_spec_text_of_a_maze_reads_back_as_it_was() {
 fn a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size() {
     // the usual maze, with hedges 14 thick: over the limit at single microbricks, as asking for that size by name says
     let thick = Spec { thick: 14.0, rise: Some(30.0), ..spec(Maze { hedge: true, ..Maze::default() }, 120.0) };
-    assert!(build(&Spec { grain: 1, ..thick.clone() }).is_err_and(|e| e.contains("too much hedge")));
+    assert!(matches!(crate::spec::try_build(&Spec { grain: 1, ..thick.clone() }, true, crate::par::Threads::available()), Err(crate::spec::BuildError::TooMuchHedge { maze: true, .. })));
     let built = build(&Spec { grain: 0, ..thick.clone() }).unwrap();
     assert!(built.grain > 1 && built.bricks.len() > 1000, "grain {}, {} bricks", built.grain, built.bricks.len());
     // and thicker than the same maze with hedges 8 thick

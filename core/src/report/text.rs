@@ -15,38 +15,20 @@
 use super::error::{ReadError, Value};
 use super::fields;
 use crate::curves::ArchType;
-use crate::spec::{Form, Spec};
+use crate::spec::{Form, Spec, FORMS};
 use glam::DVec3;
 use std::fmt::Write;
-
-/// The save word of each form but the arch, whose word is `arch` and its type's.
-const FORM_WORDS: [(Form, &str); 13] = [
-    (Form::Arc, "arc"),
-    (Form::Circle, "circle"),
-    (Form::Spline, "spline"),
-    (Form::Bezier, "bezier"),
-    (Form::Sphere, "sphere"),
-    (Form::Revolve, "revolve"),
-    (Form::Pyramid, "pyramid"),
-    (Form::Cube, "cube"),
-    // (a bush or a flower is a tree of another kind)
-    (Form::Tree, "tree"),
-    (Form::Furniture, "furniture"),
-    (Form::Maze, "maze"),
-    (Form::Imported, "imported"),
-    // (the arch, standing in for all its types in the list of words an unknown form is told)
-    (Form::Arch(ArchType::Round), "arch"),
-];
 
 /// The save word of each arch type, after `arch`. Written out and not
 /// taken from the type's name in the code, so that renaming a type cannot
 /// rename its save word.
 const ARCH_WORDS: [(ArchType, &str); 6] = [(ArchType::Round, "round"), (ArchType::Pointed, "pointed"), (ArchType::Triangular, "triangular"), (ArchType::Elliptical, "elliptical"), (ArchType::Parabolic, "parabolic"), (ArchType::Catenary, "catenary")];
 
+/// A form's save word (see [`crate::spec::FormFacts`]), with an arch's type after it.
 fn form_name(form: Form) -> String {
     match form {
-        Form::Arch(kind) => format!("arch {}", ARCH_WORDS.iter().find(|w| w.0 == kind).map_or("", |w| w.1)),
-        form => FORM_WORDS.iter().find(|w| w.0 == form).map_or("", |w| w.1).to_string(),
+        Form::Arch(kind) => format!("{} {}", form.facts().word, ARCH_WORDS.iter().find(|w| w.0 == kind).map_or("", |w| w.1)),
+        form => form.facts().word.to_string(),
     }
 }
 
@@ -161,10 +143,10 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 let mut words = value.split_whitespace();
                 let (word, kind) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
                 let unknown = |field: &'static str, word: &str, words: Vec<&'static str>| ReadError::UnknownWord { line, setting: "form", field, word: word.to_string(), words };
-                spec.form = match FORM_WORDS.iter().find(|w| w.1 == word) {
-                    Some((Form::Arch(_), _)) => Form::Arch(ARCH_WORDS.iter().find(|w| w.1 == kind).ok_or_else(|| unknown("arch type", kind, ARCH_WORDS.map(|w| w.1).to_vec()))?.0),
-                    Some((form, _)) => *form,
-                    None => return Err(unknown("form", word, FORM_WORDS.map(|w| w.1).to_vec())),
+                spec.form = match FORMS.into_iter().find(|f| f.facts().word == word) {
+                    Some(Form::Arch(_)) => Form::Arch(ARCH_WORDS.iter().find(|w| w.1 == kind).ok_or_else(|| unknown("arch type", kind, ARCH_WORDS.map(|w| w.1).to_vec()))?.0),
+                    Some(form) => form,
+                    None => return Err(unknown("form", word, FORMS.map(|f| f.facts().word).to_vec())),
                 };
             }
             "points" => spec.points = items(value).iter().map(|p| vec3("points", p)).collect::<Result<_, _>>()?,
@@ -386,21 +368,10 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         for spec in specs {
             assert_eq!(parse_spec(&spec_text(&spec)).unwrap(), spec);
         }
-        for form in [
-            Form::Arc,
-            Form::Circle,
-            Form::Spline,
-            Form::Bezier,
-            Form::Sphere,
-            Form::Revolve,
-            Form::Pyramid,
-            Form::Cube,
-        ] {
-            let spec = Spec {
-                form,
-                ..Spec::default()
-            };
-            assert_eq!(parse_spec(&spec_text(&spec)).unwrap().form, form);
+        // every form by its save word, which is one of its facts (see `spec::FormFacts`), each word its own
+        for form in crate::spec::FORMS {
+            assert_eq!(parse_spec(&spec_text(&Spec { form, ..Spec::default() })).unwrap().form, form);
+            assert_eq!(crate::spec::FORMS.iter().filter(|f| f.facts().word == form.facts().word).count(), 1, "{form:?}");
         }
         for form in crate::curves::ARCH_TYPES {
             assert_eq!(parse_spec(&spec_text(&Spec { form: Form::Arch(form), ..Spec::default() })).unwrap().form, Form::Arch(form));

@@ -3614,8 +3614,8 @@ mod tests {
             assert!(!tiny.bricks.is_empty(), "{name}");
         }
         // (at single microbricks, asked for by name; left to itself it is built at a larger size)
-        let vast = build(&Spec { grain: 1, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) });
-        assert!(vast.is_err_and(|e| e.contains("too large")));
+        let vast = crate::spec::try_build(&Spec { grain: 1, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }, true, crate::par::Threads::available());
+        assert!(matches!(vast, Err(crate::spec::BuildError::TooLarge { .. })));
         let at = std::time::Instant::now();
         let vast = build(&Spec { grain: 0, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }).unwrap();
         println!("a pine 900 tall: grain {}, {} bricks, {:?}", vast.grain, vast.bricks.len(), at.elapsed());

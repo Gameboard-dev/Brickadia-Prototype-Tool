@@ -281,7 +281,7 @@ mod tests {
         let built = build(&vast).unwrap();
         assert!(built.grain > 1 && !built.bricks.is_empty(), "grain {}", built.grain);
         // (asked for at single microbricks by name, it is refused with what to change)
-        assert!(build(&Spec { grain: 1, ..vast }).is_err_and(|e| e.contains("too much hedge")));
+        assert!(matches!(crate::spec::try_build(&Spec { grain: 1, ..vast }, true, crate::par::Threads::available()), Err(crate::spec::BuildError::TooMuchHedge { maze: false, .. })));
         // a plain arch takes no notice of the hedge's settings, and a form that is no arch none of `hedge`
         assert_eq!(build(&arch(ArchType::Round, false)).unwrap().bricks, build(&Spec { tree: Tree { seed: 9, ..spec.tree }, ..arch(ArchType::Round, false) }).unwrap().bricks);
         let ball = Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 8.0, ..Spec::default() };

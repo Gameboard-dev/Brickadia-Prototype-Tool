@@ -5619,6 +5619,13 @@ Their detail is a cell or two across, and at a coarser size it is gone
 exception is a plant too large to be built at brick size 1 at all, which
 is fitted at the finest size that can be built (7.10).
 
+Which of these rules a form takes is one of its facts (`Form::facts` and
+`Sizing` in `spec.rs`): furniture is always built at size 1, a maze and an
+arch of hedge at 1 unless refused as too much hedge, a plant at the finest
+size not refused as too large, and every other form by the budget. The
+refusals are told apart by their variant of `BuildError`, not by the words
+of their message.
+
 ### Where a form fits cleanly
 
 A form fits well only where its surfaces land on the grid. A round arch

@@ -124,6 +124,7 @@ core/src/
   orient.rs       corner mask -> the game's asset, orientation and size
   spec.rs         a form's settings -> the right fitter -> bricks
   spec/cube.rs    the cube: a box with its sides on the lattice
+  spec/error.rs   BuildError, why a form could not be built
   fit_volume.rs   cell by cell
   fit_planar.rs   flat outlines
   fit_round.rs    spheres, ellipsoids, domes
