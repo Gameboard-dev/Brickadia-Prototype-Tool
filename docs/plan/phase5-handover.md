@@ -1,9 +1,11 @@
 # Phase 5 handover
 
 The state of phase 5 ("Fixes and organisation") on the branch `fixes`,
-written on 2026-11-18 for the agent that continues it. Tests pass at the
-last commit: core 272, editor 155 (the baseline at 7544fff was 269 and
-154).
+written on 2026-11-18. Phase 5 is complete: every item below is done,
+and the main branch (the glass texture, the glazed box) is merged in.
+Tests pass at the last commit: core 298, editor 163 (the baseline at
+7544fff was 269 and 154). What is left is the user's judgement of the
+pictures, and two optional items from the audits.
 
 ## Done
 
@@ -15,33 +17,40 @@ last commit: core 272, editor 155 (the baseline at 7544fff was 269 and
 | Small reeds (added by the user) | 8a23d3a | A lawn's reeds are stands of 3 to 6 blades of paired micro wedges after `New Examples/Smaller Pond Reeds.brz`, in `grass.rs` `Rule::reed`. The Plant form's Reeds keep their own code and size. |
 | 4. The Landscape form | 8bf0381 | `Form::Landscape`, `Menu::Landscape`, `grass::Grass` (its own settings, saved as a `grass` line, with foliage, landscape number and facing). Save version 3; 2 is refused. `tree = grass` is refused with `ReadError::Moved`. Randomize faces the fall towards the view (`land::compose(.., facing)`) and keeps the facing in the lawn. |
 | 5. Categories and the potted move | dd40c8e | `tree::Category::ALL`, two drop-downs (Category, Kind), alphabetical; Fungi hidden while it has no kinds. Potted, Basket, WindowBox, Trellis are `tree::Kind`s with `tree::Pot` (a `pot` line); `spec` lays them out with the furniture's pot code (`Pot::furniture`), to the same bricks (test `a_plant_in_a_pot_is_the_bricks_it_was_as_furniture`). Plant "None" (`BARE`, -1) is a bare pot, basket or box. Furniture's groups are sorted. |
+| Hedge maze walls (asked for on the pictures) | 1290b82 | A hedge maze's walls start 10 thick (`maze::USUAL_HEDGE`, was 8): corridors 14 wide between the clipped faces, 15 or more at 99 places in 100; the thickest the usual maze can be at single microbricks. |
+| Trunks again (asked for on the pictures) | 5b79a1b | Each broadleaf kind has a `Foot`. Willow and birch keep the foot they had before 838b6a2, and the date palm its swell of 0.75. The oak's and the beech's flare is laid as ramps of five layers to a cell from the ground (`Base::Sloped`); held, the oak's was a post on a plinth. Test `no_trunk_stands_on_a_plinth`, seen failing on the held oak. The foot-width test keeps the preferred kinds to limits measured on them: willow 1.65 (ridges 2.2), date palm 1.7, oak 1.55. |
+| Hedge maze footpath (asked for by the user) | c89b3eb | `Maze::path`, a tenth value on the maze line. Stepping stones laid together with `pattern::lay_stones`, one layer a cell thick in the layer the hedges stand in (on the floor if there is one), in the corridors less the strip, which is set into it level, and under no hedge. Hedge mazes only; their colours are sixteen, the stones 8 to 15. |
+| 6. The Bézier merge | 372c1c2 | `ArchType::Conic` in place of Parabolic, through `curves::arch` with a `Control` (two feet alone: the parabola of the rise). `Form::Bezier` stays in the core as Spline's Bézier mode, saved `form = spline pulled`; `bezier` and `arch parabolic` are refused as `ReadError::Moved`. The editor's Spline entry has a Curve list (`State::pulled`); the Arch list a Conic with a weight slider (`State::set_arch`). |
+| Docs for item 5, and the MCP test | c13e9b5 | features.md's Category and Kind lists and a Potted section; mcp.md's `pot`; README. `a_plant_in_a_pot_asked_for_as_furniture_is_told_where_it_went`. |
+| Spline dots (asked for by the user) | e789dcf | When a drag of a spline's dot ends, each span longer than 24 along the curve gets dots on the curve (`State::fill_spline`), up to 64. The curve moves 0.68 of a cell at most. Not in the Bézier mode, nor from MCP. |
+| Merges of main | e4e124b, a80c33c | The glass texture, the colour wheel's id, blend bricks, the glazed box and culling. Saves stay at version 3, with the glass line. |
 
 ## Left to do
 
-1. **Docs for item 5.** `docs/features.md` (Plants: the two drop-downs,
-   the Potted category and its controls; Furniture: remove the plants in
-   pots and `furniture-pots.png`/`furniture-trellis.png` captions),
-   `docs/mcp.md` (the `pot` setting, the furniture kinds), README (the
-   Furniture row still lists plants in pots and a trellis). `mcp_tools.json`
-   is done. MCP has no test yet that `furniture = potted` is refused (the
-   reader refuses it: `report/fields.rs`, `Setting for Furniture`); add
-   one beside `a_lawn_is_made_a_landscape_and_what_was_made_is_told`.
-2. **Item 6, the Bézier merge: not started.** architecture.md §3, with
-   these differences the brief set: MCP must refuse `bezier` as a form
-   and `parabolic` as an arch, with a `ReadError::Moved` message (the
-   variant exists). The Conic arch must go through `curves::arch` (the
-   stained-glass window takes its head from there). Only Conic is asked
-   for, not Pointed conic. Spline's Bézier mode has no Closed and no "Make
-   it an arch". Since saves are at version 3 and nothing old is read, the
-   save word `bezier` may go too: a Spline with a mode line.
-3. **Pictures still owed:** the Conic arch at a few weights, a Spline in
-   Bézier mode.
-4. Optional, from the audits: `Spec::made` in place of Randomize's mark in
+1. **The user's judgement of the pictures** (listed below): the trunks,
+   the oak's foot at several sizes, the hedge maze at 10 and its
+   footpath, the Conic arch at four weights and a spline in its Bézier
+   mode.
+2. Optional, from the audits: `Spec::made` in place of Randomize's mark in
    `weights` (audit-editor 4), and the ten-value mosaic line
-   (audit-core 12), both cheap now that the version is 3.
+   (audit-core 12).
+3. Not done, and not asked for: architecture.md's Pointed conic, the
+   guide lines from a Conic's feet to its control, and a "Make it an
+   arch" button (refused by the user).
 
 ## Decisions to keep
 
+- The Bézier form's save word is `spline pulled`, a second word after the
+  form's as an arch's type is, and not a line of its own: it changes no
+  other save, and MCP sends it as `form`. `bezier` is refused whole.
+- A Conic arch given two feet is the parabola of its rise, so the six
+  types still build from two points; the editor gives it its control on
+  load (`retype_arch`).
+- The footpath is a hedge maze's alone: a built wall's colour numbers
+  leave no room for the stones', and a plain maze has three colours.
+- The plinth test reads the trunk's lengths, not its cells: in cells a
+  slope of one in five and a step look alike, and the slice tests passed
+  the held oak.
 - No compatibility layer: version 3, and 2 refused whole (store.rs).
 - `Grass::facing` is -1 until the first Randomize, which takes the camera
   heading from `State::camera_at` rounded to 5 degrees; every later press
@@ -69,6 +78,19 @@ last commit: core 272, editor 155 (the baseline at 7544fff was 269 and
   its bound is now "half or fewer".
 
 ## Pictures
+
+Phase 5's later pictures are in
+`C:\Users\megatron\AppData\Local\Temp\claude\87d1e8c6141648d5\f1fd3b12-bc8a-48db-aa4f-333e943895ec\scratchpad\fixes2\pics\`,
+each in its own colours (`palette:`): maze-plain.png,
+maze-hedge-before-thick8.png, maze-hedge-after-thick10.png;
+trunk-{oak,willow,cherry,scotspine,palm,datepalm,birch,beech}-{before,after}.png;
+oak-foot-{usual,small,large,fat,thin}-{before,after}.png;
+maze-footpath-above.png, maze-footpath-angle.png,
+maze-footpath-floor-way-angle.png, maze-footpath-close.png;
+conic-weight-{0.5,1,2,5}.png, spline-bezier-mode.png,
+spline-through-same-points.png. The specs are in `fixes2\specs`.
+
+The earlier ones:
 
 All in `C:\Users\megatron\AppData\Local\Temp\claude\87d1e8c6141648d5\f1fd3b12-bc8a-48db-aa4f-333e943895ec\scratchpad\fixes\pics\`:
 maze-before.png, maze-after.png, maze-hedge-before.png,
