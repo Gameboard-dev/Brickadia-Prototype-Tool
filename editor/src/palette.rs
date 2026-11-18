@@ -118,7 +118,7 @@ fn paint(ui: &Ui, rect: Rect, drawn: &Drawn, tint: [u8; 3]) {
 /// the view to place one of that brick. Resting the pointer on one names
 /// it, unless the tooltips are switched off.
 pub fn show(ui: &mut Ui, state: &mut State) {
-    egui::CollapsingHeader::new("Bricks to place").default_open(false).show(ui, |ui| {
+    egui::CollapsingHeader::new("Bricks to place").default_open(true).show(ui, |ui| {
         told(ui.label("Drag a brick into the view."), help("palette"));
         let per_row = ((ui.available_width() / (ICON + 4.0)).floor() as usize).max(1);
         let tint = [state.brick_colour[0], state.brick_colour[1], state.brick_colour[2]];

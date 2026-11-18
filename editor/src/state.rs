@@ -2913,7 +2913,8 @@ impl State {
     /// dragging works, since the form's points and sizes are kept that way.
     fn dots(&self) -> Vec<(Handle, DVec3)> {
         let p = &self.spec.points;
-        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().map(|(i, q)| (Handle::Point(i), *q)).collect();
+        // (a Bricks form's point is not read, and has no dot: its bricks are where they are)
+        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q)).collect();
         // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
         all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
