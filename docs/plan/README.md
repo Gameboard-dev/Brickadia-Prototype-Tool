@@ -661,6 +661,9 @@ Settled when the phase began (2026-11-18), the user to overrule:
     - Is Papyrus wanted?
     - A colonnade (a count and spacing) on the form?
     - An entablature running out to meet the next pillar?
+    - Answered when phase 8 began (2026-11-18): a Colonnade (count and
+      spacing) and an Entablature, yes; Composite as a setting on
+      Corinthian, yes; Papyrus dropped.
 17. **The window** (now a furniture kind; see the decisions above):
     - Does "sloped" mean a head of two slopes meeting at a point, or one
       slope from side to side?
@@ -673,9 +676,14 @@ Settled when the phase began (2026-11-18), the user to overrule:
     - All thirteen kinds at first, or nine?
     - Joshua and quiver tree forms as a Trunk setting?
     - The saguaro drawn thicker than life so its ribs show?
+    - Answered (2026-11-18): the nine most distinct kinds, not all
+      thirteen; Joshua and quiver tree forms as a Trunk setting, yes; the
+      saguaro drawn thicker than life so its ribs show, yes.
 19. **Fungi:**
     - Mushroom houses with a door and windows at house scale?
     - Is dropping the stinkhorn and the bonnet acceptable?
+    - Answered (2026-11-18): no mushroom houses; the stinkhorn and the
+      bonnet dropped.
 20. **Paintings:**
     - Do old paintings keep their exact drawings?
     - A Raised strokes tick?
