@@ -53,6 +53,7 @@ Work done alongside the phases, at the user's request:
 | The editor run hidden for agents' tests: `--hidden`, `--port`, `--size`, and a `quit` tool | Done | 95cfe6c |
 | The brick bar searched and scrolled in one row; placed bricks at half-microbrick positions, so that one can be centred on another; a pasted prefab one Bricks form | Done | aa98560, bf632b1 |
 | A landscape's edge sloped down to the ground (a tick, on by default, and an Edge slope slider), so it no longer hovers on a sheer wall of soil; new lawns start 144 by 96 | Done | f6b56f1, a17c4e4; see [algorithm.md](../algorithm.md), The edge |
+| The editor's drawn floor at a landscape's own ground level, not under its deepest pond, so a sloped edge meets the floor (the user found it still hovering, 2026-11-18); ponds sink below it | Planned, next free agent | |
 | A progress bar for every operation that may be slow (large builds, meshes, Randomize, paste, export, GIF), shown after about a quarter of a second, with Cancel where a job can stop safely, and progress readable over MCP (the user, 2026-11-18) | Planned, next free agent | |
 | Stained glass as a mode of the Glass texture, in place of the furniture window | Planned: mosaic in phase 7, subjects from prompts in phase 9 | see [glass.md](glass.md) |
 
