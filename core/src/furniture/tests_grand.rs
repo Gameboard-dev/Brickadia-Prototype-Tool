@@ -273,3 +273,14 @@ fn a_spiral_stairs_treads_go_round_the_post_with_no_gap() {
         assert!(tread_cells.iter().any(|p| p[2] == tall - 1), "{side} by {tall}: no tread at the top");
     }
 }
+
+#[test]
+#[ignore = "prints how long the largest pieces of the plan's timing tests take; run in release"]
+fn how_long_the_large_pieces_take() {
+    // (the plan's limits, in release: a Georgian 96 by 96 by 100 in 500 ms, a four-poster 96 by 140 by 150 in 1 s, a Tiffany lamp 128 across in 400 ms)
+    for (f, size, limit) in [(of(Kind::Chandelier, 1), [96, 96, 100], 500), (of(Kind::FourPoster, 1), [96, 140, 150], 1000), (of(Kind::Tiffany, 3), [128, 128, 170], 400), (of(Kind::Staircase, 4), [96, 96, 200], 500)] {
+        let started = std::time::Instant::now();
+        let model = made(&f, size);
+        println!("{:?} at {size:?}: {} bricks in {:?} (limit {limit} ms)", f.kind, model.bricks.len(), started.elapsed());
+    }
+}
