@@ -621,6 +621,10 @@ pub struct State {
     pub claude_on: bool,
     /// where the editor is listening for Claude, or why it is not
     pub claude_note: String,
+    /// Whether the panel explains a setting when the pointer rests on it,
+    /// and shows its "?". Remembered on this computer (see `settings`),
+    /// and set from there when the program starts; on to begin with.
+    pub tooltips: bool,
     /// where the camera is and which way it looks (a direction of length
     /// one), in microbricks of the world: kept current by the frame loop,
     /// which owns the camera, for whoever asks from outside it
@@ -916,6 +920,7 @@ impl State {
             alert: None,
             deleting: None,
             claude_on: false,
+            tooltips: true,
             claude_note: String::new(),
             camera_at: ([0.0; 3], [1.0, 0.0, 0.0]),
             flight: std::collections::VecDeque::new(),
