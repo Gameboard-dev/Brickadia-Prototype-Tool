@@ -806,6 +806,59 @@
       }
     },
     {
+      "name": "pointer",
+      "title": "Use the mouse in a hidden editor",
+      "description": "For testing the editor's own handling of the mouse: press, move and let go of a mouse button at pixels of the window, as the player would, one step a frame, through the same handling as the player's mouse (the panel, the brick bar, the view's dots, arrows and bricks, and the camera). Pixels count from the window's top left; a take_screenshot of the whole width (max_width at least the window's width) has the same pixels. Answered once every step has been given. Only an editor started with --hidden takes it: a window's mouse is the player's.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 400,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": ["press", "move", "release"],
+                  "description": "Press the button, move the mouse (holding the button if it is pressed), or let go of it."
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Pixels from the window's left."
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Pixels from the window's top."
+                },
+                "button": {
+                  "type": "string",
+                  "enum": ["left", "right"],
+                  "description": "Which button. Left if not given."
+                },
+                "ctrl": {
+                  "type": "boolean"
+                },
+                "shift": {
+                  "type": "boolean"
+                },
+                "alt": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["action", "x", "y"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["steps"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "quit",
       "title": "Close the editor",
       "annotations": { "destructiveHint": true },

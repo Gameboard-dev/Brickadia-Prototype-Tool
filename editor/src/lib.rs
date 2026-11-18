@@ -384,6 +384,11 @@ pub fn run_form(launch: launch::Launch) {
             state.take_file(&path);
         }
         camera.set_viewport(frame.viewport);
+        // (a step of the mouse a test asked for over MCP, one a frame, handled as the player's is: see `mcp::Server::next_pointer`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(step) = claude.as_mut().and_then(|server| server.next_pointer(frame.viewport.height)) {
+            frame.events.push(step);
+        }
         let mut asked = panel::Asked::default();
         gui.update(&mut frame.events, frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, |ui| {
             asked = panel::show(ui, &mut state);

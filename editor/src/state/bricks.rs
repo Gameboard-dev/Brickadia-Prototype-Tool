@@ -85,6 +85,45 @@ fn placed(b: &Brick, place: [i32; 3]) -> Units {
     ([0, 1, 2].map(|k| lo[k] + place[k]), [0, 1, 2].map(|k| hi[k] + place[k]))
 }
 
+/// How far either side of where the view's pick says a ray met a brick
+/// [`met`] looks for the brick, in units: a cell and a half.
+const PICK_SLACK: f64 = 3.0;
+
+/// Which of `boxes` (each numbered, in units) a ray along `dir` first
+/// enters near `at`, where the view's pick says it met a brick (units).
+///
+/// The pick reads where it met from a depth buffer, which at the distance
+/// the view is usually at is out by a tenth of a cell or more: the point
+/// it gives was often in front of the brick's face, outside its box, and
+/// a press there picked no brick and moved none (the user, 2026-11-18,
+/// after placing a second brick; in a hidden editor the points were 0.13
+/// and 0.15 of a cell in front of the face). It was looked up a hair
+/// along the ray from that point. So the ray is followed from a little in
+/// front of it to a little past it, and the first box it enters there is
+/// the brick; a brick dropped on another finds it the same way. Slab
+/// test: https://en.wikipedia.org/wiki/Slab_method
+fn met(boxes: impl Iterator<Item = (usize, Units)>, at: DVec3, dir: DVec3) -> Option<usize> {
+    let dir = dir.normalize_or_zero();
+    let from = at - dir * PICK_SLACK;
+    boxes
+        .filter_map(|(n, (lo, hi))| {
+            let (mut near, mut far) = (f64::NEG_INFINITY, f64::INFINITY);
+            for k in 0..3 {
+                if dir[k].abs() < 1e-12 {
+                    if from[k] < lo[k] as f64 || from[k] >= hi[k] as f64 {
+                        return None;
+                    }
+                    continue;
+                }
+                let (a, b) = ((lo[k] as f64 - from[k]) / dir[k], (hi[k] as f64 - from[k]) / dir[k]);
+                (near, far) = (near.max(a.min(b)), far.min(a.max(b)));
+            }
+            (near < far && far > 0.0 && near <= 2.0 * PICK_SLACK).then_some((n, near.max(0.0)))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(n, _)| n)
+}
+
 /// Where along one axis across the face it lands on a dropped brick's low
 /// corner goes, in units: `aim` is the point under the pointer, `ext` the
 /// brick's extent in cells, and `under` the box of the brick it lands on
@@ -247,15 +286,12 @@ impl State {
     }
 
     /// The brick of the form being edited at a point of the view that a
-    /// ray along `dir` has just met: the point is taken a hair further
-    /// along the ray, into the brick and not into what it touches.
+    /// ray along `dir` has just met: the first the ray enters near it (see
+    /// [`met`]).
     pub fn brick_at(&self, at: DVec3, dir: DVec3) -> Option<usize> {
-        // (in units, where the bricks stand)
-        let p = (into_grid(&self.spec, at + dir * 0.01) - self.standing()) * 2.0;
-        self.spec.bricks.iter().rposition(|b| {
-            let hi = b.high();
-            (0..3).all(|k| b.low[k] as f64 <= p[k] && p[k] < hi[k] as f64)
-        })
+        // (in units, where the bricks stand, along the ray as the grid has it)
+        let p = (into_grid(&self.spec, at) - self.standing()) * 2.0;
+        met(self.spec.bricks.iter().map(|b| placed(b, [0; 3])).enumerate(), p, turned_way(self.spec.grid, dir, true))
     }
 
     /// The box, in units of a form standing at `place`, of the brick of
@@ -267,14 +303,12 @@ impl State {
     /// pointer moves.
     fn box_under(&self, form: usize, at: DVec3, dir: DVec3, grid: &Spec, place: [i32; 3]) -> Option<Units> {
         let (spec, built, theirs) = if form == 0 { (&self.spec, &self.built, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &o.built, o.place))? };
-        let p = (into_grid(grid, at + dir * 0.01) * 2.0).to_array();
+        let (p, way) = (into_grid(grid, at) * 2.0, turned_way(grid.grid, dir, true));
         let off = [0, 1, 2].map(|k| theirs[k] - place[k]);
-        let holds = |(lo, hi): &Units| (0..3).all(|k| (lo[k] + place[k]) as f64 <= p[k] && p[k] < (hi[k] + place[k]) as f64);
-        if spec.form == Form::Bricks {
-            spec.bricks.iter().map(|b| placed(b, off)).find(holds)
-        } else {
-            built.bricks.iter().map(|b| units(b.min, b.ext, off)).find(holds)
-        }
+        let boxes: Vec<Units> = if spec.form == Form::Bricks { spec.bricks.iter().map(|b| placed(b, off)).collect() } else { built.bricks.iter().map(|b| units(b.min, b.ext, off)).collect() };
+        // (where the form being dropped into stands, as the point is)
+        let standing = boxes.iter().map(|(lo, hi)| ([0, 1, 2].map(|k| lo[k] + place[k]), [0, 1, 2].map(|k| hi[k] + place[k]))).enumerate();
+        met(standing, p, way).map(|n| boxes[n])
     }
 
     /// A click on the form being edited, a Bricks form, at `at` along a ray
@@ -821,6 +855,42 @@ mod tests {
 
     fn no_overlap(state: &State) {
         assert_eq!(brickloft_core::bricks::first_overlap(&state.spec.bricks), None);
+    }
+
+    /// A press on a placed brick picks it, and a drag from there moves it,
+    /// though the view's pick says the ray met it a little in front of its
+    /// face, or a little behind, as a pick read from a depth buffer does:
+    /// both of two bricks. The pick's point was taken as it was, a hair
+    /// along the ray, and a point in front of the face was in no brick:
+    /// the press picked nothing and the drag did nothing (the user,
+    /// 2026-11-18, after a second brick was placed; see [`met`]). And a
+    /// brick dropped on another, met so, lands on it.
+    #[test]
+    fn a_brick_pressed_where_the_pick_misses_its_face_a_little_is_picked_and_moved() {
+        let round = find("B_1x1_Round").unwrap();
+        let mut state = holding(vec![Brick::new(round, [0, 0, 0], [255; 4]), Brick::new(round, [40, 30, 0], [255; 4])]);
+        let standing = state.standing();
+        // seen from in front and above, along +y and down
+        let dir = DVec3::new(0.2, 1.0, -0.45).normalize();
+        for (n, face) in [(0, DVec3::new(2.5, 0.0, 3.0)), (1, DVec3::new(22.5, 15.0, 3.0))] {
+            for off in [-0.3, -0.15, 0.0, 0.1] {
+                let at = standing + face + dir * off;
+                assert_eq!(state.brick_at(at, dir), Some(n), "brick {n}, met {off} along the ray from its face");
+            }
+            // pressed there, and dragged a cell and a half along x in the plane facing the eye
+            let at = standing + face - dir * 0.15;
+            state.selected.clear();
+            assert_eq!(state.click_brick(at, dir, false), Some(true), "brick {n} was not picked");
+            let was = state.spec.bricks[n].low;
+            state.drag(Handle::Bricks, at - dir * 40.0 + DVec3::X * 1.5, dir, dir);
+            assert_eq!(state.spec.bricks[n].low, [was[0] + 3, was[1], was[2]], "brick {n} did not move with the drag");
+        }
+        // dropped on the first brick's top, met a little above it: it stands on that brick
+        let top = standing + DVec3::new(2.5, 2.5, 6.0);
+        let down = DVec3::new(0.0, 0.0, -1.0);
+        state.drop_brick(round, top - down * 40.0, down, Some((top - down * 0.15, 0)), 0.0);
+        let placed = *state.spec.bricks.last().unwrap();
+        assert_eq!(placed.low[2], 12, "a brick dropped on another's top did not land on it: {placed:?}");
     }
 
     /// Two bricks dropped on one spot of the floor do not overlap: the

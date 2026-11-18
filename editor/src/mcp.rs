@@ -121,6 +121,14 @@ pub struct Server {
     pub may_quit: bool,
     /// when `quit` was called, if it has been
     quitting: Option<Instant>,
+    /// The steps of the mouse that `pointer` asked for and the frame loop
+    /// has still to give the view, one a frame (see [`Server::next_pointer`]),
+    /// and the asker, answered once the last has been given.
+    pointing: std::collections::VecDeque<Pointing>,
+    pointed: Option<Sender<Answered>>,
+    /// where the mouse was last put by `pointer`, in the window's pixels from its top left, and the button it holds down
+    pointer_at: [f32; 2],
+    pointer_held: Option<three_d::MouseButton>,
     /// how many connections are being answered, the one `quit` came on among them
     open: Arc<AtomicUsize>,
     /// when the last connection was made, in milliseconds after `began`
@@ -185,7 +193,7 @@ impl Server {
                 }
             }
         });
-        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, open, heard, began }, port))
+        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began }, port))
     }
 
     /// Whether the editor is to close now: `quit` has been called, and its
@@ -221,6 +229,24 @@ impl Server {
                     Err("quit closes only an editor started with --hidden. This one has a window, which is the player's to close.".into())
                 };
                 let _ = call.answer.send(answer);
+            } else if call.name == "pointer" {
+                // (a hidden editor's alone, as `quit` is: a window's mouse is the player's)
+                match (self.may_quit, pointer_steps(&call.arguments)) {
+                    (false, _) => {
+                        let _ = call.answer.send(Err("pointer works only in an editor started with --hidden. This one has a window, whose mouse is the player's.".into()));
+                    }
+                    (true, Err(why)) => {
+                        let _ = call.answer.send(Err(why));
+                    }
+                    (true, Ok(steps)) => {
+                        // (a call still waiting is answered first: its steps are given before these)
+                        if let Some(waiting) = self.pointed.take() {
+                            let _ = waiting.send(Ok(Answer::Text("Done; more steps were asked for after these.".into())));
+                        }
+                        self.pointing.extend(steps);
+                        self.pointed = Some(call.answer);
+                    }
+                }
             } else if call.name == "take_screenshot" {
                 let width = call.arguments.get("max_width").and_then(Value::as_u64).map_or(USUAL_WIDTH, |w| (w as u32).clamp(64, WIDEST));
                 let panel = call.arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
@@ -232,7 +258,37 @@ impl Server {
             }
             called.push(call.name);
         }
+        // the steps of the mouse all given to the view, each in a frame before this one
+        if self.pointing.is_empty() {
+            if let Some(waiting) = self.pointed.take() {
+                let _ = waiting.send(Ok(Answer::Text("Done: each step was given to the view in a frame of its own.".into())));
+            }
+        }
         called
+    }
+
+    /// The next step of the mouse that `pointer` asked for, as the window
+    /// would give it to the frame loop, for a window `height` pixels high:
+    /// one a frame, so that each is seen as the player's would be, with a
+    /// frame drawn between them.
+    pub fn next_pointer(&mut self, height: u32) -> Option<three_d::Event> {
+        let step = self.pointing.pop_front()?;
+        let position = three_d::PhysicalPoint { x: step.at[0], y: height as f32 - step.at[1] };
+        let modifiers = three_d::Modifiers { alt: step.alt, ctrl: step.ctrl, shift: step.shift, command: false };
+        let button = if step.right { three_d::MouseButton::Right } else { three_d::MouseButton::Left };
+        let delta = (step.at[0] - self.pointer_at[0], step.at[1] - self.pointer_at[1]);
+        self.pointer_at = step.at;
+        Some(match step.kind {
+            Step::Press => {
+                self.pointer_held = Some(button);
+                three_d::Event::MousePress { button, position, modifiers, handled: false }
+            }
+            Step::Move => three_d::Event::MouseMotion { button: self.pointer_held, delta, position, modifiers, handled: false },
+            Step::Release => {
+                self.pointer_held = None;
+                three_d::Event::MouseRelease { button, position, modifiers, handled: false }
+            }
+        })
     }
 
     /// Whether anyone is waiting for a picture of the window: with the
@@ -535,6 +591,57 @@ fn tool_names() -> Vec<String> {
 /// Whether the tool `name` only asks about the editor, and changes nothing in it.
 pub fn read_only(name: &str) -> bool {
     tool_table().iter().any(|(tool, only)| tool == name && *only)
+}
+
+/// One step of the mouse for `pointer`: pressed, moved or let go of, at a
+/// pixel of the window from its top left, with the keys held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pointing {
+    kind: Step,
+    at: [f32; 2],
+    right: bool,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Press,
+    Move,
+    Release,
+}
+
+/// The most steps one call to `pointer` may give: a drag across the window
+/// in steps of a few pixels.
+const MOST_STEPS: usize = 400;
+
+/// The steps a call to `pointer` gives, each checked: a pixel within the
+/// largest window there is, and only the keys and buttons named.
+fn pointer_steps(arguments: &Value) -> Result<Vec<Pointing>, String> {
+    let steps = arguments.get("steps").and_then(Value::as_array).filter(|s| (1..=MOST_STEPS).contains(&s.len())).ok_or(format!("steps is a list of one to {MOST_STEPS} steps"))?;
+    steps
+        .iter()
+        .map(|step| {
+            let kind = match step.get("action").and_then(Value::as_str) {
+                Some("press") => Step::Press,
+                Some("move") => Step::Move,
+                Some("release") => Step::Release,
+                _ => return Err("each step's action is press, move or release".to_string()),
+            };
+            let pixel = |name: &str| step.get(name).and_then(Value::as_f64).filter(|v| (0.0..=WIDEST as f64).contains(v)).map(|v| v as f32).ok_or(format!("each step's {name} is a pixel of the window, from 0 to {WIDEST}"));
+            let flag = |name: &str| match step.get(name) {
+                None | Some(Value::Null) => Ok(false),
+                Some(given) => given.as_bool().ok_or(format!("{name} is true or false")),
+            };
+            let right = match step.get("button").and_then(Value::as_str) {
+                None | Some("left") => false,
+                Some("right") => true,
+                Some(_) => return Err("button is left or right".to_string()),
+            };
+            Ok(Pointing { kind, at: [pixel("x")?, pixel("y")?], right, ctrl: flag("ctrl")?, shift: flag("shift")?, alt: flag("alt")? })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- the tools
@@ -1220,11 +1327,17 @@ mod tests {
         // (but for the picture, which the frame loop gives once it has drawn)
         // (and for a recording, which would be started in the pictures folder of whoever runs the tests: `gif` has its own)
         // (and for quit, which the frame loop carries out: see `only_a_hidden_editor_is_closed_by_quit_and_once_its_answer_has_gone`)
-        for name in tool_names().into_iter().filter(|name| name != "take_screenshot" && name != "start_gif" && name != "quit") {
+        // (and for pointer, whose steps the frame loop gives the view: see `Server::next_pointer`)
+        for name in tool_names().into_iter().filter(|name| name != "take_screenshot" && name != "start_gif" && name != "quit" && name != "pointer") {
             let said = apply(&mut state, &name, &json!({}), || 0.0);
             assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
         }
-        assert_eq!(tool_names().len(), 27);
+        assert_eq!(tool_names().len(), 28);
+        // the steps `pointer` takes, each checked
+        assert_eq!(pointer_steps(&json!({"steps": [{"action": "press", "x": 10, "y": 20.5, "ctrl": true}, {"action": "release", "x": 12, "y": 20, "button": "right"}]})).unwrap(), [Pointing { kind: Step::Press, at: [10.0, 20.5], right: false, ctrl: true, shift: false, alt: false }, Pointing { kind: Step::Release, at: [12.0, 20.0], right: true, ctrl: false, shift: false, alt: false }]);
+        for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
+            assert!(pointer_steps(&bad).is_err(), "{bad}");
+        }
     }
 
     /// A Bricks form built through the tools: bricks placed, listed, moved,

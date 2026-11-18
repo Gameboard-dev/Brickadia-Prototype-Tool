@@ -137,6 +137,7 @@ options and what a hidden editor cannot do.
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
+| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a

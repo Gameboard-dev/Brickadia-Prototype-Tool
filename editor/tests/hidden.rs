@@ -128,3 +128,90 @@ fn a_hidden_editor_answers_on_the_port_it_prints_draws_at_its_size_and_quits() {
     };
     assert!(status.success(), "{status}");
 }
+/// A hidden editor of the usual size, on the port it prints, and that port.
+fn started() -> (Running, u16) {
+    let started = Command::new(env!("CARGO_BIN_EXE_brickloft"))
+        .args(["--claude", "--hidden", "--port", "0"])
+        .env_remove("BRICKLOFT_MCP_PORT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the editor would not start");
+    let mut editor = Running(started);
+    let out = editor.0.stdout.take().unwrap();
+    let (said, heard) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            let _ = said.send(line);
+        }
+    });
+    let port: u16 = loop {
+        let line = heard.recv_timeout(Duration::from_secs(120)).expect("the editor did not say which port it took");
+        if let Some(port) = line.strip_prefix("brickloft mcp port ") {
+            break port.trim().parse().unwrap();
+        }
+    };
+    post(port, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#);
+    (editor, port)
+}
+
+/// A tool called, and the text it answered with.
+fn call(port: u16, name: &str, arguments: serde_json::Value) -> String {
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+    let answer = post(port, &body.to_string());
+    assert_eq!(answer["result"]["isError"], false, "{name}: {answer}");
+    answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+}
+
+/// The mouse pressed at `from`, moved in ten steps to `to` and let go,
+/// a pixel of the window from its top left each, as the player does it.
+fn drag(port: u16, from: [f64; 2], to: [f64; 2]) {
+    let mut steps = vec![serde_json::json!({"action": "move", "x": from[0], "y": from[1]}), serde_json::json!({"action": "press", "x": from[0], "y": from[1]})];
+    for k in 1..=10 {
+        let t = k as f64 / 10.0;
+        steps.push(serde_json::json!({"action": "move", "x": from[0] + (to[0] - from[0]) * t, "y": from[1] + (to[1] - from[1]) * t}));
+    }
+    steps.push(serde_json::json!({"action": "release", "x": to[0], "y": to[1]}));
+    call(port, "pointer", serde_json::json!({ "steps": steps }));
+}
+
+/// Where each placed brick of the form being edited is, in microbricks.
+fn bricks(port: u16) -> Vec<Vec<f64>> {
+    let listed: serde_json::Value = serde_json::from_str(&call(port, "list_bricks", serde_json::json!({"index": 0}))).unwrap();
+    listed["bricks"].as_array().unwrap().iter().map(|b| b["low"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect()
+}
+
+/// Two bricks dragged in from the brick bar, one after the other, and
+/// each then dragged in the view: each moves, the second as well as the
+/// first, and the first again after the second was placed (the user,
+/// 2026-11-18: after a second brick was placed, a drag moved neither).
+/// The whole way the player's mouse goes, through the window's events,
+/// egui, the bar and the GPU's pick of the bricks, in a hidden editor of
+/// the usual size seen as it starts, which is where the pixels are from:
+/// the 1x1 round brick's icon in the bar, and two places on the floor
+/// clear of the cube the editor starts with.
+#[test]
+fn bricks_dragged_in_from_the_bar_one_after_another_each_move_when_dragged() {
+    let (mut editor, port) = started();
+    let icon = [1090.0, 19.0];
+    drag(port, icon, [900.0, 660.0]);
+    let one = bricks(port);
+    assert_eq!(one.len(), 1, "the first brick was not placed");
+    drag(port, [900.0, 655.0], [850.0, 655.0]);
+    let moved = bricks(port);
+    assert_ne!(moved[0], one[0], "the first brick, just placed, did not move when dragged");
+    drag(port, icon, [1050.0, 560.0]);
+    let two = bricks(port);
+    assert_eq!(two.len(), 2, "the second brick was not placed");
+    drag(port, [1050.0, 555.0], [1100.0, 555.0]);
+    let after = bricks(port);
+    assert_ne!(after[1], two[1], "the second brick, just placed, did not move when dragged");
+    assert_eq!(after[0], two[0], "dragging the second brick moved the first");
+    drag(port, [850.0, 655.0], [800.0, 655.0]);
+    assert_ne!(bricks(port)[0], after[0], "the first brick did not move when dragged after the second was placed");
+    call(port, "quit", serde_json::json!({}));
+    let asked = Instant::now();
+    while editor.0.try_wait().unwrap().is_none() {
+        assert!(asked.elapsed() < Duration::from_secs(20), "the editor was told to quit and is still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
