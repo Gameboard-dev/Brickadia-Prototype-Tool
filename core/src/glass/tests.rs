@@ -1,0 +1,604 @@
+use super::*;
+use crate::curves::ArchType;
+use crate::spec::build_with;
+use std::collections::{HashMap, HashSet};
+
+fn glazed(spec: Spec) -> Built {
+    build_with(&Spec { glass: Some(spec.glass.unwrap_or(Glass::USUAL)), ..spec }, true, Threads::ONE).unwrap()
+}
+
+/// A hollow sphere of radius 30 with a wall 4 through, about a cell's middle.
+fn ball(corners: i32) -> Spec {
+    Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 4.0, glass: Some(Glass { corners, ..Glass::USUAL }), ..Spec::default() }
+}
+
+fn dome(corners: i32) -> Spec {
+    Spec { cut: Some((0.0, f64::INFINITY)), ..ball(corners) }
+}
+
+/// A round arch 41 across and 60 deep, its band 4 thick: a greenhouse.
+fn greenhouse() -> Spec {
+    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 4.0, depth: 60, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// A box 80 long, 30 wide and 24 tall with walls 3 through: a glass room.
+fn room() -> Spec {
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 12.0)], radius: 40.0, stretch: DVec3::new(1.0, 0.375, 0.3), thick: 3.0, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// A solid box 61 by 3 by 41: one window, through its 3.
+fn window() -> Spec {
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// A round window of radius 20, standing up, 3 deep: a filled circle facing y.
+fn rose() -> Spec {
+    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 20.0, depth: 3, fill: true, plane: 1, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// Which part each cell is, by the bricks that hold it.
+fn parts(built: &Built) -> HashMap<[i32; 3], u8> {
+    let mut at = HashMap::new();
+    for (brick, &shade) in built.bricks.iter().zip(&built.shades) {
+        for cell in brick.cells() {
+            assert!(at.insert(cell, shade).is_none(), "two bricks share the cell {cell:?}");
+        }
+    }
+    at
+}
+
+#[test]
+fn every_brick_is_frame_or_glass_and_both_are_there() {
+    for (name, spec) in [("sphere", ball(6)), ("octagon dome", dome(8)), ("dome", dome(6)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose())] {
+        let built = glazed(spec);
+        assert_eq!(built.shades.len(), built.bricks.len(), "{name}");
+        assert!(built.shades.iter().all(|s| matches!(*s, FRAME | PANE)), "{name}");
+        let panes = built.shades.iter().filter(|s| **s == PANE).count();
+        assert!(panes > 0 && panes < built.bricks.len(), "{name}: {panes} panes of {}", built.bricks.len());
+        // (and no cell is two bricks', frame and glass included)
+        parts(&built);
+    }
+}
+
+/// A glazed sphere or dome is cubes alone, the user's request
+/// (2026-11-18): no ramp, wedge or corner piece on a bar's side or on its
+/// own curved faces, at any size.
+#[test]
+fn a_glazed_sphere_is_cubes_alone() {
+    let mut forms = vec![("sphere".to_string(), ball(6))];
+    for corners in CORNERS {
+        for radius in [5.0, 10.0, 30.0] {
+            forms.push((format!("{corners}-cornered dome of radius {radius}"), Spec { radius, ..dome(corners) }));
+        }
+    }
+    for (name, spec) in forms {
+        let built = glazed(spec);
+        let sloped = built.bricks.iter().filter(|b| b.mask != CUBE).count();
+        assert_eq!(sloped, 0, "{name}: {sloped} of {} bricks are not cubes", built.bricks.len());
+    }
+}
+
+/// A greenhouse and a round window keep the sloped pieces of their own
+/// faces, as the user asked (2026-11-18), and a bar's sides stay steps of
+/// whole cells: every brick that is not a cube lies on the form's own
+/// surface. Across the face (x and z) that is within a cell of the frame's
+/// faces or the pane's, measured from the form's curve: a greenhouse 9
+/// thick has its frame's faces 4.5 either side of its curve and its pane's
+/// 1, and a bar's side lies between, at least 1.75 from both. A round
+/// window's frame has its outline, its curve, as its only sloped face, and
+/// its glass none.
+#[test]
+fn an_arch_and_a_circle_slope_only_on_their_own_faces() {
+    // (how far a place across the face is from the curve, a path of points)
+    let from_curve = |path: &[DVec3], p: DVec2| {
+        let flat = |v: DVec3| DVec2::new(v.x, v.z);
+        path.windows(2).map(|w| {
+            let (a, b) = (flat(w[0]), flat(w[1]));
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+            p.distance(a + (b - a) * t)
+        }).fold(f64::INFINITY, f64::min)
+    };
+    let arch = glazed(Spec { thick: 9.0, ..greenhouse() });
+    let window = glazed(Spec { depth: 7, ..rose() });
+    // (the frame's face and the pane's, from the curve; the window's glass has none)
+    for (name, built, faces) in [("greenhouse", &arch, [4.5, 1.0]), ("round window", &window, [0.0, f64::INFINITY])] {
+        let mut sloped = 0;
+        for (brick, &part) in built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.mask != CUBE) {
+            for c in brick.cells() {
+                let d = from_curve(&built.path, DVec2::new(c[0] as f64 + 0.5, c[2] as f64 + 0.5));
+                let face = faces[(part == PANE) as usize];
+                assert!((d - face).abs() <= 1.0, "{name}: a sloped {} cell at {c:?} is {d:.2} from the curve, off its face at {face}", if part == PANE { "glass" } else { "frame" });
+                sloped += 1;
+            }
+        }
+        assert!(sloped > 0, "{name}: no sloped faces");
+    }
+}
+
+/// A box glazed as one window through a length of 1 or 2 is built a cell
+/// deeper on each face, so that its pane is set into the frame on both
+/// faces, as a round window's is (the user's request, 2026-11-18); and the
+/// panel is told so.
+#[test]
+fn a_thin_window_is_held_to_three_through() {
+    for (through, built_deep) in [(1, 3), (2, 4), (3, 3), (5, 5)] {
+        // (a solid box 20 by `through` by 16; a stretch is never under 0.05, so a box of radius 10 is the largest that can be 1 through)
+        let spec = Spec { radius: 10.0, points: vec![DVec3::new(0.5, 0.5, 8.5)], stretch: DVec3::new(1.0, through as f64 / 20.0, 0.8), ..window() };
+        assert_eq!(held_deeper(&spec), through < LEAST_WINDOW, "{through} through");
+        let at = parts(&glazed(spec));
+        let slices = |part: u8| -> Vec<i32> {
+            let mut ys: Vec<i32> = at.iter().filter(|(_, s)| **s == part).map(|(c, _)| c[1]).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            ys
+        };
+        let (frame, glass) = (slices(FRAME), slices(PANE));
+        assert_eq!(frame.len(), built_deep, "{through} through: the frame's slices {frame:?}");
+        assert_eq!(glass.len(), if built_deep % 2 == 1 { 1 } else { 2 }, "{through} through: the glass's slices {glass:?}");
+        assert!(glass[0] > frame[0] && glass[0] - frame[0] == frame[frame.len() - 1] - glass[glass.len() - 1], "{through} through: the pane is not set in at the middle, {glass:?} in {frame:?}");
+    }
+    // (a round window asked for 2 is told; a dome never)
+    assert!(held_deeper(&Spec { depth: 2, ..rose() }) && !held_deeper(&rose()) && !held_deeper(&dome(6)));
+}
+
+#[test]
+fn a_window_has_its_pane_at_the_middle_of_a_frame_through_its_depth() {
+    let built = glazed(window());
+    let (lo, _) = crate::shapes::bounds(&built.bricks).unwrap();
+    for (brick, &shade) in built.bricks.iter().zip(&built.shades) {
+        assert_eq!(brick.mask, CUBE);
+        if shade == PANE {
+            // (3 deep: the pane is the middle one)
+            assert_eq!((brick.min[1] - lo[1], brick.ext[1]), (1, 1), "a pane off the middle: {brick:?}");
+        } else {
+            assert_eq!(brick.ext[1], 3, "a bar not through the whole window: {brick:?}");
+        }
+    }
+}
+
+/// The panes of every length are within the limits, wherever the length
+/// leaves room for one of the least width; and the bars are the mirror
+/// image of themselves.
+#[test]
+fn panes_are_within_the_limits() {
+    for bar in LEAST_FRAME..=MOST_FRAME {
+        for pane in [LEAST_PANE, 10, 16, 33, MOST_PANE] {
+            for len in 2 * bar + 1..400 {
+                let starts = bars(len, bar, pane).unwrap();
+                let widths: Vec<i32> = starts.windows(2).map(|w| w[1] - w[0] - bar).collect();
+                assert_eq!((starts[0], starts[starts.len() - 1] + bar), (0, len));
+                if len >= LEAST_PANE + 2 * bar {
+                    assert!(widths.iter().all(|w| (LEAST_PANE..=MOST_PANE).contains(w)), "len {len}, bar {bar}, pane {pane}: {widths:?}");
+                }
+                assert!(widths.iter().max().unwrap() - widths.iter().min().unwrap() <= 1, "len {len}: {widths:?}");
+                let back: Vec<i32> = starts.iter().rev().map(|s| len - bar - s).collect();
+                assert_eq!(starts, back, "len {len}, bar {bar}, pane {pane}");
+            }
+            assert!(bars(2 * bar, bar, pane).is_none());
+        }
+    }
+}
+
+/// A window's panes are as wide and as tall as asked, each to within what
+/// a whole number of them along its length allows, and its posts and
+/// rails as wide as asked.
+#[test]
+fn a_window_has_panes_and_bars_of_the_sizes_asked() {
+    let built = glazed(Spec { glass: Some(Glass { width: 10, height: 20, post: 3, rail: 1, ..Glass::USUAL }), ..window() });
+    let mut wide: Vec<i32> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == PANE).map(|(b, _)| b.ext[0]).collect();
+    let mut tall: Vec<i32> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == PANE).map(|(b, _)| b.ext[2]).collect();
+    for sizes in [&mut wide, &mut tall] {
+        sizes.sort_unstable();
+        sizes.dedup();
+    }
+    // (61 long less a post is 58, which at 13 a pane and a post is 4 or 5 panes: 4 is 11 or 12 wide; 41 tall less a rail is 40, two panes of 19)
+    assert!(wide.iter().all(|w| (9..=12).contains(w)), "{wide:?}");
+    assert_eq!(tall, [19], "{tall:?}");
+    // the bars across x are 3 wide: every column of frame along x is a multiple of... a post or the rim
+    let posts = barred(61, 3, 10);
+    assert_eq!(posts.iter().filter(|b| **b).count() % 3, 0);
+}
+
+/// Each place on a dome's wall is glass or frame: looking out from the
+/// middle in any direction above its rim, something is met. The frame is
+/// one piece, every bar joined to the rest. And straight up there is a
+/// pane, held by the frame round it, and not a bar or a hole.
+#[test]
+fn a_dome_is_closed_and_has_a_pane_at_the_top() {
+    for corners in CORNERS {
+        let built = glazed(dome(corners));
+        let at = parts(&built);
+        let middle = DVec3::splat(0.5);
+        let mut holes = 0;
+        for i in 0..400 {
+            // (directions spread over the half above the rim, by the golden angle)
+            let z = 0.05 + 0.95 * (i as f64 + 0.5) / 400.0;
+            let turn = i as f64 * 2.399_963;
+            let r = (1.0 - z * z).sqrt();
+            let way = DVec3::new(r * turn.cos(), r * turn.sin(), z);
+            let met = (0..140).any(|s| at.contains_key(&(middle + way * (20.0 + s as f64 * 0.1)).floor().to_array().map(|v| v as i32)));
+            holes += !met as usize;
+        }
+        assert_eq!(holes, 0, "{corners} corners: {holes} ways out of 400");
+        // the top: the highest cell straight over the middle is glass (for
+        // triangles, a corner of the solid they are cut from is at the top,
+        // where bars meet)
+        let top = (0..40).rev().find_map(|z| at.get(&[0, 0, z])).copied();
+        assert_eq!(top, Some(if corners == 3 { FRAME } else { PANE }), "{corners} corners");
+        // the frame is in one piece (cells touching by a face, an edge or a corner)
+        let frame: HashSet<[i32; 3]> = at.iter().filter(|(_, s)| **s == FRAME).map(|(c, _)| *c).collect();
+        let first = *frame.iter().min().unwrap();
+        let (mut seen, mut next) = (HashSet::from([first]), vec![first]);
+        while let Some(c) = next.pop() {
+            for d in 0..27 {
+                let n = [c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1];
+                if frame.contains(&n) && seen.insert(n) {
+                    next.push(n);
+                }
+            }
+        }
+        let apart: Vec<&[i32; 3]> = frame.iter().filter(|c| !seen.contains(*c)).collect();
+        assert!(apart.is_empty(), "{corners} corners: the frame is in pieces, these apart: {apart:?}");
+    }
+}
+
+/// A dome's bars are as wide as they are asked to be: the frame's bricks
+/// fill within a twentieth of what the bars would fill built exactly.
+#[test]
+fn a_domes_bars_keep_their_width() {
+    for corners in CORNERS {
+        let (_, frame) = against_exact(&dome(corners));
+        assert!((frame[0] - frame[1]).abs() < 0.05 * frame[1], "{corners} corners: the frame fills {:.0}, the bars {:.0}", frame[0], frame[1]);
+    }
+}
+
+/// Each number of corners is its own tiling, by the edges of its windows:
+/// at its fewest windows, the tetrahedron's 6 edges, the dodecahedron's
+/// 30, the 120 of twelve pentagons and thirty hexagons, and the truncated
+/// cube's 36; and the triangles cut finer.
+#[test]
+fn each_number_of_corners_is_its_own_tiling() {
+    use tiling::Tiling;
+    // (bars of 2, and windows asked as wide as they may be, so that each is at its fewest)
+    for (corners, radius, edges) in [(3, 4.5, 6), (5, 8.0, 30), (6, 15.0, 120), (8, 22.0, 36)] {
+        assert_eq!(tiling::corners_used(radius, 2.0, corners), corners, "{corners} corners at radius {radius}");
+        assert_eq!(Tiling::new(radius, MOST_PANE, 2.0, corners).edges.len(), edges, "{corners} corners at radius {radius}");
+    }
+    // finer: the octahedron's 12 edges, then the icosahedron's 30 and 120
+    assert_eq!(Tiling::new(9.0, 6, 2.0, 3).edges.len(), 12);
+}
+
+/// A dome too small for windows of the corners asked for has fewer: as
+/// it shrinks, 8 corners become 6, then 5 and 3, never 4 or 7, each where
+/// the one before would leave its smallest window under 6 across between
+/// bars of 2 (at radii 21.3, 14.5 and 7.2). A number set in code that is
+/// not offered is taken as the most offered below it.
+#[test]
+fn a_smaller_dome_has_windows_of_fewer_corners() {
+    let used = |radius: f64, most: i32| tiling::corners_used(radius, 2.0, most);
+    let at = |most: i32| [30.0, 21.4, 21.2, 18.0, 14.5, 14.4, 12.0, 7.3, 7.2, 6.0, 4.5, 2.0].map(|r| used(r, most));
+    assert_eq!(at(8), [8, 8, 6, 6, 6, 5, 5, 5, 3, 3, 3, 3]);
+    assert_eq!(at(6), [6, 6, 6, 6, 6, 5, 5, 5, 3, 3, 3, 3]);
+    assert_eq!(at(5), [5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3]);
+    assert_eq!(at(3), [3; 12]);
+    assert_eq!([2, 3, 4, 5, 6, 7, 8, 9].map(super::corners), [3, 3, 3, 5, 6, 6, 8, 8]);
+    // and so says the form
+    assert_eq!(corners_used(&Spec { radius: 12.0, ..dome(8) }), Some(5));
+    assert_eq!(corners_used(&Spec { radius: 6.0, ..dome(8) }), Some(3));
+    assert_eq!(corners_used(&greenhouse()), None);
+}
+
+/// A glass room stands on a floor of frame: no glass in its lowest wall.
+#[test]
+fn a_glass_room_has_a_floor_of_frame() {
+    let built = glazed(room());
+    let (lo, _) = crate::shapes::bounds(&built.bricks).unwrap();
+    let at = parts(&built);
+    assert!(at.iter().filter(|(c, _)| c[2] < lo[2] + 3).all(|(_, s)| *s == FRAME));
+    // (and the roof has glass)
+    let (_, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+    assert!(at.iter().any(|(c, s)| c[2] >= hi[2] - 3 && *s == PANE));
+}
+
+/// A round window's pane is a sheet at the middle of its depth, thinner
+/// than the frame, so that the rim, the rings, the spokes and the boss
+/// stand proud of the glass on both faces (the user's request,
+/// 2026-11-18). A circle asked to be 1 or 2 deep, where the pane would be
+/// as thick as the frame, is built [`LEAST_WINDOW`] deep.
+#[test]
+fn a_round_window_has_its_pane_set_into_its_frame() {
+    for depth in 1..=6 {
+        let built = glazed(Spec { depth, ..rose() });
+        let at = parts(&built);
+        // (the slices through the depth, along y, that hold frame and that hold glass)
+        let slices = |part: u8| -> Vec<i32> {
+            let mut ys: Vec<i32> = at.iter().filter(|(_, s)| **s == part).map(|(c, _)| c[1]).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            ys
+        };
+        let (frame, glass) = (slices(FRAME), slices(PANE));
+        let built_deep = depth.max(LEAST_WINDOW);
+        assert_eq!(frame.len() as i32, built_deep, "depth {depth}: the frame's slices {frame:?}");
+        assert_eq!(glass.len(), if built_deep % 2 == 1 { 1 } else { 2 }, "depth {depth}: the glass's slices {glass:?}");
+        // as far in from both faces
+        assert_eq!(glass[0] - frame[0], frame[frame.len() - 1] - glass[glass.len() - 1], "depth {depth}: the pane is off the middle, {glass:?} in {frame:?}");
+        assert!(glass[0] > frame[0], "depth {depth}: the pane is not set in");
+    }
+}
+
+/// A round window has its boss at the middle, glass round it, and a cross
+/// of spokes: along both axes of its face, from the boss outwards, it is
+/// frame through its whole depth.
+#[test]
+fn a_round_window_has_a_boss_and_spokes() {
+    let built = glazed(rose());
+    let at = parts(&built);
+    // (the middle is cell 0 along x, and 20 along z; the window is cells -1 to 1 along y)
+    for r in 0..18 {
+        for (x, z) in [(r, 20), (-r, 20), (0, 20 + r), (0, 20 - r)] {
+            assert_eq!(at.get(&[x, 0, z]), Some(&FRAME), "at {x}, {z}");
+        }
+    }
+    // off the spokes, between the boss and the rim, there is glass
+    assert!(at.iter().any(|(c, s)| *s == PANE && c[0] > 4 && c[2] > 24));
+}
+
+/// A sphere of any size has a frame: one too small for panes of the least
+/// width has fewer, larger ones (twelve pentagons, or six octagons), with
+/// bars between them and not only at a dome's rim.
+#[test]
+fn a_small_sphere_still_has_a_frame() {
+    for radius in [4.5, 5.0, 7.0, 10.0] {
+        for corners in [6, 8] {
+            let small = glazed(Spec { radius, thick: 3.0, ..dome(corners) });
+            // (the dome stands on 1, and its rim is a rail of 2: cells 1 and 2)
+            let above_rim = small.bricks.iter().zip(&small.shades).filter(|(b, s)| **s == FRAME && b.min[2] >= 3).count();
+            assert!(above_rim > 0, "radius {radius}, {corners} corners: no frame above the rim");
+            assert!(small.shades.contains(&FRAME) && small.shades.contains(&PANE), "radius {radius}, {corners} corners");
+        }
+    }
+}
+
+/// Whether `turn`, a map of cells, carries a form's cells onto themselves,
+/// each with its part, frame onto frame and glass onto glass. Cell by cell,
+/// since the same cells joined into bricks another way are the same form;
+/// and as a glazed form is cubes alone (`a_glazed_form_is_cubes_alone`), a
+/// cell's place and part are all there is to compare.
+fn carried(built: &Built, turn: impl Fn([i32; 3]) -> [i32; 3]) -> bool {
+    let at = parts(built);
+    // (a map of cells is one to one, so every cell carried onto one of the same part is the whole form carried onto itself)
+    at.iter().all(|(c, s)| at.get(&turn(*c)) == Some(s))
+}
+
+/// Whether a form is its own mirror image across `axis`, about the middle
+/// of its bricks' box.
+fn mirrored(built: &Built, axis: usize) -> bool {
+    let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+    carried(built, |mut c| {
+        c[axis] = lo[axis] + hi[axis] - 1 - c[axis];
+        c
+    })
+}
+
+/// A form and its tiling's symmetries, where the lattice shares them, are
+/// the glazed form's: each cell is decided by its middle alone, and the
+/// middles of a cell and its image are images of each other. The domes
+/// below stand about the middle of cell 0, so a mirror across x takes cell
+/// x to cell -x.
+///
+/// Triangles, pentagons and hexagons are laid on a solid with a corner
+/// straight up and one in the plane x = 0 (a tetrahedron, an octahedron or
+/// an icosahedron), so each is its own mirror image across x. The
+/// icosahedron's other upright mirror planes are at 36 degrees to that one
+/// and the tetrahedron's at 60, angles the cubic lattice does not have. The octagons are laid on a cube, which has the lattice's own
+/// symmetries: mirrors across x, across y and across the diagonal x = y. A
+/// whole sphere of pentagons, hexagons or octagons is its own image
+/// through its middle as well, since the icosahedron and the cube are.
+#[test]
+fn a_symmetric_form_is_glazed_symmetrically() {
+    let across_x = |c: [i32; 3]| [-c[0], c[1], c[2]];
+    let across_y = |c: [i32; 3]| [c[0], -c[1], c[2]];
+    let diagonal = |c: [i32; 3]| [c[1], c[0], c[2]];
+    let through = |c: [i32; 3]| c.map(|v| -v);
+    for corners in CORNERS {
+        for radius in [10.0, 30.0, 60.0] {
+            let spec = Spec { radius, ..dome(corners) };
+            let built = glazed(spec.clone());
+            assert!(carried(&built, across_x), "{corners}-cornered dome of radius {radius} across x");
+            // (a dome of radius 10 asked for octagons has pentagons)
+            if corners_used(&spec) == Some(8) {
+                assert!(carried(&built, across_y) && carried(&built, diagonal), "octagon dome of radius {radius} across y and x = y");
+            }
+        }
+    }
+    for corners in [5, 6, 8] {
+        let built = glazed(ball(corners));
+        assert!(carried(&built, across_x) && carried(&built, through), "{corners}-cornered sphere across x and through its middle");
+    }
+    // (a room across x and y: it has a floor of frame and a roof of glass, so not from top to bottom)
+    for axis in 0..2 {
+        assert!(mirrored(&glazed(room()), axis), "room across {axis}");
+    }
+    for axis in 0..3 {
+        assert!(mirrored(&glazed(window()), axis), "window across {axis}");
+    }
+    // a greenhouse: along its depth, and from foot to foot
+    assert!(mirrored(&glazed(greenhouse()), 1), "greenhouse along its depth");
+    assert!(mirrored(&glazed(greenhouse()), 0), "greenhouse from foot to foot");
+    // a round window: across its face both ways, and through its depth
+    for axis in 0..3 {
+        assert!(mirrored(&glazed(rose()), axis), "round window across {axis}");
+    }
+}
+
+#[test]
+fn glazing_is_the_same_every_time_and_on_any_number_of_threads() {
+    for spec in [dome(6), dome(8), dome(3), greenhouse(), room(), rose()] {
+        let once = build_with(&spec, true, Threads::ONE).unwrap();
+        let again = build_with(&spec, true, Threads::forced(4)).unwrap();
+        assert_eq!((&once.bricks, &once.shades), (&again.bricks, &again.shades), "{:?}", spec.form);
+    }
+}
+
+/// Glass changes nothing on a form that does not take it.
+#[test]
+fn glass_on_another_form_changes_nothing() {
+    let band = Spec { form: Form::Spline, points: vec![DVec3::new(-10.5, 0.5, 0.5), DVec3::new(0.5, 6.5, 0.5), DVec3::new(10.5, 0.5, 0.5)], thick: 3.0, ..Spec::default() };
+    let plain = build_with(&band, true, Threads::ONE).unwrap();
+    let glassy = build_with(&Spec { glass: Some(Glass::USUAL), ..band }, true, Threads::ONE).unwrap();
+    assert_eq!((plain.bricks, plain.shades), (glassy.bricks, glassy.shades));
+}
+
+#[test]
+fn glass_is_saved_and_read_back() {
+    use crate::report::{parse_spec, spec_text};
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, clear: 35, bars: Bars::Poles }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, clear: 0, bars: Bars::Blocks }, Glass { corners: 5, ..Glass::USUAL }] {
+        let spec = Spec { glass: Some(glass), ..dome(6) };
+        let text = spec_text(&spec);
+        let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{},{frame}\n", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.clear)), "{text}");
+        assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
+    }
+    // a form with none says nothing of it, so its save is as it was before glass
+    assert!(!spec_text(&Spec::default()).contains("glass"));
+    assert_eq!(parse_spec("glass = none").unwrap().glass, None);
+    // left out, a value is as glass starts out; past its range, it is held to it
+    assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::USUAL }));
+    assert_eq!(parse_spec("glass = 1,200,9,0,1,150").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, clear: 100, bars: Bars::Blocks }));
+    assert_eq!(parse_spec("glass = 16,16,2,2,9,80,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
+    // corners of 4 and 7, which the slider no longer offers, are refused, and the message says what may be
+    for corners in [4, 7] {
+        let refused = parse_spec(&format!("glass = 16,16,2,2,{corners},80")).unwrap_err().to_string();
+        assert!(refused.contains(&format!("corners is `{corners}`")) && refused.contains("`3`, `5`, `6` or `8`"), "{refused}");
+    }
+    assert!(parse_spec("glass = 16,16,2,2,6,80,beams").is_err() && parse_spec("glass = 16,16,2,2,6,80,blocks,1").is_err() && parse_spec("glass = clear").is_err());
+}
+
+#[test]
+fn transparency_maps_to_intensity() {
+    // the nearest tenth, from the clear end, whichever end that is
+    for clear in -5..=105 {
+        let c = clear.clamp(0, 100);
+        assert_eq!(intensity(clear) as i32, ((if CLEARER_AT_HIGHER { c } else { 100 - c }) + 5) / 10, "{clear}%");
+    }
+    // as the user has it: 0 is opaque and 10 clear, so 100% is 10 and the usual 80% is 8
+    if CLEARER_AT_HIGHER {
+        for (clear, written) in [(100, 10), (80, 8), (75, 8), (50, 5), (24, 2), (0, 0)] {
+            assert_eq!(intensity(clear), written, "{clear}%");
+        }
+        assert_eq!(intensity(Glass::USUAL.clear), 8);
+    }
+}
+
+/// How long glazing takes, against the same form plain. Run by hand:
+/// `cargo test --release -p brickloft-core how_long_glazing_takes -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn how_long_glazing_takes() {
+    let timed = |spec: &Spec| {
+        let started = std::time::Instant::now();
+        let built = build_with(spec, true, Threads::available()).unwrap();
+        (started.elapsed().as_secs_f64() * 1000.0, built.bricks.len())
+    };
+    for (name, spec) in [("dome 60", Spec { radius: 60.0, ..dome(6) }), ("octagon dome 60", Spec { radius: 60.0, ..dome(8) }), ("greenhouse", greenhouse()), ("room", room()), ("round window", Spec { radius: 60.0, ..rose() })] {
+        let (glazed_ms, glazed_bricks) = timed(&spec);
+        let (plain_ms, plain_bricks) = timed(&Spec { glass: None, ..spec });
+        println!("{name}: glazed {glazed_ms:.0} ms, {glazed_bricks} bricks; plain {plain_ms:.0} ms, {plain_bricks} bricks");
+    }
+}
+
+/// How many samples a dome's bricks get wrong against the dome as frame
+/// and glass would be built exactly, in cells; and the frame's volume, as
+/// built and as it would be exactly.
+fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
+    let spec = spec.snapped();
+    let glass = spec.glass.unwrap().clamped();
+    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE);
+    let dome = Dome::new(&spec, glass).unwrap();
+    let mut held: HashMap<[i32; 3], &crate::shapes::CellBrick> = HashMap::new();
+    for b in &built.bricks {
+        for c in b.cells() {
+            held.insert(c, b);
+        }
+    }
+    let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+    let (mut wrong, mut frame) = (0.0, [0.0; 2]);
+    for z in lo[2] - 1..=hi[2] {
+        for y in lo[1] - 1..=hi[1] {
+            for x in lo[0] - 1..=hi[0] {
+                let cell = Cell::at(DVec3::new(x as f64, y as f64, z as f64));
+                let brick = held.get(&[x, y, z]);
+                if brick.is_none() && dome.full(cell.middle) > CELL_REACH {
+                    continue;
+                }
+                for p in cell.point {
+                    let bar = dome.bar(p);
+                    let (framed, glazed) = (dome.full(p) < 0.0 && bar < 0.0, dome.sheet(p) < 0.0 && bar >= 0.0);
+                    let built = brick.is_some_and(|b| {
+                        let t = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+                        crate::shapes::inside_sampled(crate::shapes::shape_info(b.mask).unwrap(), t[0], t[1], t[2])
+                    });
+                    wrong += (built != (framed || glazed)) as u8 as f64 / 64.0;
+                    frame[1] += framed as u8 as f64 / 64.0;
+                }
+            }
+        }
+    }
+    frame[0] = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == FRAME).map(|(b, _)| b.volume()).sum();
+    (wrong, frame)
+}
+
+/// What glazing builds, in numbers: bricks, the error against what they
+/// were fitted to, and the frame's and the glass's volumes; for a dome,
+/// the samples wrong against frame and glass built exactly and the frame's
+/// exact volume. Run by hand:
+/// `cargo test --release -p brickloft-core how_much_frame -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn how_much_frame() {
+    for (name, spec) in [("dome 10", Spec { radius: 10.0, ..dome(6) }), ("dome 30", dome(6)), ("dome 60", Spec { radius: 60.0, ..dome(6) }), ("octagon dome 30", dome(8)), ("greenhouse", greenhouse()), ("long box", room()), ("round window", rose())] {
+        let built = glazed(spec.clone());
+        let volume = |part: u8| built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == part).map(|(b, _)| b.volume()).sum::<f64>();
+        let exact = (spec.form == Form::Sphere).then(|| against_exact(&spec));
+        println!("{name}: {} bricks, error {:.2}% ({:.0} of {:.0}), frame {:.0}, glass {:.0}{}", built.bricks.len(), 100.0 * built.error / built.solid, built.error, built.solid, volume(FRAME), volume(PANE), exact.map_or(String::new(), |(wrong, frame)| format!("; wrong against exact {wrong:.0}, frame exactly {:.0}", frame[1])));
+    }
+}
+
+/// A sphere without glass is built as it was before glazed spheres were
+/// made of cubes alone (2026-11-18): the user asked that the plain sphere
+/// and dome stay as they are. Each case is pinned by its brick count and a
+/// digest of every brick (FNV-1a over its shape, place and size, in the
+/// order built), taken from the build of commit 9960617. If the plain
+/// sphere is changed on purpose, take the numbers again from that change.
+#[test]
+fn a_sphere_without_glass_is_unchanged() {
+    let digest = |built: &Built| built.bricks.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| [b.mask as i32].iter().chain(&b.min).chain(&b.ext).fold(h, |h, v| (h ^ *v as u32 as u64).wrapping_mul(0x0100_0000_01b3)));
+    // (radius, a dome, filled; bricks and digest)
+    let pinned = [
+        (5.0, false, false, 242, 0x9f120d96ab71de2d),
+        (5.0, true, false, 106, 0x2a627f7d5afbc0fe),
+        (5.0, false, true, 217, 0x7b1e01a0aaadaede),
+        (10.0, false, false, 722, 0x5fa55538dff1c6bb),
+        (10.0, true, false, 333, 0xc18dfecc91747d6e),
+        (10.0, false, true, 589, 0x8a0de8766be13f9d),
+        (20.0, false, false, 597, 0x9bbb94f8991f8b1e),
+        (20.0, true, false, 268, 0x3eff35f0bbb25cbb),
+        (20.0, false, true, 445, 0xc94fe6c2421de008),
+        (30.0, false, false, 1053, 0x550921fb3abc6126),
+        (30.0, true, false, 484, 0x53c7aaeb56fcd94a),
+        (30.0, false, true, 937, 0x92b7f20054ce9fc8),
+        (60.0, false, false, 4689, 0x3267d6d55d3a6bdf),
+        (60.0, true, false, 2248, 0xdc2fd1e02dfea438),
+        (60.0, false, true, 1689, 0xa102300f0fc1fe6c),
+    ];
+    let mut got = Vec::new();
+    for radius in [5.0, 10.0, 20.0, 30.0, 60.0] {
+        for (cut, fill) in [(false, false), (true, false), (false, true)] {
+            let spec = Spec { radius, cut: cut.then_some((0.0, f64::INFINITY)), fill, glass: None, ..ball(6) };
+            let built = build_with(&spec, true, Threads::ONE).unwrap();
+            got.push((radius, cut, fill, built.bricks.len(), digest(&built)));
+        }
+    }
+    assert_eq!(got.as_slice(), pinned.as_slice());
+}

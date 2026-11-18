@@ -11,6 +11,7 @@
 //! - [`fit_lathe`] and [`fit_pyramid`] lay out a turned profile and a
 //!   pyramid; [`shapes`] is the microbrick shapes themselves
 //! - [`pattern`] lays a flat region as stepping stones or as a mosaic of coloured tiles
+//! - [`glass`] glazes a sphere, an arch or a box: panes of the game's glass in a frame
 //! - [`tree`] grows a tree, a bush or a flower as one solid of many parts
 //! - [`furniture`] lays out furniture board by board, with no fitting
 //! - [`grass`] lays out a lawn from the height of its ground, cell by cell, with no fitting
@@ -32,6 +33,7 @@ pub mod fit_round;
 pub mod fit_stack;
 pub mod fit_volume;
 pub mod furniture;
+pub mod glass;
 pub mod grass;
 pub mod maze;
 pub mod mesh;

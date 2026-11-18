@@ -101,6 +101,13 @@ pub fn spec_text(spec: &Spec) -> String {
     line("maze", fields::write(&spec.maze));
     line("import", fields::write(&spec.import));
     line("stones", spec.stones.as_ref().map_or("none".into(), fields::write));
+    // Written only for a glazed form, so that a save of any other form is
+    // the same text it was before glass was added, and still opens in an
+    // editor of that time. A key left out keeps its default when read,
+    // which for glass is none.
+    if let Some(glass) = &spec.glass {
+        line("glass", fields::write(glass));
+    }
     s
 }
 
@@ -228,6 +235,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
             "import" => spec.import = fields::read(value, line)?,
             "stones" => spec.stones = if value == "none" { None } else { Some(fields::read(value, line)?) },
+            "glass" => spec.glass = if value == "none" { None } else { Some(fields::read(value, line)?) },
             _ => return Err(ReadError::UnknownKey { line, key: key.to_string() }),
         }
     }
@@ -333,6 +341,7 @@ mosaic = {values}
                 max_ext: 40,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
+                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, clear: 65, bars: crate::glass::Bars::Poles }),
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,
@@ -510,6 +519,8 @@ stones = 6.5,1.5,0.25,99
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
+            // (a version-2 save has no glass, and a form with none writes no line for it)
+            glass: None,
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
         assert_eq!(spec_text(&spec), text);

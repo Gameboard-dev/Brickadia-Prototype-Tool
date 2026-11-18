@@ -392,10 +392,11 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
 }
 
 /// The texture a form that is not laid out is built in, as the name its
-/// colours go by: `hedge` (an arch's alone), `stepping stones`, a mosaic's
-/// style, or `None` for plain brick.
+/// colours go by: `glass` (a sphere's, an arch's, a box's or a circle's), `hedge` (an
+/// arch's alone), `stepping stones`, a mosaic's style, or `None` for plain
+/// brick.
 fn texture_of(form: Menu, spec: &Spec) -> Option<&'static str> {
-    (spec.hedge && form == Menu::Arch).then_some("hedge").or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
+    brickloft_core::glass::glazed(spec).then_some("glass").or((spec.hedge && form == Menu::Arch).then_some("hedge")).or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
 }
 
 /// The colours a form takes on becoming what `now` is, from what it `was`
@@ -427,7 +428,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
         Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
-            if newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
+            if newly(|s| brickloft_core::glass::glazed(s).then_some(0)) || newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
                 usual_paint(form, now)
             } else if paint.mode != crate::paint::Mode::Pattern {
                 None
@@ -1646,7 +1647,8 @@ impl State {
     /// For each form (the one being edited, then the others), the colour
     /// of its bricks that are drawn seen through and how solid they are
     /// drawn, of 255: the water of a patch of grass, and more solid its
-    /// ice. `None` for a form with no such bricks. Told by colour and not
+    /// ice; and a glazed form's glass, as solid as its transparency says,
+    /// though never so faint that the panes cannot be seen. `None` for a form with no such bricks. Told by colour and not
     /// by brick, since a brick of a join is not a brick of its form's
     /// build; a patch whose water has been given the very colour of its
     /// sand would have its sand seen through as well. It depends on a
@@ -1655,7 +1657,10 @@ impl State {
         let spec = self.full_spec();
         std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
             let pond = spec.form == Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass && paint.mode == crate::paint::Mode::Pattern;
-            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.fill { 190 } else { 105 }))
+            let glass = spec.glass.filter(|_| brickloft_core::glass::glazed(spec) && paint.mode == crate::paint::Mode::Pattern);
+            // (from 230 for opaque glass down to 80 for clear: at 0 a pane would not be drawn at all)
+            let pane = glass.and_then(|glass| paint.shade(brickloft_core::glass::PANE).map(|colour| (colour, (230 - glass.clear.clamp(0, 100) * 3 / 2) as u8)));
+            pane.or_else(|| paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.fill { 190 } else { 105 })))
         }).collect()
     }
 
