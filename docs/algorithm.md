@@ -2829,11 +2829,21 @@ the surface down.
 A stone is a low dome up to five cells across and two high, lying on
 the bed. Reeds
 stand where the ground is within 2.6 of the water's level, as thickly as
-asked. A reed is a bulrush laid out by rule: a stem one cell wide that
-leans by a cell half way up, a brown head three cells across with its
-four corners sloped and a slope at each end, the stem's tip above the
-head, and a leaf that arches away from the foot. A reed that would stand
-in another is left out. Stones and reeds are placed by numbers worked out
+asked. Each place a reed stands has a stand of three to six blades,
+built after the user's "Smaller Pond Reeds" prefab: 154 micro wedges in
+a stand 23 by 24 cells and 32 tall. A blade is a strip one cell wide
+that leans out from the middle of its stand. It rises in runs of cells,
+each a little over half as tall as the one under it (12, 7, 4, 2, 1 for
+one 26 tall), and steps a cell outwards at the top of each, so it goes
+up straight and curves over. Each run is two upright micro wedges side
+by side, the lower one full at its foot and the upper one full at its
+head, so the strip slants smoothly from one cell to the next. The
+lowest run is the darker green, and one blade in three ends in a brown
+head of runs of 2, 2 and 1. A blade that would stand in another, or in
+the bank, is left out. Until 2026-11-18 a reed was a bulrush with a head
+three cells across, which the user found much too large beside the
+blades of grass. The Plant form's Reeds keep their own size, set by the
+form's Height and spread, and are not changed. Stones and reeds are placed by numbers worked out
 from where they are, so digging a pond leaves the lawn round it as it
 was.
 

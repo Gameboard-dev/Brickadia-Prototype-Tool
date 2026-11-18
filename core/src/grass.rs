@@ -1097,6 +1097,19 @@ fn tip(towards: [i32; 2]) -> u8 {
     }
 }
 
+/// A sloped brick whose foot falls away on the side `towards` is on: a
+/// box less its bottom edge on that side. The head of a step of a reed's
+/// blade, under [`tip`] of the same way in the cell before it.
+fn heel(towards: [i32; 2]) -> u8 {
+    // (a corner is the bit x | y << 1 | z << 2: see `crate::shapes`)
+    match towards {
+        [1, 0] => !(1 << 1 | 1 << 3),
+        [-1, 0] => !(1 << 0 | 1 << 2),
+        [0, 1] => !(1 << 2 | 1 << 3),
+        _ => !(1 << 0 | 1 << 1),
+    }
+}
+
 /// What every tile of a lawn is laid by, besides the ground.
 #[derive(Clone, Copy)]
 struct Rule<'a> {
@@ -1180,67 +1193,66 @@ impl Rule<'_> {
         (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && hash(tuft.a, tuft.b, 5, self.seed) < thick
     }
 
-    /// The bricks of the reed that stands at a tuft: those it cannot be
-    /// without, then those it can.
+    /// The blades of the stand of reeds at a tuft, each as its bricks, to
+    /// be laid whole or not at all.
     ///
-    /// A bulrush: a thin stem with a fat brown head two thirds of the way
-    /// up it, the stem's tip standing out of the head's top, and one long
-    /// leaf from its foot that arches away. The stem is a column a cell
-    /// wide that leans by one cell half way up. The head is three cells
-    /// across and eight-sided, its four corners sloped bricks standing
-    /// upright, and it narrows by a slope at each end.
+    /// A stand is three to six blades from the tuft's cell and those round
+    /// it, each leaning out away from the stand's middle. A blade is a
+    /// strip one cell wide that steps one cell outwards at the top of each
+    /// run of cells, every run a little over half as tall as the one under
+    /// it, so it rises straight and then curves over: 12, 7, 4, 2 and 1
+    /// cells, for one 26 tall. Each run is two upright micro wedges side by
+    /// side, the lower one full at its foot and the upper one full at its
+    /// head, so the strip between them slants smoothly from one cell to
+    /// the next. The first run is the darker green, and one blade in three
+    /// ends in a brown head of runs of 2, 2 and 1.
     ///
-    /// Reeds were round cones fitted as a tree's limbs are, two cells
-    /// through with a head three through. Laid out, the stem is one cell,
-    /// since a head of three stands evenly on a stem of one and cannot on
-    /// a stem of two; a bulrush's head is several times its stem's
-    /// thickness, so this is the nearer of the two to the plant.
-    fn reed(&self, tuft: &Tuft) -> (Vec<(CellBrick, u8)>, Vec<(CellBrick, u8)>) {
+    /// This is the user's own "Smaller Pond Reeds" prefab (2026-11-18):
+    /// 154 micro wedges in a stand 23 by 24 cells and 32 tall, its blades
+    /// a cell wide in runs of 10 to 12 cells at the foot, 5 to 7, 3 to 4,
+    /// 2 and 1. Before it, a reed was a bulrush: a stem a cell wide with
+    /// a head three cells across and eight tall and a leaf of whole cells,
+    /// which the user found much too large beside the lawn's blades.
+    fn reed(&self, tuft: &Tuft) -> Vec<Vec<(CellBrick, u8)>> {
         let g = self.ground;
-        let (mut needed, mut extra) = (Vec::new(), Vec::new());
-        let Some(c) = g.index(tuft.cell[0], tuft.cell[1]) else { return (needed, extra) };
-        let (x, y, foot) = (tuft.cell[0], tuft.cell[1], g.top[c]);
         let number = |n: i32| hash(tuft.a, tuft.b, n, self.seed);
-        let tall = ((14.0 + 12.0 * number(6) + self.height).round() as i32).max(8);
-        let up = |share: f64| foot + (tall as f64 * share).round() as i32;
-        let block = |at: [i32; 2], from: i32, to: i32, mask: u8| CellBrick { mask, min: [at[0], at[1], from], ext: [1, 1, to - from] };
-        // the stem, leaning one cell (or, one time in four, none)
-        let lean = if number(7) < 0.25 { [0, 0] } else { step_of(DVec2::from_angle(TAU * number(8))) };
-        let (half, low, high) = (up(0.45), up(0.66), up(0.86));
-        let over = [x + lean[0], y + lean[1]];
-        if lean == [0, 0] {
-            needed.push((block(over, foot, low, CUBE), LEAF_DARK));
-        } else {
-            needed.push((block([x, y], foot, half, CUBE), LEAF_DARK));
-            needed.push((block(over, half - 1, low, CUBE), LEAF_DARK));
+        let blades = 3 + (number(6) * 4.0) as i32;
+        let mut stand = Vec::new();
+        for k in 0..blades {
+            // (each blade's numbers from a run of its own)
+            let draw = |n: i32| hash(tuft.a + 7919 * (k + 1), tuft.b, n, self.seed);
+            let off = [(draw(1) * 3.0) as i32 - 1, (draw(2) * 3.0) as i32 - 1];
+            let foot = [tuft.cell[0] + off[0], tuft.cell[1] + off[1]];
+            let Some(c) = g.index(foot[0], foot[1]).filter(|c| g.flags[*c] & (COVERED | ROCKY) == COVERED) else { continue };
+            // out from the middle of the stand, or any way for a blade in the middle of it
+            let out = if off == [0, 0] { step_of(DVec2::from_angle(TAU * draw(3))) } else { step_of(DVec2::new(off[0] as f64 + 0.3 * (draw(3) - 0.5), off[1] as f64 + 0.3 * (draw(4) - 0.5))) };
+            let tall = ((12.0 + 14.0 * draw(5) + self.height).round() as i32).max(8);
+            let headed = draw(7) < 0.35;
+            // the runs, from the foot: each a little over half the one before, the first so that they come to `tall`
+            let green = if headed { tall - 5 } else { tall };
+            let mut runs = Vec::new();
+            let mut run = ((green as f64 / 2.3).round() as i32).max(2);
+            let mut left = green;
+            while left > 0 {
+                let this = run.min(left).max(1);
+                runs.push((this, if runs.is_empty() { LEAF_DARK } else { LEAF }));
+                left -= this;
+                run = ((run as f64 * 0.58).round() as i32).max(1);
+            }
+            if headed {
+                runs.extend([(2, BED), (2, BED), (1, BED)]);
+            }
+            let (mut at, mut z) = (foot, g.top[c]);
+            let mut bricks = Vec::new();
+            for (long, shade) in runs {
+                let next = [at[0] + out[0], at[1] + out[1]];
+                bricks.push((CellBrick { mask: tip(out), min: [at[0], at[1], z], ext: [1, 1, long] }, shade));
+                bricks.push((CellBrick { mask: heel(out), min: [next[0], next[1], z], ext: [1, 1, long] }, shade));
+                (at, z) = (next, z + long);
+            }
+            stand.push(bricks);
         }
-        needed.push((block(over, low, high, CUBE), BED));
-        needed.push((block(over, high, foot + tall, CUBE), LEAF_DARK));
-        // the head round it: its four sides, each sloped in at its two ends, and its four corners
-        for side in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
-            let at = [over[0] + side[0], over[1] + side[1]];
-            // (a slope at each end: the box less its outer edge there, below and above)
-            let outer = |z: u8| (0..8u8).filter(|corner| !((corner >> 2 & 1) == z && [corner & 1, corner >> 1 & 1].iter().zip(side).any(|(bit, way)| way != 0 && (*bit == 1) == (way > 0)))).fold(0u8, |mask, corner| mask | 1 << corner);
-            needed.push((block(at, low, low + 1, outer(0)), BED));
-            needed.push((block(at, low + 1, high - 1, CUBE), BED));
-            needed.push((block(at, high - 1, high, outer(1)), BED));
-        }
-        for corner in [[1, 1], [-1, 1], [1, -1], [-1, -1]] {
-            // (upright, less the edge furthest from the stem)
-            let mask = (0..8u8).filter(|bit| !(((bit & 1) == 1) == (corner[0] > 0) && ((bit >> 1 & 1) == 1) == (corner[1] > 0))).fold(0u8, |mask, bit| mask | 1 << bit);
-            needed.push((block([over[0] + corner[0], over[1] + corner[1]], low + 1, high - 1, mask), BED));
-        }
-        // the leaf: up beside the stem, then out and up in two steps, to a point
-        let out = step_of(DVec2::from_angle(TAU * number(9)));
-        let leaf = |far: i32| [x + out[0] * far, y + out[1] * far];
-        let (knee, bend, end) = (up(0.4), up(0.52), up(0.6));
-        // (from the ground of the cell it stands on, where that is higher than the stem's)
-        let beside = g.index(leaf(1)[0], leaf(1)[1]).map_or(foot, |n| g.top[n].max(foot));
-        extra.push((block(leaf(1), beside, knee, CUBE), LEAF));
-        extra.push((block(leaf(2), knee - 1, bend, CUBE), LEAF));
-        extra.push((block(leaf(3), bend - 1, end - 1, CUBE), LEAF));
-        extra.push((block(leaf(3), end - 1, end, tip(out)), LEAF));
-        (needed, extra)
+        stand
     }
 
     /// The tufts in the cells from `lo` to before `hi` that a reed may
@@ -1272,12 +1284,12 @@ impl Rule<'_> {
         // whether a brick stands clear of the ground and of every reed so far
         let clear = |b: &CellBrick, stems: &HashMap<[i32; 2], Vec<(i32, i32)>>| b.ext[2] > 0 && g.index(b.min[0], b.min[1]).is_none_or(|c| b.min[2] >= g.top[c]) && stems.get(&[b.min[0], b.min[1]]).is_none_or(|taken| taken.iter().all(|(from, to)| b.min[2] >= *to || b.min[2] + b.ext[2] <= *from));
         for tuft in candidates {
-            let (needed, extra) = self.reed(tuft);
-            if needed.is_empty() || !needed.iter().all(|(b, _)| clear(b, &stems)) {
-                continue;
-            }
-            for (b, shade) in needed.into_iter().chain(extra) {
-                if clear(&b, &stems) {
+            // (a blade that would stand in another, or in the bank, is left out, and the rest of its stand stands)
+            for blade in self.reed(tuft) {
+                if !blade.iter().all(|(b, _)| clear(b, &stems)) {
+                    continue;
+                }
+                for (b, shade) in blade {
                     stems.entry([b.min[0], b.min[1]]).or_default().push((b.min[2], b.min[2] + b.ext[2]));
                     bricks.push((b, shade));
                 }

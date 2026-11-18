@@ -160,6 +160,11 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     // reeds round the margin, more when asked for more, and none when asked for none
     let reeds = |depth: i32| build(&Spec { depth, ..dig(-10.0) }).unwrap().bricks.iter().filter(|b| b.ext[2] >= 3 && b.min[2] + b.ext[2] > 12).count();
     assert!(reeds(1) == 0 && reeds(4) > 0 && reeds(11) > reeds(4) * 2, "{} {} {}", reeds(1), reeds(4), reeds(11));
+    // and small: blades a cell wide of upright micro wedges, their heads too, as the user's "Smaller Pond Reeds" are (2026-11-18), and no taller than a player
+    let reedy = build(&Spec { depth: 11, ..dig(-10.0) }).unwrap();
+    let heads: Vec<&crate::shapes::CellBrick> = reedy.bricks.iter().zip(&reedy.shades).filter(|(b, s)| **s == BED && b.min[2] as f64 > level + 1.0).map(|(b, _)| b).collect();
+    assert!(!heads.is_empty() && heads.iter().all(|b| b.ext[0] == 1 && b.ext[1] == 1 && b.mask != crate::shapes::CUBE), "a reed's head of whole cells, or wider than one");
+    assert!(reedy.bricks.iter().all(|b| b.min[2] + b.ext[2] <= 34), "a reed over 34 tall");
     // no water in a hollow that stops above the level, on a hill, or when water is switched off
     assert!(bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER, SAND, BED]).is_empty() || bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER]).is_empty());
     assert!(bricks_of(&build(&dig(8.0)).unwrap(), &[WATER]).is_empty());
@@ -750,7 +755,7 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
         let count = (laid_from(&mut kept::Lawn::default(), &spec, Threads::ONE).ground.n[0] / TILE as usize + 2) * (fresh_of(&spec, Threads::ONE).ground.n[1] / TILE as usize + 2);
         let steps = comings_and_goings(&spec.pulls).len();
         for (k, pulls) in comings_and_goings(&spec.pulls).into_iter().enumerate() {
-            reused += (step(&mut lawn, &Spec { pulls, ..spec.clone() }, "touches", k) * 2 < count) as usize;
+            reused += (step(&mut lawn, &Spec { pulls, ..spec.clone() }, "touches", k) * 2 <= count) as usize;
         }
         // its settings: thicker, leaning, taller, more reeds and none, shorter bricks, and back to what it was; a touch after each
         let settings = [
@@ -768,7 +773,9 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
             touched.pulls.push((spec.points[0] + DVec3::new(7.0, 3.0, 0.0), DVec3::new(9.0, 0.0, -6.0)));
             step(&mut lawn, &touched, "a touch after settings", k);
         }
-        // (and what was kept was used: most steps laid fewer than half the tiles)
+        // (and what was kept was used: most steps laid half the tiles or fewer. Fewer than half, until a stand of reeds
+        // became blades leaning several cells out (2026-11-18): the closed lawn's pond is where four tiles meet, and a touch
+        // on it now lays those four and their neighbours, 10 of 20, where the bulrushes it had kept it under half.)
         // (but for the tall grass, 40 high on a lawn 120 by 90: a blade there reaches 35 cells, so a tile is laid from most of the lawn and a touch anywhere reaches most tiles)
         assert!(reused * 3 >= steps || name == "tall", "{name}: {reused} steps of {steps} laid fewer than half of {count} tiles");
     }
@@ -832,7 +839,8 @@ fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
 /// own level.
 #[test]
 fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() {
-    let were = [("sculpted", 0xd5a905604c89faedu64), ("rough", 0xd7e6a86f7bd9ad03), ("two hollows", 0x3832e3a0a7b80296), ("tall", 0x50ed6b8d59974b81), ("closed", 0x4e4f45365858131e)];
+    // (all five have reeds, and their numbers were taken again when the reeds became small blades, 2026-11-18: lawns without reeds are as they were)
+    let were = [("sculpted", 0x9dd45cc06fbb2af6u64), ("rough", 0x1db70ba700fe7adf), ("two hollows", 0xf3411e520106463a), ("tall", 0xc2c1fa38a910cb71), ("closed", 0xf33804bb22196ade)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;

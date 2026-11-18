@@ -680,6 +680,11 @@ with a brush:
 
 <img src="images/plant-pond.png" width="420" alt="A lawn with a pond dug in it: blue water with a flat top, a rim of sand, and bulrushes standing round the margin">
 
+The reeds round a lawn's water are small: stands of three to six blades a
+microbrick wide that curve outwards, some with a brown head, after the
+"Smaller Pond Reeds" prefab. (The picture above shows the bulrushes they
+replaced.)
+
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** colours ticks it and any other set
 unticks it; grass also has an **Autumn** set. Each of grass's sets has
