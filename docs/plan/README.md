@@ -219,10 +219,23 @@ three-point arch's dots.
 
 - **Size:** any width and height, set by the furniture box; the box's depth
   is the glass's thickness.
-- **Head:** Arched, Sloped or Flat. A **Pointiness** slider sets the arched
-  head from a round arch (0) to a sharp lancet (100), and the pitch of a
-  sloped head. The arched head is drawn with the conic of architecture.md
-  §3, so it matches an arch built beside it.
+- **Head:** procedural, shaped like the arch by control points and
+  sliders, not chosen from a list (the user, 2026-11-18). The head is the
+  three-point conic of architecture.md §3: the two springings and a
+  control point, with a weight. Moving the point and the weight gives
+  every head the user and the plan named, and those between:
+
+  | Head | Control point | Weight |
+  |---|---|---|
+  | Flat | on the line between the springings | any |
+  | Gabled (two straight slopes meeting at a point) | above the middle | very high |
+  | Round or elliptical arch | above the middle | below 1 |
+  | Pointed (lancet) | above the middle, two conics meeting at the apex | the Pointiness slider |
+  | Lean-to (one slope) | above one springing | very high |
+  | Shouldered (corners cut) | not one conic: open question | |
+
+  So the window is drawn with the arch's dots in the view, as an arch is,
+  and the furniture box sets only its depth.
 - **Lattice density:** a slider for the lead cames, saddle bars, armature
   and, in an arched head, the tracery.
 - **Glass:** transparent and coloured, in the game's glass material, with
