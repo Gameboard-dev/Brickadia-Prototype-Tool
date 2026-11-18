@@ -370,14 +370,14 @@ colours a form takes on becoming another form or being given another
 texture are decided in one place for the panel and both tools
 (`state::own_paint`): a plant, furniture, a maze or a mesh in its own; a
 hedge, stones or a mosaic in the texture's; and a form that stops being
-one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most and shares them among the colours given.
+one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most (a hedge maze sixteen, with its footpath's) and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,
-`maze`, as a plant's are `tree`: `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`,
+`maze`, as a plant's are `tree`: `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge,path`,
 of which only the kind (`theta` or `grid`) is needed. The form's `radius`
 is from its middle to the middle of its outside wall, `thick` is the
-walls' thickness and `rise` their height; left out they are 120, 4 and
-30. A corridor with one wall is `radius` divided by `rings`. For example,
+walls' thickness and `rise` their height; left out they are 144, 5 (10
+for hedge) and 30. A corridor with one wall is `radius` divided by `rings`. For example,
 this call adds a maze of eight rings with a floor 2 thick, its way
 through marked, and walls of brick in level courses:
 
@@ -390,8 +390,13 @@ through marked, and walls of brick in level courses:
 }
 ```
 
-The last number of `maze` set to 1 makes the walls hedge, grown with the
-`tree` setting's fullness, bend and berries. A `mosaic` of `bricks`,
+The ninth number of `maze` set to 1 makes the walls hedge, grown with the
+`tree` setting's fullness, bend and berries. The tenth, on a hedge maze,
+lays a footpath of stepping stones in the corridors between the hedges:
+one flat layer a microbrick thick in the layer the hedges stand in, on
+the floor if there is one, under no hedge, with the way through set into
+it level. A hedge maze comes in sixteen colours, the last eight for the
+path's stones; given eight, the stones take the hedge's. A `mosaic` of `bricks`,
 `cobblestone`, `planks` or `medallions` is wrapped along every wall; a
 `rug` and `stones` are not laid on a maze. A maze added with no `colour`
 comes in its walls' own colours: three for plain walls (floor, walls,

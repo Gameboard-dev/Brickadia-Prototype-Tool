@@ -343,7 +343,7 @@ mosaic = {values}
                 tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true }, pot: crate::tree::Pot { shape: 2, plant: 7, height: 3, lattice: 1, slats: 6, climber: 2, cover: 70 } },
                 grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135 },
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
-                maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true },
+                maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
@@ -422,7 +422,7 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         assert_eq!(fails("tree = oak,x"), ReadError::NotA { line: 1, setting: "tree", field: "seed", what: Value::Seed, text: "x".into() });
         assert!(fails("tree = oak,1,lush").to_string() == "line 1: tree, its fullness is `lush`, which is not a whole number");
         // too many values: the message names them all, from the list the reader reads by
-        assert_eq!(fails("maze = grid,1,2,3,4,5,6,7,8,9").to_string(), "line 1: maze: expected `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`, or the first few of them");
+        assert_eq!(fails("maze = grid,1,2,3,4,5,6,7,8,9,10").to_string(), "line 1: maze: expected `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge,path`, or the first few of them");
         assert_eq!(fails("mosaic = bricks,2").to_string(), "line 1: mosaic: expected `style,size,bevel,border,seed,mortar,stagger,upright,uneven_along,uneven_across,0,depth`, or the first 5 or more of them, or `none`");
         assert!(matches!(fails("points = 1,2"), ReadError::WrongCount { setting: "points", least: 3, .. }));
         assert!(matches!(fails("pulls = 1,2,3 to 4,5,6"), ReadError::NotAPull { line: 1, .. }));
@@ -476,7 +476,7 @@ bloom = gerbera,35,250,1,0
 pot = 3,-1,4,2,5,4,45
 grass = 31,72,18,6,2,1,7,1,0,44,5,135
 furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0
-maze = grid,11,9,3,9876543210987654321,200,2,1,0
+maze = grid,11,9,3,9876543210987654321,200,2,1,0,0
 import = 0123456789abcdef.glb,x,blocks,9,21,14
 stones = 6.5,1.5,0.25,99
 ";
@@ -517,7 +517,7 @@ stones = 6.5,1.5,0.25,99
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 } },
             grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135 },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false },
-            maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false },
+            maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false, path: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
         };

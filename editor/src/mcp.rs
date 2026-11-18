@@ -1296,12 +1296,12 @@ mod tests {
         assert_eq!((state.spec.form, state.spec.maze), (brickloft_core::spec::Form::Maze, Maze::default()));
         assert_eq!((state.spec.radius, state.spec.thick, state.spec.rise), (USUAL_SIZE.0, USUAL_SIZE.1, Some(USUAL_HEIGHT)));
         assert_eq!((state.paint.mode, &state.paint.colours), (Mode::Pattern, &crate::paint::maze_palettes("none")[0]));
-        assert_eq!(added["forms"][0]["settings"]["maze"], "theta,6,4,0,1,270,0,0,0");
+        assert_eq!(added["forms"][0]["settings"]["maze"], "theta,6,4,0,1,270,0,0,0,0");
         assert!(added["forms"][0]["bricks"].as_u64().unwrap() > 300, "{}", added["forms"][0]);
         let plain = state.built.bricks.len();
         // changed: more rings, a floor and the way through, which is painted the third colour
         let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,8,6,2,9,90,2,1,0", "radius": 160 } }), || 0.0).unwrap());
-        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 8, divisions: 6, grow: 2, seed: 9, entrance: 90, floor: 2, solution: true, hedge: false });
+        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 8, divisions: 6, grow: 2, seed: 9, entrance: 90, floor: 2, solution: true, hedge: false, path: false });
         assert!(changed["forms"][0]["bricks"].as_u64().unwrap() as usize > plain);
         let way = crate::paint::WAY;
         assert!(state.painted().iter().filter(|b| b.1 == Some(way)).count() > 10, "the way through is not in its colour");
@@ -1313,15 +1313,19 @@ mod tests {
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4,4,0,2,0,0,0,1", "radius": 70, "thick": 6, "rise": 14 } }), || 0.0).unwrap();
         assert_eq!(state.forms()[0].1.colours, crate::paint::maze_palettes("hedge")[0]);
         assert!(state.forms()[0].0.maze.hedge && state.built.bricks.len() > 3000, "{} bricks of hedge", state.built.bricks.len());
+        // and its footpath, in the stones' colours after the hedge's sixteen
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4,4,0,2,0,0,0,1,1" } }), || 0.0).unwrap();
+        let stones = crate::paint::path_colours();
+        assert!(state.forms()[0].0.maze.path && state.forms()[0].1.colours.len() == 16 && state.painted().iter().filter(|b| b.1.is_some_and(|c| stones.contains(&c))).count() > 50);
         // colours given are kept
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4" }, "colour": { "mode": "pattern", "colours": ["#101010", "#f0f0f0", "#ff0000"] } }), || 0.0).unwrap();
         assert_eq!(state.forms()[0].1.colours, vec![[16, 16, 16], [240, 240, 240], [255, 0, 0]]);
         // what is no maze is refused; numbers out of range are brought within it; and one too large or too narrow is refused with the workspace as it was
-        for bad in [json!("hexagons"), json!("theta,minus one"), json!("theta,1,2,3,4,5,6,7,8,9"), json!(""), json!("theta\nradius = 900")] {
+        for bad in [json!("hexagons"), json!("theta,minus one"), json!("theta,1,2,3,4,5,6,1,0,0,0"), json!(""), json!("theta\nradius = 900")] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": bad } }), || 0.0).is_err(), "{bad} was accepted");
         }
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,-7,9999,-2,3,725,99,5,0", "radius": 60, "thick": 2 } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false });
+        assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false, path: false });
         let before = state.forms();
         for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 }), "hedge"), (json!({ "radius": 1e9 }), "too large")] {
             let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": hostile }), || 0.0).unwrap_err();

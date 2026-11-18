@@ -65,11 +65,17 @@ pub struct Maze {
     pub solution: bool,
     /// whether the walls are hedge (see [`crate::tree`]) and not built
     pub hedge: bool,
+    /// Whether a footpath of stepping stones fills the corridors between
+    /// the hedges, a cell thick at their foot (see [`walls::Walls`]). A
+    /// hedge maze's alone: the user asked for it there (2026-11-18), and a
+    /// built wall's colours have no room for the stones' (see
+    /// [`walls::PATH`]).
+    pub path: bool,
 }
 
 impl Default for Maze {
     fn default() -> Self {
-        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false }
+        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false, path: false }
     }
 }
 

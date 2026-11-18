@@ -68,7 +68,7 @@ until you tick it.
 | **Plant** | the foot of its trunk or stem | Kind: a pine, palm, oak or beech tree; a boxwood bush, a hedge or a hydrangea; a peony, a sunflower, a tulip, petunias, daisies or daffodils, or a bed of them mixed; a single flower (a rose, a water lily or a gerbera); a Scots pine, a date palm, a birch, a willow or a cherry in blossom; a cypress or a yucca; reeds. Height, spread, three settings of its own and a seed (see [Plants](#plants)). |
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
 | **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed, plants in pots and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
-| **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge (see [Mazes](#mazes)). |
+| **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
 ### The cube
@@ -935,6 +935,7 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
 | **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
+| **Stepping-stone footpath** | Hedge mazes only. Fills the corridors between the hedges with stepping stones laid edge to edge: one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. It covers the room and the way in, and is one connected shape. It lies under no hedge: a cell with any of a hedge's bricks over it is left bare. The way through, if marked, is set into the path level with it. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
@@ -960,8 +961,12 @@ Rug and stepping stones are not offered for a maze.
 
 Choosing a texture brings its colours unless you have set your own. With
 plain walls there are three colours: the floor, the walls, and the strip
-that marks the way through. With a texture or hedge there are eight: the
-first is the floor and the mortar or stems, and the last is the strip.
+that marks the way through. With a texture there are eight: the first is
+the floor and the mortar, and the last is the strip. A hedge maze has
+sixteen: the same eight, with the stems first, and eight for the
+footpath's stones. A hedge maze saved with eight colours gives its path's
+stones the hedge's colours until the footpath is ticked in the panel,
+which adds the stones' own.
 
 A hedge maze and a textured maze are tens of thousands of bricks. A maze
 is refused, with what to change, if its corridors would be under 3

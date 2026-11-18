@@ -441,6 +441,11 @@ pub const WAY: [u8; 3] = [246, 204, 46];
 /// (see [`palettes`]), spread over eight colours as its features share
 /// them, with the first for the floor too (it is the mortar's, or a
 /// hedge's stems') and the last given to the strip.
+///
+/// A hedge's sets have eight more after those: the stepping stones of its
+/// footpath, numbered from `walls::PATH` (see [`path_colours`]). They are
+/// there whether the path is or not, so that ticking it brings no change
+/// of colours.
 pub fn maze_palettes(texture: &str) -> Vec<Vec<[u8; 3]>> {
     if texture == "none" {
         // pale stone on grey; sandstone; dark stone
@@ -451,9 +456,19 @@ pub fn maze_palettes(texture: &str) -> Vec<Vec<[u8; 3]>> {
         .map(|set| {
             let mut colours: Vec<[u8; 3]> = (0..USUAL_COLOURS as u8).map(|shade| set[brickloft_core::pattern::colour_of(shade, set.len())]).collect();
             colours[USUAL_COLOURS - 1] = WAY;
+            if texture == "hedge" {
+                colours.extend(path_colours());
+            }
             colours
         })
         .collect()
+}
+
+/// The colours of a hedge maze's footpath: the stepping stones' first set,
+/// a stone's colour to each of its eight numbers.
+pub fn path_colours() -> [[u8; 3]; 8] {
+    let stones = palettes("stepping stones")[0];
+    std::array::from_fn(|n| stones[n % stones.len()])
 }
 
 /// What a maze's walls are, as the name its colours go by (see

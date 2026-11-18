@@ -1132,7 +1132,14 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("maze_entrance"), |ui| ui.add(Slider::new(&mut s.maze.entrance, 0..=359).suffix("°").text("Way in, round the rim")));
     helped(ui, help("maze_floor"), |ui| ui.add(Slider::new(&mut s.maze.floor, 0..=MOST_FLOOR).text("Floor thickness (0 for none)")));
     helped(ui, help("maze_solution"), |ui| ui.checkbox(&mut s.maze.solution, "Mark the way through"));
-    seed_row(ui, &mut s.maze.seed, help("maze_seed"));
+    // (a hedge maze's alone: see `brickloft_core::maze::Maze::path`)
+    if s.maze.hedge && helped(ui, help("maze_path"), |ui| ui.checkbox(&mut s.maze.path, "Stepping-stone footpath")).changed() && s.maze.path {
+        // (colours of a hedge maze from before the path had eight, and the stones took the hedge's: given the stones' own)
+        if state.paint.mode == crate::paint::Mode::Pattern && state.paint.colours.len() == crate::paint::USUAL_COLOURS {
+            state.paint.colours.extend(crate::paint::path_colours());
+        }
+    }
+    seed_row(ui, &mut state.spec.maze.seed, help("maze_seed"));
 }
 
 /// What a kind of plant is called in the panel's list.
@@ -1982,9 +1989,10 @@ mod tests {
                     });
                     let _ = state.painted();
                 }
-                // every colour number the maze's bricks have is one of its colours, and the way through has the last
+                // every colour number the maze's bricks have is one of its colours, and the way through has the last of the walls' (of a hedge's, before its footpath's eight)
                 let most = *state.built.shades.iter().max().unwrap() as usize;
-                assert_eq!(most, state.paint.colours.len() - 1, "{} with texture {choice}: the way through is colour {most} of {}", kind.1, state.paint.colours.len());
+                let way = state.paint.colours.len() - 1 - if state.spec.maze.hedge { 8 } else { 0 };
+                assert_eq!(most, way, "{} with texture {choice}: the way through is colour {most} of {}", kind.1, state.paint.colours.len());
             }
         }
     }

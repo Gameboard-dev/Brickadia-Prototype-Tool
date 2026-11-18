@@ -3877,12 +3877,27 @@ of each corridor and crosses from one ring to the next along a line
 towards the middle of the maze, through the middle of the outer of the
 two cells, which is inside the gap the two share.
 
+A hedge maze's footpath is a path of stepping stones laid by the same
+code as stones on any flat form (`pattern::lay_stones`), with no gap
+between them, over the corridors as its region: the ground inside the
+rim's outer face, outside every wall, and off the strip, which is set
+into the path level with it. The path is one layer a cell thick in the
+layer the hedges stand in, on the floor if there is one. The hedge is
+fitted first, and every cell any of its bricks stands over, at any
+height, is taken out of the region, so that no stone lies under a leaning
+tuft. The fitter follows that region's edge with sloped bricks that can
+still reach into such a cell, so a block that does is cut down to the
+cells it has clear, and a sloped one is left out. The corridors of a
+perfect maze all join, and so does the path.
+
 A maze's bricks carry colour numbers, as a pattern's do. With plain
 walls there are three: the floor, the walls and the strip. With a
 texture or hedge there are eight: the first is the floor and also the
 mortar or the hedge's stems, the last is the strip, and the texture's
 own numbers are between. A pattern's seventh feature shares the first
-feature's colour, which leaves the last number free for the strip.
+feature's colour, which leaves the last number free for the strip. A
+footpath's stones take numbers 8 to 15, after the hedge's, so a hedge
+maze's colours are sixteen.
 
 #### What is refused
 

@@ -365,8 +365,8 @@ impl Setting for Furniture {
 
 /// A maze: which kind, how many rings, the cells of its first ring, how
 /// they grow outwards, which maze, where its way in is (degrees), how thick
-/// its floor is, and whether its way through is marked and its walls are
-/// hedge.
+/// its floor is, whether its way through is marked, whether its walls are
+/// hedge, and whether a footpath fills its corridors.
 impl Setting for Maze {
     const KEY: &'static str = "maze";
     const LEAST: usize = 1;
@@ -382,7 +382,8 @@ impl Setting for Maze {
         v.whole("entrance", &mut self.entrance)?;
         v.whole("floor", &mut self.floor)?;
         v.flag("solution", &mut self.solution)?;
-        v.flag("hedge", &mut self.hedge)
+        v.flag("hedge", &mut self.hedge)?;
+        v.flag("path", &mut self.path)
     }
     fn finish(self, _: usize) -> Result<Maze, ReadError> {
         Ok(self.clamped())

@@ -161,7 +161,7 @@ fn rings_are_divided_as_the_rule_says() {
 
 #[test]
 fn hostile_settings_are_refused_or_brought_within_bounds() {
-    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false };
+    let wild = Maze { kind: Kind::Theta, rings: i32::MAX, divisions: i32::MIN, grow: -9, seed: u64::MAX, entrance: i32::MIN, floor: i32::MAX, solution: true, hedge: false, path: false };
     let tame = wild.clamped();
     assert_eq!((tame.rings, tame.divisions, tame.grow, tame.floor), (RINGS.1, 1, 0, MOST_FLOOR));
     assert!((0..360).contains(&tame.entrance));
@@ -415,14 +415,14 @@ fn hedge_walls_are_the_plants_hedge_along_every_wall() {
 
 #[test]
 fn the_spec_text_of_a_maze_reads_back_as_it_was() {
-    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true }, ..spec(Maze::default(), 77.0) };
+    let spec = Spec { maze: Maze { kind: Kind::Grid, rings: 9, divisions: 7, grow: 3, seed: 18_446_744_073_709_551_615, entrance: 123, floor: 3, solution: true, hedge: true, path: false }, ..spec(Maze::default(), 77.0) };
     let text = crate::report::spec_text(&spec);
     assert_eq!(crate::report::parse_spec(&text).unwrap(), spec);
     // a few of the numbers alone, and numbers no maze may have
     let short = crate::report::parse_spec("form = maze\nmaze = theta,9").unwrap();
     assert_eq!((short.form, short.maze), (Form::Maze, Maze { rings: 9, ..Maze::default() }));
     let wild = crate::report::parse_spec("form = maze\nmaze = grid,99999999999,-4,400,5,-725,77,1,0").unwrap();
-    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false });
+    assert_eq!(wild.maze, Maze { kind: Kind::Grid, rings: RINGS.1, divisions: 1, grow: MOST_GROW, seed: 5, entrance: 355, floor: MOST_FLOOR, solution: true, hedge: false, path: false });
     assert!(crate::report::parse_spec("maze = hexagons,3").is_err());
 }
 
@@ -451,4 +451,42 @@ fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
     // rings too close for any hedge are still refused, and say so
     let close = build(&Spec { thick: 6.0, rise: Some(12.0), ..spec(Maze { hedge: true, ..maze(Kind::Theta, 3, 5) }, 21.0) });
     assert!(close.is_err_and(|e| e.contains("too close for hedges")));
+}
+
+/// A hedge maze's footpath (the user, 2026-11-18): stepping stones a cell
+/// thick in the layer the hedges stand in, on the floor if there is one,
+/// under no hedge, all one shape, with the way through set into it.
+#[test]
+fn a_footpath_fills_the_corridors_at_the_hedges_foot_and_under_none() {
+    use super::walls::PATH;
+    for (floor, solution, kind) in [(0, false, Kind::Theta), (2, true, Kind::Theta), (0, true, Kind::Grid)] {
+        let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, 5) };
+        let built = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(maze, 72.0) }).unwrap();
+        let cells = |keep: &dyn Fn(u8) -> bool| -> Vec<[i32; 3]> {
+            built.bricks.iter().zip(&built.shades).filter(|(_, s)| keep(**s)).flat_map(|(b, _)| (0..b.ext[0] * b.ext[1] * b.ext[2]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0] % b.ext[1], b.min[2] + k / (b.ext[0] * b.ext[1])])).collect()
+        };
+        let (path, strip, hedge) = (cells(&|s| s >= PATH), cells(&|s| s == SOLUTION), cells(&|s| s < PATH && s != SOLUTION && !(floor > 0 && s == FLOOR)));
+        let foot = hedge.iter().map(|c| c[2]).min().unwrap();
+        // in the hedges' bottom layer, which is on the floor, and a cell thick
+        assert!(path.len() > 3000 && foot == floor && path.iter().all(|c| c[2] == foot), "{kind:?} floor {floor}: {} path cells, hedges from {foot}", path.len());
+        // under no hedge: no cell of the path has a hedge's brick over it at any height
+        let over: HashSet<[i32; 2]> = hedge.iter().map(|c| [c[0], c[1]]).collect();
+        assert!(path.iter().all(|c| !over.contains(&[c[0], c[1]])), "{kind:?}: a path cell under a hedge");
+        // one shape, with the way through set into it level
+        assert!(strip.iter().all(|c| c[2] == foot) && (strip.is_empty() != solution));
+        let ground: HashSet<[i32; 2]> = path.iter().chain(&strip).map(|c| [c[0], c[1]]).collect();
+        let mut seen = HashSet::from([*ground.iter().next().unwrap()]);
+        let mut next: Vec<[i32; 2]> = seen.iter().copied().collect();
+        while let Some([x, y]) = next.pop() {
+            for at in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+                if ground.contains(&at) && seen.insert(at) {
+                    next.push(at);
+                }
+            }
+        }
+        assert_eq!(seen.len(), ground.len(), "{kind:?} floor {floor}: the path is in pieces");
+    }
+    // a plain maze has none, whatever it is asked
+    let plain = build(&spec(Maze { path: true, ..maze(Kind::Theta, 3, 5) }, 54.0)).unwrap();
+    assert!(plain.shades.iter().all(|s| *s < PATH));
 }
