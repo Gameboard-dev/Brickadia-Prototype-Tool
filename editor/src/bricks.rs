@@ -40,6 +40,8 @@ const VERTEX: &str = include_str!("shaders/brick.vert");
 struct Shape {
     positions: VertexBuffer<Vec3>,
     rim: VertexBuffer<f32>,
+    /// the stud mark on each vertex's face, if any (see `mesh::ShapeMesh::decal`)
+    decal: VertexBuffer<Vec3>,
     tiles: BTreeMap<Key, Batch>,
 }
 
@@ -87,15 +89,19 @@ impl Bricks {
         let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
         for (b, [r, g, blue]) in bricks {
-            let look = brickloft_core::special::look(b) as usize;
-            if list_of[look] == usize::MAX {
-                list_of[look] = sorted.len();
-                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
-            }
-            let (_, at, size, colour) = &mut sorted[list_of[look]];
-            at.push(vec3(b.min[0] as f32, b.min[1] as f32, b.min[2] as f32));
-            size.push(vec3(b.ext[0] as f32, b.ext[1] as f32, b.ext[2] as f32));
-            colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
+            // (in each box it is drawn as: its own for most, a composed plate's parts for one of those, as shares of its box)
+            brickloft_core::special::each_drawn(b, |look, lo, part| {
+                let look = look as usize;
+                if list_of[look] == usize::MAX {
+                    list_of[look] = sorted.len();
+                    sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
+                }
+                let (_, at, size, colour) = &mut sorted[list_of[look]];
+                let ext = b.ext.map(|e| e as f32);
+                at.push(vec3(b.min[0] as f32 + lo[0] * ext[0], b.min[1] as f32 + lo[1] * ext[1], b.min[2] as f32 + lo[2] * ext[2]));
+                size.push(vec3(part[0] * ext[0], part[1] * ext[1], part[2] * ext[2]));
+                colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
+            });
         }
         // (a shape the tile had bricks of and has none of now)
         for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {
@@ -106,7 +112,8 @@ impl Bricks {
             let shape = self.shapes.entry(look).or_insert_with(|| {
                 let mesh = crate::mesh::look_mesh(look);
                 let positions: Vec<Vec3> = mesh.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect();
-                Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &mesh.rim), tiles: BTreeMap::new() }
+                let decal: Vec<Vec3> = mesh.decal.iter().map(|d| vec3(d[0], d[1], d[2])).collect();
+                Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &mesh.rim), decal: VertexBuffer::new_with_data(context, &decal), tiles: BTreeMap::new() }
             });
             let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));
             let high = at.iter().zip(&size).fold(vec3(f32::MIN, f32::MIN, f32::MIN), |high, (p, s)| vec3(high.x.max(p.x + s.x), high.y.max(p.y + s.y), high.z.max(p.z + s.z)));
@@ -167,6 +174,9 @@ impl Geometry for Bricks {
                 // (a pass that draws no lines, the shadows' or a click's, has no use for the rim or the colour, and its program has neither)
                 if program.requires_attribute("rim") {
                     program.use_vertex_attribute("rim", &shape.rim);
+                }
+                if program.requires_attribute("decal") {
+                    program.use_vertex_attribute("decal", &shape.decal);
                 }
                 program.use_instance_attribute("brick_at", &batch.at);
                 program.use_instance_attribute("brick_size", &batch.size);

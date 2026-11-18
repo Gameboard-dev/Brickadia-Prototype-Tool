@@ -108,6 +108,17 @@ fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a 
     meshes.iter().zip(owners).filter(|(mesh, _)| mesh.geometry.instance_count() > 0).map(|(mesh, owners)| (&mesh.geometry as &dyn Geometry, Some(owners)))
 }
 
+/// Where a part of a brick is drawn: the brick's matrix `at` (its unit
+/// box to the world) narrowed to the part's box within it, `lo` and `size`
+/// as shares of the brick's (see `brickloft_core::special::each_drawn`).
+/// A brick drawn whole, as all but a composed plate are, keeps its matrix.
+fn within(at: Mat4, lo: [f32; 3], size: [f32; 3]) -> Mat4 {
+    if lo == [0.0; 3] && size == [1.0; 3] {
+        return at;
+    }
+    at * Mat4::from_translation(vec3(lo[0], lo[1], lo[2])) * Mat4::from_nonuniform_scale(size[0], size[1], size[2])
+}
+
 fn v(p: DVec3) -> Vec3 {
     vec3(p.x as f32, p.y as f32, p.z as f32)
 }
@@ -170,18 +181,29 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // with no bricks is not drawn (see where they are rendered), so the
     // looks no form uses cost a few buffers made once.
     let looks = brickloft_core::special::looks();
-    let shape_of = |look: u16| {
+    // (with the stud marks for the solid bricks' material; without them for
+    // the glass, water and ghosts, whose colour's alpha is how clear they
+    // are and would be changed by an alpha carrying a mark)
+    let shape_marked = |look: u16, marked: bool| {
         let shape = mesh::look_mesh(look);
+        // The first texture coordinate carries how near the rim of its
+        // face a vertex is. The second, and on a round brick the vertex
+        // colour's alpha, carry its stud marks (see `mesh::ShapeMesh::packed`).
+        // A look with no marks has 0 for the second and no vertex colours,
+        // as before there were marks, so its mesh and its shader are as they
+        // were. The vertex colour's red, green and blue are white: the
+        // brick's colour is the instance's, multiplied by them.
+        let (uvs, alpha) = shape.packed();
         CpuMesh {
             positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
             normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
-            // the first texture coordinate carries how near the rim of
-            // its face a vertex is; the second is unused
-            uvs: Some(shape.rim.iter().map(|r| vec2(*r, 0.0)).collect()),
+            uvs: Some(uvs.iter().map(|[rim, mark]| vec2(*rim, if marked { *mark } else { 0.0 })).collect()),
+            colors: alpha.filter(|_| marked).map(|alpha| alpha.into_iter().map(|a| Srgba::new(255, 255, 255, a)).collect()),
             ..Default::default()
         }
     };
-    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), material::BrickMaterial::default())).collect();
+    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())).collect();
+    let shape_of = |look: u16| shape_marked(look, false);
     let mut own_tiles = tiles::Tiles::default();
     let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from
@@ -697,21 +719,28 @@ pub fn run_form(form: state::Menu, claude: bool) {
             if !ghosts.is_empty() || !outlined.is_empty() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
                 let mut sorted = by_shape();
                 let larger = Mat4::from_translation(vec3(0.5, 0.5, 0.5)) * Mat4::from_scale(1.06) * Mat4::from_translation(vec3(-0.5, -0.5, -0.5));
+                // (each brick in the boxes it is drawn as: one for most, a composed plate's parts for one of those)
                 for b in &outlined {
-                    let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
-                    instances.transformations.push(grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, state.place) * larger);
-                    colours.push(Srgba::new(90, 200, 255, 110));
-                    owner.push(0);
+                    let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, state.place) * larger;
+                    brickloft_core::special::each_drawn(b, |look, lo, size| {
+                        let Some((instances, colours, owner)) = place_of.get(&look).map(|&n| &mut sorted[n]) else { return };
+                        instances.transformations.push(within(at, lo, size));
+                        colours.push(Srgba::new(90, 200, 255, 110));
+                        owner.push(0);
+                    });
                 }
                 for (b, form, place) in &ghosts {
-                    let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
-                    instances.transformations.push(match grids.get(*form).copied().flatten() {
+                    let at = match grids.get(*form).copied().flatten() {
                         Some(turn) => turn * on_lattice(b, *place),
                         None => on_lattice(b, *place),
+                    };
+                    brickloft_core::special::each_drawn(b, |look, lo, size| {
+                        let Some((instances, colours, owner)) = place_of.get(&look).map(|&n| &mut sorted[n]) else { return };
+                        instances.transformations.push(within(at, lo, size));
+                        // red, as what is taken away; fainter for a form that is not the one being edited
+                        colours.push(Srgba::new(235, 90, 70, if *form == 0 { 90 } else { 45 }));
+                        owner.push(*form);
                     });
-                    // red, as what is taken away; fainter for a form that is not the one being edited
-                    colours.push(Srgba::new(235, 90, 70, if *form == 0 { 90 } else { 45 }));
-                    owner.push(*form);
                 }
                 for ((object, (mut instances, colours, owner)), owned) in ghost_meshes.iter_mut().zip(sorted).zip(ghost_owners.iter_mut()) {
                     instances.colors = Some(colours);
@@ -751,31 +780,35 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         if own && water.is_none() {
                             continue;
                         }
-                        let Some(n) = place_of.get(&brickloft_core::special::look(b)).copied() else { continue };
                         let place = if own { [0, 1, 2].map(|k| place[k] - state.place[k]) } else { *place };
                         // turned with its form's grid, if that is at an angle
                         let at = match grids.get(*form).copied().flatten().filter(|_| !own) {
                             Some(turn) => turn * on_lattice(b, place),
                             None => on_lattice(b, place),
                         };
-                        if let Some([r, g, blue, how_solid]) = water {
-                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
-                            into.0.transformations.push(at);
-                            into.1.push(Srgba::new(r, g, blue, how_solid));
-                            into.2.push(*form);
-                        } else {
-                            // a brick left to the player's colour in the game
-                            // is shown in a neutral one; the forms not being
-                            // edited are shown a little darker, to tell them
-                            // apart (and those picked with the one being
-                            // edited, to be copied, only a little)
-                            let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
-                            let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
-                            let shade = |c: u8| (c as f32 * dim) as u8;
-                            solid[n].0.transformations.push(at);
-                            solid[n].1.push(Srgba::new_opaque(shade(r), shade(g), shade(blue)));
-                            solid[n].2.push(*form);
-                        }
+                        // (in each box it is drawn as: one for most bricks, a composed plate's parts for one of those)
+                        brickloft_core::special::each_drawn(b, |look, lo, size| {
+                            let Some(n) = place_of.get(&look).copied() else { return };
+                            let at = within(at, lo, size);
+                            if let Some([r, g, blue, how_solid]) = water {
+                                let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
+                                into.0.transformations.push(at);
+                                into.1.push(Srgba::new(r, g, blue, how_solid));
+                                into.2.push(*form);
+                            } else {
+                                // a brick left to the player's colour in the game
+                                // is shown in a neutral one; the forms not being
+                                // edited are shown a little darker, to tell them
+                                // apart (and those picked with the one being
+                                // edited, to be copied, only a little)
+                                let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
+                                let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
+                                let shade = |c: u8| (c as f32 * dim) as u8;
+                                solid[n].0.transformations.push(at);
+                                solid[n].1.push(Srgba::new_opaque(shade(r), shade(g), shade(blue)));
+                                solid[n].2.push(*form);
+                            }
+                        });
                     }
                     for (object, (mut instances, colours, _)) in water_meshes[set * looks.len()..(set + 1) * looks.len()].iter_mut().zip(wet) {
                         // (a shape with no water before and none now is left alone)

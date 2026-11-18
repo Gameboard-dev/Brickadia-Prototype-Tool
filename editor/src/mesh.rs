@@ -11,6 +11,8 @@
 
 use brickloft_core::DVec3;
 
+mod plates;
+
 /// A shape's triangles, three unshared vertices each.
 pub struct ShapeMesh {
     pub positions: Vec<[f32; 3]>,
@@ -26,6 +28,55 @@ pub struct ShapeMesh {
     /// spare three-number attribute is the vertex colour, which is wanted
     /// for the brick's own colour.
     pub rim: Vec<f32>,
+    /// Per vertex, the game's stud mark the face shows, for the ends of
+    /// the round bricks and plates, 1x1 and 2x2, alone: which (0 none, 1 the raised stud of a top, 2 the
+    /// inlet of an underside) and where the vertex is across the end, in
+    /// studs from the end's low corner in the piece's own frame. The
+    /// fragment shader tiles the mark once a stud from there
+    /// (shaders/brick.frag). Zero for every other face, and so for every
+    /// other brick, whose look is unchanged.
+    pub decal: Vec<[f32; 3]>,
+}
+
+/// The widest end with stud marks, in studs: the 2x2 round brick's. A
+/// mark's second place across rides in a vertex colour's alpha, which
+/// runs from 0 to 1, so it is divided by this to fit (see `packed`).
+pub const MARKED_ACROSS: f32 = 2.0;
+
+impl ShapeMesh {
+    /// `rim` and the stud marks as the texture coordinates and vertex
+    /// alphas of three-d's own instanced mesh, which draws the solid
+    /// bricks of the forms not being edited (see lib.rs). That mesh takes
+    /// no attribute of our own, and these two are the only ones it hands
+    /// to the fragment shader as given: it turns normals and tangents with
+    /// each brick's matrix, and multiplies the vertex colour's red, green
+    /// and blue by the brick's colour. So a vertex carries, as the form
+    /// being edited carries in its own attribute (see shaders/brick.vert):
+    ///
+    /// - the first coordinate: `rim`, as always;
+    /// - the second: none, or the mark times 10 plus the first place
+    ///   across, in studs (10 to 12 on a top, 20 to 22 under it). three-d
+    ///   turns a second coordinate v into 1 - v as it loads it
+    ///   (`BaseMesh::new`, https://github.com/asny/three-d/blob/v0.19.0/src/renderer/geometry.rs),
+    ///   so it is given as 1 - v here and the shader reads v;
+    /// - the alpha, for a mesh with marks: the second place across over
+    ///   [`MARKED_ACROSS`], and opaque on a face with none. Rounded to a
+    ///   byte, a place is off by 1/255 of a stud at most, under a pixel on
+    ///   a stud 200 pixels wide; a vertex shared by two triangles is
+    ///   rounded alike in both, so the pattern bends that little but never
+    ///   breaks. (The form being edited has its own attribute, and no
+    ///   rounding.) The solid bricks' material draws every
+    ///   pixel opaque whatever this alpha is, and the seen-through bricks
+    ///   are drawn from meshes without it (see lib.rs).
+    ///
+    /// A mesh with no marks comes out exactly as it did before there were
+    /// any: `rim` and 0, and no vertex colours.
+    pub fn packed(&self) -> (Vec<[f32; 2]>, Option<Vec<u8>>) {
+        let marked = self.decal.iter().any(|d| d[0] != 0.0);
+        let uvs = self.rim.iter().zip(&self.decal).map(|(r, d)| [*r, if d[0] == 0.0 { 0.0 } else { 1.0 - (d[0] * 10.0 + d[1]) }]).collect();
+        let alpha = marked.then(|| self.decal.iter().map(|d| if d[0] == 0.0 { 255 } else { (d[2] / MARKED_ACROSS * 255.0).round().clamp(0.0, 255.0) as u8 }).collect());
+        (uvs, alpha)
+    }
 }
 
 /// Triangles for the shape with corner mask `mask`, in a unit box from
@@ -73,7 +124,8 @@ pub fn shape_mesh(mask: u8) -> ShapeMesh {
             }
             emit(face, normal);
         }
-        return ShapeMesh { positions, normals, rim };
+        let decal = vec![[0.0; 3]; positions.len()];
+        return ShapeMesh { positions, normals, rim, decal };
     }
     let points: Vec<DVec3> = (0..8u8)
         .filter(|c| mask >> c & 1 == 1)
@@ -105,7 +157,8 @@ pub fn shape_mesh(mask: u8) -> ShapeMesh {
             }
         }
     }
-    ShapeMesh { positions, normals, rim }
+    let decal = vec![[0.0; 3]; positions.len()];
+    ShapeMesh { positions, normals, rim, decal }
 }
 
 /// Triangles for a look number (see `brickloft_core::special::look`): a
@@ -142,8 +195,10 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     let octagon = vec![[c, 0.0], [1.0 - c, 0.0], [1.0, c], [1.0, 1.0 - c], [1.0 - c, 1.0], [c, 1.0], [0.0, 1.0 - c], [0.0, c]];
     // a whole ellipse in the unit square, from the high y side round, as the game draws a pole's
     let round: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [0.5 + 0.5 * a.sin(), 0.5 + 0.5 * a.cos()]).collect();
+    // (the planes a composed plate's part is cut along, and its box's size in cells, see `plates`)
+    let (mut seams, mut aspect) = (Vec::new(), DVec3::ONE);
     let parts: Vec<Vec<Face>> = match profile {
-        Profile::Cylinder => vec![prism(&round, 2)],
+        Profile::Cylinder | Profile::Wide => vec![prism(&round, 2)],
         // Two cylinders one on the other, each closed: where they meet, the
         // smaller one's end lies inside the larger's, hidden, and the step
         // between them has its line round it. (One surface of revolution
@@ -170,12 +225,49 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
             clip(clip(prism(&octagon, 2), -DVec3::Z, -0.5), DVec3::new(0.0, 1.0, -1.0), 0.0),
             clip(clip(prism(&octagon, 1), DVec3::new(0.0, -1.0, 1.0), 0.0), DVec3::new(0.0, -1.0, -1.0), -1.0),
         ],
+        _ => {
+            let made = plates::faces(profile, n);
+            (seams, aspect) = (made.seams, made.aspect);
+            made.parts
+        }
     };
     // (to the world: the piece's own frame turned as the brick is, about the box's middle)
     let o = brickloft_core::shapes::ORIENT[orientation as usize % 24];
     let turn = |u: DVec3| DVec3::from_array([0, 1, 2].map(|i| if o.neg >> i & 1 == 1 { 1.0 - u[o.perm[i] as usize] } else { u[o.perm[i] as usize] }));
     let faces: Vec<Face> = parts.concat().into_iter().map(|(corners, normal)| (corners.into_iter().map(turn).collect(), turn(normal) - turn(DVec3::ZERO))).collect();
-    triangles(&joined(faces))
+    // (the seams and the box's size turned as the faces are: world axis i is own axis perm[i])
+    let seams: Vec<(usize, f64)> = seams.iter().map(|&(axis, at): &(usize, f64)| {
+        let i = (0..3).find(|&i| o.perm[i] as usize == axis).unwrap_or(axis);
+        (i, if o.neg >> i & 1 == 1 { 1.0 - at } else { at })
+    }).collect();
+    let aspect = DVec3::from_array([0, 1, 2].map(|i| aspect[o.perm[i] as usize]));
+    let mut mesh = triangles(&joined(faces), aspect, &seams);
+    // The stud marks: on a face that is the piece's top (its own +z end, at
+    // the top of its box) or its underside (the -z end, at the foot), each
+    // vertex given where it is across the end, in studs. Worked out from
+    // the triangles as turned, each turned back into the piece's own frame,
+    // so that the marks go wherever the turn takes the ends. (A round
+    // plate's lip is its top; the disc's ring round the lip has no mark.)
+    if let Some(studs) = profile.studs() {
+        let back = |w: [f32; 3]| {
+            let mut u = [0.0f32; 3];
+            for i in 0..3 {
+                u[o.perm[i] as usize] = if o.neg >> i & 1 == 1 { 1.0 - w[i] } else { w[i] };
+            }
+            u
+        };
+        // (a direction turned back: the difference of two points turned back, as `turn` makes the normals)
+        let low = back([0.0; 3])[2];
+        for (t, corners) in mesh.positions.chunks_exact(3).enumerate() {
+            let up = back(mesh.normals[3 * t])[2] - low;
+            let own: Vec<[f32; 3]> = corners.iter().map(|c| back(*c)).collect();
+            let kind = if up > 0.99 && own.iter().all(|u| u[2] > 0.999) { 1.0 } else if up < -0.99 && own.iter().all(|u| u[2] < 0.001) { 2.0 } else { continue };
+            for (k, u) in own.iter().enumerate() {
+                mesh.decal[3 * t + k] = [kind, u[0] * studs as f32, u[1] * studs as f32];
+            }
+        }
+    }
+    mesh
 }
 
 /// A section drawn in towards the middle of the unit square, to `share` of its size.
@@ -325,22 +417,29 @@ fn joined(faces: Vec<Face>) -> Vec<Face> {
 
 /// Faces cut into triangles from their middles, each with a line along
 /// its outside edge where that edge is a crease (see [`special_mesh`]).
-fn triangles(faces: &[Face]) -> ShapeMesh {
+/// The angle of a crease is judged in a box `aspect` cells in size, the
+/// box's true shape (all ones but for a composed plate's part). A face on
+/// one of the `seams`, planes where a composed plate's parts meet, has no
+/// lines, and nor has any edge of a face beside it (see `plates`).
+fn triangles(faces: &[Face], aspect: DVec3, seams: &[(usize, f64)]) -> ShapeMesh {
     let key = |p: DVec3| p.to_array().map(|v| (v * 1e6).round() as i64);
     let edge = |p: DVec3, q: DVec3| if key(p) < key(q) { (key(p), key(q)) } else { (key(q), key(p)) };
-    let mut beside: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<DVec3>> = std::collections::HashMap::new();
-    for (corners, normal) in faces {
+    let on_seam: Vec<bool> = faces.iter().map(|(corners, _)| seams.iter().any(|&(axis, at)| corners.iter().all(|p| (p[axis] - at).abs() < 1e-9))).collect();
+    // (a normal in the box's true shape: a unit box's own, untouched, for every piece but a composed plate's)
+    let true_normal = |n: DVec3| if aspect == DVec3::ONE { n } else { (n / aspect).normalize() };
+    let mut beside: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<(DVec3, bool)>> = std::collections::HashMap::new();
+    for ((corners, normal), seam) in faces.iter().zip(&on_seam) {
         for k in 0..corners.len() {
-            beside.entry(edge(corners[k], corners[(k + 1) % corners.len()])).or_default().push(*normal);
+            beside.entry(edge(corners[k], corners[(k + 1) % corners.len()])).or_default().push((true_normal(*normal), *seam));
         }
     }
-    let crease = |p: DVec3, q: DVec3| beside.get(&edge(p, q)).is_none_or(|normals| normals.len() != 2 || normals[0].dot(normals[1]) < 30f64.to_radians().cos());
+    let crease = |p: DVec3, q: DVec3| beside.get(&edge(p, q)).is_none_or(|normals| !normals.iter().any(|n| n.1) && (normals.len() != 2 || normals[0].0.dot(normals[1].0) < 30f64.to_radians().cos()));
     let (mut positions, mut normals, mut rim) = (Vec::new(), Vec::new(), Vec::new());
-    for (corners, normal) in faces {
+    for ((corners, normal), seam) in faces.iter().zip(&on_seam) {
         let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
         for k in 0..corners.len() {
             let (p, q) = (corners[k], corners[(k + 1) % corners.len()]);
-            let line = if crease(p, q) { 0.0 } else { 1.0 };
+            let line = if !seam && crease(p, q) { 0.0 } else { 1.0 };
             for (v, r) in [(middle, 1.0), (p, line), (q, line)] {
                 positions.push([v.x as f32, v.y as f32, v.z as f32]);
                 normals.push([normal.x as f32, normal.y as f32, normal.z as f32]);
@@ -348,7 +447,8 @@ fn triangles(faces: &[Face]) -> ShapeMesh {
             }
         }
     }
-    ShapeMesh { positions, normals, rim }
+    let decal = vec![[0.0; 3]; positions.len()];
+    ShapeMesh { positions, normals, rim, decal }
 }
 
 /// A thin ring of radius 1 about the z axis, as triangles: its corners,
@@ -380,7 +480,7 @@ mod tests {
     #[test]
     fn every_shape_is_closed_and_has_its_volume() {
         for mask in all_masks() {
-            let ShapeMesh { positions, normals, rim } = shape_mesh(mask);
+            let ShapeMesh { positions, normals, rim, .. } = shape_mesh(mask);
             assert_eq!(positions.len() % 3, 0);
             // divergence theorem: a closed, outward-facing mesh's volume is
             // the sum over triangles of (a . (b x c)) / 6
@@ -429,7 +529,7 @@ mod tests {
         let key = |p: [f32; 3]| p.map(|v| (v * 4096.0).round() as i32);
         for look in looks().into_iter().filter(|l| *l >= LOOKS_FROM) {
             let (profile, orientation, level) = look_of(look).unwrap();
-            let ShapeMesh { positions, normals, rim } = look_mesh(look);
+            let ShapeMesh { positions, normals, rim, .. } = look_mesh(look);
             let what = format!("{profile:?} at {orientation}, level {level}");
             assert!(!positions.is_empty() && positions.len() % 3 == 0, "{what}");
             let mut volume = 0.0;
@@ -452,7 +552,7 @@ mod tests {
             // a curve of n sides holds sin(2π/n) / (2π/n) of the true curve's area
             let n = sides(level) as f64;
             let expected = match profile {
-                Profile::Cylinder | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
+                Profile::Cylinder | Profile::Wide | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped | Profile::DishRound | Profile::DishRoundCorner => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
                 _ => profile.share(),
             };
             assert!((volume - expected).abs() < 1e-5, "{what}: volume {volume}, expected {expected}");
@@ -460,7 +560,7 @@ mod tests {
             let lines_up = positions.chunks_exact(3).zip(rim.chunks_exact(3)).filter(|(t, r)| r[1] == 0.0 && (t[1][0] - t[2][0]).abs() < 1e-6 && (t[1][1] - t[2][1]).abs() < 1e-6).count();
             if orientation == brickloft_core::shapes::UPRIGHT {
                 match profile {
-                    Profile::Cylinder => assert_eq!(lines_up, 0, "{what}: a line down the side of a pole"),
+                    Profile::Cylinder | Profile::Wide => assert_eq!(lines_up, 0, "{what}: a line down the side of a pole"),
                     // (each of its eight upright edges, from the face on either side)
                     Profile::Octagon => assert_eq!(lines_up, 16, "{what}"),
                     _ => {}
@@ -469,3 +569,123 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod composed {
+    use super::*;
+    use brickloft_core::shapes::{CellBrick, CUBE, ORIENT};
+    use brickloft_core::special::{each_drawn, Piece, Special};
+
+    /// A composed plate drawn in its parts, at several sizes and turns, is
+    /// one closed surface: once the faces on the planes where two parts
+    /// meet are taken out (they are inside it), every edge of a triangle is
+    /// an edge of another going the other way, so the parts meet with no
+    /// crack, and no line is drawn along those planes.
+    #[test]
+    fn a_composed_plate_in_parts_is_closed() {
+        for piece in [Piece::DishRound, Piece::DishSquare, Piece::Lattice] {
+            let tall = if piece == Piece::Lattice { 1 } else { 2 };
+            for size in [[5, 5, tall], [10, 10, tall], [15, 15, tall], [10, 20, tall], [5, 15, tall], [25, 10, tall]] {
+                for o in [brickloft_core::shapes::UPRIGHT, 13] {
+                    let perm = ORIENT[o as usize].perm;
+                    let ext = [0, 1, 2].map(|i| size[perm[i] as usize]);
+                    let brick = CellBrick { mask: CUBE, special: Special::new(piece, o), min: [0; 3], ext };
+                    let what = format!("{piece:?} at {size:?} turned {o}");
+                    let key = |p: [f64; 3]| p.map(|v| (v * 1000.0).round() as i64);
+                    let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), i32> = std::collections::HashMap::new();
+                    each_drawn(&brick, |look, lo, part| {
+                        let mesh = look_mesh(look);
+                        // (a plane of the part's box inside the brick's box: where it meets another part)
+                        let inner = |p: [f32; 3]| (0..3).any(|k| [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && (lo[k] + p[k] * part[k] - at).abs() < 1e-5));
+                        for (t, rim) in mesh.positions.chunks_exact(3).zip(mesh.rim.chunks_exact(3)) {
+                            let seam = (0..3).any(|k| [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && t.iter().all(|p| (lo[k] + p[k] * part[k] - at).abs() < 1e-5)));
+                            if seam {
+                                continue;
+                            }
+                            // (no line along an edge where two parts meet)
+                            if rim[1] == 0.0 {
+                                assert!(!(inner(t[1]) && inner(t[2]) && (0..3).any(|k| (t[1][k] - t[2][k]).abs() < 1e-6 && [lo[k], lo[k] + part[k]].iter().any(|&at| at > 1e-4 && at < 1.0 - 1e-4 && (lo[k] + t[1][k] * part[k] - at).abs() < 1e-5))), "{what}: a line where two parts meet");
+                            }
+                            let world = [t[0], t[1], t[2]].map(|p| [0, 1, 2].map(|k| ((lo[k] + p[k] * part[k]) * ext[k] as f32) as f64));
+                            for (p, q) in [(world[0], world[1]), (world[1], world[2]), (world[2], world[0])] {
+                                *edges.entry((key(p), key(q))).or_default() += 1;
+                            }
+                        }
+                    });
+                    assert!(!edges.is_empty(), "{what}");
+                    for ((p, q), count) in &edges {
+                        assert_eq!(edges.get(&(*q, *p)), Some(count), "{what}: the edge {p:?} to {q:?} has no face on its other side");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod marks {
+    use super::*;
+    use brickloft_core::special::{look_of, looks, Piece, Special, LIP};
+
+    /// Stud marks are on the ends of the round bricks and plates, 1x1 and
+    /// 2x2, alone: no microbrick, pole or other piece carries one, and the meshes three-d is given
+    /// for every other look are as they were before there were marks (the
+    /// rim and 0, and no vertex colours). A round brick upright has its top
+    /// mark on its top end and its underside mark under it; upside down or
+    /// on its side the marks go with its ends; a round plate's top mark is
+    /// on its lip; a 2x2's ends are two studs across.
+    #[test]
+    fn only_the_round_bricks_ends_carry_stud_marks_and_they_turn_with_them() {
+        for look in looks() {
+            let marked = look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
+            let mesh = look_mesh(look);
+            assert_eq!(mesh.decal.len(), mesh.positions.len());
+            let (uvs, alpha) = mesh.packed();
+            if !marked {
+                assert!(mesh.decal.iter().all(|d| *d == [0.0; 3]), "look {look} has a mark");
+                assert!(alpha.is_none() && uvs.iter().zip(&mesh.rim).all(|(uv, rim)| *uv == [*rim, 0.0]), "look {look}: its mesh for three-d has changed");
+                continue;
+            }
+            assert!(look_of(look).unwrap().0.studs().unwrap() as f32 <= MARKED_ACROSS);
+            let alpha = alpha.expect("a marked look carries its marks in its vertex colour's alpha");
+            for ((uv, a), d) in uvs.iter().zip(&alpha).zip(&mesh.decal) {
+                // (as the shader reads them, after three-d's 1 - v)
+                let (code, across) = (1.0 - uv[1], *a as f32 / 255.0 * MARKED_ACROSS);
+                if d[0] == 0.0 {
+                    assert!(uv[1] == 0.0 && *a == 255, "look {look}: a face with no mark carries one");
+                } else {
+                    // (the shader's bands: 10 to 12 a top, 20 to 22 an underside)
+                    let band = code - 10.0 * (d[0] - 1.0);
+                    assert!((code - (10.0 * d[0] + d[1])).abs() < 1e-4 && (9.5..12.5).contains(&band) && (across - d[2]).abs() <= MARKED_ACROSS / 510.0 + 1e-6, "look {look}: {d:?} packed as {uv:?}, {a}");
+                }
+            }
+        }
+        // each marked triangle: its mark, the middle of its z, of its x, and how far across the end its corners reach, least and most
+        let ends = |piece: Piece, orientation: u8, ext: [i32; 3]| -> Vec<(f32, f32, f32, f32, f32)> {
+            let mesh = look_mesh(Special::new(piece, orientation).look(ext).unwrap());
+            mesh.positions.chunks_exact(3).zip(mesh.decal.chunks_exact(3)).filter(|(_, d)| d[0][0] > 0.0).map(|(t, d)| (d[0][0], t.iter().map(|p| p[2]).sum::<f32>() / 3.0, t.iter().map(|p| p[0]).sum::<f32>() / 3.0, d.iter().map(|v| v[1].min(v[2])).fold(f32::MAX, f32::min), d.iter().map(|v| v[1].max(v[2])).fold(0.0f32, f32::max))).collect()
+        };
+        let up = ends(Piece::Round, 16, [5, 5, 6]);
+        assert!(up.iter().any(|e| e.0 == 1.0) && up.iter().any(|e| e.0 == 2.0));
+        assert!(up.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }) && up.iter().all(|e| e.4 <= 1.0001));
+        // the round plate: its top mark on the lip alone, and none on the ring round it
+        let plate = ends(Piece::RoundPlate, 16, [5, 5, 2]);
+        let lip = (0.5 - 0.5 * LIP as f32 - 1e-4, 0.5 + 0.5 * LIP as f32 + 1e-4);
+        assert!(plate.iter().any(|e| e.0 == 1.0) && plate.iter().any(|e| e.0 == 2.0));
+        assert!(plate.iter().filter(|e| e.0 == 1.0).all(|e| e.1 > 0.999 && e.3 >= lip.0 && e.4 <= lip.1));
+        // the 2x2 round plate and brick upright, then the brick upside down (Z- 0): its marks the other way round, two studs across
+        for height in [2, 6] {
+            let wide = ends(Piece::RoundWide, 16, [10, 10, height]);
+            assert!(wide.iter().any(|e| e.0 == 1.0) && wide.iter().any(|e| e.0 == 2.0) && wide.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }));
+        }
+        let down = ends(Piece::RoundWide, 20, [10, 10, 6]);
+        assert!(down.iter().any(|e| e.0 == 2.0) && down.iter().all(|e| if e.0 == 2.0 { e.1 > 0.999 } else { e.1 < 0.001 }));
+        assert!(down.iter().any(|e| e.4 > 1.5), "a 2x2 end is two studs across");
+        // on its side along x (X+ 270): its ends face along x
+        let side = ends(Piece::RoundPlate, 3, [2, 5, 5]);
+        assert!(!side.is_empty() && side.iter().all(|e| e.2 < 0.001 || e.2 > 0.999));
+        // a pole has none, though it is the 2x2's cylinder, upright or upside down
+        assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty() && ends(Piece::Pole, 20, [10, 10, 6]).is_empty());
+    }
+}
+
