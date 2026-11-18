@@ -5039,14 +5039,14 @@ beside Smoothed and is not the usual fitter.
 
 ### 7.14 Glass
 
-Glass glazes a sphere, an arch or a box: a frame of bars with panes of the
-game's Glass material between them
+Glass glazes a sphere, an arch, a box or a circle: a frame of bars with
+panes of the game's Glass material between them
 ([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
-dome, an arch a greenhouse and a box a window grid. This section explains
-how each cell is told frame or pane, how the cells become bricks, and how
-the bars of each form are placed.
+dome, an arch a greenhouse, a box a window grid and a circle a round
+window. This section explains how the cells are fitted, how each is told
+frame or glass, and how the bars of each form are placed.
 
-<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-greenhouse.png" width="340" alt="A round arch glazed as a greenhouse, with ribs and purlins">
+<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-bar-sides.png" width="340" alt="A close look at the bars of a dome, their sides sloping down to the glass">
 
 #### Why glass does not colour the plain form's bricks
 
@@ -5058,66 +5058,91 @@ built at all. And the plain sphere and arch are laid as long facets
 part bar and part glass, and one brick has one material.
 
 So glass is fitted cell by cell, with the 30 unit shapes and the scoring
-of the cell-by-cell fitter (7.1). Two solids are defined for the form,
-both as distance functions (section 5): the wall, which is the frame's,
-and a thin sheet at the middle of the wall, which is the glass's. For
-the user's own greenhouse the pane is a microbrick thick in a frame two to
-four deep, and that proportion is kept: the frame stands proud of the
-glass on both faces.
+of the cell-by-cell fitter (7.1). Three distance functions (section 5)
+describe the form: the wall, which is the frame's, a thin sheet at the
+middle of the wall, which is the glass's, and the bars, as how far a
+place is outside the nearest bar (negative inside one). The frame is the
+wall where the bars are, and the glass is the sheet where they are not.
+For the user's own greenhouse the pane is a microbrick thick in a frame
+two to four deep, and that proportion is kept: the frame stands proud of
+the glass on both faces.
 
-#### Each cell is frame or glass before it is fitted
+#### Fitting a cell where frame meets glass
 
-Each cell of the form's box is first told frame or glass by where its
-middle lies. It is frame if its middle is within half a bar of a line of
-the frame, or within a bar of the flat rim of a dome. A frame cell is
-then fitted against the wall, and a glass cell against the sheet. For
-example, a cell at the middle of a hexagon is glass: the sheet passes
-through it, and it holds whatever unit shape matches the sheet there. A
-cell on a bar is frame, and holds the wall there, which is thicker.
-
-Telling the cells apart before fitting them is what keeps the frame and
-the glass from overlapping. If the frame and the glass were fitted as two
-solids, a cell where they meet could be given a sloped piece by each,
-and the two pieces would share the cell. Here a cell belongs to one part
-and is fitted once. The side of a bar, where frame meets glass, is
-therefore stepped by whole cells, which at one or two microbricks across
-is how the side of a glazing bar looks in bricks.
-
-The fitted cells then go through the cell-by-cell fitter's own passes,
-run unchanged on the same flat array of one byte a cell: lone corner
-pieces are taken off (`drop_spikes`), and ramps are stretched over a
-gentle slope such as the top of a dome (`stretch_ramps`). Last, the
-frame's cells are joined into bricks among themselves and the glass's
-among themselves (`merge`), so that no brick is half glass. A stretched
-ramp takes the part its middle cell is in. In `Laid::finish`:
+A cell well inside a bar, its middle more than a cell from the bar's
+side, holds only frame, and is fitted against the wall. A cell well clear
+of every bar holds only glass, and is fitted against the sheet. A cell
+near the side of a bar is fitted against the frame and the glass
+together, as one solid:
 
 ```rust
-        for (cells, shade) in [(self.shape, FRAME), (glass, PANE)] {
-            let joined = merge(cells, n, max_ext);
-            shades.resize(shades.len() + joined.len(), shade);
-            bricks.extend(joined);
-        }
+        let frame = |p: DVec3| wall(p).max(bar(p));
+        let glass = |p: DVec3| sheet(p).max(-bar(p));
+        let both = |p: DVec3| frame(p).min(glass(p));
 ```
 
-Each brick's part is its colour number (`Built::shades`): 0 for the
-frame and 1 for the glass. The editor writes a brick of part 1 as the
-game's Glass material and every other as plastic (`glass_stuff` in
+That solid steps down from the frame's face to the glass's at the side of
+the bar, and the cell-by-cell fitter fits that step as it fits any
+surface: with a ramp where it runs at 45 degrees to the grid, a corner
+piece where two such sides meet, and a stretched ramp where it runs at a
+shallower angle. The cell then holds one brick, and the brick is frame or
+glass by which of the two fills more of the cell's 64 samples (`Cell::met`).
+
+This was not the first way. Glass was first fitted by telling each cell
+frame or glass by its middle and then fitting it whole to its part, so
+that the side of every bar was a staircase of whole cells. The way it is
+fitted now was measured against that one on the same domes
+(`how_much_frame` in the tests), counting the samples the bricks get
+wrong against frame and glass as they would be built exactly:
+
+| Dome | Bricks, stepped / sloped | Wrong near a bar's side | Wrong elsewhere | Frame / exact frame |
+|---|---|---|---|---|
+| hexagons, radius 30 | 7,167 / 7,876 | 933 / 734 | 527 / 530 | 5,626 and 5,697 / 5,676 |
+| hexagons, radius 60 | 29,703 / 32,485 | 3,677 / 2,897 | 2,298 / 2,319 | 20,605 and 20,788 / 20,828 |
+| octagons, radius 30 | 7,258 / 8,474 | 1,152 / 930 | 426 / 424 | 7,102 and 7,299 / 7,132 |
+
+Fitting the sides of the bars this way leaves a fifth less wrong where a
+bar meets its pane, changes nothing away from the bars, and keeps the
+frame within 3% of its exact volume. It costs a tenth more bricks on a
+hexagon dome and a sixth more on an octagon dome, since the sloped pieces
+along a bar's side join less than whole cells do. A fifth is about what
+unit pieces can gain: a bar's side is one or two cells tall, and a cell
+can slope it at 45 degrees and no other angle except where a ramp is
+stretched.
+
+Each cell holds one brick, frame or glass. The frame's cells are joined
+into bricks among themselves and the glass's among themselves (`merge`),
+so that no brick is half glass, after the cell-by-cell fitter's own
+passes, run unchanged on the same flat array of one byte a cell: lone
+corner pieces are taken off (`drop_spikes`), and ramps are stretched over
+gentle slopes (`stretch_ramps`), each taking the part its middle cell is.
+Each brick's part is its colour number (`Built::shades`): 0 for the frame
+and 1 for the glass. The editor writes a brick of part 1 as the game's
+Glass material and every other as plastic (`glass_stuff` in
 [editor/src/brz.rs](../editor/src/brz.rs)).
 
-#### The pane's thickness
+#### The pane's thickness, and the narrowest bar
 
 On a curve the sheet of glass is 2 cells thick. A sheet one cell thick
 at an angle to the grid leaves holes: where it passes between the
 middles of two cells it fills less than half of each, and both are left
-empty. Two cells thick it is whole at every angle. On a box the sheet
-lies along the grid and is 1 cell thick where the wall's depth is odd
-and 2 where it is even, so that it is always at the middle. A bar on a
-curve is 2 cells wide at the least for the same reason: a band of cells
-whose middles lie within half a bar of a line is unbroken only if the
-bar is as wide as a cell measured across the line, which is up to
-$`\sqrt 2`$ at 45 degrees.
+empty. On a box or a circle the sheet lies along the grid and is 1 cell
+thick where the wall's depth is odd and 2 where it is even, so that it is
+always at the middle. A bar that runs at an angle to the grid is 2 cells
+wide at the least for the same reason: a band of cells whose middles lie
+within half a bar of a line is unbroken only if the bar is as wide as a
+cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.
 
-#### How many panes, and where the bars go
+#### Posts and rails, and where they go
+
+The bars are of two kinds, each with a width of its own: posts, the
+upright ones, and rails, the ones across. A pane's width is the space
+between two posts, and its height the space between two rails. On a box
+the bars along x and y are posts and those along z are rails, so a wall's
+panes are as wide and as tall as asked and a roof's are the width both
+ways. On an arch the ribs are posts and the purlins rails; on a dome the
+bars are posts and the rim a rail; on a circle the spokes are posts and
+the rings and the rim rails.
 
 On a flat length, such as a face of a box or the depth of an arch, the
 bars stand at both ends and evenly between. With a length of $`L`$
@@ -5130,18 +5155,53 @@ n = \mathrm{round}\left(\frac{L - w}{p + w}\right)
 
 held so that no pane is narrower than 6 or wider than 64 (`panes`). In
 words: the length less one bar is shared out as pitches of a pane and a
-bar. For example, a box 297 long with bars of 3 and panes of 30 has
+bar. For example, a wall 297 long with posts of 3 and panes 30 wide has
 $`n = \mathrm{round}(294 / 33) = 9`$, the nine bays of the user's
-greenhouse. Bar $`k`$ starts at $`\mathrm{round}(k (L - w) / n)`$,
-counted from the nearer end, so that the bars are their own mirror image
-about the middle (`bars`). When $`L - w`$ is odd and $`n`$ even, the
-middle bar would stand half a cell to one side, so $`n`$ is moved by one
-to an odd number.
+greenhouse, and the same wall 39 tall with rails of 1 and panes 18 tall
+has $`n = \mathrm{round}(38 / 19) = 2`$, its two rows. Bar $`k`$ starts
+at $`\mathrm{round}(k (L - w) / n)`$, counted from the nearer end, so that
+the bars are their own mirror image about the middle (`bars`). When
+$`L - w`$ is odd and $`n`$ even, the middle bar would stand half a cell to
+one side, so $`n`$ is moved by one to an odd number.
 
 Along the curve of an arch the same count is made on the band's length,
-measured along its middle, and the purlins are placed by length along
-the band. A place in the band is given its length along it by the
+measured along its middle, and the purlins are placed where they fall
+(`middles`). A place in the band is given its length along it by the
 nearest point of the band's middle (`Stroke::nearest`).
+
+A glass room stands on a floor of frame: of its six walls, the lowest is
+all frame, since a greenhouse stands on the ground and not on glass.
+
+#### The round window
+
+A circle's window has a rim round its edge, a boss at its middle, rings
+between them and spokes from the boss outwards, after the round window
+the user built: a ring, a cross of bars through the middle and a boss.
+The rings are placed from the boss to the rim as a wall's rails are, the
+pane's height apart. Between each ring and the next there are as many
+spokes as keep the panes about the pane's width round their outer edge:
+four, a cross, at the least, and doubled as often as that needs from the
+ring inside. So every spoke runs on from the ring where it starts out to
+the rim, and the panes near the middle are not slivers. Distances are
+taken from the middle of the window, in the quarter of its face the place
+is in, folded over both axes: the spokes are a multiple of four from the
+first axis, so this is the same, and a place and its mirror image are
+the same numbers to the last digit.
+
+Two things are fitted with care at the axes. A spoke along an axis of
+the face is a whole number of cells wide, odd about a cell's middle and
+even about a lattice point, a width that is not being made one wider:
+with its edges half way through a row of cells, each of those cells was
+half a spoke, fitted as a slanted piece, and the spoke had a seam down
+each side. And the window's outline is pushed out by 0.15 of a cell, the
+least of the swells of 7.3, so that a disc whose edge passes through the
+middle of the row of cells at each of its four ends keeps that row, as the
+plain disc does.
+
+The window's outline is the same in every slice through its depth, as an
+arch's band is, so each cell of the outline is fitted once for each way a
+slice can have it and the slices take one or the other (`pushed`). A
+window or a greenhouse 120 deep costs little more to fit than one slice.
 
 #### The geodesic dome
 
@@ -5167,11 +5227,14 @@ d = \frac{q \cdot (a - b)}{\lvert a - b \rvert}
 ```
 
 and the least $`d`$ over every other point $`b`$ is how far $`q`$ is from
-the edge of its pane, in cells, at any depth in the wall. The cell is
-frame when that is at most half a bar. The few points near $`q`$ are
-found in a grid of buckets over the cube about the sphere, as the
-pieces of a path are found (section 5): the 27 buckets round $`q`$'s
-direction hold the nearest point and all its neighbours.
+the edge of its pane, in cells, at any depth in the wall. The few points
+near $`q`$ are found in a grid of buckets over the cube about the
+sphere, as the pieces of a path are found (section 5): the 27 buckets
+round $`q`$'s direction hold the nearest point and all its neighbours.
+A cell near the side of a bar asks its distance at 72 places, so the
+planes that may be nearest anywhere in the cell, those within two cells
+of the nearest at its middle, are found once for the cell, and each place
+asks only those (`Sites::planes`).
 
 The middles of neighbouring panes are $`R \arctan 2 / f`$ apart over
 the surface, $`\arctan 2`$ (63.4 degrees) being the angle an
@@ -5181,11 +5244,11 @@ icosahedron's edge spans at its middle. So the frequency is
 f = \mathrm{round}\left(\frac{R \arctan 2}{p + w}\right)
 ```
 
-held to the pane limits and to at most 63. A dome of radius 30 with panes
-of 16 and bars of 2 has $`f = \mathrm{round}(33.2 / 18) = 2`$. A sphere
-whose fewest panes, at $`f = 1`$, would be narrower than 6 is plain
-glass, with a bar only at a dome's rim: with bars of 2 that is a radius
-under about 7.
+held to the pane limits, to at most 63, and to at least 1. A dome of
+radius 30 with panes 16 wide and posts of 2 has
+$`f = \mathrm{round}(33.2 / 18) = 2`$. A dome always has a frame: one too
+small for panes of 6 between its bars has $`f = 1`$, twelve pentagons,
+smaller than 6.
 
 The panes are one shape but not one size. Their middles are spaced
 evenly to within 8% at frequency 2, 22% at 4 and 36% at 8. The middle of
@@ -5207,48 +5270,34 @@ cell, reaching $`k = 1 / (2 + \sqrt 2)`$ of a cell along each side. That
 $`k`$ makes the octagon's eight sides equal: the side along the cell's
 edge is $`1 - 2k`$ and the slanting one $`k \sqrt 2`$, and these are
 equal when $`k = 1/(2 + \sqrt 2)`$. Where three faces of the cube meet,
-the square is a triangle. A cell is frame when its distance to the
-nearest bar, in cells of the lattice times the angle of a cell times the
-distance from the middle, is at most half a bar (`octagon_distance`).
+the square is a triangle. The distance to the nearest bar is in cells of
+the lattice, times the angle of a cell, times the distance from the
+middle (`octagon_distance`). The fewest octagons are one to a face: a
+cube with its corners cut off.
 
 #### A dome's rim and an ellipsoid
 
 The flat cut of a dome or a segment is put on a lattice plane, the face
 above the row of cells it would cut through, as the plain dome's is (7.3),
-so the bottom row of cells is whole. Each cell within a bar of the cut is
+so the bottom row of cells is whole. Each cell within a rail of the cut is
 frame, which gives the dome its ring to stand on.
 
 An ellipsoid is laid out as the sphere of its shortest radius squashed
 to it: the frame's distances are worked out on that sphere, so the bars
 are wider along the ellipsoid's longer axes in proportion.
 
-#### The greenhouse and the box
-
-An arch is glazed only as the flat band its fitter lays (7.2): the band's
-outline across the arch's plane, pushed through its depth. The outline is
-the same in every slice, so each of its cells is fitted twice, once as
-frame and once as glass, and each slice takes one or the other for each
-cell by whether a rib or a purlin is there. A greenhouse 60 across and
-120 deep is fitted as the 2,500 or so cells of its outline's box, and
-not as the 300,000 of the box it fills.
-
-A box's faces lie on the lattice, so every cell of its wall is whole and
-nothing is sampled. A cell in two walls at once lies along an edge of the
-box and is frame. The bars of two faces that meet at an edge are counted
-from the same length, so they meet there too.
-
 #### What it costs
 
 A dome of radius 60, glazed with hexagons, is built in about 120
-milliseconds on 16 threads, against 150 to 280 for the plain dome. It is
-about 30,000 bricks, against the plain dome's 2,248, because the sheet of
+milliseconds on 16 threads, against 50 to 65 for the plain dome. It is
+about 32,000 bricks, against the plain dome's 2,248, because the sheet of
 glass at an angle to the grid is fitted a cell at a time and joins into
 few long bricks. Glazing keeps three bytes for each cell of the form's
 box (its shape, its part, and its shape again once the parts are split),
 and a form whose box is more than 32 million cells, the bound of the
-cell-by-cell fitter, is built plain. Every place is decided by one
-cell's middle and the fitter's own passes, so a glazed form is the same
-bricks on any number of threads and on any machine.
+cell-by-cell fitter, is built plain. Every place is decided by the
+form's own distances and the fitter's own passes, so a glazed form is the
+same bricks on any number of threads and on any machine.
 
 ## 8. Changing a form: added points, mirror, turning, grids
 

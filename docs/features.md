@@ -308,8 +308,8 @@ place of plain brick. The list starts at **none**, and a form has one
 pattern at most. A cube made short one way gives a rectangular floor or
 wall, a filled circle a round one, and a curved band a path. How each
 pattern is made, and why that way, is in [algorithm.md](algorithm.md),
-sections 7.8 and 7.9. A sphere, an arch and a cube can also be glazed:
-see [Glass](#glass).
+sections 7.8 and 7.9. A sphere, an arch, a cube and a circle can also be
+glazed: see [Glass](#glass).
 
 | Texture | What it lays |
 |---|---|
@@ -466,49 +466,66 @@ An arch 60 across is about 5,000 bricks.
 
 ### Glass
 
-A sphere, an arch and a cube offer **glass** in their **Texture** list: panes
-of the game's Glass material held in a frame, laid out as that kind of
-building is glazed. A sphere's list holds nothing else. How the frame and
-the panes are laid out is in [algorithm.md](algorithm.md), section 7.14.
+A sphere, an arch, a cube and a circle offer **glass** in their **Texture**
+list: panes of the game's Glass material held in a frame, laid out as
+that kind of building is glazed. A sphere's list holds nothing else. How
+the frame and the panes are laid out is in [algorithm.md](algorithm.md),
+section 7.14.
 
 | The form | What glass makes of it |
 |---|---|
-| a sphere, a dome or a segment | a geodesic dome: hexagons with twelve pentagons among them, a pentagon at the top; or octagons with a small square where four meet, an octagon at the top. A dome or a segment has a bar round its flat rim. |
+| a sphere, a dome or a segment | a geodesic dome: hexagons with twelve pentagons among them, a pentagon at the top; or octagons with a small square where four meet, an octagon at the top. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
-| a cube | a window grid. A hollow box with room inside is glazed on all six faces, with a frame round each and bars across it. A solid box, or one too thin for a room, is one window through its shortest length. |
+| a cube | a window grid. A hollow box with room inside is glazed on its walls and its roof, with a frame round each and bars across it, and stands on a floor of frame. A solid box, or one too thin for a room, is one window through its shortest length. |
+| a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
 
-<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame, with a bar round its rim"> <img src="images/glass-dome-octagons.png" width="340" alt="The same dome glazed with octagons, with small square panes where four octagons meet">
+<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame, with a rail round its rim"> <img src="images/glass-dome-octagons.png" width="340" alt="The same dome glazed with octagons, with small square panes where four octagons meet">
 
-<img src="images/glass-greenhouse.png" width="340" alt="A round arch 60 microbricks across and 120 deep glazed as a greenhouse, with ribs along its curve and purlins along its depth"> <img src="images/glass-room.png" width="340" alt="A glass room 160 microbricks long, 48 wide and 40 tall, each face a window grid in a dark grey frame">
+<img src="images/glass-greenhouse.png" width="340" alt="A round arch 60 microbricks across and 120 deep glazed as a greenhouse, with ribs along its curve and purlins along its depth"> <img src="images/glass-room.png" width="340" alt="A glass room 160 microbricks long, 48 wide and 40 tall, its walls and roof window grids in a dark grey frame">
 
-The frame is the form's whole wall, at its **Thickness**, and each pane is
-a thinner sheet at the middle of the wall, so the frame stands proud of
-the glass on both faces. A pane is 2 microbricks thick on a sphere or an
-arch and 1 or 2 on a box, whichever puts it at the middle. Choosing glass
-raises the Thickness to 4 on a sphere or an arch and to 3 on a box, the
-least that lets the frame stand proud. A solid sphere is glazed as a
-shell of its Thickness as well.
+<img src="images/glass-round-window.png" width="340" alt="A round window of radius 20: a rim, a boss, and eight spokes with glass between them"> <img src="images/glass-bar-sides.png" width="340" alt="A close look at the bars of a dome, their sides sloping down to the glass">
+
+The frame is the form's whole wall, at its **Thickness** (a circle's at
+its **Depth**), and each pane is a thinner sheet at the middle of the
+wall, so the frame stands proud of the glass on both faces. A pane is 2
+microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle,
+whichever puts it at the middle. Choosing glass raises the Thickness to 4
+on a sphere or an arch and to 3 on a box, and a circle's Depth to 3: the
+least that lets the frame stand proud. A solid sphere is glazed as a shell
+of its Thickness as well. Where a bar runs at an angle to the grid, its
+sides slope down to the glass with ramps and corner pieces.
+
+The bars are of two kinds. Posts are the upright ones, so a pane's width
+is the space between two posts. Rails are the ones across, so its height
+is the space between two rails.
 
 | Setting | What it does |
 |---|---|
-| **Pane size** | about how wide each pane is between the bars, 6 to 64 microbricks. The panes along a face, a band or round a dome are made alike and as near this as a whole number of them allows. |
-| **Frame width** | how wide each bar is, 1 to 4 microbricks. On a sphere or an arch a bar is at least 2, because a bar one microbrick wide on a curve breaks into cells touching only at their corners. |
+| **Pane width** | about how wide each pane is between two posts, 6 to 64 microbricks: along a box's length and breadth, an arch's depth, across a dome's panes, and round a circle's rings. The panes are made alike and as near this as a whole number of them allows. |
+| **Pane height** | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome has none: its panes are as tall as they are wide. |
+| **Post width** | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
+| **Rail width** | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | **Panes** | a sphere's: **Hexagons** or **Octagons** |
-| **Transparency** | how see-through the glass is, 0 to 100%. It sets the intensity the panes' Glass material is written with: 80% is intensity 2. |
+| **Transparency** | how see-through the glass is, from 0% opaque to 100% clear. The panes are the game's Glass material at an intensity of a tenth of this: 80% is 8. |
+
+A bar that runs at an angle to the grid (a dome's bars, an arch's
+purlins, a circle's rings and spokes) is at least 2 microbricks wide,
+because a bar one microbrick wide there breaks into cells that touch only
+at their corners; the panel says so when a slider is below that. A
+circle's spokes along the axes of its face are a whole number of cells
+wide. About a cell's middle, which is where a circle's point usually is,
+that is an odd width, so a width of 2 asked there is built 3.
 
 Glass comes in its own sets of colours: the first colour is the frame
-and the second the glass. Glass is laid at single microbricks whatever
+and the second the glass. The editor draws the glass seen through, more
+faintly the clearer it is. Glass is laid at single microbricks whatever
 **Brick size** and **Brick budget** say, because a bar one or two
-microbricks wide has no coarser form. A dome of radius 30 is about 7,200
-bricks and one of radius 60 about 30,000, each built in about a tenth of
-a second. A sphere too small for a pane of 6 between its bars, a radius
-under about 7 with the usual settings, is plain glass with a bar only at
-a dome's rim. A filled arch, an arch built as a round tube and a cube
-with points added to it are built plain.
-
-The game's intensity runs from 0 to 10, and which way it runs on glass
-has not been checked in the game. The slider takes a low intensity to be
-the clearer, as the panes of the user's own greenhouse are at 2.
+microbricks wide has no coarser form. A dome of radius 30 is about 7,900
+bricks and one of radius 60 about 32,000, each built in about a tenth of a
+second. A dome too small for panes of 6 between its bars still has a
+frame: it has the fewest panes a dome can have, twelve pentagons or six
+octagons, smaller than 6. A filled arch, an arch or a circle built as a
+round tube, and a cube with points added to it are built plain.
 
 ## Plants
 

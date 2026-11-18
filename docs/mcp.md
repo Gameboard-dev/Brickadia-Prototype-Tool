@@ -142,7 +142,7 @@ The settings Claude can give:
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
-| `glass` | `[pane, frame, corners, transparency]` glazes a sphere, an arch or a cube with panes of the game's glass in a frame; `none` for none (see below) |
+| `glass` | `[width, height, post, rail, corners, transparency]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -343,48 +343,64 @@ depth of 2 or more.
 
 A rug wants a rectangle 100 microbricks or more across to show its detail.
 
-`glass` glazes a sphere, an arch or a cube: panes of the game's glass
-held in a frame, built as each kind of building is glazed (see
+`glass` glazes a sphere, an arch, a cube or a circle: panes of the game's
+glass held in a frame, built as each kind of building is glazed (see
 [features.md](features.md#glass)). A sphere, whole or cut to a dome or a
 segment, becomes a geodesic dome. An arch becomes a greenhouse, with ribs
 along its curve and purlins along its depth. A cube becomes a window
-grid: on all six faces of a box with room inside it, or as one window
-through the shortest length of any other box. Every other form takes no
-notice of it, and on these three it takes the place of `mosaic`, `stones`
-and `hedge`.
+grid: on the walls and roof of a box with room inside it, which stands on
+a floor of frame, or as one window through the shortest length of any
+other box. A circle becomes a round window, with a rim, a boss, rings and
+spokes. Every other form takes no notice of it, and on these four it
+takes the place of `mosaic`, `stones` and `hedge`.
+
+The bars are of two kinds. Posts are the upright ones, so a pane's width
+is the space between two posts; rails are the ones across, so its height
+is the space between two rails.
 
 | Value | Meaning |
 |---|---|
-| `pane` | about how wide each pane is between the bars, 6 to 64 microbricks. The panes along a face, a band or round a dome are made alike, and as near this as a whole number of them allows. |
-| `frame` | how wide each bar is, 1 to 4 microbricks. On a sphere or an arch a bar is at least 2, because a bar one cell wide on a curve breaks into cells that touch only at their corners. |
+| `width` | about how wide each pane is between two posts, 6 to 64 microbricks: along a box's length and breadth, an arch's depth, across a dome's panes, and round a circle's rings. The panes along a face, a band or round a dome are made alike, and as near this as a whole number of them allows. |
+| `height` | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome's panes are as tall as they are wide, and take the width. |
+| `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
+| `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | `corners` | a sphere's panes: 6 for hexagons with twelve pentagons among them, a pentagon at the top; 8 for octagons with a small square where four meet and a triangle at eight places, an octagon at the top. Other forms ignore it. |
-| `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of (100 - transparency) / 10, rounded: 80 is 2, the intensity of a greenhouse the user built by hand. Which way the intensity runs in the game has not been checked; one constant in the code (`glass::CLEARER_AT_HIGHER`) turns it round. |
+| `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
 
-Left out, the values are 16, 2, 6 and 80. The frame is the form's whole
-wall, `thick` through, and the pane is a sheet at the middle of the wall:
-2 microbricks thick on a sphere or an arch, and 1 or 2 on a box, so that
-it is always at the middle. Give `thick` 4 on a sphere or an arch and 3 on
-a box for a frame that stands proud of the glass on both faces. A
-sphere's wall is a shell `thick` through even with `fill` true. A box
+Left out, the values are 16, 16, 2, 2, 6 and 80. A bar that runs at an
+angle to the grid (a dome's bars, an arch's purlins, a circle's rings and
+spokes) is 2 at the least, since one cell wide it breaks into cells that
+touch only at their corners. A circle's spokes along the axes of its face
+are a whole number of cells wide: odd about a cell's middle and even about
+a lattice point, a width that is not being made one wider.
+
+The frame is the form's whole wall, `thick` through, and the pane is a
+sheet at the middle of the wall: 2 microbricks thick on a sphere or an
+arch, and 1 or 2 on a box or a circle, so that it is always at the
+middle. Give `thick` 4 on a sphere or an arch and 3 on a box, and `depth`
+3 on a circle, for a frame that stands proud of the glass on both faces.
+A sphere's wall is a shell `thick` through even with `fill` true. A box
 with room inside it is one with `fill` false that is longer along every
-side than twice its `thick`.
+side than twice its `thick`. Where a bar runs at an angle to the grid,
+its sides slope with ramps and corner pieces.
 
 Glass is laid at single microbricks whatever `grain` and `budget` say,
 because its bars are one or two microbricks wide. A dome of radius 30 is
-about 7,000 bricks and one of radius 60 about 30,000, each built in about
-a tenth of a second. A sphere too small for a pane of 6 between its bars,
-a radius under about 7 with the usual settings, is plain glass with a bar
-only at a dome's rim. A filled or round-tube arch, and a cube with points
-added to it, are built plain.
+about 7,900 bricks and one of radius 60 about 32,000, each built in about
+a tenth of a second. A sphere too small for panes of 6 between its bars
+has fewer, smaller ones (twelve pentagons, or six octagons), and always a
+frame. A filled or round-tube arch, a round-tube circle and a cube with
+points added to it are built plain.
 
 For example, this call adds a greenhouse 60 microbricks across and 120
-deep, with panes about 16 across:
+deep, with panes 30 along its depth and 20 along its curve, ribs 3 wide
+and purlins 2:
 
 ```json
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [16, 2, 6, 80] }
+    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [30, 20, 3, 2, 6, 80] }
   }
 }
 ```
