@@ -21,6 +21,7 @@ the user checks the result at the end of every phase.
 | [furniture.md](furniture.md) | Pole and round bricks beside the microbricks, the styles replaced by per-kind settings, the bar stool and tables, grand chandeliers, four-poster beds, the Tiffany lamp, pasting any prefab with a list of missing bricks | 2, 6, 7, 8 |
 | [pictures-and-statue.md](pictures-and-statue.md) | Paintings with many subjects and brushwork after Van Gogh, original cartoon portraits, the statue with a subject and a pose | 6 |
 | [trellis.md](trellis.md) | Prompt to picture to mesh on the player's own computer: the models, their licences and memory, the service in WSL2, the PROMPT bar | 9 |
+| [aligned-grids.md](aligned-grids.md) | The mesh to bricks converter turning its grid to suit the mesh (stage 1), and later splitting a mesh into parts on grids of their own (stage 2) | before 9; after glass Mode 2 |
 | [victorian-mansion.md](victorian-mansion.md) | Background research and the interview questions; no design until the interview | 10 |
 
 ## Decisions already made
@@ -663,6 +664,11 @@ Answered on 2026-11-18, before phase 5 began:
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
    - The Staircase, with its spiral.
 8. **Prefab paste** with the list of missing bricks.
+   - Then aligned grids stage 1: the mesh converter turns its grid to suit
+     the mesh, before the statues of phase 9 are made from meshes
+     (aligned-grids.md).
+   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
+     on grids of their own (aligned-grids.md).
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
 10. **The Victorian mansion,** after the interview and once the strategy
