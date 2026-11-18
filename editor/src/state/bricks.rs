@@ -20,10 +20,19 @@
 //! none of them shares room with any brick in the way: the form's other
 //! bricks, and the bricks of every other form on its grid, whatever they
 //! are (the game refuses two bricks whose boxes overlap, on one grid).
-//! Boxes are compared in game units, two to a cell, because two forms may
-//! stand an odd unit apart. Forms are passed over by their bounds first, so
-//! that a lawn of a hundred thousand bricks beside the bricks costs one
-//! test of its box until a brick comes near it.
+//! Boxes are compared in game units, two to a cell, because a placed brick
+//! stands on whole units and two forms may stand an odd unit apart. Boxes
+//! that only touch do not meet. Forms are passed over by their bounds
+//! first, so that a lawn of a hundred thousand bricks beside the bricks
+//! costs one test of its box until a brick comes near it.
+//!
+//! # Units
+//!
+//! A placed brick stands on whole units, half a cell apart, and is moved a
+//! unit at a time; its size stays in cells, in the steps the game resizes
+//! its asset by. The user asked for it (2026-11-18): held to whole cells,
+//! a brick one microbrick wide could not be centred on one two wide. Where
+//! a dropped brick lands across the face it meets is in [`across`].
 
 use super::{along_line, into_grid, on_own_grid, turned_way, Handle, Item, Menu, State};
 use brickloft_core::bricks::{Brick, CATALOGUE};
@@ -52,16 +61,49 @@ pub(super) struct Pull {
 }
 
 /// How far a placed or moved brick is looked for a free place from where it
-/// was asked to go, in cells.
-const LOOK_FOR_ROOM: i32 = 64;
+/// was asked to go, in units: 64 cells.
+const LOOK_FOR_ROOM: i32 = 128;
+
+/// How near, in units, the middle a dropped brick would have under the
+/// pointer must be to a middle that lines it up with the brick it lands on
+/// for it to take that one instead (see [`across`]): a microbrick.
+const PULL: f64 = 2.0;
 
 /// A box in game units on one grid: its low corner and one past its high one.
 type Units = ([i32; 3], [i32; 3]);
 
-/// A brick's box in units, in a form standing at `place` (units).
+/// A fitted brick's box in units (its corner `min` and extent `ext` in
+/// cells), in a form standing at `place` (units).
 fn units(min: [i32; 3], ext: [i32; 3], place: [i32; 3]) -> Units {
     let lo = [0, 1, 2].map(|k| 2 * min[k] + place[k]);
     (lo, [0, 1, 2].map(|k| lo[k] + 2 * ext[k]))
+}
+
+/// A placed brick's box in units, in a form standing at `place` (units).
+fn placed(b: &Brick, place: [i32; 3]) -> Units {
+    let (lo, hi) = (b.low, b.high());
+    ([0, 1, 2].map(|k| lo[k] + place[k]), [0, 1, 2].map(|k| hi[k] + place[k]))
+}
+
+/// Where along one axis across the face it lands on a dropped brick's low
+/// corner goes, in units: `aim` is the point under the pointer, `ext` the
+/// brick's extent in cells, and `under` the box of the brick it lands on
+/// along that axis, if it lands on one.
+///
+/// Its middle goes to the unit nearest the pointer, so that it can stand
+/// centred on a brick of either parity, unless a middle that lines it up
+/// with the brick under it is within [`PULL`] of that: centred on it, or
+/// flush with its low or its high side, the nearest of those (centred if
+/// two are as near). Without the pull, centring a brick by hand on one a
+/// stud wide would ask for the pointer within a quarter of a microbrick
+/// of the middle; with it, anywhere within a microbrick will do. Further
+/// out it lands where it is aimed, in half microbricks.
+fn across(aim: f64, ext: i32, under: Option<(i32, i32)>) -> i32 {
+    let free = aim.round() as i32 - ext;
+    let Some((lo, hi)) = under else { return free };
+    let off = |low: i32| (low as f64 + ext as f64 - aim).abs();
+    // (a box's extent in units is even, so its middle is a whole unit)
+    [(lo + hi) / 2 - ext, lo, hi - 2 * ext].into_iter().filter(|l| off(*l) <= PULL).min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(free)
 }
 
 fn meet(a: &Units, b: &Units) -> bool {
@@ -138,14 +180,15 @@ impl State {
     fn in_the_way(&self, into: Goes, grid: &Spec, moving: &[usize], near: &Units) -> Vec<Units> {
         let on_it = |spec: &Spec| spec.on_grid == grid.on_grid || (!on_own_grid(spec) && !on_own_grid(grid));
         // (a Bricks form's own list, which a build behind the window may not have caught up with; any other form's bricks as built)
-        let boxes = |placed: bool, spec: &Spec, built: &super::Built, place: [i32; 3], skip: &[usize]| -> Vec<Units> {
-            if placed {
-                spec.bricks.iter().enumerate().filter(|(n, _)| !skip.contains(n)).map(|(_, b)| units(b.min, b.ext(), place)).filter(|u| meet(u, near)).collect()
+        let boxes = |is_bricks: bool, spec: &Spec, built: &super::Built, place: [i32; 3], skip: &[usize]| -> Vec<Units> {
+            if is_bricks {
+                spec.bricks.iter().enumerate().filter(|(n, _)| !skip.contains(n)).map(|(_, b)| placed(b, place)).filter(|u| meet(u, near)).collect()
             } else {
                 built.bricks.iter().map(|b| units(b.min, b.ext, place)).filter(|u| meet(u, near)).collect()
             }
         };
-        let near_box = |bounds: Option<([i32; 3], [i32; 3])>, place: [i32; 3]| bounds.is_some_and(|(lo, hi)| meet(&units(lo, [0, 1, 2].map(|k| hi[k] - lo[k]), place), near));
+        // (a Bricks form's bounds are of its bricks on the cells they are built on, and one a unit off them reaches a unit past)
+        let near_box = |bounds: Option<([i32; 3], [i32; 3])>, place: [i32; 3]| bounds.is_some_and(|(lo, hi)| meet(&{ let (lo, hi) = units(lo, [0, 1, 2].map(|k| hi[k] - lo[k]), place); (lo, hi.map(|v| v + 1)) }, near));
         let mut taken = Vec::new();
         // the form being edited: always, if they go into it, since its bounds may not yet hold its newest bricks
         if into == Goes::Edited || (on_it(&self.spec) && near_box(self.bounds, self.place)) {
@@ -162,7 +205,7 @@ impl State {
     /// Whether `bricks`, standing in form `into` (at `place`, on the grid
     /// of `grid`) in place of those numbered `moving`, overlap nothing.
     fn fits(&self, into: Goes, grid: &Spec, place: [i32; 3], bricks: &[Brick], moving: &[usize]) -> bool {
-        let boxes: Vec<Units> = bricks.iter().map(|b| units(b.min, b.ext(), place)).collect();
+        let boxes: Vec<Units> = bricks.iter().map(|b| placed(b, place)).collect();
         let Some(near) = around(&boxes) else { return true };
         let taken = self.in_the_way(into, grid, moving, &near);
         // (and not into each other: a turn or a paste of several may)
@@ -176,13 +219,13 @@ impl State {
         self.fits(Goes::Edited, &self.spec, self.place, bricks, moving)
     }
 
-    /// `bricks` moved by `by` cells, or as near that as they fit: the
+    /// `bricks` moved by `by` units, or as near that as they fit: the
     /// nearest free place out along `out`, then up, then to the sides, as a
     /// form stacked with Ctrl comes to rest on top of or beside what is in
     /// its way. `None` if there is none within [`LOOK_FOR_ROOM`]. In form
     /// `into`, standing at `place` on the grid of `grid`.
     fn room_in(&self, into: Goes, grid: &Spec, place: [i32; 3], bricks: &[Brick], moving: &[usize], by: [i32; 3], out: [i32; 3]) -> Option<[i32; 3]> {
-        let shifted = |shift: [i32; 3]| -> Vec<Brick> { bricks.iter().map(|b| Brick { min: [0, 1, 2].map(|k| b.min[k] + shift[k]), ..*b }).collect() };
+        let shifted = |shift: [i32; 3]| -> Vec<Brick> { bricks.iter().map(|b| Brick { low: [0, 1, 2].map(|k| b.low[k] + shift[k]), ..*b }).collect() };
         if self.fits(into, grid, place, &shifted(by), moving) {
             return Some(by);
         }
@@ -207,12 +250,31 @@ impl State {
     /// ray along `dir` has just met: the point is taken a hair further
     /// along the ray, into the brick and not into what it touches.
     pub fn brick_at(&self, at: DVec3, dir: DVec3) -> Option<usize> {
-        let p = into_grid(&self.spec, at + dir * 0.01) - self.standing();
-        let c = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
+        // (in units, where the bricks stand)
+        let p = (into_grid(&self.spec, at + dir * 0.01) - self.standing()) * 2.0;
         self.spec.bricks.iter().rposition(|b| {
-            let hi = b.max();
-            (0..3).all(|k| b.min[k] <= c[k] && c[k] < hi[k])
+            let hi = b.high();
+            (0..3).all(|k| b.low[k] as f64 <= p[k] && p[k] < hi[k] as f64)
         })
+    }
+
+    /// The box, in units of a form standing at `place`, of the brick of
+    /// form `form` (0 the form being edited) that a ray along `dir` has
+    /// just met at `at`, on the grid `grid`: the brick a dropped brick
+    /// lands on, which it may be lined up with (see [`across`]). Every
+    /// brick of the form is looked at, which is a hundred thousand tests
+    /// for a large lawn, a fraction of a millisecond, and only when the
+    /// pointer moves.
+    fn box_under(&self, form: usize, at: DVec3, dir: DVec3, grid: &Spec, place: [i32; 3]) -> Option<Units> {
+        let (spec, built, theirs) = if form == 0 { (&self.spec, &self.built, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &o.built, o.place))? };
+        let p = (into_grid(grid, at + dir * 0.01) * 2.0).to_array();
+        let off = [0, 1, 2].map(|k| theirs[k] - place[k]);
+        let holds = |(lo, hi): &Units| (0..3).all(|k| (lo[k] + place[k]) as f64 <= p[k] && p[k] < (hi[k] + place[k]) as f64);
+        if spec.form == Form::Bricks {
+            spec.bricks.iter().map(|b| placed(b, off)).find(holds)
+        } else {
+            built.bricks.iter().map(|b| units(b.min, b.ext, off)).find(holds)
+        }
     }
 
     /// A click on the form being edited, a Bricks form, at `at` along a ray
@@ -270,9 +332,9 @@ impl State {
     /// one it landed on, if it is one); else a new Bricks form is to be
     /// made on that grid. Fewer forms each holding more bricks: a brick
     /// dropped beside another is one form with it, and the forms list does
-    /// not grow by one for every brick. Against the face it landed on, in
-    /// the middle of where it landed across it, or as near as there is
-    /// room. An error says why it cannot land at all.
+    /// not grow by one for every brick. Against the face it landed on, and
+    /// across it where [`across`] says, or as near as there is room. An
+    /// error says why it cannot land at all.
     pub fn landing(&self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> Result<Landing, String> {
         if CATALOGUE.get(asset as usize).is_none() {
             return Err("No such brick.".into());
@@ -323,15 +385,17 @@ impl State {
         };
         let mut brick = Brick::new(asset, [0; 3], self.brick_colour);
         let ext = brick.ext();
-        // against the face along its axis, and centred on the point across it
-        brick.min = [0, 1, 2].map(|k| match out_of(face, k) {
-            Some(true) => point[k].round() as i32,
-            Some(false) => point[k].round() as i32 - ext[k],
-            None => (point[k] - ext[k] as f64 / 2.0).round() as i32,
+        // the brick it landed on, if it landed on one, in units of the form it goes into
+        let under = hit.and_then(|(at, form)| self.box_under(form, at, dir, &grid, place));
+        // against the face along its axis (on the face's unit), and across it as `across` says
+        brick.low = [0, 1, 2].map(|k| match out_of(face, k) {
+            Some(true) => (2.0 * point[k]).round() as i32,
+            Some(false) => (2.0 * point[k]).round() as i32 - 2 * ext[k],
+            None => across(2.0 * point[k], ext[k], under.map(|u| (u.0[k], u.1[k]))),
         });
         let shift = self.room_in(into, &grid, place, &[brick], &[], [0; 3], face);
         if let Some(shift) = shift {
-            brick.min = [0, 1, 2].map(|k| brick.min[k] + shift[k]);
+            brick.low = [0, 1, 2].map(|k| brick.low[k] + shift[k]);
         }
         Ok(Landing { asset, brick, into, grid, place, room: shift.is_some() })
     }
@@ -395,15 +459,18 @@ impl State {
         }
     }
 
-    /// The brick carried from the palette, as the view draws it: its box in
-    /// the cells of the form it would go into, where that form stands, its
-    /// grid's place and angle, its colour, and whether there is room for it.
+    /// The brick carried from the palette, as the view draws it: its box on
+    /// the cells of the form it would go into, where it stands in units
+    /// (where that form stands, and the unit the brick stands off its cells:
+    /// see `Brick::odd`), its grid's place and angle, its colour, and
+    /// whether there is room for it.
     pub fn carried_drawn(&self) -> Option<(brickloft_core::shapes::CellBrick, [i32; 3], ([f64; 3], [f64; 4]), [u8; 4], bool)> {
         let l = self.carried.as_ref()?;
-        Some((l.brick.cell(), l.place, (l.grid.grid_at, l.grid.grid), l.brick.colour, l.room))
+        let odd = l.brick.odd();
+        Some((l.brick.cell(), [0, 1, 2].map(|k| l.place[k] + odd[k]), (l.grid.grid_at, l.grid.grid), l.brick.colour, l.room))
     }
 
-    /// Move the bricks picked by whole cells, to follow the pointer from
+    /// Move the bricks picked a unit (half a cell) at a time, to follow the pointer from
     /// `at` (where the drag has hold of them) to `hit`. A brick in the way
     /// stops them: they come to rest on top of it or beside it.
     ///
@@ -420,7 +487,7 @@ impl State {
         if picked.is_empty() {
             return;
         }
-        let mut by = [0, 1, 2].map(|k| (hit[k] - at[k]).round() as i32);
+        let mut by = [0, 1, 2].map(|k| ((hit[k] - at[k]) * 2.0).round() as i32);
         if let super::Lock::Axis(a) = self.lock {
             by[a] = 0;
         }
@@ -436,20 +503,20 @@ impl State {
         let Some(by) = by.filter(|by| *by != [0; 3]) else { return };
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
         for &n in &picked {
-            all[n].min = [0, 1, 2].map(|k| all[n].min[k] + by[k]);
+            all[n].low = [0, 1, 2].map(|k| all[n].low[k] + by[k]);
         }
-        self.grab = Some(at + DVec3::new(by[0] as f64, by[1] as f64, by[2] as f64));
+        self.grab = Some(at + DVec3::new(by[0] as f64, by[1] as f64, by[2] as f64) / 2.0);
         self.scene += 1;
     }
 
-    /// The furthest of `by`, or of whole steps back along it towards none,
+    /// The furthest of `by` (units), or of whole units back along it towards none,
     /// that `bricks` (the form's bricks numbered `picked`) can be moved by
     /// without overlapping a brick: a move that stops short of what is in
     /// its way, and never goes round it. `None` if it cannot move at all.
     fn short_of(&self, bricks: &[Brick], picked: &[usize], by: [i32; 3]) -> Option<[i32; 3]> {
         let steps = by.iter().map(|v| v.abs()).max().unwrap_or(0);
         (1..=steps).rev().map(|s| by.map(|v| (v as f64 * s as f64 / steps as f64).round() as i32)).find(|shift| {
-            let moved: Vec<Brick> = bricks.iter().map(|b| Brick { min: [0, 1, 2].map(|k| b.min[k] + shift[k]), ..*b }).collect();
+            let moved: Vec<Brick> = bricks.iter().map(|b| Brick { low: [0, 1, 2].map(|k| b.low[k] + shift[k]), ..*b }).collect();
             self.bricks_fit(&moved, picked)
         })
     }
@@ -460,14 +527,15 @@ impl State {
     /// bricks they move. `None` with none picked.
     pub(super) fn picked_gizmo(&self) -> Option<(DVec3, [f64; 3])> {
         let picked = self.selection();
-        let lo = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].min[k]).min());
-        let hi = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].max()[k]).max());
-        let (lo, hi) = (DVec3::new(lo[0]? as f64, lo[1]? as f64, lo[2]? as f64), DVec3::new(hi[0]? as f64, hi[1]? as f64, hi[2]? as f64));
+        let lo = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].low[k]).min());
+        let hi = [0, 1, 2].map(|k| picked.iter().map(|&n| self.spec.bricks[n].high()[k]).max());
+        // (in cells, from units)
+        let (lo, hi) = (DVec3::new(lo[0]? as f64, lo[1]? as f64, lo[2]? as f64) / 2.0, DVec3::new(hi[0]? as f64, hi[1]? as f64, hi[2]? as f64) / 2.0);
         let middle = super::out_of_grid(&self.spec, (lo + hi) / 2.0 + self.standing());
         Some((middle, [0, 1, 2].map(|k| (hi[k] - lo[k]) / 2.0 + 3.0)))
     }
 
-    /// Move the bricks picked along arrow `axis`, in whole cells, to where
+    /// Move the bricks picked along arrow `axis`, a unit at a time, to where
     /// the cursor's ray passes the arrow's line, from where the arrow was
     /// taken hold of (`grab`, see `State::hold_arrow`). A brick in the way
     /// stops them short of it. Along the grid's own axis, which on a grid
@@ -477,7 +545,7 @@ impl State {
         let Some(at) = self.grab.filter(|_| !picked.is_empty()) else { return };
         let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
         let mut by = [0; 3];
-        by[axis] = gone.round() as i32;
+        by[axis] = (gone * 2.0).round() as i32;
         if by == [0; 3] {
             return;
         }
@@ -485,9 +553,9 @@ impl State {
         let Some(by) = self.short_of(&bricks, &picked, by) else { return };
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
         for &n in &picked {
-            all[n].min = [0, 1, 2].map(|k| all[n].min[k] + by[k]);
+            all[n].low = [0, 1, 2].map(|k| all[n].low[k] + by[k]);
         }
-        self.grab = Some(at + DVec3::AXES[axis] * by[axis] as f64);
+        self.grab = Some(at + DVec3::AXES[axis] * by[axis] as f64 / 2.0);
         self.scene += 1;
     }
 
@@ -500,8 +568,9 @@ impl State {
         let picked = self.selection();
         let [n] = picked[..] else { return Vec::new() };
         let b = self.spec.bricks[n];
-        let (lo, hi) = (b.min, b.max());
-        let middle = DVec3::new((lo[0] + hi[0]) as f64, (lo[1] + hi[1]) as f64, (lo[2] + hi[2]) as f64) / 2.0;
+        let (lo, hi) = (b.low, b.high());
+        // (in cells, from units)
+        let middle = DVec3::new((lo[0] + hi[0]) as f64, (lo[1] + hi[1]) as f64, (lo[2] + hi[2]) as f64) / 4.0;
         let mut sides = Vec::new();
         for axis in 0..3 {
             if b.asset().step(perm_of(b.orientation)[axis]).is_none() {
@@ -509,7 +578,7 @@ impl State {
             }
             for (side, at) in [(2 * axis, lo[axis]), (2 * axis + 1, hi[axis])] {
                 let mut p = middle;
-                p[axis] = at as f64;
+                p[axis] = at as f64 / 2.0;
                 sides.push((Handle::Face(side), p));
             }
         }
@@ -526,8 +595,10 @@ impl State {
         let (start, at) = match self.resize_from {
             Some(pull) if pull.brick == n && pull.side == side && pull.left == now => (pull.start, pull.at),
             _ => {
-                let mut at = DVec3::new((now.min[0] + now.max()[0]) as f64, (now.min[1] + now.max()[1]) as f64, (now.min[2] + now.max()[2]) as f64) / 2.0;
-                at[axis] = if side % 2 == 0 { now.min[axis] } else { now.max()[axis] } as f64;
+                // (in cells, from units)
+                let (lo, hi) = (now.low, now.high());
+                let mut at = DVec3::new((lo[0] + hi[0]) as f64, (lo[1] + hi[1]) as f64, (lo[2] + hi[2]) as f64) / 4.0;
+                at[axis] = if side % 2 == 0 { lo[axis] } else { hi[axis] } as f64 / 2.0;
                 self.resize_from = Some(Pull { brick: n, side, start: now, at, left: now });
                 (now, at)
             }
@@ -543,7 +614,7 @@ impl State {
             size[local] += steps * step;
             let mut b = Brick { size, ..start };
             if side % 2 == 0 {
-                b.min[axis] = start.max()[axis] - b.ext()[axis];
+                b.low[axis] = start.high()[axis] - 2 * b.ext()[axis];
             }
             if b.asset().check(size).is_ok() && self.bricks_fit(&[b], &[n]) {
                 if self.spec.bricks[n] != b {
@@ -577,11 +648,11 @@ impl State {
             turn = compose(turn, quarter(axis % 3));
         }
         let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
-        // twice the middle of their box, made even so that every turned box lands on the cells
-        let lo = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k]).min().unwrap_or(0));
-        let hi = [0, 1, 2].map(|k| bricks.iter().map(|b| b.max()[k]).max().unwrap_or(0));
-        let about2 = [0, 1, 2].map(|k| 2 * ((lo[k] + hi[k]) as f64 / 2.0).round() as i32);
-        let turned: Vec<Brick> = bricks.iter().map(|b| b.turned(turn, about2)).collect();
+        // the middle of their box, in units, to the unit below if it is half a unit
+        let lo = [0, 1, 2].map(|k| bricks.iter().map(|b| b.low[k]).min().unwrap_or(0));
+        let hi = [0, 1, 2].map(|k| bricks.iter().map(|b| b.high()[k]).max().unwrap_or(0));
+        let about = [0, 1, 2].map(|k| (lo[k] + hi[k]).div_euclid(2));
+        let turned: Vec<Brick> = bricks.iter().map(|b| b.turned(turn, about)).collect();
         if !self.bricks_fit(&turned, &picked) {
             return Err("Not turned: it would overlap another brick on its grid.".into());
         }
@@ -619,11 +690,11 @@ impl State {
             return Err("Pick a brick to duplicate first.".into());
         }
         let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
-        let wide = bricks.iter().map(|b| b.max()[0]).max().unwrap_or(0) - bricks.iter().map(|b| b.min[0]).min().unwrap_or(0);
+        let wide = bricks.iter().map(|b| b.high()[0]).max().unwrap_or(0) - bricks.iter().map(|b| b.low[0]).min().unwrap_or(0);
         let shift = self.room_for(&bricks, &[], [wide, 0, 0], [1, 0, 0]).ok_or("No room beside them for a copy.")?;
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
         let first = all.len();
-        all.extend(bricks.iter().map(|b| Brick { min: [0, 1, 2].map(|k| b.min[k] + shift[k]), ..*b }));
+        all.extend(bricks.iter().map(|b| Brick { low: [0, 1, 2].map(|k| b.low[k] + shift[k]), ..*b }));
         self.selected = (first..all.len()).collect();
         self.scene += 1;
         Ok(bricks.len())
@@ -644,9 +715,11 @@ impl State {
     }
 
     /// The bricks picked, as the view draws their outline: each brick's
-    /// box, a hair larger, in the form's cells.
-    pub fn picked_bricks(&self) -> Vec<brickloft_core::shapes::CellBrick> {
-        self.selection().iter().map(|&n| self.spec.bricks[n].cell()).collect()
+    /// box, a hair larger, on the form's cells, and where it stands in
+    /// units (where the form stands, and the unit the brick stands off its
+    /// cells: see `Brick::odd`).
+    pub fn picked_bricks(&self) -> Vec<(brickloft_core::shapes::CellBrick, [i32; 3])> {
+        self.selection().iter().map(|&n| self.spec.bricks[n]).map(|b| (b.cell(), [0, 1, 2].map(|k| self.place[k] + b.odd()[k]))).collect()
     }
 
     /// Put `brick` into the Bricks form being edited exactly where it says,
@@ -663,12 +736,12 @@ impl State {
         Ok(self.spec.bricks.len() - 1)
     }
 
-    /// Move bricks `which` of the form being edited by `by` cells, for MCP:
+    /// Move bricks `which` of the form being edited by `by` units, for MCP:
     /// refused, with why, if they would overlap a brick on their grid.
     pub fn move_exactly(&mut self, which: &[usize], by: [i32; 3]) -> Result<(), String> {
         self.bricks_only()?;
         self.numbered(which)?;
-        let moved: Vec<Brick> = which.iter().map(|&n| Brick { min: [0, 1, 2].map(|k| self.spec.bricks[n].min[k] + by[k]), ..self.spec.bricks[n] }).collect();
+        let moved: Vec<Brick> = which.iter().map(|&n| Brick { low: [0, 1, 2].map(|k| self.spec.bricks[n].low[k] + by[k]), ..self.spec.bricks[n] }).collect();
         if !self.bricks_fit(&moved, which) {
             return Err("not moved: they would overlap a brick on their grid".into());
         }
@@ -764,12 +837,88 @@ mod tests {
         }
         assert_eq!(state.spec.bricks.len(), 3);
         no_overlap(&state);
-        assert_eq!(state.spec.bricks.iter().map(|b| b.min).collect::<Vec<_>>(), vec![[0, 0, 0], [0, 0, 2], [0, 0, 4]], "stacked");
-        // on the +x side of the bottom brick (which spans x 0 to 2), at mid height
+        assert_eq!(state.spec.bricks.iter().map(|b| b.low).collect::<Vec<_>>(), vec![[0, 0, 0], [0, 0, 4], [0, 0, 8]], "stacked");
+        // on the +x side of the bottom brick (which spans x 0 to 2 cells, 4 units), at mid height
         let pole = find("PB_DefaultPole").unwrap();
         state.drop_brick(pole, DVec3::new(10.0, 1.0, 1.0), DVec3::new(-1.0, 0.0, 0.0), Some((DVec3::new(2.0, 1.0, 1.0), 0)), 0.0);
         let last = *state.spec.bricks.last().unwrap();
-        assert_eq!(last.min[0], 2, "against the side it landed on");
+        assert_eq!(last.low[0], 4, "against the side it landed on");
+        no_overlap(&state);
+    }
+
+    /// Across the face it lands on, a dropped brick's middle goes to the
+    /// unit nearest the pointer, or to a middle within a microbrick of it
+    /// that lines it up with the brick under it: centred on it first, then
+    /// flush with a side.
+    #[test]
+    fn a_dropped_brick_is_pulled_to_line_up_with_the_brick_under_it() {
+        // a brick 5 cells wide (ext 5) on one 30 cells wide, from 0 to 60 units
+        let under = Some((0, 60));
+        // within a microbrick of the middle (30 units): centred, its low corner at 25
+        assert_eq!([28.3, 30.0, 31.9].map(|aim| across(aim, 5, under)), [25; 3]);
+        // within one of a side: flush with it
+        assert_eq!((across(6.5, 5, under), across(54.0, 5, under)), (0, 50));
+        // further from all three: its middle on the unit nearest the pointer, whichever parity
+        assert_eq!((across(13.4, 5, under), across(20.6, 5, under)), (8, 16));
+        // on the floor, nothing to line up with
+        assert_eq!(across(13.4, 5, None), 8);
+    }
+
+    /// A round brick one stud (5 cells) wide dropped near the middle of a
+    /// plate two studs wide stands centred on it, half a cell off the
+    /// plate's cells, which it could not when bricks stood on whole cells;
+    /// a microbrick one cell wide is moved centred on one two wide, half a
+    /// cell at a time, by its arrow and by a drag of itself with Ctrl,
+    /// which keeps its height.
+    #[test]
+    fn a_one_wide_brick_is_centred_on_a_two_wide_one() {
+        let plate = Brick::new(find("B_2x2f_Plate_Center").unwrap(), [0, 0, 0], [255; 4]);
+        let mut state = holding(vec![plate]);
+        let down = DVec3::new(0.0, 0.0, -1.0);
+        let round = find("B_1x1_Round").unwrap();
+        assert_eq!(state.drop_brick(round, DVec3::new(5.3, 4.8, 40.0), down, Some((DVec3::new(5.3, 4.8, 2.0), 0)), 0.0), "Placed a 1x1 round brick");
+        let b = state.spec.bricks[1];
+        assert_eq!(b.low, [5, 5, 4], "not centred on the plate");
+        assert_eq!([0, 1].map(|k| b.low[k] + b.high()[k]), [20, 20], "its middle is not the plate's");
+        no_overlap(&state);
+        // drawn on the cell below, with the unit added back where it is drawn
+        state.refresh(|| 0.0);
+        assert_eq!((b.cell().min, b.odd()), ([2, 2, 2], [1, 1, 0]));
+        assert!(state.painted().iter().any(|(cell, _, form, place)| *form == 0 && cell.min == [2, 2, 2] && [0, 1, 2].map(|k| place[k] - state.place[k]) == [1, 1, 0]), "not drawn half a cell on");
+        // a microbrick 1 cell wide on the corner of one 2 wide
+        let two = Brick { size: [2, 2, 1], ..Brick::new(0, [0, 0, 0], [255; 4]) };
+        let one = Brick { size: [1, 1, 1], ..Brick::new(0, [0, 0, 2], [255; 4]) };
+        let mut state = holding(vec![two, one]);
+        state.lock = crate::state::Lock::Free;
+        state.selected = vec![1];
+        // its x arrow taken hold of and dragged half a cell
+        let (middle, reach) = state.gizmo().unwrap();
+        let held = middle + DVec3::X * reach[0] * 0.7;
+        assert!(state.hold_arrow(0, held + DVec3::Z * 30.0, down));
+        state.drag(Handle::Slide(0), held + DVec3::new(0.5, 0.0, 30.0), down, down);
+        assert_eq!(state.spec.bricks[1].low, [1, 0, 2], "the arrow did not move it half a cell");
+        // and the brick itself dragged half a cell along y, and up, with Ctrl: its height kept
+        state.grab = Some(DVec3::new(0.75, 0.5, 1.5));
+        state.stack = true;
+        state.move_bricks(DVec3::new(0.75, 0.5, 1.5), DVec3::new(0.75, 1.0, 4.0));
+        assert_eq!(state.spec.bricks[1].low, [1, 1, 2], "not moved half a cell, on the level");
+        assert_eq!([0, 1].map(|k| state.spec.bricks[1].low[k] + state.spec.bricks[1].high()[k]), [4, 4], "not centred");
+        no_overlap(&state);
+    }
+
+    /// Overlap is judged in units: a brick half a cell into another is
+    /// refused, and one that only touches another, half a cell along it,
+    /// is placed; a move by one unit into a brick is refused whole.
+    #[test]
+    fn bricks_half_a_cell_into_another_overlap_and_touching_ones_do_not() {
+        let cube = Brick::new(0, [0, 0, 0], [255; 4]);
+        let mut state = holding(vec![cube]);
+        assert!(state.place_exactly(Brick { low: [3, 0, 0], ..cube }).is_err(), "half a cell into it");
+        assert!(state.place_exactly(Brick { low: [1, 3, 1], ..cube }).is_err());
+        assert_eq!(state.place_exactly(Brick { low: [4, 1, 0], ..cube }), Ok(1), "touching its side, half a cell along");
+        assert_eq!(state.place_exactly(Brick { low: [1, 1, 4], ..cube }), Ok(2), "touching its top, half a cell along both ways");
+        assert!(state.move_exactly(&[1], [-1, 0, 0]).is_err());
+        assert_eq!(state.spec.bricks[1].low, [4, 1, 0]);
         no_overlap(&state);
     }
 
@@ -779,22 +928,22 @@ mod tests {
     #[test]
     fn moves_resizes_and_turns_never_overlap() {
         let wedge = Brick { size: [2, 2, 2], ..Brick::new(1, [0, 0, 0], [255; 4]) };
-        let mut state = holding(vec![wedge, Brick { min: [4, 0, 0], ..wedge }]);
+        let mut state = holding(vec![wedge, Brick { low: [8, 0, 0], ..wedge }]);
         state.selected = vec![0];
         state.move_bricks(DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0));
         no_overlap(&state);
-        assert_ne!(state.spec.bricks[0].min, [4, 0, 0]);
-        // pulled out along +x from 0..2 towards the other brick at 4: it stops at 4
-        let mut state = holding(vec![wedge, Brick { min: [4, 0, 0], ..wedge }]);
+        assert_ne!(state.spec.bricks[0].low, [8, 0, 0]);
+        // pulled out along +x from 0..2 cells towards the other brick at 4 cells (8 units): it stops there
+        let mut state = holding(vec![wedge, Brick { low: [8, 0, 0], ..wedge }]);
         state.selected = vec![0];
         let sides = state.brick_sides();
         assert_eq!(sides.len(), 6, "a wedge resizes along all three axes, its slope too");
         state.resize_brick(1, DVec3::new(9.0, 1.0, 40.0), DVec3::new(0.0, 0.0, -1.0));
-        assert_eq!(state.spec.bricks[0].max()[0], 4);
+        assert_eq!(state.spec.bricks[0].high()[0], 8);
         no_overlap(&state);
         // a long brick beside another, turned about z, would cross it
         let long = Brick { size: [6, 1, 1], ..Brick::new(0, [0, 0, 0], [255; 4]) };
-        let mut state = holding(vec![long, Brick { min: [2, 2, 0], ..Brick::new(0, [0, 0, 0], [255; 4]) }]);
+        let mut state = holding(vec![long, Brick { low: [4, 4, 0], ..Brick::new(0, [0, 0, 0], [255; 4]) }]);
         state.selected = vec![0];
         let before = state.spec.bricks.clone();
         assert!(state.turn_bricks(2, false).is_err());
@@ -845,7 +994,7 @@ mod tests {
         state.remove_active();
         let mut state = holding(vec![brick]);
         state.others.push(Item { bounds: state.bounds.map(|_| ([-50, -50, -50], [50, 50, 50])), built: brickloft_core::spec::build(&cube).unwrap(), spec: cube.clone(), paint: Default::default(), place: cube_place, picked: false, owed: false });
-        let into = |state: &State| state.bricks_fit(&[Brick { min: [cube_place[0] / 2, 0, 1], ..brick }], &[0]);
+        let into = |state: &State| state.bricks_fit(&[Brick { low: [cube_place[0], 0, 2], ..brick }], &[0]);
         assert!(!into(&state), "the cube is on the same grid");
         state.others[0].spec.on_grid = 3;
         state.others[0].spec.grid = [0.0, 0.0, 0.38268343, 0.9238795];
@@ -893,7 +1042,7 @@ mod tests {
         state.selected = vec![0];
         state.resize_brick(1, DVec3::new(8.0, 1.0, 40.0), down);
         assert_eq!(state.spec.bricks[0].size, [8, 5, 2]);
-        assert_eq!(state.spec.bricks[0].min, [0, 0, 0], "the side opposite moved");
+        assert_eq!(state.spec.bricks[0].low, [0, 0, 0], "the side opposite moved");
     }
 
     /// A brick moved in a Bricks form slow enough to be built behind the
@@ -902,7 +1051,7 @@ mod tests {
     #[test]
     fn a_brick_moved_in_a_form_built_behind_the_window_is_drawn_where_it_went() {
         let brick = Brick::new(0, [0, 0, 0], [255; 4]);
-        let mut state = holding(vec![brick, Brick { min: [10, 0, 0], ..brick }]);
+        let mut state = holding(vec![brick, Brick { low: [20, 0, 0], ..brick }]);
         // (as a form slow to build would leave it)
         state.build_ms = 1000.0;
         state.selected = vec![0];
@@ -943,7 +1092,7 @@ mod tests {
         assert_eq!(state.spec.bricks, steps[0]);
         state.undo();
         state.undo();
-        assert_eq!(state.spec.bricks[0].min, [0, 0, 0]);
+        assert_eq!(state.spec.bricks[0].low, [0, 0, 0]);
         state.undo();
         assert!(state.spec.bricks.is_empty());
     }

@@ -800,8 +800,8 @@ pub fn run_form(launch: launch::Launch) {
                 let mut sorted = by_shape();
                 let larger = Mat4::from_translation(vec3(0.5, 0.5, 0.5)) * Mat4::from_scale(1.06) * Mat4::from_translation(vec3(-0.5, -0.5, -0.5));
                 // (each brick in the boxes it is drawn as: one for most, a composed plate's parts for one of those)
-                for b in &outlined {
-                    let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, state.place) * larger;
+                for (b, place) in &outlined {
+                    let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, *place) * larger;
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
                         let Some((instances, colours, owner)) = place_of.get(&look).map(|&n| &mut sorted[n]) else { return };
                         instances.transformations.push(within(at, lo, size));
@@ -924,7 +924,8 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     // The form being edited: the tiles whose bricks are not
                     // what the card has, and no others (see `tiles`).
-                    let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, ..)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue]) }));
+                    // (a placed brick a unit off its form's cells stands that unit past the form: see `State::painted`)
+                    let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue], [0, 1, 2].map(|k| place[k] - state.place[k] == 1)) }));
                     for key in &changed.gone {
                         own_bricks.geometry.set_tile(*key, &[]);
                     }

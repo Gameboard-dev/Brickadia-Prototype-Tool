@@ -11,7 +11,10 @@
 //! files brick by brick: asset, size, turn, colour, material, intensity,
 //! what it stops, and its place (the whole moved by one shift). It prints
 //! what was left out and whether every brick came back, then draws the
-//! pasted forms. `palette` draws every brick the palette offers at the size
+//! pasted forms. The prefab copied back is written beside the picture, with
+//! `.brz` in place of `.png`, for another reader of the format to compare,
+//! and the Bricks form's bricks as a save writes them with `.txt`, which
+//! MCP's `add_form` takes as `bricks`. `palette` draws every brick the palette offers at the size
 //! it is placed at, in rows; `arrangement` a few placed together; `sides`
 //! one brick of `asset` at a size, with a dot on each side Resize mode
 //! offers.
@@ -38,8 +41,14 @@ fn main() {
             let bytes = std::fs::read(from).unwrap_or_else(|e| panic!("{from}: {e}"));
             let (forms, pasted) = brickloft_editor::brz::read_any(&bytes).unwrap_or_else(|e| panic!("{from}: {e}"));
             let pasted = pasted.expect("a prefab of the editor's own: nothing to paste as bricks");
-            println!("{}", pasted.message(forms.len()));
+            println!("{} ({} Bricks form{})", pasted.message(), forms.len(), if forms.len() == 1 { "" } else { "s" });
             let copied = brickloft_editor::brz::prefab(&[], &forms).expect("could not write it back").to_brz_vec().unwrap();
+            let beside = std::path::Path::new(to).with_extension("brz");
+            std::fs::write(&beside, &copied).unwrap_or_else(|e| panic!("could not write {}: {e}", beside.display()));
+            let text: Vec<String> = forms.iter().map(|f| brickloft_core::bricks::text(&f.0.bricks)).collect();
+            let beside = beside.with_extension("txt");
+            std::fs::write(&beside, text.join("
+")).unwrap_or_else(|e| panic!("could not write {}: {e}", beside.display()));
             let left: Vec<&str> = pasted.left_out.iter().map(|l| l.0.as_str()).collect();
             let mut went: Vec<_> = brickloft_editor::brz::bricks_of(&bytes).into_iter().filter(|b| !left.contains(&b.0.as_str())).collect();
             let mut back = brickloft_editor::brz::bricks_of(&copied);
@@ -51,18 +60,18 @@ fn main() {
             let same = went.iter().zip(&back).filter(|(a, b)| a == b).count();
             println!("{} drawable bricks read, {} written back, {same} the same in every respect (moved as a whole by {shift:?} units)", went.len(), back.len());
             assert_eq!(went, back, "a brick came back other than it went");
-            let painted: Vec<Painted> = forms.iter().enumerate().flat_map(|(n, (spec, _, place))| spec.bricks.iter().map(move |b| (b.cell(), Some(b.colour), n, *place))).collect();
+            let painted: Vec<Painted> = forms.iter().enumerate().flat_map(|(n, (spec, _, place))| spec.bricks.iter().map(move |b| (b.cell(), Some(b.colour), n, [0, 1, 2].map(|k| place[k] + b.odd()[k])))).collect();
             let (turn, tilt) = numbers(3);
             draw(&painted, &[], to, turn, tilt);
         }
         Some("palette") => {
-            // in rows of eight, a little apart, each at the size it is placed at
+            // in rows of eight, a little apart, each at the size it is placed at (cells; a brick stands in units, two to a cell)
             let mut placed = Vec::new();
             let mut x = 0;
             let mut y = 0;
             let mut tallest = 0;
             for n in 0..CATALOGUE.len() {
-                let b = Brick::new(n as u16, [x, y, 0], [214, 208, 196, 255]);
+                let b = Brick::new(n as u16, [2 * x, 2 * y, 0], [214, 208, 196, 255]);
                 tallest = tallest.max(b.ext()[1]);
                 placed.push(b);
                 x += b.ext()[0] + 4;
@@ -74,8 +83,9 @@ fn main() {
             draw(&painted, &[], &args[1], 270.0, 55.0);
         }
         Some("arrangement") => {
+            // (each at its low corner in cells, as it was drawn when bricks stood on cells)
             let at = |name: &str, min: [i32; 3], size: Option<[i32; 3]>, o: u8, colour: [u8; 4]| {
-                let mut b = Brick::new(find(name).unwrap(), min, colour);
+                let mut b = Brick::new(find(name).unwrap(), min.map(|v| 2 * v), colour);
                 b.orientation = o;
                 if let Some(s) = size {
                     b.size = s;
@@ -103,7 +113,7 @@ fn main() {
             b.asset().check(b.size).unwrap_or_else(|e| panic!("{e}"));
             // a dot on each side it is resized along, as Resize mode shows them
             let mut dots = Vec::new();
-            let (lo, hi) = (b.min, b.max());
+            let (lo, hi) = (b.cell().min, b.high().map(|v| v / 2));
             let perm = brickloft_core::shapes::ORIENT[b.orientation as usize].perm;
             for axis in 0..3 {
                 if b.asset().step(perm[axis] as usize).is_none() {

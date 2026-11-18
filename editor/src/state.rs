@@ -753,6 +753,9 @@ pub struct State {
     /// where the bar of bricks to place ends, in screen points down from
     /// the top: the view is what lies right of the panel and below the bar
     pub view_top: f32,
+    /// what is typed in the brick bar's search box: only bricks whose name
+    /// holds it are shown there (see `palette::matches`)
+    pub brick_search: String,
     /// whether the rulers are drawn
     pub show_ruler: bool,
     /// whether the arrows that move a grid, and the rings that turn it,
@@ -1055,6 +1058,7 @@ impl State {
             open_adds: false,
             panel_right: 0.0,
             view_top: 0.0,
+            brick_search: String::new(),
             show_ruler: true,
             show_arrows: true,
             show_rings: true,
@@ -1255,9 +1259,9 @@ impl State {
     /// Bricks form moved stops so against every form.
     fn clear_of(&self, by: [i32; 3], counts: impl Fn(&Item) -> bool) -> Option<[i32; 3]> {
         // only what shares its grid: grids pass through each other
-        let taken: Vec<Standing> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && counts(o)).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
-        let mine: Vec<[i32; 3]> = cells_of(&self.built.bricks).collect();
-        way_out(&mine, self.place, &taken, by)
+        let taken: Vec<Standing> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && counts(o)).flat_map(|o| lots(&o.built, &o.spec, o.place)).map(|(bricks, place)| Standing::new(&bricks, place)).collect();
+        let mine: Vec<(Vec<[i32; 3]>, [i32; 3])> = lots(&self.built, &self.spec, self.place).into_iter().map(|(bricks, place)| (cells_of(&bricks).collect(), place)).collect();
+        way_out(&mine, &taken, by)
     }
 
     /// Join the form being edited to the forms on its grid that it now
@@ -1777,8 +1781,19 @@ impl State {
                 return pieces.clone();
             }
         }
-        let members: Vec<Member> = forms.iter().map(|(built, _, _, place, spec)| Member { spec, built, place: *place, grid: join_grid(spec) }).collect();
-        let pieces = std::rc::Rc::new(brickloft_core::blend::union(&members));
+        // Placed bricks join nothing and nothing joins them, so a Bricks
+        // form is left out of the union and its bricks come back as they
+        // are. The union takes every brick on the cells it is built on, and
+        // a placed brick a unit off them as a unit lower than it stands
+        // (see `Brick::cell`), which could cut a form beside it that it
+        // only touches.
+        let fitted: Vec<usize> = (0..forms.len()).filter(|&n| forms[n].4.form != Form::Bricks).collect();
+        let members: Vec<Member> = fitted.iter().map(|&n| forms[n]).map(|(built, _, _, place, spec)| Member { spec, built, place, grid: join_grid(spec) }).collect();
+        let mut all: Vec<Piece> = brickloft_core::blend::union(&members).into_iter().map(|p| Piece { member: fitted[p.member], ..p }).collect();
+        for (member, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
+            all.extend(form.0.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
+        }
+        let pieces = std::rc::Rc::new(all);
         *self.joins.borrow_mut() = Some((key, pieces.clone()));
         pieces
     }
@@ -1839,6 +1854,14 @@ impl State {
                 None => paint.colour_along(brick, lo, hi, axis, back),
             }
         };
+        // Where a brick is drawn from, in units: its form's place, and for
+        // a placed brick the unit it stands off the cells it is built on
+        // (see `brickloft_core::bricks::Brick::odd`).
+        let stands = |form: usize, from: Option<usize>| -> [i32; 3] {
+            let (.., place, spec) = forms[form];
+            let odd = from.filter(|_| spec.form == Form::Bricks).and_then(|n| spec.bricks.get(n)).map_or([0; 3], |b| b.odd());
+            [0, 1, 2].map(|k| place[k] + odd[k])
+        };
         // A brick of a blend or stripes cut where the colour changes along
         // it (see `Paint::cut_along`): each piece its own colour. Any other
         // brick whole, in `colour`.
@@ -1863,9 +1886,10 @@ impl State {
         // while they move, which is where they are, and are one build
         // again the moment the drag ends.
         if forms.iter().all(|form| form.4.blend.is_none()) || (self.moving && !forms.iter().any(|form| form.4.carve)) {
-            for (form, (built, .., place, _)) in forms.iter().enumerate() {
+            for (form, (built, ..)) in forms.iter().enumerate() {
                 for (n, brick) in built.bricks.iter().enumerate() {
-                    all.extend(cut(form, brick, colour_of(form, Some(n), brick)).into_iter().map(|(piece, colour)| (piece, colour, form, *place)));
+                    let at = stands(form, Some(n));
+                    all.extend(cut(form, brick, colour_of(form, Some(n), brick)).into_iter().map(|(piece, colour)| (piece, colour, form, at)));
                 }
             }
             return all;
@@ -1878,7 +1902,8 @@ impl State {
             for piece in pieces.iter().filter(|piece| piece.member == form) {
                 let colour = colour_of(form, piece.from, &piece.brick);
                 if !piece.loose {
-                    all.extend(cut(form, &piece.brick, colour).into_iter().map(|(brick, colour)| (brick, colour, form, *place)));
+                    let at = stands(form, piece.from);
+                    all.extend(cut(form, &piece.brick, colour).into_iter().map(|(brick, colour)| (brick, colour, form, at)));
                     continue;
                 }
                 let tone = tones.iter().position(|known| *known == colour).unwrap_or_else(|| {
@@ -2012,9 +2037,8 @@ impl State {
                 // the list of missing bricks (see `missing`).
                 Ok((forms, Some(pasted))) => {
                     self.record();
-                    let count = forms.len();
                     self.paste(forms);
-                    let mut said = pasted.message(count);
+                    let mut said = pasted.message();
                     self.left_out = pasted.left_out.clone();
                     if !pasted.left_out.is_empty() {
                         let names: Vec<String> = pasted.left_out.iter().map(|l| l.0.clone()).collect();
@@ -3085,8 +3109,8 @@ impl State {
             let stacks = self.stack || self.is_bricks();
             if stacks || self.others.iter().any(|o| !goes(o) && State::is_placed(o) && self.in_my_way(&o.spec)) {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
-                let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none() && (stacks || State::is_placed(o))).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
-                let moved: Vec<(&[CellBrick], [i32; 3])> = std::iter::once((&self.built.bricks[..], self.place, self.spec.blend)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built.bricks[..], o.place, o.spec.blend))).filter(|m| m.2.is_none()).map(|m| (m.0, m.1)).collect();
+                let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none() && (stacks || State::is_placed(o))).flat_map(|o| lots(&o.built, &o.spec, o.place)).map(|(bricks, place)| Standing::new(&bricks, place)).collect();
+                let moved: Vec<(std::borrow::Cow<[CellBrick]>, [i32; 3])> = std::iter::once((&self.built, &self.spec, self.place)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built, &o.spec, o.place))).filter(|m| m.1.blend.is_none()).flat_map(|(built, spec, place)| lots(built, spec, place)).collect();
                 let meets = |units: i32| {
                     moved.iter().any(|(bricks, place)| {
                         let mut at = *place;
@@ -3635,10 +3659,12 @@ impl Standing {
 ///
 /// Up or sideways and never down, so that a form brought down onto another
 /// comes to rest on top of it.
-fn way_out(mine: &[[i32; 3]], place: [i32; 3], taken: &[Standing], by: [i32; 3]) -> Option<[i32; 3]> {
+fn way_out(mine: &[(Vec<[i32; 3]>, [i32; 3])], taken: &[Standing], by: [i32; 3]) -> Option<[i32; 3]> {
     let hits = |shift: [i32; 3]| {
-        let at = [0, 1, 2].map(|k| place[k] + shift[k]);
-        taken.iter().any(|t| t.meets(mine.iter().copied(), at))
+        mine.iter().any(|(cells, place)| {
+            let at = [0, 1, 2].map(|k| place[k] + shift[k]);
+            taken.iter().any(|t| t.meets(cells.iter().copied(), at))
+        })
     };
     if !hits(by) {
         return Some(by);
@@ -3646,7 +3672,7 @@ fn way_out(mine: &[[i32; 3]], place: [i32; 3], taken: &[Standing], by: [i32; 3])
     // no further, in units, than would lift or slide it clear of everything
     let span = |k: usize| {
         let theirs = taken.iter().flat_map(|t| [2 * t.low[k] + t.place[k], 2 * (t.high[k] - 1) + t.place[k]]);
-        let all = theirs.chain(mine.iter().map(|c| 2 * c[k] + place[k] + by[k]));
+        let all = theirs.chain(mine.iter().flat_map(|(cells, place)| cells.iter().map(move |c| 2 * c[k] + place[k] + by[k])));
         let (lo, hi) = all.fold((i32::MAX, i32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
         hi - lo + 4
     };
@@ -3661,6 +3687,24 @@ fn way_out(mine: &[[i32; 3]], place: [i32; 3], taken: &[Standing], by: [i32; 3])
         }
     }
     None
+}
+
+/// A form's bricks as [`Standing`] and [`way_out`] take them: in lots,
+/// each on the cells of the place it stands at, in units. A fitted form is
+/// one lot, at its place. A placed brick a unit off its form's cells is
+/// built on the cell below (see `brickloft_core::bricks::Brick::cell`), so
+/// a Bricks form's bricks are taken in a lot for each way of standing off,
+/// at its place and that unit more: every box exactly where it is, which a
+/// form moved up to them stops against.
+fn lots<'a>(built: &'a Built, spec: &Spec, place: [i32; 3]) -> Vec<(std::borrow::Cow<'a, [CellBrick]>, [i32; 3])> {
+    if spec.form != Form::Bricks {
+        return vec![(std::borrow::Cow::Borrowed(&built.bricks[..]), place)];
+    }
+    let mut by_odd: std::collections::BTreeMap<[i32; 3], Vec<CellBrick>> = std::collections::BTreeMap::new();
+    for b in spec.bricks.iter() {
+        by_odd.entry(b.odd()).or_default().push(b.cell());
+    }
+    by_odd.into_iter().map(|(odd, bricks)| (std::borrow::Cow::Owned(bricks), [0, 1, 2].map(|k| place[k] + odd[k]))).collect()
 }
 
 /// Every cell in the boxes of some bricks.
@@ -5268,7 +5312,7 @@ mod tests {
                 let bricks = state.painted();
                 let painted = at.elapsed();
                 let at = Instant::now();
-                let changed = tiles.take(bricks.iter().filter(|b| b.2 == 0).map(|(b, colour, ..)| (*b, { let [r, g, b, _] = colour.unwrap_or([0; 4]); [r, g, b] })));
+                let changed = tiles.take(bricks.iter().filter(|b| b.2 == 0).map(|(b, colour, ..)| (*b, { let [r, g, b, _] = colour.unwrap_or([0; 4]); [r, g, b] }, [false; 3])));
                 let given: usize = changed.now.iter().map(|key| tiles.of(key).len()).sum();
                 (painted, at.elapsed(), given, bricks.len())
             };

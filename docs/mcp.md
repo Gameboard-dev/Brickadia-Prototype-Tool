@@ -123,7 +123,7 @@ options and what a hidden editor cannot do.
 | `take_screenshot` | Returns a picture of the editor's window as a PNG image, with the panel or without it. |
 | `start_gif` | Starts recording the window as an animated GIF in the editor's pictures folder, with the panel or without it. |
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
-| `set_view` | Switches the rulers, rings, arrows and dots on and off, and lowers the floor. |
+| `set_view` | Switches the rulers, rings, arrows and dots on and off, lowers the floor, and sets the brick bar's search. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
 | `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
 | `move_pull_point` | A landscape only: changes what one touch of the brush does. |
@@ -133,7 +133,7 @@ options and what a hidden editor cannot do.
 | `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |
 | `list_bricks` | Lists a Bricks form's bricks by number: asset, orientation, low corner, size, colour, material. |
 | `place_brick` | Puts one brick into a Bricks form at a given place, size, turn and colour. |
-| `move_bricks` | Moves bricks of a Bricks form by whole microbricks. |
+| `move_bricks` | Moves bricks of a Bricks form by whole or half microbricks. |
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
@@ -141,6 +141,16 @@ options and what a hidden editor cannot do.
 
 The brick tools refuse a change whole, saying why, if it would overlap a
 brick on the form's grid or make a size the game has not got of an asset.
+
+A brick's place is in microbricks of its form, as every length the tools
+take, and each number is whole or ends in a half: `place_brick`'s `at`,
+`move_bricks`'s `by` and the low corner `list_bricks` gives. A brick stands
+on half microbricks, the game's own unit for where a brick stands, so that
+it can be centred on a brick of the other parity (the user, 2026-11-18).
+A 1x1 round brick, 5 across, stands centred on a 2x2 plate whose low
+corner is at 0, 0, 0 with `"at": [2.5, 2.5, 2]`. A number such as 2.25 is
+refused, saying why. Sizes stay in whole microbricks, in the steps
+`list_brick_assets` gives.
 The panel's **Form** list has no Bricks entry, since the palette over the
 view makes a Bricks form when a brick is dropped, but `add_form` with
 `form = bricks` still starts one, holding one microbrick, for these tools.

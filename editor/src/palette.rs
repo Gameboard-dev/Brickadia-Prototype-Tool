@@ -9,9 +9,15 @@
 //! was in the panel under the Form list, reached by choosing Bricks from
 //! that list, and the user asked for single bricks to be placeable from
 //! any form (2026-11-18). The panel scrolls and the bar does not, so the
-//! bricks stay in reach however far down the panel has been read; and the
-//! 36 bricks take two rows across the view, where the panel's width held
-//! seven to a row.
+//! bricks stay in reach however far down the panel has been read.
+//!
+//! The icons are one row that scrolls sideways, with a scroll bar, and the
+//! wheel over it scrolls it too; a search box at the bar's start keeps
+//! only the bricks whose name holds what is typed (the user, 2026-11-18).
+//! The row wrapped onto as many rows as the view's width needed, which took
+//! the view's height from the top and changed it as the window was
+//! resized, and the catalogue only grows. One row keeps the bar's height
+//! the same whatever the window's width and however many bricks match.
 //!
 //! # How the icons are drawn
 //!
@@ -38,9 +44,28 @@ use brickloft_core::DVec3;
 use three_d::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
 use std::sync::OnceLock;
 
-/// How wide an icon is, in points: small enough that the bar is two rows
-/// across a view 900 points wide.
+/// How wide an icon is, in points.
 const ICON: f32 = 36.0;
+
+/// How wide the search box is, in points: room for a name such as
+/// "octagonal" or "B_2x2F" without taking the icons' room.
+const SEARCH_WIDE: f32 = 90.0;
+
+/// The id of the search box, by which a test finds it.
+fn search_id() -> egui::Id {
+    egui::Id::new("brick bar search")
+}
+
+/// Whether the brick `asset` is shown for what is typed in the search
+/// box: every word of `search` is somewhere in its name in the palette or
+/// its game asset name, whatever the case. So "round", "pole", "oct" and
+/// "B_2x2" each find the bricks a player would expect, and "round plate"
+/// finds the round plates whichever word comes first. Nothing typed shows
+/// every brick.
+pub fn matches(asset: &brickloft_core::bricks::Asset, search: &str) -> bool {
+    let (label, name) = (asset.label.to_lowercase(), asset.name.to_lowercase());
+    search.split_whitespace().map(str::to_lowercase).all(|word| label.contains(&word) || name.contains(&word))
+}
 
 /// An icon: its triangles, each three corners in a square from 0 to 1 and
 /// a shade of grey.
@@ -133,9 +158,10 @@ fn icon_id(n: usize) -> egui::Id {
 }
 
 /// The palette, in the bar over the view: its name, the colour the next
-/// brick is placed in, and an icon of every brick, as many to a row as the
-/// view is wide. Each is dragged into the view to place one of that brick.
-/// Resting the pointer on one names it, unless the tooltips are off.
+/// brick is placed in, a search box, and an icon of every brick that
+/// matches the search, in one row that scrolls sideways. Each is dragged
+/// into the view to place one of that brick. Resting the pointer on one
+/// names it, unless the tooltips are off.
 pub fn show(ui: &mut Ui, state: &mut State) {
     // The bar's ground takes a press, so that one between the icons does
     // not go through to the view under it, where it would pick a brick or
@@ -143,39 +169,72 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     // panel needs none: its scrolling area takes every press on it.)
     // https://docs.rs/egui/latest/egui/struct.Ui.html#method.interact
     ui.interact(ui.max_rect(), egui::Id::new("brick bar ground"), Sense::click_and_drag());
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(4.0);
         helped(ui, help("palette"), |ui| ui.label("Bricks to place"));
         // (here as well as with the picked bricks, which a form other than a Bricks form has none of)
         helped(ui, help("brick_next_colour"), |ui| crate::panel::colour_button(ui, &mut state.brick_colour));
-        let tint = [state.brick_colour[0], state.brick_colour[1], state.brick_colour[2]];
-        for (n, asset) in CATALOGUE.iter().enumerate() {
-            // Carried over the view, the brick itself is drawn there where
-            // it would land (see `carry`), and its icon is not: two of it
-            // under the pointer would hide what is under it. Over the panel
-            // and the bar, where it cannot land, the icon follows the
-            // pointer so that it is seen to be still carried.
-            let in_view = ui.ctx().is_being_dragged(icon_id(n)) && ui.ctx().pointer_interact_pos().is_some_and(|p| over_view(state, p));
-            // The icon's square is taken in the bar first and the drag
-            // source put in it. Made by `dnd_drag_source` alone, each icon
-            // was a child laid out from the bar's cursor, which wraps to
-            // its own left edge and not the bar's, so the row never wrapped
-            // and ran off the window's right side.
-            let (square, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
-            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(square));
-            let response = cell.dnd_drag_source(icon_id(n), Carried(n as u16), |ui| {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
-                if !in_view {
-                    ui.painter().rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
-                    paint(ui, rect, &icons()[n], tint);
-                }
-                response
-            });
-            if state.tooltips {
-                response.response.on_hover_text(format!("{}\n{}", asset.label, asset.name));
-            }
-        }
+        search(ui, state);
+        // The icons scroll and what is left of them does not: the search
+        // box stays where it is, however far along the row is scrolled.
+        // The wheel scrolls the row sideways, as a row that scrolls only
+        // sideways is expected to. A drag does not scroll it: a press on
+        // an icon picks up its brick. The bar is solid, below the icons,
+        // and not egui's usual floating one, which is drawn over what it
+        // scrolls and would cover the bottom of every icon.
+        // https://docs.rs/egui/latest/egui/containers/scroll_area/struct.ScrollArea.html
+        ui.style_mut().always_scroll_the_only_direction = true;
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+        egui::ScrollArea::horizontal()
+            .id_salt("brick bar icons")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .scroll_source(egui::scroll_area::ScrollSource { drag: false, ..egui::scroll_area::ScrollSource::ALL })
+            .show(ui, |ui| ui.horizontal(|ui| icons_row(ui, state)));
     });
+}
+
+/// The search box at the start of the bar: only bricks whose name holds
+/// what is typed in it are shown (see [`matches`]). Escape in it empties
+/// it, and every brick is shown again.
+fn search(ui: &mut Ui, state: &mut State) {
+    // (Escape takes the focus away before any widget is drawn, so it is asked of the box as it was last frame)
+    if ui.memory(|m| m.had_focus_last_frame(search_id())) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.brick_search.clear();
+    }
+    helped(ui, help("brick_search"), |ui| ui.add(egui::TextEdit::singleline(&mut state.brick_search).id(search_id()).hint_text("Search").desired_width(SEARCH_WIDE)));
+}
+
+/// The icons of the bricks that match the search, in the catalogue's order.
+fn icons_row(ui: &mut Ui, state: &State) {
+    // (as high as an icon even when none matches, so that the bar does not shrink)
+    ui.set_min_height(ICON);
+    let tint = [state.brick_colour[0], state.brick_colour[1], state.brick_colour[2]];
+    for (n, asset) in CATALOGUE.iter().enumerate().filter(|(_, a)| matches(a, &state.brick_search)) {
+        // Carried over the view, the brick itself is drawn there where
+        // it would land (see `carry`), and its icon is not: two of it
+        // under the pointer would hide what is under it. Over the panel
+        // and the bar, where it cannot land, the icon follows the
+        // pointer so that it is seen to be still carried.
+        let in_view = ui.ctx().is_being_dragged(icon_id(n)) && ui.ctx().pointer_interact_pos().is_some_and(|p| over_view(state, p));
+        // The icon's square is taken in the bar first and the drag
+        // source put in it. Made by `dnd_drag_source` alone, each icon
+        // was a child laid out from the bar's cursor, which wraps to
+        // its own left edge and not the bar's, so the row never wrapped
+        // and ran off the window's right side.
+        let (square, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(square));
+        let response = cell.dnd_drag_source(icon_id(n), Carried(n as u16), |ui| {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+            if !in_view {
+                ui.painter().rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
+                paint(ui, rect, &icons()[n], tint);
+            }
+            response
+        });
+        if state.tooltips {
+            response.response.on_hover_text(format!("{}\n{}", asset.label, asset.name));
+        }
+    }
 }
 
 /// A brick let go of over the view this frame: which, and where, in the
@@ -411,20 +470,46 @@ mod tests {
         last: Option<(u16, Pos2)>,
         /// what was said when a brick was let go of, the last time one was
         said: Option<String>,
+        /// how wide the window is, in pixels: [`WIDE`] unless a test narrows it
+        wide: f32,
+        /// the time of the next frame, in seconds, for egui's smoothed scrolling
+        time: f64,
+        /// Whether the view's pick finds the placed bricks of the form being
+        /// edited: the GPU's pick, done here by the ray through the pixel
+        /// and the boxes of those bricks. Without it a ray meets the floor.
+        pick: bool,
     }
 
     impl Window {
         fn new(ratio: f32) -> Window {
-            Window { context: egui::Context::default(), camera: camera(), ratio, last: None, said: None }
+            Window { context: egui::Context::default(), camera: camera(), ratio, last: None, said: None, wide: WIDE as f32, time: 0.0, pick: false }
         }
 
         fn frame(&mut self, state: &mut State, events: Vec<egui::Event>) {
             self.context.set_pixels_per_point(self.ratio);
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDE as f32, HIGH as f32) / self.ratio)), events, ..Default::default() };
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.wide, HIGH as f32) / self.ratio)), events, time: Some(self.time), ..Default::default() };
             let mut asked = None;
             let _ = self.context.run_ui(input, |ui| asked = Some(crate::panel::show(ui, state)));
             let asked = asked.expect("the panel was not drawn");
-            if let Some(said) = carry(state, &self.camera, self.ratio, asked.place, asked.carrying, &mut self.last, |_| None) {
+            // the boxes of the placed bricks of the form being edited, in the world (on a level grid), for the pick
+            let standing = state.standing();
+            let boxes: Vec<(DVec3, DVec3)> = if self.pick && state.is_bricks() { state.spec.bricks.iter().map(|b| (standing + DVec3::from_array(b.low.map(|u| u as f64 / 2.0)), standing + DVec3::from_array(b.high().map(|u| u as f64 / 2.0)))).collect() } else { Vec::new() };
+            let camera = self.camera.clone();
+            let hit = move |pixel: three_d::PhysicalPoint| -> Option<(DVec3, usize)> {
+                let (o, d) = (camera.position_at_pixel(pixel), camera.view_direction_at_pixel(pixel));
+                let (origin, dir) = (DVec3::new(o.x as f64, o.y as f64, o.z as f64), DVec3::new(d.x as f64, d.y as f64, d.z as f64));
+                // where the ray first enters each box (https://en.wikipedia.org/wiki/Slab_method), the nearest
+                boxes.iter().filter_map(|(lo, hi)| {
+                    let (mut near, mut far) = (0.0f64, f64::INFINITY);
+                    for k in 0..3 {
+                        let (a, b) = ((lo[k] - origin[k]) / dir[k], (hi[k] - origin[k]) / dir[k]);
+                        (near, far) = (near.max(a.min(b)), far.min(a.max(b)));
+                    }
+                    (near <= far).then_some(near)
+                }).min_by(f64::total_cmp).map(|t| (origin + dir * t, 0))
+            };
+            if let Some(said) = carry(state, &self.camera, self.ratio, asked.place, asked.carrying, &mut self.last, hit) {
                 self.said = Some(said);
             }
             state.refresh(|| 0.0);
@@ -498,9 +583,9 @@ mod tests {
             let floor = state.floor();
             let met = origin + dir * ((floor - origin.z) / dir.z);
             for k in 0..2 {
-                assert!(b.min[k] as f64 - 0.5 <= met[k] && met[k] <= b.max()[k] as f64 + 0.5, "at a scale of {ratio}: the pointer met the floor at {met:?}, the brick is at {:?}", b.min);
+                assert!(b.low[k] as f64 / 2.0 - 0.5 <= met[k] && met[k] <= b.high()[k] as f64 / 2.0 + 0.5, "at a scale of {ratio}: the pointer met the floor at {met:?}, the brick is at {:?} units", b.low);
             }
-            assert_eq!(b.min[2] as f64, floor, "not on the floor");
+            assert_eq!(b.low[2] as f64 / 2.0, floor, "not on the floor");
             assert_eq!(state.others.len(), 0, "a form was made before the brick was let go");
             let drawn_before = state.drawn_from();
             assert_eq!(window.let_go(&mut state, to).as_deref(), Some("Placed a microbrick"));
@@ -509,13 +594,13 @@ mod tests {
             assert_eq!(*state.spec.bricks, vec![b]);
             // built and handed to the view
             assert_ne!(state.drawn_from(), drawn_before, "the view would not draw the bricks again");
-            assert!(state.painted().iter().any(|(cell, _, form, _)| *form == 0 && cell.min == b.min && cell.ext == b.ext()), "the brick is not among the bricks drawn");
+            assert!(state.painted().iter().any(|(cell, _, form, place)| *form == 0 && cell.min == b.cell().min && cell.ext == b.ext() && [0, 1, 2].map(|k| place[k] - state.place[k]) == b.odd()), "the brick is not among the bricks drawn");
             // Another carried to the same spot is shown where it would go,
             // on top of the first, which is where it is placed, in the same form.
             let forms = state.others.len();
             window.carry_to(&mut state, 0, to, |_| {});
             let on_top = state.carried.clone().expect("the second brick is not shown");
-            assert_eq!(on_top.brick.min, [b.min[0], b.min[1], b.min[2] + 2], "shown where it would overlap the first");
+            assert_eq!(on_top.brick.low, [b.low[0], b.low[1], b.low[2] + 4], "shown where it would overlap the first");
             window.let_go(&mut state, to);
             assert_eq!((state.spec.bricks.len(), state.others.len(), state.spec.bricks[1]), (2, forms, on_top.brick));
             // and with the first form edited again, a third joins them, and no form is made
@@ -548,9 +633,6 @@ mod tests {
         // let go over the bar right of the panel
         let bar = [0.8 * WIDE as f32, HIGH as f32 - state.view_top / 2.0];
         assert!(state.view_top > 30.0, "the bar is {} high", state.view_top);
-        // every icon in the window, the bar wrapped to as many rows as it needs
-        let right = (0..CATALOGUE.len()).map(|n| window.context.read_response(icon_id(n)).unwrap().rect.right()).fold(0.0, f32::max);
-        assert!(right <= WIDE as f32, "the bar runs off the window to {right}");
         window.carry_to(&mut state, 3, bar, |_| {});
         assert_eq!(window.let_go(&mut state, bar), None);
         // Escape over the view, and then let go there
@@ -602,7 +684,7 @@ mod tests {
         assert!(state.hold_arrow(0, origin, dir));
         let (origin, dir) = ray_at(&camera, held + DVec3::X * 5.0);
         state.drag(Handle::Slide(0), origin, dir, view);
-        assert_eq!(state.spec.bricks[0].min, [5, 0, 0], "moved by its x arrow");
+        assert_eq!(state.spec.bricks[0].low, [10, 0, 0], "moved by its x arrow");
         // its body taken hold of on top and dragged towards the camera with
         // Ctrl: on the level, its height kept
         let top = DVec3::new(6.0, 1.0, 2.0) + standing;
@@ -611,14 +693,14 @@ mod tests {
         state.stack = true;
         let (origin, dir) = ray_at(&camera, top - DVec3::Y * 6.0);
         state.drag(Handle::Bricks, origin, dir, view);
-        assert_eq!(state.spec.bricks[0].min, [5, -6, 0], "with Ctrl, a drag towards the camera changed its height");
+        assert_eq!(state.spec.bricks[0].low, [10, -12, 0], "with Ctrl, a drag towards the camera changed its height");
         // Ctrl let go with the pointer still: no jump; then a drag without it goes up as well
         state.stack = false;
         state.drag(Handle::Bricks, origin, dir, view);
-        assert_eq!(state.spec.bricks[0].min, [5, -6, 0], "letting go of Ctrl moved it");
+        assert_eq!(state.spec.bricks[0].low, [10, -12, 0], "letting go of Ctrl moved it");
         let (origin, dir) = ray_at(&camera, top - DVec3::Y * 6.0 + DVec3::Z * 4.0);
         state.drag(Handle::Bricks, origin, dir, view);
-        assert!(state.spec.bricks[0].min[2] > 0, "without Ctrl, a drag up the screen did not lift it");
+        assert!(state.spec.bricks[0].low[2] > 0, "without Ctrl, a drag up the screen did not lift it");
         state.record();
         // its dots: the +x side pulled 3 out, then +y 2, then the top 1, each keeping the others
         let pull = |state: &mut State, side: usize, by: f64| {
@@ -635,9 +717,156 @@ mod tests {
         assert_eq!(pull(&mut state, 5, 1.0), [5, 4, 3]);
         // two picked: the arrows move both, and there are no dots
         state.selected = vec![0];
-        state.place_exactly(Brick::new(0, [0, 10, 0], [255; 4])).unwrap();
+        state.place_exactly(Brick::new(0, [0, 20, 0], [255; 4])).unwrap();
         state.selected = vec![0, 1];
         assert!(state.handles().is_empty(), "dots with two bricks picked");
+    }
+
+    /// The search matches each word anywhere in a brick's name in the
+    /// palette or its asset name, whatever the case.
+    #[test]
+    fn the_search_finds_bricks_by_either_name() {
+        let found = |search: &str| CATALOGUE.iter().filter(|a| matches(a, search)).map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(found("").len(), CATALOGUE.len());
+        assert_eq!(found("pole"), ["PB_DefaultPole"]);
+        assert!(found("oct").len() == 9 && found("oct").iter().all(|n| n.contains("Octo")), "{:?}", found("oct"));
+        assert_eq!(found("B_2x2"), ["B_2x2_Round", "B_2x2F_Round", "B_2x2F_Octo", "B_2x2F_Octo_Converter_Inv", "B_2x2f_Plate_Center", "B_2x2f_Plate_Center_Inv"]);
+        assert_eq!(found("ROUND"), found("round"));
+        assert!(found("round").contains(&"PB_DefaultMicroRoundHalf") && found("round").contains(&"B_1x1_Round"));
+        assert_eq!(found("plate round"), found("round plate"));
+        assert!(found("nothing like this").is_empty());
+    }
+
+    /// The pointer's click on the search box, and text typed there.
+    fn type_in(window: &mut Window, state: &mut State, text: &str) {
+        let at = window.context.read_response(search_id()).expect("no search box").rect.center();
+        window.frame(state, vec![egui::Event::PointerMoved(at), button(at, true)]);
+        window.frame(state, vec![button(at, false)]);
+        window.frame(state, vec![egui::Event::Text(text.into())]);
+        window.frame(state, Vec::new());
+    }
+
+    /// The icons drawn in the last frame, by their number in the catalogue.
+    fn drawn(window: &Window) -> Vec<usize> {
+        (0..CATALOGUE.len()).filter(|&n| window.context.read_response(icon_id(n)).is_some()).collect()
+    }
+
+    /// The bar is one row of icons that scrolls sideways, as high in a
+    /// window too narrow for them as in one wide enough and with any
+    /// number of them shown; the wheel over it scrolls it, and the search
+    /// box stays put. Typing in the search box shows only the bricks that
+    /// match, and Escape there shows them all again. All by the pointer and
+    /// keys as egui is given them (the user, 2026-11-18).
+    #[test]
+    fn the_bar_is_one_row_that_scrolls_and_the_search_filters_it() {
+        let mut state = State::new();
+        let mut window = Window::new(1.0);
+        window.wide = 900.0;
+        for _ in 0..2 {
+            window.frame(&mut state, Vec::new());
+        }
+        let high = state.view_top;
+        assert_eq!(drawn(&window).len(), CATALOGUE.len());
+        let rects: Vec<Rect> = (0..CATALOGUE.len()).map(|n| window.context.read_response(icon_id(n)).unwrap().rect).collect();
+        assert!(rects.iter().all(|r| (r.top() - rects[0].top()).abs() < 0.5), "the icons are not one row");
+        assert!(rects.last().unwrap().right() > window.wide, "the row fits a narrow window, so nothing here scrolls");
+        // the scroll bar is under the icons, inside the bar
+        assert!(high > rects[0].bottom() + 2.0, "no room for the scroll bar under the icons: the bar ends at {high}, the icons at {}", rects[0].bottom());
+        // as high in a window wide enough for every icon
+        window.wide = 3000.0;
+        window.frame(&mut state, Vec::new());
+        window.frame(&mut state, Vec::new());
+        assert_eq!(state.view_top, high, "the bar's height changed with the window's width");
+        window.wide = 900.0;
+        window.frame(&mut state, Vec::new());
+        // the wheel over the icons scrolls them sideways; the search box stays where it is
+        let (first, field) = (window.context.read_response(icon_id(0)).unwrap().rect.left(), window.context.read_response(search_id()).unwrap().rect);
+        let over = window.context.read_response(icon_id(2)).unwrap().rect.center();
+        window.frame(&mut state, vec![egui::Event::PointerMoved(over)]);
+        for _ in 0..30 {
+            window.frame(&mut state, vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -60.0), phase: egui::TouchPhase::Move, modifiers: Default::default() }]);
+        }
+        for _ in 0..30 {
+            window.frame(&mut state, Vec::new());
+        }
+        let now = window.context.read_response(icon_id(0)).map(|r| r.rect.left());
+        assert!(now.is_none_or(|x| x < first - 100.0), "the wheel did not scroll the row: its first icon went from {first} to {now:?}");
+        assert_eq!(window.context.read_response(search_id()).unwrap().rect, field, "the search box moved with the row");
+        assert_eq!(state.view_top, high);
+        // typed in: only the octagonal bricks, the bar as high
+        type_in(&mut window, &mut state, "oct");
+        assert_eq!(state.brick_search, "oct");
+        let octagonal: Vec<usize> = (0..CATALOGUE.len()).filter(|&n| CATALOGUE[n].label.contains("octagon")).collect();
+        assert_eq!(drawn(&window), octagonal);
+        assert_eq!(state.view_top, high, "the bar's height changed with the number of icons");
+        // a word that matches nothing: no icons, the bar as high
+        type_in(&mut window, &mut state, "zzz");
+        assert!(drawn(&window).is_empty());
+        assert_eq!(state.view_top, high, "the bar shrank with no icons in it");
+        // Escape in the box empties it, and every brick is back
+        window.frame(&mut state, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        window.frame(&mut state, Vec::new());
+        assert_eq!(state.brick_search, "");
+        assert_eq!(drawn(&window).len(), CATALOGUE.len());
+    }
+
+    /// A round brick a stud wide, found by the search and dragged from the
+    /// bar onto the middle of a plate two studs wide, lands centred on it:
+    /// half a cell off the plate's cells, which it could not when bricks
+    /// stood on whole cells (the user, 2026-11-18). Its x arrow then moves
+    /// it half a cell, and a drag of the brick itself with Ctrl half a cell
+    /// back, its height kept, centred again. The bar by pointer events and
+    /// the view by the ray through the pixel the pointer is at.
+    #[test]
+    fn a_round_brick_from_the_bar_lands_centred_on_a_plate_and_moves_by_half_cells() {
+        use crate::state::Handle;
+        let mut window = Window::new(1.0);
+        window.pick = true;
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        let plate = Brick::new(brickloft_core::bricks::find("B_2x2f_Plate_Center").unwrap(), [0, 0, 0], [120, 120, 130, 255]);
+        state.add_form(brickloft_core::spec::Spec { form: brickloft_core::spec::Form::Bricks, bricks: std::sync::Arc::new(vec![plate]), ..Default::default() });
+        // (alone, at the origin, in front of the camera as the editor starts it)
+        state.others.clear();
+        state.place = [0; 3];
+        state.refresh(|| 0.0);
+        state.lock = crate::state::Lock::Free;
+        for _ in 0..2 {
+            window.frame(&mut state, Vec::new());
+        }
+        type_in(&mut window, &mut state, "1x1 round brick");
+        let round = brickloft_core::bricks::find("B_1x1_Round").unwrap() as usize;
+        assert_eq!(drawn(&window), [round]);
+        // the pointer a little off the middle of the plate's top, which is 10 cells across and 2 high
+        let standing = state.standing();
+        let aim = standing + DVec3::new(5.3, 4.8, 2.0);
+        let pixel = window.camera.pixel_at_position(three_d::vec3(aim.x as f32, aim.y as f32, aim.z as f32));
+        let to = [pixel.x, pixel.y];
+        window.carry_to(&mut state, round, to, |_| {});
+        assert_eq!(window.let_go(&mut state, to).as_deref(), Some("Placed a 1x1 round brick"));
+        assert_eq!(state.spec.bricks.len(), 2);
+        let b = state.spec.bricks[1];
+        assert_eq!(b.low, [5, 5, 4], "not centred on the plate");
+        assert_eq!(b.odd(), [1, 1, 0], "not half a cell off the plate's cells");
+        assert_eq!(brickloft_core::bricks::first_overlap(&state.spec.bricks), None);
+        // its x arrow, taken hold of a little way along and dragged half a cell
+        let view = DVec3::new(-22.0, 42.0, -20.0).normalize();
+        assert_eq!(state.selection(), [1]);
+        let (middle, reach) = state.gizmo().unwrap();
+        let held = middle + DVec3::X * (reach[0] * 0.7);
+        let (origin, dir) = ray_at(&window.camera, held);
+        assert!(state.hold_arrow(0, origin, dir));
+        let (origin, dir) = ray_at(&window.camera, held + DVec3::X * 0.5);
+        state.drag(Handle::Slide(0), origin, dir, view);
+        assert_eq!(state.spec.bricks[1].low, [6, 5, 4], "the arrow did not move it half a cell");
+        // its body taken hold of on its top (8 cells up: the plate's 2 and its 6) and dragged half a cell back with Ctrl: on the level
+        let top = standing + DVec3::new(5.5, 5.0, 8.0);
+        let (_, dir) = ray_at(&window.camera, top);
+        assert_eq!(state.click_brick(top, dir, false), Some(true));
+        state.stack = true;
+        let (origin, dir) = ray_at(&window.camera, top - DVec3::X * 0.5);
+        state.drag(Handle::Bricks, origin, dir, view);
+        assert_eq!(state.spec.bricks[1].low, [5, 5, 4], "not back in the middle, on the level");
     }
 }
 

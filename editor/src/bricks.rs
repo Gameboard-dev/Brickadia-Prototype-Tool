@@ -88,7 +88,9 @@ impl Bricks {
         // them), and not looked up in a map for every brick.
         let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
-        for (b, [r, g, blue]) in bricks {
+        for (b, [r, g, blue], half) in bricks {
+            // (a placed brick a unit off its cells: half a cell further along that axis)
+            let off = half.map(|h| if h { 0.5 } else { 0.0 });
             // (in each box it is drawn as: its own for most, a composed plate's parts for one of those, as shares of its box)
             brickloft_core::special::each_drawn(b, |look, lo, part| {
                 let look = look as usize;
@@ -98,7 +100,7 @@ impl Bricks {
                 }
                 let (_, at, size, colour) = &mut sorted[list_of[look]];
                 let ext = b.ext.map(|e| e as f32);
-                at.push(vec3(b.min[0] as f32 + lo[0] * ext[0], b.min[1] as f32 + lo[1] * ext[1], b.min[2] as f32 + lo[2] * ext[2]));
+                at.push(vec3(b.min[0] as f32 + off[0] + lo[0] * ext[0], b.min[1] as f32 + off[1] + lo[1] * ext[1], b.min[2] as f32 + off[2] + lo[2] * ext[2]));
                 size.push(vec3(part[0] * ext[0], part[1] * ext[1], part[2] * ext[2]));
                 colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
             });

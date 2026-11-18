@@ -863,13 +863,21 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             // all read before any is set, so that a request with a mistake in it changes nothing
             let (rulers, rings, arrows, dots) = (flag("rulers")?, flag("rings")?, flag("arrows")?, flag("dots")?);
             let floor = number("floor_below", 0.0, 40.0)?;
+            // (what the brick bar's search box holds: the bar shows only the bricks it matches, as when the player types it)
+            let search = match arguments.get("brick_search") {
+                None | Some(Value::Null) => None,
+                Some(given) => Some(given.as_str().filter(|s| s.chars().count() <= 100).ok_or("brick_search is text of 100 characters at most")?.to_string()),
+            };
+            if let Some(search) = search {
+                state.brick_search = search;
+            }
             state.show_ruler = rulers.unwrap_or(state.show_ruler);
             state.show_rings = rings.unwrap_or(state.show_rings);
             state.show_arrows = arrows.unwrap_or(state.show_arrows);
             state.show_dots = dots.unwrap_or(state.show_dots);
             state.floor_gap = floor.unwrap_or(state.floor_gap);
             state.scene += 1;
-            return Ok(json!({ "rulers": state.show_ruler, "rings": state.show_rings, "arrows": state.show_arrows, "dots": state.show_dots, "floor_below": state.floor_gap }).to_string());
+            return Ok(json!({ "rulers": state.show_ruler, "rings": state.show_rings, "arrows": state.show_arrows, "dots": state.show_dots, "floor_below": state.floor_gap, "brick_search": state.brick_search }).to_string());
         }
         "list_meshes" => {
             let meshes: Vec<Value> = crate::import::listed().into_iter().map(|(name, bytes)| json!({ "name": name, "bytes": bytes })).collect();
@@ -1103,15 +1111,23 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             let numbers = |key: &str| -> Result<Vec<usize>, String> { arguments.get(key).and_then(Value::as_array).ok_or(format!("{key} is a list of brick numbers from list_bricks"))?.iter().map(|n| n.as_u64().map(|n| n as usize).ok_or(format!("{key} is a list of whole numbers"))).collect() };
             let whole3 = |key: &str| -> Result<[i32; 3], String> { let v: Vec<i32> = arguments.get(key).and_then(Value::as_array).ok_or(format!("{key} is three whole numbers"))?.iter().filter_map(|n| n.as_i64()).filter(|n| n.abs() <= 1_000_000).map(|n| n as i32).collect(); <[i32; 3]>::try_from(v).map_err(|_| format!("{key} is three whole numbers")) };
+            // A place or a move of a placed brick, in microbricks that may end
+            // in a half, as every length MCP is given; in units, two to a
+            // microbrick, as the bricks stand (`brickloft_core::bricks::Brick::low`).
+            let halves3 = |key: &str| -> Result<[i32; 3], String> {
+                let wrong = || format!("{key} is three numbers of microbricks, each whole or ending in a half (2.5)");
+                let v: Vec<i32> = arguments.get(key).and_then(Value::as_array).ok_or_else(wrong)?.iter().map(|n| n.as_f64().map(|n| n * 2.0).filter(|u| u.fract() == 0.0 && u.abs() <= 2_000_000.0).map(|u| u as i32).ok_or_else(wrong)).collect::<Result<_, _>>()?;
+                <[i32; 3]>::try_from(v).map_err(|_| wrong())
+            };
             match name {
                 "list_bricks" => {
-                    let listed: Vec<Value> = state.spec.bricks.iter().enumerate().map(|(n, b)| json!({ "brick": n, "asset": b.asset().name, "orientation": b.orientation, "low": b.min, "size": b.size, "extent": b.ext(), "colour": format!("#{:02x}{:02x}{:02x}{:02x}", b.colour[0], b.colour[1], b.colour[2], b.colour[3]), "material": brickloft_core::bricks::MATERIALS.iter().find(|m| m.0 == b.material).map_or("plastic", |m| m.2) })).collect();
-                    return Ok(json!({ "form": at, "bricks": listed, "note": "low is the low corner of a brick's box in microbricks of the form; size is along its own axes and extent along the world's" }).to_string());
+                    let listed: Vec<Value> = state.spec.bricks.iter().enumerate().map(|(n, b)| json!({ "brick": n, "asset": b.asset().name, "orientation": b.orientation, "low": b.low.map(|u| u as f64 / 2.0), "size": b.size, "extent": b.ext(), "colour": format!("#{:02x}{:02x}{:02x}{:02x}", b.colour[0], b.colour[1], b.colour[2], b.colour[3]), "material": brickloft_core::bricks::MATERIALS.iter().find(|m| m.0 == b.material).map_or("plastic", |m| m.2) })).collect();
+                    return Ok(json!({ "form": at, "bricks": listed, "note": "low is the low corner of a brick's box in microbricks of the form, whole or ending in a half; size is along its own axes and extent along the world's, in whole microbricks" }).to_string());
                 }
                 "place_brick" => {
                     let name = arguments.get("asset").and_then(Value::as_str).ok_or("asset is a brick's name from list_brick_assets")?;
                     let asset = brickloft_core::bricks::find(name).ok_or(format!("{name} is not a brick the editor can draw: list_brick_assets lists them"))?;
-                    let mut brick = brickloft_core::bricks::Brick::new(asset, whole3("at")?, state.brick_colour);
+                    let mut brick = brickloft_core::bricks::Brick::new(asset, halves3("at")?, state.brick_colour);
                     if arguments.get("size").is_some_and(|s| !s.is_null()) {
                         brick.size = whole3("size")?;
                     }
@@ -1125,7 +1141,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                     state.place_exactly(brick)?;
                 }
                 "move_bricks" => {
-                    let (which, by) = (numbers("bricks")?, whole3("by")?);
+                    let (which, by) = (numbers("bricks")?, halves3("by")?);
                     state.record();
                     state.move_exactly(&which, by)?;
                 }
@@ -1234,6 +1250,19 @@ mod tests {
         assert_eq!(state.spec.bricks[0].ext(), [2, 3, 1]);
         apply(&mut state, "delete_bricks", &json!({ "index": 0, "bricks": [1] }), || 0.0).unwrap();
         assert_eq!(state.spec.bricks.len(), 1);
+        // A place or a move in microbricks may end in a half (the user asked
+        // for bricks centred on others, 2026-11-18): a round brick a stud
+        // wide put half a microbrick off the cells, listed there, moved by
+        // another half, and refused half a microbrick into another.
+        apply(&mut state, "place_brick", &json!({ "index": 0, "asset": "B_1x1_Round", "at": [20.5, 0, 0] }), || 0.0).unwrap();
+        assert_eq!(state.spec.bricks[1].low, [41, 0, 0]);
+        let listed: Value = serde_json::from_str(&apply(&mut state, "list_bricks", &json!({ "index": 0 }), || 0.0).unwrap()).unwrap();
+        assert_eq!(listed["bricks"][1]["low"], json!([20.5, 0.0, 0.0]));
+        apply(&mut state, "move_bricks", &json!({ "index": 0, "bricks": [1], "by": [0.5, 0, 0] }), || 0.0).unwrap();
+        assert_eq!(state.spec.bricks[1].low, [42, 0, 0]);
+        assert!(apply(&mut state, "place_brick", &json!({ "index": 0, "asset": "B_1x1_Round", "at": [25.5, 0, 0] }), || 0.0).unwrap_err().contains("overlap"));
+        apply(&mut state, "place_brick", &json!({ "index": 0, "asset": "B_1x1_Round", "at": [26, 0, 0] }), || 0.0).unwrap();
+        assert!(apply(&mut state, "move_bricks", &json!({ "index": 0, "bricks": [1], "by": [0.25, 0, 0] }), || 0.0).unwrap_err().contains("half"));
         assert!(apply(&mut state, "list_bricks", &json!({ "index": 1 }), || 0.0).unwrap_err().contains("not a Bricks form"));
     }
 
@@ -1805,6 +1834,12 @@ mod tests {
         assert!(apply(&mut state, "set_view", &json!({ "rulers": true, "floor_below": 900 }), || 0.0).is_err());
         assert!(apply(&mut state, "set_view", &json!({ "rings": "no" }), || 0.0).is_err());
         assert_eq!((state.show_ruler, state.show_rings), (false, true));
+        // the brick bar's search, as the player types it; left as it is when not given
+        let said: Value = serde_json::from_str(&apply(&mut state, "set_view", &json!({ "brick_search": "oct" }), || 0.0).unwrap()).unwrap();
+        assert_eq!((state.brick_search.as_str(), &said["brick_search"]), ("oct", &json!("oct")));
+        apply(&mut state, "set_view", &json!({ "dots": true }), || 0.0).unwrap();
+        assert_eq!(state.brick_search, "oct");
+        assert!(apply(&mut state, "set_view", &json!({ "brick_search": 3 }), || 0.0).is_err());
     }
 
     #[test]

@@ -469,7 +469,7 @@ pub fn read_any(bytes: &[u8]) -> Result<(Vec<Placed>, Option<Pasted>), String> {
     }
     let (forms, pasted) = foreign(bytes)?;
     if forms.is_empty() {
-        return Err(pasted.message(0).replacen("Pasted 0 bricks.", "there is no brick in it the editor can draw.", 1));
+        return Err(pasted.message().replacen("Pasted 0 bricks.", "there is no brick in it the editor can draw.", 1));
     }
     Ok((forms, Some(pasted)))
 }

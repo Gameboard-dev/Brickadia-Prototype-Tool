@@ -30,8 +30,11 @@
 use brickloft_core::shapes::CellBrick;
 use std::collections::BTreeMap;
 
-/// What one brick is drawn from: the brick, and its colour.
-pub type Drawn = (CellBrick, [u8; 3]);
+/// What one brick is drawn from: the brick, its colour, and along which
+/// axes it is drawn half a cell further than its cell: a placed brick that
+/// stands a unit off the cells it is built on (see
+/// `brickloft_core::bricks::Brick::odd`).
+pub type Drawn = (CellBrick, [u8; 3], [bool; 3]);
 
 /// How many bricks earn a form one more tile.
 ///
@@ -104,7 +107,7 @@ impl Tiles {
     pub fn take(&mut self, bricks: impl Iterator<Item = Drawn> + Clone) -> Changed {
         // (once through them for how many there are and how far they reach, which the tiles' size goes by)
         let (mut count, mut lo, mut hi) = (0, [i32::MAX; 2], [i32::MIN; 2]);
-        for (b, _) in bricks.clone() {
+        for (b, ..) in bricks.clone() {
             count += 1;
             (lo, hi) = ([lo[0].min(b.min[0]), lo[1].min(b.min[1])], [hi[0].max(b.min[0] + 1), hi[1].max(b.min[1] + 1)]);
         }
@@ -165,13 +168,13 @@ mod tests {
     use brickloft_core::shapes::{Special, CUBE};
 
     fn brick(x: i32, y: i32, z: i32) -> Drawn {
-        (CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [1; 3] }, [10, 20, 30])
+        (CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [1; 3] }, [10, 20, 30], [false; 3])
     }
 
     /// A field of bricks, as many as earn it every tile it lies in: `across` tiles' width by `along` of the least size, from 40 cells below zero each way (so it lies in one tile more each way than that), each brick with a number of its own for a colour.
     fn field(across: i32, along: i32) -> Vec<Drawn> {
         let each = (EACH as i32 * 2).div_euclid(LEAST * LEAST) + 1;
-        (0..along * LEAST).flat_map(|y| (0..across * LEAST).flat_map(move |x| (0..each).map(move |z| (CellBrick { special: Special::NONE, mask: CUBE, min: [x - 40, y - 40, z], ext: [1; 3] }, [(x & 255) as u8, (y & 255) as u8, z as u8])))).collect()
+        (0..along * LEAST).flat_map(|y| (0..across * LEAST).flat_map(move |x| (0..each).map(move |z| (CellBrick { special: Special::NONE, mask: CUBE, min: [x - 40, y - 40, z], ext: [1; 3] }, [(x & 255) as u8, (y & 255) as u8, z as u8], [false; 3])))).collect()
     }
 
     #[test]
@@ -181,19 +184,19 @@ mod tests {
         // (tiles to the left of and below zero too)
         let all = tiles.take(first.iter().copied());
         assert_eq!((all.now.len(), all.gone.len(), tiles.count()), (5 * 4, 0, first.len()));
-        assert!(tiles.of(&[-2, -2]).len() > 0 && tiles.of(&[-2, -2]).iter().all(|(b, _)| b.min[0] < -32 && b.min[1] < -32));
+        assert!(tiles.of(&[-2, -2]).len() > 0 && tiles.of(&[-2, -2]).iter().all(|(b, ..)| b.min[0] < -32 && b.min[1] < -32));
         // the same again: nothing
         assert_eq!(tiles.take(first.iter().copied()), Changed::default());
         // one brick moved within its tile, one recoloured in another: those two tiles and no more
         let mut second = first.clone();
-        let (moved, recoloured) = (second.iter().position(|(b, _)| b.min == [5, 5, 0]).unwrap(), second.iter().position(|(b, _)| b.min == [40, 5, 0]).unwrap());
+        let (moved, recoloured) = (second.iter().position(|(b, ..)| b.min == [5, 5, 0]).unwrap(), second.iter().position(|(b, ..)| b.min == [40, 5, 0]).unwrap());
         second[moved].0.min[2] = 99;
         second[recoloured].1 = [1, 2, 3];
         let some = tiles.take(second.iter().copied());
         assert_eq!((some.now, some.gone), (vec![[0, 0], [1, 0]], vec![]));
         assert!(tiles.of(&[1, 0]).contains(&second[recoloured]));
         // a tile emptied is gone, and the rest are as they were
-        let third: Vec<Drawn> = second.iter().copied().filter(|(b, _)| b.min[0] < 64).collect();
+        let third: Vec<Drawn> = second.iter().copied().filter(|(b, ..)| b.min[0] < 64).collect();
         let last = tiles.take(third.iter().copied());
         assert!(last.now.is_empty() && last.gone.len() == 4 && last.gone.iter().all(|key| key[0] == 2), "{last:?}");
     }
@@ -228,7 +231,7 @@ mod tests {
         // (dry: a pond's level is found from the whole of the ground)
         let spec = Spec { form: Form::Landscape, points: vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)], radius: 120.0, rise: Some(5.0), grass: Grass { water: 0, ..Grass::default() }, pulls, ..Spec::default() };
         let built = build(&spec).unwrap();
-        built.bricks.iter().zip(&built.shades).map(|(b, shade)| (*b, [*shade, 100, 50])).collect()
+        built.bricks.iter().zip(&built.shades).map(|(b, shade)| (*b, [*shade, 100, 50], [false; 3])).collect()
     }
 
     #[test]
