@@ -1061,8 +1061,9 @@ fungus grows: one alone, a troop scattered round, a clump from one base
 cap's width; a group's is how far it reaches. Each starts at about its
 real size beside a player, who is 25 microbricks tall, so a microbrick is
 about 7 cm: 6 to 8 microbricks tall, ankle to shin, with a cap 3 to 7
-across. That is up to twice life for the smallest, whose real caps would
-be a microbrick or two and would not read. Under a cap 10 across a
+across. That is about life size for a puffball or a bracket, twice life
+for a fly agaric, and up to five times for a chanterelle, whose real cap
+would be a microbrick or two and would not read. Under a cap 10 across a
 mushroom has no ring. Built large, any of them is
 a giant mushroom: gills under a cap from 10 microbricks across, warts as
 pointed cones on a large fly agaric, and a cap over 40 across built as a

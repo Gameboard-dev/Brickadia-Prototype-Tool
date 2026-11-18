@@ -6,10 +6,11 @@
 //! Each starts at about its real size beside a player, who stands 25
 //! microbricks tall (measured by the user, docs/plan/README.md "The
 //! player"), so a microbrick is about 7 cm: ankle to shin high, 6 to 8
-//! microbricks, with caps 3 to 7 across. That is up to twice life for the
-//! smallest, whose caps of 3 to 15 cm would be one or two microbricks and
-//! read as nothing; it is the least at which a cap, a stem and a ring are
-//! each a brick or more (the user, 2026-11-18, on fungi far too large).
+//! microbricks, with caps 3 to 7 across. That is about life size for a
+//! puffball or a bracket, twice life for a fly agaric or a parasol, and up
+//! to five times for a chanterelle or a field mushroom, whose real caps of
+//! 3 to 15 cm would be one or two microbricks and read as nothing; it is
+//! the least at which a cap and a stem are each a brick or more (the user, 2026-11-18, on fungi far too large).
 //! A giant mushroom is a deliberate fantasy: any of them built large,
 //! with what a size has room for added as it grows (plants.md 3.5), and
 //! nothing switched on apart.
