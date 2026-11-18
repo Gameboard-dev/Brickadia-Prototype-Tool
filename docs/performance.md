@@ -973,6 +973,155 @@ script in the frame loop that called what the mouse calls: `add_pull`
 for an Alt + click, the same push onto the form's added points that a
 stroke makes for each step, and the button held down or let go.
 
+## Progress
+
+Work that takes more than a quarter of a second shows a progress bar
+(see [features.md](features.md#progress-bars)). This section says which
+work that is, how each bar learns how far its work has got, and what
+measuring it costs. The times were taken on 2026-11-18 in a release build
+on a Windows desktop with 16 logical cores, at times while another
+agent's builds ran on the same machine, so each is good to a fifth or so.
+
+### Which work is slow
+
+| Work | Large example | Time | Has a bar |
+|---|---|---|---|
+| Building a tree | an oak 3 times its usual size (151,794 bricks) | 0.55 to 0.8 s | yes |
+| | an oak 6 times its usual size (384,049 bricks) | 1.6 to 2.0 s | yes |
+| Building a mesh | 197,228 triangles, fitted 48 long | 0.5 s | yes |
+| | the same, fitted 150 long | 2.0 s | yes |
+| Opening a mesh file | the same mesh, a 10 MB OBJ: reading 3 ms, parsing 52 ms, indexing 216 ms | 0.27 s | yes, moving |
+| Joining forms | a solid sphere of radius 150 in the crown of an oak 3 times its size | 3.9 to 8 s | yes |
+| | two solid spheres of radius 150, half overlapping | 0.2 to 0.4 s | yes |
+| Randomize | a lawn 600 by 480: the press | 0.22 s | no |
+| | its 9 plants, built behind the window | 1.1 s | yes |
+| Writing a report | the oak 3 times its size, built and measured again | 0.9 s | yes |
+| Copying to the clipboard | the oak 3 times its size: bricks 11 ms, prefab 20 ms, file 47 ms | 80 ms | yes, moving |
+| Saving | the same | 50 ms | no |
+| Pasting a prefab of forms | the oak 3 times its size, built as it is set down | 0.7 s (1.6 s before) | no |
+| Pasting a prefab from the game | 200,000 placed bricks: reading 161 ms, pasting 21 ms | 0.18 s | no |
+| Stopping a GIF recording | the two pictures at most still queued | a few hundredths of a second | no |
+
+Sizes of up to 25,000 microbricks do not make a build open-ended. The
+fitters are held to `MAX_CELLS`, 32 million cells (see
+[core/src/spec.rs](../core/src/spec.rs)), and a form larger than that at
+its finest brick size is built in larger bricks or refused. The slowest
+builds are therefore the forms near that limit, as the oak 6 times its
+size is.
+
+A pasted prefab of forms took 1.6 seconds because each form was built
+twice: once as it was set down, to find where it stands, and again at the
+next frame. It is built once now (`State::add_form_at`). The one build
+that is left still holds the window, since the first pasted form must be
+built to be set down beside what is already there.
+
+### How a bar measures a build
+
+Most of a large build's time is in loops shared out over threads by
+[core/src/par.rs](../core/src/par.rs), and that is where it is measured.
+A loop is cut into four pieces a thread, so 64 pieces on 16 threads, and
+each piece a thread finishes moves the bar one step. Before taking a
+piece, each thread looks whether the build has been cancelled. Both are
+an atomic counter and an atomic flag read once a piece, which is half a
+millisecond of work or more, so nothing is added inside a loop over cells.
+
+A build has stages, and each has its share of the bar, set from the
+stages' times in large builds ([core/src/progress.rs](../core/src/progress.rs),
+`part`). The shares are kept beside the code they divide:
+
+| Work | Stages, with their shares | Timed on |
+|---|---|---|
+| Any build | making the solid 5%, the rest fitting, texturing and measuring | an oak 6 times its size: 76 of 1,800 ms to grow and file its parts |
+| A form laid out whole and measured (a sphere, a pyramid, a pipe) | laying out to 45%, measuring the rest | a solid sphere of radius 150, where measuring is most of the time |
+| The cell-by-cell fitter | the cells' samples 60%, stretched ramps 32% (finding them 85% of that, taking them 15%), merging into boxes 8% | the oak 6 times its size and a hollow sphere of radius 100 |
+| A tree | fitting 88%, colouring 12% | the oak 6 times its size |
+| A mesh | the scan 60% (its samples most of that, and the runs inside most of the rest), stretched pieces 20%, the rest a few percent each | the 197,228-triangle mesh fitted 150 long: samples 746 ms, runs inside 514 ms, stretched pieces 400 ms found and 293 ms laid |
+| A join | the joins fitted afresh half, the room given up half | the sphere in the oak's crown, where giving up room took nearly all of it |
+
+Loops that run on one thread move the bar themselves, every sixty-fourth
+of the way: merging cells into boxes (a layer a step), taking stretched
+ramps and laying a mesh's stretched pieces, and giving up room in a join.
+That last goes by cells, not bricks, because a block cut where another
+form reaches into it is gone through cell by cell, and counted by bricks
+the bar stood still through the large ones.
+
+Where the brick size is chosen to keep within a budget, several sizes are
+built, coarsest first. Each size's share is in proportion to the cells
+it looks at, so a size twice as fine has eight times the share. The sizes
+still to come are those up to the first that would be over budget, if
+the brick count grows from the last size's with the square of how much
+finer the next is, as a surface's does. The first size has no count to
+go by and is given at least a third of the bar. Without the shares, the
+coarsest size filled the bar in a tenth of the time; with a share for
+every size whether it was built or not, a mesh kept at the coarsest size
+never moved the bar at all.
+
+A stage moves the bar to its start as it begins, and does not move it to
+its end as it ends: the next stage, or the end of the build, does. A
+stage that turned out to have nothing to do (asking whether a form is
+glazed, for one that is not) filled its whole share in a moment, and the
+bar then stood still through the rest of the build. The bar never goes
+back, so a loop that starts again from nothing within a stage cannot
+take it back either.
+
+How evenly the bar moves, as `cargo run --release -p brickloft-core
+--example progress` prints it: the bar's amount when a quarter, a half and
+three quarters of each build's time had gone.
+
+| Build | Time | A quarter | A half | Three quarters |
+|---|---|---|---|---|
+| Oak, 6 times its size | 1.9 s | 22% | 30% | 55% |
+| Solid sphere, radius 150 | 0.37 s | 54% | 72% | 79% |
+| Hedge maze, 6 rings, radius 160 | 0.76 s | 15% | 27% | 54% |
+| Hollow sphere, radius 100 | 0.39 s | 22% | 31% | 36% |
+
+The bar runs behind the time in the oak and the maze, because the pieces
+of the cells' samples are not of equal work: those with the crown or the
+hedge in them take longer, and the stretched ramps after them are mostly
+on one thread. The hollow sphere is the worst. It is a sphere that could
+not be laid out, so its fitting runs inside the share a sphere's laying
+out has, and its bar jumps from 36% to the end.
+
+### What it costs
+
+`cargo run --release -p brickloft-core --example progress -- cost` builds
+each form five times with a bar and five times without:
+
+| Build | Without a bar | With one |
+|---|---|---|
+| Oak | 147 ms | 138 ms |
+| Oak, 3 times its size | 554 ms | 555 ms |
+| Oak, 6 times its size | 1,573 ms | 1,564 ms |
+| Pine, 3 times its size | 366 ms | 357 ms |
+| Beech, 6 times its size | 1,261 ms | 1,263 ms |
+| Solid sphere, radius 150 | 235 ms | 244 ms |
+| Hollow sphere, radius 100 | 354 ms | 352 ms |
+| Hedge maze | 511 ms | 488 ms |
+
+Each time is the least of five, on a machine that was quiet for this run.
+The differences either way are within what one run differs from the
+next. A build with a bar makes the same bricks as one without, which the
+test `a_build_reports_without_changing_a_brick` checks on nine kinds of
+form, on one thread and on three.
+
+### Work that is not a build
+
+A mesh file is read and indexed on another thread, and a report and a
+copy to the clipboard are written on one, each with a bar. Reading a
+file and writing a prefab are not cut into pieces, so their bars show a
+moving block in place of an amount.
+
+A join of forms is put together on another thread too. The forms'
+bricks are copied for it, a few milliseconds for the largest, and only
+where forms are joined at all. Until it is done the forms are drawn each
+with its own bricks.
+
+The window waits for each of these, and for a build of a form that has
+been quick to build, for a twentieth of a second (`State::patience_ms`).
+An answer within that time is taken in the same frame, as it was when the
+work was done in the frame loop. Starting the thread costs 50 to 100
+microseconds (see [Threads](#threads)), which is nothing beside a frame.
+
 ## Compile times
 
 | Step | Time |
@@ -1011,7 +1160,11 @@ is about 21 ms before the graphics card is given anything
 
 A very large revolve during a best-fit search is slow to respond. Each of
 its builds is longer than a frame, so the view holds still for one build at
-a time.
+a time. The search's bar moves on between builds, and its Cancel stops it
+there.
+
+Pasting a prefab of large forms holds the window for one build of each
+form, with no bar (see [Which work is slow](#which-work-is-slow)).
 
 A long flat arch or band is as slow as it was, because the search for its
 outline runs on one thread (see
