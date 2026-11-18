@@ -1337,6 +1337,10 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
     let hedge = s.hedge;
     let fill = s.fill;
     let Some(legs) = &mut s.legs else { return };
+    // Dragging a foot's dot moves that foot alone, so the arch tilts and its
+    // legs are refused; the user lost time this way (2026-11-18), so say
+    // under the tick how to lift the whole arch.
+    ui.label(egui::RichText::new("Move up by selecting the arch itself, not the control points, to reveal pillars").small().weak());
     if hedge {
         return;
     }
