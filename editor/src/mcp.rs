@@ -1281,11 +1281,31 @@ mod tests {
     #[test]
     fn a_form_added_with_no_points_stands_where_the_editor_would_put_it() {
         let mut state = State::new();
-        for form in ["arch pointed", "circle", "spline", "bezier", "sphere", "revolve", "pyramid", "cube"] {
+        for form in ["arch pointed", "arch conic", "circle", "spline", "spline pulled", "sphere", "revolve", "pyramid", "cube"] {
             let said = apply(&mut state, "add_form", &json!({ "settings": { "form": form } }), || 0.0);
             assert!(said.is_ok(), "{form}: {said:?}");
             assert!(!state.built.bricks.is_empty(), "{form} was added with no bricks");
         }
+    }
+
+    /// The Bézier form and the Parabolic arch went on 2026-11-18: the one is
+    /// Spline's Bézier mode, `spline pulled`, and the other the Conic arch at
+    /// weight 1. Asked for by their old names, they are refused with the new.
+    #[test]
+    fn a_bezier_and_a_parabolic_arch_are_refused_with_what_to_send_instead() {
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let mut state = State::new();
+        let bezier = apply(&mut state, "add_form", &json!({ "settings": { "form": "bezier" } }), || 0.0).unwrap_err();
+        assert!(bezier.contains("form = spline pulled"), "{bezier}");
+        let parabolic = apply(&mut state, "add_form", &json!({ "settings": { "form": "arch parabolic" } }), || 0.0).unwrap_err();
+        assert!(parabolic.contains("form = arch conic"), "{parabolic}");
+        // the Bézier mode, with a pull for each point, and told as what it is
+        let pulled = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "spline pulled", "points": [[-7.5, 0.5, 0.5], [0.5, 0.5, 12.5], [8.5, 0.5, 0.5]], "weights": [1, 3, 1] } }), || 0.0).unwrap());
+        assert_eq!((pulled["forms"][0]["settings"]["form"].as_str(), state.form, state.pulled), (Some("spline pulled"), crate::state::Menu::Spline, true));
+        // a Conic arch: two feet and its control, its weight the second of three
+        let conic = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch conic", "points": [[-11.5, 0.5, 0.5], [0.5, 0.5, 20.5], [12.5, 0.5, 0.5]], "weights": [1, 2, 1] } }), || 0.0).unwrap());
+        assert_eq!((conic["forms"][0]["settings"]["form"].as_str(), state.conic(), state.spec.weights[1]), (Some("arch conic"), true, 2.0));
+        assert!(!state.built.bricks.is_empty() && state.problem.is_none());
     }
 
     #[test]

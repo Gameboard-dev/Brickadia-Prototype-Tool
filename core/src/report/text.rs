@@ -22,13 +22,32 @@ use std::fmt::Write;
 /// The save word of each arch type, after `arch`. Written out and not
 /// taken from the type's name in the code, so that renaming a type cannot
 /// rename its save word.
-const ARCH_WORDS: [(ArchType, &str); 6] = [(ArchType::Round, "round"), (ArchType::Pointed, "pointed"), (ArchType::Triangular, "triangular"), (ArchType::Elliptical, "elliptical"), (ArchType::Parabolic, "parabolic"), (ArchType::Catenary, "catenary")];
+const ARCH_WORDS: [(ArchType, &str); 6] = [(ArchType::Round, "round"), (ArchType::Pointed, "pointed"), (ArchType::Triangular, "triangular"), (ArchType::Elliptical, "elliptical"), (ArchType::Catenary, "catenary"), (ArchType::Conic, "conic")];
 
-/// A form's save word (see [`crate::spec::FormFacts`]), with an arch's type after it.
+/// The word after `spline` for its Bézier mode (see [`Form::Bezier`]). Not
+/// `bezier`, which was a form's word until 2026-11-18 and is refused, with
+/// where it went (see [`moved`]): a save that says `bezier` is from before,
+/// and is not read as if it were not.
+const PULLED: &str = "pulled";
+
+/// A form's save word (see [`crate::spec::FormFacts`]), with an arch's type
+/// after it, or `pulled` after a spline in its Bézier mode.
 fn form_name(form: Form) -> String {
     match form {
         Form::Arch(kind) => format!("{} {}", form.facts().word, ARCH_WORDS.iter().find(|w| w.0 == kind).map_or("", |w| w.1)),
+        Form::Bezier => format!("{} {PULLED}", form.facts().word),
         form => form.facts().word.to_string(),
+    }
+}
+
+/// Where a form or arch type that is gone went, for the refusal of a save
+/// or an MCP call that names it: `bezier` and `arch parabolic`, gone on
+/// 2026-11-18 (docs/plan/architecture.md §3).
+fn moved(word: &str, kind: &str) -> Option<&'static str> {
+    match (word, kind) {
+        ("bezier", _) => Some("a Bézier curve is the Spline form's Bézier mode: `form = spline pulled`, with its pulls in `weights`"),
+        ("arch", "parabolic") => Some("a parabolic arch is the Conic arch at weight 1: `form = arch conic`, its points a foot, a control point twice the rise above the middle of the feet, and the other foot, and `weights = 1; 1; 1`"),
+        _ => None,
     }
 }
 
@@ -155,14 +174,20 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 let mut words = value.split_whitespace();
                 let (word, kind) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
                 let unknown = |field: &'static str, word: &str, words: Vec<&'static str>| ReadError::UnknownWord { line, setting: "form", field, word: word.to_string(), words };
+                if let Some(now) = moved(word, kind) {
+                    return Err(ReadError::Moved { line, setting: "form", word: value.to_string(), now });
+                }
                 spec.form = match FORMS.into_iter().find(|f| f.facts().word == word) {
                     Some(Form::Arch(_)) => Form::Arch(ARCH_WORDS.iter().find(|w| w.1 == kind).ok_or_else(|| unknown("arch type", kind, ARCH_WORDS.map(|w| w.1).to_vec()))?.0),
+                    Some(Form::Spline) if kind == PULLED => Form::Bezier,
+                    Some(Form::Spline) if !kind.is_empty() => return Err(unknown("spline mode", kind, vec![PULLED])),
                     Some(form) => form,
                     None => return Err(unknown("form", word, FORMS.map(|f| f.facts().word).to_vec())),
                 };
             }
             "points" => spec.points = items(value).iter().map(|p| vec3("points", p)).collect::<Result<_, _>>()?,
-            "weights" => spec.weights = items(value).iter().map(|w| num("weights", w)).collect::<Result<_, _>>()?,
+            // (a save writes them `; ` apart, as it does points; MCP sends a list, which comes as `,`: either is read, since no number has a comma in it)
+            "weights" => spec.weights = value.split([';', ',']).map(str::trim).filter(|w| !w.is_empty()).map(|w| num("weights", w)).collect::<Result<_, _>>()?,
             "radius" => spec.radius = num("radius", value)?,
             "stretch" => spec.stretch = vec3("stretch", value)?,
             "rise" => spec.rise = if value == "natural" { None } else { Some(num("rise", value)?) },
@@ -410,6 +435,21 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         for form in crate::curves::ARCH_TYPES {
             assert_eq!(parse_spec(&spec_text(&Spec { form: Form::Arch(form), ..Spec::default() })).unwrap().form, Form::Arch(form));
         }
+        // and the spline's Bézier mode, which is a spline in a save
+        assert!(spec_text(&Spec { form: Form::Bezier, ..Spec::default() }).starts_with("form = spline pulled\n"));
+        assert_eq!(parse_spec("form = spline pulled").unwrap().form, Form::Bezier);
+        assert_eq!(parse_spec("form = spline").unwrap().form, Form::Spline);
+    }
+
+    /// The Bézier form and the Parabolic arch, gone on 2026-11-18, are
+    /// refused with where they went, and not read as something else.
+    #[test]
+    fn the_bezier_form_and_the_parabolic_arch_are_refused_with_where_they_went() {
+        let bezier = parse_spec("form = bezier\npoints = 0,0,0; 4,0,8; 8,0,0").unwrap_err();
+        assert!(matches!(&bezier, ReadError::Moved { line: 1, setting: "form", .. }) && bezier.to_string().contains("form = spline pulled"), "{bezier}");
+        let parabolic = parse_spec("form = arch parabolic").unwrap_err();
+        assert!(matches!(&parabolic, ReadError::Moved { line: 1, .. }) && parabolic.to_string().contains("form = arch conic"), "{parabolic}");
+        assert!(parse_spec("form = spline through").unwrap_err().to_string().contains("`pulled`"));
     }
 
     /// Each way of failing is its own variant, which a caller can tell

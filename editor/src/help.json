@@ -4,6 +4,8 @@
   "arch_hedge": "The arch is grown as the Plant form's hedge, on stems at its two feet. Filled has no effect on it.",
   "arch_kind": "The shape of the arch between its two feet.",
   "bezier_pull": "How strongly this point draws the curve towards it, from 0.1 to 8. 1 is neutral.",
+  "spline_curve": "Through its points, or a Bézier curve pulled towards them.",
+  "conic_weight": "How hard the middle dot pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. A Gothic point needs Pointed.",
   "blend": "How far the seam with the forms it joins is rounded, 0 to 6 microbricks along each. At 0 it is a sharp crease.",
   "bloom_fallen": "A few loose petals on the floor beside the bloom, on the side it faces.",
   "bloom_flower": "Which flower the bloom is. Its colours change with it unless you have set your own.",

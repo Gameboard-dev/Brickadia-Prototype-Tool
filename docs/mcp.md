@@ -128,11 +128,11 @@ The settings Claude can give:
 
 | Setting | Meaning |
 |---|---|
-| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch parabolic`, `arch catenary`, `circle`, `spline`, `bezier`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `furniture`, `maze` or `imported` |
+| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic`, `circle`, `spline`, `spline pulled`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `landscape`, `furniture`, `maze` or `imported`. `spline pulled` is a Bézier curve, the Spline form's Bézier mode. `arch conic` is a foot, a control point and the other foot, its weight the second of `weights`; given its feet alone it is the parabola of its rise. `bezier` and `arch parabolic` are refused with what to send instead: they became `spline pulled` and `arch conic` on 2026-11-18, and the editor reads no save from before. |
 | `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. |
 | `radius`, `rise`, `thick`, `depth` | Sizes in microbricks |
 | `fill`, `tube`, `closed` | Solid or shell, round tube or flat band, closed loop |
-| `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pulls |
+| `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pull at each point or a conic arch's weight |
 | `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
 | `pulls`, `pull_reach` | A landscape only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |

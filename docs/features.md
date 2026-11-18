@@ -57,10 +57,9 @@ until you tick it.
 
 | Form | Points | Options |
 |---|---|---|
-| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. |
+| **Arch** | two feet, and a height; a conic arch has a control point between its feet instead of a height | Kind: round, pointed, triangular, elliptical, catenary, conic. A conic arch's **Weight of the middle dot** sets how hard the control pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
-| **Spline** | any number, passed through | **Closed loop** joins its end to its start. |
-| **Bézier** | any number, pulled towards | A weight per point: how hard it pulls. |
+| **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. |
 | **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis for an ellipsoid; keep the whole, a dome, or a segment between two heights. |
 | **Revolve** | a profile, spun about the upright through its first point | Solid, or a shell along the profile. |
 | **Pyramid** | the middle of its base | Half its base, stretch along x and y, height; solid or a hollow tent. |
@@ -96,7 +95,7 @@ gives a frame, such as the border of a rug or the surround of a window.
 
 ### Curves as bricks
 
-An arch, circle, spline or Bézier is a curve, and is built one of three ways:
+An arch, circle or spline is a curve, and is built one of three ways:
 
 - **Flat band:** as thick as **Thickness** in the curve's plane and as deep
   as **Depth** across it. The default.

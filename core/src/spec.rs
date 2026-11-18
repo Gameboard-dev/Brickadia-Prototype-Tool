@@ -5,7 +5,7 @@
 //! the planar fitter whenever the form is a flat outline pushed straight
 //! through the grid (it can stretch wedges; the volume fitter cannot yet).
 
-use crate::curves::{arch, catmull_rom, circle3, rational_bezier, ArchType, Circle};
+use crate::curves::{arch, catmull_rom, circle3, rational_bezier, ArchType, Circle, Control};
 use crate::fit_lathe::{fit_lathe, Lathe};
 use crate::fit_planar::{self, fit_planar, fit_planar_towards};
 use crate::fit_pyramid::{fit_pyramid, Pyramid};
@@ -33,11 +33,17 @@ pub enum Form {
     Arc,
     /// 1 point: a circle of `radius` about it, facing axis `plane`
     Circle,
-    /// 2 points: an arch springing from them
+    /// 2 points: an arch springing from them. A Conic arch has 3: a foot,
+    /// its control point, the other foot, its weight the second of
+    /// `weights` (see [`ArchType::Conic`]); with 2, it is the parabola of
+    /// its rise.
     Arch(ArchType),
     /// 2 or more points: a smooth curve through all of them
     Spline,
-    /// 2 or more points: a curve pulled towards them by `weights`
+    /// 2 or more points: a curve pulled towards them by `weights`. The
+    /// Spline form's Bézier mode, saved as `spline pulled`: it was a form of
+    /// its own until 2026-11-18, when the user had it made a mode of Spline,
+    /// with no Closed (see `report::spec_text`).
     Bezier,
     /// 1 point: a sphere of `radius` about it, scaled by `stretch`
     Sphere,
@@ -72,8 +78,9 @@ pub enum Form {
     Imported,
 }
 
-/// Every form, the arch standing for all its types.
-pub const FORMS: [Form; 14] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Bezier, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported];
+/// Every form, the arch standing for all its types and the spline for both
+/// its modes (`Form::Bezier` is its Bézier mode).
+pub const FORMS: [Form; 13] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported];
 
 /// How automatic mode chooses a form's brick size (see `build_upright`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +149,8 @@ impl Form {
             Form::Circle => ("circle", 1, Budget, true),
             Form::Arch(_) => ("arch", 2, Budget, true),
             Form::Spline => ("spline", 2, Budget, true),
-            Form::Bezier => ("bezier", 2, Budget, true),
+            // (Spline's Bézier mode, saved under its word: see `Form::Bezier`)
+            Form::Bezier => ("spline", 2, Budget, true),
             Form::Sphere => ("sphere", 1, Budget, false),
             Form::Revolve => ("revolve", 2, Budget, false),
             Form::Pyramid => ("pyramid", 1, Budget, false),
@@ -1544,10 +1552,17 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
         }
         Form::Arch(kind) => {
             let p = need()?;
+            // (A Conic's feet are its first and third points, and its control
+            // the second, with its weight. Given its feet alone, it is the
+            // parabola of its rise, as the Parabolic type was: see `arch`.)
+            let (feet, control) = match kind {
+                ArchType::Conic if p.len() >= 3 => ((p[0], p[2]), Some(Control { at: p[1], weight: spec.weights.get(1).copied().unwrap_or(1.0) })),
+                _ => ((p[0], p[1]), None),
+            };
             let rise = spec
                 .rise
-                .unwrap_or_else(|| kind.default_rise(p[0].distance(p[1]) / 2.0));
-            let (path, normal) = arch(p[0], p[1], kind, rise, DVec3::Z)?;
+                .unwrap_or_else(|| kind.default_rise(feet.0.distance(feet.1) / 2.0));
+            let (path, normal) = arch(feet.0, feet.1, kind, rise, DVec3::Z, control)?;
             curve(spec, path, false, Some(normal))
         }
         Form::Spline => curve(spec, catmull_rom(need()?, spec.closed)?, spec.closed, None),

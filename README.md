@@ -60,10 +60,9 @@ build while you watch (see [docs/mcp.md](docs/mcp.md)).
 
 | Form | Shaped by |
 |---|---|
-| Arch | two feet and a height (round, pointed, triangular, elliptical, parabolic, catenary) |
+| Arch | two feet and a height (round, pointed, triangular, elliptical, catenary), or two feet and a weighted control point (conic) |
 | Circle | a centre and a radius: a ring, a disc, or, as a round tube, a torus |
-| Spline | a smooth curve through any number of points |
-| Bézier | a curve pulled towards weighted points |
+| Spline | a smooth curve through any number of points, or a Bézier curve pulled towards weighted points |
 | Sphere | a centre and a radius: solid or a hollow shell, stretched to an ellipsoid, cut to a dome or a segment |
 | Revolve | a profile spun about an upright axis: vases, bells, bowls |
 | Pyramid | a base and a height: solid, or a hollow tent |

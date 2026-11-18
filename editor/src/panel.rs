@@ -1,7 +1,7 @@
 //! The side panel: every setting of the form that is not a handle in the view.
 
 use crate::paint::{Mode, MODES};
-use crate::state::{Cut, Lock, Menu, State, ARCHES};
+use crate::state::{Cut, Lock, Menu, State, ARCHES, SPLINES};
 use brickloft_core::shapes::{shape_info, Kind};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
@@ -434,6 +434,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         ui.separator();
 
         let arch_feet = state.has_rise();
+        let conic = state.conic();
         if state.form == Menu::Plant {
             tree(ui, state, largest);
         }
@@ -453,25 +454,36 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let s = &mut state.spec;
         let is_curve = state.form.curve();
         match state.form {
-            Menu::Arch if arch_feet => {
+            Menu::Arch if arch_feet || conic => {
                 // said where it applies: the cause is not to be guessed from the bricks
                 let (a, b) = (s.points[0], s.points[s.points.len() - 1]);
                 if a.x != b.x && a.y != b.y {
                     ui.colored_label(Color32::from_rgb(255, 200, 90), help("arch_askew"));
                     asked.line_up = helped(ui, help("line_up"), |ui| ui.button("Turn its grid to line it up")).clicked();
                 }
+                let mut to = state.arch;
                 helped(ui, help("arch_kind"), |ui| {
                     ComboBox::from_label("Arch").selected_text(ARCHES[state.arch].0).show_ui(ui, |ui| {
                         for i in in_order(&ARCHES.map(|(name, _)| name), 0) {
-                            ui.selectable_value(&mut state.arch, i, ARCHES[i].0);
+                            ui.selectable_value(&mut to, i, ARCHES[i].0);
                         }
                     })
                         .response
                 });
-                let mut natural = s.rise.is_none();
-                helped(ui, help("natural_height"), |ui| ui.checkbox(&mut natural, "Natural height (drag the top dot to set your own)"));
-                if natural {
-                    s.rise = None;
+                // (to or from a Conic, the control point comes or goes: see `State::set_arch`)
+                if to != state.arch {
+                    crate::state::retype_arch(s, state.arch, to);
+                    state.arch = to;
+                }
+                if ARCHES[state.arch].1 == brickloft_core::curves::ArchType::Conic && s.points.len() == 3 {
+                    s.weights.resize(3, 1.0);
+                    helped(ui, help("conic_weight"), |ui| ui.add(Slider::new(&mut s.weights[1], 0.1..=8.0).logarithmic(true).text("Weight of the middle dot")));
+                } else {
+                    let mut natural = s.rise.is_none();
+                    helped(ui, help("natural_height"), |ui| ui.checkbox(&mut natural, "Natural height (drag the top dot to set your own)"));
+                    if natural {
+                        s.rise = None;
+                    }
                 }
             }
             Menu::Arch => {
@@ -483,7 +495,25 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 }
             }
             Menu::Spline => {
-                helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
+                let mode = |pulled: bool| SPLINES[pulled as usize].0;
+                helped(ui, help("spline_curve"), |ui| {
+                    ComboBox::from_label("Curve").selected_text(mode(state.pulled)).show_ui(ui, |ui| {
+                        for i in in_order(&SPLINES.map(|(name, _)| name), 0) {
+                            ui.selectable_value(&mut state.pulled, i == 1, SPLINES[i].0);
+                        }
+                    })
+                    .response
+                });
+                // (a Bézier curve's pull at each dot, and no Closed: the user, 2026-11-18)
+                if state.pulled {
+                    ui.label("Pull of each point (higher draws the curve closer):");
+                    s.weights.resize(s.points.len(), 1.0);
+                    for (i, w) in s.weights.iter_mut().enumerate() {
+                        helped(ui, help("bezier_pull"), |ui| ui.add(Slider::new(w, 0.1..=8.0).logarithmic(true).text(format!("point {}", i + 1))));
+                    }
+                } else {
+                    helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed loop"));
+                }
             }
             Menu::Circle => {
                 helped(ui, help("facing"), |ui| {
@@ -527,13 +557,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                             s.stretch[axis] = size.round().clamp(1.0, 2.0 * brickloft_core::spec::MAX_SPAN) / 2.0 / snapped.radius;
                         }
                     }
-                }
-            }
-            Menu::Bezier => {
-                ui.label("Pull of each point (higher draws the curve closer):");
-                s.weights.resize(s.points.len(), 1.0);
-                for (i, w) in s.weights.iter_mut().enumerate() {
-                    helped(ui, help("bezier_pull"), |ui| ui.add(Slider::new(w, 0.1..=8.0).logarithmic(true).text(format!("point {}", i + 1))));
                 }
             }
             Menu::Sphere => {
@@ -597,7 +620,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
             Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => {}
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => {
+            Menu::Arch | Menu::Circle | Menu::Spline => {
                 helped(ui, help("fill_curve"), |ui| ui.checkbox(&mut s.fill, "Fill the area the curve encloses"));
                 helped(ui, help("round_tube"), |ui| ui.checkbox(&mut s.tube, "Round tube instead of a flat band"));
             }
@@ -614,7 +637,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let wall = match state.form {
             Menu::Sphere | Menu::Revolve | Menu::Maze => Some("Wall thickness"),
             Menu::Pyramid | Menu::Cube => (!s.fill).then_some("Wall thickness"),
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => Some("Thickness"),
+            Menu::Arch | Menu::Circle | Menu::Spline => Some("Thickness"),
             Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Imported => None,
         };
         if let Some(wall) = wall {

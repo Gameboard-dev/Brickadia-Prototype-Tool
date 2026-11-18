@@ -12,7 +12,9 @@ use brickloft_core::DVec3;
 ///
 /// The menu's entries were places in a list of names, `usize` constants
 /// checked by hand: one at a time, in groups through `matches!`, and by
-/// their order in the list (`form <= BEZIER` for a curve). A group left
+/// their order in the list (`form <= BEZIER` for a curve, when a Bézier
+/// curve had an entry of its own; it is Spline's Bézier mode, [`State::pulled`],
+/// since 2026-11-18). A group left
 /// a form out without a word from the compiler, and a translation to the
 /// core's `Form` that missed one built a revolve. Here each trait of a
 /// form is a method that is an exhaustive `match`, and so is every place
@@ -30,7 +32,6 @@ pub enum Menu {
     Arch,
     Circle,
     Spline,
-    Bezier,
     Sphere,
     Revolve,
     Pyramid,
@@ -46,7 +47,7 @@ pub enum Menu {
 impl Menu {
     /// The entries of the Form list, in its order. (Plant, then Furniture
     /// and the Maze after it, as they were asked for.)
-    pub const OFFERED: [Menu; 12] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
+    pub const OFFERED: [Menu; 11] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
 
     /// What the menu and the workspace's list call it.
     pub fn name(self) -> &'static str {
@@ -54,7 +55,6 @@ impl Menu {
             Menu::Arch => "Arch",
             Menu::Circle => "Circle",
             Menu::Spline => "Spline",
-            Menu::Bezier => "Bézier",
             Menu::Sphere => "Sphere",
             Menu::Revolve => "Revolve",
             Menu::Pyramid => "Pyramid",
@@ -74,7 +74,8 @@ impl Menu {
             Form::Arch(_) | Form::Arc => Menu::Arch,
             Form::Circle => Menu::Circle,
             Form::Spline => Menu::Spline,
-            Form::Bezier => Menu::Bezier,
+            // (Spline's Bézier mode: see `State::pulled`)
+            Form::Bezier => Menu::Spline,
             Form::Sphere => Menu::Sphere,
             Form::Revolve => Menu::Revolve,
             Form::Pyramid => Menu::Pyramid,
@@ -95,7 +96,7 @@ impl Menu {
     pub fn laid_out(self) -> bool {
         match self {
             Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => false,
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => false,
         }
     }
 
@@ -103,7 +104,7 @@ impl Menu {
     /// depth, a round section and the Simplify setting are its.
     pub fn curve(self) -> bool {
         match self {
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => true,
+            Menu::Arch | Menu::Circle | Menu::Spline => true,
             Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
         }
     }
@@ -113,7 +114,7 @@ impl Menu {
     pub fn one_radius(self) -> bool {
         match self {
             Menu::Circle | Menu::Sphere | Menu::Pyramid => true,
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
+            Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
         }
     }
 }
@@ -123,9 +124,15 @@ pub const ARCHES: [(&str, ArchType); 6] = [
     ("Pointed", ArchType::Pointed),
     ("Triangular", ArchType::Triangular),
     ("Elliptical", ArchType::Elliptical),
-    ("Parabolic", ArchType::Parabolic),
     ("Catenary", ArchType::Catenary),
+    ("Conic", ArchType::Conic),
 ];
+
+/// The modes of the Spline entry, by what its Curve list calls them: a
+/// curve through its points (`Form::Spline`), or a Bézier curve pulled
+/// towards them (`Form::Bezier`), which had an entry of its own until
+/// 2026-11-18, when the user had it made a mode of Spline.
+pub const SPLINES: [(&str, Form); 2] = [("Through its points", Form::Spline), ("Bézier, pulled towards them", Form::Bezier)];
 
 /// The furthest a handle may be dragged from the origin, and the largest a
 /// radius or rise may be dragged to, in microbricks. Well inside what the
@@ -287,8 +294,8 @@ impl Item {
     }
 }
 
-/// The points a form of the menu's `form` starts from, and a Bezier
-/// curve's weights: where the editor sets one down, and
+/// The points a form of the menu's `form` starts from, and their weights
+/// (a Conic arch's, a Bézier curve's): where the editor sets one down, and
 /// what a form added from outside gets if it is given none of its own.
 /// For furniture `radius` is half its height (see [`half_height`]).
 pub fn usual_points(form: Menu, radius: f64) -> (Vec<DVec3>, Vec<f64>) {
@@ -304,7 +311,6 @@ pub fn usual_points(form: Menu, radius: f64) -> (Vec<DVec3>, Vec<f64>) {
         // kind starts at and may be even.
         Menu::Furniture => (vec![DVec3::new(0.5, 0.5, radius)], Vec::new()),
         Menu::Spline => (vec![cell(-10.0, 0.0, 0.0), cell(-4.0, 0.0, 6.0), cell(4.0, 0.0, 2.0), cell(10.0, 0.0, 8.0)], Vec::new()),
-        Menu::Bezier => (vec![cell(-8.0, 0.0, 0.0), cell(0.0, 0.0, 12.0), cell(8.0, 0.0, 0.0)], vec![1.0, 1.0, 1.0]),
         // resting on the floor
         Menu::Sphere => (vec![cell(0.0, 0.0, radius.ceil())], Vec::new()),
         // a profile, from the top down
@@ -387,7 +393,7 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
                 spec.fill = true;
             }
         }
-        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {}
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {}
     }
 }
 
@@ -407,7 +413,7 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
         Menu::Maze => pattern(maze_palettes(maze_texture(spec))[0].clone()),
         // (a mesh's own, if it has any)
         Menu::Imported => crate::import::paint_of(spec),
-        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => texture_of(form, spec).and_then(|texture| pattern(palette(texture).to_vec())),
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => texture_of(form, spec).and_then(|texture| pattern(palette(texture).to_vec())),
     }
 }
 
@@ -447,7 +453,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
         Menu::Maze => (new_form || was.is_some_and(|was| crate::paint::maze_texture(was) != crate::paint::maze_texture(now))).then(|| usual_paint(form, now)).flatten(),
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
-        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
             if newly(|s| brickloft_core::glass::glazed(s).then_some(0)) || newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
                 usual_paint(form, now)
             } else if paint.mode != crate::paint::Mode::Pattern {
@@ -620,6 +626,10 @@ pub struct State {
     pub spec: Spec,
     pub form: Menu,
     pub arch: usize,
+    /// Whether the Spline entry is in its Bézier mode, a curve pulled
+    /// towards its points (see [`SPLINES`]), kept beside the menu as the
+    /// arch type is.
+    pub pulled: bool,
     pub lock: Lock,
     /// where the form being edited stands in the workspace, in units
     pub place: [i32; 3],
@@ -932,6 +942,7 @@ impl State {
             spec: editor_spec(),
             form: Menu::Arch,
             arch: 0,
+            pulled: false,
             lock: Lock::Free,
             place: [0; 3],
             grab: None,
@@ -1117,7 +1128,7 @@ impl State {
         let round = match self.form {
             Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
             // (a curve through points, or a profile, has no one size: its points are its size)
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve => false,
+            Menu::Arch | Menu::Spline | Menu::Revolve => false,
         };
         if round {
             self.spec.radius = (self.spec.radius + cells).clamp(0.5, HANDLE_LIMIT);
@@ -1792,6 +1803,17 @@ impl State {
         if let Form::Arch(kind) = spec.form {
             self.arch = ARCHES.iter().position(|a| a.1 == kind).unwrap_or(0);
         }
+        // (an arc through three points is not a Conic arch, which has three too: see `form_for`)
+        if spec.form == Form::Arc && ARCHES[self.arch].1 == ArchType::Conic {
+            self.arch = 0;
+        }
+        // (a Conic given its feet alone, as MCP may give one, is given its control: the same parabola, with a dot to drag)
+        if spec.form == Form::Arch(ArchType::Conic) && spec.points.len() == 2 {
+            retype_arch(&mut spec, 0, self.arch);
+        }
+        if self.form == Menu::Spline {
+            self.pulled = spec.form == Form::Bezier;
+        }
         (self.cut, self.segment) = match spec.cut {
             None => (Cut::Whole, self.segment),
             Some((_, hi)) if hi == f64::INFINITY => (Cut::Dome, self.segment),
@@ -2080,6 +2102,10 @@ impl State {
         self.preset_settings();
         let (points, weights) = usual_points(self.form, half_height(self.form, &self.spec));
         (self.spec.points, self.spec.weights) = (points, weights);
+        // (an arch set down as a Conic has its control: see `set_arch`)
+        if self.form == Menu::Arch && ARCHES[self.arch].1 == ArchType::Conic {
+            self.set_arch(0, self.arch);
+        }
         self.lay_tree();
     }
 
@@ -2131,11 +2157,11 @@ impl State {
         // up into a dome or a hollow shell.
         self.floor_gap = match self.form {
             Menu::Sphere | Menu::Revolve => 8.0,
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => 0.0,
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => 0.0,
         };
         match self.form {
             // an arch stays in its upright plane, and so do the other curves drawn through points, and a profile
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve => self.lock = Lock::Axis(1),
+            Menu::Arch | Menu::Spline | Menu::Revolve => self.lock = Lock::Axis(1),
             Menu::Circle => {}
             Menu::Sphere => s.fill = true,
             Menu::Pyramid => {
@@ -2279,20 +2305,69 @@ impl State {
         self.form == Menu::Arch && self.spec.points.len() == 2
     }
 
+    /// Whether the form is a Conic arch: its feet and its control point
+    /// between them, and a weight (see `brickloft_core::curves::ArchType::Conic`).
+    pub fn conic(&self) -> bool {
+        self.form == Menu::Arch && self.spec.points.len() == 3 && ARCHES[self.arch].1 == ArchType::Conic
+    }
+
+    /// Choose the arch type `ARCHES[to]`, the type being `ARCHES[from]`.
+    ///
+    /// A Conic arch has a third point, its control, and the others two
+    /// feet and a height. Choosing Conic puts the control twice the arch's
+    /// height over the middle of the feet, with weight 1: the parabola of
+    /// that height, so the arch keeps its feet and its crown and is the
+    /// shape the Parabolic type had (architecture.md §3.2 sets the control
+    /// where the curve's end tangents meet; the user asked for no more than
+    /// a control and a weight, and the parabola is that control's simplest
+    /// place). Leaving Conic drops the control and keeps the crown's height.
+    pub fn set_arch(&mut self, from: usize, to: usize) {
+        self.arch = to;
+        retype_arch(&mut self.spec, from, to);
+    }
+}
+
+/// What [`State::set_arch`] does to the form, apart from the menu's arch
+/// type: for the panel, which holds the form and the type apart.
+pub fn retype_arch(spec: &mut Spec, from: usize, to: usize) {
+    {
+        let (was, now) = (ARCHES[from].1 == ArchType::Conic, ARCHES[to].1 == ArchType::Conic);
+        let p = &mut spec.points;
+        if now && !was && p.len() == 2 {
+            let rise = spec.rise.unwrap_or_else(|| ArchType::Conic.default_rise(p[0].distance(p[1]) / 2.0));
+            let control = brickloft_core::curves::Control::over(p[0], p[1], rise, 1.0, DVec3::Z);
+            // (on the lattice as every dot is, where `snapped` would put it)
+            p.insert(1, (control.at - 0.5).round() + 0.5);
+            spec.weights = vec![1.0; 3];
+        } else if was && !now && p.len() == 3 {
+            // the crown of the curve as it was, over the middle of the feet
+            let w = spec.weights.get(1).copied().filter(|w| *w > 0.0).unwrap_or(1.0);
+            let middle = (p[0] + p[2]) / 2.0;
+            let crown = (p[1].z - middle.z) * w / (1.0 + w);
+            p.remove(1);
+            spec.weights.clear();
+            spec.rise = (crown > 0.5).then_some(crown.round());
+        }
+    }
+}
+
+impl State {
+
     /// The core's form for the menu's `menu`, with this form's points and
     /// arch type.
     pub fn form_for(&self, menu: Menu) -> Form {
         match menu {
             // An arch is its two feet; with a third point, the arc through
             // all three; with more, the smooth curve through them all.
+            // (A Conic arch is its two feet and its control between them.)
             Menu::Arch => match self.spec.points.len() {
                 0..=2 => Form::Arch(ARCHES[self.arch].1),
+                3 if ARCHES[self.arch].1 == ArchType::Conic => Form::Arch(ArchType::Conic),
                 3 => Form::Arc,
                 _ => Form::Spline,
             },
             Menu::Circle => Form::Circle,
-            Menu::Spline => Form::Spline,
-            Menu::Bezier => Form::Bezier,
+            Menu::Spline => if self.pulled { Form::Bezier } else { Form::Spline },
             Menu::Sphere => Form::Sphere,
             Menu::Revolve => Form::Revolve,
             Menu::Pyramid => Form::Pyramid,
@@ -2317,8 +2392,8 @@ impl State {
         if self.form == Menu::Cube {
             s.tube = false; // not offered for it, so never left on by the form before
         }
-        // a curve through an arch's points is open, whatever a spline left behind
-        if self.form == Menu::Arch && s.points.len() != 3 {
+        // a curve through an arch's points is open, whatever a spline left behind; and so is a Bézier curve, which offers no Closed
+        if (self.form == Menu::Arch && s.points.len() != 3) || s.form == Form::Bezier {
             s.closed = false;
         }
         s.cut = match self.cut {
@@ -2492,7 +2567,7 @@ impl State {
             Menu::Circle => Circle::axis_aligned(DVec3::ZERO, 1.0, self.spec.plane.min(2)).u,
             // along a mesh's longest side, which is the side its size is the length of
             Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| DVec3::AXES[(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze => DVec3::X,
+            Menu::Arch | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze => DVec3::X,
         }
     }
 
@@ -2646,7 +2721,7 @@ impl State {
             _ if p.is_empty() => {}
             // (a curve through points has no dot but its points)
             Menu::Arch if p.len() != 2 => {}
-            Menu::Spline | Menu::Bezier | Menu::Revolve => {}
+            Menu::Spline | Menu::Revolve => {}
             Menu::Arch => all.push((Handle::Rise, (p[0] + p[1]) / 2.0 + DVec3::Z * self.arch_rise())),
             Menu::Circle | Menu::Sphere | Menu::Pyramid => all.push((Handle::Radius, p[0] + self.radius_dir() * self.spec.radius)),
             // A mesh: one dot at the end of its longest side, for its size.
@@ -3166,7 +3241,7 @@ impl State {
                     self.spec.radius = snap(out.abs()).clamp(1.0, HANDLE_LIMIT);
                 }
                 // (the forms with a radius dot of their own; the others have none, and this is never asked of them)
-                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Furniture => {
+                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture => {
                     let out = (hit - self.spec.points[0]).dot(self.radius_dir());
                     self.spec.radius = snap(out.abs()).clamp(0.5, HANDLE_LIMIT);
                 }
@@ -3185,7 +3260,7 @@ impl State {
                     self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, HANDLE_LIMIT));
                 }
                 // (an arch on its two feet; no other form has a rise dot)
-                Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported => {
+                Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported => {
                     let mid = (self.spec.points[0] + self.spec.points[1]) / 2.0;
                     self.spec.rise = Some(snap(hit.z - mid.z).clamp(0.5, HANDLE_LIMIT));
                 }
@@ -3354,7 +3429,7 @@ mod tests {
 
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
-        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Bézier", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
+        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
         // each entry's form is under that entry again
         let mut state = State::new();
         for menu in Menu::OFFERED.into_iter().chain([Menu::Imported]) {
@@ -3414,6 +3489,37 @@ mod tests {
             assert!((0..3).all(|i| state.built.bricks.iter().any(|b| b.min[i] == lo[i]) && state.built.bricks.iter().any(|b| b.min[i] + b.ext[i] == hi[i])));
             assert!(!state.refresh(|| 0.0), "nothing changed, so nothing should rebuild");
         }
+    }
+
+    /// The Conic arch and Spline's Bézier mode (the user, 2026-11-18):
+    /// choosing Conic gives the arch its control over the middle, weight 1,
+    /// the parabola of the arch's height; leaving it drops the control and
+    /// keeps the crown's height; and a spline in its Bézier mode is the
+    /// core's Bézier curve, never closed.
+    #[test]
+    fn choosing_a_conic_arch_or_the_bezier_mode_keeps_the_dots() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        let feet = state.spec.points.clone();
+        let conic = ARCHES.iter().position(|a| a.1 == ArchType::Conic).unwrap();
+        state.set_arch(0, conic);
+        assert!(state.conic() && state.spec.points.len() == 3 && state.spec.weights == [1.0; 3] && state.full_spec().form == Form::Arch(ArchType::Conic));
+        assert_eq!((state.spec.points[0], state.spec.points[2]), (feet[0], feet[1]));
+        assert!(state.refresh(|| 0.0) && state.problem.is_none());
+        state.set_arch(conic, 0);
+        assert!(state.has_rise() && state.spec.points == feet && state.full_spec().form == Form::Arch(ArchType::Round));
+        // the Spline entry: through its points, or pulled towards them
+        state.form = Menu::Spline;
+        state.preset();
+        state.spec.closed = true;
+        state.pulled = true;
+        let pulled = state.full_spec();
+        assert!(pulled.form == Form::Bezier && !pulled.closed && Menu::of(Form::Bezier) == Menu::Spline);
+        state.load_spec(Spec { form: Form::Spline, ..pulled.clone() });
+        assert!(!state.pulled);
+        state.load_spec(pulled);
+        assert!(state.pulled && state.refresh(|| 0.0) && state.problem.is_none());
     }
 
     #[test]
@@ -3493,7 +3599,7 @@ mod tests {
     fn alt_click_adds_a_point_to_no_form_but_grass() {
         use brickloft_core::tree::Kind;
         let mut state = State::new();
-        for form in [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Furniture, Menu::Maze] {
+        for form in [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Furniture, Menu::Maze] {
             state.form = form;
             state.preset();
             assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{form:?}: {:?}", state.problem);

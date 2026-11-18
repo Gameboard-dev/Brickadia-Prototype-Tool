@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn an_arch_of_hedge_keeps_the_plain_archs_opening_and_is_hedge_on_every_face() {
-        for kind in [ArchType::Round, ArchType::Pointed, ArchType::Parabolic] {
+        for kind in [ArchType::Round, ArchType::Pointed, ArchType::Conic] {
             let (plain, hedge) = (build(&arch(kind, false)).unwrap(), build(&arch(kind, true)).unwrap());
             // the opening is the plain arch's to within a cell each way: measured above the hedge's bare foot
             let (was, is) = (opening(&plain, 8), opening(&hedge, 8));

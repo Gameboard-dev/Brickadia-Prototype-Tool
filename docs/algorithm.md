@@ -325,9 +325,21 @@ $`R = (64 + 16)/8 = 10`$, a flatter arc of a larger circle.
 The other arch kinds are formulas between the same feet (`arch` in
 `curves.rs`). A pointed arch is two arcs meeting at a point at the top,
 each centred on the line between the feet. A triangular arch is two straight
-sides. An elliptical arch is half an ellipse. A parabolic arch is
-$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: at
-the middle $`z = s`$, and at the feet, where $`x = \pm L/2`$, $`z = 0`$. A
+sides. An elliptical arch is half an ellipse. A conic arch is the
+three-point Bézier curve (see [Bézier](#bézier) below), from one foot to the
+other and pulled towards a control point between them, with the weight of
+the middle point as its one setting. At weight 1 it is a parabola, and with
+no control given (as an arch with two feet alone has) it is the parabola
+$`z = s\,(1 - (2x/L)^2)`$, where $`x`$ is the distance from the middle: its
+control is then $`2s`$ above the middle of the feet, since a three-point
+Bézier crowns at $`w H / (1 + w)`$ of its control's height $`H`$. This was
+the Parabolic type until 2026-11-18, when the conic took its place in the
+list. Under weight 1 the conic is part of an ellipse, and over 1 part of a
+hyperbola whose sides straighten towards a triangle; with the control where
+the feet's tangents meet and the weight the cosine of half the arc's angle,
+it is an exact arc of a circle. A high weight sharpens the crown but also
+straightens the sides, so it cannot make a Gothic point, which is two arcs:
+the Pointed type. A
 catenary arch is the shape of a hanging chain turned upside down,
 $`z = s - a\,(\cosh(x/a) - 1)`$. The number $`a`$ sets how sharply the chain
 curves, and no formula gives it directly from the rise, so the program finds
@@ -348,7 +360,9 @@ points are unevenly spread.
 
 ### Bézier
 
-A Bézier curve does not pass through its points. Each point pulls the curve
+A spline in its Bézier mode (the Spline form's **Curve** set to Bézier;
+saved as `form = spline pulled`) is a Bézier curve, which does not pass
+through its points. Each point pulls the curve
 towards itself, and the curve passes near them as a blend. Brickloft uses the
 rational form, with a weight $`w_i`$ for each point $`P_i`$
 (`rational_bezier` in `curves.rs`):
@@ -2510,7 +2524,7 @@ one cell outside the plain arch at the most, on any face, and the
 opening keeps its shape. Measured on arches 60 across, 10 thick and 12
 deep, the opening of a round arch is 46 wide and 25 high plain and 45 by
 25 as hedge, a pointed arch's 48 by 44 and 47 by 45, and a parabolic
-arch's 36 by 25 and 37 by 25.
+arch's (now the conic arch at weight 1) 36 by 25 and 37 by 25.
 
 The band is enlarged by that cell because of what was measured without
 it. Held inside the band itself, as a hedge's tufts are held inside its
