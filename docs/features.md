@@ -946,7 +946,7 @@ middle drags the walls' height. Ctrl + scroll resizes it too.
 | Texture | The walls |
 |---|---|
 | **none** | plain fitted walls: long sloped bricks round every ring, a few hundred to a few thousand bricks |
-| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall; walls under 8 thick are made 8 when hedge is chosen. |
+| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall; walls under 10 thick are made 10 when hedge is chosen. |
 | **bricks** | courses of bricks that run level along each wall and bend round the rings with it |
 | **cobblestone**, **planks**, **medallions** | the same patterns as on a floor, wrapped along each wall |
 

@@ -95,10 +95,14 @@ pub const USUAL_HEIGHT: f64 = 30.0;
 /// proportions.
 pub const USUAL_SIZE: (f64, f64) = (144.0, 5.0);
 /// The thickness a maze's walls are given when they become hedge, if they
-/// are thinner: two cells over the least a hedge can be ([`LEAST_HEDGE`]),
-/// which was where they started and looked thin beside the corridors
-/// (the user, 2026-11-18).
-pub const USUAL_HEDGE: f64 = LEAST_HEDGE + 2.0;
+/// are thinner: four cells over the least a hedge can be ([`LEAST_HEDGE`]).
+/// They started at the least and looked thin beside the corridors, and at
+/// 8 still did (the user, 2026-11-18). At 10 the usual maze's corridors
+/// are 14 wide between the clipped faces, and 15 or more at 99 places in
+/// 100 where the leaves stand out, against a player 13 wide; it is also
+/// the thickest the usual maze's hedge can be at single microbricks (12 is
+/// over [`walls::MOST_HEDGE`], and would be built at a coarser size).
+pub const USUAL_HEDGE: f64 = LEAST_HEDGE + 4.0;
 /// The least open width a corridor, or a cell between two spokes, may
 /// have, in cells. Under this the walls on either side are within a cell
 /// or two of touching and the fit of one runs into the other.
