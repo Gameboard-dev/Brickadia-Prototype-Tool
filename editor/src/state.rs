@@ -145,17 +145,27 @@ pub enum Cut {
 }
 
 /// What a brush does to grass's ground.
+///
+/// There were three: Push up, Push down and Flatten, the first two each
+/// with an intensity set on a slider before the click. The user made the
+/// two pushes one mode, which raises or lowers the ground by which way
+/// the mouse is dragged. A touch is saved as it was: its height, positive
+/// to raise and negative to lower, is the amount Push up and Push down
+/// kept there, so no save changes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
-    Up,
-    Down,
+    /// A touch made at height 0 where the grass is clicked, and raised
+    /// or lowered there as far as the mouse is dragged up or down (see
+    /// [`State::held_touch`]).
+    Elevation,
+    /// A touch that brings the ground to the height it has where it was
+    /// clicked.
     Flatten,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Brush {
     pub range: f64,
-    pub amount: f64,
     pub action: Action,
     /// whether a touch does all it does out to a narrow band at its edge (see `brickloft_core::tree::Sculpt`)
     pub sharp: bool,
@@ -172,13 +182,14 @@ pub use brickloft_core::spec::SHARP;
 impl Brush {
     /// What a touch made with this brush is kept as, in the place an
     /// added point keeps how far it was pulled: its range, what it does
-    /// (see [`FLATTENS`]), and its amount, or for a flattening touch the
-    /// `level` it flattens to.
+    /// (see [`FLATTENS`]), and `level`: for Elevation how far it raises
+    /// the ground (below 0, lowers it), for Flatten the height it
+    /// flattens to. A raising touch is kept as Push up kept one, and a
+    /// lowering one as Push down did.
     pub fn touch(&self, level: f64) -> DVec3 {
         let edge = if self.sharp { SHARP } else { 0.0 };
         match self.action {
-            Action::Up => DVec3::new(self.range, edge, self.amount),
-            Action::Down => DVec3::new(self.range, edge, -self.amount),
+            Action::Elevation => DVec3::new(self.range, edge, level),
             Action::Flatten => DVec3::new(self.range, edge + FLATTENS, level),
         }
     }
@@ -660,9 +671,16 @@ pub struct State {
     /// after each drag, move what was dragged to the best fit nearby
     pub auto_best: bool,
     /// The brush grass's ground is shaped with (see
-    /// `brickloft_core::tree::Sculpt`): how far it reaches, how much it
-    /// pushes, and what it does. Alt + click touches the ground with it.
+    /// `brickloft_core::tree::Sculpt`): how far it reaches and what it
+    /// does. Alt + click touches the ground with it.
     pub brush: Brush,
+    /// A touch of Elevation just made, while the mouse button is still
+    /// down: its number, and how far above its foot the grass was clicked.
+    /// It is raised or lowered by how far the cursor has risen or fallen
+    /// from there, and starts at 0 (see `drag_alone`). Forgotten when the
+    /// button is let go (`lib.rs`): after that the touch is dragged by its
+    /// dot, which stands at its height.
+    pub held_touch: Option<(usize, f64)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -907,7 +925,8 @@ impl State {
             bounds: None,
             floor_gap: 0.0,
             auto_best: false,
-            brush: Brush { range: 24.0, amount: 8.0, action: Action::Up, sharp: false },
+            brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
+            held_touch: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -2898,8 +2917,8 @@ impl State {
     /// [`State::drag`], for the one dot alone.
     fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
         // A touch on grass's ground is dragged straight up and down, which
-        // changes how much it pushes, or the height it flattens to. Where
-        // it is and how far it reaches stay as they are.
+        // changes how far it raises or lowers the ground, or the height it
+        // flattens to. Where it is and how far it reaches stay as they are.
         if let (Handle::Pull(i), true) = (handle, self.is_grass()) {
             let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
             // With Ctrl held it is a stroke: the brush is dragged over
@@ -2924,8 +2943,16 @@ impl State {
                 return;
             }
             let Some(up) = along_line(from + self.standing(), DVec3::Z, origin, dir) else { return };
+            // A touch of Elevation just made is held where the grass was
+            // clicked, not by its dot, which stands at its foot: it goes
+            // up or down by as far as the cursor has from the click. Taken
+            // from the dot, the first movement of the mouse would have
+            // raised the ground by the height of the grass clicked on,
+            // before the hand had gone either way. A dot taken hold of is
+            // where the cursor is, and is followed as it always was.
+            let grip = self.held_touch.filter(|(held, _)| *held == i).map_or(0.0, |(_, above)| above);
             let floor = from.z.floor() - from.z;
-            let amount = snap(up).clamp(-HANDLE_LIMIT, HANDLE_LIMIT);
+            let amount = snap(up - grip).clamp(-HANDLE_LIMIT, HANDLE_LIMIT);
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
@@ -3086,14 +3113,20 @@ impl State {
         // (where it was clicked, as it is in the form's own grid: on the ground, under the click)
         let at = into_grid(&self.spec, at) - self.standing();
         let on = DVec3::new(at.x.round(), at.y.round(), self.spec.points.first().map_or(0.0, |p| p.z));
-        // (kept as it is in the form before any turn, as all the form's points are)
-        let on = brickloft_core::spec::Turn::of(&self.spec.snapped()).back(on);
+        // (kept as it is in the form before any turn, as all the form's points are, and the click with it)
+        let turn = brickloft_core::spec::Turn::of(&self.spec.snapped());
+        let (on, clicked) = (turn.back(on), turn.back(at));
         // A touch of the brush as the panel has it. Flattening is to the
         // height the ground has where it was touched, as it is in the
         // games that have such a tool: touch a hilltop to make a terrace
         // at its height, or the flat beside a hill to level the hill's foot.
         let level = if self.brush.action == Action::Flatten { snap(brickloft_core::spec::grass_ground(&self.spec.snapped(), on)) } else { 0.0 };
         self.spec.pulls.push((on, self.brush.touch(level)));
+        // Elevation's touch starts at 0 and is dragged from where the
+        // grass was clicked, up to raise the ground or down to lower it.
+        // (A flattening touch is dragged by its dot, as it always was: it
+        // starts on the ground, where its dot is.)
+        self.held_touch = (self.brush.action == Action::Elevation).then_some((self.spec.pulls.len() - 1, clicked.z - on.z));
         // The brush stays the brush: the panel's sliders set what the next
         // touch will be, and change no touch already made. A touch just
         // made, or one dragged, used to become the one the sliders changed,
@@ -3114,6 +3147,8 @@ impl State {
     pub fn remove_pull_at(&mut self, which: usize) {
         if which < self.spec.pulls.len() {
             self.spec.pulls.remove(which);
+            // (a held touch's number would now name another)
+            self.held_touch = None;
         }
     }
 }
@@ -3602,12 +3637,17 @@ mod tests {
         state.usual_tree(Kind::Grass);
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let flat = state.bounds.unwrap().1[2];
-        // a touch of the brush where it is clicked: as wide and as strong as the brush is, and the ground is a hill there
+        // a touch of the brush where it is clicked: as wide as the brush is, at height 0, and raised as far as it is dragged up from the click
         // (a new lawn has cliffs at their middle setting, in the number a pine keeps its baubles in)
         assert_eq!(state.spec.tree.baubles, 2);
-        state.brush = Brush { range: 20.0, amount: 6.0, action: Action::Up, sharp: false };
-        let handle = state.add_pull(DVec3::new(10.5, 3.5, 2.0) + state.standing()).expect("grass could not be touched");
-        assert_eq!((state.spec.pulls[0].1, state.touched), (DVec3::new(20.0, 0.0, 6.0), None));
+        state.brush = Brush { range: 20.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+        let handle = state.add_pull(clicked).expect("grass could not be touched");
+        assert_eq!((state.spec.pulls[0].1, state.touched), (DVec3::new(20.0, 0.0, 0.0), None));
+        drag_from_click(&mut state, handle, clicked, 6.0);
+        assert_eq!(state.spec.pulls[0].1, DVec3::new(20.0, 0.0, 6.0));
+        // (the button let go: taken hold of again, the touch is dragged by its dot)
+        state.held_touch = None;
         // A sharp edge is the brush's, for touches still to be made: ticked, the touch already made is as it was, and the next has it (32 in its middle number, and 48 if it flattens).
         {
             let mut sharp = State::new();
@@ -3615,10 +3655,13 @@ mod tests {
             sharp.preset();
             sharp.usual_tree(Kind::Grass);
             sharp.refresh(|| 0.0);
-            sharp.brush = Brush { range: 12.0, amount: 9.0, action: Action::Up, sharp: false };
+            sharp.brush = Brush { range: 12.0, action: Action::Elevation, sharp: false };
+            // (each raised 9, as a drag up from the click raises it)
             sharp.add_pull(DVec3::new(-10.5, 0.5, 2.0) + sharp.standing()).unwrap();
+            sharp.spec.pulls[0].1.z = 9.0;
             sharp.brush.sharp = true;
             sharp.add_pull(DVec3::new(10.5, 0.5, 2.0) + sharp.standing()).unwrap();
+            sharp.spec.pulls[1].1.z = 9.0;
             sharp.brush.action = Action::Flatten;
             sharp.add_pull(DVec3::new(10.5, 0.5, 2.0) + sharp.standing()).unwrap();
             assert_eq!(sharp.spec.pulls.iter().map(|touch| (touch.1.x, touch.1.y)).collect::<Vec<_>>(), [(12.0, 0.0), (12.0, SHARP), (12.0, SHARP + FLATTENS)]);
@@ -3637,8 +3680,11 @@ mod tests {
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         assert!(state.bounds.unwrap().1[2] >= flat + 10, "{} high raised, {flat} flat", state.bounds.unwrap().1[2]);
         // pushed down beside it, a hollow in the hill; and flattened on its flank, a terrace at the height the flank had there
-        state.brush = Brush { range: 10.0, amount: 4.0, action: Action::Down, sharp: false };
-        state.add_pull(DVec3::new(16.5, 3.5, 2.0) + state.standing()).unwrap();
+        state.brush = Brush { range: 10.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(16.5, 3.5, 2.0) + state.standing();
+        let hollow = state.add_pull(clicked).unwrap();
+        drag_from_click(&mut state, hollow, clicked, -4.0);
+        state.held_touch = None;
         assert_eq!(state.spec.pulls[1].1, DVec3::new(10.0, 0.0, -4.0));
         state.brush.action = Action::Flatten;
         let flank = brickloft_core::spec::grass_ground(&state.spec, DVec3::new(2.0, 4.0, 0.5));
@@ -3646,8 +3692,10 @@ mod tests {
         assert!(flank > 2.0 && state.spec.pulls[2].1.y != 0.0 && (state.spec.pulls[2].1.z - flank).abs() <= 0.25, "{:?}, flank {flank}", state.spec.pulls[2]);
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         // a stroke: with Ctrl held, the cursor moved 30 cells along the ground leaves a row of the same touch, 0.4 of its range apart
-        state.brush = Brush { range: 10.0, amount: 3.0, action: Action::Up, sharp: false };
-        let begun = state.add_pull(DVec3::new(-20.5, -5.5, 2.0) + state.standing()).unwrap();
+        state.brush = Brush { range: 10.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(-20.5, -5.5, 2.0) + state.standing();
+        let begun = state.add_pull(clicked).unwrap();
+        drag_from_click(&mut state, begun, clicked, 3.0);
         let had = state.spec.pulls.len();
         state.lift = true;
         for step in 1..=60 {
@@ -3655,6 +3703,7 @@ mod tests {
             state.drag(begun, over + DVec3::Z * 200.0, -DVec3::Z, -DVec3::Z);
         }
         state.lift = false;
+        state.held_touch = None;
         let stroke = &state.spec.pulls[had - 1..];
         assert!(stroke.len() >= 13 && stroke.len() <= 17, "{} touches in a stroke of 60", stroke.len());
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
@@ -3673,6 +3722,65 @@ mod tests {
         // a kind that does not lie along a line has one dot again, and no added points
         state.usual_tree(Kind::Oak);
         assert_eq!((state.spec.points.len(), state.spec.pulls.len()), (1, 0));
+    }
+
+    /// The mouse dragged straight up or down from where the grass was
+    /// clicked (`clicked`, a place in the view), by `by`, while the button
+    /// is still down: seen from the side, the cursor's ray level with
+    /// where it is to be.
+    fn drag_from_click(state: &mut State, handle: Handle, clicked: DVec3, by: f64) {
+        let to = clicked + DVec3::Z * by;
+        let eye = DVec3::new(to.x, to.y - 300.0, to.z);
+        state.drag(handle, eye, (to - eye).normalize(), DVec3::Y);
+    }
+
+    /// Elevation, the one mode the lawn's brush raises and lowers the
+    /// ground with: a touch made at height 0, dragged down from where the
+    /// grass was clicked, lowers the ground there by as much, and dragged
+    /// up raises it. Saved as Push down and Push up saved one, with its
+    /// height negative or positive.
+    #[test]
+    fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
+        use brickloft_core::tree::Kind;
+        let mut state = State::new();
+        state.form = Menu::Plant;
+        state.preset();
+        state.usual_tree(Kind::Grass);
+        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+        let (lowest, highest) = state.bounds.unwrap();
+        let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
+        let flat = ground(&state);
+        state.brush = Brush { range: 14.0, action: Action::Elevation, sharp: false };
+        // clicked on the grass a cell and a half over the lawn's foot: a touch at height 0, which changes nothing
+        let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+        let handle = state.add_pull(clicked).unwrap();
+        assert_eq!(state.spec.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, 0.0))]);
+        assert_eq!(ground(&state), flat);
+        // the first small movement of the mouse is a small change, not the height of the grass clicked on
+        drag_from_click(&mut state, handle, clicked, 0.4);
+        assert!(state.spec.pulls[0].1.z.abs() <= 0.5, "{:?}", state.spec.pulls[0]);
+        // dragged down 5: the ground there is 5 lower, and the lawn's bricks go deeper than they did
+        drag_from_click(&mut state, handle, clicked, -5.0);
+        assert_eq!(state.spec.pulls[0].1, DVec3::new(14.0, 0.0, -5.0));
+        assert_eq!(ground(&state), flat - 5.0);
+        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+        assert!(state.bounds.unwrap().0[2] < lowest[2], "the ground was not lowered: {:?} then {:?}", lowest, state.bounds.unwrap().0);
+        // and on up, still holding the button: 7 above where it was clicked raises the ground 7
+        drag_from_click(&mut state, handle, clicked, 7.0);
+        assert_eq!((state.spec.pulls[0].1.z, ground(&state)), (7.0, flat + 7.0));
+        assert!(state.refresh(|| 0.0) && state.bounds.unwrap().1[2] > highest[2]);
+        // saved as a push up is, and read back the same; lowered, as a push down is
+        let text = brickloft_core::report::spec_text(&state.full_spec());
+        assert!(text.contains("\npulls = 11,4,0.5 > 14,0,7\n"), "{text}");
+        state.spec.pulls[0].1.z = -5.0;
+        let lowered = brickloft_core::report::parse_spec(&brickloft_core::report::spec_text(&state.full_spec())).unwrap();
+        assert_eq!(lowered.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, -5.0))]);
+        // let go, and taken hold of again by its dot, it follows the dot
+        state.held_touch = None;
+        let dot = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
+        let eye = DVec3::new(dot.x, dot.y - 300.0, dot.z - 2.0);
+        state.drag(handle, eye, DVec3::Y, DVec3::Y);
+        assert_eq!(state.spec.pulls[0].1.z, -7.0);
     }
 
     #[test]

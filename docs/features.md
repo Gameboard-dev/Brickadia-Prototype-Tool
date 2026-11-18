@@ -575,20 +575,27 @@ strip **Reach to each side** wide along its line; closed, it fills its
 outline. Its **Height** is the length of its blades. Its ground is shaped
 with a brush:
 
-- Choose **Push up**, **Push down** or **Flatten**, a **Range** and an
-  **Intensity**, then Alt + click on the grass. Each click is one touch.
+- Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
+  on the grass. Each click is one touch.
+- With **Elevation**, keep the button down and drag: up raises the ground
+  there and down lowers it, by as far as the cursor moves from where you
+  clicked. The touch keeps the height it has when you let go.
+- **Flatten** brings the ground to the height it has where you click.
 - **Sharp edge** makes the touch a table, a pit or a terrace with steep
   sides: it does all it does out to a narrow band at the edge of its
   range. It is a setting of the brush, for touches still to be made.
 - A touch leaves an orange dot. Drag it up or down to change how far it
-  pushes, or the level it flattens to. Alt + right-click takes it off.
-- The panel's sliders change the touch made or dragged last. **Next**
-  steps through the touches, and **New touches only** leaves them alone.
-- Flatten brings the ground to the height it has where you click.
-- Keep the button down after Alt + click and hold Ctrl to paint a stroke:
-  the same touch is made again every 0.4 of its range as you move.
+  raises or lowers the ground, or the level it flattens to. Alt +
+  right-click takes it off.
+- **Change a touch already made** puts the last touch in the panel, with
+  its **Height** (below 0 for a hollow), or for a flattening touch its
+  **Level**. **Next** steps through the touches, and **Done** goes back to
+  the brush's own settings.
+- After Alt + click, keep the button down and hold Ctrl as well to paint a
+  stroke: the same touch, at the height you dragged the first to, is made
+  again every 0.4 of its range as you move.
 - A patch takes 240 touches.
-- **Push down** goes below the lawn's own level. A hollow deeper than
+- **Elevation** dragged down goes below the lawn's own level. A hollow deeper than
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
@@ -596,8 +603,8 @@ with a brush:
   reaches below the floor it was laid on by the pond's depth, so raise it
   or set it on ground that deep.
 - **Raised ponds, with streams and waterfalls** lets a hollow on raised
-  ground hold water of its own. Push up a hill, push a hollow down into
-  its top, and dig another hollow beside the hill: the hollow on the
+  ground hold water of its own. Raise a hill, lower a hollow into its
+  top, and dig another hollow beside the hill: the hollow on the
   hill holds a pond as far below its rim as the lower pond is below the
   lawn, and a stream three cells wide steps down from it to the nearest
   water that stands lower. Each raised pond stands at its own height,

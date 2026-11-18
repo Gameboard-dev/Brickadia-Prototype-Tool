@@ -2674,6 +2674,17 @@ falls on the same curve from there to its edge, which leaves a level
 terrace with a bank that runs back into the hill. The touches are applied
 in the order they were made, as strokes are.
 
+In the editor both kinds of push are one mode of the brush, Elevation.
+Alt + click makes a touch with $`a = 0`$ where the grass was clicked, and
+dragging the mouse with the button down sets $`a`$ to how far the cursor
+has risen or fallen from the click: up for a hill, down for a hollow. The
+height is measured from the click and not from the touch's dot, which
+stands at the foot of the lawn, because the click is on top of the grass:
+measured from the dot, the first small movement would have raised a hill
+as tall as the blades. Push up and Push down, which came before, each had
+an amount set on a slider before the click, and kept it where Elevation
+keeps $`a`$, so a lawn saved with them reads the same.
+
 A touch may have a sharp edge. It then does all it does out to a band at
 the edge of its range, a fifth of the range wide and two cells at least,
 and falls away over that band on the same curve. Pushing up makes a

@@ -395,6 +395,8 @@ pub fn run_form(form: state::Menu, claude: bool) {
                     *handled = true;
                 }
                 Event::MouseRelease { button: MouseButton::Left, .. } => {
+                    // (a touch of the lawn's brush just made is let go of: taken hold of again, it is dragged by its dot)
+                    state.held_touch = None;
                     // a form only moved is the same form: there is no better fit to look for
                     if let (Some(handle), true) = (dragging.take().filter(|h| !matches!(h, Handle::Move | Handle::Slide(_) | Handle::Spin(_))), state.auto_best) {
                         state.snap_best(Some(handle));

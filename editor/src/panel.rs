@@ -1437,46 +1437,50 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// with a wide range do what strokes do, one at a time.
 fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usize>, s: &mut brickloft_core::spec::Spec, largest: f64) {
     use crate::state::{Action, Brush, SHARP};
-    ui.label("Shape the ground: Alt + click on the grass touches it with this brush. Keep the button down and hold Ctrl to paint a stroke of touches as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
+    ui.label("Shape the ground: Alt + click on the grass and, with the button still down, drag up to raise the ground there or down to lower it. Then hold Ctrl as well to paint a stroke of touches at that height as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
     let named = |action: Action| match action {
-        Action::Up => "Push up",
-        Action::Down => "Push down",
+        Action::Elevation => "Elevation",
         Action::Flatten => "Flatten",
     };
     // the touch being changed, if there is one: the sliders show it, and change it and the brush together
     let touch = touched.filter(|i| *i < s.pulls.len());
     if let Some(i) = touch {
         let by = s.pulls[i].1;
-        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else if by.z < 0.0 { Action::Down } else { Action::Up }, by.y >= SHARP);
-        if !Brush::flattens(by) {
-            brush.amount = by.z.abs();
-        }
+        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else { Action::Elevation }, by.y >= SHARP);
     }
     let was = *brush;
     helped(ui, help("grass_action"), |ui| {
         ComboBox::from_label("Brush").selected_text(named(brush.action)).show_ui(ui, |ui| {
-            for action in [Action::Up, Action::Down, Action::Flatten] {
+            for action in [Action::Elevation, Action::Flatten] {
                 ui.selectable_value(&mut brush.action, action, named(action));
             }
         })
         .response
     });
     helped(ui, help("grass_range"), |ui| ui.add(Slider::new(&mut brush.range, brickloft_core::tree::LEAST_RANGE..=largest.min(200.0)).logarithmic(true).step_by(1.0).text("Range")));
+    // A touch already made has its height or level here. A new one has
+    // none to set: Elevation's is how far the mouse is dragged, and
+    // Flatten's the height of the ground where it is clicked. (There was
+    // an Intensity slider for the pushes up and down, set before the
+    // click. With one Elevation mode the drag says how far, and which
+    // way, so the slider went.)
     let mut level = touch.map_or(0.0, |i| s.pulls[i].1.z);
-    if brush.action == Action::Flatten && touch.is_some() {
-        helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=largest.min(100.0)).step_by(0.5).text("Level")));
-    } else if brush.action != Action::Flatten {
-        helped(ui, help("grass_intensity"), |ui| ui.add(Slider::new(&mut brush.amount, 0.5..=largest.min(100.0)).logarithmic(true).step_by(0.5).text("Intensity")));
+    if touch.is_some() {
+        let most = largest.min(100.0);
+        match brush.action {
+            Action::Flatten => helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=most).step_by(0.5).text("Level"))),
+            Action::Elevation => helped(ui, help("grass_height"), |ui| ui.add(Slider::new(&mut level, -most..=most).step_by(0.5).text("Height"))),
+        };
     }
     // (A sharp edge is what makes a cliff under a level top: the easing
-    // brush is steepest half way out, `pi * intensity / (2 * range)`, which
-    // passes 45 degrees only where the intensity is two thirds of the range.)
+    // brush is steepest half way out, `pi * height / (2 * range)`, which
+    // passes 45 degrees only where the height is two thirds of the range.)
     helped(ui, help("grass_sharp"), |ui| ui.checkbox(&mut brush.sharp, "Sharp edge (a table or a pit with steep sides)"));
     if let Some(i) = touch {
         let was_level = s.pulls[i].1.z;
         if *brush != was || level != was_level {
-            // (made a flattening touch, it flattens to the height it had pushed to)
-            s.pulls[i].1 = brush.touch(level.max(0.0));
+            // (made a flattening touch, it flattens to the height it had raised the ground to, or to the floor if it had lowered it)
+            s.pulls[i].1 = brush.touch(if brush.action == Action::Flatten { level.max(0.0) } else { level });
         }
         ui.horizontal(|ui| {
             ui.label(format!("Changing touch {} of {}.", i + 1, s.pulls.len()));
