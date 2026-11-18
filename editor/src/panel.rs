@@ -838,7 +838,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let hedge = styles.len() + 2;
     // (the last, for the forms glass is laid on: see `brickloft_core::glass::suits`)
     let glassy = styles.len() + 3;
-    let glazes = arch || state.form == Menu::Cube || ball;
+    let glazes = arch || state.form == Menu::Cube || ball || state.form == Menu::Circle;
     let named = |choice: usize| match choice {
         0 => "none",
         1 => "stepping stones",
@@ -897,10 +897,15 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // panes a sheet at the middle of it, so a wall no thicker than the
         // pane leaves the frame flush with the glass: the slider is moved
         // up to the least that stands the frame proud on both faces (4 on
-        // a curve, whose panes are 2 thick; 3 on a box's, which are 1).
+        // a sphere or an arch, whose panes are 2 thick; 3 on a box's, which
+        // are 1; and a circle's depth to 3, its pane being 1 of them).
         s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
         if s.glass.is_some() {
-            s.thick = s.thick.max(if state.form == Menu::Cube { 3.0 } else { 4.0 });
+            match state.form {
+                Menu::Cube => s.thick = s.thick.max(3.0),
+                Menu::Circle => s.depth = s.depth.max(3),
+                _ => s.thick = s.thick.max(4.0),
+            }
         }
         if s.hedge {
             let (thick, deep) = brickloft_core::spec::hedge_size(s);
@@ -955,17 +960,25 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::{CURVED_FRAME, LEAST_FRAME, LEAST_PANE, MOST_FRAME, MOST_PANE};
-        helped(ui, help("glass_pane"), |ui| ui.add(Slider::new(&mut glass.pane, LEAST_PANE..=MOST_PANE).text("Pane size")));
-        helped(ui, help("glass_frame"), |ui| ui.add(Slider::new(&mut glass.frame, LEAST_FRAME..=MOST_FRAME).text("Frame width")));
-        // (said where it applies, since there the slider moves and the frame does not)
-        if !(state.form == Menu::Cube) && glass.frame < CURVED_FRAME {
-            ui.label(format!("A frame on a curved face is at least {CURVED_FRAME} wide."));
+        // (a dome's panes are as tall as they are wide, so it has the width alone)
+        helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
+        if !ball {
+            helped(ui, help("glass_height"), |ui| ui.add(Slider::new(&mut glass.height, LEAST_PANE..=MOST_PANE).text("Pane height")));
+        }
+        helped(ui, help("glass_post"), |ui| ui.add(Slider::new(&mut glass.post, LEAST_FRAME..=MOST_FRAME).text("Post width")));
+        helped(ui, help("glass_rail"), |ui| ui.add(Slider::new(&mut glass.rail, LEAST_FRAME..=MOST_FRAME).text("Rail width")));
+        // Said where it applies, since there the slider moves and the bar
+        // does not: a bar at an angle to the grid is 2 at the least (a
+        // dome's posts, an arch's rails, a circle's both).
+        let curved = (ball && glass.post < CURVED_FRAME) || (arch && glass.rail < CURVED_FRAME) || (state.form == Menu::Circle && glass.post.min(glass.rail) < CURVED_FRAME);
+        if curved {
+            ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
         }
         if ball {
             let named = |corners: i32| if corners == 8 { "Octagons" } else { "Hexagons" };
             helped(ui, help("glass_corners"), |ui| {
                 ComboBox::from_label("Panes").selected_text(named(glass.corners)).show_ui(ui, |ui| {
-                    // (in alphabetical order, as every list is to be)
+                    // (by their corners, six before eight: the two are a count, and alphabetical happens to agree)
                     ui.selectable_value(&mut glass.corners, 6, named(6));
                     ui.selectable_value(&mut glass.corners, 8, named(8));
                 })

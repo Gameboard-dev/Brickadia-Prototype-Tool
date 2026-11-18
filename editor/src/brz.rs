@@ -309,7 +309,10 @@ fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: 
         // to 10, kept in the fourth byte of the brick's colour, 5
         // unless said; 6 is the 0.6 asked for. Whether more is more
         // see-through or less on glass is not something the writer's
-        // source says.
+        // source says; the user, who has looked in the game, says 0 is
+        // opaque and 10 fully clear (2026-11-18), the reading this was
+        // chosen by. A glazed form's panes are written by it too (see
+        // `brickloft_core::glass::intensity`).
         // Ice is the same glass at 3: by the reading that makes water's
         // 6 a transparency of 0.6, half as see-through.
         // A dressed pine's baubles, tinsel and star are the game's metallic material, and its lights the glowing one.

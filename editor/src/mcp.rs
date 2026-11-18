@@ -1339,13 +1339,15 @@ mod tests {
         let mut state = State::new();
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
-        let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 2, 8, 60] } }), || 0.0).unwrap());
-        assert_eq!(state.spec.glass, Some(Glass { pane: 12, frame: 2, corners: 8, clear: 60 }));
-        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("12,2,8,60"), Mode::Pattern, crate::paint::palette("glass")));
+        let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8, 60] } }), || 0.0).unwrap());
+        assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, clear: 60 }));
+        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("12,20,2,3,8,60"), Mode::Pattern, crate::paint::palette("glass")));
+        // its glass drawn seen through, in the glass's colour
+        assert_eq!(state.waters()[0].map(|w| w.0), Some(crate::paint::palette("glass")[1]));
         assert!(state.built.shades.contains(&PANE) && state.built.shades.len() == state.built.bricks.len());
         // the first few values alone, the rest as glass starts out
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [24] } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].0.glass, Some(Glass { pane: 24, ..Glass::USUAL }));
+        assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::USUAL }));
         // taken off, it is the plain dome in the plain colour
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "none" } }), || 0.0).unwrap();
         assert_eq!((state.forms()[0].0.glass, state.forms()[0].1.mode), (None, Mode::Solid));

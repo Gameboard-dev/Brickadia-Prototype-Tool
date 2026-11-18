@@ -433,10 +433,11 @@ impl Setting for Stones {
     }
 }
 
-/// Glass: how wide its panes are, how wide its bars, how many corners a
-/// dome's panes have, and how see-through the glass is. Numbers only, so
-/// the first chooses nothing: what is left out is as glass starts out
-/// ([`Glass::USUAL`]), and `glass = 24` is panes 24 across in the usual frame.
+/// Glass: how wide and how tall its panes are, how wide its posts and its
+/// rails, how many corners a dome's panes have, and how see-through the
+/// glass is. Numbers only, so the first chooses nothing: what is left out
+/// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
+/// wide and as tall as usual, in the usual frame.
 impl Setting for Glass {
     const KEY: &'static str = "glass";
     const LEAST: usize = 1;
@@ -444,8 +445,10 @@ impl Setting for Glass {
         Ok(Glass::USUAL)
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.whole("pane", &mut self.pane)?;
-        v.whole("frame", &mut self.frame)?;
+        v.whole("width", &mut self.width)?;
+        v.whole("height", &mut self.height)?;
+        v.whole("post", &mut self.post)?;
+        v.whole("rail", &mut self.rail)?;
         v.whole("corners", &mut self.corners)?;
         v.whole("transparency", &mut self.clear)
     }
