@@ -3,7 +3,7 @@
 The state of phase 5 ("Fixes and organisation") on the branch `fixes`,
 written on 2026-11-18. Phase 5 is complete: every item below is done,
 and the main branch (the glass texture, the glazed box) is merged in.
-Tests pass at the last commit: core 298, editor 163 (the baseline at
+Tests pass at the last commit: core 299, editor 163 (the baseline at
 7544fff was 269 and 154). What is left is the user's judgement of the
 pictures, and two optional items from the audits.
 
@@ -23,14 +23,16 @@ pictures, and two optional items from the audits.
 | 6. The Bézier merge | 372c1c2 | `ArchType::Conic` in place of Parabolic, through `curves::arch` with a `Control` (two feet alone: the parabola of the rise). `Form::Bezier` stays in the core as Spline's Bézier mode, saved `form = spline pulled`; `bezier` and `arch parabolic` are refused as `ReadError::Moved`. The editor's Spline entry has a Curve list (`State::pulled`); the Arch list a Conic with a weight slider (`State::set_arch`). |
 | Docs for item 5, and the MCP test | c13e9b5 | features.md's Category and Kind lists and a Potted section; mcp.md's `pot`; README. `a_plant_in_a_pot_asked_for_as_furniture_is_told_where_it_went`. |
 | Spline dots (asked for by the user) | e789dcf | When a drag of a spline's dot ends, each span longer than 24 along the curve gets dots on the curve (`State::fill_spline`), up to 64. The curve moves 0.68 of a cell at most. Not in the Bézier mode, nor from MCP. |
+| The oak's shelf (the user, on the pictures) | 38b0b86, 3b908d1 | The shelf was at the top of the trunk, where it divides, not at its foot. The oak's limbs left from the trunk's axis, five each under half its width, with a collar three quarters of it, so the trunk was cut off level round them a cell and a half to two wide. Each limb's first point now moves out until its outer side is flush with the trunk's top, and the collar starts at the trunk's own size; the crown is grown as before. Test `a_trunk_runs_into_its_limbs_with_no_ledge_where_it_divides`, seen failing on the oak at six of nine sizes and girths. The foot is as 5b79a1b left it. A trunk drawn in under its fork was tried and made a bottle. |
+| Footpath as stepping stones (the user, on the pictures) | 9e5b792 | Separate stones, gap 3, middles about 9 apart (stones about 22 cells), laid on the corridors held 3 cells off the hedge's footprint (edges 4.5 from it). The way through, marked, is its stones in the strip's colour, with no strip. Test `a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_every_corridor`. |
 | Merges of main | e4e124b, a80c33c | The glass texture, the colour wheel's id, blend bricks, the glazed box and culling. Saves stay at version 3, with the glass line. |
 
 ## Left to do
 
-1. **The user's judgement of the pictures** (listed below): the trunks,
-   the oak's foot at several sizes, the hedge maze at 10 and its
-   footpath, the Conic arch at four weights and a spline in its Bézier
-   mode.
+1. **The user's judgement of the pictures** (listed below): the oak's
+   top where it divides, at three sizes, and the footpath of separate
+   stones; and from before, the Conic arch at four weights and a spline
+   in its Bézier mode.
 2. Optional, from the audits: `Spec::made` in place of Randomize's mark in
    `weights` (audit-editor 4), and the ten-value mosaic line
    (audit-core 12).
@@ -65,7 +67,18 @@ pictures, and two optional items from the audits.
 - `furniture::Field::Cover` is gone with the trellis.
 - The maze's wider gaps come from a larger radius, not fewer rings.
 
+## The user's answers (2026-11-18)
+
+- The reed heads in the landscape's dark brown are acceptable.
+- Fungi stays hidden in the Category list until it has kinds.
+- There is no separate Bare pot kind: Plant "None" in a pot, basket or
+  box stays the way to have one bare.
+
 ## Where the plan was wrong or vague
+
+- The user's "a shelf where the trunk ends" was read as the trunk's
+  foot, and 838b6a2 and 5b79a1b reworked the foot. The shelf was where
+  the trunk ends and the branching begins.
 
 - plants.md §6.3 says the palm's foot after the fix is 1.1 to 1.4 times
   half way up. Measured on the continuous solid it is still about 1.6
@@ -79,7 +92,15 @@ pictures, and two optional items from the audits.
 
 ## Pictures
 
-Phase 5's later pictures are in
+The last ones, in
+`C:\Users\megatron\AppData\Local\Temp\claude\87d1e8c6141648d5\f1fd3b12-bc8a-48db-aa4f-333e943895ec\scratchpad\fixes3\pics\`,
+in their own colours: oak-whole-{before,after}.png,
+oak-fork-{usual,small,large}-{before,after}.png (the trunk's top from
+the side and a little below); maze-path-{above,angle,close}-{before,after}.png
+(no floor) and maze-path-floor-way-{above,angle,close}-{before,after}.png
+(a floor and the way through marked). The specs are in `fixes3\specs`.
+
+Phase 5's earlier pictures are in
 `C:\Users\megatron\AppData\Local\Temp\claude\87d1e8c6141648d5\f1fd3b12-bc8a-48db-aa4f-333e943895ec\scratchpad\fixes2\pics\`,
 each in its own colours (`palette:`): maze-plain.png,
 maze-hedge-before-thick8.png, maze-hedge-after-thick10.png;
