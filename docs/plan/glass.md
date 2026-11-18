@@ -417,6 +417,72 @@ stay cubes alone; a box glazed as one window is held to 3 through as the
 round window is; the round window's layout is right; and a greenhouse's
 upright walls will come from the arch's pillars.
 
+## Stained glass (planned)
+
+The user asked on 2026-11-18 for stained glass to be a mode of the Glass
+texture, not the furniture window the plan had. A **Glass** drop-down
+offers **Plain** (as built) and **Stained**. Every glazed form gains it: a
+round window becomes a rose window, a box's faces stained panels, a dome a
+stained-glass ceiling, a greenhouse a stained arcade. The furniture kind
+"Stained-glass window" is dropped from phase 7.
+
+### Lead round each piece, as real stained glass
+
+In stained glass the lead runs round each piece of glass, wherever two
+colours meet, and is not a grid laid over the colours. The user chose this
+over a grid. A stained form is therefore laid in two steps: first a
+picture of coloured regions on the form's face, then lead a cell or two
+wide along every edge between two regions and round the form's rim. The
+bar and pane sizes of plain glass set the lead's width and the smallest
+piece; the Mode 1 rule (each cell lead or glass by its middle) holds.
+
+### A subject where the face is flat; a mosaic where it is curved
+
+The user ruled that stained glass has a subject, a picture, wherever the
+face is flat, and that a curved face cannot carry one and falls back to a
+mosaic.
+
+| Face | Stained glass |
+|---|---|
+| A box's faces, a round window (Circle), the filled arch window | a **subject** |
+| A dome, a sphere, a greenhouse's curved roof | a **mosaic** |
+
+- **Mosaic:** irregular pieces of glass (a Voronoi division of the face,
+  as the stepping-stones pattern divides the ground, sized from the pane
+  size), each one colour drawn by the seed from the form's set. It needs
+  no picture, so it can be built in phase 7.
+- **Subject:** a picture reduced to the form's colours, each region of one
+  colour a piece of glass, the lead along their edges. The picture comes
+  from a picture file the user gives (as the paintings from picture
+  files, phase 7), or from a prompt to the local image model (phase 9),
+  with random preset prompts as the paintings have, so that a flat stained
+  form always has a subject. Until phase 9, a flat stained form given no
+  picture uses the mosaic.
+- **Size:** the old plan's tiers stay as a floor on the detail. A window
+  too small for its subject to read, under about 12 cells across, is one
+  colour a pane; the subject is drawn from about 24 across.
+
+### Colours
+
+Stained starts in a jewel set: ruby, cobalt, emerald and amber glass, with
+dark grey lead. More sets come with the seed, as for every texture.
+
+### The arched window
+
+The tall window with a square lower part and an arched head is a filled
+shape, which the Arch form, a band, is not. It comes from two planned
+changes to the Arch: its legs to the floor (architecture.md Part 2) and a
+**Filled** setting that fills the area between the legs and under the
+curve. A filled, glazed arch with legs is then the arched window, its head
+built by the Arch's own code as the user asked, and in Stained mode it has
+a subject. Both changes are phase 7.
+
+### The Tiffany lamp
+
+The Tiffany lamp stays a furniture kind, but its shade's glass is laid by
+the same stained-glass code, as a mosaic on its curved shade, so the two
+look alike.
+
 ## Mode 2: handover
 
 The user's words for the second way to build the frame: "Uses N brick

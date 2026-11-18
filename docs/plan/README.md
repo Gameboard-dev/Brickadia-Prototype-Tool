@@ -45,6 +45,7 @@ Work done alongside the phases, at the user's request:
 | The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
 | Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
 | Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
+| Stained glass as a mode of the Glass texture, in place of the furniture window | Planned: mosaic in phase 7, subjects from prompts in phase 9 | see [glass.md](glass.md) |
 
 Waiting on the user:
 
@@ -277,6 +278,12 @@ from a blueprint, these stand.
     ([victorian-mansion.md](victorian-mansion.md) §7.4).
 
 ### The stained-glass window
+
+> **Superseded on 2026-11-18.** The user moved stained glass into the
+> Glass texture as a **Stained** mode, with lead round each piece, a
+> subject on flat faces and a mosaic on curved ones; the arched window is a
+> filled, glazed Arch with legs. See [glass.md](glass.md), "Stained glass".
+> What follows is the furniture design it replaces, kept for its research.
 
 The user asked for the window as a furniture item. This replaces the
 `Form::Window` of architecture.md §4.2, whose head was shaped by the
@@ -722,7 +729,9 @@ Answered on 2026-11-18, before phase 5 began:
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
-   - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
+   - Stained glass as a Glass mode (mosaic; subjects from picture files),
+     the Arch's Filled setting for the arched window, the Tiffany lamp,
+     chandeliers, four-poster beds.
    - The Staircase, with its spiral.
 8. **Prefab paste** with the list of missing bricks.
    - Then aligned grids stage 1: the mesh converter turns its grid to suit
