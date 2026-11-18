@@ -203,7 +203,8 @@ pub fn run_form(form: state::Menu, claude: bool) {
         }
     };
     let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())).collect();
-    let shape_of = |look: u16| shape_marked(look, false);
+    // (a closure that captures nothing, so `move` copies it into the frame loop, where the brick being carried in from the bar is drawn)
+    let shape_of = move |look: u16| shape_marked(look, false);
     let mut own_tiles = tiles::Tiles::default();
     let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from
@@ -721,7 +722,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
             });
             let look = carried.map(|(cell, ..)| brickloft_core::special::look(&cell));
             if carried_mesh.as_ref().map(|m| m.0) != look {
-                carried_mesh = look.map(|look| (look, Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), material::BrickMaterial::default())));
+                carried_mesh = look.map(|look| (look, Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())));
             }
             if let (Some((_, mesh)), Some((_, at, [r, g, b, _], room))) = (carried_mesh.as_mut(), carried) {
                 let shown = if room { Instances { transformations: vec![at], colors: Some(vec![Srgba::new_opaque(r, g, b)]), ..Default::default() } } else { Instances::default() };
