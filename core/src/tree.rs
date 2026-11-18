@@ -82,8 +82,6 @@ pub enum Kind {
     Petunia,
     /// a stand of bulrushes or of plumed reeds
     Reeds,
-    /// a patch or strip of grass over ground that can be raised
-    Grass,
     /// a slender white-barked tree with fine hanging twigs
     Birch,
     /// a weeping willow
@@ -118,8 +116,6 @@ pub enum Category {
     Fungi,
     /// cacti and succulents
     Succulent,
-    /// grass, which is to become the Landscape form's
-    Grass,
 }
 
 impl Category {
@@ -132,7 +128,6 @@ impl Category {
             Category::Potted => "Potted",
             Category::Fungi => "Fungi",
             Category::Succulent => "Cacti & succulents",
-            Category::Grass => "Grass",
         }
     }
 }
@@ -148,8 +143,6 @@ enum Grow {
     /// grown straight and laid along its line, or each of several lines:
     /// a hedge, or a stand of reeds (see `Model::grown`)
     Along,
-    /// not grown here: laid out cell by cell in [`crate::grass`]
-    Laid,
 }
 
 /// One kind of plant: everything about it but the code that grows it.
@@ -190,7 +183,7 @@ pub struct Plant {
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 24] = {
+pub const PLANTS: [Plant; 23] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -217,11 +210,7 @@ pub const PLANTS: [Plant; 24] = {
         row(Kind::Petunia, "petunia", Flower, (60, 26, 40), (3, 80), (20.0, 26.0), 11, false, Plain(petunia)),
         // a stand of reeds' spread is half its width; its length is apart, as a hedge's is
         Plant { along: true, ..row(Kind::Reeds, "reeds", Bush, (60, 24, 35), (1, 120), (84.0, 10.0), 12, false, Along) },
-        // Grass's height is its blades', and its spread how far it reaches
-        // to each side of its line (short and thick: a lawn; longer and
-        // thinner, rough grass). Its count is how far below it water
-        // stands, 0 for none. Short, so under a dozen cells is allowed.
-        Plant { along: true, least_height: 3.0, ..row(Kind::Grass, "grass", Grass, (70, 3, 30), (0, 40), (5.0, 20.0), 13, false, Laid) },
+        // (no kind has 13, which grass had: it is the Landscape form, `crate::grass`)
         row(Kind::Birch, "birch", Tree, (60, 8, 35), (3, 9), (130.0, 34.0), 14, true, Broadleaf { habit: &BIRCH, fallen: false }),
         row(Kind::Willow, "willow", Tree, (60, 5, 45), (3, 9), (100.0, 58.0), 15, true, Broadleaf { habit: &WILLOW, fallen: false }),
         row(Kind::DatePalm, "datepalm", Tree, (60, 34, 10), (8, 60), (120.0, 40.0), 16, true, Plain(date_palm)),
@@ -245,8 +234,8 @@ pub const PLANTS: [Plant; 24] = {
 
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 24] = {
-    let mut kinds = [(Kind::Pine, ""); 24];
+pub const KINDS: [(Kind, &str); 23] = {
+    let mut kinds = [(Kind::Pine, ""); 23];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -355,8 +344,8 @@ impl Tree {
         self.girth.clamp(GIRTH.0, GIRTH.1) as f64 / 100.0
     }
 
-    /// The least a plant of a kind may be tall, in cells. Grass is short;
-    /// under a dozen cells nothing else has room for a stem with anything on it.
+    /// The least a plant of a kind may be tall, in cells: under a dozen
+    /// cells nothing has room for a stem with anything on it.
     pub fn least_height(kind: Kind) -> f64 {
         kind.plant().least_height
     }
@@ -812,8 +801,6 @@ impl Model {
                     }
                 }
             }
-            // (grass is not grown: it is laid out, cell by cell, in `crate::grass`)
-            (Grow::Laid, _) => {}
         }
         // grown standing on the origin; moved to where it stands, on the
         // floor of the cell its point is in
@@ -3402,14 +3389,13 @@ mod tests {
 
     /// `PLANTS[kind as usize]` is the kind's own row, so that `Kind::plant`
     /// may look a kind up by its number; each kind's word and salt is its
-    /// own; and the kinds that grow along a line are the ones `Grow::Along` or
-    /// `Grow::Laid` grows.
+    /// own; and the kinds that grow along a line are the ones `Grow::Along` grows.
     #[test]
     fn every_kind_has_its_own_row() {
         for (i, plant) in PLANTS.iter().enumerate() {
             assert_eq!(plant.kind as usize, i, "{:?}", plant.kind);
             assert_eq!(PLANTS.iter().filter(|p| p.word == plant.word || p.salt == plant.salt).count(), 1, "{:?}", plant.kind);
-            assert_eq!(plant.along, matches!(plant.grow, Grow::Along | Grow::Laid), "{:?}", plant.kind);
+            assert_eq!(plant.along, matches!(plant.grow, Grow::Along), "{:?}", plant.kind);
         }
         assert_eq!(KINDS.map(|k| k.0), PLANTS.map(|p| p.kind));
         assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree)), "only a tree has a trunk, and every tree has one");
@@ -3692,8 +3678,7 @@ mod tests {
     /// from the tree are. Checked against all the parts, one by one.
     #[test]
     fn the_bucket_grid_agrees_with_asking_every_part() {
-        // (but grass, which is laid out and has no parts: see `crate::grass`)
-        for (kind, name) in KINDS.into_iter().filter(|(kind, _)| *kind != Kind::Grass) {
+        for (kind, name) in KINDS {
             let spec = small(kind, 4);
             let tree = Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius);
             let (lo, hi) = tree.bounds();
@@ -4240,11 +4225,15 @@ mod tests {
     #[test]
     fn a_plant_is_the_same_bricks_on_any_number_of_threads() {
         use crate::par::Threads;
-        for kind in [Kind::Oak, Kind::Willow, Kind::Grass, Kind::Bed] {
+        for kind in [Kind::Oak, Kind::Willow, Kind::Bed] {
             let spec = small(kind, 3);
             let (one, many) = (crate::spec::build_with(&spec, true, Threads::ONE).unwrap(), crate::spec::build_with(&spec, true, Threads::forced(5)).unwrap());
             assert_eq!((&one.bricks, &one.shades), (&many.bricks, &many.shades), "{kind:?}");
         }
+        // and a lawn, which is the Landscape form's
+        let lawn = Spec { form: Form::Landscape, points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], radius: 12.0, rise: Some(5.0), ..Spec::default() };
+        let (one, many) = (crate::spec::build_with(&lawn, true, Threads::ONE).unwrap(), crate::spec::build_with(&lawn, true, Threads::forced(5)).unwrap());
+        assert_eq!((&one.bricks, &one.shades), (&many.bricks, &many.shades), "a lawn");
     }
 
     /// How far a trunk reaches from its middle at a height: the least and the most of eight ways round.

@@ -331,7 +331,7 @@ fn order(members: &[Member], boxes: &[Option<Box3>]) -> Vec<usize> {
 
 /// Whether a form is a patch of grass, which gives way to every other form (see [`order`]).
 fn is_grass(spec: &Spec) -> bool {
-    spec.form == crate::spec::Form::Tree && spec.tree.kind == crate::tree::Kind::Grass
+    spec.form == crate::spec::Form::Landscape
 }
 
 /// How far from its bricks a form can matter to a join with blend `k`, in

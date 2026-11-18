@@ -42,7 +42,7 @@
 
 use crate::par::Threads;
 use crate::shapes::{CellBrick, CUBE};
-use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, Tree, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
+use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
 
 /// The parts a lawn has besides those every plant has
 /// ([`crate::tree::TRUNK`] to [`crate::tree::STONE`], which for a lawn are
@@ -60,6 +60,75 @@ pub const FOAM: u8 = 13;
 
 /// The most [`Lay::cliffs`] may be.
 pub const MOST_CLIFFS: i32 = 3;
+
+/// The deepest water may stand under a lawn ([`Grass::water`]).
+pub const MOST_WATER: i32 = 40;
+
+/// How tall a lawn's blades are and how far it reaches to each side of its
+/// line when nothing says: short and thick, a lawn. Longer and thinner,
+/// rough grass.
+pub const USUAL_SIZE: (f64, f64) = (5.0, 20.0);
+
+/// The shortest a lawn's blades may be, in cells: under the dozen a plant
+/// must be, since a blade is a column with a sloped tip.
+pub const LEAST_HEIGHT: f64 = 3.0;
+
+/// A Landscape form's own settings: the lawn, its water, its ground and
+/// what Randomize last made of it. Its blades' length is the form's
+/// `rise`, its reach to each side of its line the form's `radius`, its
+/// outline the form's points (`closed` filled, `protrude` with sharp
+/// corners) and the touches of its brush the form's `pulls`.
+///
+/// Until 2026-11-18 a lawn was the Plant form's grass, and these were kept
+/// in fields of the form meant for other things: the blades' density in
+/// a tree's fullness, the water in its count, the cliffs in a pine's
+/// baubles, raised ponds in `tube`, reeds in `depth` less one, a frozen
+/// pond in `fill`, and blades walked through in a tree's extras, inverted
+/// (docs/plan/audit-editor.md, finding 4). Each needed a comment where it
+/// was read, and a lawn made a hedge carried its water along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grass {
+    /// which lawn: any number, each other blades and stones on the same ground
+    pub seed: u64,
+    /// how thickly the blades grow, 0 to 100
+    pub thick: i32,
+    /// how far the blades lean downwind, 0 to 100
+    pub lean: i32,
+    /// how far below the lawn water stands, 0 for none, to [`MOST_WATER`]
+    pub water: i32,
+    /// how readily steep ground is a cliff, 0 for never to [`MOST_CLIFFS`]
+    pub cliffs: i32,
+    /// whether a hollow on raised ground holds a pond of its own, with a stream and falls from it
+    pub raised: bool,
+    /// how thickly reeds stand round the water, 0 to 10
+    pub reeds: i32,
+    /// whether its water is written as ice in the game
+    pub frozen: bool,
+    /// whether its blades are written to be walked through in the game
+    pub passable: bool,
+    /// Randomize: how thickly it plants, 0 to 100
+    pub foliage: i32,
+    /// Randomize: which landscape it made last, 0 for none yet
+    pub landscape: u64,
+    /// Randomize: which way its fall faces, in degrees round from the x
+    /// axis, or -1 until the first press, which takes the view's. Kept so
+    /// that another press composes for the same view (the user, 2026-11-18).
+    pub facing: i32,
+}
+
+impl Default for Grass {
+    fn default() -> Grass {
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1 }
+    }
+}
+
+impl Grass {
+    /// The same settings, each within what it may be: a lawn read from a
+    /// file or sent by another program may say anything.
+    pub fn clamped(self) -> Grass {
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, ..self }
+    }
+}
 
 /// How steep the ground is, as rise over run, where grass gives way to
 /// bare soil and where soil gives way to rock, for each setting of
@@ -749,8 +818,8 @@ impl<'a> Change<'a> {
 impl Ground {
     /// The ground of the grass `lay` describes, standing at `base` and
     /// reaching `spread` to each side of its line.
-    pub fn new(tree: &Tree, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> Ground {
-        Ground::after(None, tree, base, spread, lay, threads).0
+    pub fn new(grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> Ground {
+        Ground::after(None, grass, base, spread, lay, threads).0
     }
 
     /// [`Ground::new`], made from `kept` if that is a ground of the same
@@ -766,13 +835,13 @@ impl Ground {
     /// the water comes out as it was, the cells are still only those the
     /// touch reaches; if not, every cell is worked out, though only those
     /// the touch reaches have another height to begin from.
-    fn after(kept: Option<Ground>, tree: &Tree, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> (Ground, [[i32; 2]; 2]) {
+    fn after(kept: Option<Ground>, grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> (Ground, [[i32; 2]; 2]) {
         let spread = spread.max(LEAST_SPREAD);
         let stand = DVec3::new(base.x, base.y, base.z.floor());
         let run = Run::new(lay);
         let covered = |p: DVec3| run.distance(p) <= spread || (lay.closed && run.holds(p));
         let sculpted = |p: DVec3| ground(&lay.mounds, p);
-        let seed = seed_of(tree);
+        let seed = seed_of(grass);
         let site = Site::of(base, spread, lay, seed);
         let (low, high) = run.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
         // (one cell more each way than the lawn reaches: a column of soil goes down to meet its neighbours, which it must know the height of)
@@ -1064,8 +1133,8 @@ impl Ground {
 }
 
 /// The numbers a lawn's blades, stones and reeds are thrown by.
-fn seed_of(tree: &Tree) -> u32 {
-    tree.seed as u32 ^ 0x9A55
+fn seed_of(grass: &Grass) -> u32 {
+    grass.seed as u32 ^ 0x9A55
 }
 
 /// A direction, any at all, evenly, from two numbers of 0 to 1.
@@ -1745,22 +1814,22 @@ impl std::fmt::Debug for Model {
 }
 
 impl Model {
-    /// The lawn `tree` and `lay` describe, standing at `base`, its
+    /// The lawn `grass` and `lay` describe, standing at `base`, its
     /// blades `height` tall, reaching `spread` to each side of its line,
     /// in bricks no longer than `longest`.
     ///
     /// Made from what was kept of the lawn's last build, where there is
     /// one (see [`kept`]): the same bricks in the same order as
     /// [`Model::fresh`] makes from nothing, for less work.
-    pub fn new(tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        let site = Site::of(base, spread, lay, seed_of(tree));
-        kept::with(&site, |lawn| Model::laid(lawn, tree, base, height, spread, lay, longest, threads))
+    pub fn new(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        let site = Site::of(base, spread, lay, seed_of(grass));
+        kept::with(&site, |lawn| Model::laid(lawn, grass, base, height, spread, lay, longest, threads))
     }
 
     /// [`Model::new`], from nothing kept and keeping nothing: what a lawn
     /// is, by which the keeping is checked.
-    pub fn fresh(tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        Model::laid(&mut kept::Lawn::default(), tree, base, height, spread, lay, longest, threads)
+    pub fn fresh(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        Model::laid(&mut kept::Lawn::default(), grass, base, height, spread, lay, longest, threads)
     }
 
     /// The lawn, with `lawn` holding what was kept of its last build
@@ -1768,13 +1837,13 @@ impl Model {
     /// lawn and this is it: from nothing, `lawn` is empty, every cell of
     /// the ground is worked out and every tile laid.
     #[allow(clippy::too_many_arguments)]
-    fn laid(lawn: &mut kept::Lawn, tree: &Tree, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        let tree = tree.clamped();
-        let height = height.max(Tree::least_height(tree.kind));
-        let seed = seed_of(&tree);
+    fn laid(lawn: &mut kept::Lawn, grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
+        let grass = grass.clamped();
+        let height = height.max(LEAST_HEIGHT);
+        let seed = seed_of(&grass);
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
-        let (gap, lean, downwind) = (3.4 - 1.9 * tree.fullness as f64 / 100.0, tree.bend as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
+        let (gap, lean, downwind) = (3.4 - 1.9 * grass.thick as f64 / 100.0, grass.lean as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
         let site = Site::of(base, spread, lay, seed);
         if lawn.site.as_ref() != Some(&site) {
             *lawn = kept::Lawn::default();
@@ -1794,7 +1863,7 @@ impl Model {
         // (dropped before the ground is taken, which the model has a hold of: with nobody else holding it, the ground is changed where it lies and not copied)
         lawn.last = None;
         let before = lawn.ground.take().map(|ground| Arc::try_unwrap(ground).unwrap_or_else(|held| (*held).clone()));
-        let (mut ground, redone) = Ground::after(before, &tree, base, spread, lay, threads);
+        let (mut ground, redone) = Ground::after(before, &grass, base, spread, lay, threads);
         // The reeds. The tufts one may stand at are kept, and asked again
         // only in the cells whose ground was worked out again; which of
         // them do stand is settled over the whole lawn each time, in the

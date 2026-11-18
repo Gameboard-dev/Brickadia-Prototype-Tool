@@ -164,10 +164,10 @@ pub struct Landscape {
 /// and cliffs.
 pub fn settings(lawn: &Spec) -> Spec {
     let mut lawn = lawn.clone();
-    lawn.tube = true;
-    lawn.tree.baubles = lawn.tree.baubles.max(2);
-    if lawn.tree.count <= 0 {
-        lawn.tree.count = 3;
+    lawn.grass.raised = true;
+    lawn.grass.cliffs = lawn.grass.cliffs.max(2);
+    if lawn.grass.water <= 0 {
+        lawn.grass.water = 3;
     }
     lawn
 }
@@ -197,7 +197,15 @@ pub fn fall_of(ground: &Ground) -> Option<i32> {
 /// settings are not read. The same on any machine and any number of
 /// threads: the ground it looks at is ([`Ground`]), and the rest is one
 /// run of numbers.
-pub fn compose(lawn: &Spec, seed: u64) -> Landscape {
+///
+/// `facing` is the way the fall is to face, in degrees round from the x
+/// axis: the way the editor's view looks, so that its fall faces the
+/// camera (the user's request, docs/plan/plants.md §5.3.1). Uphill is
+/// that way, so the table is beyond the fall and its cliff faces back.
+/// The first tries keep within 25 degrees of it and the later ones go
+/// round, so a patch with room one way only still gets its fall. `None`
+/// leaves the way to the seed.
+pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
     let lawn = settings(lawn);
     let flat = Spec { pulls: Vec::new(), ..lawn.clone() }.snapped();
     let none = Landscape { pulls: Vec::new(), ponds: 0, fall: None, tries: 0 };
@@ -207,10 +215,10 @@ pub fn compose(lawn: &Spec, seed: u64) -> Landscape {
     if patch.cells < 1.0 {
         return none;
     }
-    let water = flat.tree.count.max(1) as f64;
+    let water = flat.grass.water.max(1) as f64;
     let mut best: Option<Landscape> = None;
     for tries in 0..TRIES {
-        let (touches, ponds) = laid_out(&patch, water, seed, tries);
+        let (touches, ponds) = laid_out(&patch, water, seed, tries, facing);
         // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
         let half = |v: f64| (v * 2.0).round() / 2.0;
         let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 }, half(touch.amount)))).collect();
@@ -228,7 +236,7 @@ pub fn compose(lawn: &Spec, seed: u64) -> Landscape {
 }
 
 /// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
-fn laid_out(patch: &Patch, water: f64, seed: u64, tries: u32) -> (Vec<Touch>, usize) {
+fn laid_out(patch: &Patch, water: f64, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
     let u = patch.cells.sqrt();
     // (the fall from numbers of its own, one run for each try; the rest from one run whatever the try, so that a second try moves the fall and leaves the hills)
     let mut fall = Numbers::new(seed, 1 + tries as u64);
@@ -237,7 +245,10 @@ fn laid_out(patch: &Patch, water: f64, seed: u64, tries: u32) -> (Vec<Touch>, us
     // Which way is uphill: any way at first, and after two tries with a
     // higher table, round by a little over a third of a turn each try,
     // which goes through every side of a patch that has room one way only.
-    let turn = TAU * Numbers::new(seed, 0x51DE).next() + (tries.saturating_sub(2) as f64) * 2.4;
+    // Or, facing the camera, near its way first and round it after.
+    let seeded = TAU * Numbers::new(seed, 0x51DE).next() + (tries.saturating_sub(2) as f64) * 2.4;
+    const AROUND: [f64; TRIES as usize] = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0];
+    let turn = facing.map_or(seeded, |facing| (facing as f64 + AROUND[tries as usize % AROUND.len()]).to_radians());
     let up = DVec2::from_angle(turn);
     let across = DVec2::new(-up.y, up.x);
     let (low, high) = patch.reach(up);

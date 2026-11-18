@@ -53,6 +53,12 @@ pub enum Form {
     /// 1 point, the foot of its trunk: the tree `tree` describes, `rise`
     /// tall and reaching `radius` to each side
     Tree,
+    /// 2 or more points, the line or outline it lies along (or 1, a strip
+    /// along x): the lawn `grass` describes, its blades `rise` tall,
+    /// reaching `radius` to each side of its line, over ground its `pulls`
+    /// shape (see [`crate::grass`]). Grass was a kind of `Tree` until
+    /// 2026-11-18, when the user made it a form of its own.
+    Landscape,
     /// 1 point, its middle: the furniture `furniture` describes, filling
     /// the box a `Cube` of the same `radius` and `stretch` would fill
     Furniture,
@@ -67,7 +73,7 @@ pub enum Form {
 }
 
 /// Every form, the arch standing for all its types.
-pub const FORMS: [Form; 13] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Bezier, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Furniture, Form::Maze, Form::Imported];
+pub const FORMS: [Form; 14] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Bezier, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported];
 
 /// How automatic mode chooses a form's brick size (see `build_upright`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +152,8 @@ impl Form {
             Form::Cube => ("cube", 1, Budget, true),
             // (a bush or a flower is a tree of another kind)
             Form::Tree => ("tree", 1, FinestAllowed, false),
+            // (laid out cell by cell and its bricks exactly, as when it was a plant)
+            Form::Landscape => ("landscape", 1, FinestAllowed, false),
             Form::Furniture => ("furniture", 1, Always1, false),
             Form::Maze => ("maze", 1, Finest, false),
             Form::Imported => ("imported", 1, Budget, false),
@@ -240,8 +248,8 @@ pub struct Spec {
     /// Which grid the form is on. Forms with the same number share a grid:
     /// they are turned and moved together, and kept clear of each other.
     pub on_grid: u32,
-    /// The touches of a brush on a lawn's ground (grass, the `Tree` form
-    /// of kind `Grass`): where each touched, and its range, what it does
+    /// The touches of a brush on a lawn's ground (the `Landscape` form):
+    /// where each touched, and its range, what it does
     /// and its amount (see `grass_touches`). `pull_reach` is the range of
     /// a touch saved without one.
     ///
@@ -286,6 +294,8 @@ pub struct Spec {
     pub hedge: bool,
     /// Which tree a `Form::Tree` is (see [`crate::tree`]). Other forms take no notice of it.
     pub tree: crate::tree::Tree,
+    /// Which lawn a `Form::Landscape` is (see [`crate::grass`]). Other forms take no notice of it.
+    pub grass: crate::grass::Grass,
     /// Which furniture a `Form::Furniture` is (see [`crate::furniture`]). Other forms take no notice of it.
     pub furniture: crate::furniture::Furniture,
     /// Which maze a `Form::Maze` is (see [`crate::maze`]). Other forms take no notice of it.
@@ -327,6 +337,7 @@ impl Default for Spec {
             carve: false,
             hedge: false,
             tree: crate::tree::Tree::of(crate::tree::Kind::Pine),
+            grass: crate::grass::Grass::default(),
             furniture: crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase),
             maze: crate::maze::Maze::default(),
             import: crate::mesh::Import { colours: crate::mesh::form::USUAL_COLOURS, ..crate::mesh::Import::default() },
@@ -385,10 +396,10 @@ pub const MOST_POINTS: usize = 64;
 pub const MOST_TOUCHES: usize = 240;
 
 impl Spec {
-    /// Whether this is a patch of grass, the one form whose added points
-    /// (`pulls`) are read: they are the touches of the brush on its ground.
+    /// Whether this is a lawn, the one form whose added points (`pulls`)
+    /// are read: they are the touches of the brush on its ground.
     pub fn is_grass(&self) -> bool {
-        self.form == Form::Tree && self.tree.kind == crate::tree::Kind::Grass
+        self.form == Form::Landscape
     }
 }
 
@@ -1618,13 +1629,19 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             // (a plant with no line takes no more room for one)
             let (long, wide) = if lay.run.is_empty() { (reach, reach) } else { ((run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach) };
             check_size(&[long, wide, height as i64 + 8])?;
-            // Grass is laid out and not fitted (see `crate::grass`): it comes with its bricks, as furniture does.
-            if spec.tree.kind == crate::tree::Kind::Grass {
-                return Ok((Solid::Grass(crate::grass::Model::new(&spec.tree, foot, height, spread, &lay, spec.max_ext, threads)), path));
-            }
             let tree = std::sync::Arc::new(crate::tree::Model::laid(&spec.tree, foot, height, spread, &lay));
             let (lo, hi) = tree.bounds();
             volume(Field::Tree(tree), lo, hi, path)
+        }
+        // A lawn is laid out and not fitted (see `crate::grass`): it comes with its bricks, as furniture does.
+        Form::Landscape => {
+            let foot = need()?[0];
+            let (height, spread) = (spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius);
+            let (lay, path) = tree_lay(spec, foot)?;
+            let reach = (spread + height / 2.0) as i64 + 8;
+            let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+            check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8])?;
+            Ok((Solid::Grass(crate::grass::Model::new(&spec.grass, foot, height, spread, &lay, spec.max_ext, threads)), path))
         }
         Form::Revolve => {
             let p = need()?;
@@ -2359,7 +2376,8 @@ fn fit_layer(
 pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), BuildError> {
     use crate::tree::{Kind, Lay, Tree};
     let level = |p: DVec3| DVec3::new(p.x, p.y, foot.z);
-    if !Tree::lies_along(spec.tree.kind) {
+    let grass = spec.form == Form::Landscape;
+    if !grass && !Tree::lies_along(spec.tree.kind) {
         // (a cherry's `closed`, which a tree has no other use for, is whether its fallen petals lie under it)
         return Ok((Lay { closed: spec.tree.kind == Kind::Cherry && spec.closed, ..Lay::default() }, Vec::new()));
     }
@@ -2373,12 +2391,13 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
         if spec.protrude { through } else { catmull_rom(&through, closed)? }
     };
     let closed = spec.closed && spec.points.len() > 2;
-    let grass = spec.tree.kind == Kind::Grass;
-    let mounds = if grass { grass_touches(spec, foot) } else { Vec::new() };
-    // (grass: water stands `count` below it, 0 for none; and `depth`, which a plant has no other use for, is how thickly reeds stand round it: one more than so many tenths, since a depth is 1 at least)
-    let water = (grass && spec.tree.count > 0).then(|| -(spec.tree.count as f64));
-    // (and its `baubles`, which only a pine has otherwise, is how readily its steep ground is a cliff)
-    let lay = Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water, reeds: ((spec.depth - 1).clamp(0, 10) as f64) / 10.0, levels: if grass && spec.tube { 2 } else { 1 }, cliffs: if grass { spec.tree.baubles.clamp(0, crate::grass::MOST_CLIFFS) as u8 } else { 0 }, mounds };
+    // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
+    let lay = if grass {
+        let lawn = spec.grass.clamped();
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, mounds: grass_touches(spec, foot) }
+    } else {
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
+    };
     Ok((lay, path))
 }
 
@@ -2403,8 +2422,7 @@ fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
 /// solid is.
 pub fn plant(spec: &Spec) -> Option<std::sync::Arc<crate::tree::Model>> {
     let spec = spec.snapped();
-    // (nor grass, which is laid out and has no such solid: see `lawn`)
-    if spec.form != Form::Tree || spec.grain > 1 || spec.tree.kind == crate::tree::Kind::Grass {
+    if spec.form != Form::Tree || spec.grain > 1 {
         return None;
     }
     let foot = *spec.points.first()?;
@@ -2420,14 +2438,14 @@ pub fn plant(spec: &Spec) -> Option<std::sync::Arc<crate::tree::Model>> {
 /// As [`plant`] is for the other plants, and for the same askers: what a
 /// brick of a lawn is made of in the game's file goes by its part.
 pub fn lawn(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Model>> {
-    if spec.form != Form::Tree || spec.tree.kind != crate::tree::Kind::Grass {
+    if spec.form != Form::Landscape {
         return None;
     }
     let spec = spec.snapped();
     let foot = *spec.points.first()?;
     let (lay, _) = tree_lay(&spec, foot).ok()?;
-    let height = spec.rise.unwrap_or(crate::tree::Tree::usual_size(spec.tree.kind).0);
-    Some(crate::grass::Model::new(&spec.tree, foot, height, spec.radius, &lay, spec.max_ext, Threads::available()))
+    let height = spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0);
+    Some(crate::grass::Model::new(&spec.grass, foot, height, spec.radius, &lay, spec.max_ext, Threads::available()))
 }
 
 /// The ground under the lawn a spec describes, without its bricks: how
@@ -2435,13 +2453,13 @@ pub fn lawn(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Model>> {
 /// runs (see [`crate::grass::Ground`]). `None` for a spec that is no
 /// patch of grass. A millisecond or two, where the bricks are several.
 pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
-    if spec.form != Form::Tree || spec.tree.kind != crate::tree::Kind::Grass {
+    if spec.form != Form::Landscape {
         return None;
     }
     let spec = spec.snapped();
     let foot = *spec.points.first()?;
     let (lay, _) = tree_lay(&spec, foot).ok()?;
-    Some(crate::grass::Ground::new(&spec.tree.clamped(), foot, spec.radius, &lay, Threads::available()))
+    Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
 /// How high the ground of a patch of grass is at a place, over the floor

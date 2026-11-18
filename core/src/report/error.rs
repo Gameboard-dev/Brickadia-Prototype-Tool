@@ -63,6 +63,10 @@ pub enum ReadError {
     /// [`crate::spec::MOST_POINTS`] and [`crate::spec::MOST_TOUCHES`]):
     /// found once every line is read.
     TooMany { what: &'static str, found: usize, most: usize },
+    /// A word that named something which is now elsewhere or gone: grass,
+    /// which is the Landscape form, and the like. `now` says where it is,
+    /// so that a tool that sends the old word is told what to send.
+    Moved { line: usize, setting: &'static str, word: String, now: &'static str },
 }
 
 impl ReadError {
@@ -78,7 +82,8 @@ impl ReadError {
             | ReadError::NotAPull { line, .. }
             | ReadError::PullsOffGrass { line }
             | ReadError::OutOfRange { line, .. }
-            | ReadError::Mesh { line, .. } => Some(*line),
+            | ReadError::Mesh { line, .. }
+            | ReadError::Moved { line, .. } => Some(*line),
             ReadError::TooMany { .. } => None,
         }
     }
@@ -128,10 +133,11 @@ impl fmt::Display for ReadError {
                 Ok(())
             }
             ReadError::NotAPull { text, .. } => write!(f, "pulls: expected a point, then >, then how far it moves, not `{text}`"),
-            ReadError::PullsOffGrass { .. } => write!(f, "pulls: only grass takes added points, as the touches of its brush; no other form has them any more"),
+            ReadError::PullsOffGrass { .. } => write!(f, "pulls: only a landscape takes added points, as the touches of its brush; no other form has them any more"),
             ReadError::OutOfRange { setting, field, text, low, high, .. } => write!(f, "{} is `{text}`, and it is from {low} to {high}", place(setting, field)),
             ReadError::Mesh { error, .. } => write!(f, "import: {error}"),
             ReadError::TooMany { what, found, most } => write!(f, "a form takes at most {most} {what}, and this one has {found}"),
+            ReadError::Moved { setting, word, now, .. } => write!(f, "{setting} `{word}` is no longer one: {now}"),
         }
     }
 }

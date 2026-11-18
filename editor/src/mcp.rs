@@ -604,7 +604,7 @@ fn rounded(p: DVec3) -> [f64; 3] {
     p.to_array().map(|v| (v * 1000.0).round() / 1000.0)
 }
 
-/// Refuses added points on any form but grass, where they are the touches
+/// Refuses added points on any form but a lawn, where they are the touches
 /// of its brush. They were removed from every other form, which they pulled
 /// out of shape, because they gave bad results there (and a save of another
 /// form with any is refused: see `ReadError::PullsOffGrass`).
@@ -612,7 +612,7 @@ fn lawn_only(spec: &Spec) -> Result<(), String> {
     if spec.is_grass() {
         Ok(())
     } else {
-        Err("only grass (form tree, kind grass) takes added points, as the touches of its brush on the ground; no other form has them".into())
+        Err("only a lawn (form landscape) takes added points, as the touches of its brush on the ground; no other form has them".into())
     }
 }
 
@@ -841,8 +841,13 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let form = crate::state::Menu::of(spec.form);
             // (a form given no size is the size the editor starts one at: see `state::usual_sizes`)
             crate::state::usual_sizes(form, &mut spec, |key| settings.contains_key(key));
-            // (and a hedge, reeds or grass given no line and no length lies three times as long as it reaches to a side, as `State::lay_tree` lays it)
-            if form == crate::state::Menu::Plant && brickloft_core::tree::Tree::lies_along(spec.tree.kind) && !settings.contains_key("stretch") && spec.points.len() < 2 {
+            // (and a hedge, reeds or a lawn given no line and no length lies three times as long as it reaches to a side, as `State::lay_tree` lays it)
+            let along = match form {
+                crate::state::Menu::Plant => brickloft_core::tree::Tree::lies_along(spec.tree.kind),
+                crate::state::Menu::Landscape => true,
+                _ => false,
+            };
+            if along && !settings.contains_key("stretch") && spec.points.len() < 2 {
                 spec.stretch.x = brickloft_core::tree::HEDGE_LENGTH;
             }
             if form == crate::state::Menu::Imported && spec.import.name.is_empty() {
@@ -966,19 +971,28 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         }
         "randomize_lawn" => {
             let at = index(&forms)?;
-            if !(forms[at].0.form == brickloft_core::spec::Form::Tree && forms[at].0.tree.kind == brickloft_core::tree::Kind::Grass) {
-                return Err("that form is not a patch of grass: Randomize makes a landscape of a lawn".into());
+            let lawn = &forms[at].0;
+            if lawn.form != brickloft_core::spec::Form::Landscape {
+                return Err("that form is not a landscape: Randomize makes a landscape of a lawn (form `landscape`)".into());
             }
+            // (each from the lawn's own settings, where the last press left them, if not given)
             let seed = match arguments.get("seed") {
-                None | Some(Value::Null) => state.landscape + 1,
+                None | Some(Value::Null) => lawn.grass.landscape + 1,
                 Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
             };
             let density = match arguments.get("foliage") {
-                None | Some(Value::Null) => state.foliage as i64,
+                None | Some(Value::Null) => lawn.grass.foliage as i64,
                 Some(given) => given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?,
+            };
+            let facing = match arguments.get("facing") {
+                None | Some(Value::Null) => None,
+                Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
             };
             if at > 0 {
                 state.activate(at - 1);
+            }
+            if let Some(facing) = facing {
+                state.spec.grass.facing = facing;
             }
             let made = state.randomize_lawn(seed, density as i32)?;
             // (every plant is built before the workspace is told: Claude is given brick counts and boxes, which a plant still waiting has none of)
@@ -988,7 +1002,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let names = brickloft_core::tree::KINDS;
             let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
             let mut told = workspace(state);
-            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
+            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
             return Ok(told.to_string());
         }
         other => return Err(format!("Unknown tool: {other}")),
@@ -1068,7 +1082,10 @@ mod tests {
     fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
         let mut state = State::new();
         let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
-        apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+        // (grass is no plant any more: it is told where a lawn is now)
+        let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap_err();
+        assert!(refused.contains("form = landscape"), "{refused}");
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
         let said: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 7, "foliage": 40 }), || 0.0).unwrap()).unwrap();
         let made = &said["landscape"];
         let plants = made["plants"].as_array().unwrap();
@@ -1076,8 +1093,12 @@ mod tests {
         assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 9.0)));
         // every plant is in the workspace told, built: the lawn first, then a form for each
         let forms = said["forms"].as_array().unwrap();
-        let built = forms.iter().filter(|form| form["settings"]["tree"].as_str().is_some_and(|tree| !tree.starts_with("grass")) && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
-        assert!(forms[0]["settings"]["tube"] == "true" && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
+        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
+        // (its raised ponds on: the sixth of its own settings)
+        let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
+        assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
+        // its fall faces the view: the camera's heading, rounded to 5 degrees, kept in the lawn for the next press
+        assert!(made["facing"].as_i64().is_some_and(|facing| facing % 5 == 0), "{made}");
         // the same seed again: the same landscape, its plants in place of the last ones and no more forms than before
         let again: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 7, "foliage": 40 }), || 0.0).unwrap()).unwrap();
         assert!(again["landscape"]["plants"] == made["plants"] && again["landscape"]["plants_replaced"] == plants.len() && again["forms"].as_array().unwrap().len() == forms.len());
@@ -1497,11 +1518,11 @@ mod tests {
             ("remove_pull_point", json!({ "index": 0, "added_point": 0 })),
         ] {
             let refused = apply(&mut state, tool, &arguments, || 0.0).unwrap_err();
-            assert!(refused.starts_with("only grass"), "{tool}: {refused}");
+            assert!(refused.starts_with("only a lawn"), "{tool}: {refused}");
             assert_eq!(state.forms(), now, "{tool} changed the workspace");
         }
-        // On grass they are the touches of its brush: one added, made to push further, and taken off.
-        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": "grass" } }), || 0.0).unwrap();
+        // On a lawn they are the touches of its brush: one added, made to push further, and taken off.
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "landscape" } }), || 0.0).unwrap();
         let foot = state.spec.points[0];
         let touched = said(apply(&mut state, "add_pull_point", &json!({ "index": 0, "at": foot.to_array(), "pulled_by": [12, 0, 3], "reach": 6 }), || 0.0).unwrap());
         assert_eq!(touched["forms"][0]["added_points"], json!([{ "at": rounded(foot), "pulled_by": [12.0, 0.0, 3.0] }]));

@@ -97,6 +97,7 @@ pub fn spec_text(spec: &Spec) -> String {
     line("mosaic", spec.mosaic.as_ref().map_or("none".into(), fields::write));
     line("tree", fields::write(&spec.tree));
     line("bloom", fields::write(&spec.tree.bloom));
+    line("grass", fields::write(&spec.grass));
     line("furniture", fields::write(&spec.furniture));
     line("maze", fields::write(&spec.maze));
     line("import", fields::write(&spec.import));
@@ -223,6 +224,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 spec.tree = crate::tree::Tree { bloom, ..fields::read(value, line)? };
             }
             "bloom" => spec.tree.bloom = fields::read(value, line)?,
+            "grass" => spec.grass = fields::read(value, line)?,
             "furniture" => spec.furniture = fields::read(value, line)?,
             "maze" => spec.maze = fields::read(value, line)?,
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
@@ -337,13 +339,14 @@ mosaic = {values}
                 carve: true,
                 hedge: true,
                 tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true } },
+                grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135 },
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
-            // grass, the one form with added points: the touches of its brush, sharp, flattening and lowering
-            Spec { form: Form::Tree, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), tree: crate::tree::Tree::of(crate::tree::Kind::Grass), pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
+            // a lawn, the one form with added points: the touches of its brush, sharp, flattening and lowering
+            Spec { form: Form::Landscape, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), grass: crate::grass::Grass { raised: true, cliffs: 3, facing: 0, ..Default::default() }, pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default() }, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, rise: Some(24.0), tree: crate::tree::Tree { seed: 4, fullness: 80, bend: 15, extras: true, bloom: crate::tree::Bloom { flower: crate::tree::Flower::WaterLily, tilt: 90, turn: 359, stem: false, fallen: true }, ..crate::tree::Tree::of(crate::tree::Kind::Flower) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(0.0, 2.0, 30.0)], radius: 30.0, stretch: DVec3::new(0.6, 0.15, 1.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 12345678901234567890, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) }, ..Spec::default() },
@@ -425,13 +428,13 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         assert_eq!(String::from(fails("form = teapot")), teapot.to_string());
     }
 
-    /// Every setting as a version-2 save writes it, read into a literal
+    /// Every setting as a version-3 save writes it, read into a literal
     /// `Spec` and written back to the same text. A round trip alone would
     /// not notice two values swapped in both the writer and the reader:
     /// this pins each value to its place. Every number here differs from
     /// its neighbours, so a value read into the wrong place shows.
     #[test]
-    fn every_setting_is_read_from_its_place_in_a_version_2_line() {
+    fn every_setting_is_read_from_its_place_in_a_version_3_line() {
         let text = "form = arch catenary
 points = -7.5,0.5,0.5; 8.5,0.5,3
 weights = 1; 2.5
@@ -466,6 +469,7 @@ hedge = true
 mosaic = bricks,3,1,2,41,0,50,1,40,30,0,0
 tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55
 bloom = gerbera,35,250,1,0
+grass = 31,72,18,6,2,1,7,1,0,44,5,135
 furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0
 maze = grid,11,9,3,9876543210987654321,200,2,1,0
 import = 0123456789abcdef.glb,x,blocks,9,21,14
@@ -506,6 +510,7 @@ stones = 6.5,1.5,0.25,99
             hedge: true,
             mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, uneven: [40, 30] }),
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false } },
+            grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135 },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false },
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
@@ -516,7 +521,7 @@ stones = 6.5,1.5,0.25,99
         // A lawn's touches, from their own place: an arch has none, since
         // only grass takes added points. Each is where it touched, `>`,
         // then its range, what it does and its amount.
-        let lawn = parse_spec("form = tree\ntree = grass\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2").unwrap();
+        let lawn = parse_spec("form = landscape\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2").unwrap();
         assert_eq!(lawn.pulls, vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(20.0, 32.0, -4.0)), (DVec3::new(0.5, 0.5, 0.5), DVec3::new(9.0, 16.0, 2.0))]);
         assert!(spec_text(&lawn).contains("\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2\n"));
         // the twelfth value of a mosaic is planks' grooves and the sunk mortar of cobblestone and bricks
@@ -538,14 +543,17 @@ stones = 6.5,1.5,0.25,99
         let refused = parse_spec(&format!("form = spline\npoints = {}", points(most + 1))).unwrap_err().to_string();
         assert!(refused.contains(&format!("at most {most} points")), "{refused}");
         let pulled = |form: &str, n: usize| parse_spec(&format!("pulls = {}\n{form}", pulls(n)));
-        // (grass's line after its pulls: the limit is grass's all the same)
-        assert!(pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES).is_ok() && pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES + 1).is_err());
+        // (the lawn's form after its pulls: the limit is the lawn's all the same)
+        assert!(pulled("form = landscape", crate::spec::MOST_TOUCHES).is_ok() && pulled("form = landscape", crate::spec::MOST_TOUCHES + 1).is_err());
+        // and grass is no plant: it is the Landscape form, and the reader says so
+        let grass = parse_spec("form = tree\ntree = grass").unwrap_err().to_string();
+        assert!(grass.contains("form = landscape"), "{grass}");
         // one added point on any other form is refused, naming its line; none at all is what every other form's save has
         for form in ["form = spline", "form = sphere", "form = circle", "form = arch round", "form = cube", "form = revolve", "form = tree\ntree = hedge", "form = tree\ntree = reeds", "form = tree"] {
             assert_eq!(pulled(form, 1), Err(ReadError::PullsOffGrass { line: 1 }), "{form}");
             assert_eq!(pulled(form, 0).map(|spec| spec.pulls.len()), Ok(0), "{form}");
         }
-        assert_eq!(pulled("form = sphere", 1).unwrap_err().to_string(), "line 1: pulls: only grass takes added points, as the touches of its brush; no other form has them any more");
+        assert_eq!(pulled("form = sphere", 1).unwrap_err().to_string(), "line 1: pulls: only a landscape takes added points, as the touches of its brush; no other form has them any more");
     }
 
 }

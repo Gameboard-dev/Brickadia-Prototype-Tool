@@ -2648,7 +2648,9 @@ any outline. It is a surface. Under the blades is a skin of soil two
 cells thick in a colour of its own, so that a patch set on a floor leaves
 no gap and a hill is closed on top. Under a hill there is nothing.
 
-Grass is the one plant that is not fitted. A lawn is a height field with
+A lawn is the Landscape form, with settings of its own
+(`grass::Grass`): it was a kind of plant until 2026-11-18, and kept its
+settings in fields meant for other forms. It is not fitted. A lawn is a height field with
 things standing on it: the ground has one height at each place, so every
 brick can be written down from that height, as a bookcase's are from its
 size (section 7.12). It was first grown as the other plants are, soil,
@@ -2967,13 +2969,20 @@ order:
 | Mounds | one for every 6,000 cells, from 1 to 7 |
 
 Each hill, pond and mound is set at the place, of twelve tried, that is
-furthest from everything already there. The fall is placed first, and
-which way is uphill comes from the seed.
+furthest from everything already there. The fall is placed first. Uphill
+is the way the editor's view looks when Randomize is first pressed,
+rounded to 5 degrees, so the table is beyond the fall and its cliff faces
+the camera (the user's request, docs/plan/plants.md §5.3.1). The lawn
+keeps that facing, and every later press composes for it. Over MCP it can
+be given; with none, which way is uphill comes from the seed.
 
 The ground is then made, which takes a millisecond or two, and looked
 at. If no stream on it comes down six cells or more, the fall is
 composed again, up to ten times: with a higher table, then turned to
-face another way, then smaller. Each try uses the seed and the number of
+face another way, then smaller. Facing a view, the tries turn by 0, +25,
+-25, +50, -50, +80 and -80 degrees from it and then round the patch, by
+180, +130 and -130, so a patch with room one way only still gets its
+fall; with no view, by 2.4 radians a try. Each try uses the seed and the number of
 the try, so one seed always ends at one landscape. A patch under about
 28 cells across has no room, and is told so.
 

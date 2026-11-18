@@ -36,6 +36,8 @@ pub enum Menu {
     Pyramid,
     Cube,
     Plant,
+    /// a lawn, with its water, its ground and Randomize (`Form::Landscape`)
+    Landscape,
     Furniture,
     Maze,
     Imported,
@@ -44,7 +46,7 @@ pub enum Menu {
 impl Menu {
     /// The entries of the Form list, in its order. (Plant, then Furniture
     /// and the Maze after it, as they were asked for.)
-    pub const OFFERED: [Menu; 11] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Furniture, Menu::Maze];
+    pub const OFFERED: [Menu; 12] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
 
     /// What the menu and the workspace's list call it.
     pub fn name(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Menu {
             Menu::Pyramid => "Pyramid",
             Menu::Cube => "Cube",
             Menu::Plant => "Plant",
+            Menu::Landscape => "Landscape",
             Menu::Furniture => "Furniture",
             Menu::Maze => "Maze",
             Menu::Imported => "Imported",
@@ -77,6 +80,7 @@ impl Menu {
             Form::Pyramid => Menu::Pyramid,
             Form::Cube => Menu::Cube,
             Form::Tree => Menu::Plant,
+            Form::Landscape => Menu::Landscape,
             Form::Furniture => Menu::Furniture,
             Form::Maze => Menu::Maze,
             Form::Imported => Menu::Imported,
@@ -90,7 +94,7 @@ impl Menu {
     /// best-fit search to tune, and each has colours of its own parts.
     pub fn laid_out(self) -> bool {
         match self {
-            Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => true,
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
             Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => false,
         }
     }
@@ -100,7 +104,7 @@ impl Menu {
     pub fn curve(self) -> bool {
         match self {
             Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => true,
-            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => false,
+            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
         }
     }
 
@@ -109,7 +113,7 @@ impl Menu {
     pub fn one_radius(self) -> bool {
         match self {
             Menu::Circle | Menu::Sphere | Menu::Pyramid => true,
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => false,
+            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
         }
     }
 }
@@ -291,7 +295,7 @@ pub fn usual_points(form: Menu, radius: f64) -> (Vec<DVec3>, Vec<f64>) {
     match form {
         Menu::Arch => (vec![cell(-8.0, 0.0, 0.0), cell(8.0, 0.0, 0.0)], Vec::new()),
         // on the floor (a mesh's point is its foot: see `brickloft_core::mesh::Stood::new`)
-        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Maze | Menu::Imported => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
+        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Maze | Menu::Imported => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
         // standing on the floor
         Menu::Cube => (vec![cell(0.0, 0.0, radius.floor())], Vec::new()),
         // Standing on the floor too. Its point is its middle, as a
@@ -344,6 +348,16 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
                 spec.rise = Some(height);
             }
         }
+        // (its reach to each side of its line, and its blades' length)
+        Menu::Landscape => {
+            let (height, reach) = brickloft_core::grass::USUAL_SIZE;
+            if !given("radius") {
+                spec.radius = reach;
+            }
+            if !given("rise") {
+                spec.rise = Some(height);
+            }
+        }
         // (its size is a cube's, half a side and a stretch: the two are one choice)
         Menu::Furniture if !given("radius") && !given("stretch") => (spec.radius, spec.stretch) = brickloft_core::furniture::Furniture::usual_form(spec.furniture.kind),
         Menu::Furniture => {}
@@ -383,6 +397,7 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
     let pattern = |colours: Vec<[u8; 3]>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
     match form {
         Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
+        Menu::Landscape => pattern(palette("grass").to_vec()),
         Menu::Furniture => pattern(furniture_paint(&spec.furniture).to_vec()),
         // (a maze's go by what its walls are)
         Menu::Maze => pattern(maze_palettes(maze_texture(spec))[0].clone()),
@@ -423,7 +438,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
     // (whether the texture of a kind is new to it: added, or another style)
     let newly = |of: fn(&Spec) -> Option<usize>| of(now).is_some() && was.map_or(true, |was| of(was) != of(now));
     match form {
-        Menu::Plant | Menu::Furniture => new_form.then(|| usual_paint(form, now)).flatten(),
+        Menu::Plant | Menu::Landscape | Menu::Furniture => new_form.then(|| usual_paint(form, now)).flatten(),
         Menu::Maze => (new_form || was.is_some_and(|was| crate::paint::maze_texture(was) != crate::paint::maze_texture(now))).then(|| usual_paint(form, now)).flatten(),
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
@@ -443,7 +458,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
     }
 }
 
-/// Give a plant that lies along a line (a hedge, reeds, grass) the points
+/// Give a plant that lies along a line (a hedge, reeds) the points
 /// of the line it starts on, three in a row along x, and any other plant
 /// its one point. Returns whether it lies along a line. See
 /// [`State::lay_tree`], which is this and the drag lock that goes with it.
@@ -454,8 +469,8 @@ fn lay_line(spec: &mut Spec) -> bool {
     let along = Tree::lies_along(kind);
     if along {
         if spec.points.len() < 2 {
-            // (as long as its stretch says, as MCP gives it; else three times its thickness, or for grass a patch a little longer than wide)
-            let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else if kind == Kind::Grass { 30.0 } else { (spec.radius * brickloft_core::tree::HEDGE_LENGTH).round() };
+            // (as long as its stretch says, as MCP gives it; else three times its thickness)
+            let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { (spec.radius * brickloft_core::tree::HEDGE_LENGTH).round() };
             spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
         }
     } else {
@@ -465,33 +480,35 @@ fn lay_line(spec: &mut Spec) -> bool {
             spec.closed = false;
         }
     }
-    // Only grass has added points, the touches of its brush: a lawn made
-    // a hedge or reeds loses them, as any other plant does. (They once
-    // bent a hedge's or reeds' line. Added points were taken off every
-    // form but the lawn, because they gave bad results everywhere else,
-    // and a save of another form with any is refused.)
-    if kind != Kind::Grass {
-        spec.pulls.clear();
-    }
+    // Only a lawn has added points, the touches of its brush: no plant
+    // has any. (They once bent a hedge's or reeds' line. Added points
+    // were taken off every form but the lawn, because they gave bad
+    // results everywhere else, and a save of another form with any is
+    // refused.)
+    spec.pulls.clear();
     spec.stretch = DVec3::ONE;
     along
+}
+
+/// Give a lawn the line it starts on if it has none: three points in a row
+/// along x, a patch a little longer than it is wide, or as long as its
+/// stretch says, as MCP gives it.
+fn lay_lawn(spec: &mut Spec) {
+    if spec.points.len() < 2 {
+        let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
+        let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { 30.0 };
+        spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
+    }
+    spec.stretch = DVec3::ONE;
 }
 
 /// A plant of `kind` as the editor starts one: its settings and its usual
 /// size, laid on its line if it lies along one. The seed is kept, so that
 /// going from kind to kind and back finds the same plant.
 fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
-    use brickloft_core::tree::{Kind, Tree};
+    use brickloft_core::tree::Tree;
     spec.tree = Tree { seed: spec.tree.seed, ..Tree::of(kind) };
-    // (A new lawn has cliffs where its ground is made steep, at the
-    // middle setting; the number is one a pine keeps its baubles in.
-    // MCP's lawn has none unless asked: see `mcp_tools.json`.)
-    if kind == Kind::Grass {
-        spec.tree.baubles = 2;
-    }
     usual_sizes(Menu::Plant, spec, |_| false);
-    // (reeds round a pond in grass: a few, until asked for more)
-    spec.depth = 3;
     // (from one kind that lies along a line to another, the line is kept)
     spec.stretch = DVec3::ONE;
     // (the range a lawn's touch saved without one is given: what every form starts with)
@@ -732,11 +749,6 @@ pub struct State {
     owed: Option<Owed>,
     /// the bricks of forms the last change took out of the workspace, each with what it was built from (see `restore`)
     spare: Vec<(Spec, Built, Option<Bounds>)>,
-    /// How thickly Randomize plants a lawn, 0 for no plants to 100; and
-    /// the seed of the landscape it made last. Settings of the editor, as
-    /// the brush's are: what they made is in the workspace.
-    pub foliage: i32,
-    pub landscape: u64,
     /// how many times another form has been made the one being edited: a
     /// build begun for one form is not an answer for the next
     loaded: u64,
@@ -962,8 +974,6 @@ impl State {
             behind: None,
             owed: None,
             spare: Vec::new(),
-            foliage: 50,
-            landscape: 0,
             loaded: 0,
             follow: 0.5,
             spin_from: None,
@@ -1092,7 +1102,7 @@ impl State {
     /// radius that ends on the lattice still does.
     pub fn resize(&mut self, cells: f64) -> bool {
         let round = match self.form {
-            Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => true,
+            Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
             // (a curve through points, or a profile, has no one size: its points are its size)
             Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Revolve => false,
         };
@@ -1249,12 +1259,22 @@ impl State {
         }
         self.catch_up();
         self.record();
-        let composed = land::compose(&as_fitted(&self.full_spec()), seed);
+        // Its fall faces the view the first press was made in, and every
+        // later press keeps that facing (the user, 2026-11-18): another
+        // landscape is another for the same view, not for wherever the
+        // camera has since been turned. Rounded to 5 degrees, so that a
+        // view a little turned is the same landscape.
+        if self.spec.grass.facing < 0 {
+            let looking = self.camera_at.1;
+            let heading = looking[1].atan2(looking[0]).to_degrees();
+            self.spec.grass.facing = ((heading / 5.0).round() * 5.0).rem_euclid(360.0) as i32;
+        }
+        let composed = land::compose(&as_fitted(&self.full_spec()), seed, Some(self.spec.grass.facing));
         if composed.pulls.is_empty() {
             return Err("The lawn is too small to make a landscape of".into());
         }
         let set = land::settings(&self.spec);
-        (self.spec.tube, self.spec.tree.baubles, self.spec.tree.count) = (set.tube, set.tree.baubles, set.tree.count);
+        (self.spec.grass.raised, self.spec.grass.cliffs, self.spec.grass.water) = (set.grass.raised, set.grass.cliffs, set.grass.water);
         self.spec.pulls = composed.pulls.clone();
         self.touched = None;
         self.rebuild(|| 0.0);
@@ -1285,7 +1305,7 @@ impl State {
             plants.push((planted.kind, place, planted.height, planted.spread));
             self.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
         }
-        (self.foliage, self.landscape) = (density.clamp(0, 100), seed);
+        (self.spec.grass.foliage, self.spec.grass.landscape) = (density.clamp(0, 100), seed);
         self.scene += 1;
         Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
     }
@@ -1655,8 +1675,8 @@ impl State {
     pub fn waters(&self) -> Vec<Option<([u8; 3], u8)>> {
         let spec = self.full_spec();
         std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
-            let pond = spec.form == Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass && paint.mode == crate::paint::Mode::Pattern;
-            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.fill { 190 } else { 105 }))
+            let pond = spec.form == Form::Landscape && paint.mode == crate::paint::Mode::Pattern;
+            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 }))
         }).collect()
     }
 
@@ -2047,6 +2067,10 @@ impl State {
         if self.form == Menu::Plant && lay_line(&mut self.spec) {
             self.lock = Lock::Axis(2);
         }
+        if self.form == Menu::Landscape {
+            lay_lawn(&mut self.spec);
+            self.lock = Lock::Axis(2);
+        }
     }
 
     /// The point a plant's height and spread dots stand at: the middle one
@@ -2075,7 +2099,7 @@ impl State {
         // up into a dome or a hollow shell.
         self.floor_gap = match self.form {
             Menu::Sphere | Menu::Revolve => 8.0,
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze | Menu::Imported => 0.0,
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => 0.0,
         };
         match self.form {
             // an arch stays in its upright plane, and so do the other curves drawn through points, and a profile
@@ -2101,6 +2125,7 @@ impl State {
                 let kind = s.tree.kind;
                 self.usual_tree(kind);
             }
+            Menu::Landscape => self.usual_landscape(),
             Menu::Furniture => {
                 let kind = s.furniture.kind;
                 self.usual_furniture(kind);
@@ -2123,6 +2148,25 @@ impl State {
             self.lock = Lock::Axis(2);
         }
         self.paint = usual_paint(Menu::Plant, &self.spec).unwrap_or_default();
+    }
+
+    /// Make the form a lawn as it starts out: its settings and its usual
+    /// size, laid on its line, in grass's colours. The seed is kept, as a
+    /// tree's is.
+    ///
+    /// A new lawn has cliffs where its ground is made steep, at the middle
+    /// setting, and a few reeds round any water, until asked for more.
+    /// MCP's lawn has neither unless asked: see `mcp_tools.json`.
+    pub fn usual_landscape(&mut self) {
+        let s = &mut self.spec;
+        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, ..Default::default() };
+        usual_sizes(Menu::Landscape, s, |_| false);
+        // (the range a lawn's touch saved without one is given: what every form starts with)
+        s.pull_reach = Spec::default().pull_reach;
+        lay_lawn(s);
+        // (its dots stay on the ground)
+        self.lock = Lock::Axis(2);
+        self.paint = usual_paint(Menu::Landscape, &self.spec).unwrap_or_default();
     }
 
     /// Make the form the furniture of `kind` as it starts out: its
@@ -2193,7 +2237,8 @@ impl State {
 
     /// A tree's height.
     pub fn tree_height(&self) -> f64 {
-        self.spec.rise.unwrap_or(brickloft_core::tree::Tree::usual_size(self.spec.tree.kind).0)
+        let usual = if self.form == Menu::Landscape { brickloft_core::grass::USUAL_SIZE.0 } else { brickloft_core::tree::Tree::usual_size(self.spec.tree.kind).0 };
+        self.spec.rise.unwrap_or(usual)
     }
 
     /// Whether the form is an arch on its two feet alone, which has a kind
@@ -2221,6 +2266,7 @@ impl State {
             Menu::Pyramid => Form::Pyramid,
             Menu::Cube => Form::Cube,
             Menu::Plant => Form::Tree,
+            Menu::Landscape => Form::Landscape,
             Menu::Furniture => Form::Furniture,
             Menu::Maze => Form::Maze,
             Menu::Imported => Form::Imported,
@@ -2414,7 +2460,7 @@ impl State {
             Menu::Circle => Circle::axis_aligned(DVec3::ZERO, 1.0, self.spec.plane.min(2)).u,
             // along a mesh's longest side, which is the side its size is the length of
             Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| DVec3::AXES[(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
-            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze => DVec3::X,
+            Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze => DVec3::X,
         }
     }
 
@@ -2594,8 +2640,8 @@ impl State {
                 }
             }
             // a tree: one dot at its top for its height, and one at its
-            // side, half way up, for its spread
-            Menu::Plant => {
+            // side, half way up, for its spread; a lawn's for its blades and its reach
+            Menu::Plant | Menu::Landscape => {
                 // (of a hedge, at the middle of its line, the spread dot out to one side of it: along the line it was inside the hedge)
                 let (foot, across) = self.tree_middle();
                 all.push((Handle::Rise, foot + DVec3::Z * self.tree_height()));
@@ -3077,7 +3123,7 @@ impl State {
             // (a lawn's touch is answered above too; no other form has added points to drag)
             Handle::Pull(_) => {}
             Handle::Radius => match self.form {
-                Menu::Plant => {
+                Menu::Plant | Menu::Landscape => {
                     let (foot, across) = self.tree_middle();
                     self.spec.radius = snap((hit - foot).dot(across).abs()).clamp(brickloft_core::tree::LEAST_SPREAD, HANDLE_LIMIT);
                 }
@@ -3101,6 +3147,10 @@ impl State {
                 Menu::Plant => {
                     let height = snap(hit.z - self.spec.points[0].z.floor()).round();
                     self.spec.rise = Some(height.clamp(brickloft_core::tree::Tree::least_height(self.spec.tree.kind), HANDLE_LIMIT));
+                }
+                Menu::Landscape => {
+                    let height = snap(hit.z - self.spec.points[0].z.floor()).round();
+                    self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, HANDLE_LIMIT));
                 }
                 // (an arch on its two feet; no other form has a rise dot)
                 Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported => {
@@ -3158,9 +3208,9 @@ impl State {
         Some(Handle::Pull(self.spec.pulls.len() - 1))
     }
 
-    /// Whether the form being edited is a patch of grass.
+    /// Whether the form being edited is a lawn.
     pub fn is_grass(&self) -> bool {
-        self.form == Menu::Plant && self.spec.tree.kind == brickloft_core::tree::Kind::Grass
+        self.form == Menu::Landscape
     }
 
     /// Take off one touch of a lawn's brush, by its number: Alt + right
@@ -3272,7 +3322,7 @@ mod tests {
 
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
-        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Bézier", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Furniture", "Maze"]);
+        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Bézier", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
         // each entry's form is under that entry again
         let mut state = State::new();
         for menu in Menu::OFFERED.into_iter().chain([Menu::Imported]) {
@@ -3421,17 +3471,22 @@ mod tests {
             assert!(!state.can_pull() && state.add_pull(on).is_none(), "{form:?} took a point");
             assert!(state.spec == spec && !state.refresh(|| 0.0) && state.built.bricks == bricks, "{form:?} changed");
         }
-        // a hedge and reeds, which a point once bent, take none either; grass takes a touch
+        // a hedge and reeds, which a point once bent, take none either; a lawn takes a touch
         state.form = Menu::Plant;
         state.preset();
-        for (kind, takes) in [(Kind::Hedge, false), (Kind::Reeds, false), (Kind::Oak, false), (Kind::Grass, true)] {
+        for kind in [Kind::Hedge, Kind::Reeds, Kind::Oak] {
             state.usual_tree(kind);
             state.refresh(|| 0.0);
             let on = state.spec.points[1.min(state.spec.points.len() - 1)] + state.standing();
-            assert_eq!((state.can_pull(), state.add_pull(on).is_some()), (takes, takes), "{kind:?}");
-            assert_eq!(state.spec.pulls.len(), takes as usize, "{kind:?}");
+            assert!(!state.can_pull() && state.add_pull(on).is_none() && state.spec.pulls.is_empty(), "{kind:?}");
         }
-        // and a lawn made a hedge loses its touches, which no other form may have
+        state.form = Menu::Landscape;
+        state.preset();
+        state.refresh(|| 0.0);
+        let on = state.spec.points[1] + state.standing();
+        assert!(state.can_pull() && state.add_pull(on).is_some() && state.spec.pulls.len() == 1);
+        // and a lawn made a plant loses its touches, which no other form may have
+        state.form = Menu::Plant;
         state.usual_tree(Kind::Hedge);
         assert!(state.spec.pulls.is_empty());
     }
@@ -3657,13 +3712,14 @@ mod tests {
         let old = Spec { form: Form::Tree, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, rise: Some(30.0), stretch: DVec3::new(6.0, 1.0, 1.0), tree: brickloft_core::tree::Tree::of(Kind::Hedge), ..Spec::default() };
         state.load_spec(old);
         assert_eq!((state.spec.points.len(), state.spec.points[2].x - state.spec.points[0].x, state.spec.stretch), (3, 120.0, DVec3::ONE));
-        // grass: a point added where it is clicked, and lifted, raises the ground there
-        state.usual_tree(Kind::Grass);
+        // a lawn: a point added where it is clicked, and lifted, raises the ground there
+        state.form = Menu::Landscape;
+        state.preset();
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let flat = state.bounds.unwrap().1[2];
         // a touch of the brush where it is clicked: as wide as the brush is, at height 0, and raised as far as it is dragged up from the click
-        // (a new lawn has cliffs at their middle setting, in the number a pine keeps its baubles in)
-        assert_eq!(state.spec.tree.baubles, 2);
+        // (a new lawn has cliffs at their middle setting)
+        assert_eq!(state.spec.grass.cliffs, 2);
         state.brush = Brush { range: 20.0, action: Action::Elevation, sharp: false };
         let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
         let handle = state.add_pull(clicked).expect("grass could not be touched");
@@ -3675,9 +3731,8 @@ mod tests {
         // A sharp edge is the brush's, for touches still to be made: ticked, the touch already made is as it was, and the next has it (32 in its middle number, and 48 if it flattens).
         {
             let mut sharp = State::new();
-            sharp.form = Menu::Plant;
+            sharp.form = Menu::Landscape;
             sharp.preset();
-            sharp.usual_tree(Kind::Grass);
             sharp.refresh(|| 0.0);
             sharp.brush = Brush { range: 12.0, action: Action::Elevation, sharp: false };
             // (each raised 9, as a drag up from the click raises it)
@@ -3765,11 +3820,9 @@ mod tests {
     /// height negative or positive.
     #[test]
     fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
-        use brickloft_core::tree::Kind;
         let mut state = State::new();
-        state.form = Menu::Plant;
+        state.form = Menu::Landscape;
         state.preset();
-        state.usual_tree(Kind::Grass);
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let (lowest, highest) = state.bounds.unwrap();
         let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
@@ -4466,9 +4519,8 @@ mod tests {
             false
         };
         let mut state = State::new();
-        state.form = Menu::Plant;
+        state.form = Menu::Landscape;
         state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Grass);
         state.refresh(|| 0.0);
         let flat = state.built.bricks.clone();
         // (as a lawn large enough to be slow would have it)
@@ -4537,9 +4589,8 @@ mod tests {
     /// A lawn 180 by 120 with square corners, being edited.
     fn a_lawn() -> State {
         let mut state = State::new();
-        state.form = Menu::Plant;
+        state.form = Menu::Landscape;
         state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Grass);
         let lawn = Spec { points: vec![cell(-90.0, -60.0, 0.0), cell(90.0, -60.0, 0.0), cell(90.0, 60.0, 0.0), cell(-90.0, 60.0, 0.0)], closed: true, protrude: true, radius: 4.0, ..state.full_spec() };
         state.load_spec(lawn);
         state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("grass").to_vec(), ..Paint::default() };
@@ -4569,7 +4620,7 @@ mod tests {
         let made = state.randomize_lawn(3, 60).unwrap();
         let took = at.elapsed();
         // the lawn: sculpted, with raised ponds and cliffs, built here and now, and a fall in it
-        assert!(made.fall.is_some_and(|tall| tall >= 6) && made.ponds >= 2 && state.spec.pulls.len() == made.touches && state.spec.tube && state.spec.tree.baubles >= 2);
+        assert!(made.fall.is_some_and(|tall| tall >= 6) && made.ponds >= 2 && state.spec.pulls.len() == made.touches && state.spec.grass.raised && state.spec.grass.cliffs >= 2);
         assert!(state.built.bricks.len() != flat && state.built.shades.contains(&brickloft_core::grass::FOAM));
         // the plants: forms of their own on the lawn's grid, joined into it, with no bricks yet: nothing of theirs was built in the press
         assert!(made.plants.len() >= 8 && state.others.len() == made.plants.len() && state.owed() == made.plants.len(), "{} plants, {} forms, {} waiting", made.plants.len(), state.others.len(), state.owed());
@@ -4614,8 +4665,13 @@ mod tests {
         state.record();
         assert!(state.undo() && state.forms() == before && state.others.is_empty());
         assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > 50), "made again, {} plants are waiting to be built over", state.owed());
-        // The same seed is the same landscape; and the plants of the last are replaced: but for one the user moved, one the user changed, and one added by hand.
+        // The same seed is the same landscape, though the view has turned since: the fall faces the way it did for the first press
+        let facing = state.spec.grass.facing;
+        assert!(facing >= 0 && facing % 5 == 0, "a fall facing {facing}");
+        state.camera_at.1 = [-state.camera_at.1[1], state.camera_at.1[0], state.camera_at.1[2]];
+        // and the plants of the last are replaced: but for one the user moved, one the user changed, and one added by hand.
         let again = state.randomize_lawn(3, 60).unwrap();
+        assert_eq!(state.spec.grass.facing, facing);
         assert_eq!((again.plants.clone(), again.replaced, state.others.len()), (made.plants.clone(), made.plants.len(), made.plants.len()));
         // (and none of them is built over: each is given the bricks its like had)
         state.record();
@@ -4633,6 +4689,8 @@ mod tests {
         let mut opened = State::new();
         opened.open(crate::store::forms_in(&saved).unwrap());
         assert!(opened.is_grass() && opened.owed() >= next.plants.len(), "the plants of a landscape opened from a save are built behind the window");
+        // (and it knows how it was made: its foliage, which landscape, and the way its fall faces, saved with it)
+        assert_eq!((opened.spec.grass.foliage, opened.spec.grass.landscape, opened.spec.grass.facing), (60, 4, facing));
         opened.build_owed_now();
         let last = opened.randomize_lawn(5, 0).unwrap();
         assert_eq!((last.replaced, last.plants.len(), opened.others.len()), (next.plants.len(), 0, 3));
@@ -4650,9 +4708,8 @@ mod tests {
     fn timing_sculpting_a_lawn() {
         use std::time::Instant;
         let mut state = State::new();
-        state.form = Menu::Plant;
+        state.form = Menu::Landscape;
         state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Grass);
         state.spec.radius = 60.0;
         state.refresh(|| 0.0);
         println!("lawn: {} bricks, box {:?}", state.built.bricks.len(), state.bounds);
@@ -4705,9 +4762,8 @@ mod tests {
         use std::time::{Duration, Instant};
         for (name, long, wide) in [("180 by 120", 180.0, 120.0), ("300 by 240", 300.0, 240.0), ("600 by 480", 600.0, 480.0)] {
             let mut state = State::new();
-            state.form = Menu::Plant;
+            state.form = Menu::Landscape;
             state.preset();
-            state.usual_tree(brickloft_core::tree::Kind::Grass);
             let (spread, half): (f64, f64) = (wide / 2.0, long / 2.0 - wide / 2.0);
             state.spec.radius = spread;
             state.spec.points = vec![DVec3::new(0.5 - half, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(0.5 + half, 0.5, 0.5)];
@@ -4755,9 +4811,8 @@ mod tests {
     fn timing_a_cube_on_a_lawn() {
         use std::time::Instant;
         let mut state = State::new();
-        state.form = Menu::Plant;
+        state.form = Menu::Landscape;
         state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Grass);
         state.spec.radius = 60.0;
         state.refresh(|| 0.0);
         println!("lawn: {} bricks, box {:?}", state.built.bricks.len(), state.bounds);

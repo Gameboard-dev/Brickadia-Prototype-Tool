@@ -92,9 +92,9 @@ file, the entry is a server of type `http` with the URL above.
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, and lowers the floor. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
-| `add_pull_point` | Grass only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
-| `move_pull_point` | Grass only: changes what one touch of the brush does. |
-| `remove_pull_point` | Grass only: takes one touch off, so the ground is as the other touches leave it. |
+| `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
+| `move_pull_point` | A landscape only: changes what one touch of the brush does. |
+| `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 
@@ -135,7 +135,7 @@ The settings Claude can give:
 | `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pulls |
 | `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
-| `pulls`, `pull_reach` | Grass only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
+| `pulls`, `pull_reach` | A landscape only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
 | `tree` | `[kind, seed, fullness, count, bend, extras]` says which plant a `tree` form is (a tree, a bush or a flower); only the kind is needed (see below) |
 | `hedge` | `true` builds an arch as clipped hedge, grown as the `tree` setting says a hedge is (`hedge,seed,fullness,count,bend,extras`); `false` for plain brick |
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
@@ -177,7 +177,7 @@ gives it: the first colour is the ground or the mortar, and the others are
 shared among the pattern's parts.
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `grass`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`.
 Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
@@ -186,26 +186,47 @@ stems), how bent (0 to 100: a pine's droop, a
 palm's lean, an oak's gnarl, a hedge's looseness, how open a peony or a
 tulip is, a sunflower's nod, how far petunias trail, reeds' sway) and 1 or 0 for its extras (a star and baubles, coconuts,
 an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number is a tree's trunk width, 50 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
-hedge, reeds or grass given two or more `points` lies along the curve
+hedge or reeds given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
-as long as `radius`. On grass, and on no other form, `add_pull_point` is a
-touch of the brush that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
-amount]`, with `flatten` 0 for a push (a negative amount pushes down) and
-16 to flatten the ground to the height `amount`. `protrude` true gives a hedge, reeds or grass sharp corners at its
-points. Grass's `count` is how far below it water stands (0 for none): a
-touch with a negative amount digs, and a hollow deeper than that is a
-pond. Its `depth` less 1 is how thickly reeds stand round the water, 0 to
-10. Grass takes 240 touches. `fill` true freezes a grass's pond (ice, with collision). `tube` true on grass gives it raised ponds, each at its own height, with a
-stream from each down to the nearest water that stands lower and a waterfall wherever that stream goes over a cliff, and `tube`
-true on any other plant writes its greenery to be walked through. The eighth number of grass's `tree` is how readily steep ground is a cliff, 0 (none, if not given) to 3. `randomize_lawn` with a lawn's `index`, and a `seed` and a `foliage` of 0 to 100 if wanted, makes the lawn a landscape and returns the workspace with `landscape`: the seed, the touches and ponds, `waterfall_height`, and each plant's kind, place, height and spread. The same seed on the same lawn gives the same landscape. A touch's middle number is 0 to push, 16 to flatten, and 32 more for a sharp edge. `closed` true on a cherry scatters fallen petals under it. A grass's `extras` of 1
-makes its blades solid in the game; at 0 they are written to be walked
-through. The form may be written `tree` or `plant`. `"tree": "oak"` is the oak as the editor starts one and
+as long as `radius`. `protrude` true gives a hedge or reeds sharp corners at its
+points, and `tube` true on a plant writes its greenery to be walked
+through. `closed` true on a cherry scatters fallen petals under it.
+`"tree": "grass"` is refused with a message: a lawn is the form
+`landscape`. The form may be written `tree` or `plant`. `"tree": "oak"` is the oak as the editor starts one and
 `"tree": ["palm", 3]` the third palm. A tree's height is `rise` and its
 spread `radius`. Added with neither, it is its usual size, a pine 140
 microbricks tall, and comes in its kind's own eight colours with the mode
 `pattern`. A tree is tens of thousands of bricks and takes up to a second
 to build, so a call that changes one takes that long to answer.
+
+The form `landscape` is a lawn, which was the Plant form's grass until
+2026-11-18. It lies along its `points` as a hedge does, `closed` true
+filling its outline, with `radius` its reach to each side of the line and
+`rise` the length of its blades. `grass` holds its own settings in order:
+the seed, how thick the blades grow and how far they lean (0 to 100
+each), how far below the lawn water stands (0 to 40, 0 for none), how
+readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
+thickly reeds stand round the water (0 to 10), 1 or 0 for a frozen pond
+(ice, with collision), 1 or 0 for blades walked through (1 if not
+given), and then what `randomize_lawn` last made of it: how thickly it
+planted, which landscape, and the way its fall faces in degrees (-1 for
+none yet). On a landscape, and on no other form, `add_pull_point` is a
+touch of the brush that shapes its ground: `at` is where, and `pulled_by`
+is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
+amount pushes down), 16 to flatten the ground to the height `amount`, and
+32 more for a sharp edge. A touch with a negative amount digs, and a
+hollow deeper than the water stands is a pond. A lawn takes 240 touches.
+Raised ponds each stand at their own height, with a stream from each down
+to the nearest water that stands lower and a waterfall wherever that
+stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
+`seed`, a `foliage` of 0 to 100 and a `facing` in degrees if wanted, makes
+the lawn a landscape and returns the workspace with `landscape`: the seed,
+the touches and ponds, `waterfall_height`, `facing`, and each plant's
+kind, place, height and spread. The fall faces `facing`, or the way the
+lawn's last landscape faced, or at the first call the way the camera
+looks; the facing is kept for the next call. The same seed and facing on
+the same lawn give the same landscape.
 
 The kind `flower` is a single flower head with no plant under it, and
 `bloom` says the rest about it. `bloom` names the flower first: `rose`,

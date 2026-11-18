@@ -156,13 +156,13 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
     if spec.form == Form::Furniture {
         return furniture_stuff(spec);
     }
-    let as_grown = spec.form == Form::Tree && spec.turned == brickloft_core::shapes::UPRIGHT && !spec.flip.contains(&true);
+    let grass = spec.form == Form::Landscape;
+    let as_grown = (spec.form == Form::Tree || grass) && spec.turned == brickloft_core::shapes::UPRIGHT && !spec.flip.contains(&true);
     let kind = spec.tree.kind;
-    // Grass's blades are walked through unless it says they are solid
-    // (its `extras`); any other plant's greenery is solid unless it says
-    // it is walked through (`tube`, which a plant has no other use for).
-    // A pond is frozen if the grass says so (`fill`, likewise).
-    let (grass, soft, frozen) = (kind == Kind::Grass, if kind == Kind::Grass { !spec.tree.extras } else { spec.tube }, spec.fill);
+    // A lawn's blades are walked through and its pond frozen as its own
+    // settings say; a plant's greenery is solid unless it says it is
+    // walked through (`tube`, which a plant has no other use for).
+    let (soft, frozen) = if grass { (spec.grass.passable, spec.grass.frozen) } else { (spec.tube, false) };
     // (a pine with anything hung on it: its decorations are metal and its lights lit)
     let dressed = kind == Kind::Pine && (spec.tree.extras || spec.tree.baubles > 0 || spec.tree.tinsel || spec.tree.lights > 0);
     let shine = spec.tree.shine;
@@ -423,12 +423,13 @@ mod tests {
     fn a_waterfall_is_written_as_the_ponds_water_and_as_ice_when_frozen_and_its_rock_is_solid() {
         use brickloft_core::grass::{FOAM, LEDGE, ROCK, ROCK_DARK, ROCK_LIGHT};
         use brickloft_core::spec::{build, Form, Spec, SHARP};
-        use brickloft_core::tree::{Kind, Tree, WATER};
+        use brickloft_core::grass::Grass;
+        use brickloft_core::tree::WATER;
         use brickloft_core::DVec3;
         // a table 16 high cut with a sharp edge, a hollow on it, and a hollow in the low ground beside it: raised ponds on, and cliffs
         let touch = |x: f64, y: f64, range: f64, amount: f64, how: f64| (DVec3::new(x + 0.5, y + 0.5, 0.5), DVec3::new(range, how, amount));
         let corners = [(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)];
-        let lawn = Spec { form: Form::Tree, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, radius: 4.0, rise: Some(5.0), tube: true, depth: 4, tree: Tree { seed: 3, baubles: 2, ..Tree::of(Kind::Grass) }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..Spec::default() };
+        let lawn = Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, radius: 4.0, rise: Some(5.0), grass: Grass { seed: 3, raised: true, reeds: 3, cliffs: 2, ..Grass::default() }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..Spec::default() };
         let built = build(&lawn).unwrap();
         // the fall: the bricks of water that stand well above the lower pond (at -3) and below the upper (at 13)
         let falling: Vec<&brickloft_core::shapes::CellBrick> = built.bricks.iter().zip(&built.shades).filter(|(b, s)| **s == WATER && b.min[2] >= 0 && b.min[2] + b.ext[2] <= 12).map(|(b, _)| b).collect();
@@ -439,12 +440,12 @@ mod tests {
         assert!(falling.iter().chain(&white).all(|b| of(b) == Stuff::Water), "falling water that is not written as water");
         assert!(rock.iter().all(|b| of(b) == Stuff::Solid), "rock that is not solid");
         // frozen: the fall and the white water under it are ice, to stand on and climb
-        let of = stuff_of(&Spec { fill: true, ..lawn.clone() });
+        let of = stuff_of(&Spec { grass: Grass { frozen: true, ..lawn.grass }, ..lawn.clone() });
         assert!(falling.iter().chain(&white).all(|b| of(b) == Stuff::Ice), "a frozen fall that is not all ice");
         // and in the file: glass with its collision off, and on when frozen
         let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
         for (frozen, solid) in [(false, false), (true, true)] {
-            let world = prefab(&bricks, &[(Spec { fill: frozen, ..lawn.clone() }, Paint::default(), [0; 3])]).unwrap();
+            let world = prefab(&bricks, &[(Spec { grass: Grass { frozen, ..lawn.grass }, ..lawn.clone() }, Paint::default(), [0; 3])]).unwrap();
             let fall: Vec<&Brick> = world.bricks.iter().zip(&built.bricks).zip(&built.shades).filter(|((_, c), s)| (**s == WATER && c.min[2] >= 0 && c.min[2] + c.ext[2] <= 12) || **s == FOAM).map(|((b, _), _)| b).collect();
             assert!(fall.len() >= 3 && fall.iter().all(|b| b.material == brdb::assets::materials::GLASS && b.collision.player == solid && b.collision.physics == solid), "frozen {frozen}");
         }
@@ -455,7 +456,7 @@ mod tests {
         use brickloft_core::spec::{build, Form};
         use brickloft_core::tree::{Kind, Tree, LEAF, LEAF_DARK, LEAF_LIGHT, TRUNK};
         use brickloft_core::DVec3;
-        let grass = Spec { form: Form::Tree, points: vec![DVec3::new(-15.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(15.5, 0.5, 0.5)], radius: 10.0, rise: Some(8.0), tree: Tree::of(Kind::Grass), pulls: vec![(DVec3::new(4.5, 0.5, 0.5), DVec3::new(14.0, 0.0, 9.0))], ..Spec::default() };
+        let grass = Spec { form: Form::Landscape, points: vec![DVec3::new(-15.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(15.5, 0.5, 0.5)], radius: 10.0, rise: Some(8.0), pulls: vec![(DVec3::new(4.5, 0.5, 0.5), DVec3::new(14.0, 0.0, 9.0))], ..Spec::default() };
         let built = build(&grass).unwrap();
         let written = |spec: &Spec| {
             let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
@@ -495,7 +496,7 @@ mod tests {
             assert!(!brick.collision.player && !brick.collision.weapon && !brick.collision.physics && !brick.collision.interact);
         }
         // frozen, the same bricks are ice: glass still, less see-through, and they stop the player
-        let frozen = prefab(&bricks, &[(Spec { fill: true, ..pond.clone() }, Paint::default(), [0; 3])]).unwrap();
+        let frozen = prefab(&bricks, &[(Spec { grass: brickloft_core::grass::Grass { frozen: true, ..pond.grass }, ..pond.clone() }, Paint::default(), [0; 3])]).unwrap();
         let ice: Vec<&Brick> = frozen.bricks.iter().zip(&dug.shades).filter(|(_, s)| **s == brickloft_core::tree::WATER).map(|(b, _)| b).collect();
         assert_eq!(ice.len(), water.len());
         assert!(ice.iter().all(|b| b.collision.player && b.collision.physics && b.collision.weapon && b.material == brdb::assets::materials::GLASS && b.material_intensity == 3));
@@ -529,11 +530,11 @@ mod tests {
 
         // Two levels: a stream's water is water like a pond's, and ice with it when frozen.
         let touch = |x: f64, range: f64, amount: f64| (DVec3::new(x + 0.5, 0.5, 0.5), DVec3::new(range, 0.0, amount));
-        let hilly = Spec { points: vec![DVec3::new(-55.5, 0.5, 0.5), DVec3::new(55.5, 0.5, 0.5)], radius: 30.0, tube: true, pulls: vec![touch(-25.0, 34.0, 16.0), touch(-25.0, 16.0, -14.0), touch(30.0, 20.0, -10.0)], ..grass.clone() };
+        let hilly = Spec { points: vec![DVec3::new(-55.5, 0.5, 0.5), DVec3::new(55.5, 0.5, 0.5)], radius: 30.0, grass: brickloft_core::grass::Grass { raised: true, ..grass.grass }, pulls: vec![touch(-25.0, 34.0, 16.0), touch(-25.0, 16.0, -14.0), touch(30.0, 20.0, -10.0)], ..grass.clone() };
         let stepped = build(&hilly).unwrap();
         let bricks: Vec<Painted> = stepped.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
         let of = |spec: Spec| -> Vec<Brick> { prefab(&bricks, &[(spec, Paint::default(), [0; 3])]).unwrap().bricks.into_iter().zip(&stepped.bricks).zip(&stepped.shades).filter(|((_, c), s)| **s == brickloft_core::tree::WATER && c.min[0] > -10 && c.min[0] + c.ext[0] < 8).map(|((b, _), _)| b).collect() };
-        let (running, still) = (of(hilly.clone()), of(Spec { fill: true, ..hilly.clone() }));
+        let (running, still) = (of(hilly.clone()), of(Spec { grass: brickloft_core::grass::Grass { frozen: true, ..hilly.grass }, ..hilly.clone() }));
         assert!(running.len() > 5 && running.iter().all(|b| !b.collision.player && b.material == brdb::assets::materials::GLASS && b.material_intensity == 6), "{} bricks of stream", running.len());
         assert!(still.len() == running.len() && still.iter().all(|b| b.collision.player && b.material_intensity == 3));
         let back = Brz::read_slice(&frozen.to_brz_vec().unwrap()).unwrap().into_reader();
@@ -565,7 +566,7 @@ mod tests {
         assert!(file.iter().filter(|b| !b.collision.player).all(|b| !b.collision.weapon && !b.collision.physics && b.collision.interact));
         assert!(file.iter().filter(|b| b.collision.player).all(|b| b.collision.weapon && b.collision.physics && b.collision.interact));
         // asked to be solid, turned, or not grass at all: every brick stops the player
-        for other in [Spec { tree: Tree { extras: true, ..grass.tree }, ..grass.clone() }, Spec { turned: 3, ..grass.clone() }, Spec { tree: Tree::of(Kind::Reeds), ..grass.clone() }] {
+        for other in [Spec { grass: brickloft_core::grass::Grass { passable: false, ..grass.grass }, ..grass.clone() }, Spec { turned: 3, ..grass.clone() }, Spec { form: Form::Tree, tree: Tree::of(Kind::Reeds), ..grass.clone() }] {
             assert!(written(&other).iter().all(|b| b.collision.player));
         }
     }
