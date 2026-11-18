@@ -135,7 +135,7 @@ type Face = (Vec<DVec3>, DVec3);
 /// its eight edges, at 45. Faces of two parts in one plane (the side of a
 /// T, made of three parts) have none between them.
 pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, level: usize) -> ShapeMesh {
-    use brickloft_core::special::{sides, Profile, OCTAGON};
+    use brickloft_core::special::{sides, Profile, BODY, FOOT, LIP, NARROW, OCTAGON};
     let n = sides(level);
     // the octagon filling the unit square, its flats on the square's sides
     let c = (2.0 - OCTAGON) / 2.0;
@@ -144,6 +144,13 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     let round: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [0.5 + 0.5 * a.sin(), 0.5 + 0.5 * a.cos()]).collect();
     let parts: Vec<Vec<Face>> = match profile {
         Profile::Cylinder => vec![prism(&round, 2)],
+        // Two cylinders one on the other, each closed: where they meet, the
+        // smaller one's end lies inside the larger's, hidden, and the step
+        // between them has its line round it. (One surface of revolution
+        // with a ring for the step would be fewer faces, and a second way
+        // to build a mesh beside the convex parts every other piece is.)
+        Profile::Footed => vec![stack(prism(&narrowed(&round, NARROW), 2), 0.0, FOOT), stack(prism(&round, 2), FOOT, 1.0)],
+        Profile::Lipped => vec![stack(prism(&round, 2), 0.0, BODY), stack(prism(&narrowed(&round, LIP), 2), BODY, 1.0)],
         Profile::Octagon => vec![prism(&octagon, 2)],
         // half an ellipse, flat on the low x side; a quarter, about the low x, low y edge
         Profile::Half => vec![prism(&(0..=n / 2).map(|k| std::f64::consts::PI * k as f64 / (n / 2) as f64).map(|a| [a.sin(), 0.5 - 0.5 * a.cos()]).collect::<Vec<_>>(), 2)],
@@ -169,6 +176,16 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
     let turn = |u: DVec3| DVec3::from_array([0, 1, 2].map(|i| if o.neg >> i & 1 == 1 { 1.0 - u[o.perm[i] as usize] } else { u[o.perm[i] as usize] }));
     let faces: Vec<Face> = parts.concat().into_iter().map(|(corners, normal)| (corners.into_iter().map(turn).collect(), turn(normal) - turn(DVec3::ZERO))).collect();
     triangles(&joined(faces))
+}
+
+/// A section drawn in towards the middle of the unit square, to `share` of its size.
+fn narrowed(section: &[[f64; 2]], share: f64) -> Vec<[f64; 2]> {
+    section.iter().map(|p| p.map(|v| 0.5 + (v - 0.5) * share)).collect()
+}
+
+/// A part standing from 0 to 1 up z, squeezed to stand from `low` to `high`.
+fn stack(part: Vec<Face>, low: f64, high: f64) -> Vec<Face> {
+    part.into_iter().map(|(corners, normal)| (corners.into_iter().map(|p| DVec3::new(p.x, p.y, low + p.z * (high - low))).collect(), normal)).collect()
 }
 
 /// The faces of a prism of the convex outline `section` (in the unit
@@ -435,7 +452,7 @@ mod tests {
             // a curve of n sides holds sin(2π/n) / (2π/n) of the true curve's area
             let n = sides(level) as f64;
             let expected = match profile {
-                Profile::Cylinder | Profile::Half | Profile::Corner => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
+                Profile::Cylinder | Profile::Half | Profile::Corner | Profile::Footed | Profile::Lipped => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
                 _ => profile.share(),
             };
             assert!((volume - expected).abs() < 1e-5, "{what}: volume {volume}, expected {expected}");

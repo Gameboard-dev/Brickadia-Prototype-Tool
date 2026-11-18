@@ -88,7 +88,7 @@ fn main() {
                 at("PB_DefaultPole", [16, 2, 2], Some([2, 2, 10]), 16, [150, 100, 60, 255]),
                 at("B_2x2F_Round", [5, 0, 2], None, 16, [200, 60, 50, 255]),
                 at("PB_DefaultMicroWedge", [0, 6, 2], Some([4, 4, 3]), 16, [70, 110, 190, 255]),
-                at("B_1x_Octo_90Deg", [12, 5, 2], None, 16, [90, 160, 90, 255]),
+                at("B_1x_Octo_90Deg", [16, 5, 2], None, 16, [90, 160, 90, 255]),
                 at("PB_DefaultMicroRoundHalf", [2, 2, 12], Some([2, 4, 2]), 16, [230, 200, 80, 255]),
                 at("B_1x1_Round", [9, 5, 4], None, 16, [200, 220, 255, 120]),
             ];
