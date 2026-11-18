@@ -61,7 +61,7 @@ Work done alongside the phases, at the user's request:
 Waiting on the user:
 
 - The arched window's head (phase 8, stream A): the proposal, a cathedral
-  layout for a head at least half as tall as the window is wide and a
+  layout for a head at least two fifths as tall as the window is wide and a
   round-window layout for a flatter one, is built as `glass::head` and
   awaits the user's ruling. A glazed arch's columns and plinths were
   decided as frame, with only the roof glazed on columns.

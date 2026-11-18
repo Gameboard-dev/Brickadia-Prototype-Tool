@@ -932,7 +932,7 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
 ///
 /// AWAITING THE USER (2026-11-18): the rule that chooses between the two
 /// is the coordinator's proposal, built to be swapped. A head at least
-/// half as tall as the window is wide (a round arch, a pointed one) is
+/// two fifths as tall as the window is wide (a round arch, a pointed one) is
 /// laid as a cathedral window's: its mullions run on up into the head,
 /// and a band of tracery follows the arch inside the frame. A flatter head
 /// (a segmental, an elliptical or a low triangular arch) is laid as a
@@ -948,7 +948,8 @@ pub enum Head {
 /// the arch's crown above its springing) against its width (`span`, foot
 /// to foot). See [`Head`]: the rule awaits the user.
 pub fn head(rise: f64, span: f64) -> Head {
-    if rise >= span / 2.0 - 0.5 { Head::Cathedral } else { Head::Radial }
+    // (two fifths and not a half: a semicircle's crown stands a little under half its span above the springing as the band lies, measured from where the band leaves the upright)
+    if rise >= 0.4 * span { Head::Cathedral } else { Head::Radial }
 }
 
 /// A filled arch glazed as a window: the arched window of the stained

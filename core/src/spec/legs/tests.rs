@@ -195,8 +195,8 @@ fn a_filled_glazed_arch_on_legs_is_a_window() {
         }
         // the sill is frame
         assert!(built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] == 0).all(|(_, s)| *s == crate::glass::FRAME), "{kind:?}: glass on the ground");
-        assert_eq!(crate::glass::head(20.0, 44.0), crate::glass::Head::Radial);
-        assert_eq!(crate::glass::head(22.0, 44.0), crate::glass::Head::Cathedral);
+        assert_eq!(crate::glass::head(17.0, 44.0), crate::glass::Head::Radial);
+        assert_eq!(crate::glass::head(18.0, 44.0), crate::glass::Head::Cathedral);
     }
 }
 

@@ -5585,7 +5585,7 @@ it on both faces; each cell is frame or glass by its middle.
 Below the springing the opening is barred as a box's face is: posts the
 glass's width apart and rails its height apart, with a rail along the
 springing line. The head is barred one of two ways, chosen by its height
-against its width. A head at least half as tall as the window is wide (a
+against its width. A head at least two fifths as tall as the window is wide (a
 round or a pointed arch) is laid as a cathedral window's: the posts run
 on up as mullions until they meet the band, and a band of tracery a rail
 wide follows the arch a pane's height inside the frame. A flatter head
