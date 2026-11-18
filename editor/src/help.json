@@ -204,6 +204,7 @@
   "workspace_form": "Edit this form. Clicking it in the view does the same.",
   "palette": "Every brick the editor can draw. Drag one into the view to place it on the floor or against a brick. It joins the placed bricks on that grid.",
   "brick_next_colour": "The colour of the next brick placed. Alpha under 255 is the game's glass.",
+  "brick_search": "Shows only the bricks whose name holds these words, such as round, pole, oct or B_2x2. Escape empties it.",
   "placed_bricks": "Bricks placed from the bar over the view. Click a brick to pick it; Add to this grid starts another form.",
   "missing_bricks": "Bricks a paste could not show. Every such name is added to missing-bricks.txt in this computer's settings folder.",
   "brick_handles": "Drag a picked brick or one of its arrows to move the picked bricks a microbrick at a time; with Ctrl held they keep their height. With one brick picked, drag a light blue dot to resize that side.",

@@ -19,6 +19,11 @@
 //! - A brick is resized only as the game resizes its asset ([`Asset::sizes`]):
 //!   a fixed (basic) brick not at all, a procedural one along the axes its
 //!   generator allows, from its least size in its steps.
+//! - A brick stands anywhere in units, half a cell apart, as the game places
+//!   bricks; its size stays in whole cells. Placed bricks were held at whole
+//!   cells, so a brick one microbrick wide could not be centred on one two
+//!   wide, and the user asked for positions in units (2026-11-18). Fitted
+//!   forms are not changed: their bricks and joins stay on whole cells.
 //!
 //! # The assets
 //!
@@ -271,8 +276,10 @@ pub struct Brick {
     pub orientation: u8,
     /// its size in its own frame, in cells: the game's half-extents
     pub size: [i32; 3],
-    /// the low corner of its box, in cells of the form
-    pub min: [i32; 3],
+    /// The low corner of its box, in units of the form: half cells, two to
+    /// a microbrick, the game's own step for where a brick stands. Its size
+    /// is in cells, as the game resizes it.
+    pub low: [i32; 3],
     /// red, green, blue and alpha; an alpha below 255 is the game's glass
     pub colour: [u8; 4],
     pub material: Material,
@@ -282,10 +289,11 @@ pub struct Brick {
 }
 
 impl Brick {
-    /// A brick of `asset` at its usual size, upright, with its low corner at `min`.
-    pub fn new(asset: u16, min: [i32; 3], colour: [u8; 4]) -> Brick {
+    /// A brick of `asset` at its usual size, upright, with its low corner at
+    /// `low` (units).
+    pub fn new(asset: u16, low: [i32; 3], colour: [u8; 4]) -> Brick {
         let usual = CATALOGUE.get(asset as usize).map_or([1; 3], |a| a.usual);
-        Brick { asset, orientation: crate::shapes::UPRIGHT, size: usual, min, colour, material: Material::Plastic, intensity: USUAL_INTENSITY, flags: SOLID }
+        Brick { asset, orientation: crate::shapes::UPRIGHT, size: usual, low, colour, material: Material::Plastic, intensity: USUAL_INTENSITY, flags: SOLID }
     }
 
     pub fn asset(&self) -> &'static Asset {
@@ -304,15 +312,25 @@ impl Brick {
         (0..3).find(|&i| perm[i] as usize == axis).unwrap_or(axis)
     }
 
-    /// One past its high corner, in cells.
-    pub fn max(&self) -> [i32; 3] {
+    /// One past its high corner, in units.
+    pub fn high(&self) -> [i32; 3] {
         let ext = self.ext();
-        [0, 1, 2].map(|i| self.min[i] + ext[i])
+        [0, 1, 2].map(|i| self.low[i] + 2 * ext[i])
     }
 
-    /// As the rest of the editor has a brick: its box and how it is drawn.
+    /// Along each axis, how many units (0 or 1) it stands past the cell its
+    /// low corner is in: what [`Brick::cell`] leaves out.
+    pub fn odd(&self) -> [i32; 3] {
+        self.low.map(|u| u.rem_euclid(2))
+    }
+
+    /// As the rest of the editor has a brick: its box and how it is drawn,
+    /// on whole cells, as every fitted brick is. A brick that stands a unit
+    /// off the cells along an axis ([`Brick::odd`]) is given the cell
+    /// below, and whatever draws it or tests it against others adds that
+    /// unit back.
     pub fn cell(&self) -> CellBrick {
-        let (min, ext) = (self.min, self.ext());
+        let (min, ext) = (self.low.map(|u| u.div_euclid(2)), self.ext());
         match self.asset().shape {
             Shape::Micro(kind) => CellBrick { mask: transform_mask(crate::orient::Models::default().local_mask[kind as usize], self.orientation as usize % 24), special: Special::NONE, min, ext },
             Shape::Special(piece) => CellBrick { mask: CUBE, special: Special::new(piece, self.orientation), min, ext },
@@ -320,25 +338,25 @@ impl Brick {
         }
     }
 
-    /// Whether the two boxes share any room. Touching faces do not.
+    /// Whether the two boxes share any room, compared in units. Touching
+    /// faces do not.
     pub fn overlaps(&self, other: &Brick) -> bool {
-        boxes_meet((self.min, self.max()), (other.min, other.max()))
+        boxes_meet((self.low, self.high()), (other.low, other.high()))
     }
 
-    /// The brick turned by orientation `turn` about a point given in half
-    /// cells (twice its coordinates), which must be even along every axis
-    /// or odd along every axis for the turned box to land on the cells.
-    pub fn turned(&self, turn: u8, about2: [i32; 3]) -> Brick {
+    /// The brick turned by orientation `turn` about the point `about`, in
+    /// units. Its middle is on a whole unit (its extent in units is even),
+    /// so the turned box lands on whole units about any whole unit.
+    pub fn turned(&self, turn: u8, about: [i32; 3]) -> Brick {
         let t = ORIENT[turn as usize % 24];
         let ext = self.ext();
-        // (twice the middle, so that it is whole)
-        let middle2 = [0, 1, 2].map(|i| 2 * self.min[i] + ext[i]);
-        let from = [0, 1, 2].map(|i| middle2[i] - about2[i]);
-        let to = [0, 1, 2].map(|i| about2[i] + if t.neg >> i & 1 == 1 { -from[t.perm[i] as usize] } else { from[t.perm[i] as usize] });
+        let middle = [0, 1, 2].map(|i| self.low[i] + ext[i]);
+        let from = [0, 1, 2].map(|i| middle[i] - about[i]);
+        let to = [0, 1, 2].map(|i| about[i] + if t.neg >> i & 1 == 1 { -from[t.perm[i] as usize] } else { from[t.perm[i] as usize] });
         let orientation = crate::shapes::compose(self.orientation, turn);
         let turned = Brick { orientation, ..*self };
         let ext = turned.ext();
-        Brick { min: [0, 1, 2].map(|i| (to[i] - ext[i]).div_euclid(2)), ..turned }
+        Brick { low: [0, 1, 2].map(|i| to[i] - ext[i]), ..turned }
     }
 }
 
@@ -354,10 +372,10 @@ pub fn boxes_meet((a_lo, a_hi): ([i32; 3], [i32; 3]), (b_lo, b_hi): ([i32; 3], [
 /// tests. https://en.wikipedia.org/wiki/Sweep_and_prune
 pub fn first_overlap(bricks: &[Brick]) -> Option<(usize, usize)> {
     let mut order: Vec<usize> = (0..bricks.len()).collect();
-    order.sort_by_key(|&n| bricks[n].min[0]);
+    order.sort_by_key(|&n| bricks[n].low[0]);
     for (k, &a) in order.iter().enumerate() {
-        let end = bricks[a].max()[0];
-        for &b in order[k + 1..].iter().take_while(|&&b| bricks[b].min[0] < end) {
+        let end = bricks[a].high()[0];
+        for &b in order[k + 1..].iter().take_while(|&&b| bricks[b].low[0] < end) {
             if bricks[a].overlaps(&bricks[b]) {
                 return Some((a.min(b), a.max(b)));
             }
@@ -367,14 +385,15 @@ pub fn first_overlap(bricks: &[Brick]) -> Option<(usize, usize)> {
 }
 
 /// The bricks of a Bricks form as the rest of the editor builds with them,
-/// in the same order.
+/// in the same order, each on the cell its low corner is in (see
+/// [`Brick::cell`]).
 pub fn cells(bricks: &[Brick]) -> Vec<CellBrick> {
     bricks.iter().map(Brick::cell).collect()
 }
 
 /// The bricks as a save writes them: the assets used, then `|`, then each
 /// brick, `; ` apart. A brick is the number of its asset in that list, its
-/// orientation, its low corner, its size in its own frame (left out for a
+/// orientation, its low corner in units, its size in its own frame (left out for a
 /// basic brick, which has one) and its colour as hex (`rrggbb`, with `aa`
 /// after if it is less than opaque); then, only where they are not the
 /// usual, its material and intensity (`metallic/10`) and its flags (`f`
@@ -393,7 +412,7 @@ pub fn text(bricks: &[Brick]) -> String {
         use std::fmt::Write;
         let [r, g, bl, a] = b.colour;
         let at = used.iter().position(|&u| u == b.asset).unwrap_or(0);
-        write!(out, "{} {at} {} {},{},{}", if n == 0 { "" } else { ";" }, b.orientation, b.min[0], b.min[1], b.min[2]).unwrap();
+        write!(out, "{} {at} {} {},{},{}", if n == 0 { "" } else { ";" }, b.orientation, b.low[0], b.low[1], b.low[2]).unwrap();
         if !b.asset().fixed() {
             write!(out, " {},{},{}", b.size[0], b.size[1], b.size[2]).unwrap();
         }
@@ -437,13 +456,14 @@ pub fn read(text: &str) -> Result<Vec<Brick>, String> {
         let asset = *used.get(next("asset")?.parse::<usize>().map_err(|_| wrong("its asset is not a number"))?).ok_or_else(|| wrong("its asset is not in the list"))?;
         let orientation: u8 = next("orientation")?.parse().ok().filter(|o| *o < 24).ok_or_else(|| wrong("its orientation is not 0 to 23"))?;
         let three = |w: &str| -> Option<[i32; 3]> { <[i32; 3]>::try_from(w.split(',').map(|v| v.parse::<i32>().ok()).collect::<Option<Vec<_>>>()?).ok() };
-        let min = three(next("place")?).ok_or_else(|| wrong("its place is not three whole numbers"))?;
+        let low = three(next("place")?).ok_or_else(|| wrong("its place is not three whole numbers"))?;
         let entry = &CATALOGUE[asset as usize];
         let size = match entry.sizes {
             Sizes::Fixed(size) => size,
             Sizes::Free { .. } => three(next("size")?).filter(|s| s.iter().all(|v| (1..=MOST).contains(v))).ok_or_else(|| wrong(&format!("its size is not three whole numbers from 1 to {MOST}")))?,
         };
-        if min.iter().any(|v| v.abs() > 1_000_000) {
+        // (a million cells, in units)
+        if low.iter().any(|v| v.abs() > 2_000_000) {
             return Err(wrong("it is too far away"));
         }
         let hex = next("colour")?;
@@ -454,7 +474,7 @@ pub fn read(text: &str) -> Result<Vec<Brick>, String> {
             _ => [None; 4],
         };
         let colour = colour.iter().copied().collect::<Option<Vec<u8>>>().and_then(|c| <[u8; 4]>::try_from(c).ok()).ok_or_else(|| wrong("its colour is not six or eight hex digits"))?;
-        let mut brick = Brick { asset, orientation, size, min, colour, material: Material::Plastic, intensity: USUAL_INTENSITY, flags: SOLID };
+        let mut brick = Brick { asset, orientation, size, low, colour, material: Material::Plastic, intensity: USUAL_INTENSITY, flags: SOLID };
         for word in words {
             if let Some(flags) = word.strip_prefix('f') {
                 brick.flags = u8::from_str_radix(flags, 16).ok().filter(|f| *f < 64).ok_or_else(|| wrong("its flags are not two hex digits"))?;
@@ -513,15 +533,23 @@ mod tests {
         assert!(find("PB_DefaultBrick").is_none() && find("PB_DefaultStudded").is_none());
     }
 
+    /// Compared in units: a microbrick cube 2 cells (4 units) wide meets one
+    /// a unit or three units along, and not one four units along, which it
+    /// touches. A brick a unit off another's cells is held exactly, and
+    /// drawn on the cell below with the unit left over.
     #[test]
     fn touching_bricks_do_not_overlap_and_sharing_room_does() {
         let a = Brick::new(0, [0, 0, 0], [255; 4]);
-        let beside = Brick { min: [2, 0, 0], ..a };
-        let into = Brick { min: [1, 1, 1], ..a };
-        assert!(!a.overlaps(&beside) && a.overlaps(&into) && into.overlaps(&a));
-        let all = [a, beside, Brick { min: [0, 5, 0], ..a }, into];
+        let beside = Brick { low: [4, 0, 0], ..a };
+        let into = Brick { low: [1, 1, 1], ..a };
+        let half_into = Brick { low: [3, 0, 0], ..a };
+        assert!(!a.overlaps(&beside) && a.overlaps(&into) && into.overlaps(&a) && a.overlaps(&half_into) && half_into.overlaps(&beside));
+        let all = [a, beside, Brick { low: [0, 10, 0], ..a }, into];
         assert_eq!(first_overlap(&all), Some((0, 3)));
         assert_eq!(first_overlap(&all[..3]), None);
+        assert_eq!(first_overlap(&[a, Brick { low: [4, 1, 0], ..a }, half_into]), Some((0, 2)));
+        assert_eq!((half_into.cell().min, half_into.odd(), half_into.high()), ([1, 0, 0], [1, 0, 0], [7, 4, 4]));
+        assert_eq!((Brick { low: [-1, 0, 0], ..a }.cell().min, Brick { low: [-1, 0, 0], ..a }.odd()), ([-1, 0, 0], [1, 0, 0]));
     }
 
     /// A brick turned a quarter turn four times about any axis is where it
@@ -531,11 +559,11 @@ mod tests {
     fn a_turned_brick_is_its_box_turned() {
         let wedge = Brick { size: [1, 2, 3], ..Brick::new(1, [4, -2, 7], [255; 4]) };
         for axis in 0..3 {
-            let about2 = [8, -4, 14];
+            let about = [8, -4, 14];
             let mut b = wedge;
             for _ in 0..4 {
                 let was = b;
-                b = b.turned(quarter(axis), about2);
+                b = b.turned(quarter(axis), about);
                 let mut ext = was.ext();
                 ext.swap((axis + 1) % 3, (axis + 2) % 3);
                 assert_eq!(b.ext(), ext);

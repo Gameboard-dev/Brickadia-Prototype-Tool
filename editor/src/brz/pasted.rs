@@ -34,7 +34,8 @@ pub(crate) fn placed_brick(b: &placed::Brick, place: [i32; 3]) -> Brick {
     let flag = |bit: u8| b.flags & bit != 0;
     Brick {
         asset,
-        position: (2 * b.min[0] + ext[0] - 1 + place[0], 2 * b.min[1] + ext[1] - 1 + place[1], 2 * b.min[2] + ext[2] - 1 + place[2]).into(),
+        // (its middle, in units: see `foreign`)
+        position: (b.low[0] + ext[0] - 1 + place[0], b.low[1] + ext[1] - 1 + place[1], b.low[2] + ext[2] - 1 + place[2]).into(),
         direction,
         rotation,
         color: Color::new(r, g, bl),
@@ -60,12 +61,8 @@ pub struct Pasted {
 
 impl Pasted {
     /// The one message a paste gives: what was pasted and what was not.
-    pub fn message(&self, forms: usize) -> String {
-        let mut said = format!("Pasted {} brick{}", self.bricks, if self.bricks == 1 { "" } else { "s" });
-        if forms > 1 {
-            said.push_str(&format!(" as {forms} Bricks forms, since some stand half a microbrick off the others"));
-        }
-        said.push('.');
+    pub fn message(&self) -> String {
+        let mut said = format!("Pasted {} brick{}.", self.bricks, if self.bricks == 1 { "" } else { "s" });
         if !self.left_out.is_empty() {
             let count: usize = self.left_out.iter().map(|l| l.1).sum();
             let mut names: Vec<String> = self.left_out.iter().take(12).map(|(name, n)| format!("{name} ({n})")).collect();
@@ -87,25 +84,26 @@ impl Pasted {
 /// The most bricks a paste reads.
 const MOST: usize = placed::MOST_BRICKS;
 
-/// A prefab made anywhere as Bricks forms on the world's grid: each brick
-/// the editor can draw as it is, and the rest left out and named.
+/// A prefab made anywhere as one Bricks form on the world's grid: each
+/// brick the editor can draw as it is, and the rest left out and named.
 ///
-/// A brick's middle in the file is `2 min + ext - 1` units from its form's
-/// place (see `Solver::place`), so a brick whose `pos - ext + 1` is odd
-/// along an axis stands a unit off the cells of one whose is even. Bricks
-/// are gathered by that, into one form for each of the (at most eight) ways
-/// of standing, each form a unit off the next: every brick kept exactly
-/// where the game had it, and each form's bricks on its own cells. The
-/// whole is moved so that its low corner is near the origin, by an even
-/// number of units so that no brick changes its way of standing.
+/// A brick's middle in the file is `low + ext - 1` units from its form's
+/// place, `low` its low corner in units and `ext` its extent in cells (see
+/// `Solver::place`), so its low corner is `pos - ext + 1`, exactly. A
+/// placed brick stands on whole units, so every brick of the prefab goes
+/// into the one form however it stands. (While placed bricks stood on
+/// whole cells, a brick a unit off the others' cells went into a form of
+/// its own, a unit off the first: up to eight forms, and the user's
+/// Smaller Sunflowers came in as eight.) The whole is moved so that its
+/// low corner is near the origin, by an even number of units, so that a
+/// brick on its form's cells stays on them.
 pub fn foreign(bytes: &[u8]) -> Result<(Vec<crate::state::Placed>, Pasted), String> {
     use brdb::{Brz, IntoReader};
     let file = Brz::read_slice(bytes).map_err(|e| format!("it is not a .brz file the editor can read ({e})"))?.into_reader();
     let data = file.read_global_data().map_err(|e| format!("its list of bricks cannot be read ({e})"))?;
     let mut outcome = Pasted::default();
     let mut left: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    // by way of standing: the bricks, each with its middle and its way
-    let mut groups: std::collections::BTreeMap<[i32; 3], Vec<placed::Brick>> = std::collections::BTreeMap::new();
+    let mut bricks: Vec<placed::Brick> = Vec::new();
     let chunks = file.brick_chunk_index(1).map_err(|e| format!("its bricks cannot be read ({e})"))?;
     if chunks.iter().map(|c| c.num_bricks as usize).sum::<usize>() > MOST {
         return Err(format!("it holds more than {MOST} bricks, more than a paste reads"));
@@ -135,8 +133,7 @@ pub fn foreign(bytes: &[u8]) -> Result<(Vec<crate::state::Placed>, Pasted), Stri
             let mut b = placed::Brick { orientation, size, ..placed::Brick::new(asset, [0; 3], [brick.color.r, brick.color.g, brick.color.b, 255]) };
             let ext = b.ext();
             let pos = [brick.position.x, brick.position.y, brick.position.z];
-            let way = [0, 1, 2].map(|k| (pos[k] - ext[k] + 1).rem_euclid(2));
-            b.min = [0, 1, 2].map(|k| (pos[k] - ext[k] + 1 - way[k]) / 2);
+            b.low = [0, 1, 2].map(|k| pos[k] - ext[k] + 1);
             // glass comes in as a colour with alpha, and goes out as the same glass (see `glass::alpha_for`)
             let material = brick.material.to_string();
             if material == "BMC_Glass" {
@@ -147,7 +144,7 @@ pub fn foreign(bytes: &[u8]) -> Result<(Vec<crate::state::Placed>, Pasted), Stri
             }
             let c = &brick.collision;
             b.flags = [c.player, c.weapon, c.interact, c.tool, c.physics, !brick.visible].iter().enumerate().fold(0, |f, (bit, on)| f | (u8::from(*on) << bit));
-            groups.entry(way).or_default().push(b);
+            bricks.push(b);
             outcome.bricks += 1;
         }
     }
@@ -163,19 +160,16 @@ pub fn foreign(bytes: &[u8]) -> Result<(Vec<crate::state::Placed>, Pasted), Stri
     }
     outcome.left_out = left.into_iter().collect();
     outcome.left_out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    // the low corner of the whole, in cells: x and y to the origin, z to the floor
-    let low = [0, 1, 2].map(|k| groups.values().flatten().map(|b| b.min[k]).min().unwrap_or(0));
-    let forms = groups
-        .into_iter()
-        .map(|(way, mut bricks)| {
-            for b in &mut bricks {
-                b.min = [0, 1, 2].map(|k| b.min[k] - low[k]);
-            }
-            let spec = brickloft_core::spec::Spec { form: brickloft_core::spec::Form::Bricks, points: crate::state::usual_points(crate::state::Menu::Bricks, 0.0).0, bricks: std::sync::Arc::new(bricks), ..brickloft_core::spec::Spec::default() };
-            (spec, crate::paint::Paint::default(), way)
-        })
-        .collect();
-    Ok((forms, outcome))
+    if bricks.is_empty() {
+        return Ok((Vec::new(), outcome));
+    }
+    // the low corner of the whole, in units, to the even unit at or below it: x and y to the origin, z to the floor
+    let low = [0, 1, 2].map(|k| bricks.iter().map(|b| b.low[k]).min().unwrap_or(0).div_euclid(2) * 2);
+    for b in &mut bricks {
+        b.low = [0, 1, 2].map(|k| b.low[k] - low[k]);
+    }
+    let spec = brickloft_core::spec::Spec { form: brickloft_core::spec::Form::Bricks, points: crate::state::usual_points(crate::state::Menu::Bricks, 0.0).0, bricks: std::sync::Arc::new(bricks), ..brickloft_core::spec::Spec::default() };
+    Ok((vec![(spec, crate::paint::Paint::default(), [0; 3])], outcome))
 }
 
 /// What a test or the round-trip example compares of a brick: asset, size,
@@ -211,8 +205,8 @@ mod tests {
     /// pole, round bricks, the plates, glass, metal, a brick walked
     /// through, bricks a unit off the others) and two the editor cannot
     /// draw, pasted and copied back: every drawable brick comes back as it
-    /// went, moved as a whole by an even number of units, and the two are
-    /// named, most first.
+    /// went, moved as a whole by an even number of units, all in one Bricks
+    /// form, and the two are named, most first.
     #[test]
     fn a_pasted_prefab_is_copied_back_brick_for_brick() {
         let mut world = World::new();
@@ -243,7 +237,9 @@ mod tests {
         let pasted = pasted.expect("not one of the editor's");
         assert_eq!(pasted.left_out, vec![("B_Flower".to_string(), 2), ("PB_DefaultBrick".to_string(), 1)]);
         assert_eq!(pasted.bricks, 30);
-        assert!(forms.len() > 1, "bricks a unit off the others are a form of their own");
+        assert_eq!(forms.len(), 1, "bricks a unit off the others are a form of their own");
+        let ways: std::collections::BTreeSet<[i32; 3]> = forms[0].0.bricks.iter().map(|b| b.odd()).collect();
+        assert!(ways.len() > 1, "no bricks a unit off the others to test");
         let copied = super::super::prefab(&[], &forms).unwrap();
         let mut back = bricks_of(&copied.to_brz_vec().unwrap());
         let mut went: Vec<_> = bricks_of(&bytes).into_iter().filter(|b| b.0 != "B_Flower" && b.0 != "PB_DefaultBrick").collect();
