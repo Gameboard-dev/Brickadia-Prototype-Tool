@@ -3246,6 +3246,20 @@ from (a birch's 0.71) and narrow by a seventh from foot to fork. Before
 this, six or seven limbs left one point, each under two fifths of the
 trunk's width, so a wide column ended in a collar with thin wood on top.
 
+An oak does divide at one place. Its limbs leave the top of its trunk
+each with its outer side flush with the trunk's: a limb of radius $`r`$
+starts $`s - r`$ from the axis, where $`s`$ is the trunk's size at its
+top on the lattice, and the collar between the limbs starts at $`s`$.
+Until 2026-11-18 the five limbs left from the axis, each under half the
+trunk's width, with a collar three quarters of it. The trunk's top was
+then level round them for a cell and a half to two, a shelf where the
+trunk ended and the branching began, at every size and thickness. A test
+reads the solid from a thickness below the fork to half a thickness
+above: the trunk's mean reach never draws in by 0.8 of a cell from one
+layer to the next, and under a fifth of its section is level on top.
+Only each limb's first point moves, after the crown is grown, so every
+seed keeps its crown.
+
 A pine's decorations are parts of the same solid
 ([core/src/tree.rs](../core/src/tree.rs), `pine`). Baubles are balls of
 radius 1.9, 2.4 or 2.9 under the end and the middle of a bough, taken in
