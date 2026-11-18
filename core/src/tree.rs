@@ -1138,7 +1138,7 @@ fn pine(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
     let stem = |z: f64| DVec3::new(lean_way.cos(), lean_way.sin(), 0.0) * (lean * (z / height * PI * 1.5).sin()) + DVec3::Z * z;
     let thick = |z: f64| tip + (foot - tip) * (1.0 - z / height).max(0.0).powf(0.85) + foot * 0.4 * (-z / (foot * 1.6)).exp();
     // (straight and eight-sided: see [`Grown::trunk`])
-    let trunk = g.trunk(DVec3::ZERO, height, &thick, TRUNK);
+    let trunk = g.trunk(DVec3::ZERO, height, Base::Held, &thick, TRUNK);
 
     // bare below, boughs from there to just under the leader
     let (low, high) = (height * g.between(0.09, 0.14), height * 0.93);
@@ -1436,10 +1436,11 @@ fn palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64, date: bool) {
     // The foot was swollen by three quarters of the trunk, nearly twice
     // as wide as near the top. A coconut palm's trunk is "slender and
     // slightly swollen at the base" (World Agroforestry, Cocos nucifera),
-    // and no source found gives a date palm a swollen foot: the coconut's
-    // swells by 0.3 and the date palm's is a near column (the user asked
-    // on 2026-11-18 that no trunk be too wide at its foot; plants.md §6).
-    let (taper, swell) = if date { (0.1, 0.12) } else { (0.22, 0.3) };
+    // and swells by 0.3 (the user asked on 2026-11-18 that no trunk be
+    // too wide at its foot; plants.md §6). The date palm was made a near
+    // column too, and the user judged it better as it was on the pictures
+    // (2026-11-18): it keeps its three quarters.
+    let (taper, swell) = if date { (0.22, 0.75) } else { (0.22, 0.3) };
     let thick = |z: f64| slim * (1.0 + taper * (1.0 - z / top)) + slim * swell * (-z / (slim * 2.4)).exp();
     // the trunk, ring by ring
     let ring = (slim * 1.5).clamp(3.0, 7.0).round();
@@ -1598,10 +1599,63 @@ struct Habit {
     /// six or seven limbs each was under two fifths of the trunk's width:
     /// a thick post that ended, and thin wood beginning on top of it.
     stagger: f64,
+    /// how its trunk widens to the ground (see [`Foot`])
+    foot: Foot,
 }
 
+/// How a broadleaf trunk widens to the ground: by `flare` of itself at
+/// the foot, dying away over `over` of its thicknesses of height, with
+/// buttress ridges reaching `reach` of its radius out along the ground
+/// from `from` of its radius up, and how [`Grown::trunk`] lays it.
+/// Each kind has its own since the user judged the feet on pictures
+/// (2026-11-18).
+#[derive(Clone, Copy)]
+struct Foot {
+    flare: f64,
+    over: f64,
+    reach: (f64, f64),
+    from: (f64, f64),
+    base: Base,
+}
+
+/// How [`Grown::trunk`] lays a trunk's foot, where it widens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Base {
+    /// in lengths of one size each, the top of each sloping in to the next
+    Stepped,
+    /// so, but held to one size over the trunk's half way up
+    Held,
+    /// as one length sloping evenly from its size at the ground to the trunk's
+    Sloped,
+}
+
+/// The foot every broadleaf had until 2026-11-18. The user judged the
+/// willow and the birch better so than with [`HELD_FOOT`], on pictures
+/// of both (2026-11-18), and they keep it, past the rule of 1.3 times the
+/// width half way up that `HELD_FOOT` was made for (docs/plan/plants.md
+/// §6): the user's eye outranks the rule.
+const WIDE_FOOT: Foot = Foot { flare: 0.36, over: 2.2, reach: (1.55, 1.95), from: (2.4, 3.4), base: Base::Stepped };
+
+/// An oak's foot: the flare it always had, sloping evenly to the ground
+/// (see [`Base::Sloped`]) to about 1.3 times the trunk's width, with the
+/// shorter ridges of [`HELD_FOOT`] starting as high as they did. Held, it
+/// was a post on a plinth (the user, 2026-11-18).
+const OAK_FOOT: Foot = Foot { flare: 0.36, over: 2.2, reach: (1.1, 1.25), from: (2.4, 3.4), base: Base::Sloped };
+
+/// A beech's foot: [`HELD_FOOT`]'s fifth of a flare, sloping evenly to
+/// the ground over the oak's height of it. Held, it was a plinth three
+/// layers tall, as the oak's was (see `no_trunk_stands_on_a_plinth`).
+const BEECH_FOOT: Foot = Foot { flare: 0.22, over: 2.2, reach: (1.1, 1.25), from: (1.6, 2.2), base: Base::Sloped };
+
+/// A foot no more than about 1.3 times the trunk's width half way up
+/// (docs/plan/plants.md §6.3): a fifth of a flare over one and a half
+/// thicknesses, shorter ridges starting lower, and the foot held to a
+/// size over the trunk's. The cherry and the Scots pine, which the user
+/// passed on the pictures (2026-11-18).
+const HELD_FOOT: Foot = Foot { flare: 0.22, over: 1.5, reach: (1.1, 1.25), from: (1.6, 2.2), base: Base::Held };
+
 /// An oak: low fork, wide heavy limbs, leaves in separate masses.
-const OAK: Habit = Habit { girth: 0.055, bole: (0.17, 0.23), mass: (0.058, 0.045), leader: false, polar: (0.78, 1.22), out: 0.36, sag: 0.1, up: 0.15, wander: 0.44, flat: 0.78, heart: 0.15, leafy: 1.5, roots: 1.0, fine: 0.0, weep: 0.0, spray: 0.5, bloom: false, stagger: 0.0 };
+const OAK: Habit = Habit { girth: 0.055, bole: (0.17, 0.23), mass: (0.058, 0.045), leader: false, polar: (0.78, 1.22), out: 0.36, sag: 0.1, up: 0.15, wander: 0.44, flat: 0.78, heart: 0.15, leafy: 1.5, roots: 1.0, fine: 0.0, weep: 0.0, spray: 0.5, bloom: false, stagger: 0.0, foot: OAK_FOOT };
 
 /// A Japanese flowering cherry in blossom, *Prunus serrulata* or the
 /// Yoshino cherry: a short dark trunk banded across with pale lenticels,
@@ -1614,7 +1668,7 @@ const OAK: Habit = Habit { girth: 0.055, bole: (0.17, 0.23), mass: (0.058, 0.045
 /// turn up a little, and with blossom on every branch under five and a
 /// half cells thick and not only at the ends, which is what puts it along the
 /// branches.
-const CHERRY: Habit = Habit { girth: 0.042, bole: (0.15, 0.2), mass: (0.065, 0.04), leader: false, polar: (1.0, 1.4), out: 0.46, sag: 0.0, up: 0.1, wander: 0.3, flat: 0.6, heart: 0.18, leafy: 5.5, roots: 0.8, fine: 0.5, weep: 0.0, spray: 0.42, bloom: true, stagger: 3.6 };
+const CHERRY: Habit = Habit { girth: 0.042, bole: (0.15, 0.2), mass: (0.065, 0.04), leader: false, polar: (1.0, 1.4), out: 0.46, sag: 0.0, up: 0.1, wander: 0.3, flat: 0.6, heart: 0.18, leafy: 5.5, roots: 0.8, fine: 0.5, weep: 0.0, spray: 0.42, bloom: true, stagger: 3.6, foot: HELD_FOOT };
 
 /// A beech, *Fagus sylvatica*: a smooth grey trunk that carries on up
 /// through a dense, oval crown about three quarters as wide as the tree
@@ -1625,19 +1679,19 @@ const CHERRY: Habit = Habit { girth: 0.042, bole: (0.15, 0.2), mass: (0.065, 0.0
 /// It is the oak's rule with other numbers, which is the reason the rule
 /// has numbers: a leading stem, limbs that wander less, flatter tufts of
 /// leaves on more of the branches (so the crown closes), and small roots.
-const BEECH: Habit = Habit { girth: 0.04, bole: (0.22, 0.28), mass: (0.09, 0.055), leader: true, polar: (0.75, 1.1), out: 0.24, sag: 0.0, up: 0.1, wander: 0.24, flat: 0.42, heart: 0.34, leafy: 3.0, roots: 0.55, fine: 1.0, weep: 0.0, spray: 0.12, bloom: false, stagger: 5.5 };
+const BEECH: Habit = Habit { girth: 0.04, bole: (0.22, 0.28), mass: (0.09, 0.055), leader: true, polar: (0.75, 1.1), out: 0.24, sag: 0.0, up: 0.1, wander: 0.24, flat: 0.42, heart: 0.34, leafy: 3.0, roots: 0.55, fine: 1.0, weep: 0.0, spray: 0.12, bloom: false, stagger: 5.5, foot: BEECH_FOOT };
 
 /// A silver birch, *Betula pendula*: a slender white trunk marked with
 /// black, carrying on to the top of a narrow, open crown of thin
 /// climbing limbs whose ends hang.
 /// https://en.wikipedia.org/wiki/Betula_pendula
-const BIRCH: Habit = Habit { girth: 0.019, bole: (0.26, 0.34), mass: (0.12, 0.06), leader: true, polar: (0.4, 0.75), out: 0.12, sag: 0.0, up: 0.18, wander: 0.22, flat: 0.8, heart: 0.4, leafy: 2.6, roots: 0.4, fine: 1.0, weep: 0.3, spray: 0.5, bloom: false, stagger: 0.0 };
+const BIRCH: Habit = Habit { girth: 0.019, bole: (0.26, 0.34), mass: (0.12, 0.06), leader: true, polar: (0.4, 0.75), out: 0.12, sag: 0.0, up: 0.18, wander: 0.22, flat: 0.8, heart: 0.4, leafy: 2.6, roots: 0.4, fine: 1.0, weep: 0.3, spray: 0.5, bloom: false, stagger: 0.0, foot: WIDE_FOOT };
 
 /// A weeping willow, *Salix babylonica*: a short stout trunk, limbs that
 /// climb and spread into a wide dome, and from every branch end a
 /// curtain of long thin shoots hanging straight down, some to the ground.
 /// https://en.wikipedia.org/wiki/Salix_babylonica
-const WILLOW: Habit = Habit { girth: 0.05, bole: (0.2, 0.26), mass: (0.06, 0.035), leader: false, polar: (0.5, 0.95), out: 0.3, sag: 0.0, up: 0.16, wander: 0.36, flat: 0.7, heart: 0.45, leafy: 1.8, roots: 0.9, fine: 1.0, weep: 1.0, spray: 0.4, bloom: false, stagger: 3.6 };
+const WILLOW: Habit = Habit { girth: 0.05, bole: (0.2, 0.26), mass: (0.06, 0.035), leader: false, polar: (0.5, 0.95), out: 0.3, sag: 0.0, up: 0.16, wander: 0.36, flat: 0.7, heart: 0.45, leafy: 1.8, roots: 0.9, fine: 1.0, weep: 1.0, spray: 0.4, bloom: false, stagger: 3.6, foot: WIDE_FOOT };
 
 /// A Scots pine, *Pinus sylvestris*, grown old: a tall bare trunk, its
 /// lower boughs long shed, and at the top a flat, broken crown of
@@ -1647,7 +1701,7 @@ const WILLOW: Habit = Habit { girth: 0.05, bole: (0.2, 0.26), mass: (0.06, 0.035
 /// It is grown by the forking rule and not the pine's tiers: an old
 /// Scots pine has lost the tiers a young one had, and what is left is a
 /// few limbs that fork.
-const SCOTS: Habit = Habit { girth: 0.034, bole: (0.52, 0.6), mass: (0.12, 0.06), leader: true, polar: (1.0, 1.45), out: 0.3, sag: 0.04, up: 0.02, wander: 0.5, flat: 0.34, heart: 0.5, leafy: 1.3, roots: 0.5, fine: 0.0, weep: 0.0, spray: 0.1, bloom: false, stagger: 0.0 };
+const SCOTS: Habit = Habit { girth: 0.034, bole: (0.52, 0.6), mass: (0.12, 0.06), leader: true, polar: (1.0, 1.45), out: 0.3, sag: 0.04, up: 0.02, wander: 0.5, flat: 0.34, heart: 0.5, leafy: 1.3, roots: 0.5, fine: 0.0, weep: 0.0, spray: 0.1, bloom: false, stagger: 0.0, foot: HELD_FOOT };
 
 /// The thinnest an oak's branch is followed to, in cells: thinner than
 /// this it would not survive the fit, and it ends in leaves.
@@ -1737,7 +1791,7 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // oak's crookedness is in its limbs. The number its crook was drawn from is drawn still and not used, so that every seed grows the tree it grew before.)
     let _ = g.between(0.0, TAU);
     let stem = |z: f64| DVec3::Z * z;
-    // (widening to its foot by up to a fifth, over one and a half times its own thickness of height)
+    // (widening to its foot by its kind's flare: see `Foot`)
     // A tree that keeps its stem through its crown narrows all the way up
     // it, and is at its fork a little over three quarters of what it is
     // near the ground; one that divides there into limbs is a column to
@@ -1745,18 +1799,18 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // (A slender one to three fifths. And one whose limbs leave it up a length of stem narrows by a seventh below them, where an oak, which divides at one place, is a column.)
     let neck = if slender { girth * 0.62 } else if habit.leader { girth * 0.78 } else if habit.stagger > 0.0 { girth * 0.86 } else { girth };
     // (the flare of a trunk made fatter is no taller than the usual trunk's: twice as tall, it would reach the fork, and the trunk be a cone)
-    // The flare was up to 0.36 of the trunk over 2.2 of its thicknesses
-    // of height, which with the buttresses made an oak's foot 1.4 to 1.5
-    // times as wide as its trunk half way up. A real trunk's foot is
-    // 1.1 to 1.25 times its width at breast height (docs/plan/plants.md
-    // §6.1.1), and the user asked on 2026-11-18 that no trunk be too wide
-    // at its foot: 0.22 over 1.5 thicknesses, with the ridges below.
-    let flare = girth * 1.5 / tree.stout().max(1.0);
+    // The flare was 0.36 of the trunk over 2.2 of its thicknesses of
+    // height for every kind, which with the buttresses made an oak's foot
+    // 1.4 to 1.5 times as wide as its trunk half way up. A real trunk's
+    // foot is 1.1 to 1.25 times its width at breast height
+    // (docs/plan/plants.md §6.1.1). Each kind now has its own (`Foot`),
+    // after the user judged them on pictures (2026-11-18).
+    let flare = girth * habit.foot.over / tree.stout().max(1.0);
     // A trunk made fatter draws in under its fork, by up to three
     // tenths over its own thickness of height: its limbs leave from
     // round its middle, and left square its top was a shelf round them.
     let shoulder = 0.3 * (fat - 1.0).clamp(0.0, 1.0);
-    let trunk = g.trunk(DVec3::ZERO, bole, &|z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + 0.22 * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }), TRUNK);
+    let trunk = g.trunk(DVec3::ZERO, bole, habit.foot.base, &|z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + habit.foot.flare * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }), TRUNK);
     // and narrowing under its fork to what its limbs are together, so that they do not leave a shoulder
     g.cone(DVec3::Z * (bole - neck * 0.4), DVec3::Z * (bole + neck * 0.7), neck * 0.85, neck * 0.6, TRUNK);
     // the roots where they leave the trunk: buttresses running down into the ground
@@ -1772,13 +1826,14 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
         // standing in it. A slender tree has none.
         // They reached 1.55 to 1.95 trunk radii out, from 2.4 to 3.4 up,
         // which made the foot's widest span nearly twice the trunk's.
-        // They stay (the user, 2026-11-18), shortened to 1.1 to 1.25
-        // radii, as docs/plan/plants.md §6.3 proposes, and starting
-        // lower. The number of draws is the same, so a seed's crown is
+        // They stay (the user, 2026-11-18), as far and as high as the
+        // kind's `Foot` says: shortened for the oak and the cherry, as
+        // docs/plan/plants.md §6.3 proposes, and as they were for the
+        // willow. The number of draws is the same, so a seed's crown is
         // the one it was.
-        let far = girth * g.between(1.1, 1.25) * habit.roots;
+        let far = girth * g.between(habit.foot.reach.0, habit.foot.reach.1) * habit.roots;
         // (and no higher than half way up to its fork)
-        let high = (girth * g.between(1.6, 2.2) * habit.roots).min(bole * 0.5);
+        let high = (girth * g.between(habit.foot.from.0, habit.foot.from.1) * habit.roots).min(bole * 0.5);
         if habit.roots >= 0.7 {
             g.cone(out * girth * 0.72 + DVec3::Z * high, out * far - DVec3::Z * girth * 0.2, girth * 0.3, girth * 0.24, TRUNK);
         }
@@ -2768,15 +2823,53 @@ impl Grown {
     /// thicknesses up, and half the trunk) it is therefore held to one
     /// step over its size there, and to that size itself where the trunk
     /// is three cells across: a flare is then shown only where the lattice
-    /// can show it in proportion (docs/plan/plants.md §6.3).
-    fn trunk(&mut self, foot: DVec3, top: f64, thick: &dyn Fn(f64) -> f64, shade: u8) -> usize {
+    /// can show it in proportion (docs/plan/plants.md §6.3). That is
+    /// [`Base::Held`], and [`Base::Stepped`] is the foot as it was before.
+    ///
+    /// Held, an oak's foot was a plinth: its trunk a post straight down to
+    /// a few layers off the ground, where it stepped out a cell all round,
+    /// with a ledge on top (the user, on the pictures, 2026-11-18). A size
+    /// rounded to the lattice can only widen in such steps, each sloped
+    /// only over the length it ends. [`Base::Sloped`] makes the flare one
+    /// length that slopes evenly from its size at the ground to the
+    /// trunk's above it, so the trunk widens by a cell every few layers
+    /// all the way down and has no straight length under its flare.
+    fn trunk(&mut self, foot: DVec3, top: f64, base: Base, thick: &dyn Fn(f64) -> f64, shade: u8) -> usize {
         let raw = |z: f64| (thick(z) - 0.5).round() + 0.5;
         let above = (top * 0.5).min(3.0 * thick(0.0));
         let cap = if raw(above) < 2.5 { raw(above) } else { raw(above) + 1.0 };
-        let size = |z: f64| if z < above { raw(z).min(cap) } else { raw(z) };
-        // the lengths of one size, from the ground up
-        let mut lengths: Vec<(f64, f64, f64)> = Vec::new();
+        // (sloped, the lengths over the flare's ramps are no wider than where the ramps end)
+        let size = |z: f64| match base {
+            Base::Held if z < above => raw(z).min(cap),
+            Base::Sloped if z < above => raw(z).min(raw(above)),
+            _ => raw(z),
+        };
+        let (mut path, mut radius) = (vec![foot], vec![thick(0.0)]);
         let mut from = 0.0;
+        // (The sloped flare: a cell of size for every five layers of
+        // height, from its size at the ground in to the trunk's size half
+        // way up, or three thicknesses up, where `Held` holds it to. Five
+        // up for each cell in is the slope the trunk's lengths take (see
+        // below), and long ramps lie on it; one gentler slope over the
+        // whole flare, tried first, was cut by the fit into upright faces
+        // with a ledge where each ran out. Squeezed if need be to end by
+        // that height: past it, a trunk made fatter is drawing in under
+        // its fork, and ramps run on into that stood out from it.)
+        if base == Base::Sloped && raw(0.0) >= 2.5 && raw(0.0) > raw(above) {
+            let steps = raw(0.0) - raw(above);
+            let each = (5.0f64).min((above / steps).floor()).max(1.0);
+            let mut size = raw(0.0);
+            while size > raw(above) {
+                let (a, b) = (foot + DVec3::Z * from, foot + DVec3::Z * (from + each));
+                self.parts.push(Part { shape: Shape::Column { a, b, ra: size, rb: size - 1.0, slack: 1.0 / (1.0 + (1.0 / each).powi(2)).sqrt(), cut: -1.0 }, shade });
+                from += each;
+                size -= 1.0;
+                path.push(b);
+                radius.push(thick(from));
+            }
+        }
+        // the lengths of one size, from the ground (or the flare's top) up
+        let mut lengths: Vec<(f64, f64, f64)> = Vec::new();
         while from < top {
             let now = size(from);
             let mut to = (from + 1.0).min(top);
@@ -2786,7 +2879,6 @@ impl Grown {
             lengths.push((from, to, now));
             from = to;
         }
-        let (mut path, mut radius) = (vec![foot], vec![thick(0.0)]);
         for (i, &(from, to, now)) in lengths.iter().enumerate() {
             // Where the next length is narrower, the top of this one
             // slopes in to it, five cells up for each cell in where it has
@@ -4391,6 +4483,12 @@ mod tests {
     /// base is slightly swollen, and has 1.4. Buttress ridges (oak,
     /// willow, cherry) may reach half as far again across the foot, so
     /// that they show.
+    ///
+    /// The user judged the feet on pictures (2026-11-18) and preferred the
+    /// willow's and the date palm's as they were, and the oak's flare as
+    /// it was, sloped: those have limits measured on them, a little over
+    /// the most they reach here (willow 1.65, its ridges 2.2; date palm
+    /// 1.7; oak 1.55). The test stays as a guard against a wider foot.
     #[test]
     fn no_trunk_is_much_wider_at_its_foot_than_half_way_up() {
         let mut faults = Vec::new();
@@ -4413,10 +4511,17 @@ mod tests {
                 let ((at_foot, foot_span), (half_way, mid_span)) = (slice(&tree, foot, axis(foot)), slice(&tree, mid, axis(mid)));
                 let limit = match kind {
                     Kind::Palm => 1.4,
-                    Kind::DatePalm => 1.3,
+                    // (the feet the user judged better as they were: see `WIDE_FOOT`, `OAK_FOOT` and `palm`)
+                    Kind::DatePalm => 1.7,
+                    Kind::Willow => 1.65,
+                    Kind::Oak => 1.55,
                     _ => 1.3 / (1.0 - mid / height).sqrt(),
                 };
-                let spread_limit = if matches!(kind, Kind::Oak | Kind::Willow | Kind::Cherry) { 1.5 * limit / 1.3 } else { limit };
+                let spread_limit = match kind {
+                    Kind::Willow => 2.2,
+                    Kind::Oak | Kind::Cherry => 1.5 * limit / 1.3,
+                    _ => limit,
+                };
                 // (a twentieth of a cell for the rounding of a slice's area)
                 if at_foot > (limit * half_way).max(half_way + 2.8) + 0.05 || foot_span > ((spread_limit * mid_span as f64).ceil() as i32).max(mid_span + 2) {
                     faults.push(format!("{kind:?} seed {seed} at {size} size and {girth}% girth: {at_foot:.1} across at its foot (widest {foot_span}), {half_way:.1} at {mid} up (widest {mid_span}), a limit of {limit:.2}"));
@@ -4429,6 +4534,45 @@ mod tests {
             assert!(stem.windows(2).all(|w| w[0] >= w[1]), "a cypress stem of {stem:?}");
         }
         assert!(faults.is_empty(), "{} trunks too wide at the foot:\n{}", faults.len(), faults.join("\n"));
+    }
+
+    /// No trunk stands on a plinth. Where a trunk is a cell or more wider
+    /// at its foot, it widens over at least three quarters of its own
+    /// radius of height: an oak's foot
+    /// held to one size over its trunk widened in its bottom four layers
+    /// of a trunk thirteen across, a post on a plinth with its ridges
+    /// ending round the top (the user, on the pictures, 2026-11-18).
+    /// Read from the trunk's eight-sided lengths and not its cells, in
+    /// which a slope of a cell in five and a step look alike. A trunk
+    /// under five cells across is left out: the lattice has no slope to
+    /// give it. The palms are too: their trunks are rings, each stepping
+    /// out under the next on purpose, as the stumps of fronds do.
+    #[test]
+    fn no_trunk_stands_on_a_plinth() {
+        let mut faults = Vec::new();
+        for kind in [Kind::Oak, Kind::Beech, Kind::Birch, Kind::Willow, Kind::ScotsPine, Kind::Cherry, Kind::Pine] {
+            for (seed, size, girth) in [(1, 1.0, 100), (2, 1.0, 100), (1, 0.6, 50), (2, 1.5, 200), (3, 1.0, 200), (3, 1.5, 50), (1, 0.6, 200), (2, 1.0, 50)] {
+                let (height, spread) = Tree::usual_size(kind);
+                let height = (height * size).round();
+                let tree = Model::new(&Tree { seed, girth, ..Tree::of(kind) }, DVec3::new(0.5, 0.5, 0.5), height, (spread * size).round());
+                let trunk = tree.limbs[0].path.last().unwrap().z;
+                let middle = if kind == Kind::Pine { height * 0.09 } else { trunk * 0.5 };
+                // (the trunk's size at a height: the widest of its upright lengths there)
+                let lengths: Vec<(f64, f64, f64, f64)> = tree.parts.iter().filter_map(|p| match p.shape { Shape::Column { a, b, ra, rb, .. } if a.truncate().distance(DVec3::splat(0.5).truncate()) < 1e-6 && b.truncate().distance(a.truncate()) < 1e-6 => Some((a.z, b.z, ra, rb)), _ => None }).collect();
+                let across = |z: f64| lengths.iter().filter(|l| l.0 <= z && z <= l.1).map(|l| l.2 + (l.3 - l.2) * (z - l.0) / (l.1 - l.0)).fold(0.0, f64::max);
+                let (foot, usual) = (across(0.0), across(middle + 0.5));
+                if lengths.is_empty() || usual < 2.5 || foot < usual + 1.0 {
+                    continue;
+                }
+                let rises = (0..(middle * 10.0) as i32).map(|k| k as f64 / 10.0 + 0.5).find(|z| across(*z) <= usual + 1e-9).unwrap_or(middle);
+                if rises < 0.75 * usual {
+                    faults.push(format!("{kind:?} seed {seed} at {size} size and {girth}% girth: {foot} to a side at its foot, {usual} half way up, and of that size {rises:.1} up"));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{} trunks on a plinth:
+{}", faults.len(), faults.join("
+"));
     }
 
     #[test]

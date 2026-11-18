@@ -2234,8 +2234,9 @@ at the foot and zero at the top. The trunk swells slightly at the foot, by
 0.3 of its thickness, and tapers by a fifth from foot to crown; a coconut
 palm's trunk is "slender and slightly swollen at the base"
 ([World Agroforestry](https://apps.worldagroforestry.org/treedb/AFTPDFS/Cocos_nucifera.PDF)).
-A date palm swells by 0.12 and tapers by a tenth, so its trunk is nearly a
-column.
+A date palm swells by three quarters of its thickness, as every palm did
+before 2026-11-18: made a near column, it looked worse to the user on the
+pictures.
 
 The trunk is eight-sided. Its section is taken level and not square to the
 lean, so four of its eight faces lie on the grid's own planes at any lean
@@ -3169,28 +3170,52 @@ over the whole length if that is shorter. A broadleaf trunk of thickness
 $`g`$ at height $`z`$ has the size
 
 ```math
-g\,\bigl(1 + 0.22\,\rho\,e^{-z / 1.5g}\bigr)
+g\,\bigl(1 + f\,\rho\,e^{-z / h g}\bigr)
 ```
 
-with $`\rho`$ the kind's share of roots, so it widens to its foot by a
-fifth at most, over one and a half times its own thickness of height.
-Buttress roots are ridges 0.3 of the trunk thick that run down that flare
-from 1.6 to 2.2 thicknesses up (and no higher than half way to the fork)
-to 1.1 to 1.25 thicknesses out, and a kind with $`\rho < 0.7`$ has none.
+with $`\rho`$ the kind's share of roots, and $`f`$ and $`h`$ the kind's
+flare and the thicknesses of height it dies away over. Buttress roots are
+ridges 0.3 of the trunk thick that run down that flare (no higher than
+half way to the fork) and out along the ground, and a kind with
+$`\rho < 0.7`$ has none. Each kind's foot was set on pictures the user
+judged on 2026-11-18:
 
-Below three thicknesses up, a trunk's size is held to one step of the
-lattice over its size at that height, and to that size itself where the
-trunk is three cells across there. The sizes go in whole cells of radius,
-so without the hold a thin trunk one step wider at its foot was 1.4 to 1.7
-times as wide there however little it flared. A test holds every kind's
-foot to 1.3 times its width half way up its clear trunk, more by the
-taper of a paraboloid stem between the two heights and by one size of the
-lattice at the least; the coconut palm has 1.4. That is the stump ratio
-foresters measure, 1.1 to 1.25 times the width at breast height (Wharton's
-stump equations, [USDA NE-322](https://www.archive.org/download/predictingdiamet322whar/predictingdiamet322whar.pdf)),
-with room for the root collar. Before this, an oak's or a willow's foot
-was 1.4 to 1.5 times as wide as half way up, with ridges reaching nearly
-twice the trunk's radius out, and a palm's 1.4 to 1.75. A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
+| Kind | $`f`$ | $`h`$ | Ridges reach, thicknesses out | Ridges start, thicknesses up | Foot laid |
+|---|---|---|---|---|---|
+| Oak | 0.36 | 2.2 | 1.1 to 1.25 | 2.4 to 3.4 | sloped |
+| Beech | 0.22 | 2.2 | none | none | sloped |
+| Cherry | 0.22 | 1.5 | 1.1 to 1.25 | 1.6 to 2.2 | held |
+| Scots pine | 0.22 | 1.5 | none | none | held |
+| Willow | 0.36 | 2.2 | 1.55 to 1.95 | 2.4 to 3.4 | stepped |
+| Birch | 0.36 | 2.2 | none | none | stepped |
+
+A stepped foot is laid in lengths of one size, as the rest of the trunk
+is. A held foot is held, below three thicknesses up, to one step of the
+lattice over the trunk's size at that height, because the sizes go in
+whole cells of radius: without the hold, a thin trunk one step wider at
+its foot was 1.4 to 1.7 times as wide there however little it flared. A
+sloped foot is one length whose size falls evenly from the ground to the
+trunk's size half way up, over at least the trunk's own radius of height.
+Held, an oak's flare was squeezed into its bottom four layers under a
+straight trunk, which the user saw as a post on a plinth with a ledge
+round its top; sloped, it widens by a cell every five or six layers all
+the way down.
+
+Two tests hold the feet. The first holds each kind's foot to 1.3 times
+its width half way up its clear trunk, more by the taper of a paraboloid
+stem between the two heights and by one size of the lattice at the least.
+That is the stump ratio foresters measure, 1.1 to 1.25 times the width at
+breast height (Wharton's stump equations,
+[USDA NE-322](https://www.archive.org/download/predictingdiamet322whar/predictingdiamet322whar.pdf)),
+with room for the root collar. The feet the user preferred as they were
+have limits measured on them instead: the coconut palm 1.4, the oak 1.55,
+the willow 1.65 (its ridges 2.2 across) and the date palm 1.7. The second
+test finds a plinth: a trunk a cell or more wider at its foot must widen
+over at least three quarters of its own radius of height. It is read from
+the trunk's eight-sided lengths and not from its cells, in which a slope
+of one cell in five and a step look alike.
+
+A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
 and the limbs there share that section by da Vinci's rule. A beech, a willow and a cherry do not divide at one place. Above the
 fork the stem goes on for 5.5 (beech) or 3.6 (willow, cherry) of the
 trunk's thicknesses, and the limbs leave it one after another along that
