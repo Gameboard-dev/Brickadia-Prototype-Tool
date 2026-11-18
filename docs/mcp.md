@@ -129,7 +129,7 @@ The settings Claude can give:
 | Setting | Meaning |
 |---|---|
 | `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic`, `circle`, `spline`, `spline pulled`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `landscape`, `furniture`, `maze` or `imported`. `spline pulled` is a Bézier curve, the Spline form's Bézier mode. `arch conic` is a foot, a control point and the other foot, its weight the second of `weights`; given its feet alone it is the parabola of its rise. `bezier` and `arch parabolic` are refused with what to send instead: they became `spline pulled` and `arch conic` on 2026-11-18, and the editor reads no save from before. |
-| `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. |
+| `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. Points are kept as given: a spline whose points are far apart gains no others, as it does in the editor when a drag of one of its dots ends. |
 | `radius`, `rise`, `thick`, `depth` | Sizes in microbricks |
 | `fill`, `tube`, `closed` | Solid or shell, round tube or flat band, closed loop |
 | `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pull at each point or a conic arch's weight |

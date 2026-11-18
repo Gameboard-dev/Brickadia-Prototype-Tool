@@ -60,7 +60,7 @@ until you tick it.
 |---|---|---|
 | **Arch** | two feet, and a height; a conic arch has a control point between its feet instead of a height | Kind: round, pointed, triangular, elliptical, catenary, conic. A conic arch's **Weight of the middle dot** sets how hard the control pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
-| **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. |
+| **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. Through its points, a drag that leaves a span longer than 24 microbricks along the curve adds dots on the curve along that span when you let go, evenly, so that none is longer; the curve moves by under a microbrick, and a spline has at most 64 dots. One undo takes back the drag and its new dots. |
 | **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis for an ellipsoid; keep the whole, a dome, or a segment between two heights. |
 | **Revolve** | a profile, spun about the upright through its first point | Solid, or a shell along the profile. |
 | **Pyramid** | the middle of its base | Half its base, stretch along x and y, height; solid or a hollow tent. |

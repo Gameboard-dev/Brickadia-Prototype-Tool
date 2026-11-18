@@ -134,6 +134,18 @@ pub const ARCHES: [(&str, ArchType); 6] = [
 /// 2026-11-18, when the user had it made a mode of Spline.
 pub const SPLINES: [(&str, Form); 2] = [("Through its points", Form::Spline), ("Bézier, pulled towards them", Form::Bezier)];
 
+/// The longest a span of a spline may be along its curve, in microbricks,
+/// once a drag of one of its dots ends: a longer one is given dots along
+/// it (see [`State::fill_spline`]), as the user asked on 2026-11-18. The
+/// spline starts with its dots about 9 apart, and a span many times that
+/// is a long sweep bent by its two ends alone, which no dot along it can
+/// reshape. 24 is a little under three of those starting spans, so a
+/// spline stretched to twice its starting size gains no dots, and one
+/// stretched further gains one for each 24 microbricks. It is a fixed
+/// length and not a share of the thickness: the dots are for shaping the
+/// line, which a thicker band does not change.
+pub const LONGEST_SPAN: f64 = 24.0;
+
 /// The furthest a handle may be dragged from the origin, and the largest a
 /// radius or rise may be dragged to, in microbricks. Well inside what the
 /// core will build (`brickloft_core::spec::MAX_SPAN`), so that no drag can ask
@@ -1990,6 +2002,76 @@ impl State {
     /// browser build has no threads to give it
     /// (<https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html>),
     /// and two ways of running one search is more to go wrong than one.
+    /// Give a spline that a drag has left with long spans the dots it
+    /// needs: each span longer than [`LONGEST_SPAN`] along its curve gets
+    /// dots on the curve itself, evenly along it, so that none is longer.
+    /// The closing span of a closed loop counts too. Returns how many were
+    /// added. No more are added than `spec::MOST_POINTS` allows, the
+    /// longest spans first.
+    ///
+    /// Called when a drag of a dot ends, and not as it goes, so that dots do
+    /// not appear under the pointer. The drag and its dots are one step to
+    /// undo, since the step is noted once the mouse is let go. A dot added
+    /// on a Catmull-Rom curve moves it a little, because each span bends by
+    /// the dots either side of it; a test holds that to a cell. Not in the
+    /// Bézier mode: there a dot added anywhere changes the whole curve,
+    /// which passes through none of its dots, and keeping the shape would
+    /// need the curve cut in two (de Casteljau) into curves the form does
+    /// not hold. Nor from MCP, whose points are taken as given.
+    pub fn fill_spline(&mut self) -> usize {
+        if self.form != Menu::Spline || self.pulled {
+            return 0;
+        }
+        let (points, closed) = (self.spec.points.clone(), self.spec.closed);
+        let Ok(path) = brickloft_core::curves::catmull_rom(&points, closed) else { return 0 };
+        // where each dot is on the curve, which passes through every one of them (and back through the first if closed)
+        let mut at = Vec::new();
+        let mut from = 0;
+        for p in points.iter().chain(closed.then_some(&points[0])) {
+            let Some(found) = (from..path.len()).find(|&i| path[i].distance(*p) < 1e-6) else { return 0 };
+            at.push(found);
+            from = found + 1;
+        }
+        // each span's length along the curve, and how many dots it is short of
+        let long = |a: usize, b: usize| path[a..b].iter().zip(&path[a + 1..=b]).map(|(p, q)| p.distance(*q)).sum::<f64>();
+        let mut wanted: Vec<(usize, usize)> = at.windows(2).enumerate().map(|(span, w)| (span, ((long(w[0], w[1]) / LONGEST_SPAN).ceil() as usize).saturating_sub(1))).collect();
+        let room = brickloft_core::spec::MOST_POINTS.saturating_sub(points.len());
+        // (the longest spans first, if there is not room for all)
+        wanted.sort_by_key(|(span, n)| (std::cmp::Reverse(*n), *span));
+        let mut left = room;
+        for (_, n) in &mut wanted {
+            *n = (*n).min(left);
+            left -= *n;
+        }
+        wanted.sort_by_key(|(span, _)| *span);
+        let on_grid = |v: f64| if self.fine_snap { snap(v) } else { v.floor() + 0.5 };
+        let mut added = Vec::new();
+        for (span, n) in wanted.into_iter().filter(|(_, n)| *n > 0) {
+            let (a, b) = (at[span], at[span + 1]);
+            let total = long(a, b);
+            let (mut walked, mut i) = (0.0, a);
+            for k in 1..=n {
+                let goal = total * k as f64 / (n + 1) as f64;
+                while i < b && walked + path[i].distance(path[i + 1]) < goal {
+                    walked += path[i].distance(path[i + 1]);
+                    i += 1;
+                }
+                let step = path[i].distance(path[i + 1]).max(1e-12);
+                let p = path[i].lerp(path[i + 1], ((goal - walked) / step).clamp(0.0, 1.0));
+                added.push((span, DVec3::new(on_grid(p.x), on_grid(p.y), on_grid(p.z))));
+            }
+        }
+        // in after their span's first dot, the last first: so a span's own come out in order, and the places of the spans before still hold
+        let count = added.len();
+        for (span, p) in added.into_iter().rev() {
+            self.spec.points.insert(span + 1, p);
+            if self.spec.weights.len() > span + 1 {
+                self.spec.weights.insert(span + 1, 1.0);
+            }
+        }
+        count
+    }
+
     pub fn snap_best(&mut self, only: Option<Handle>) {
         let tunables = self.tunable(only);
         // a slow form gets one round, to be done in reasonable time
@@ -3520,6 +3602,53 @@ mod tests {
         assert!(!state.pulled);
         state.load_spec(pulled);
         assert!(state.pulled && state.refresh(|| 0.0) && state.problem.is_none());
+    }
+
+    /// A spline stretched long gains dots along its long spans when the
+    /// drag ends (the user, 2026-11-18): every span then no longer than
+    /// `LONGEST_SPAN` and a little rounding, the curve moved by under a cell
+    /// (measured both ways between the two curves), the closing span of a
+    /// loop counted, the Bézier mode left alone, and never past 64 dots.
+    #[test]
+    fn a_spline_stretched_long_gains_dots_and_keeps_its_shape() {
+        use brickloft_core::curves::catmull_rom;
+        // the furthest any point of one curve is from the other
+        let apart = |a: &[DVec3], b: &[DVec3]| a.iter().map(|p| b.windows(2).map(|w| { let (d, t) = (w[1] - w[0], 0.0f64); let t = ((*p - w[0]).dot(d) / d.length_squared().max(1e-12)).clamp(t, 1.0); p.distance(w[0] + d * t) }).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
+        let mut state = State::new();
+        state.form = Menu::Spline;
+        state.preset();
+        assert_eq!(state.fill_spline(), 0, "the spline as it starts");
+        let mut worst: f64 = 0.0;
+        for (far, closed) in [(60.0, false), (150.0, false), (90.0, true)] {
+            state.preset();
+            state.spec.closed = closed;
+            state.spec.points[3] = cell(far, 0.0, 30.0);
+            let before = catmull_rom(&state.spec.points, closed).unwrap();
+            let added = state.fill_spline();
+            let after = catmull_rom(&state.spec.points, closed).unwrap();
+            let moved = apart(&before, &after).max(apart(&after, &before));
+            worst = worst.max(moved);
+            assert!(added >= 2 && moved < 1.0, "stretched to {far}, closed {closed}: {added} dots added, the curve moved {moved:.2}");
+            // no span now longer than the limit, but for the rounding of the dots to the lattice (the closing span too)
+            let n = state.spec.points.len();
+            for k in 0..if closed { n } else { n - 1 } {
+                let (a, b) = (state.spec.points[k], state.spec.points[(k + 1) % n]);
+                assert!(a.distance(b) <= LONGEST_SPAN + 1.5, "span {k} of {n}: {} long", a.distance(b));
+            }
+            assert!(state.refresh(|| 0.0) && state.problem.is_none());
+        }
+        eprintln!("the curve moved {worst:.3} at the most");
+        // the Bézier mode is left as it is
+        state.pulled = true;
+        state.spec.points[3] = cell(300.0, 0.0, 0.0);
+        let points = state.spec.points.clone();
+        assert!(state.fill_spline() == 0 && state.spec.points == points);
+        // never past 64 dots
+        state.pulled = false;
+        state.spec.points = (0..60).map(|k| cell(k as f64 * 6.0, 0.0, if k % 2 == 0 { 0.0 } else { 6.0 })).collect();
+        state.spec.points[59] = cell(390.0, 0.0, 200.0);
+        state.fill_spline();
+        assert_eq!(state.spec.points.len(), brickloft_core::spec::MOST_POINTS);
     }
 
     #[test]
