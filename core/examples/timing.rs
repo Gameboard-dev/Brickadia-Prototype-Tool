@@ -20,7 +20,6 @@ fn threads(runs: usize) {
     let at = |x: f64, y: f64, z: f64| DVec3::new(x + 0.5, y + 0.5, z + 0.5);
     let sphere = |radius: f64, fill: bool, thick: f64| Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius, fill, thick, ..Spec::default() };
     let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 10.0, tube: true, ..Spec::default() };
-    let lift = vec![(at(-60.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 30.0))];
     let wavy: Vec<DVec3> = (0..9).map(|i| at(i as f64 * 40.0 - 160.0, if i % 2 == 0 { -25.0 } else { 25.0 }, 0.0)).collect();
     let band = Spec { form: Form::Spline, points: wavy, thick: 20.0, depth: 2, ..Spec::default() };
     let floor = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 70.0, fill: true, depth: 3, ..Spec::default() };
@@ -34,8 +33,6 @@ fn threads(runs: usize) {
         ("hollow sphere, radius 80, wall 4", sphere(80.0, false, 4.0)),
         ("revolve (a bell, radius 50)", Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 60.0), at(30.0, 0.0, 40.0), at(50.0, 0.0, 0.0)], thick: 4.0, ..Spec::default() }),
         ("ring as a pipe, radius 60", ring.clone()),
-        ("lifted tube, radius 60", Spec { pulls: lift.clone(), pull_reach: 30.0, ..ring.clone() }),
-        ("lifted band, radius 60", Spec { tube: false, thick: 6.0, depth: 4, pulls: lift, pull_reach: 30.0, ..ring.clone() }),
         ("torus, radius 40, 8 thick", Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 40.0, thick: 8.0, tube: true, ..Spec::default() }),
         ("spline band, 320 long, 20 wide", band.clone()),
         ("round arch, span 320", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-160.0, 0.0, 0.0), at(160.0, 0.0, 0.0)], thick: 3.0, depth: 4, ..Spec::default() }),

@@ -20,7 +20,7 @@ control does.
 |---|---|
 | Yellow | one of the form's own points |
 | Light blue | a size: a radius, or an arch's height |
-| Orange | a point you added (see [Added points](#added-points)) |
+| Orange | a touch of a lawn's brush (see [Plants](#plants)) |
 
 At the form being edited are three **arrows**, and round the middle of its
 grid three **rings**, red for x, green for y and blue for z (see [Grids](#grids)). They
@@ -38,7 +38,7 @@ until you tick it.
 
 | Form | Points | Options |
 |---|---|---|
-| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. Alt + click adds a point that pulls it out of shape (see [Added points](#added-points)). |
+| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
 | **Spline** | any number, passed through | **Closed loop** joins its end to its start. |
 | **Bézier** | any number, pulled towards | A weight per point: how hard it pulls. |
@@ -111,27 +111,18 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 
 ### Added points
 
-**Alt + click** on any form adds an orange point there. Dragging it pulls
-that part of the form out of shape; the form around it follows by less the
-further off it is, out to **Reach of added points**.
-
-- On a curve the point takes hold of the curve, and the reach is measured
-  along it. On a circle it moves within the circle's plane; hold **Ctrl** to
-  move it straight out of the plane instead.
-- On a revolve it pulls the profile, so the form is wider or narrower all
-  the way round at that height.
-- On a sphere or pyramid it takes hold of the surface where you clicked.
-
-The form keeps its own points and sizes, so a pulled circle is still a
-circle whose radius can be changed. **Alt + right-click** an orange point
-to take it off, or use **Remove the last added point**. Up to 12 per form.
+Points can no longer be added to a form to pull it out of shape. Alt +
+click once did that on every form, and it was removed from all but grass
+because it gave bad results on the sphere and on the rest. On grass,
+Alt + click is the brush that shapes the ground (see [Plants](#plants)).
+A save of any other form with added points in it is refused when opened.
 
 ### Mirror
 
 **Mirror X / Y / Z** makes the form its own mirror image along that axis,
 about the middle of its points. The low side is kept and the high side
 becomes its image. An arch with one foot higher than the other gets two
-feet alike. A point added on either side appears on both.
+feet alike.
 
 ## The workspace
 
@@ -297,8 +288,8 @@ its format. A `.brz` made by an earlier version (every save from before
 open it in the version that made it. The text files of one form's
 settings that saves were before that (`.txt`) are not listed at all. A
 save may come from anyone, so a form in it is held to what Claude may
-send over MCP: at most 64 points, and 12 added points (240 touches of the
-brush for grass). One with more is refused.
+send over MCP: at most 64 points, and for grass 240 touches of the brush.
+One with more is refused.
 
 ## Patterns
 
@@ -573,8 +564,7 @@ A hedge, a stand of reeds and a patch of grass lie along a line. They
 start with three yellow dots in a row: drag an end to lengthen it and the
 middle one aside to bend it. **Sharp corners at its dots** runs it
 straight from dot to dot with a corner at each, and reeds inside a closed
-line fill it. Alt + click on a hedge or reeds adds a point
-that bends it further, and **Closed loop** joins a line of three or more
+line fill it. **Closed loop** joins a line of three or more
 points into a ring. The thickness is its own setting, with a dot out to
 one side of the line, and changing it leaves the length alone.
 
@@ -693,8 +683,7 @@ left on **Automatic** builds a plant at 1 microbrick, whatever the
 budget. A plant too large to be built at 1 microbrick is built at the
 finest brick size that fits, so the **Height** slider never stops
 short. A tree can be turned, flipped, moved, joined to other forms and
-put on a grid of its own like any form. It cannot be mirrored and takes no
-added points.
+put on a grid of its own like any form. It cannot be mirrored.
 
 ## Furniture
 
@@ -746,8 +735,8 @@ A bookcase starts 36 microbricks wide, 10 deep and 60 tall, which is
 87 bricks. A low shelf 20 wide and 20 tall is 27,
 and a wall 400 wide and 240 tall is 3,877, laid in about 0.3
 ms. A bookcase of more than 12,000 openings or 60,000 books is refused,
-and the panel says what to change. **Brick size**, the brick budget,
-**Mirror** and added points do not apply to furniture. It can be turned,
+and the panel says what to change. **Brick size**, the brick budget
+and **Mirror** do not apply to furniture. It can be turned,
 flipped, moved and put on a grid of its own like any form, and it is joined
 to another form by cutting alone.
 
@@ -885,8 +874,7 @@ A hedge maze and a textured maze are tens of thousands of bricks. A maze
 is refused, with what to change, if its corridors would be under 3
 microbricks wide, its walls over 40,000 microbricks long in all, or its
 hedge more than can be built in a few seconds. It can be turned,
-flipped, moved and put on a grid of its own. It cannot be mirrored and
-takes no added points.
+flipped, moved and put on a grid of its own. It cannot be mirrored.
 
 ## Meshes from files
 
@@ -950,8 +938,7 @@ sheet thinner than a microbrick, such as a cloak or a leaf, is built one
 microbrick thick. A sheet with one side only is not built.
 
 A model can be moved, turned by quarter turns, flipped, put on a grid of
-its own and joined to other forms. It cannot be mirrored and takes no
-added points. A model that takes more than a twentieth of a second to
+its own and joined to other forms. It cannot be mirrored. A model that takes more than a twentieth of a second to
 fit is fitted behind the window, which goes on drawing the bricks it has
 and says **Fitting the change...** until the new ones are ready.
 
@@ -985,7 +972,7 @@ clipboard. Each brick is one colour.
 | **Simplify** | how much closer a sloped brick must bring a flat outline, or a model from a file, to be worth a brick. 0 is the closest fit; higher is fewer bricks. |
 | **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
 | **Longest brick** | the longest edge one brick may have, 80 by default. |
-| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth, reach of added points), 1000 microbricks by default. Lower it for a finer slider. |
+| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), 1000 microbricks by default. Lower it for a finer slider. |
 | **Use ramps and corner pieces** | off builds with cubes alone. |
 
 The panel shows the brick count by kind, the brick size chosen, the
@@ -1100,9 +1087,8 @@ passes a megabyte.
 | Drag a dot | reshape the form; on a cube, move one side |
 | Drag an arrow | move the form being edited and any picked with it |
 | Drag a ring | turn the whole grid |
-| Alt + click a form | add a point to it |
-| Alt + right-click an added point | take it off |
-| Ctrl + drag an added point on a circle | move it out of the circle's plane |
+| Alt + click grass | touch its ground with the brush (nothing on any other form) |
+| Alt + right-click a touch's orange dot | take the touch off |
 | Shift + click another form | pick it as well as the one being edited |
 | Ctrl+A | mark every form |
 | Ctrl+C, Ctrl+V | copy, paste |

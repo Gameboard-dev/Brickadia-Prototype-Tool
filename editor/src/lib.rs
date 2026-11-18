@@ -300,7 +300,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
         // handles take the mouse before the camera does
         for event in frame.events.iter_mut() {
             match event {
-                // Alt + right click on a point that was added takes it off again
+                // Alt + right click on a touch of a lawn's brush takes it off again (no other form has added points)
                 Event::MousePress { button: MouseButton::Right, position, modifiers, handled, .. } if !*handled && modifiers.alt => {
                     if let Ok(Some(hit)) = pick(&context, &camera, *position, &handle_mesh, Cull::Back) {
                         if let Some((Handle::Pull(which), _)) = shown_handles.get(hit.instance_id as usize) {
@@ -356,14 +356,19 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         if let Ok(Some(hit)) = hit {
                             let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()));
                             if let Some(form) = form {
-                                // With Alt, on the form being edited: a new
-                                // point is added there, and dragged from there.
+                                // With Alt, on the form being edited: on grass,
+                                // a touch of the brush is made there, and dragged
+                                // from there. On any other form nothing happens,
+                                // not even a move: Alt + click once added a point
+                                // to any form to pull it out of shape, which was
+                                // removed because it gave bad results everywhere
+                                // but the lawn's terrain, and a click that moved
+                                // the form instead would be a surprise.
                                 // (Alt, and Shift for marking forms: Shift is what
                                 // every other program picks several things with,
                                 // and it was taken here by the adding of points)
-                                let added = if modifiers.alt && form == 0 { state.add_pull(d(hit.position)) } else { None };
-                                if let Some(pull) = added {
-                                    dragging = Some(pull);
+                                if modifiers.alt && form == 0 {
+                                    dragging = state.add_pull(d(hit.position));
                                 } else if modifiers.shift && form > 0 {
                                     // with Shift, another form is picked as well as the one being edited, or let go
                                     state.toggle_pick(form - 1);

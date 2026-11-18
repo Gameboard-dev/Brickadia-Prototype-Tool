@@ -50,12 +50,18 @@ pub enum ReadError {
     WrongCount { line: usize, setting: &'static str, fields: Vec<&'static str>, least: usize, none: bool },
     /// An added point not written as where it takes hold, `>`, and how far it moves.
     NotAPull { line: usize, text: String },
+    /// Added points on a form that is not grass. Only grass has them, as
+    /// the touches of a brush on its ground: they were removed from every
+    /// other form, which they pulled out of shape, because they gave bad
+    /// results there.
+    PullsOffGrass { line: usize },
     /// A number outside what it may be.
     OutOfRange { line: usize, setting: &'static str, field: &'static str, text: String, low: f64, high: f64 },
     /// The `import` setting's mesh name, which only [`MeshError`] words.
     Mesh { line: usize, error: MeshError },
-    /// More points or added points than a form may have (see
-    /// [`crate::spec::MOST_POINTS`]): found once every line is read.
+    /// More points or touches than a form may have (see
+    /// [`crate::spec::MOST_POINTS`] and [`crate::spec::MOST_TOUCHES`]):
+    /// found once every line is read.
     TooMany { what: &'static str, found: usize, most: usize },
 }
 
@@ -70,6 +76,7 @@ impl ReadError {
             | ReadError::NotA { line, .. }
             | ReadError::WrongCount { line, .. }
             | ReadError::NotAPull { line, .. }
+            | ReadError::PullsOffGrass { line }
             | ReadError::OutOfRange { line, .. }
             | ReadError::Mesh { line, .. } => Some(*line),
             ReadError::TooMany { .. } => None,
@@ -121,6 +128,7 @@ impl fmt::Display for ReadError {
                 Ok(())
             }
             ReadError::NotAPull { text, .. } => write!(f, "pulls: expected a point, then >, then how far it moves, not `{text}`"),
+            ReadError::PullsOffGrass { .. } => write!(f, "pulls: only grass takes added points, as the touches of its brush; no other form has them any more"),
             ReadError::OutOfRange { setting, field, text, low, high, .. } => write!(f, "{} is `{text}`, and it is from {low} to {high}", place(setting, field)),
             ReadError::Mesh { error, .. } => write!(f, "import: {error}"),
             ReadError::TooMany { what, found, most } => write!(f, "a form takes at most {most} {what}, and this one has {found}"),

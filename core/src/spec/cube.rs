@@ -1,7 +1,6 @@
 //! The cube: a box with its six sides on the lattice, solid or hollow.
 
-use super::{check_size, curve, plane_axes, BuildError, Solid, Spec};
-use crate::par::Threads;
+use super::{check_size, plane_axes, BuildError, Solid, Spec};
 use crate::sdf::{Field, Fill, Region};
 use crate::shapes::{CellBrick, CUBE};
 use glam::{DVec2, DVec3};
@@ -70,13 +69,9 @@ pub fn through(sides: &[(f64, f64); 3]) -> usize {
 /// would have left a room without a floor or a tower without a shaft,
 /// depending on which length happened to be shortest.
 ///
-/// A box with points added to it is no longer a box, and is handed on as a
-/// curve: its outline if it is solid, and the middle of its frame if it is
-/// hollow, which is then open through however tall it is.
-///
 /// It is never a round tube. A pipe bent round four square corners is not
 /// something bricks do well, and the setting is not offered for it.
-pub(super) fn cube(spec: &Spec, middle: DVec3, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
+pub(super) fn cube(spec: &Spec, middle: DVec3) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let all = sides(spec, middle);
     let axis = through(&all);
     let (ua, va) = plane_axes(axis);
@@ -87,11 +82,13 @@ pub(super) fn cube(spec: &Spec, middle: DVec3, threads: Threads) -> Result<(Soli
     let hollow = !spec.fill && 2.0 * wall < (u.1 - u.0).min(v.1 - v.0);
     let closed = hollow && 2 * (wall as i32) < depth;
     let corners = |inset: f64| [(u.0 + inset, v.0 + inset), (u.1 - inset, v.0 + inset), (u.1 - inset, v.1 - inset), (u.0 + inset, v.1 - inset)];
-    // The curve drawn for it, and the one an added point takes hold of:
-    // round its four sides with a point at every cell, since a point is
-    // added at the nearest point of this curve to where it was clicked,
-    // and four corners would be the only places to add one. It lies in
-    // the cell a flat curve of this depth would be in (see `planar`).
+    // The curve drawn for it: round its four sides with a point at every
+    // cell, in the cell a flat curve of this depth would be in (see
+    // `planar`). (A point a cell apart was for the points once added to a
+    // box with Alt + click, which took hold where this curve came nearest
+    // the click. Added points were removed from every form but a lawn's
+    // ground, since they gave bad results; the curve is kept as it was, so
+    // that what is drawn does not change.)
     let outline = |inset: f64| {
         let at = corners(inset).map(|(x, y)| {
             let mut p = middle;
@@ -107,16 +104,6 @@ pub(super) fn cube(spec: &Spec, middle: DVec3, threads: Threads) -> Result<(Soli
         path.push(at[0]); // a closed path repeats its first point
         path
     };
-    if !spec.pulls.is_empty() {
-        let mut normal = DVec3::ZERO;
-        normal[axis] = 1.0;
-        // Mirrored about where the box's middle really is, which is half a
-        // cell off its point when it could not be centred there.
-        let mut about = middle;
-        (about[ua], about[va]) = ((u.0 + u.1) / 2.0, (v.0 + v.1) / 2.0);
-        let as_curve = Spec { tube: false, fill: !hollow, thick: wall, depth, points: vec![about], ..spec.clone() };
-        return curve(&as_curve, outline(if hollow { wall / 2.0 } else { 0.0 }), true, Some(normal), threads);
-    }
     let fill = |inset: f64| Fill::new(corners(inset).map(|(x, y)| DVec2::new(x, y)).to_vec());
     let (min, max) = ([u.0 as i32 - 1, v.0 as i32 - 1], [u.1 as i32 + 1, v.1 as i32 + 1]);
     check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64, depth as i64])?;
@@ -289,24 +276,6 @@ mod tests {
             // and on a frame, which is a flat outline as much as a slab is
             let frame = build(&Spec { fill: false, thick: 8.0, stones: Some(stones), ..slab }).unwrap();
             assert!(frame.bricks.len() > 4, "no stones were laid on the frame");
-        }
-    }
-
-    #[test]
-    fn a_point_added_to_a_box_pulls_its_side_out_there() {
-        for fill in [true, false] {
-            let plain = Spec { fill, thick: 2.0, stretch: DVec3::new(1.0, 1.0, 0.2), ..cube(DVec3::splat(0.5), 12.5) };
-            // taken hold of half way along its high x side, and pulled out by 5
-            let pulled = Spec { pulls: vec![(DVec3::new(13.0, 0.5, 0.5), DVec3::new(5.0, 0.0, 0.0))], pull_reach: 6.0, ..plain.clone() };
-            let (before, after) = (build(&plain).unwrap(), build(&pulled).unwrap());
-            let far = |b: &Built| b.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap();
-            assert_eq!(far(&before), 13);
-            assert!((17..=18).contains(&far(&after)), "fill {fill}: it reaches {}", far(&after));
-            // the other sides are where they were
-            let low = |b: &Built, k: usize| b.bricks.iter().map(|b| b.min[k]).min().unwrap();
-            let high = |b: &Built, k: usize| b.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap();
-            assert_eq!([low(&after, 0), low(&after, 1), low(&after, 2), high(&after, 2)], [low(&before, 0), low(&before, 1), low(&before, 2), high(&before, 2)], "fill {fill}");
-            assert!(after.error / after.solid < 0.1, "fill {fill}: {} of {}", after.error, after.solid);
         }
     }
 }

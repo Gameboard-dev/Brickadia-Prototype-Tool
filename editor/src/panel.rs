@@ -278,7 +278,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let panel = egui::Panel::left("settings").show_inside(ui, |ui| {
       egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Brickloft");
-        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Ctrl + drag a form moves it into another form and joins the two. Alt + click on a form adds a point there to pull it out of shape, and Alt + right-click takes one off; on a circle it moves within the circle's plane, or out of it with Ctrl held.");
+        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Ctrl + drag a form moves it into another form and joins the two. On grass, Alt + click shapes the ground (see its brush below).");
         ui.label("View: right-drag looks around (right over backwards if you like), middle-click turns to face what the cursor is on, W A S D fly, Space or E rises, Q sinks, and Shift held flies faster.");
         ui.separator();
 
@@ -542,7 +542,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve {
             helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
         }
-        // (grass's added points are touches of a brush, each with a range of its own: see `tree`)
+        // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
         let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
         if !s.pulls.is_empty() && brushed {
             if ui.button(format!("Undo the last touch ({})", s.pulls.len())).clicked() {
@@ -554,17 +554,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 state.touched = None;
             }
         }
-        if !s.pulls.is_empty() && !brushed {
-            helped(ui, help("reach_of_added_points"), |ui| ui.add(Slider::new(&mut s.pull_reach, 1.0..=largest).logarithmic(true).step_by(0.5).text("Reach of added points")));
-            if ui.button(format!("Remove the last added point ({})", s.pulls.len())).clicked() {
-                s.pulls.pop();
-            }
-            // said where it applies, since the difference is large and not obvious
-            let across = s.plane.min(2);
-            if state.form == Menu::Circle && s.pulls.iter().any(|(_, by)| by[across] != 0.0) {
-                ui.label("A point pulled out of the circle's plane is built of sloped pieces where it was pulled, and is less smooth there than one pulled within the plane, more so the steeper it climbs. To tilt the whole circle, drag one of its rings.");
-            }
-        }
+        // (Other forms once took added points too, with a slider for their
+        // reach and a button to take the last off. They were removed from
+        // every form but grass, because they gave bad results there.)
         // Only for a form that has been joined: Ctrl + drag is what joins
         // one, and a slider for a blend with nothing to blend into would be
         // one more control that does nothing.
@@ -622,8 +614,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         });
 
         // (There were Add point and Remove point buttons here, for the dots a
-        // form is drawn through. Alt + click and Alt + right-click on the
-        // form add and remove a point on any form, and are the one way now.)
+        // form is drawn through. They went when Alt + click and Alt +
+        // right-click added and removed points on any form; that is grass's
+        // brush alone now.)
 
         ui.separator();
         let lock_name = |l: Lock| match l {
@@ -1184,7 +1177,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     if Tree::lies_along(kind) {
         // (its length is its line's: there is no slider for it, which once tied it to the thickness)
-        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it. Alt + click on it adds a point to bend it further." });
+        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it." });
         if s.points.len() > 2 {
             helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, if kind == Kind::Grass { "Closed outline, filled" } else { "Closed loop" }));
         }

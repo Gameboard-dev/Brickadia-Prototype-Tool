@@ -107,12 +107,15 @@ pub fn spec_text(spec: &Spec) -> String {
 /// Read a spec from `key = value` lines: the output of [`spec_text`], or a
 /// whole report, of which only the `[spec]` section is read. Keys left out
 /// keep their defaults, and lines starting with `#` are ignored. A form is
-/// held to [`crate::spec::MOST_POINTS`] points and its
-/// [`Spec::most_pulls`] added points, as a tool call over MCP is: a save
-/// may be anyone's.
+/// held to [`crate::spec::MOST_POINTS`] points, and grass to
+/// [`crate::spec::MOST_TOUCHES`] touches, as a tool call over MCP is: a save
+/// may be anyone's. Any other form with added points is refused (see
+/// [`ReadError::PullsOffGrass`]).
 pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
     let mut spec = Spec::default();
     let mut section = "spec";
+    // the line the added points were read from, for a refusal that names it
+    let mut pulls_line = 0;
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         let raw = raw.trim();
@@ -192,7 +195,8 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                         let (at, by) = pull.split_once('>').ok_or_else(|| ReadError::NotAPull { line, text: pull.clone() })?;
                         Ok((vec3("pulls", at)?, vec3("pulls", by)?))
                     })
-                    .collect::<Result<_, ReadError>>()?
+                    .collect::<Result<_, ReadError>>()?;
+                pulls_line = line;
             }
             "pull_reach" => spec.pull_reach = num("pull_reach", value)?,
             "simplify" => spec.simplify = num("simplify", value)?,
@@ -227,12 +231,21 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             _ => return Err(ReadError::UnknownKey { line, key: key.to_string() }),
         }
     }
-    // (checked once all is read: how many added points a form may have depends on its form and kind, which may come after them)
+    // (checked once all is read: whether a form may have added points depends on its form and kind, which may come after them)
     if spec.points.len() > crate::spec::MOST_POINTS {
         return Err(ReadError::TooMany { what: "points", found: spec.points.len(), most: crate::spec::MOST_POINTS });
     }
-    if spec.pulls.len() > spec.most_pulls() {
-        return Err(ReadError::TooMany { what: "added points", found: spec.pulls.len(), most: spec.most_pulls() });
+    // Only grass's are read, as the touches of a brush on its ground. They
+    // were removed from every other form, which they pulled out of shape,
+    // because they gave bad results there; refused whole and not dropped,
+    // so that no form opens quietly other than it was saved (and with no
+    // reading of old saves, as with every setting that is gone). An empty
+    // list is what every save of another form writes.
+    if !spec.pulls.is_empty() && !spec.is_grass() {
+        return Err(ReadError::PullsOffGrass { line: pulls_line });
+    }
+    if spec.pulls.len() > crate::spec::MOST_TOUCHES {
+        return Err(ReadError::TooMany { what: "touches", found: spec.pulls.len(), most: crate::spec::MOST_TOUCHES });
     }
     Ok(spec)
 }
@@ -306,7 +319,7 @@ mosaic = {values}
                 grid: [0.0, 0.6, 0.0, 0.8],
                 grid_at: [3.0, -1.5, 20.0],
                 on_grid: 2,
-                pulls: vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(0.0, 0.5, 4.0))],
+                pulls: Vec::new(),
                 pull_reach: 6.5,
                 simplify: 0.25,
                 grain: 0,
@@ -326,6 +339,8 @@ mosaic = {values}
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
+            // grass, the one form with added points: the touches of its brush, sharp, flattening and lowering
+            Spec { form: Form::Tree, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), tree: crate::tree::Tree::of(crate::tree::Kind::Grass), pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default() }, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, rise: Some(24.0), tree: crate::tree::Tree { seed: 4, fullness: 80, bend: 15, extras: true, bloom: crate::tree::Bloom { flower: crate::tree::Flower::WaterLily, tilt: 90, turn: 359, stem: false, fallen: true }, ..crate::tree::Tree::of(crate::tree::Kind::Flower) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(0.0, 2.0, 30.0)], radius: 30.0, stretch: DVec3::new(0.6, 0.15, 1.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 12345678901234567890, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) }, ..Spec::default() },
@@ -436,7 +451,7 @@ turned = 7
 grid = 0,0.6,0,0.8
 grid_at = 3,-1.5,20
 on_grid = 2
-pulls = 1,2.5,-3 > 0,0.5,4
+pulls =\x20
 pull_reach = 6.5
 simplify = 0.25
 grain = 0
@@ -477,7 +492,7 @@ stones = 6.5,1.5,0.25,99
             grid: [0.0, 0.6, 0.0, 0.8],
             grid_at: [3.0, -1.5, 20.0],
             on_grid: 2,
-            pulls: vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(0.0, 0.5, 4.0))],
+            pulls: Vec::new(),
             pull_reach: 6.5,
             simplify: 0.25,
             grain: 0,
@@ -495,6 +510,12 @@ stones = 6.5,1.5,0.25,99
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
         assert_eq!(spec_text(&spec), text);
+        // A lawn's touches, from their own place: an arch has none, since
+        // only grass takes added points. Each is where it touched, `>`,
+        // then its range, what it does and its amount.
+        let lawn = parse_spec("form = tree\ntree = grass\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2").unwrap();
+        assert_eq!(lawn.pulls, vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(20.0, 32.0, -4.0)), (DVec3::new(0.5, 0.5, 0.5), DVec3::new(9.0, 16.0, 2.0))]);
+        assert!(spec_text(&lawn).contains("\npulls = 1,2.5,-3 > 20,32,-4; 0.5,0.5,0.5 > 9,16,2\n"));
         // the twelfth value of a mosaic is the bevel of planks and cobblestone
         let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,0,1").unwrap().mosaic.unwrap();
         assert!(cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == -1 && cobbled.mortar);
@@ -502,8 +523,9 @@ stones = 6.5,1.5,0.25,99
     }
 
     /// A save may be anyone's: one opened from a file is held to the counts
-    /// a tool call over MCP is, of points and of added points (grass's
-    /// touches of a brush among them), whichever order its lines come in.
+    /// a tool call over MCP is, of points and of grass's touches of a
+    /// brush, whichever order its lines come in. Any other form with added
+    /// points is refused: only grass has them now.
     #[test]
     fn a_save_of_too_many_points_or_pulls_is_refused() {
         let points = |n: usize| (0..n).map(|i| format!("{i}.5,0.5,0.5")).collect::<Vec<_>>().join("; ");
@@ -513,9 +535,14 @@ stones = 6.5,1.5,0.25,99
         let refused = parse_spec(&format!("form = spline\npoints = {}", points(most + 1))).unwrap_err().to_string();
         assert!(refused.contains(&format!("at most {most} points")), "{refused}");
         let pulled = |form: &str, n: usize| parse_spec(&format!("pulls = {}\n{form}", pulls(n)));
-        assert!(pulled("form = spline", crate::spec::MOST_PULLS).is_ok() && pulled("form = spline", crate::spec::MOST_PULLS + 1).is_err());
         // (grass's line after its pulls: the limit is grass's all the same)
         assert!(pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES).is_ok() && pulled("form = tree\ntree = grass", crate::spec::MOST_TOUCHES + 1).is_err());
+        // one added point on any other form is refused, naming its line; none at all is what every other form's save has
+        for form in ["form = spline", "form = sphere", "form = circle", "form = arch round", "form = cube", "form = revolve", "form = tree\ntree = hedge", "form = tree\ntree = reeds", "form = tree"] {
+            assert_eq!(pulled(form, 1), Err(ReadError::PullsOffGrass { line: 1 }), "{form}");
+            assert_eq!(pulled(form, 0).map(|spec| spec.pulls.len()), Ok(0), "{form}");
+        }
+        assert_eq!(pulled("form = sphere", 1).unwrap_err().to_string(), "line 1: pulls: only grass takes added points, as the touches of its brush; no other form has them any more");
     }
 
 }

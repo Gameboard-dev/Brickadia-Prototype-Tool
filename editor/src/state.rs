@@ -452,6 +452,13 @@ fn lay_line(spec: &mut Spec) -> bool {
         if kind != Kind::Cherry {
             spec.closed = false;
         }
+    }
+    // Only grass has added points, the touches of its brush: a lawn made
+    // a hedge or reeds loses them, as any other plant does. (They once
+    // bent a hedge's or reeds' line. Added points were taken off every
+    // form but the lawn, because they gave bad results everywhere else,
+    // and a save of another form with any is refused.)
+    if kind != Kind::Grass {
         spec.pulls.clear();
     }
     spec.stretch = DVec3::ONE;
@@ -475,11 +482,8 @@ fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
     spec.depth = 3;
     // (from one kind that lies along a line to another, the line is kept)
     spec.stretch = DVec3::ONE;
-    // (A hedge's added points bend its line, and a bend that reaches
-    // only 8 along it, as a curve's starts out, is a kink in a hedge
-    // 12 thick: it starts at 40, a few thicknesses each way. The other
-    // kinds go back to what every form starts with.)
-    spec.pull_reach = if kind == Kind::Hedge { 40.0 } else { Spec::default().pull_reach };
+    // (the range a lawn's touch saved without one is given: what every form starts with)
+    spec.pull_reach = Spec::default().pull_reach;
     lay_line(spec);
 }
 
@@ -504,8 +508,10 @@ pub enum Handle {
     Move,
     /// moves the whole form along x, y or z alone: one of its three arrows
     Slide(usize),
-    /// a point added to a curve with Alt + click, which pulls the curve
-    /// out of shape where it was added
+    /// A touch of the brush on a lawn's ground, made with Alt + click
+    /// (see [`State::add_pull`]). Grass alone has them: points added to
+    /// any other form with Alt + click, which pulled it out of shape, were
+    /// removed because they gave bad results everywhere else.
     Pull(usize),
     /// one of the three rings, which turn the form's own grid about x, y or z
     Spin(usize),
@@ -848,8 +854,12 @@ pub const GIZMO: f64 = 0.1;
 /// see `State::drag_alone`.
 const EDGE_ON: f64 = 0.3;
 
-/// How far from a dragged dot others go with it, in reaches of an added point.
-const FOLLOW_REACH: f64 = 3.0;
+/// How far from a dragged dot others go with it, in microbricks: three
+/// times the reach every form's added points started with, which is what
+/// it was measured in while every form took added points. They were
+/// removed from every form but grass, whose touches neither follow nor
+/// are followed, so the reach is a length of its own now.
+const FOLLOW_REACH: f64 = 24.0;
 
 /// How many changes can be undone. Each is a few hundred bytes.
 const HISTORY: usize = 200;
@@ -2473,9 +2483,6 @@ impl State {
             let turned = first + back(*p - first);
             *p = DVec3::new(snap(turned.x), first.y, snap(turned.z));
         }
-        for (at, by) in self.spec.pulls.iter_mut() {
-            (*at, *by) = (first + back(*at - first), back(*by));
-        }
         // a grid of its own, unless it has one to itself already
         if self.others.iter().any(|o| o.spec.on_grid == self.spec.on_grid) {
             self.spec.on_grid = self.next_grid();
@@ -2516,10 +2523,8 @@ impl State {
     fn dots(&self) -> Vec<(Handle, DVec3)> {
         let p = &self.spec.points;
         let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().map(|(i, q)| (Handle::Point(i), *q)).collect();
-        // an added point is shown where it has pulled the curve to
-        // (a touch on grass's ground is shown on the ground as that touch left it at its middle: for a push, as high as it pushed)
-        let grass = self.is_grass();
-        all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), if grass { *at + DVec3::Z * by.z } else { *at + *by })));
+        // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
+        all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
         match self.form {
             _ if p.is_empty() => {}
@@ -2816,7 +2821,7 @@ impl State {
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
         let place = |state: &State| match handle {
             Handle::Point(i) => state.spec.points.get(i).copied(),
-            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| if state.is_grass() { *at + DVec3::Z * by.z } else { *at + *by }),
+            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),
             _ => None,
         };
         if let Handle::Spin(axis) = handle {
@@ -2869,65 +2874,29 @@ impl State {
         // The dots near the one dragged go with it, by less the further off
         // they are, and by `follow` of its own movement at most: a run of
         // points is then moved as a shape, not one point at a time out of a
-        // line the others still hold. Added points follow whichever dot is
-        // dragged; the form's own dots follow only one another, since an
-        // added point is there to change the form's outline and not where
-        // the form is: a circle's middle stays put when its rim is pulled.
+        // line the others still hold. A lawn's touches, the only added
+        // points, neither follow nor are followed: each is a touch of the
+        // brush of its own.
         let (Some(before), Some(after)) = (before, place(self)) else { return };
         let moved = after - before;
         if self.follow <= 0.0 || moved == DVec3::ZERO {
             return;
         }
-        // (A plant's dots are the ends and bends of its line, set where they
-        // are wanted, and its reach of added points starts large for a
-        // hedge: scaled by that, a hedge's ends came along when its middle
-        // dot was dragged. They follow as far as any form's do at the start.)
-        let reach = FOLLOW_REACH * if self.form == Menu::Plant { Spec::default().pull_reach } else { self.spec.pull_reach.max(1.0) };
+        // (Once three times the form's own reach of added points. A plant
+        // was held to what that reach starts at, so that a hedge's ends did
+        // not come along when its middle dot was dragged; with added points
+        // gone from all but grass, every form is.)
+        let reach = FOLLOW_REACH;
         let share = |at: DVec3| {
             let d = at.distance(before);
             if d < reach { self.follow * 0.5 * (1.0 + (std::f64::consts::PI * d / reach).cos()) } else { 0.0 }
         };
         let on_grid = |v: f64| if self.fine_snap { snap(v) } else { v.floor() + 0.5 };
-        let points: Vec<DVec3> = self.spec.points.iter().enumerate().map(|(j, p)| if handle == Handle::Point(j) || matches!(handle, Handle::Pull(_)) { *p } else { (*p + moved * share(*p)).map(on_grid) }).collect();
-        // (grass's are touches of a brush, each its own: none follows another)
-        let grass = self.is_grass();
-        let pulls: Vec<(DVec3, DVec3)> = self.spec.pulls.iter().enumerate().map(|(j, (at, by))| if handle == Handle::Pull(j) || grass { (*at, *by) } else { (*at, (*by + moved * share(*at + *by)).map(snap)) }).collect();
-        (self.spec.points, self.spec.pulls) = (points, pulls);
+        self.spec.points = self.spec.points.iter().enumerate().map(|(j, p)| if handle == Handle::Point(j) || matches!(handle, Handle::Pull(_)) { *p } else { (*p + moved * share(*p)).map(on_grid) }).collect();
     }
 
     /// [`State::drag`], for the one dot alone.
     fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
-        // A point added to a circle is dragged within the circle's plane, or
-        // with Ctrl held, straight out of it: never a little of both, since
-        // a curve pulled even slightly out of its plane can no longer be
-        // built as a flat band (see `brickloft_core::spec::pulled`), and a drag
-        // in the plane facing the eye is nearly always a little of both.
-        // Which of the two was once decided by how the plane was seen, face
-        // on or from the side; but a ring lying flat is usually looked at
-        // from somewhere between, and the point then went up when it was
-        // meant to go out. Only seen almost exactly edge on, where the
-        // cursor cannot pick a place in the plane, does it go out of it
-        // unasked.
-        if let (Handle::Pull(i), Menu::Circle, Lock::Free) = (handle, self.form, self.lock) {
-            let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
-            let axis = self.spec.plane.min(2);
-            let normal = DVec3::AXES[axis];
-            if self.lift || view.dot(normal).abs() < 0.15 {
-                let mut within = by;
-                within[axis] = 0.0;
-                let foot = from + within + self.standing();
-                let Some(t) = along_line(foot, normal, origin, dir) else { return };
-                self.spec.pulls[i].1 = within + normal * snap(t);
-                return;
-            }
-            // face on: in the plane, as if the plane's axis were locked
-            let (was, kept) = (self.lock, by[axis]);
-            self.lock = Lock::Axis(axis);
-            self.drag_alone(handle, origin, dir, view);
-            self.lock = was;
-            self.spec.pulls[i].1[axis] = kept;
-            return;
-        }
         // A touch on grass's ground is dragged straight up and down, which
         // changes how much it pushes, or the height it flattens to. Where
         // it is and how far it reaches stay as they are.
@@ -3004,7 +2973,7 @@ impl State {
             return;
         }
         let normal = match (handle, self.lock) {
-            (Handle::Point(_) | Handle::Move | Handle::Pull(_), Lock::Axis(a)) => DVec3::AXES[a],
+            (Handle::Point(_) | Handle::Move, Lock::Axis(a)) => DVec3::AXES[a],
             _ => view,
         };
         // A plane seen nearly edge on is no good to drag in: the cursor's
@@ -3057,14 +3026,8 @@ impl State {
                 self.move_by(by, at);
             }
             Handle::Slide(_) | Handle::Spin(_) | Handle::Side(_) => unreachable!("answered above"),
-            Handle::Pull(i) => {
-                let Some(&(from, _)) = self.spec.pulls.get(i) else { return };
-                let mut by = DVec3::new(snap(hit.x - from.x), snap(hit.y - from.y), snap(hit.z - from.z));
-                if let Lock::Axis(a) = self.lock {
-                    by[a] = 0.0; // kept in the curve's own plane
-                }
-                self.spec.pulls[i].1 = by;
-            }
+            // (a lawn's touch is answered above too; no other form has added points to drag)
+            Handle::Pull(_) => {}
             Handle::Radius => match self.form {
                 Menu::Plant => {
                     let (foot, across) = self.tree_middle();
@@ -3100,70 +3063,44 @@ impl State {
         }
     }
 
-    /// Whether points can be added to the form to pull it out of shape
-    /// (Alt + click).
+    /// Whether Alt + click adds a point to the form: on grass, a touch of
+    /// the brush on its ground. No other form takes one.
+    ///
+    /// Every curve, a sphere, a pyramid, a cube, a revolve, a hedge and
+    /// reeds once took points added with Alt + click and dragged to pull
+    /// the form out of shape. That was removed at the user's word, because
+    /// it gave bad results on the sphere and every other form; the lawn's
+    /// terrain is the one place it shapes well, as touches of a brush.
     pub fn can_pull(&self) -> bool {
-        match self.form {
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => true,
-            // (but a tree, which is grown and not drawn; a hedge and reeds are bent by them as a curve is, and grass's ground is raised)
-            Menu::Plant => brickloft_core::tree::Tree::lies_along(self.spec.tree.kind),
-            // (nor a maze, whose walls are where its cells are)
-            // (nor furniture, which is boards: there is no curve in it to pull)
-            // (nor a mesh, which is what its file says it is)
-            Menu::Maze | Menu::Furniture | Menu::Imported => false,
-        }
+        self.is_grass()
     }
 
-    /// Add a point to the curve nearest `at`, a place in the view (where a
-    /// brick was clicked), to be dragged from there. Returns its handle, or
-    /// `None` if the form is not a curve or there are already enough.
-    ///
-    /// The point takes hold of the curve where it is added and moves that
-    /// part of it as it is dragged; the form's own points and sizes stay as
-    /// they were. A bump on a circle could be had by turning the circle into
-    /// a curve through many points, but then it would be a circle no longer:
-    /// its radius could not be changed, nor the bump taken off again.
+    /// Touch grass's ground with the brush where `at`, a place in the view
+    /// (where a brick was clicked), is over it, to be dragged from there.
+    /// Returns its handle, or `None` if the form is not grass (see
+    /// [`State::can_pull`]) or has as many touches as it may.
     pub fn add_pull(&mut self, at: DVec3) -> Option<Handle> {
-        if !self.can_pull() || self.spec.pulls.len() >= self.full_spec().most_pulls() {
+        if !self.can_pull() || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
             return None;
         }
-        // (where it was clicked, as it is in the form's own grid)
+        // (where it was clicked, as it is in the form's own grid: on the ground, under the click)
         let at = into_grid(&self.spec, at) - self.standing();
-        // On a curve, or a profile spun about an axis, the point takes hold
-        // of the curve as last built where it comes nearest the click. A
-        // sphere or a pyramid has no curve: the point takes hold of its
-        // surface where it was clicked. Either way the place is kept as it
-        // is in the form before any turn, as all the form's points are.
-        let nearest_on_curve = || self.built.path.iter().copied().min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)));
-        let on = match self.form {
-            Menu::Sphere | Menu::Pyramid => at,
-            // grass: where it was clicked, on the ground
-            Menu::Plant if self.is_grass() => DVec3::new(at.x.round(), at.y.round(), self.spec.points.first().map_or(0.0, |p| p.z)),
-            // (a cube is pulled where its curve, the outline it is pushed through, comes nearest; a hedge or reeds where its line does)
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Plant => nearest_on_curve()?,
-            // (`can_pull` has said no to these)
-            Menu::Furniture | Menu::Maze | Menu::Imported => return None,
-        };
+        let on = DVec3::new(at.x.round(), at.y.round(), self.spec.points.first().map_or(0.0, |p| p.z));
+        // (kept as it is in the form before any turn, as all the form's points are)
         let on = brickloft_core::spec::Turn::of(&self.spec.snapped()).back(on);
-        if self.is_grass() {
-            // A touch of the brush as the panel has it. Flattening is to
-            // the height the ground has where it was touched, as it is
-            // in the games that have such a tool: touch a hilltop to make
-            // a terrace at its height, or the flat beside a hill to level
-            // the hill's foot.
-            let level = if self.brush.action == Action::Flatten { snap(brickloft_core::spec::grass_ground(&self.spec.snapped(), on)) } else { 0.0 };
-            self.spec.pulls.push((on, self.brush.touch(level)));
-            // The brush stays the brush: the panel's sliders set what the
-            // next touch will be, and change no touch already made. A
-            // touch just made, or one dragged, used to become the one the
-            // sliders changed, so widening the range for the next stroke
-            // widened the last one, which is not what a brush does. A
-            // touch is changed by the panel only when asked (see
-            // `panel::brush`).
-            self.touched = None;
-            return Some(Handle::Pull(self.spec.pulls.len() - 1));
-        }
-        self.spec.pulls.push((on, DVec3::ZERO));
+        // A touch of the brush as the panel has it. Flattening is to the
+        // height the ground has where it was touched, as it is in the
+        // games that have such a tool: touch a hilltop to make a terrace
+        // at its height, or the flat beside a hill to level the hill's foot.
+        let level = if self.brush.action == Action::Flatten { snap(brickloft_core::spec::grass_ground(&self.spec.snapped(), on)) } else { 0.0 };
+        self.spec.pulls.push((on, self.brush.touch(level)));
+        // The brush stays the brush: the panel's sliders set what the next
+        // touch will be, and change no touch already made. A touch just
+        // made, or one dragged, used to become the one the sliders changed,
+        // so widening the range for the next stroke widened the last one,
+        // which is not what a brush does. A touch is changed by the panel
+        // only when asked (see `panel::brush`).
+        self.touched = None;
         Some(Handle::Pull(self.spec.pulls.len() - 1))
     }
 
@@ -3172,7 +3109,8 @@ impl State {
         self.form == Menu::Plant && self.spec.tree.kind == brickloft_core::tree::Kind::Grass
     }
 
-    /// Take off one added point, by its number: Alt + right click on it.
+    /// Take off one touch of a lawn's brush, by its number: Alt + right
+    /// click on its dot. (No other form has added points to take off.)
     pub fn remove_pull_at(&mut self, which: usize) {
         if which < self.spec.pulls.len() {
             self.spec.pulls.remove(which);
@@ -3409,103 +3347,36 @@ mod tests {
         assert_eq!(other.built.bricks, bricks);
     }
 
+    /// Alt + click on any form but grass adds no point, and leaves the
+    /// form as it was: added points were removed from every form but the
+    /// lawn's terrain, because they gave bad results there.
     #[test]
-    fn a_point_added_to_a_circle_pulls_it_out_of_shape_there() {
+    fn alt_click_adds_a_point_to_no_form_but_grass() {
+        use brickloft_core::tree::Kind;
         let mut state = State::new();
-        state.form = Menu::Circle;
-        state.preset();
-        state.refresh(|| 0.0);
-        let (radius, centre) = (state.spec.radius, state.spec.points[0]);
-        // which way the circle faces, and a direction out from its middle within its plane
-        let across = state.spec.plane.min(2);
-        let (normal, out) = (DVec3::AXES[across], state.radius_dir());
-        let far = |state: &State, way: DVec3| {
-            let (lo, hi) = state.bounds.unwrap();
-            (0..3).map(|k| if way[k] > 0.5 { hi[k] as f64 } else if way[k] < -0.5 { -lo[k] as f64 } else { 0.0 }).sum::<f64>()
-        };
-        let (out_before, up_before) = (far(&state, out), far(&state, normal));
-        // clicked a little off the circle, and off its plane: the point lands on the curve
-        let handle = state.add_pull(centre + out * (radius + 0.8) + normal * 0.6).unwrap();
-        assert_eq!(handle, Handle::Pull(0));
-        let held = state.spec.pulls[0].0;
-        assert!((held - (centre + out * radius)).length() < 1.0, "held at {held:?}");
-        assert_eq!(state.handles().iter().find(|h| h.0 == handle).unwrap().1, held);
-        // Seen face on and dragged five cells outwards, with the cursor's
-        // ray a little askew: it moves in the plane and not out of it.
-        let target = held + out * 5.0;
-        let askew = (normal + out * 0.05).normalize();
-        state.drag(handle, target - askew * 80.0, askew, normal);
-        let by = state.spec.pulls[0].1;
-        assert!((by.dot(out) - 5.0).abs() <= 0.5 && by[across] == 0.0, "pulled by {by:?}");
-        assert!(state.refresh(|| 0.0));
-        assert!(state.problem.is_none(), "{:?}", state.problem);
-        assert!(far(&state, out) >= out_before + 4.0, "it did not grow outwards");
-        assert_eq!(far(&state, normal), up_before, "it left its plane");
-        // Seen from well to one side, it still moves in the plane: a ring
-        // lying flat is mostly looked at from above and to one side.
-        let slanted = (normal * 0.4 + out * 0.9).normalize();
-        let further = held + out * 7.0;
-        state.drag(handle, further - slanted * 80.0, slanted, slanted);
-        assert!((state.spec.pulls[0].1.dot(out) - 7.0).abs() <= 0.5 && state.spec.pulls[0].1[across] == 0.0, "pulled by {:?}", state.spec.pulls[0].1);
-        state.spec.pulls[0].1 = by;
-        // With Ctrl held, the same point goes straight out of the plane
-        // and keeps what it had within it.
-        state.lift = true;
-        let at = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
-        let side = normal.cross(out).normalize();
-        let eye = at - side * 80.0;
-        state.drag(handle, eye, (at + normal * 3.0 + out * 0.4 - eye).normalize(), side);
-        let lifted = state.spec.pulls[0].1;
-        assert!((lifted[across] - 3.0).abs() <= 0.5 && (lifted.dot(out) - by.dot(out)).abs() < 1e-9, "pulled by {lifted:?}");
-        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-        assert!(far(&state, normal) >= up_before + 2.0, "it did not rise out of its plane");
-        // Further than the circle is wide, both ways: an added point is not
-        // held within the circle's own size.
-        for lift in [4.0, 9.0, 20.0, 45.0] {
-            let at = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
-            let eye = at - side * 80.0;
-            let target = centre + out * radius + by + normal * lift;
-            state.drag(handle, eye, (target - eye).normalize(), side);
-            assert!((state.spec.pulls[0].1[across] - lift).abs() <= 0.5, "asked for {lift}, got {:?}", state.spec.pulls[0].1);
-            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-            assert!(far(&state, normal) >= up_before + lift - 2.0, "lifted {lift}, the bricks reach {}", far(&state, normal));
+        for form in [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Furniture, Menu::Maze] {
+            state.form = form;
+            state.preset();
+            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{form:?}: {:?}", state.problem);
+            let (spec, bricks) = (state.spec.clone(), state.built.bricks.clone());
+            // clicked where its first dot is
+            let on = state.spec.points[0] + state.standing();
+            assert!(!state.can_pull() && state.add_pull(on).is_none(), "{form:?} took a point");
+            assert!(state.spec == spec && !state.refresh(|| 0.0) && state.built.bricks == bricks, "{form:?} changed");
         }
-        state.spec.pulls[0].1 = by;
-        state.lift = false;
-        for reach in [9.0, 20.0, 45.0] {
-            let target = held + out * reach;
-            state.drag(handle, target - askew * 80.0, askew, normal);
-            assert!((state.spec.pulls[0].1.dot(out) - reach).abs() <= 0.5, "asked for {reach}, got {:?}", state.spec.pulls[0].1);
-            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-            assert!(far(&state, out) >= out_before + reach - 2.0, "pulled {reach}, the bricks reach {}", far(&state, out));
-        }
-        state.spec.pulls[0].1 = by;
-        state.refresh(|| 0.0);
-        let top_before = out_before;
-        // the circle is still a circle: its radius and centre are as they were
-        assert_eq!((state.spec.radius, state.spec.points[0]), (radius, centre));
-        // one of several is taken off by its number, and the others are left as they were
-        state.spec.pulls.push((held + DVec3::Z, DVec3::Z));
-        let first = state.spec.pulls[0];
-        state.remove_pull_at(1);
-        state.remove_pull_at(7);
-        assert_eq!(state.spec.pulls, vec![first]);
-        // taken off again, it is round again; and a solid has no such points
-        state.remove_pull_at(0);
-        state.refresh(|| 0.0);
-        assert_eq!(far(&state, out), top_before);
-        // a sphere takes a point where its surface is clicked, and bulges there
-        state.form = Menu::Sphere;
+        // a hedge and reeds, which a point once bent, take none either; grass takes a touch
+        state.form = Menu::Plant;
         state.preset();
-        state.refresh(|| 0.0);
-        let wide = state.bounds.unwrap().1[0];
-        let side = state.spec.points[0] + DVec3::X * state.spec.radius;
-        let handle = state.add_pull(side).unwrap();
-        assert_eq!(state.spec.pulls[0].0, side);
-        state.drag(handle, side + DVec3::new(4.0, -80.0, 0.0), DVec3::Y, DVec3::Y);
-        assert!((state.spec.pulls[0].1.x - 4.0).abs() <= 0.5);
-        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-        assert!(state.bounds.unwrap().1[0] >= wide + 2, "the sphere did not bulge");
+        for (kind, takes) in [(Kind::Hedge, false), (Kind::Reeds, false), (Kind::Oak, false), (Kind::Grass, true)] {
+            state.usual_tree(kind);
+            state.refresh(|| 0.0);
+            let on = state.spec.points[1.min(state.spec.points.len() - 1)] + state.standing();
+            assert_eq!((state.can_pull(), state.add_pull(on).is_some()), (takes, takes), "{kind:?}");
+            assert_eq!(state.spec.pulls.len(), takes as usize, "{kind:?}");
+        }
+        // and a lawn made a hedge loses its touches, which no other form may have
+        state.usual_tree(Kind::Hedge);
+        assert!(state.spec.pulls.is_empty());
     }
 
     #[test]
@@ -3557,11 +3428,6 @@ mod tests {
         assert!(rose[3] <= rose[2], "{rose:?}");
         assert!(state.spec.points.iter().all(|p| (p.z - 0.5).fract() == 0.0 && p.y == was[0].y), "{:?}", state.spec.points);
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
-        // an added point follows too
-        state.spec.points = was.clone();
-        state.spec.pulls = vec![(was[1] + DVec3::new(1.0, 0.0, 1.0), DVec3::ZERO)];
-        drag_up(&mut state, 6.0);
-        assert!(state.spec.pulls[0].1.z > 3.0 && state.spec.pulls[0].1.z <= 6.0, "{:?}", state.spec.pulls);
     }
 
     #[test]
@@ -3725,10 +3591,9 @@ mod tests {
         assert_eq!(state.spec.points[1].z, state.spec.points[0].z, "the dot left the ground");
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         assert!(long(&state).1 > before.1 + 20.0, "{:?}", long(&state));
-        // a point added to it bends it further, as it does a curve
+        // no point is added to it: only grass takes one
         let on = state.built.path[state.built.path.len() / 4];
-        let added = state.add_pull(on + state.standing()).expect("no point could be added to a hedge");
-        assert_eq!(added, Handle::Pull(0));
+        assert!(state.add_pull(on + state.standing()).is_none() && state.spec.pulls.is_empty());
         // a hedge given one point and a stretch, as MCP may give one: it is laid as long as the stretch says, with its ends as dots
         let old = Spec { form: Form::Tree, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, rise: Some(30.0), stretch: DVec3::new(6.0, 1.0, 1.0), tree: brickloft_core::tree::Tree::of(Kind::Hedge), ..Spec::default() };
         state.load_spec(old);
@@ -3794,8 +3659,11 @@ mod tests {
         assert!(stroke.len() >= 13 && stroke.len() <= 17, "{} touches in a stroke of 60", stroke.len());
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
-        // and a patch takes far more touches than a form takes added points, up to its own most
-        assert!(state.spec.pulls.len() > brickloft_core::spec::MOST_PULLS && state.full_spec().most_pulls() == brickloft_core::spec::MOST_TOUCHES);
+        // and a patch takes touches up to its own most
+        let had = state.spec.pulls.len();
+        state.spec.pulls.resize(brickloft_core::spec::MOST_TOUCHES, state.spec.pulls[0]);
+        assert!(state.add_pull(DVec3::new(0.5, 0.5, 2.0) + state.standing()).is_none());
+        state.spec.pulls.truncate(had);
         // the line's dots moved, the touches stay as they are
         let before = state.spec.pulls.clone();
         let end = state.handles()[2].1;
@@ -4355,17 +4223,6 @@ mod tests {
         let before = places(&state);
         pull(&mut state, 0, 4.0);
         assert!(places(&state).iter().zip(&before).all(|(now, was)| now[0] - was[0] == 8));
-    }
-
-    #[test]
-    fn a_hedge_starts_with_added_points_that_reach_forty_and_other_plants_with_the_usual() {
-        let mut state = State::new();
-        state.form = Menu::Plant;
-        state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Hedge);
-        assert_eq!(state.spec.pull_reach, 40.0);
-        state.usual_tree(brickloft_core::tree::Kind::Oak);
-        assert_eq!(state.spec.pull_reach, Spec::default().pull_reach);
     }
 
     #[test]
