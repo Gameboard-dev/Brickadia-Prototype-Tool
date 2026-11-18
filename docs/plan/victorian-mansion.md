@@ -453,7 +453,7 @@ about 3 ft at that scale, narrower than Kerr's 4 to 6 ft.
 ### 3.1 How big the player is
 
 > **Measured on 2026-11-17.** The user measured the player in the game: 25
-> cells tall (50 game units), legs and head 10 cells, 16 cells wide with
+> cells tall (50 game units), legs 10 cells and head about 5, 16 cells wide with
 > the arms, 13 cells of collision width. For an adult of 1.75 m that is
 > 7 cm to a cell. Figure scale in 3.2 is then 7 cm, not 6 cm, and its
 > column should be multiplied by about 0.86; today's furniture at 4 cm is

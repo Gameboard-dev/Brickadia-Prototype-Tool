@@ -737,6 +737,11 @@ the inner shorter side:
 
 ## Part 2. Portraits: original cartoon characters
 
+> **Changed on 2026-11-18 by the user.** Portraits come from prompts too,
+> with random presets, as paintings do (README, "Paintings and statues
+> from prompts"). The drawn characters below are dropped; the notes on
+> composition become the wording of the presets.
+
 > **Changed on 2026-11-17, after the user saw the sketches.** The
 > portraits are drawn with triangles as the paintings are (Part 1's
 > note), and they must not all look alike. In the first sketches every

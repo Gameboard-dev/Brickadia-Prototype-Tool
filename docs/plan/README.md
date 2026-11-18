@@ -283,8 +283,11 @@ It replaces the drawn subjects of pictures-and-statue.md Parts 1 and 3.
 - **When:** both need the service, so they move from phase 6 to phase 9.
   The triangle laying of Part 1 is built in phase 6 against picture
   files, so phase 9 only adds the prompt.
-- **Still open:** do portraits go the same way, or stay as the drawn
-  cartoon characters of Part 2?
+- **Portraits go the same way** (the user, 2026-11-18): a portrait comes
+  from a prompt, with random presets of original cartoon characters for a
+  player who does not write one. The drawn characters of Part 2 are
+  dropped; Part 2's notes on varied composition become the presets'
+  wording (off-centre, turned, a scene behind).
 
 ### The barrel
 
@@ -312,7 +315,7 @@ The user measured the player in the game:
 |---|---|---|
 | Height | 25 | 50 |
 | Legs | 10 | 20 |
-| Head | 10 (as given; to be confirmed) | 20 |
+| Head | about 5 | about 10 |
 | Width with arms | 16 | 32 |
 | Collision width | 13 | 26 |
 
@@ -555,8 +558,7 @@ of phase 1" above.
     - stability across versions, and MCP
     - the first version
 38. Before the interview: measure a step's height and the steepest slope a
-    player can walk up, in the game. The player's size is measured (above);
-    is the head 10 microbricks on its own?
+    player can walk up, in the game. The player's size is measured (above).
 
 ## Phase order
 
@@ -574,13 +576,13 @@ of phase 1" above.
 6. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
-   - Portraits; the triangle laying for paintings, from picture files.
+   - The triangle laying for paintings and portraits, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
 7. **Prefab paste** with the list of missing bricks.
 8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
    bar stool, tables and plants that use them.
-9. **The TRELLIS.2 service** and the PROMPT bar; paintings and statues
-   from prompts.
+9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
+   and statues from prompts.
 10. **The Victorian mansion,** after the interview.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP
