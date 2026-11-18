@@ -78,7 +78,9 @@ stretched, mirrored, turned, pulled out of shape at any point, coloured, and
 combined with others in one workspace.
 
 A cube or a curve can be laid as a pattern in place of plain brick:
-stepping stones, medallions, a rug, planks, bricks or cobblestone.
+stepping stones, medallions, a rug, planks, bricks or cobblestone. A
+sphere, an arch or a cube can be glazed instead: a geodesic dome, a
+greenhouse or a window grid of the game's glass in a frame.
 Stepping stones cut a flat form into separate stones. The other five
 colour the form and leave its shape as it was, except that bricks can
 have their tops bevelled. Each pattern is generated from a seed and takes
