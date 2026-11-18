@@ -1658,8 +1658,11 @@ impl State {
         std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
             let pond = spec.form == Form::Tree && spec.tree.kind == brickloft_core::tree::Kind::Grass && paint.mode == crate::paint::Mode::Pattern;
             let glass = spec.glass.filter(|_| brickloft_core::glass::glazed(spec) && paint.mode == crate::paint::Mode::Pattern);
-            // (from 230 for opaque glass down to 80 for clear: at 0 a pane would not be drawn at all)
-            let pane = glass.and_then(|glass| paint.shade(brickloft_core::glass::PANE).map(|colour| (colour, (230 - glass.clear.clamp(0, 100) * 3 / 2) as u8)));
+            // (from 225 for opaque glass down to 25 for clear, of 255: at 0 a pane would not be drawn at
+            // all. 80%, the usual, is 65, a quarter, so a pane is seen and what is behind it is too;
+            // the line from 230 to 80 that this was made glass at 80% nearly half opaque, and through
+            // two panes of a glazed box nearly white, 2026-11-18.)
+            let pane = glass.and_then(|glass| paint.shade(brickloft_core::glass::PANE).map(|colour| (colour, (25 + (100 - glass.clear.clamp(0, 100)) * 2) as u8)));
             pane.or_else(|| paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.fill { 190 } else { 105 })))
         }).collect()
     }

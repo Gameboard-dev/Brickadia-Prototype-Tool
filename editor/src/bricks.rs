@@ -147,8 +147,17 @@ impl Geometry for Bricks {
     fn draw(&self, viewer: &dyn Viewer, program: &Program, render_states: RenderStates) {
         program.use_uniform("viewProjection", viewer.projection() * viewer.view());
         program.use_uniform("modelMatrix", self.transformation);
+        // Only the tiles the camera can see. three-d leaves out a whole
+        // object outside the view (`RenderTarget::render`), but the form
+        // being edited is one object as large as all its tiles, so a lawn
+        // seen close up drew every tile of it, behind the camera too. Each
+        // tile's box is tested here against the same frustum three-d uses.
+        let frustum = Frustum::new(viewer.projection() * viewer.view());
         for shape in self.shapes.values() {
             for batch in shape.tiles.values() {
+                if !frustum.contains(AxisAlignedBoundingBox::new_with_positions(&[batch.low, batch.high]).transformed(self.transformation)) {
+                    continue;
+                }
                 // (The shape's own attributes again for each tile, and not once for the shape: a draw call ends by
                 // switching every attribute off, so the second tile of a shape was drawn from no corners at all.)
                 program.use_vertex_attribute("position", &shape.positions);
