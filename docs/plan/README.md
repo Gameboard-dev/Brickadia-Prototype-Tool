@@ -604,6 +604,12 @@ of phase 1" above.
     - the first version
 38. Before the interview: measure a step's height and the steepest slope a
     player can walk up, in the game. The player's size is measured (above).
+39. The integration strategy of each part of the house, which the user
+    asked to settle before the mansion itself (2026-11-18): floor plan,
+    proportions, levels and staircases, windows and doors, plants, the
+    porch with brackets, and the roof. A proposal for each, and four
+    questions on it, are in [victorian-mansion.md](victorian-mansion.md)
+    §7.
 
 ## Phase order
 
@@ -628,7 +634,10 @@ of phase 1" above.
    bar stool, tables and plants that use them.
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
-10. **The Victorian mansion,** after the interview.
+10. **The Victorian mansion,** after the interview and once the strategy
+    for each of its parts is settled (question 39). Built in steps, each
+    judged on pictures: the plan, the stair, the roof, the porch, windows
+    and doors in walls, the plants, then the whole house.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP
 tools are updated as forms change.
