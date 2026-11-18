@@ -25,7 +25,7 @@ user has judged its pictures.
 | 3. Codebase audit | Done | the audit (audit-core.md, audit-editor.md) and its six editor fixes and core half | 4344e7f, 0cb74bd to d84048e, 1821bb6 |
 | 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
 | 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
-| 6. Pole, round and octagonal bricks | Not started | | |
+| 6. Pole, round and octagonal bricks | In progress, branch `bricks` | | |
 | 7. New content | Not started | | |
 | 8. Prefab paste, then aligned grids stage 1 | Not started | | |
 | 9. TRELLIS.2 and the PROMPT bar | Not started | | |
@@ -55,8 +55,10 @@ Waiting on the user:
 - When the arch's legs are built (phase 7): whether a glazed arch's legs
   offer classical columns, and whether a plinth under a glazed wall is
   plain frame (glass.md).
-- Before phase 6: where a fixed brick and a resizable one fit equally,
-  which the exporter uses (question 30).
+- Question 30, decided by default when phase 6 began, for the user to
+  overrule: a round post or leg of any length is a pole, and the fixed
+  round and octagonal bricks are used where a design names them (a seat or
+  foot of their exact size, pipe runs, plates).
 - Before phase 7: the chandelier's lights, drops and Brass design
   (question 24), among the questions under "Before phase 7".
 - Before phase 10: a step's height and the steepest walkable slope,
