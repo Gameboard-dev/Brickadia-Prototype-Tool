@@ -426,6 +426,16 @@ because a narrower board would be half ramp and the floor would look
 ribbed. Sunk mortar is whole microbricks only: the stones or bricks keep
 their top microbrick, flat with upright sides, and the mortar does not.
 
+Unlike a bevel or grooves, sunk mortar goes round every face. A solid
+**Cube** with its mortar sunk is built as a core of mortar one microbrick
+in from every face, a handful of large bricks, under a shell one
+microbrick deep of the bricks or stones alone. Where the pattern has
+mortar the shell has a gap and the core shows through, so the mortar is
+one microbrick down on all six faces and on every edge and corner. The
+sides start their courses at the same corner, so a course meets itself
+round an edge. Another form with flat sides has its mortar sunk on its
+top, its underside (where it is 3 or more deep) and its sides.
+
 <img src="images/pattern-planks-grooved.png" width="300" alt="A floor of grooved planks, each row of boards one microbrick proud of the next"> <img src="images/pattern-cobblestone-sunk.png" width="300" alt="A floor of cobblestones standing one microbrick proud of sunk mortar"> <img src="images/pattern-bricks-sunk.png" width="300" alt="A floor of flat bricks in a running bond, each standing one microbrick proud of sunk mortar">
 
 ### The colours of a pattern
