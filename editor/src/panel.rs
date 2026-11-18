@@ -1863,9 +1863,8 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
                 let (value, text) = if setting.field == Field::Choice { (&mut f.choice, help("furniture_choice")) } else { (&mut f.second, help("furniture_second")) };
                 // The first choice is the seed's pick, Random by whatever
                 // name, and stays first. The rest are by name, but for a
-                // number of things (a chandelier's two, four or eight
-                // arms, a bed's one or two pillows), which count up.
-                let counted = matches!((kind, setting.field), (Kind::Chandelier | Kind::Bed, Field::Second));
+                // number of things (a bed's one or two pillows), which count up.
+                let counted = matches!((kind, setting.field), (Kind::Bed, Field::Second));
                 let order: Vec<usize> = if counted { (0..setting.choices.len()).collect() } else { in_order(setting.choices, 1) };
                 helped(ui, for_name(text, named), |ui| {
                     ComboBox::from_label(setting.label).selected_text(setting.choices[(*value).clamp(0, setting.most) as usize]).show_ui(ui, |ui| {

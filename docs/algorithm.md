@@ -4589,10 +4589,65 @@ the editor copies ([editor/src/brz.rs](../editor/src/brz.rs)) each is
 written in the game's glowing material, and the bricks a piece names as
 its lights also carry a point light, as the lights of a dressed pine do.
 A lamp names one brick, however many bricks of it glow, and a chandelier
-one for each candle, eight at most. Bricks of colour 2 are written in the
-game's metal. The piece is built again when the file is written, turned
+one for each of 8, 16 or 24 of its flames by its size, spread evenly
+over them (`MOST_LIGHTS`, 24 to a piece). Bricks of colour 2 are written
+in the game's metal, and a chandelier's glass in the game's glass, which
+a player walks through. The piece is built again when the file is written, turned
 and flipped as it stands, and each brick is looked up by where it is, so
 a lamp laid on its side is still lit.
+
+#### Pieces drawn as cells
+
+The chandeliers, the four-poster bed, the Tiffany lamp and the staircase
+(phase 8) have curves, wedges and shells, which boxes laid one at a time
+would make a box to a cell and would have to keep apart by hand. They
+are drawn as cells, each of one colour, in a hash map keyed by position
+([cells.rs](../core/src/furniture/cells.rs)): a part drawn over another
+keeps the first part's cells. At the end the cells of each colour are
+joined into boxes greedily, along x, then those rows along y, then those
+slabs up, each no longer than a brick may be (the pass of
+`fit_volume::merge`). A pole or a light is kept apart, its cells claimed
+so that nothing else is drawn in them, and laid after the boxes. A piece
+that would draw more than six million cells is refused.
+
+A curve is drawn as a stroke: a cube of its thickness at each point,
+centred on the point, with cells enough between one cube and the next
+that they meet face to face, so that the piece is one piece by the test
+of what floats. Angles are turned by a Taylor polynomial and measured
+by an arctangent series, both of additions, multiplications and
+divisions only, so that a build is the same on every machine.
+
+**Chandeliers.** Drawn in the largest square of the plan. Where arms come
+in fours, one quarter is drawn and its cells turned a quarter three
+times about the square's middle, so the chandelier is the same from
+every side. An arm is a cubic Bézier in the plane through the axis, from
+the plate $`(r_0, z_0)`$ through $`(r_0 + 0.6\ell, z_0 - d)`$ and
+$`(r_1, z_0 - d)`$ to the nozzle $`(r_1, z_0 + \text{rise})`$, its dip
+$`d`$ kept within the box. Festoons and bags sag as parabolas. The
+designs, the counts by size and the lights are in
+[furniture.md](plan/furniture.md) Part 4.
+
+**Four-poster bed.** The plain bed is laid in the box between the posts,
+and the rest is drawn round it, kept out of the bed's box. A post is
+stacked rounds of its profile's radius at each height; curtains are
+pleats of columns set back a cell in turn, a quarter of the bay wide
+above the tie and flaring to a half at the floor.
+
+**Tiffany lamp.** The shade is the shell of a solid of revolution: the
+cells inside the profile with a cell outside beside, above, or at a
+corner of either. A cell's place on the shade unrolled is its angle and
+its arc length down the section, summed layer by layer; the glazing's
+rule gives it a piece and a colour, and a glass cell beside a cell of
+another piece, on the side of the higher-numbered one, is foil. The
+glass colours carry an alpha and are written as the game's glass.
+
+**Staircase.** A flight's rise is shared among its risers as evenly as
+whole cells allow and its run among its treads; a tread is a riser and a
+cell thick, so that each meets the next face to face. A spiral's tread is
+every cell of the ring round its post whose angle lies in the tread's
+turn, the turn being the tread's depth on the walking line two thirds of
+the way out, divided by that radius. See [furniture.md](plan/furniture.md)
+Part 9.
 
 #### Plants in pots
 

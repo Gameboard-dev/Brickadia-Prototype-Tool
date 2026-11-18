@@ -17,9 +17,16 @@ pub(super) struct Room<'a> {
     pub lamps: Vec<usize>,
     /// for a plant fitted into the piece (see `pots::grow`): the volume of its shape, the volume where its bricks disagree with it, and the volume of its bricks
     pub grown: (f64, f64, f64),
+    /// why the piece cannot be built, if it cannot: too many cells drawn (see `cells::MOST_CELLS`)
+    pub refused: Option<String>,
 }
 
 impl Room<'_> {
+    /// What the piece is called in a message.
+    pub fn name(&self) -> &'static str {
+        super::KINDS.iter().find(|(k, _)| *k == self.f.kind).map_or("piece", |(_, word)| word)
+    }
+
     /// Its width, depth and height.
     pub fn size(&self) -> (i32, i32, i32) {
         (self.hi[0] - self.lo[0], self.hi[1] - self.lo[1], self.hi[2] - self.lo[2])

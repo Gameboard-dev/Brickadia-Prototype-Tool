@@ -14,10 +14,11 @@ below is turned into cells at that scale.
 | [1. Round and other non-corner bricks](#part-1-bricks-that-are-not-corner-masks) | `Special`, `Profile`, a catalogue of assets | A second, separate list of bricks beside `CellBrick`, laid only by furniture code that knows a part is round. Every special brick has a microbrick fallback, and a global **Round bricks** tick stays off until the asset names are confirmed in the game. |
 | [2. Replacing styles](#part-2-replacing-furniture-styles) | `Look`, a set of per-kind choices | Visible choices (legs, back, handles, top, shade, frame) become per-kind drop-downs whose first entry is **Random**; small choices (weight, overhang, planks, apron) go to the seed. Old saves keep their explicit choices. |
 | [3. Bar stool and tables](#part-3-the-bar-stool-and-tables) | `Kind::BarStool`; table **Base**, **Leaves**, **Foot** | A bar stool with a pole, a round seat and a disc or hexagon foot. Tables gain pedestal, trestle and gateleg bases, drop leaves, a tilt-top, Victorian turned legs and a cabriole leg. Refectory and Pembroke are dropped as variants. |
-| [4. Grand chandeliers](#part-4-grand-chandeliers) | **Design** on `Kind::Chandelier` | Five designs: Brass, Georgian, Maria Theresa, Basket, Gasolier. Glass drops written as the game's glass. |
-| [5. Four-poster beds](#part-5-four-poster-beds) | `Kind::FourPoster` | Four designs: Elizabethan, Full tester, Half tester, Canopy. Georgian and Victorian full testers are one design with a **Posts** setting. |
-| [6. Stained-glass (Tiffany) lamp](#part-6-the-stained-glass-tiffany-lamp) | `Kind::Tiffany` | Three shade forms (Cone, Dome, Irregular) and three glazings (Geometric, Dragonfly, Wisteria), drawn on the unrolled shade and cut along lathe bricks. |
+| [4. Grand chandeliers](#part-4-grand-chandeliers) | **Design** on `Kind::Chandelier` | Five designs: Brass, Georgian, Maria Theresa, Basket, Gasolier. Glass drops written as the game's glass. Done in phase 8, without Brass. |
+| [5. Four-poster beds](#part-5-four-poster-beds) | `Kind::FourPoster` | Four designs: Elizabethan, Full tester, Half tester, Canopy. Georgian and Victorian full testers are one design with a **Posts** setting. Done in phase 8. |
+| [6. Stained-glass (Tiffany) lamp](#part-6-the-stained-glass-tiffany-lamp) | `Kind::Tiffany` | Three shade forms (Cone, Dome, Irregular) and three glazings (Geometric, Dragonfly, Wisteria), drawn on the unrolled shade and cut along lathe bricks. Done in phase 8, drawn as cells. |
 | [7. Prefab paste](#part-7-prefab-paste-and-the-missing-brick-registry) | `Form::Pasted`, `PasteError`, `missing-bricks.txt` | Any Brickadia prefab pastes as a frozen group of bricks that can be moved, turned and repainted. Unknown assets are dropped, named in one message, and added to a sorted list in `Documents/brickloft/`. |
+| [9. The staircase](#part-9-the-staircase) | `Kind::Staircase` | Straight, dog-leg, L-shaped and spiral, the spiral the straight stair twisted round a post; balusters, a rail and newels. Done in phase 8. |
 | [8. The barrel](#part-8-the-barrel) | `Kind::Barrel`, half-cell nudges | The user's example rebuilt by rule: staves with a bevelled chime, hoops and rims half a cell proud, heads set half a cell in. From 15 cells across the staves bulge in stretched wedges, and the hoops grow from one pair to three. A bung from 12 across, and a tick to lay it on its side. |
 
 Agent B's blueprint (`docs/plan/plants.md`) moves the potted plant, the
@@ -1024,6 +1025,47 @@ The steps of today's `tables::table` stay, with these changes.
 
 ## Part 4. Grand chandeliers
 
+> **Done on 2026-11-18** (phase 8, stream C, branch `furniture8`). The
+> user removed the plain Brass design and asked that the lights and the
+> detail grow with the size. What was built differs from this design as
+> follows.
+>
+> - Four designs: Georgian, Maria Theresa, Basket and Gasolier, the
+>   **Design** drop-down (`choice`) with Random first. The smallest of
+>   them is today's small chandelier; under 10 cells across or 8 tall it
+>   is the pendant of `lights`. **Arms** (`count`) is the lowest tier's
+>   arms, or a basket's candles, 0 for the size's. There is no **Lights**
+>   (Candles or Bulbs) setting: it was Brass's. The usual size is
+>   32 × 32 × 36.
+> - Every part is drawn as cells and joined into boxes by colour
+>   ([cells.rs](../../core/src/furniture/cells.rs)), not by `fit_lathe`,
+>   `fit_volume` or `sdf::Stroke`: a stroke is a cube of the arm's
+>   thickness at each point of the Bézier, stepped so that each cube meets
+>   the next face to face. The quarter turns are of cells about the middle
+>   of the plan's largest square, so the four-fold symmetry is exact. Arms
+>   are odd in thickness in a square of odd side and even in an even one,
+>   so that an arm along an axis lies on it.
+> - Angles are turned by a polynomial (`cells::cos_sin`), for the reason
+>   step 9 gives for the parabola.
+> - Lights: `MOST_LIGHTS` is 24 per piece, up from 8. A chandelier carries
+>   8 under 20 cells of radius, 16 under 40 and 24 from 40, spread over its
+>   flames at $`\lfloor k n / m \rfloor`$; the rest glow. The game
+>   publishes no light limit of its own, only a per-player quota of
+>   components that each server sets; 24 is one light to each arm of the
+>   largest lowest tier, and under the dressed pine's 40.
+> - Drops, beads, festoons and the other glass of a chandelier are the
+>   game's glass and do not stop a player (question 2, decided here: a
+>   chandelier hangs at head height, and one-cell strings would snag). The
+>   frame of metal is solid.
+> - Upper tiers stand a fifth of the height above the tier below, not a
+>   quarter: at a quarter, three tiers and the canopy need a chandelier
+>   half as tall again as it is wide.
+> - Not built: the bead ring on the rose, the Georgian spire arms and
+>   waterfall, the Maria Theresa crown of glass leaves and inner bag, the
+>   basket's waterfall, the gasolier's acanthus collar (all from 40 cells
+>   of radius), and Maria Theresa bands as flat bands two cells wide
+>   (they are one cell).
+
 ### 4.1 Research summary
 
 The parts of a chandelier have names that this design uses as they are
@@ -1236,6 +1278,28 @@ material.
 
 ## Part 5. Four-poster beds
 
+> **Done on 2026-11-18** (phase 8, stream C, branch `furniture8`). The
+> user asked for curtains as a tick and the Elizabethan among several
+> designs. Question 3 was not answered, and the plan's choice stands: a
+> kind of its own (`fourposter`, in Beds), because a design on Bed would
+> change the plain bed's usual height and settings. What differs:
+>
+> - Settings: **Design** (`choice`: Elizabethan, Full tester, Half tester,
+>   Canopy), **Posts** (`second`: Turned, Reeded, Plain) and **Curtains**
+>   (`extra`, on). There is no Pillows setting; the plain bed inside sets
+>   its pillows by its width.
+> - Everything but the plain bed is drawn as cells, kept out of the bed's
+>   box. Posts are stacked rounds of their profile, not `fit_lathe`; reeds
+>   are cut from 8 cells across. Plain posts are square, without chamfers.
+> - Curtains are pleated as columns set back a cell in turn (the plan's
+>   variant without sloped pieces), always. The valance hangs at the box's
+>   edge, under the tester, since the posts stand at the edge.
+> - The coffers and the headboard's panels are counted from the nearer
+>   side, so that every design is its own mirror image across x.
+> - Not built: chamfers, gadroons, the double valance, the fringe, carved
+>   figures, the half tester's brackets, and curtains drawn closed
+>   (question 1 is still open).
+
 ### 5.1 Research summary
 
 A four-poster has posts at each corner from the floor to a tester, a
@@ -1430,6 +1494,29 @@ directly.
 ---
 
 ## Part 6. The stained-glass (Tiffany) lamp
+
+> **Done on 2026-11-18** (phase 8, stream C, branch `furniture8`). The
+> user asked for the stained-glass colours and transparent glass by the
+> colour's alpha. What differs:
+>
+> - Colour numbers: 0 bronze and 1 foil (both written as the game's
+>   metal), 5 the bulb (`LIGHT`, so that `Room::lamp` makes it a light as
+>   it does every lamp's), and the eight glasses at 2, 3, 4 and 6 to 10.
+>   The glass carries an alpha of 128, which the exporter writes as the
+>   game's glass at intensity 5, in place of `Stuff::Glass`.
+> - Four sets of colours: Jewel (ruby, cobalt, emerald and amber, the
+>   stained glass's set in glass.md), then one for each glazing. A lamp
+>   starts in its glazing's set.
+> - The shell is drawn as cells: those of the solid of revolution with a
+>   cell outside it beside, above, or at a corner of either (not below, so
+>   the shade is open underneath). Each cell's piece is worked out from
+>   its angle and its arc down the section, and the foil goes on the side
+>   of the higher-numbered piece. No lathe bricks are cut.
+> - Racemes are spaced evenly round the rim and moved a little by the
+>   seed, not packed as the rug's circles.
+> - Not built: wing veins and graded colour within a piece (from 64
+>   across). Whether the bulb lights the room through the glass in the
+>   game is untested (question 1).
 
 ### 6.1 Research summary
 
@@ -2318,3 +2405,69 @@ What the rules give, upright:
    fit over even facets. Should a cost for uneven facets be added, so that
    large hoops look like the user's 9-cell one?
 5. Is an open barrel (no top head), or a barrel on a stand, wanted?
+
+---
+
+## Part 9. The staircase
+
+> **Done on 2026-11-18** (phase 8, stream C, branch `furniture8`), from
+> victorian-mansion.md 7.4 and the user's brief of that day.
+
+`Kind::Staircase`, `"staircase"`, in a group of its own, Stairs. It is
+built at the figure's scale (25 cells to a player), not furniture's,
+since a player is to climb it. Its usual size is 16 × 48 × 32.
+
+| Setting | Field | Values |
+|---|---|---|
+| Shape | `choice` | Random, Straight, Dog-leg, L-shaped, Spiral; a new staircase is Straight |
+| Riser | `count` | 1 to 6 cells; 0 is 2 |
+| Balusters and a hand rail | `extra` | on |
+
+The seed picks a carpet runner up the middle of a flight ten cells wide
+or more, riser boards or open risers, and round or square newels.
+
+**Riser.** The highest step a player climbs without jumping is
+unmeasured (README question 38). The player is 25 cells tall; a riser of
+2 is taken as the step such a figure climbs, where Kerr's 7 inches would
+be 3. The tread on the walking line follows Kerr's 7 to 11, rounded: 3
+for a riser of 2.
+
+**Straight.** The box's depth is the run and its height the rise. The
+rise is shared among $`n = \mathrm{round}(\text{rise} / \text{riser})`$
+risers as evenly as whole cells allow, and the run among $`n`$ treads, so
+the stair climbs exactly its rise. Each tread is a riser and a cell thick,
+so that it meets the next face to face; a riser board stands under each
+nose; a string runs up each side of a flight four cells wide or more.
+
+**Dog-leg and L.** Two flights, each half the width (the L's, half the
+shorter side), with a square landing between them as the first flight's
+last tread. The risers are shared between the flights by their runs.
+
+**Spiral.** The straight stair twisted round a post in the largest
+square of the plan. The post is an eighth of the width, odd or even as
+the square is, and a pole from floor to top. With $`p`$ the post's half
+width and $`R`$ the square's, the walking line is at
+$`p + \tfrac{2}{3}(R - p)`$, and each tread turns
+$`\theta = t / (p + \tfrac{2}{3}(R - p))`$ from the last, $`t`$ being the
+tread. A tread is every cell between the post and the rim whose angle
+lies in its $`\theta`$, so the treads of one turn cover the ring with no
+gap. The whole turn is $`n\theta`$, set by the rise and the riser.
+
+**Balusters and rail.** A baluster at each tread's middle on a railed
+side, a rail 12 cells over the tread (half the player's height) stepped
+with the treads, and newel posts at the foot and the top. The box holds
+the rail, so with balusters the stair climbs 12 cells less than the box
+is tall. A dog-leg's second flight is railed on its outer side only, and
+a landing along its outer edges.
+
+**Tests** ([tests_grand.rs](../../core/src/furniture/tests_grand.rs)):
+the highest tread's top is the rise, with and without a rail, for every
+shape and riser; there are as many tread heights as risers; a spiral's
+treads cover the ring round its post with no gap, and its post is one
+pole from floor to top. The general furniture tests (in its box, no two
+bricks in one cell, nothing floating, one seed one piece, every setting
+changes it) hold for it as for every kind.
+
+**Not built:** winders on the L, a back stair, ramps for a step too high
+to climb (victorian-mansion.md 7.4), and a sloped rail (it is stepped).
+

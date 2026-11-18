@@ -193,7 +193,7 @@ fn a_lamp_has_its_light_and_a_chandelier_one_to_a_candle() {
             assert!(model.lamps.is_empty());
             continue;
         }
-        let lit = matches!(f.kind, Kind::Lamp | Kind::Chandelier | Kind::Sconce);
+        let lit = matches!(f.kind, Kind::Lamp | Kind::Chandelier | Kind::Sconce | Kind::Tiffany);
         assert_eq!(model.shades.contains(&LIGHT), lit, "{f:?} at {size:?}");
         assert_eq!(!model.lamps.is_empty(), lit, "{f:?} at {size:?}");
         assert!(model.lamps.len() <= MOST_LIGHTS && model.lamps.iter().all(|n| model.shades[*n] == LIGHT), "{f:?} at {size:?}: {:?}", model.lamps);
@@ -204,8 +204,6 @@ fn a_lamp_has_its_light_and_a_chandelier_one_to_a_candle() {
             assert_eq!(model.lamps.len(), 1, "{f:?} at {size:?}");
         }
     }
-    let chandelier = |second: i32| made(&Furniture { second, ..Furniture::of(Kind::Chandelier) }, [21, 21, 17]).lamps.len();
-    assert_eq!([chandelier(1), chandelier(2), chandelier(3)], [2, 4, 8]);
 }
 
 #[test]

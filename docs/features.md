@@ -1244,9 +1244,10 @@ three settings of its own under its own names.
 | Storage | bookcase, cupboard, chest of drawers | how many doors or drawers; knobs, bars or no handles; a plinth or feet; a drawer row. A low, long cupboard is a sideboard |
 | Tables | dining table, coffee table, side table, desk | square, tapered, turned or round legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers. A coffee table's top is a pane of glass in a wooden frame, and its legs are round unless another leg is chosen |
 | Seating | chair, bench, bar stool, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a bar stool's pedestal or four legs, and a low back; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
-| Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
-| Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
+| Lights | lamp, chandelier, wall sconce, Tiffany lamp | a drum, cone or globe shade; a chandelier's design and arms; a Tiffany lamp's shade and glass; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier under 10 across or 8 tall a single shade on a rod |
+| Beds | bed, four-poster bed | a panel, slatted or railed headboard; one or two pillows; a footboard; a four-poster's design, posts and curtains |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
+| Stairs | staircase | straight, dog-leg, L-shaped or spiral; the riser; balusters, a hand rail and newels |
 
 <img src="images/furniture-tables.png" width="700" alt="Dining tables, coffee tables with a pane of glass in a wooden frame, side tables and desks, in three rows: each row one seed, so the pieces of a row share their legs, weight and colours">
 
@@ -1262,6 +1263,43 @@ is worked out from the piece's size:
 | Desk, chest of drawers | drawers | one for every 6 microbricks of height |
 | Cupboard | doors side by side | one for every 14 microbricks of width |
 | Sofa | seats, each with a back cushion | one for each stretch as wide as the seat is deep |
+
+**Chandeliers** come in four designs, and their arms, lights and detail
+grow with their size. A Georgian has a stem of glass vases and balls
+with arms in one to three tiers, drops under each candle from 24
+microbricks across and festoons of beads from 28; a Maria Theresa has no
+stem, a frame of bands strung with beads between a crown ring and an arm
+ring, and a bag of strings under it; a Basket has candles on a hoop, a
+tent of bead strings above and a bag below; a Gasolier has brass arms to
+bulbs in glass tulips. A chain replaces the rod from 40 across. The
+glass is the game's glass, and a player walks through it, since a
+chandelier hangs at head height. With **Lights shine in the game** a
+chandelier carries 8 lights under 40 microbricks across, 16 under 80 and
+24 from 80, spread evenly over its flames; the other flames glow.
+
+A **four-poster bed** is the plain bed between four posts with a tester
+over it: Elizabethan (a wooden tester with coffers, a panelled headboard
+to the top, and foot posts with a carved bulb), Full tester (rails and a
+valance, swagged from 24 across), Half tester (a canopy over the head
+only, with no foot posts) or Canopy (arched rails and swags). **Posts**
+are turned, reeded from 8 microbricks thick, or square. **Curtains**
+hang at the posts, tied back, with a headcloth.
+
+A **Tiffany lamp** has a shade of glass pieces, each edged in metal foil,
+on a bronze base with a bulb inside. The shade is a cone, a dome, or a
+dome whose lower edge droops in lobes. The glass is rows of pieces, a
+band of dragonflies round its lower part, or wisteria hanging from leaves.
+The glass colours are see-through, and are written as the game's glass;
+a lamp starts in its glass's set of colours. Whether the bulb lights a
+room through the glass in the game has not been tried.
+
+A **staircase** climbs its box: straight along its depth, a dog-leg of two
+flights side by side with a half landing, an L of two flights with a
+quarter landing, or a spiral round a central post. Each step is
+**Riser** high, 2 microbricks unless set; the step a player can climb has
+not been measured in the game. A spiral turns as far as its height and
+riser take it. With **Balusters and a hand rail** the rail stays inside
+the box, so the stair climbs 12 microbricks less than the box is tall.
 
 A few ticks change more than their name says. A bench given **A back**
 takes its height to the top of the back, with the seat a little under half
