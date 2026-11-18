@@ -100,6 +100,7 @@
   "import_size": "The length of the mesh's longest side, in microbricks. Twice the size is about four times the bricks and the time.",
   "import_smooth": "How many times the surface is smoothed before fitting, 0 to 60, to take small bumps off. Changing it reads the file again.",
   "import_up": "Which of the file's axes points up. It is guessed when the file is opened; change it if the model lies on its side.",
+  "job_cancel": "Stops this, and puts back what it was changing.",
   "leaves_passable": "Players walk through the leaves, needles and petals in the game. The trunk and stems stay solid.",
   "line_up": "Gives the arch a grid of its own that runs along it, so it is fitted smoothly. Its feet stay where they are.",
   "longest_brick": "The longest edge one brick may have, 1 to 4000 microbricks. Longer bricks mean fewer of them.",

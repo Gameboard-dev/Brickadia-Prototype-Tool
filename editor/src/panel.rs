@@ -239,7 +239,7 @@ fn saved_forms(ui: &mut Ui, state: &mut State) {
         if helped(ui, help("saved_save"), |ui| ui.button("Save")).clicked() {
             // (every brick, those of plants still waiting to be built among them)
             state.build_owed_now();
-            state.store_note = crate::store::save(&state.folder, &state.save_name, &state.painted(), &state.forms()).unwrap_or_else(|e| format!("Not saved: {e}"));
+            state.store_note = crate::store::save(&state.folder, &state.save_name, &state.painted_whole(), &state.forms()).unwrap_or_else(|e| format!("Not saved: {e}"));
             state.list_saved();
         }
     });
@@ -288,6 +288,52 @@ pub struct Asked {
     pub carrying: Option<(u16, egui::Pos2)>,
 }
 
+
+/// How wide the progress bar over the view is, in points.
+const BAR_WIDE: f32 = 280.0;
+
+/// The bar of the longest job under way (see `jobs`), once it has run a
+/// quarter of a second, with its Cancel button where it can be stopped.
+///
+/// At the top right of the view, under the bar of bricks, where the bar
+/// of the search for the best fit was: over the view, so that coming and
+/// going it moves nothing in the panel, and clear of the notices, which
+/// are at the top middle. A bar whose amount is not known has a block
+/// that goes back and forth across it.
+fn job_bar(ui: &mut Ui, state: &mut State) {
+    let jobs = state.jobs();
+    let Some(job) = crate::jobs::shown(&jobs, crate::now_ms()) else { return };
+    let (told, fraction, cancel) = (job.told(), job.progress.fraction(), job.cancel);
+    let mut cancelled = false;
+    egui::Area::new(egui::Id::new("job progress")).anchor(egui::Align2::RIGHT_TOP, [-12.0, state.view_top + 12.0]).show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                match fraction {
+                    Some(done) => {
+                        ui.add(egui::ProgressBar::new(done).desired_width(BAR_WIDE).text(told));
+                    }
+                    None => {
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(BAR_WIDE, ui.spacing().interact_size.y), egui::Sense::hover());
+                        let visuals = ui.visuals();
+                        let painter = ui.painter();
+                        painter.rect_filled(rect, rect.height() / 2.0, visuals.extreme_bg_color);
+                        let from = rect.left() + crate::jobs::sweep(ui.input(|i| i.time)) * rect.width();
+                        let block = egui::Rect::from_min_max(egui::pos2(from, rect.top()), egui::pos2(from + rect.width() / 4.0, rect.bottom()));
+                        painter.rect_filled(block, rect.height() / 2.0, visuals.selection.bg_fill);
+                        painter.text(rect.left_center() + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, told, egui::TextStyle::Button.resolve(ui.style()), visuals.text_color());
+                    }
+                }
+                if cancel.is_some() && helped(ui, help("job_cancel"), |ui| ui.button("Cancel")).clicked() {
+                    cancelled = true;
+                }
+            });
+        });
+    });
+    // (what was put back is said over the view, as is why nothing was: the job may have ended as the button was pressed)
+    if let (true, Some(what)) = (cancelled, cancel) {
+        state.toast = Some((state.cancel(what).unwrap_or_else(|why| why), None));
+    }
+}
 
 /// Draw the panel.
 pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
@@ -346,12 +392,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             });
         }
     }
-    // how far a best-fit search has got, in the top right corner while it runs
-    if let Some(done) = state.search_progress() {
-        egui::Area::new(egui::Id::new("search progress")).anchor(egui::Align2::RIGHT_TOP, [-12.0, state.view_top + 12.0]).interactable(false).show(ui.ctx(), |ui| {
-            ui.add(egui::ProgressBar::new(done).desired_width(180.0).text("Finding the best fit"));
-        });
-    }
+    job_bar(ui, state);
     let panel = egui::Panel::left("settings").show_inside(ui, |ui| {
       egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Brickloft");

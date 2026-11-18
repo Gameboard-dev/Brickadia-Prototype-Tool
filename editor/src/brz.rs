@@ -411,6 +411,8 @@ pub fn copy(bricks: &[Painted], forms: &[Placed]) -> String {
         return format!("Could not write {}: {e}", path.display());
     }
     let size = format!("{} bricks, {} bytes", bricks.len(), bytes.len());
+    // (a copy cancelled while the file was written stops here, and leaves the clipboard as it was: see `State::chore`)
+    brickloft_core::progress::check();
     match place_on_clipboard(&path) {
         Ok(()) => format!("Copied {} to the clipboard as a file ({size}).", path.display()),
         Err(e) => format!("Saved {} ({size}), but could not put it on the clipboard: {e}", path.display()),

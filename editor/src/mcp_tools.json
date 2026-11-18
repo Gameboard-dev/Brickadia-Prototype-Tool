@@ -96,6 +96,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "wait": { "type": "boolean", "description": "true (the usual): the change is built before the answer, and refused if it cannot be. false: the answer comes at once and the form is built behind the window with its progress bar, for a change that will take seconds (a large tree, a large mesh). get_jobs then tells how far it has got and cancel_job stops it. Only the form being edited (index 0) is built behind the window: any other is built before the answer. Until it is done, the workspace has the bricks the form had before, and a change that cannot be built says why only in the form's problem." },
           "index": {
             "type": "integer",
             "minimum": 0,
@@ -802,6 +803,30 @@
           "index",
           "bricks"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_jobs",
+      "title": "List the work under way",
+      "annotations": { "readOnlyHint": true },
+      "description": "The editor's long work under way, each job with its `name` (\"Building the oak\"), its `stage` (shaping, fitting, measuring, texturing, colouring...; null where it has none), `fraction` done from 0 to 1 (null where it is not measured), the `seconds` it has run, and `cancel`, the word cancel_job takes to stop it (null where it cannot be stopped). A form the player changes in the panel, the plants of a landscape and a search for the best fit are built behind the window; while this lists them, the bricks on screen and in get_workspace are not yet theirs, so wait until it lists nothing before take_screenshot. A tool call that changes the workspace builds what it changes before it answers, and is listed here as `Carrying out <tool>` for as long as it runs: this tool is answered even while another call is being carried out, so it can be asked on a second connection how long that call has run. An empty list means nothing is under way.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_job",
+      "title": "Stop a job under way",
+      "description": "Stop one of the jobs get_jobs lists, by the word it gives as that job's `cancel`, leaving the workspace as it was before the job began. `build` stops a build of the form being edited and puts the form back to what its bricks on screen show, with its colours and place then; the change is not kept as a step to undo. `plants` takes back the Randomize whose plants are being built, if nothing has changed since. `search` stops a search for the best fit and leaves the form as it was. `mesh`, `report` and `copy` stop a mesh file being opened, a report being written and a copy to the clipboard, leaving the workspace, the imports folder and the clipboard as they were. Refused if no such job is under way. Returns the workspace afresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": { "type": "string", "enum": ["build", "plants", "search", "mesh", "report", "copy"], "description": "Which job: the word get_jobs gives as its `cancel`." }
+        },
+        "required": ["job"],
         "additionalProperties": false
       }
     },

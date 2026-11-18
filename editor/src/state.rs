@@ -6,7 +6,9 @@ use brickloft_core::curves::{ArchType, Circle};
 use brickloft_core::blend::{Member, Piece};
 use brickloft_core::shapes::CellBrick;
 use brickloft_core::spec::{build, snap, Built, Form, Spec};
+use brickloft_core::progress::Progress;
 use brickloft_core::DVec3;
+use std::sync::Arc;
 
 mod bricks;
 pub use bricks::{Goes, Landing};
@@ -260,6 +262,9 @@ struct Search {
     total: usize,
     /// whether a frame has been drawn since it was begun
     waited: bool,
+    /// its progress bar (see [`State::jobs`]), and when it began by the editor's clock
+    progress: Arc<Progress>,
+    began_ms: f64,
 }
 
 /// One number the best-fit search may change.
@@ -624,19 +629,111 @@ pub enum Handle {
 }
 
 /// A build under way on another thread: what it is of, when it began, which
-/// form it was begun for, and where its answer will come.
+/// form it was begun for, and where its answer will come. Also how far it
+/// has got, for its progress bar, and when it began by the editor's clock
+/// (`crate::now_ms`), which the bar goes by: `started` is by whatever clock
+/// the caller of `refresh_behind` gives, which a test gives as 0.
 struct Behind {
     of: Spec,
     started: f64,
     loaded: u64,
     answer: std::sync::mpsc::Receiver<Result<Built, String>>,
+    progress: Arc<Progress>,
+    began_ms: f64,
 }
 
 /// A build of one of the forms not being edited, under way on another
-/// thread: what it is of, and where its answer will come.
+/// thread: what it is of, where its answer will come, and how far it has
+/// got.
 struct Owed {
     of: Spec,
     answer: std::sync::mpsc::Receiver<Result<Built, String>>,
+    progress: Arc<Progress>,
+}
+
+/// A mesh file being read on another thread (see [`State::drop_mesh`]):
+/// its name, whether it is to be added as a new form, where the mesh will
+/// come, and its progress bar.
+#[cfg(not(target_arch = "wasm32"))]
+struct Opening {
+    file: String,
+    add: bool,
+    answer: std::sync::mpsc::Receiver<Result<OpenedMesh, brickloft_core::mesh::MeshError>>,
+    progress: Arc<Progress>,
+    began_ms: f64,
+}
+
+/// A mesh file read and kept (see `crate::import`): the mesh, the name it
+/// is kept under, which way is up in it, and whether it looks made by a
+/// network from a picture.
+type OpenedMesh = (Arc<brickloft_core::mesh::Mesh>, String, brickloft_core::mesh::Up, bool);
+
+/// Read the mesh file at `path` and keep it in the imports folder.
+fn read_mesh(path: &str) -> Result<OpenedMesh, brickloft_core::mesh::MeshError> {
+    let (name, up, made) = crate::import::adopt(std::path::Path::new(path))?;
+    let smooth = if made { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 };
+    Ok((crate::import::open(&name, up, smooth)?, name, up, made))
+}
+
+/// Something a button writes out, done on another thread (see
+/// [`State::chore`]): what it is called on its bar, when it began, how far
+/// it has got, where what there is to say of it will come, and what its
+/// Cancel is.
+#[cfg(not(target_arch = "wasm32"))]
+struct Chore {
+    name: String,
+    began_ms: f64,
+    progress: Arc<Progress>,
+    answer: std::sync::mpsc::Receiver<String>,
+    cancel: crate::jobs::Cancel,
+}
+
+/// A join being put together on another thread (see `State::pieces`):
+/// what it is put together from, where its answer will come, the answer
+/// once it has come, and its progress bar.
+#[cfg(not(target_arch = "wasm32"))]
+struct Joining {
+    key: Vec<JoinKey>,
+    answer: std::sync::mpsc::Receiver<Vec<Piece>>,
+    ready: Option<Vec<Piece>>,
+    progress: Arc<Progress>,
+    began_ms: f64,
+}
+
+/// The forms set down without bricks being built behind the window, as
+/// one job with one bar (see [`State::build_owed`]): how far they have
+/// got together, when the first was begun, and how many there were then.
+struct Planting {
+    progress: Arc<Progress>,
+    began_ms: f64,
+    total: usize,
+}
+
+/// Start building `spec` on another thread, reporting to a progress bar,
+/// and say where its answer will come. A build that is cancelled sends no
+/// answer (see `brickloft_core::progress::run`); one whose window has gone
+/// by the time it is done has nobody to tell.
+#[cfg(not(target_arch = "wasm32"))]
+fn build_elsewhere(spec: Spec, measured: bool) -> (std::sync::mpsc::Receiver<Result<Built, String>>, Arc<Progress>) {
+    let (answer_to, answer) = std::sync::mpsc::channel();
+    let progress = Progress::new();
+    let theirs = progress.clone();
+    std::thread::spawn(move || {
+        if let Ok(built) = brickloft_core::progress::run(&theirs, || brickloft_core::spec::build_as(&spec, measured)) {
+            let _ = answer_to.send(built);
+        }
+    });
+    (answer, progress)
+}
+
+/// What a form is called on its progress bar: "the oak", "the sphere".
+fn named(spec: &Spec) -> String {
+    match spec.form {
+        Form::Tree => format!("the {}", brickloft_core::tree::KINDS.iter().find(|(kind, _)| *kind == spec.tree.kind).map_or("plant", |(_, word)| word).replace('_', " ")),
+        Form::Imported => "the mesh".into(),
+        Form::Bricks => "the placed bricks".into(),
+        form => format!("the {}", form.facts().word),
+    }
 }
 
 /// How many forms' bricks are set aside when a change takes the forms
@@ -669,7 +766,7 @@ pub struct Made {
 /// A build that took longer than this, in milliseconds, has the next one of
 /// its form made on another thread (see [`State::refresh_behind`]): three
 /// frames or so, past which a wait shows as a stutter.
-const SLOW_BUILD_MS: f64 = 50.0;
+pub const SLOW_BUILD_MS: f64 = 50.0;
 
 /// Half the longest side a mesh is opened at, in microbricks: 48 long, a
 /// little over a player's height in the game, which shows most models'
@@ -839,14 +936,42 @@ pub struct State {
     /// The bricks of the workspace's joined forms as last put together,
     /// with what they were put together from (see `pieces`).
     joins: std::cell::RefCell<Option<(Vec<JoinKey>, std::rc::Rc<Vec<Piece>>)>>,
+    /// a join being put together behind the window (see `pieces`)
+    #[cfg(not(target_arch = "wasm32"))]
+    joining: std::cell::RefCell<Option<Joining>>,
     /// Whether a form is being dragged about the view just now. Joined
     /// forms are then drawn each with its own bricks, uncut, and are put
     /// together when it is let go (see [`State::painted`]).
     pub moving: bool,
     /// a build of the form being edited under way on another thread (see [`State::refresh_behind`])
     behind: Option<Behind>,
+    /// How long, in milliseconds, work handed to another thread is waited
+    /// for before it is left to come behind the window, with a progress
+    /// bar: a build of a form that has been quick to build (see
+    /// [`State::refresh_behind`]), and a mesh file dropped on the window
+    /// ([`State::drop_mesh`]). The window sets it to [`SLOW_BUILD_MS`]. A
+    /// state made anywhere else waits a minute, which is for every build
+    /// in practice, so that a test sees after one call what the work done
+    /// here would have left.
+    pub patience_ms: f64,
     /// a build of one of the other forms under way on another thread (see [`State::build_owed`])
     owed: Option<Owed>,
+    /// the forms set down without bricks being built, as one job (see [`State::jobs`])
+    planting: Option<Planting>,
+    /// The workspace just after a Randomize set its plants down, while
+    /// they are being built: Cancel takes the Randomize back if nothing
+    /// has changed since (see [`State::cancel`]).
+    randomized: Option<Snapshot>,
+    /// The form being edited as the bricks on screen show it: what it
+    /// was, how it was coloured and where it stood when they were built.
+    /// Cancelling a build puts it back to this (see [`State::cancel`]).
+    shown: Option<Placed>,
+    /// a mesh file being read behind the window (see [`State::drop_mesh`])
+    #[cfg(not(target_arch = "wasm32"))]
+    opening: Option<Opening>,
+    /// a report or a copy being written behind the window (see [`State::chore`])
+    #[cfg(not(target_arch = "wasm32"))]
+    chores: Vec<Chore>,
     /// the bricks of forms the last change took out of the workspace, each with what it was built from (see `restore`)
     spare: Vec<(Spec, Built, Option<Bounds>)>,
     /// how many times another form has been made the one being edited: a
@@ -1089,9 +1214,19 @@ impl State {
             left_out: Vec::new(),
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            joining: std::cell::RefCell::new(None),
             moving: false,
             behind: None,
+            patience_ms: 60_000.0,
             owed: None,
+            planting: None,
+            randomized: None,
+            shown: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            opening: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            chores: Vec::new(),
             spare: Vec::new(),
             loaded: 0,
             follow: 0.5,
@@ -1114,8 +1249,14 @@ impl State {
     }
 
     /// The form being edited, as an item to set aside.
+    /// The form being edited as one of the others. If its bricks are not
+    /// yet those of what it now is (a build of it was under way behind the
+    /// window), it keeps the bricks it has and is owed new ones, which are
+    /// built behind the window as a landscape's plants are (see
+    /// [`State::build_owed`]).
     fn as_item(&self) -> Item {
-        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: self.built.clone(), bounds: self.bounds, picked: false, owed: false }
+        let owed = self.built_from.as_ref() != Some(&as_fitted(&self.full_spec()));
+        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: self.built.clone(), bounds: self.bounds, picked: false, owed }
     }
 
     /// Make `item` the form being edited, with the bricks it already has.
@@ -1173,7 +1314,7 @@ impl State {
         let picked = self.picked();
         // each picked form's number among the picked
         let numbers: Vec<Option<usize>> = picked.iter().scan(0, |next, p| Some(p.then(|| std::mem::replace(next, *next + 1)))).collect();
-        let mut bricks: Vec<Painted> = self.painted().into_iter().filter_map(|(cell, colour, form, place)| numbers[form].map(|n| (cell, colour, n, place))).collect();
+        let mut bricks: Vec<Painted> = self.painted_whole().into_iter().filter_map(|(cell, colour, form, place)| numbers[form].map(|n| (cell, colour, n, place))).collect();
         let mut forms: Vec<Placed> = self.forms().into_iter().zip(&picked).filter(|(_, p)| **p).map(|(f, _)| f).collect();
         // Bricks picked in a Bricks form are copied alone, without the rest of their form, to be pasted as a form of their own.
         let chosen = self.selection();
@@ -1193,7 +1334,7 @@ impl State {
     }
 
     /// [`State::add_form`], standing at `place` if one is given.
-    fn add_form_at(&mut self, spec: Spec, place: Option<[i32; 3]>) {
+    pub(crate) fn add_form_at(&mut self, spec: Spec, place: Option<[i32; 3]>) {
         // the far side of everything there, in units
         let taken = self.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.1[0] + i.place[0])).chain(self.bounds.map(|b| 2 * b.1[0] + self.place[0])).max();
         // (built once, here: to find where it goes, and to be the bricks it has until its first build as the form being edited)
@@ -1202,7 +1343,9 @@ impl State {
         // its box without a brick being laid, and it is built behind the
         // window once it is the form being edited (see `load_spec`).
         let mesh_low = spec.import.mesh.as_ref().filter(|_| spec.form == Form::Imported).zip(spec.points.first()).map(|(mesh, middle)| (middle.x - 2.0 * spec.radius * mesh.half.x).round() as i32);
-        let fresh = if spec.form == Form::Imported { Built::default() } else { build(&spec).unwrap_or_default() };
+        let made = (spec.form != Form::Imported).then(|| build(&spec));
+        let whole = matches!(made, Some(Ok(_)));
+        let fresh = made.and_then(Result::ok).unwrap_or_default();
         let beside = match (taken, bounds_of(&fresh).map(|(lo, _)| lo[0]).or(mesh_low)) {
             // four microbricks of air between them
             (Some(right), Some(low)) => [right + 8 - 2 * low, 0, 0],
@@ -1211,14 +1354,26 @@ impl State {
         self.catch_up();
         let mine = self.as_item();
         self.others.push(mine);
+        let asked = as_fitted(&spec);
         self.load_spec(spec);
         self.paint = Paint::default();
         self.place = place.unwrap_or(beside);
-        self.built_from = None;
         // Its own bricks from the start: the bricks in hand were the last
-        // form's, and were drawn as the new one until it was built.
+        // form's, and were drawn as the new one until it was built. They
+        // are its build, unless taking the form on changed it (a hedge
+        // given its line): it was built a second time at the next frame,
+        // which made a pasted tree three times its usual size take 1.6
+        // seconds and not 0.8. (A mesh is not built here at all, and a
+        // form that could not be built is built again, to say why.)
+        let fitted = as_fitted(&self.full_spec());
+        self.built_from = (whole && fitted == asked).then_some(fitted);
         self.bounds = bounds_of(&fresh);
         self.built = fresh;
+        // (and joined to what it was set down in, as a build at the next frame would have joined it: see `rebuild`)
+        if self.built_from.is_some() {
+            self.join_where_touching([0; 3], false);
+            self.note_shown();
+        }
         self.scene += 1;
     }
 
@@ -1444,6 +1599,8 @@ impl State {
         }
         (self.spec.grass.foliage, self.spec.grass.landscape) = (density.clamp(0, 100), seed);
         self.scene += 1;
+        // (for Cancel while its plants are built: see `cancel`)
+        self.randomized = Some(self.snapshot());
         Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
     }
 
@@ -1454,6 +1611,10 @@ impl State {
     /// One at a time, because a plant's build already uses every core
     /// (`brickloft_core::par`): two at once would each take twice as
     /// long and the first would be seen no sooner.
+    ///
+    /// The builds are one job with one progress bar ([`State::jobs`]):
+    /// how many of the forms are built, and how far the one under way has
+    /// got, out of how many there were when the first was begun.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed(&mut self) -> bool {
         let mut arrived = false;
@@ -1469,20 +1630,27 @@ impl State {
                     arrived = true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if let Some(planting) = &self.planting {
+                        let left = self.others.iter().filter(|item| item.owed).count();
+                        let done = planting.total.saturating_sub(left) as f64 + owed.progress.fraction().unwrap_or(0.0) as f64;
+                        planting.progress.reach(done / planting.total.max(1) as f64);
+                    }
                     self.owed = Some(owed);
                     return false;
                 }
+                // (cancelled, or came to grief: built again below if it is still owed)
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
             }
         }
         if let Some(next) = self.others.iter().find(|item| item.owed) {
             let of = as_fitted(&next.spec);
-            let (answer_to, answer) = std::sync::mpsc::channel();
-            let spec = of.clone();
-            std::thread::spawn(move || {
-                let _ = answer_to.send(brickloft_core::spec::build_as(&spec, true));
-            });
-            self.owed = Some(Owed { of, answer });
+            let (answer, progress) = build_elsewhere(of.clone(), true);
+            self.owed = Some(Owed { of, answer, progress });
+            if self.planting.is_none() {
+                self.planting = Some(Planting { progress: Progress::new(), began_ms: crate::now_ms(), total: self.owed() });
+            }
+        } else {
+            (self.planting, self.randomized) = (None, None);
         }
         arrived
     }
@@ -1501,7 +1669,10 @@ impl State {
     /// before the workspace is saved, copied or told to Claude, which
     /// need every brick. Returns whether any were built.
     pub fn build_owed_now(&mut self) -> bool {
-        self.owed = None;
+        if let Some(owed) = self.owed.take() {
+            owed.progress.cancel();
+        }
+        (self.planting, self.randomized) = (None, None);
         let mut any = false;
         for item in self.others.iter_mut().filter(|item| item.owed) {
             let built = build(&item.spec).unwrap_or_default();
@@ -1754,6 +1925,90 @@ impl State {
         others.any(|o| !o.built.shades.is_empty()).then_some("A form laid as a pattern is joined by cutting alone: the blend does nothing where this form meets one.")
     }
 
+    /// `brickloft_core::blend::union` of `members`, put together on
+    /// another thread with a progress bar; `None` while it is still being
+    /// put together. `key` is what it is put together from.
+    ///
+    /// A join was put together here, as the view was drawn: a few
+    /// milliseconds for most, but a large tree joined to a sphere in its
+    /// crown took four seconds, all of them with the window held and no
+    /// bar to say why. It is waited for as long as [`State::patience_ms`]
+    /// says, so a quick join is put together in the frame that asked for
+    /// it; a slow one is drawn apart until it comes, which is how joined
+    /// forms are drawn while one is dragged ([`State::poll_join`] tells the
+    /// view when it has come). The forms' bricks are copied for the other
+    /// thread, which a join of the largest forms takes a few milliseconds
+    /// for, and only where forms are joined at all.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], patience_ms: f64) -> Option<Vec<Piece>> {
+        let wait = std::time::Duration::from_secs_f64(patience_ms.max(0.0) / 1000.0);
+        let mut joining = self.joining.borrow_mut();
+        if let Some(under_way) = joining.as_mut().filter(|j| j.key == key) {
+            if let Some(ready) = under_way.ready.take() {
+                *joining = None;
+                return Some(ready);
+            }
+            return match under_way.answer.recv_timeout(wait) {
+                Ok(ready) => {
+                    *joining = None;
+                    Some(ready)
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                // (its thread came to grief: put together here, as it always was)
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    *joining = None;
+                    Some(brickloft_core::blend::union(members))
+                }
+            };
+        }
+        // a join of other forms, or none: this one begun in its place
+        if let Some(old) = joining.take() {
+            old.progress.cancel();
+        }
+        let owned: Vec<(Spec, Built, [i32; 3], u32)> = members.iter().map(|m| (m.spec.clone(), m.built.clone(), m.place, m.grid)).collect();
+        let (answer_to, answer) = std::sync::mpsc::channel();
+        let progress = Progress::new();
+        let theirs = progress.clone();
+        std::thread::spawn(move || {
+            let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built, place: *place, grid: *grid }).collect();
+            if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
+                let _ = answer_to.send(pieces);
+            }
+        });
+        match answer.recv_timeout(wait) {
+            Ok(ready) => Some(ready),
+            Err(_) => {
+                *joining = Some(Joining { key: key.to_vec(), answer, ready: None, progress, began_ms: crate::now_ms() });
+                None
+            }
+        }
+    }
+
+    /// Whether a join put together behind the window has come since the
+    /// last frame: the view is then drawn again, with it. Called once a
+    /// frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_join(&mut self) -> bool {
+        let came = {
+            let mut joining = self.joining.borrow_mut();
+            match joining.as_mut().filter(|j| j.ready.is_none()).map(|j| j.answer.try_recv()) {
+                Some(Ok(ready)) => {
+                    if let Some(under_way) = joining.as_mut() {
+                        under_way.ready = Some(ready);
+                    }
+                    true
+                }
+                // (its thread came to grief: the join is put together here when next it is asked for)
+                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => true,
+                _ => false,
+            }
+        };
+        if came {
+            self.scene += 1;
+        }
+        came
+    }
+
     /// The bricks of every form that is taken away from the forms it is
     /// joined to (`Spec::carve`), with which form each belongs to and where
     /// it stands. None of them is built, so none is among `painted`: the
@@ -1773,7 +2028,9 @@ impl State {
     /// called whenever anything in view changes, a colour or a pick
     /// included, and a join is a few milliseconds of fitting that none of
     /// those alter.
-    fn pieces(&self, forms: &[(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)]) -> std::rc::Rc<Vec<Piece>> {
+    // (the browser puts a join together here, and waits for nothing)
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+    fn pieces(&self, forms: &[(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)], patience_ms: f64) -> std::rc::Rc<Vec<Piece>> {
         // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
         let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
         if let Some((from, pieces)) = &*self.joins.borrow() {
@@ -1789,7 +2046,19 @@ impl State {
         // only touches.
         let fitted: Vec<usize> = (0..forms.len()).filter(|&n| forms[n].4.form != Form::Bricks).collect();
         let members: Vec<Member> = fitted.iter().map(|&n| forms[n]).map(|(built, _, _, place, spec)| Member { spec, built, place, grid: join_grid(spec) }).collect();
-        let mut all: Vec<Piece> = brickloft_core::blend::union(&members).into_iter().map(|p| Piece { member: fitted[p.member], ..p }).collect();
+        // (forms joined are put together behind the window, and drawn apart until they have been: see `union_elsewhere`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, patience_ms) } else { Some(brickloft_core::blend::union(&members)) };
+        #[cfg(target_arch = "wasm32")]
+        let joined = Some(brickloft_core::blend::union(&members));
+        let Some(joined) = joined else {
+            // Each form's own bricks, uncut, as a form being dragged is
+            // drawn, but for one taken away from others, which is drawn as
+            // glass (`ghosts`). Not kept: asked again once the join comes.
+            let apart = forms.iter().enumerate().filter(|(_, form)| !brickloft_core::blend::carves(form.4)).flat_map(|(member, form)| form.0.bricks.iter().enumerate().map(move |(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
+            return std::rc::Rc::new(apart.collect());
+        };
+        let mut all: Vec<Piece> = joined.into_iter().map(|p| Piece { member: fitted[p.member], ..p }).collect();
         for (member, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
             all.extend(form.0.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
         }
@@ -1835,6 +2104,20 @@ impl State {
     }
 
     pub fn painted(&self) -> Vec<Painted> {
+        self.painted_waiting(self.patience_ms)
+    }
+
+    /// [`State::painted`] with every join put together, however long that
+    /// takes: for bricks that are copied or saved, which must be the
+    /// joined ones and not the forms drawn apart while a join is put
+    /// together behind the window (see `union_elsewhere`).
+    pub fn painted_whole(&self) -> Vec<Painted> {
+        // (an hour: `Duration` holds no endless wait)
+        self.painted_waiting(3_600_000.0)
+    }
+
+    /// [`State::painted`], waiting `patience_ms` for a join.
+    fn painted_waiting(&self, patience_ms: f64) -> Vec<Painted> {
         let mut all = Vec::new();
         let spec = self.full_spec();
         let forms: Vec<(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
@@ -1894,7 +2177,7 @@ impl State {
             }
             return all;
         }
-        let pieces = self.pieces(&forms);
+        let pieces = self.pieces(&forms, patience_ms);
         for (form, (.., place, spec)) in forms.iter().enumerate() {
             // the single cells left of bricks that were cut, each with the number of its colour, to be joined up again
             let mut loose: Vec<(CellBrick, u8)> = Vec::new();
@@ -1983,8 +2266,12 @@ impl State {
     /// notice otherwise.
     pub fn open_mesh(&mut self, path: &str, add: bool) {
         // (a path copied from a file manager comes in quotation marks)
-        let path = path.trim().trim_matches('"');
-        let opened = crate::import::adopt(std::path::Path::new(path)).and_then(|(name, up, made)| { let smooth = if made { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 }; Ok((crate::import::open(&name, up, smooth)?, name, up, made)) });
+        let opened = read_mesh(path.trim().trim_matches('"'));
+        self.take_mesh(opened, add);
+    }
+
+    /// The second half of [`State::open_mesh`]: the mesh read, made a form.
+    fn take_mesh(&mut self, opened: Result<OpenedMesh, brickloft_core::mesh::MeshError>, add: bool) {
         let (mesh, name, up, made) = match opened {
             Ok(opened) => opened,
             Err(why) if self.form == Menu::Imported && !add => return self.problem = Some(why.to_string()),
@@ -2064,9 +2351,104 @@ impl State {
     /// A mesh dropped or pasted: opened as a mesh. It becomes the mesh
     /// of the form being edited if that is an Imported form still waiting
     /// for its file, and a new form otherwise.
+    ///
+    /// The file is read on another thread, with a progress bar: a 10 MB
+    /// file took a quarter of a second, so the largest that is read, 400
+    /// MB, would take about ten. It is waited for here for as long as
+    /// [`State::patience_ms`] says, so that a small file opens in the
+    /// frame it was dropped in, and is otherwise made a form once it has
+    /// been read ([`State::poll_opening`]).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn drop_mesh(&mut self, path: &std::path::Path) {
         let waiting = self.form == Menu::Imported && self.spec.import.name.is_empty();
-        self.open_mesh(&path.display().to_string(), !waiting);
+        let (answer_to, answer) = std::sync::mpsc::channel();
+        let progress = Progress::new();
+        progress.set_stage(brickloft_core::progress::Stage::Reading);
+        let (theirs, at) = (progress.clone(), path.display().to_string());
+        std::thread::spawn(move || {
+            if let Ok(read) = brickloft_core::progress::run(&theirs, || read_mesh(&at)) {
+                let _ = answer_to.send(read);
+            }
+        });
+        let file = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let opening = Opening { file, add: !waiting, answer, progress, began_ms: crate::now_ms() };
+        match opening.answer.recv_timeout(std::time::Duration::from_secs_f64(self.patience_ms.max(0.0) / 1000.0)) {
+            Ok(read) => self.take_mesh(read, opening.add),
+            Err(_) => self.opening = Some(opening),
+        }
+    }
+
+    /// Do `work` on another thread, as a job named `name` whose Cancel is
+    /// `cancel`: something a button writes out, whose answer is what to
+    /// tell the player. Returns that answer if it came within
+    /// [`State::patience_ms`], as it does for all but large forms;
+    /// otherwise it is given by [`State::poll_chores`] when it comes.
+    ///
+    /// For a report, which builds the form again and measures it: nine
+    /// tenths of a second for a tree three times its usual size, all of it
+    /// with the window held. And for a copy to the clipboard, which writes
+    /// a prefab of every brick: 80 milliseconds for 150,000 bricks, so a
+    /// third of a second for a large landscape with its plants. A chore
+    /// cancelled stops at its next piece of shared-out work, or, for a
+    /// copy, before the clipboard is touched (see `brz::copy`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn chore(&mut self, name: String, cancel: crate::jobs::Cancel, work: impl FnOnce() -> String + Send + 'static) -> Option<String> {
+        let (answer_to, answer) = std::sync::mpsc::channel();
+        let progress = Progress::new();
+        let theirs = progress.clone();
+        std::thread::spawn(move || {
+            if let Ok(said) = brickloft_core::progress::run(&theirs, work) {
+                let _ = answer_to.send(said);
+            }
+        });
+        match answer.recv_timeout(std::time::Duration::from_secs_f64(self.patience_ms.max(0.0) / 1000.0)) {
+            Ok(said) => Some(said),
+            Err(_) => {
+                self.chores.push(Chore { name, began_ms: crate::now_ms(), progress, answer, cancel });
+                None
+            }
+        }
+    }
+
+    /// What there is to say of the chores done since the last frame, each
+    /// with its kind. Called once a frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_chores(&mut self) -> Vec<(crate::jobs::Cancel, String)> {
+        let mut done = Vec::new();
+        self.chores.retain(|chore| match chore.answer.try_recv() {
+            Ok(said) => {
+                done.push((chore.cancel, said));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                done.push((chore.cancel, format!("{} came to grief and did nothing", chore.name)));
+                false
+            }
+        });
+        done
+    }
+
+    /// Make a form of a mesh file read behind the window, once it has
+    /// been. Returns whether one was. Called once a frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_opening(&mut self) -> bool {
+        let Some(opening) = self.opening.take() else { return false };
+        match opening.answer.try_recv() {
+            Ok(read) => {
+                self.take_mesh(read, opening.add);
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.opening = Some(opening);
+                false
+            }
+            // (its thread came to grief: said as a file that could not be read)
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.alert = Some(("Cannot open the mesh", format!("{} could not be read", opening.file)));
+                false
+            }
+        }
     }
 
     /// Make the form an Imported one as it starts out: filled, at its
@@ -2229,7 +2611,7 @@ impl State {
         // a slow form gets one round, to be done in reasonable time
         let rounds = if self.build_ms > 60.0 { 1 } else { 3 };
         let tries: usize = tunables.iter().map(|t| self.steps(*t).len()).sum();
-        self.search = Some(Search { tunables, rounds, round: 0, which: 0, step: 0, start: None, best: 0.0, at: self.spec.clone(), full: self.full_spec(), choice: None, improved: false, done: 0, total: 1 + rounds * tries, waited: false });
+        self.search = Some(Search { tunables, rounds, round: 0, which: 0, step: 0, start: None, best: 0.0, at: self.spec.clone(), full: self.full_spec(), choice: None, improved: false, done: 0, total: 1 + rounds * tries, waited: false, progress: Progress::new(), began_ms: crate::now_ms() });
     }
 
     /// The amounts the search tries adding to one of its numbers.
@@ -2272,6 +2654,7 @@ impl State {
             // the first build is of the form as it stands, to have something to beat
             let Some(fit) = self.misfit() else { return false };
             (s.start, s.best, s.done) = (Some(fit), fit, 1);
+            s.progress.reach(s.done as f64 / s.total as f64);
             let more = !s.tunables.is_empty();
             self.search = more.then_some(s);
             return more;
@@ -2286,6 +2669,7 @@ impl State {
         }
         self.spec = s.at.clone();
         s.done += 1;
+        s.progress.reach(s.done as f64 / s.total as f64);
         s.step += 1;
         if s.step == steps.len() {
             // every value of this number tried: keep the best, go on to the next
@@ -2647,13 +3031,17 @@ impl State {
         self.behind.is_some()
     }
 
-    /// Bring the form's bricks up to what it is now, here and at once,
-    /// whatever is being built elsewhere: before the form is set down among
-    /// the others, which are never built again and would keep stale bricks.
+    /// Stop a build of the form being edited that is under way behind the
+    /// window: before the form is set down among the others, as one owed
+    /// its bricks (see [`State::as_item`]), or before it is changed here.
+    ///
+    /// It was built here and at once, which held the window for as long as
+    /// a large form takes to build (seconds, for a tree a few times its
+    /// usual size) with no progress bar, since the window does not draw
+    /// while it waits. Owed, it is built behind the window with a bar.
     fn catch_up(&mut self) {
-        // (only if a build is under way: otherwise the form is as the last frame left it, as it always was here)
-        if self.behind.take().is_some() {
-            self.rebuild(|| 0.0);
+        if let Some(behind) = self.behind.take() {
+            behind.progress.cancel();
         }
     }
 
@@ -2680,34 +3068,24 @@ impl State {
     /// pieces a change touches. That is particular to each kind of form;
     /// this keeps the window answering for every form, the ones not yet
     /// thought of among them.
+    ///
+    /// A build behind the window has a progress bar (see [`State::jobs`]),
+    /// shown once it has run a quarter of a second. A form quick to build
+    /// is built on another thread as well, and waited for here for as long
+    /// as [`State::patience_ms`] says: an answer that comes in that time
+    /// is taken in this same frame, as a build here would be, and one that
+    /// does not is left to come behind the window. Built here, a form that
+    /// had been quick and was then made slow at a stroke (a size typed in,
+    /// 25,000 microbricks where it was 100) held the window for the whole
+    /// of its first slow build, with no bar to say why, since the window
+    /// does not draw while it waits.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn refresh_behind(&mut self, now_ms: impl Fn() -> f64 + Copy) -> bool {
         let wanted = |state: &State| as_fitted(&state.full_spec());
         let mut taken = false;
         if let Some(behind) = self.behind.take() {
             match behind.answer.try_recv() {
-                Ok(result) => {
-                    let now = wanted(self);
-                    // Not for another form than it was begun for; nor where
-                    // the form has since been built here for what it now is.
-                    // Otherwise it is put in place even if the form has
-                    // moved on again: nearer to it than what was there.
-                    if behind.loaded == self.loaded && (behind.of == now || self.built_from.as_ref() != Some(&now)) {
-                        match result {
-                            Ok(built) => {
-                                self.bounds = bounds_of(&built);
-                                self.built = built;
-                                self.problem = None;
-                                self.join_where_touching([0; 3], false);
-                            }
-                            Err(e) => self.problem = Some(e),
-                        }
-                        self.build_ms = now_ms() - behind.started;
-                        self.built_from = Some(behind.of);
-                        self.scene += 1;
-                        taken = true;
-                    }
-                }
+                Ok(result) => taken = self.take_behind(behind, result, now_ms),
                 // still at it: nothing new, though a change of blend is still to be drawn
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.behind = Some(behind);
@@ -2723,21 +3101,190 @@ impl State {
         }
         let now = wanted(self);
         let owed = self.built.unmeasured && !self.busy;
-        if (self.built_from.as_ref() == Some(&now) && !owed) || self.build_ms < SLOW_BUILD_MS {
+        if self.built_from.as_ref() == Some(&now) && !owed {
+            self.note_shown();
+            return self.refresh(now_ms) || taken;
+        }
+        // (a mesh by way of the one place that remembers the last one built, here as it always was: see `import::built`)
+        if now.form == Form::Imported && self.build_ms < SLOW_BUILD_MS {
             return self.refresh(now_ms) || taken;
         }
         if self.blend_shown != (self.spec.blend, self.spec.carve) {
             self.blend_shown = (self.spec.blend, self.spec.carve);
             self.scene += 1;
         }
-        let (answer_to, answer) = std::sync::mpsc::channel();
-        let (spec, measured) = (now.clone(), !self.busy);
-        // (if the window has gone by the time it is done, there is nobody to tell)
-        std::thread::spawn(move || {
-            let _ = answer_to.send(brickloft_core::spec::build_as(&spec, measured));
-        });
-        self.behind = Some(Behind { of: now, started: now_ms(), loaded: self.loaded, answer });
+        let quick = self.build_ms < SLOW_BUILD_MS;
+        let (answer, progress) = build_elsewhere(now.clone(), !self.busy);
+        let behind = Behind { of: now, started: now_ms(), loaded: self.loaded, answer, progress, began_ms: crate::now_ms() };
+        if quick {
+            if let Ok(result) = behind.answer.recv_timeout(std::time::Duration::from_secs_f64(self.patience_ms.max(0.0) / 1000.0)) {
+                let taken = self.take_behind(behind, result, now_ms);
+                // (and the joins settled, as a build here settles them: see `refresh`)
+                return self.refresh(now_ms) || taken;
+            }
+        }
+        self.behind = Some(behind);
         taken
+    }
+
+    /// Put in place the bricks a build behind the window has sent, if they
+    /// are still wanted. Returns whether they were.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_behind(&mut self, behind: Behind, result: Result<Built, String>, now_ms: impl Fn() -> f64) -> bool {
+        let now = as_fitted(&self.full_spec());
+        // Not for another form than it was begun for; nor where
+        // the form has since been built here for what it now is.
+        // Otherwise it is put in place even if the form has
+        // moved on again: nearer to it than what was there.
+        if behind.loaded != self.loaded || (behind.of != now && self.built_from.as_ref() == Some(&now)) {
+            return false;
+        }
+        match result {
+            Ok(built) => {
+                self.bounds = bounds_of(&built);
+                self.built = built;
+                self.problem = None;
+                self.join_where_touching([0; 3], false);
+            }
+            Err(e) => self.problem = Some(e),
+        }
+        self.build_ms = now_ms() - behind.started;
+        self.built_from = Some(behind.of);
+        self.note_shown();
+        self.scene += 1;
+        true
+    }
+
+    /// Note the form being edited as its bricks show it, if they are of
+    /// what it now is: what a Cancel puts it back to (see [`State::cancel`]).
+    fn note_shown(&mut self) {
+        let now = (self.full_spec(), self.paint.clone(), self.place);
+        if self.built_from.as_ref() == Some(&as_fitted(&now.0)) && self.problem.is_none() && self.shown.as_ref() != Some(&now) {
+            self.shown = Some(now);
+        }
+    }
+
+    /// The work under way, each with its progress bar (see `jobs`): a
+    /// build of the form being edited behind the window, the forms set
+    /// down without bricks being built, and a search for the best fit.
+    pub fn jobs(&self) -> Vec<crate::jobs::Job> {
+        use crate::jobs::{Cancel, Job};
+        let mut jobs = Vec::new();
+        if let Some(behind) = &self.behind {
+            jobs.push(Job { name: format!("Building {}", named(&behind.of)), began_ms: behind.began_ms, progress: behind.progress.clone(), cancel: Some(Cancel::Build) });
+        }
+        if let Some(planting) = &self.planting {
+            let left = self.owed();
+            let plants = self.others.iter().filter(|item| item.owed).all(|item| item.spec.form == Form::Tree);
+            let name = format!("Building the {} ({} of {})", if plants { "plants" } else { "forms" }, (planting.total.saturating_sub(left) + 1).min(planting.total), planting.total);
+            // (Cancel takes the Randomize back, which only the workspace as it left it can be)
+            let cancel = self.randomized.as_ref().filter(|after| **after == self.snapshot()).map(|_| Cancel::Plants);
+            jobs.push(Job { name, began_ms: planting.began_ms, progress: planting.progress.clone(), cancel });
+        }
+        if let Some(search) = &self.search {
+            jobs.push(Job { name: "Finding the best fit".into(), began_ms: search.began_ms, progress: search.progress.clone(), cancel: Some(Cancel::Search) });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(opening) = &self.opening {
+            jobs.push(Job { name: format!("Opening {}", opening.file), began_ms: opening.began_ms, progress: opening.progress.clone(), cancel: Some(Cancel::Mesh) });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for chore in &self.chores {
+            jobs.push(Job { name: chore.name.clone(), began_ms: chore.began_ms, progress: chore.progress.clone(), cancel: Some(chore.cancel) });
+        }
+        // (a join cannot be stopped and leave the forms as they were: it is the moving of a form into another that made it, which Ctrl + Z takes back)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(joining) = self.joining.borrow().as_ref().filter(|j| j.ready.is_none()) {
+            jobs.push(Job { name: "Joining the forms".into(), began_ms: joining.began_ms, progress: joining.progress.clone(), cancel: None });
+        }
+        jobs
+    }
+
+    /// Stop a job under way (see `jobs::Cancel`), leaving the workspace
+    /// as it was before the job began. Returns what was done, or why
+    /// nothing was.
+    ///
+    /// - A build of the form being edited: the build is stopped, and the
+    ///   form is put back to what its bricks on screen are of, with its
+    ///   colours and place then. A build behind the window may be for a
+    ///   change made while an earlier build was under way, and the bricks
+    ///   on screen are older than either: all those changes are taken
+    ///   back together. The change is not left as a step to undo, since a
+    ///   step that brought back what was cancelled would build it again.
+    ///   Keeping the change with its old bricks was the other way, and
+    ///   left the panel saying one size while the view showed another.
+    /// - The plants a Randomize set down: the Randomize is taken back,
+    ///   as Ctrl + Z would, if nothing has changed since.
+    /// - A search for the best fit: it stops, and the form is as it was
+    ///   before the search began.
+    pub fn cancel(&mut self, what: crate::jobs::Cancel) -> Result<String, String> {
+        use crate::jobs::Cancel;
+        match what {
+            Cancel::Build => {
+                let behind = self.behind.take().ok_or("nothing is being built")?;
+                behind.progress.cancel();
+                let Some((spec, paint, place)) = self.shown.clone() else { return Ok("Stopped the build; the form keeps its change, since it has had no bricks before".into()) };
+                // (the bricks in hand are those of what it is put back to, unless something since has taken them, as an undo does: then they are built again)
+                let still = self.built_from.as_ref() == Some(&as_fitted(&spec));
+                // (put back as `restore` puts a form back, keeping how long it takes to build: it is still a slow form)
+                let (ms, bricks, bounds) = (self.build_ms, std::mem::take(&mut self.built), self.bounds);
+                self.load_spec(spec);
+                (self.paint, self.place, self.build_ms, self.built, self.bounds) = (paint, place, ms, bricks, bounds);
+                self.built_from = still.then(|| as_fitted(&self.full_spec()));
+                self.problem = None;
+                self.forget_change();
+                self.scene += 1;
+                Ok(format!("Stopped building {}, and put it back as it was", named(&behind.of)))
+            }
+            Cancel::Plants => {
+                let after = self.randomized.take().ok_or("no Randomize is being built")?;
+                if after != self.snapshot() {
+                    return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
+                }
+                if let Some(owed) = self.owed.take() {
+                    owed.progress.cancel();
+                }
+                self.planting = None;
+                self.undo();
+                // (a step that brought the plants back would build them all again)
+                self.redone.pop();
+                Ok("Took back the Randomize".into())
+            }
+            Cancel::Search => {
+                let search = self.search.take().ok_or("no search is under way")?;
+                self.spec = search.at;
+                self.best_note = "The search for the best fit was stopped; the form is as it was.".into();
+                Ok("Stopped the search for the best fit".into())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Cancel::Mesh => {
+                let opening = self.opening.take().ok_or("no mesh is being opened")?;
+                // (it stops before the file is copied into the imports folder, if it has not got that far: see `import::adopt`)
+                opening.progress.cancel();
+                Ok(format!("Stopped opening {}", opening.file))
+            }
+            #[cfg(target_arch = "wasm32")]
+            Cancel::Mesh => Err("no mesh is being opened".into()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Cancel::Report | Cancel::Copy => {
+                let at = self.chores.iter().position(|chore| chore.cancel == what).ok_or("nothing of that is being written")?;
+                let chore = self.chores.remove(at);
+                chore.progress.cancel();
+                Ok(format!("Stopped: {}", chore.name.to_lowercase()))
+            }
+            #[cfg(target_arch = "wasm32")]
+            Cancel::Report | Cancel::Copy => Err("nothing of that is being written".into()),
+        }
+    }
+
+    /// Forget a change that has been put back: the workspace is now as it
+    /// was at the last step noted for undoing, which is taken off again.
+    fn forget_change(&mut self) {
+        let now = self.snapshot();
+        if self.undone.last() == Some(&now) {
+            self.undone.pop();
+        }
+        self.noted = now;
     }
 
     /// Build again if anything changed since the last build. Returns whether it did.
@@ -2789,6 +3336,7 @@ impl State {
         }
         self.build_ms = now_ms() - start;
         self.built_from = Some(spec);
+        self.note_shown();
         true
     }
 
@@ -5018,8 +5566,10 @@ mod tests {
         assert!(state.built.bricks != flat && state.built.bricks == here.built.bricks);
         assert!(!state.refresh_behind(|| 0.0) && !state.fitting(), "built twice");
         // Another form chosen while a build is under way: the lawn is set
-        // down among the others as it now is, not as it was, and the
-        // build's answer is not taken for the new form's.
+        // down among the others owed the bricks of what it now is, which
+        // are built behind the window (where they were built here, with
+        // the window held: see `catch_up`), and the build's answer is not
+        // taken for the new form's.
         state.build_ms = 1000.0;
         state.spec.pulls.push((DVec3::new(-10.0, 0.0, 2.0), DVec3::new(10.0, 0.0, 6.0)));
         assert!(!state.refresh_behind(|| 0.0) && state.fitting());
@@ -5027,6 +5577,8 @@ mod tests {
         touched.load_spec(state.full_spec());
         touched.refresh(|| 0.0);
         state.add_cube();
+        assert!(state.others[0].owed);
+        wait_for_plants(&mut state);
         assert_eq!(state.others[0].built.bricks, touched.built.bricks, "the lawn was left with the bricks it had before its last touch");
         state.refresh(|| 0.0);
         let cube = state.built.bricks.clone();
@@ -5504,7 +6056,8 @@ mod tests {
         sphere.form = Menu::Sphere;
         sphere.preset();
         state.add_form(sphere.full_spec());
-        assert!(state.refresh(|| 0.0));
+        // (built once, as it was set down, and not again at the next frame)
+        assert!(!state.refresh(|| 0.0), "built twice");
         assert_eq!((state.form, state.others.len()), (Menu::Sphere, 1));
         // (where it stands is in units, two to a cell)
         assert!(2 * state.bounds.unwrap().0[0] + state.place[0] >= 2 * (arch_right + 4), "the sphere overlaps the arch");
@@ -5967,5 +6520,176 @@ mod tests {
         assert!(all.iter().all(|(colour, seen)| seen.is_some() == (colour.unwrap()[3] < 255)));
         let steps: std::collections::HashSet<u8> = all.iter().filter_map(|(_, seen)| seen.map(|c| c[3])).collect();
         assert!(steps.len() >= 3 && steps.iter().all(|a| (25..=225).contains(a)), "{steps:?}");
+    }
+
+    /// An oak, built, with its build noted as the frame loop notes it.
+    fn an_oak() -> State {
+        let mut state = State::new();
+        state.form = Menu::Plant;
+        state.preset();
+        state.usual_tree(brickloft_core::tree::Kind::Oak);
+        state.refresh(|| 0.0);
+        state.record();
+        state
+    }
+
+    #[test]
+    fn cancelling_a_build_puts_the_form_back_as_its_bricks_show_it_and_leaves_no_step() {
+        use crate::jobs::Cancel;
+        let mut state = an_oak();
+        let (before, bricks, paint, steps) = (state.full_spec(), state.built.bricks.clone(), state.paint.clone(), state.undone.len());
+        // made twice the size, as a slow form: built behind the window, with a bar that can be cancelled
+        state.build_ms = 1000.0;
+        state.spec.radius *= 2.0;
+        state.spec.rise = state.spec.rise.map(|r| r * 2.0);
+        assert!(!state.refresh_behind(|| 0.0) && state.fitting());
+        state.record();
+        let jobs = state.jobs();
+        assert_eq!(jobs.iter().map(|j| (j.name.as_str(), j.cancel)).collect::<Vec<_>>(), vec![("Building the oak", Some(Cancel::Build))]);
+        state.cancel(Cancel::Build).unwrap();
+        // as before the change: the form, its colours and its bricks, with nothing under way
+        assert!(!state.fitting() && state.jobs().is_empty());
+        assert!(state.full_spec() == before && state.paint == paint && state.built.bricks == bricks);
+        // nothing is built again, and Ctrl + Z does not bring the cancelled change back
+        assert!(!state.refresh_behind(|| 0.0) && !state.fitting() && state.built.bricks == bricks);
+        state.record();
+        assert_eq!(state.undone.len(), steps);
+        // with nothing under way, there is nothing to cancel
+        assert!(state.cancel(Cancel::Build).is_err());
+    }
+
+    #[test]
+    fn a_change_made_while_a_build_runs_is_cancelled_with_it() {
+        // Builds behind the window are overtaken by newer edits: the bricks
+        // on screen are older than both changes, and Cancel takes both back.
+        let mut state = an_oak();
+        let (before, bricks) = (state.full_spec(), state.built.bricks.clone());
+        state.build_ms = 1000.0;
+        state.spec.radius *= 1.5;
+        assert!(!state.refresh_behind(|| 0.0) && state.fitting());
+        state.spec.tree.seed += 1;
+        state.cancel(crate::jobs::Cancel::Build).unwrap();
+        assert!(state.full_spec() == before && state.built.bricks == bricks && !state.fitting());
+    }
+
+    #[test]
+    fn a_quick_form_made_slow_at_a_stroke_is_built_behind_the_window_with_a_bar() {
+        // A sphere quick to build, given a size that is slow: built here,
+        // it held the window with no bar. As the window has it, the build
+        // is waited for no longer than `patience_ms` (none here, to stand
+        // for a build that outlasts it) and then comes behind the window.
+        let mut state = State::new();
+        state.form = Menu::Sphere;
+        state.preset();
+        state.refresh(|| 0.0);
+        // (as quick a build as a small sphere's is, whatever this machine's load made of it)
+        state.build_ms = 0.0;
+        let small = state.built.bricks.clone();
+        state.patience_ms = 0.0;
+        state.spec.radius = 60.0;
+        assert!(!state.refresh_behind(|| 0.0) && state.fitting() && state.built.bricks == small);
+        let jobs = state.jobs();
+        assert_eq!(jobs.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), vec!["Building the sphere"]);
+        for _ in 0..6000 {
+            if state.refresh_behind(|| 0.0) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!state.fitting() && state.jobs().is_empty() && state.built.bricks != small);
+        assert_eq!(state.built.bricks, build(&as_fitted(&state.full_spec())).unwrap().bricks);
+    }
+
+    #[test]
+    fn another_form_chosen_while_one_is_built_leaves_it_owed_its_bricks_and_not_built_here() {
+        let mut state = an_oak();
+        let old = state.built.bricks.clone();
+        state.build_ms = 1000.0;
+        state.spec.tree.seed += 1;
+        assert!(!state.refresh_behind(|| 0.0) && state.fitting());
+        state.add_cube();
+        // set down with the bricks it had, and owed new ones, which come behind the window
+        assert!(state.others[0].owed && state.others[0].built.bricks == old && !state.fitting());
+        assert_eq!(state.jobs().len(), 0, "nothing is begun until the frame loop asks");
+        state.build_owed();
+        assert_eq!(state.jobs().iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), vec!["Building the plants (1 of 1)"]);
+        wait_for_plants(&mut state);
+        let mut here = State::new();
+        here.load_spec(state.others[0].spec.clone());
+        here.refresh(|| 0.0);
+        assert!(state.others[0].built.bricks == here.built.bricks && state.others[0].built.bricks != old);
+    }
+
+    #[test]
+    fn cancelling_a_randomize_while_its_plants_are_built_takes_it_back() {
+        use crate::jobs::Cancel;
+        let mut state = a_lawn();
+        state.record();
+        let before = state.forms();
+        let made = state.randomize_lawn(3, 60).unwrap();
+        state.build_owed();
+        state.record();
+        let jobs = state.jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!((jobs[0].name.clone(), jobs[0].cancel), (format!("Building the plants (1 of {})", made.plants.len()), Some(Cancel::Plants)));
+        state.cancel(Cancel::Plants).unwrap();
+        assert!(state.forms() == before && state.owed() == 0 && state.jobs().is_empty());
+        // and Ctrl + Y does not bring it back to be built over
+        assert!(!state.redo());
+        // A Randomize followed by another change is not taken back: Cancel
+        // would take back the later change with it.
+        state.randomize_lawn(4, 60).unwrap();
+        state.build_owed();
+        state.spec.grass.seed += 1;
+        assert_eq!(state.jobs()[0].cancel, None);
+        assert!(state.cancel(Cancel::Plants).is_err());
+    }
+
+    #[test]
+    fn cancelling_a_search_for_the_best_fit_leaves_the_form_as_it_was() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        state.refresh(|| 0.0);
+        let before = state.full_spec();
+        state.snap_best(None);
+        // (the first frame waits, and the second tries a value)
+        state.search_for(0.0, || 0.0);
+        state.search_for(0.0, || 0.0);
+        let jobs = state.jobs();
+        assert_eq!(jobs.iter().map(|j| (j.name.as_str(), j.cancel)).collect::<Vec<_>>(), vec![("Finding the best fit", Some(crate::jobs::Cancel::Search))]);
+        assert!(jobs[0].progress.fraction().is_some_and(|f| f > 0.0 && f < 1.0));
+        state.cancel(crate::jobs::Cancel::Search).unwrap();
+        assert!(!state.searching() && state.full_spec() == before && state.jobs().is_empty());
+    }
+
+    #[test]
+    fn a_slow_join_is_drawn_apart_with_a_bar_until_it_comes_and_copied_whole() {
+        let mut state = a_sphere_in_a_cube();
+        state.spec.blend = Some(2.0);
+        let joined = state.painted();
+        let mut state = a_sphere_in_a_cube();
+        state.spec.blend = Some(2.0);
+        // as a join that outlasts the window's wait would be
+        state.patience_ms = 0.0;
+        let own = state.built.bricks.len() + state.others[0].built.bricks.len();
+        let apart = state.painted();
+        assert!(apart.len() == own && apart != joined, "drawn as the forms' own bricks while the join is put together");
+        assert_eq!(state.jobs().iter().map(|j| (j.name.as_str(), j.cancel)).collect::<Vec<_>>(), vec![("Joining the forms", None)]);
+        // the view is told when it has come, and draws it
+        let scene = state.scene;
+        for _ in 0..6000 {
+            if state.poll_join() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(state.scene > scene && state.jobs().is_empty());
+        assert_eq!(state.painted(), joined);
+        // what is copied or saved is joined, whatever the window's wait
+        let mut copying = a_sphere_in_a_cube();
+        copying.spec.blend = Some(2.0);
+        copying.patience_ms = 0.0;
+        assert_eq!(copying.painted_whole(), joined);
     }
 }

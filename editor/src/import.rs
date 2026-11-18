@@ -261,6 +261,8 @@ fn adopt_into(folder: &Path, path: &Path) -> Result<(String, Up, bool), MeshErro
     let smooth = if reconstructed { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 };
     let mesh = mesh_of(&bytes, kind, up, smooth)?;
     let name = name_of(&bytes, kind);
+    // (an opening cancelled while the file was read stops here, and leaves no copy in the folder: see `State::cancel`)
+    brickloft_core::progress::check();
     let kept = folder.join(&name);
     if !kept.exists() {
         std::fs::create_dir_all(folder).map_err(|e| file_error(folder, e))?;
