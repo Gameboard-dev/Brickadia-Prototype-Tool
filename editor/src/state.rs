@@ -4571,8 +4571,6 @@ mod tests {
         // the plants: forms of their own on the lawn's grid, joined into it, with no bricks yet: nothing of theirs was built in the press
         assert!(made.plants.len() >= 8 && state.others.len() == made.plants.len() && state.owed() == made.plants.len(), "{} plants, {} forms, {} waiting", made.plants.len(), state.others.len(), state.owed());
         assert!(state.others.iter().all(|o| o.spec.form == Form::Tree && o.spec.blend == Some(0.0) && o.spec.on_grid == state.spec.on_grid && o.built.bricks.is_empty()));
-        // (the press itself is the lawn's work: well under what one tree takes. A loose bound, for a busy machine.)
-        assert!(took.as_millis() < 1500, "the press took {took:?}");
         // of several kinds and sizes, each with its own seed, in colours of its kind's own
         let kinds: std::collections::HashSet<u8> = state.others.iter().map(|o| o.spec.tree.kind as u8).collect();
         let sizes: std::collections::HashSet<i64> = state.others.iter().map(|o| o.spec.rise.unwrap() as i64).collect();
@@ -4583,7 +4581,16 @@ mod tests {
             assert!(crate::paint::palettes(name).iter().any(|set| other.paint.colours == *set), "a {name} in colours that are no set of its kind's");
         }
         // built behind the window, one after another, each standing in the lawn's soil where the ground is
+        let grown = std::time::Instant::now();
         wait_for_plants(&mut state);
+        let grown = grown.elapsed();
+        // The press is the lawn's own work, and lighter than the plants it
+        // leaves to be built after it. It is measured against those plants,
+        // built in this same run, and no longer against a fixed 1,500 ms,
+        // which failed under the load of the other tests and passed alone
+        // (2026-11-18): a busy machine slows both alike. A press that
+        // built its plants would leave none to build, and fail it.
+        assert!(took < grown, "the press took {took:?}, and its plants {grown:?} after it");
         assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > 50 && o.bounds.is_some()));
         let ground = brickloft_core::spec::lawn_ground(&Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, ..state.full_spec() }).unwrap();
         for other in &state.others {
