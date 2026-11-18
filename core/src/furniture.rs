@@ -112,11 +112,11 @@ pub const GROUPS: [(&str, &[(Kind, &str)]); 7] = [
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
 ];
 
-/// The colour numbers of every kind but the bookcase, whose numbers
-/// above 1 are its books. They are numbers for what a thing is made of
-/// and not for its parts, so that a set of furniture is one set of
-/// colours: a table's top and a cupboard's door are the same wood in the
-/// same number. [`WOOD`] is 0 for all of them.
+// The colour numbers of every kind but the bookcase, whose numbers
+// above 1 are its books. They are numbers for what a thing is made of
+// and not for its parts, so that a set of furniture is one set of
+// colours: a table's top and a cupboard's door are the same wood in the
+// same number. `WOOD` is 0 for all of them.
 /// The second wood, or the paint of a panel, a door or a drawer front.
 pub const PANEL: u8 = 1;
 /// Metal: handles, a lamp's stem, an industrial frame. Written to the game as its metal.

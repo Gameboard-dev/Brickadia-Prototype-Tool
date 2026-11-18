@@ -17,10 +17,10 @@ use crate::shapes::{CellBrick, CUBE, UPRIGHT};
 use glam::{DVec2, DVec3};
 use std::f64::consts::PI;
 
-// In a file of its own, as the newest form and one that shares nothing with
-// the others but the flat outline it ends as.
+// In a file of its own, as one form that shares nothing with the others
+// but the flat outline it ends as.
 mod cube;
-pub use cube::{sides as cube_sides, through as cube_through};
+pub use cube::sides as cube_sides;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Form {
@@ -67,12 +67,18 @@ pub enum Form {
 pub struct Spec {
     pub form: Form,
     pub points: Vec<DVec3>,
-    /// Bezier: how hard each point pulls the curve (1 where missing)
+    /// Bezier: how hard each point pulls the curve (1 where missing). The
+    /// editor also keeps a mark of its own here on a form it made at
+    /// random (its `state::MADE`), which no fitter reads on another form.
     pub weights: Vec<f64>,
     pub radius: f64,
-    /// Sphere: per-axis scale of `radius`, for ellipsoids
+    /// Per-axis scale of `radius`: a sphere's into an ellipsoid, a circle's
+    /// within its plane into an ellipse (and across it, a round tube's
+    /// depth), a pyramid's base, and a cube's or a piece of furniture's
+    /// box. A hedge or reeds with one point: how long, in thicknesses.
     pub stretch: DVec3,
-    /// Arch: crown height above the feet; `None` takes the type's natural one
+    /// How tall: an arch's crown above its feet, a pyramid's apex, a maze's
+    /// walls, a plant. `None` takes what is natural to the form.
     pub rise: Option<f64>,
     /// Width of a curve's band, or of a hollow form's wall
     pub thick: f64,
@@ -531,15 +537,6 @@ pub const GRAINS: [i32; 6] = [1, 2, 3, 4, 6, 8];
 pub const RING_BRICKS_ACROSS: f64 = 4.0;
 
 impl Spec {
-    /// The largest brick size automatic mode may use.
-    ///
-    /// A wall has to be at least two bricks thick: measured on a shell 2
-    /// thick, bricks 2 across left a third of its volume wrong, because the
-    /// wall then straddles the bricks and half-fills each. A round solid
-    /// needs four across. And a flat form's depth must be a whole number of
-    /// bricks, or coarsening would change how deep it is. Past these limits
-    /// the brick count would fall only because the form was no longer being
-    /// built, so automatic mode stops and reports that it is over budget.
     /// Whether the form is built as hedge: it is asked to be, and is a form
     /// that can be. An arch can. Hedge is grown over any solid that has a
     /// distance function (see [`crate::tree::over`]), and [`curve`] would
@@ -550,6 +547,16 @@ impl Spec {
         self.hedge && matches!(self.form, Form::Arch(_))
     }
 
+    /// The largest brick size automatic mode may use.
+    ///
+    /// A wall has to be at least two bricks thick: measured on a shell 2
+    /// thick, bricks 2 across left a third of its volume wrong, because the
+    /// wall then straddles the bricks and half-fills each. A round solid
+    /// needs four across (a ring too: see [`RING_BRICKS_ACROSS`]). And a
+    /// flat form's depth must be a whole number of bricks, or coarsening
+    /// would change how deep it is. Past these limits the brick count would
+    /// fall only because the form was no longer being built, so automatic
+    /// mode stops and reports that it is over budget.
     fn coarsest_grain(&self) -> i32 {
         let limit = match self.form {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
@@ -600,11 +607,6 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.snapped()
 }
 
-/// Build `spec` with bricks `grain` cells coarse: shrink the form by `grain`,
-/// fit it as usual, and scale the bricks back up. Every microbrick shape can
-/// be stretched by whole cells, so a scaled-up fit is as valid as a fine one;
-/// it has about `grain` squared fewer bricks on a surface and is `grain`
-/// times rougher.
 /// Make bricks the same on both sides of each plane the form itself is
 /// symmetric about. Returns whether anything was changed.
 ///
@@ -931,6 +933,11 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
     (built.bricks, built.shades) = (bricks, shades);
 }
 
+/// Build `spec` with bricks `grain` cells coarse: shrink the form by `grain`,
+/// fit it as usual, and scale the bricks back up. Every microbrick shape can
+/// be stretched by whole cells, so a scaled-up fit is as valid as a fine one;
+/// it has about `grain` squared fewer bricks on a surface and is `grain`
+/// times rougher.
 fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result<Built, String> {
     let g = grain.max(1) as f64;
     let coarse = coarse(spec, grain);
@@ -1851,7 +1858,7 @@ fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>
 /// cannot be cut. The rest of the pipe stands as it was.
 ///
 /// The columns stand along `axis` wherever the curve climbs gently. Where it
-/// climbs steeply they lie on their sides (see `steep_stretches`).
+/// climbs steeply they lie on their sides (see `stretches`).
 ///
 /// It was first fitted cell by cell where it was lifted, from the tube's
 /// distance function, on the argument that bricks cannot make a round tube
@@ -1929,8 +1936,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
         length.push(length.last().unwrap() + pair[0].distance(pair[1]));
     }
     let lying_at = |i: usize| parts.iter().any(|s| s.axis != axis && length[i] >= s.along.0 && length[i] <= s.along.1);
-    for (i, pair) in path.windows(2).enumerate().filter(|(i, p)| (p[0][axis] - plane).abs() > 1e-6 || (p[1][axis] - plane).abs() > 1e-6 || lying_at(*i) || lying_at(*i + 1)) {
-        let _ = i;
+    for (_, pair) in path.windows(2).enumerate().filter(|(i, p)| (p[0][axis] - plane).abs() > 1e-6 || (p[1][axis] - plane).abs() > 1e-6 || lying_at(*i) || lying_at(*i + 1)) {
         for p in pair {
             let (u, v) = (p[ua].floor() as i32, p[va].floor() as i32);
             for dv in -reach..=reach {
@@ -2291,7 +2297,6 @@ fn stretches(curve: &[DVec3], axis: usize, radius: f64) -> Vec<Stretch> {
             }
             continue;
         }
-        if std::env::var("ARCS_DEBUG").is_ok() { for (k, run) in runs.iter().enumerate() { eprintln!("run {k}: points {}..{} axis {} length {:.1}..{:.1} steepest {:.2}", run.0, run.1, lying[run.0], length[run.0], length[run.1], (run.0..=run.1).map(|i| ways[i][axis].abs()).fold(0.0, f64::max)); } }
         return runs
             .iter()
             .enumerate()
@@ -2813,11 +2818,6 @@ fn stacked(
     let radius = spec.thick / 2.0;
     // as for a flat band: centred on a lattice line if an even number of
     // cells across, on a row of cells if odd (see `planar`)
-    // How many cells across. For bands laid side by side, the thickness to
-    // the nearest cell. For a pipe, whichever of the whole numbers either
-    // side of the thickness gives the octagon nearer the circle in area: a
-    // tube 6.5 across is far closer to an octagon 6 across (28 cells against
-    // the circle's 33) than to one 7 across (41).
     // (how many cells across: see `tube_count`)
     let pipe = spec.wedges && !spec.protrude;
     let count = tube_count(spec);
@@ -2924,14 +2924,6 @@ fn volume(
     Ok((Solid::Volume { field, min, max }, path))
 }
 
-/// Fit bricks to a form that has been shrunk by `g` (see [`build_at`]).
-///
-/// The brick price applies to flat forms only (see `fit_volume::Opts` for
-/// why a volume has none). It is given in fine cells and a flat form is
-/// priced in its outline, by area, so on the coarse lattice it is divided by
-/// `g` squared: deliberately not by the volume its depth gives each piece,
-/// since depth only pushes the outline through the grid and making the form
-/// deeper must not change how its outline is fitted.
 /// A turned form laid out one of the two ways `fit_lathe` knows; `None` if
 /// `solid` is not one or cannot be laid out so.
 fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
@@ -2941,6 +2933,14 @@ fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Thread
     fit_lathe(&lathe).filter(|_| spec.wedges)
 }
 
+/// Fit bricks to a form that has been shrunk by `g` (see [`build_at`]).
+///
+/// The brick price applies to flat forms only (see `fit_volume::Opts` for
+/// why a volume has none). It is given in fine cells and a flat form is
+/// priced in its outline, by area, so on the coarse lattice it is divided by
+/// `g` squared: deliberately not by the volume its depth gives each piece,
+/// since depth only pushes the outline through the grid and making the form
+/// deeper must not change how its outline is fitted.
 fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -> Built {
     match solid {
         // nothing to fit, and nothing to measure: the furniture is these bricks
@@ -3147,13 +3147,14 @@ fn fit_layer(
 /// touched, and in place of how far it was pulled, its range, whether it
 /// flattens (anything but 0), and its amount.
 ///
-/// With one point it is straight along x, the form's thickness stretched:
-/// what a hedge was before it had a line, which a saved one still is. The
-/// length was then the thickness times a number, so that widening a hedge
-/// lengthened it. A hedge 240 long made 160 thick was 1,600 long and
-/// three quarters of a million bricks, each change of the slider back took
-/// seconds, and past a point the build was refused and the giant stood.
-/// A line has a length of its own, which the thickness does not touch.
+/// With one point it is straight along x, `stretch.x` times its radius
+/// (half its thickness) each way: what a hedge was before it had a line, and what
+/// MCP still asks for by giving a hedge or reeds one point. A length tied
+/// to the thickness lengthens a hedge as it is widened: a hedge 240 long
+/// made 160 thick was 1,600 long and three quarters of a million bricks,
+/// each change of the slider back took seconds, and past a point the build
+/// was refused and the giant stood. So a line has a length of its own,
+/// which the thickness does not touch.
 pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), String> {
     use crate::tree::{Kind, Lay, Tree};
     let level = |p: DVec3| DVec3::new(p.x, p.y, foot.z);

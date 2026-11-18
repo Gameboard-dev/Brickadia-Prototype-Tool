@@ -1,28 +1,31 @@
-//! Trees: a pine, a palm and an oak, each grown by the method that suits it.
+//! Plants: trees, bushes and flowers, each kind grown by the method that
+//! suits it. The kinds are listed in [`Kind`]; grass is laid out apart, in
+//! [`crate::grass`].
 //!
-//! A tree is one solid, described as a distance function like every other
+//! A plant is one solid, described as a distance function like every other
 //! form (see `sdf`), and fitted by the cell-by-cell fitter (`fit_volume`).
 //! The solid is the union of a few thousand simple parts: tapered round
 //! branches, the eight-sided segments of a palm's trunk, and the rough
 //! rounded masses of an oak's leaves. Each part carries a colour number, and
 //! a brick takes the number of the part it lies deepest in.
 //!
-//! What the three have in common is the skeleton: a trunk that puts out
+//! What the trees have in common is the skeleton: a trunk that puts out
 //! limbs, each described by a few numbers, after Weber and Penn, "Creation
 //! and rendering of realistic trees" (1995):
 //! https://courses.cs.duke.edu/fall02/cps124/resources/p119-weber.pdf
 //! Their model is one recursive rule with some forty numbers per level. It
-//! is not used whole here, because the three species differ in kind and not
-//! only in numbers, and a rule general enough for all three describes none
-//! of them closely:
+//! is not used whole here, because the species differ in kind and not
+//! only in numbers, and a rule general enough for all of them describes
+//! none of them closely. The first three show the difference:
 //!
 //! - A **pine** (a spruce or fir) has one straight stem that puts out a
 //!   whorl of boughs each year. It is built tier by tier (see [`pine`]).
 //! - A **palm** has one unbranched stem and a single crown of fronds, set
 //!   round it by the golden angle (see [`palm`]).
 //! - An **oak** has no leading stem above its short trunk: it divides again
-//!   and again, and is the one tree here grown by a recursive rule (see
-//!   [`oak`]).
+//!   and again, and is grown by a recursive rule (see [`broadleaf`], which
+//!   grows the beech, birch, willow, Scots pine and cherry too, each by a
+//!   `Habit` of its own).
 //!
 //! Space colonisation (Runions, Lane and Prusinkiewicz 2007) was the other
 //! candidate for the oak:
@@ -294,11 +297,11 @@ impl Default for Tree {
     }
 }
 
-/// The least a tree may be, in cells: below this there is no room for a
-/// trunk with anything on it.
 /// How many times its own thickness a hedge is long when it is given no length.
 pub const HEDGE_LENGTH: f64 = 3.0;
 
+/// The least a tree may be, in cells: below this there is no room for a
+/// trunk with anything on it.
 pub const LEAST_HEIGHT: f64 = 12.0;
 pub const LEAST_SPREAD: f64 = 3.0;
 
@@ -1090,7 +1093,7 @@ fn pine(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
     // (as thick as asked, and a cell and a half through at the least: under that a trunk is not eight-sided but a stick)
     let foot = ((height * 0.024).max(1.8) * tree.stout()).max(1.0);
     let tip = 0.7;
-    // (it once swayed a hundredth of its height, which was a step in its trunk every few cells and could not be seen as a lean)
+    // (it once swayed a hundredth of its height, which was a step in its trunk every few cells and could not be seen as a lean. Its two numbers are drawn and not used, so that every seed grows the pine it grew before; they can go only with a change of the save format's version, which may change what a seed grows.)
     let (lean_way, lean) = (g.between(0.0, TAU), 0.0 * g.unit());
     let stem = |z: f64| DVec3::new(lean_way.cos(), lean_way.sin(), 0.0) * (lean * (z / height * PI * 1.5).sin()) + DVec3::Z * z;
     let thick = |z: f64| tip + (foot - tip) * (1.0 - z / height).max(0.0).powf(0.85) + foot * 0.4 * (-z / (foot * 1.6)).exp();
@@ -1680,11 +1683,11 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // how big a mass of leaves is
     let mass = (spread * (habit.mass.0 + habit.mass.1 * dense)).max(2.6);
 
-    // the trunk, a little crooked, widening to its foot
+    // the trunk, widening to its foot
     // (straight and eight-sided: see [`Grown::trunk`]. It was a little
     // crooked, by half its thickness at most, which in bricks was a
     // trunk stepped all the way up and not one seen to be crooked; an
-    // oak's crookedness is in its limbs.)
+    // oak's crookedness is in its limbs. The number its crook was drawn from is drawn still and not used, so that every seed grows the tree it grew before.)
     let _ = g.between(0.0, TAU);
     let stem = |z: f64| DVec3::Z * z;
     // (widening to its foot by up to a third, over twice its own thickness of height)
@@ -3278,7 +3281,7 @@ mod tests {
     }
 
     /// Where a build's time goes, printed: run with `--nocapture`. Not a
-    /// check of anything; the bound is `a_tree_builds_in_under_a_second`.
+    /// check of anything; the bound is `a_tree_a_hundred_tall_builds_in_about_a_second`.
     #[test]
     #[ignore = "a measurement, not a check: run it by name with --nocapture"]
     #[cfg(not(debug_assertions))]
@@ -3773,7 +3776,7 @@ mod tests {
     }
 
     #[test]
-    fn a_boxwood_is_a_closed_mound_on_several_stems_and_a_rose_is_arching_canes_in_flower() {
+    fn a_boxwood_is_a_closed_mound_on_several_stems() {
         for seed in 1..4 {
             // the boxwood: as many stems as asked, apart at the ground
             let tree = model(Kind::Boxwood, seed);

@@ -747,7 +747,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// (release builds only, as the measurement is: in a debug build its imports would be unused)
+#[cfg(all(test, not(debug_assertions)))]
 mod measured {
     use super::*;
     use crate::par::Threads;
@@ -758,7 +759,6 @@ mod measured {
     /// on a plant's time is `tree::tests::a_tree_a_hundred_tall_builds_in_about_a_second`.
     #[test]
     #[ignore = "a measurement, not a check: run it by name with --nocapture"]
-    #[cfg(not(debug_assertions))]
     fn how_long_a_bloom_takes() {
         let (height, spread) = Tree::usual_size(Kind::Flower);
         for (flower, name) in FLOWERS {
