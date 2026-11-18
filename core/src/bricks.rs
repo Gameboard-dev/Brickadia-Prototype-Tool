@@ -32,10 +32,18 @@
 //! microbrick shape takes any size from 1 to [`MOST`] along each of its
 //! three axes in steps of 1, the slope of a wedge included; the pole
 //! likewise, its two widths apart; the rounded half from 1, 2, 1. The
-//! studded cube goes in steps of 5 from 5. The game's brick and tiles say
-//! nothing of their own and take the game's usual rule, which was not to
-//! hand: a stud (5) across and a plate (2) up, from one stud by one plate.
-//! That one is inferred, and is one entry of [`CATALOGUE`] to change.
+//! game's tiles say nothing of their own and take its usual rule for a
+//! brick, which was not to hand: a stud (5) across and a plate (2) up,
+//! from one stud by one plate, the rule the game's brick states for
+//! itself. The square and round plates and the thin lattice the user
+//! placed (2026-11-18) are "resized in 4 directions": across both ways,
+//! never in thickness; their steps were not to hand either and are taken
+//! as a stud. Those are inferred, each one entry of [`CATALOGUE`] to
+//! change.
+//!
+//! The game's own brick (`PB_DefaultBrick`) and studded cube are not here:
+//! the user had them left out (2026-11-18), every pattern wanted being of
+//! microbricks, and studs not wanted. A paste lists them as missing.
 //!
 //! # Saved
 //!
@@ -66,7 +74,8 @@ pub enum Shape {
 pub enum Sizes {
     /// a basic brick: one size, the game's
     Fixed([i32; 3]),
-    /// a procedural brick: from `least` to [`MOST`], in `step`s from `least`
+    /// a procedural brick: from `least` to [`MOST`], in `step`s from
+    /// `least`; a step of 0 is an axis it is not resized along
     Free { least: [i32; 3], step: [i32; 3] },
 }
 
@@ -98,7 +107,7 @@ const fn free(name: &'static str, label: &'static str, shape: Shape, least: [i32
 
 /// Every brick the editor can draw, in the palette's order. A save names
 /// them, so an entry may be added anywhere, and renamed never.
-pub const CATALOGUE: [Asset; 35] = [
+pub const CATALOGUE: [Asset; 36] = [
     micro("PB_DefaultMicroBrick", "Microbrick", Kind::Cube),
     micro("PB_DefaultMicroWedge", "Micro wedge", Kind::Ramp),
     micro("PB_DefaultMicroWedgeCorner", "Micro wedge corner", Kind::Hip),
@@ -125,11 +134,13 @@ pub const CATALOGUE: [Asset; 35] = [
     fixed("B_1x_Octo_T", "1x octagonal T", Shape::Special(Piece::Tee), [5, 5, 5]),
     fixed("B_2x_Octo_T", "2x octagonal T", Shape::Special(Piece::Tee), [10, 10, 10]),
     fixed("B_2x2F_Octo_Converter_Inv", "2x2 octagon to square", Shape::Special(Piece::Converter), [10, 10, 2]),
-    // (the game's brick and tiles take its usual steps: see the module's notes)
-    free("PB_DefaultBrick", "Brick", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 6]),
+    // (resized across both ways only, a stud at a time: see the module's notes)
+    free("BP_SquarePlate", "Square plate", Shape::Box, [5, 5, 2], [5, 5, 0], [10, 10, 2]),
+    free("BP_RoundPlate", "Round plate", Shape::Special(Piece::Pole), [5, 5, 2], [5, 5, 0], [10, 10, 2]),
+    free("BP_LatticeThin", "Thin lattice", Shape::Box, [5, 5, 1], [5, 5, 0], [10, 10, 1]),
+    // (the game's tiles take its usual steps: see the module's notes)
     free("PB_DefaultTile", "Tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),
     free("PB_DefaultSmoothTile", "Smooth tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),
-    free("PB_DefaultStudded", "Studded cube", Shape::Box, [5, 5, 5], [5, 5, 5], [5, 5, 5]),
     fixed("B_1x1_Brick_Side", "1x1 brick, stud on the side", Shape::Box, [5, 5, 6]),
     fixed("B_1x4_Brick_Side", "1x4 brick, studs on the side", Shape::Box, [20, 5, 6]),
     fixed("B_1x2f_Plate_Center", "1x2 plate, one stud", Shape::Box, [10, 5, 2]),
@@ -153,6 +164,8 @@ pub fn micro_asset(kind: Kind) -> &'static Asset {
 pub enum SizeError {
     /// a basic brick, which has one size
     Fixed { name: &'static str, size: [i32; 3] },
+    /// a size other than its one along an axis it is not resized along
+    Kept { name: &'static str, axis: usize, size: i32 },
     /// below the least along an axis of its own
     Small { name: &'static str, axis: usize, least: i32 },
     /// beyond [`MOST`]
@@ -166,6 +179,7 @@ impl std::fmt::Display for SizeError {
         let axis = |a: usize| ["x", "y", "z"][a.min(2)];
         match *self {
             SizeError::Fixed { name, size } => write!(f, "{name} is a basic brick of one size, {}x{}x{}, and cannot be resized", size[0], size[1], size[2]),
+            SizeError::Kept { name, axis: a, size } => write!(f, "{name} is always {size} along its own {} and is not resized along it", axis(a)),
             SizeError::Small { name, axis: a, least } => write!(f, "{name} is at least {least} along its own {}", axis(a)),
             SizeError::Large { name, axis: a } => write!(f, "{name} is at most {MOST} along its own {}", axis(a)),
             SizeError::OffStep { name, axis: a, least, step } => write!(f, "{name} is {least} along its own {}, or more by steps of {step}", axis(a)),
@@ -187,7 +201,10 @@ impl Asset {
                     if size[axis] > MOST {
                         return Err(SizeError::Large { name: self.name, axis });
                     }
-                    if (size[axis] - least[axis]) % step[axis] != 0 {
+                    if step[axis] == 0 && size[axis] != least[axis] {
+                        return Err(SizeError::Kept { name: self.name, axis, size: least[axis] });
+                    }
+                    if step[axis] != 0 && (size[axis] - least[axis]) % step[axis] != 0 {
                         return Err(SizeError::OffStep { name: self.name, axis, least: least[axis], step: step[axis] });
                     }
                 }
@@ -201,7 +218,7 @@ impl Asset {
     pub fn step(&self, axis: usize) -> Option<i32> {
         match self.sizes {
             Sizes::Fixed(_) => None,
-            Sizes::Free { step, .. } => Some(step[axis.min(2)]),
+            Sizes::Free { step, .. } => Some(step[axis.min(2)]).filter(|s| *s > 0),
         }
     }
 
@@ -486,9 +503,12 @@ mod tests {
         assert!(matches!(of("PB_DefaultMicroWedge").check([1, 1, MOST + 1]), Err(SizeError::Large { axis: 2, .. })));
         assert!(matches!(of("PB_DefaultMicroRoundHalf").check([3, 1, 3]), Err(SizeError::Small { axis: 1, least: 2, .. })));
         assert_eq!(of("PB_DefaultPole").check([1, 3, 40]), Ok(()));
-        assert!(matches!(of("PB_DefaultStudded").check([5, 5, 7]), Err(SizeError::OffStep { axis: 2, step: 5, .. })));
-        assert!(matches!(of("PB_DefaultBrick").check([5, 5, 3]), Err(SizeError::OffStep { axis: 2, step: 2, .. })));
-        assert_eq!(of("PB_DefaultBrick").check([10, 5, 6]), Ok(()));
+        assert!(matches!(of("PB_DefaultTile").check([5, 5, 3]), Err(SizeError::OffStep { axis: 2, step: 2, .. })));
+        assert_eq!(of("PB_DefaultTile").check([10, 5, 6]), Ok(()));
+        // the plates and the lattice across both ways, never in thickness
+        assert_eq!(of("BP_RoundPlate").check([15, 10, 2]), Ok(()));
+        assert!(of("BP_LatticeThin").check([10, 10, 2]).is_err() && of("BP_SquarePlate").step(2).is_none() && of("BP_SquarePlate").step(0) == Some(5));
+        assert!(find("PB_DefaultBrick").is_none() && find("PB_DefaultStudded").is_none());
     }
 
     #[test]

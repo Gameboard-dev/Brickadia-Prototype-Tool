@@ -19,7 +19,10 @@ pub mod material;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod mesh;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod missing;
 pub mod paint;
+pub mod palette;
 pub mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod places;
@@ -398,8 +401,18 @@ pub fn run_form(form: state::Menu, claude: bool) {
                                 // (Alt, and Shift for marking forms: Shift is what
                                 // every other program picks several things with,
                                 // and it was taken here by the adding of points)
+                                // A press on a placed brick picks it (with Shift, adds it to those picked, or lets it go), and in Move mode drags the picked: see `state::bricks`. Another Bricks form is edited first.
+                                let placed = (form == 0 && state.is_bricks()) || (form > 0 && !modifiers.shift && state.others.get(form - 1).is_some_and(|o| o.spec.form == brickloft_core::spec::Form::Bricks));
                                 if modifiers.alt && form == 0 {
                                     dragging = state.add_pull(d(hit.position));
+                                } else if placed {
+                                    if form > 0 {
+                                        state.activate(form - 1);
+                                    }
+                                    let towards = d(camera.view_direction_at_pixel(*position));
+                                    if state.click_brick(d(hit.position), towards, modifiers.shift) == Some(true) && !modifiers.shift && state.brick_mode == state::BrickMode::Move {
+                                        dragging = Some(Handle::Bricks);
+                                    }
                                 } else if modifiers.shift && form > 0 {
                                     // with Shift, another form is picked as well as the one being edited, or let go
                                     state.toggle_pick(form - 1);
@@ -472,9 +485,33 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 }
                 let held = modifiers.ctrl || modifiers.command;
                 *handled = match kind {
+                    // (with bricks picked in a Bricks form, those bricks alone)
                     Key::Delete => {
                         state.record();
-                        state.remove_active();
+                        if state.selection().is_empty() {
+                            state.remove_active();
+                        } else {
+                            state.delete_bricks();
+                        }
+                        true
+                    }
+                    // The two modes of a Bricks form, and quarter turns of its bricks picked about x, y and z (with Shift the other way). Free keys: the camera has W, A, S, D, Q, E and Space, and Ctrl takes Z and Y.
+                    Key::M if !held && state.is_bricks() => {
+                        state.brick_mode = state::BrickMode::Move;
+                        state.scene += 1;
+                        true
+                    }
+                    Key::R if !held && state.is_bricks() => {
+                        state.brick_mode = state::BrickMode::Resize;
+                        state.scene += 1;
+                        true
+                    }
+                    Key::X | Key::Y | Key::Z if !held && !state.selection().is_empty() => {
+                        let axis = match kind { Key::X => 0, Key::Y => 1, _ => 2 };
+                        state.record();
+                        if let Err(why) = state.turn_bricks(axis, modifiers.shift) {
+                            state.toast = Some((why, None));
+                        }
                         true
                     }
                     Key::A if held => {
@@ -495,8 +532,12 @@ pub fn run_form(form: state::Menu, claude: bool) {
                     // (D alone is a camera key, as A is: with Ctrl it is taken here first)
                     Key::D if held => {
                         state.record();
-                        state.add_copy();
-                        state.toast = Some(("Duplicated the form being edited".to_string(), None));
+                        if state.selection().is_empty() {
+                            state.add_copy();
+                            state.toast = Some(("Duplicated the form being edited".to_string(), None));
+                        } else {
+                            state.toast = Some((state.duplicate_bricks().map_or_else(|why| why, |n| format!("Duplicated {n} brick{}", if n == 1 { "" } else { "s" })), None));
+                        }
                         true
                     }
                     Key::Z if held => state.undo() || true,
@@ -592,6 +633,21 @@ pub fn run_form(form: state::Menu, claude: bool) {
         if asked.level {
             state.level();
         }
+        // A brick from the palette let go of over the view: placed where the
+        // ray through that pixel meets a brick, or else the floor.
+        if let Some((asset, at)) = asked.place {
+            let pixel = PhysicalPoint { x: at.x * frame.device_pixel_ratio, y: frame.viewport.height as f32 - at.y * frame.device_pixel_ratio };
+            let own: Option<(&dyn Geometry, Option<&Vec<usize>>)> = (own_bricks.geometry.count() > 0).then_some((&own_bricks.geometry, None));
+            let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
+            let hit = pick(&context, &camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten().and_then(|hit| {
+                let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()))?;
+                Some((d(hit.position), form))
+            });
+            let floor = state.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.0[2] + i.place[2])).chain(state.bounds.map(|b| 2 * b.0[2] + state.place[2])).min().unwrap_or(0) as f64 / 2.0 - state.floor_gap;
+            state.record();
+            let said = state.drop_brick(asset, d(camera.position_at_pixel(pixel)), d(camera.view_direction_at_pixel(pixel)), hit, floor);
+            state.toast = Some((said, None));
+        }
         // A search under way is given half of a frame at 60 a second, so
         // that the view still turns and the progress bar still moves while
         // it runs. A form that takes longer than that to build once holds
@@ -636,8 +692,17 @@ pub fn run_form(form: state::Menu, claude: bool) {
             let by_shape = || -> Vec<(Instances, Vec<Srgba>, Vec<usize>)> { (0..looks.len()).map(|_| (Instances::default(), Vec::new(), Vec::new())).collect() };
             // (made again only when there are any, or were: most workspaces have no form that is taken away)
             let ghosts = state.ghosts();
-            if !ghosts.is_empty() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
+            // (and the bricks picked in a Bricks form, outlined in a light blue glass a hair larger than each)
+            let outlined = state.picked_bricks();
+            if !ghosts.is_empty() || !outlined.is_empty() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
                 let mut sorted = by_shape();
+                let larger = Mat4::from_translation(vec3(0.5, 0.5, 0.5)) * Mat4::from_scale(1.06) * Mat4::from_translation(vec3(-0.5, -0.5, -0.5));
+                for b in &outlined {
+                    let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
+                    instances.transformations.push(grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, state.place) * larger);
+                    colours.push(Srgba::new(90, 200, 255, 110));
+                    owner.push(0);
+                }
                 for (b, form, place) in &ghosts {
                     let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
                     instances.transformations.push(match grids.get(*form).copied().flatten() {
@@ -777,10 +842,10 @@ pub fn run_form(form: state::Menu, claude: bool) {
             for (handle, at) in &handles {
                 instances.transformations.push(Mat4::from_translation(v(*at)) * Mat4::from_scale(0.7));
                 colours.push(match handle {
-                    Handle::Move | Handle::Slide(_) | Handle::Spin(_) => Srgba::new_opaque(250, 250, 250),
+                    Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => Srgba::new_opaque(250, 250, 250),
                     Handle::Point(_) => Srgba::new_opaque(255, 220, 60),
                     Handle::Pull(_) => Srgba::new_opaque(255, 140, 40),
-                    Handle::Radius | Handle::Rise | Handle::Side(_) => Srgba::new_opaque(70, 230, 240),
+                    Handle::Radius | Handle::Rise | Handle::Side(_) | Handle::Face(_) => Srgba::new_opaque(70, 230, 240),
                 });
             }
             instances.colors = Some(colours);

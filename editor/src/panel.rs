@@ -282,6 +282,8 @@ pub struct Asked {
     pub turn: Option<usize>,
     /// put the form back on the world's grid
     pub level: bool,
+    /// a brick from the palette let go of over the view: which, and where in the panel's points
+    pub place: Option<(u16, egui::Pos2)>,
 }
 
 
@@ -395,6 +397,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             .response
         });
         helped(ui, help("import_file"), |ui| ui.label("Drop or paste a .glb, .obj or .ply file to build it."));
+        // the bricks to drag into the view, for any form (see `palette`)
+        crate::palette::show(ui, state);
         if state.form != before {
             // (the form it was, for what its colours become: see `state::own_paint`, which MCP's tools go by too)
             let was = brickloft_core::spec::Spec { form: state.form_for(before), ..state.spec.clone() };
@@ -426,12 +430,21 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // limit met. The sliders are logarithmic, since a slider that reaches
         // 1000 in even steps cannot be set to 3.
         let largest = state.max_size;
-        texture(ui, state, largest);
+        // Placed bricks have no texture and no paint of the form's: each is
+        // its own colour, set in the Bricks section with the bricks picked.
+        let fitted = state.form != Menu::Bricks;
+        if fitted {
+            texture(ui, state, largest);
+        } else {
+            crate::palette::bricks(ui, state);
+        }
         ui.separator();
         workspace(ui, state);
         ui.separator();
-        colours(ui, state);
-        ui.separator();
+        if fitted {
+            colours(ui, state);
+            ui.separator();
+        }
 
         let arch_feet = state.has_rise();
         let conic = state.conic();
@@ -579,7 +592,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 }
             }
             // (a pyramid's and a circle's sizes follow; a revolve is its profile's dots, and a form laid out has its own controls above)
-            Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => {}
+            Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => {}
         }
         if state.form == Menu::Pyramid {
             ui.label("Stretch:");
@@ -627,7 +640,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
-            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => {}
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => {}
             Menu::Arch | Menu::Circle | Menu::Spline => {
                 helped(ui, help("fill_curve"), |ui| ui.checkbox(&mut s.fill, "Fill the area the curve encloses"));
                 helped(ui, help("round_tube"), |ui| ui.checkbox(&mut s.tube, "Round tube instead of a flat band"));
@@ -647,7 +660,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             Menu::Pyramid => (!s.fill).then_some("Wall thickness"),
             Menu::Cube => (!s.fill || brickloft_core::glass::glazed(s)).then_some("Wall thickness"),
             Menu::Arch | Menu::Circle | Menu::Spline => Some("Thickness"),
-            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Imported => None,
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Imported | Menu::Bricks => None,
         };
         if let Some(wall) = wall {
             helped(ui, help("thickness"), |ui| ui.add(Slider::new(&mut s.thick, 0.5..=largest).logarithmic(true).step_by(0.5).text(wall)));
@@ -687,7 +700,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 ui.label(why);
             }
         }
-        helped(ui, help("neighbouring_dots_follow"), |ui| ui.add(Slider::new(&mut state.follow, 0.0..=1.0).step_by(0.05).text("Neighbouring dots follow")));
+        if fitted {
+            helped(ui, help("neighbouring_dots_follow"), |ui| ui.add(Slider::new(&mut state.follow, 0.0..=1.0).step_by(0.05).text("Neighbouring dots follow")));
+        }
         ui.label("Sizes are in microbricks. Half steps are single game units.");
         if is_curve && s.tube && s.thick < 3.0 {
             ui.label("A round tube this thin is, in bricks, a square bar: there is no room for a rounder cross-section under 3 microbricks.");
@@ -723,12 +738,15 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // was already symmetric mirror images of each other. It did nothing
         // that could be seen on most forms and was not understood, and a
         // mirrored form has its bricks made mirror images in any case.)
-        helped(ui, help("flip"), |ui| {
-            ui.label("Flip");
-            for (axis, name) in AXES.into_iter().enumerate() {
-                ui.checkbox(&mut s.flip[axis], name);
-            }
-        });
+        // (placed bricks are turned one by one, and a flip would make bricks the game has not got)
+        if fitted {
+            helped(ui, help("flip"), |ui| {
+                ui.label("Flip");
+                for (axis, name) in AXES.into_iter().enumerate() {
+                    ui.checkbox(&mut s.flip[axis], name);
+                }
+            });
+        }
 
         // (There were Add point and Remove point buttons here, for the dots a
         // form is drawn through. They went when Alt + click and Alt +
@@ -743,7 +761,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             Lock::Axis(_) => "Keep Z (move in X and Y)",
         };
         helped(ui, help("dots_move"), |ui| {
-            ComboBox::from_label("Dots move").selected_text(lock_name(state.lock)).show_ui(ui, |ui| {
+            ComboBox::from_label(if fitted { "Dots move" } else { "Bricks move" }).selected_text(lock_name(state.lock)).show_ui(ui, |ui| {
                 let locks = [Lock::Free, Lock::Axis(0), Lock::Axis(1), Lock::Axis(2)];
                 for n in in_order(&locks.map(lock_name), 0) {
                     ui.selectable_value(&mut state.lock, locks[n], lock_name(locks[n]));
@@ -752,6 +770,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             .response
         });
         helped(ui, help("floor_below_form"), |ui| ui.add(Slider::new(&mut state.floor_gap, 0.0..=40.0).step_by(1.0).text("Floor below form")));
+        if fitted {
         helped(ui, help("snap_half_microbricks"), |ui| ui.checkbox(&mut state.fine_snap, "Snap dots to half microbricks"));
         asked.best = helped(ui, help("snap_best_fit"), |ui| ui.button("Snap to best fit nearby"))
             .clicked();
@@ -759,9 +778,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if !state.best_note.is_empty() {
             ui.label(state.best_note.as_str());
         }
+        }
 
         ui.separator();
         let s = &mut state.spec;
+        if fitted {
         ui.label("Detail");
         let size_name = |g: i32| if g == 0 { "Automatic".to_string() } else { format!("{g} microbrick{}", if g == 1 { "" } else { "s" }) };
         helped(ui, help("brick_size"), |ui| {
@@ -781,6 +802,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             helped(ui, help("simplify"), |ui| ui.add(Slider::new(&mut s.simplify, 0.0..=1.5).text("Simplify")));
         }
         helped(ui, help("ramps_and_corners"), |ui| ui.checkbox(&mut s.wedges, "Use ramps and corner pieces"));
+        }
 
         ui.separator();
         let built = &state.built;
@@ -865,6 +887,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     });
     state.panel_right = panel.response.rect.right();
     dropped_form(ui, state);
+    asked.place = crate::palette::dropped(ui, state);
     asked
 }
 
