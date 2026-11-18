@@ -277,13 +277,12 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         });
         helped(ui, help("import_file"), |ui| ui.label("Drop or paste a .glb, .obj or .ply file to build it."));
         if state.form != before {
-            // a tree's colours are for a tree's parts: they go when it does (and a maze's with the maze)
-            // (and a bookcase's for its wood and its books)
-            // (and a mesh's for the mesh)
-            if before.laid_out() && state.paint.mode == Mode::Pattern {
-                state.paint = crate::paint::Paint::default();
-            }
+            // (the form it was, for what its colours become: see `state::own_paint`, which MCP's tools go by too)
+            let was = brickloft_core::spec::Spec { form: state.form_for(before), ..state.spec.clone() };
             state.preset();
+            if let Some(paint) = crate::state::own_paint(Some(&was), &state.full_spec(), &state.paint) {
+                state.paint = paint;
+            }
         }
         if helped(ui, help("reset_form"), |ui| ui.button("Reset this form")).clicked() {
             state.reset();

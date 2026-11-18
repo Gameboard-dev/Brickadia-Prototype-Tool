@@ -91,7 +91,7 @@
     {
       "name": "update_form",
       "title": "Change a form",
-      "description": "Change one form: any of its settings (the names and values add_form describes), its colour, or where it stands. Only what is given changes. Nothing changes if any part of the request cannot be built, and the reason is returned. Returns the workspace afresh, with the form's new brick count and discrepancy, so the effect of a change can be checked and corrected. The player can take the change back with Ctrl+Z.",
+      "description": "Change one form: any of its settings (the names and values add_form describes), its colour, or where it stands. Only what is given changes, but for the colours a change of form or texture brings when no `colour` is given, as in the editor's panel: a form made a plant, furniture, a maze or a mesh (or a maze given other walls, or another mesh) comes in its own colours, one given a hedge, stones or a mosaic in that texture's, and one that stops being any of these, still in their colours, in the plain colour. Nothing changes if any part of the request cannot be built, and the reason is returned. Returns the workspace afresh, with the form's new brick count and discrepancy, so the effect of a change can be checked and corrected. The player can take the change back with Ctrl+Z.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -81,7 +81,7 @@ file, the entry is a server of type `http` with the URL above.
 |---|---|
 | `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count and its discrepancy. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
-| `update_form` | Changes one form's settings, colour or position. Only what is given changes. |
+| `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). |
 | `remove_form` | Takes a form out of the workspace. |
 | `select_form` | Makes a form the one being edited, so its dots and settings show, and turns the camera to face it. |
 | `measure_between` | Gives the offset and distance between two forms' centres and the gap between their boxes along each axis. |
@@ -340,7 +340,12 @@ A rug wants a rectangle 100 microbricks or more across to show its detail.
 
 A pattern shows its colours only in the mode `pattern`. A form added with
 a pattern and no `colour` comes in that pattern's own colours, as it does
-from the panel. A paint takes up to 32 colours; a pattern has eight numbered parts at most and shares them among the colours given.
+from the panel, and so does a form given one by `update_form`. The
+colours a form takes on becoming another form or being given another
+texture are decided in one place for the panel and both tools
+(`state::own_paint`): a plant, furniture, a maze or a mesh in its own; a
+hedge, stones or a mosaic in the texture's; and a form that stops being
+one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,
 `maze`, as a plant's are `tree`: `kind,rings,divisions,grow,seed,entrance,floor,solution,hedge`,

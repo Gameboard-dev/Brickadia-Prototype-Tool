@@ -812,56 +812,18 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 return Err("settings needs at least `form`: the kind of form to add".into());
             }
             let mut spec = changed(&Spec::default(), settings)?;
-            let tree = (spec.form == brickloft_core::spec::Form::Tree).then_some(spec.tree.kind);
-            if let Some(kind) = tree {
-                // a tree given no size is the size the editor starts one at, not a form's usual radius: a tree 8 across is a twig
-                let (height, spread) = brickloft_core::tree::Tree::usual_size(kind);
-                if !settings.contains_key("radius") {
-                    spec.radius = spread;
-                }
-                if !settings.contains_key("rise") {
-                    spec.rise = Some(height);
-                }
-                // (and a hedge, reeds or grass given no line and no length lies three times as long as it reaches to a side)
-                if brickloft_core::tree::Tree::lies_along(kind) && !settings.contains_key("stretch") && spec.points.len() < 2 {
-                    spec.stretch.x = brickloft_core::tree::HEDGE_LENGTH;
-                }
+            let form = crate::state::Menu::of(spec.form);
+            // (a form given no size is the size the editor starts one at: see `state::usual_sizes`)
+            crate::state::usual_sizes(form, &mut spec, |key| settings.contains_key(key));
+            // (and a hedge, reeds or grass given no line and no length lies three times as long as it reaches to a side, as `State::lay_tree` lays it)
+            if form == crate::state::Menu::Plant && brickloft_core::tree::Tree::lies_along(spec.tree.kind) && !settings.contains_key("stretch") && spec.points.len() < 2 {
+                spec.stretch.x = brickloft_core::tree::HEDGE_LENGTH;
             }
-            let furniture = (spec.form == brickloft_core::spec::Form::Furniture).then_some(spec.furniture.kind);
-            if let Some(kind) = furniture.filter(|_| !settings.contains_key("radius") && !settings.contains_key("stretch")) {
-                // furniture given no size is the size the editor starts its kind at: a form's usual radius each way is a crate
-                (spec.radius, spec.stretch) = brickloft_core::furniture::Furniture::usual_form(kind);
-            }
-            let maze = spec.form == brickloft_core::spec::Form::Maze;
-            if maze {
-                // (and a maze given no size is the size the editor starts one at: at a form's usual radius its corridors are too narrow to build)
-                use brickloft_core::maze::{USUAL_HEIGHT, USUAL_SIZE};
-                if !settings.contains_key("radius") {
-                    spec.radius = USUAL_SIZE.0;
-                }
-                if !settings.contains_key("thick") {
-                    spec.thick = USUAL_SIZE.1;
-                }
-                if !settings.contains_key("rise") {
-                    spec.rise = Some(USUAL_HEIGHT);
-                }
-            }
-            let imported = spec.form == brickloft_core::spec::Form::Imported;
-            if imported {
-                if spec.import.name.is_empty() {
-                    return Err("an imported form needs `import`: the name of a mesh in the imports folder, as list_meshes gives it".into());
-                }
-                // (and a mesh given no size is the size the editor opens one at, filled, as the editor has it)
-                if !settings.contains_key("radius") {
-                    spec.radius = crate::state::USUAL_MESH_RADIUS;
-                }
-                if !settings.contains_key("fill") {
-                    spec.fill = true;
-                }
+            if form == crate::state::Menu::Imported && spec.import.name.is_empty() {
+                return Err("an imported form needs `import`: the name of a mesh in the imports folder, as list_meshes gives it".into());
             }
             if spec.points.is_empty() {
                 // set down where the editor would set one down
-                let form = crate::state::Menu::of(spec.form);
                 let (points, weights) = crate::state::usual_points(form, crate::state::half_height(form, &spec));
                 spec.points = points;
                 if spec.weights.is_empty() {
@@ -870,26 +832,14 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             crate::import::built(&spec)?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
-            // (a mesh comes in its own colours)
-            let own_paint = crate::import::paint_of(&spec).filter(|_| imported);
             let place = arguments.get("place").map(placed).transpose()?;
             state.record();
             // set down beside what is there, and edited; then as asked
-            // (a pattern asked for with no colours comes in its own, as it does from the panel: in one colour it would not show at all)
-            let own = spec.hedged().then_some("hedge").or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name)).or(tree.map(|kind| brickloft_core::tree::KINDS[kind as usize].1));
-            // (a piece of furniture in the colours its seed picks)
-            let furnished = furniture.map(|_| crate::paint::furniture_paint(&spec.furniture).to_vec());
-            // (a maze's colours go by what its walls are)
-            let walls = maze.then(|| crate::paint::maze_palettes(crate::paint::maze_texture(&spec))[0].clone());
+            // (a form with colours of its own given none comes in them, as it does from the panel: see `state::own_paint`)
+            let own = crate::state::own_paint(None, &spec, &Paint::default());
             state.add_form(spec);
-            if let Some(paint) = paint.or(own_paint) {
+            if let Some(paint) = paint.or(own) {
                 state.paint = paint;
-            } else if let Some(colours) = walls {
-                state.paint = Paint { mode: Mode::Pattern, colours, ..Paint::default() };
-            } else if let Some(style) = own {
-                state.paint = Paint { mode: Mode::Pattern, colours: crate::paint::palette(style).to_vec(), ..Paint::default() };
-            } else if let Some(colours) = furnished {
-                state.paint = Paint { mode: Mode::Pattern, colours, ..Paint::default() };
             }
             if let Some(place) = place {
                 state.place = place;
@@ -898,30 +848,14 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         "update_form" => {
             let at = index(&forms)?;
             let (spec, paint, place) = &mut forms[at];
-            let was = spec.form;
-            let was_hedge = spec.hedged();
-            let walls_were = crate::paint::maze_texture(spec);
-            let mesh_was = (spec.import.name.clone(), spec.import.colours);
+            let was = spec.clone();
             *spec = changed(spec, settings)?;
             crate::import::built(spec)?;
-            let maze = spec.form == brickloft_core::spec::Form::Maze;
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
-            } else if spec.form == brickloft_core::spec::Form::Imported && (was != spec.form || mesh_was != (spec.import.name.clone(), spec.import.colours)) {
-                // (a form made into a mesh, or given another mesh or another number of colours, comes in the mesh's own)
-                *paint = crate::import::paint_of(spec).unwrap_or_default();
-            } else if maze && (was != spec.form || walls_were != crate::paint::maze_texture(spec)) {
-                // (a form made into a maze, or a maze given other walls, comes in those walls' colours)
-                *paint = Paint { mode: Mode::Pattern, colours: crate::paint::maze_palettes(crate::paint::maze_texture(spec))[0].clone(), ..Paint::default() };
-            } else if spec.hedged() && !was_hedge {
-                // (and a form made hedge in a hedge's)
-                *paint = Paint { mode: Mode::Pattern, colours: crate::paint::palette("hedge").to_vec(), ..Paint::default() };
-            } else if spec.form == brickloft_core::spec::Form::Tree && was != spec.form {
-                // (a form made into a tree comes in the tree's colours, as one added does)
-                *paint = Paint { mode: Mode::Pattern, colours: crate::paint::palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec(), ..Paint::default() };
-            } else if spec.form == brickloft_core::spec::Form::Furniture && was != spec.form {
-                // (and one made into furniture in the furniture's: its wood, and its books')
-                *paint = Paint { mode: Mode::Pattern, colours: crate::paint::furniture_paint(&spec.furniture).to_vec(), ..Paint::default() };
+            } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
+                // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
+                *paint = own;
             }
             if let Some(to) = arguments.get("place") {
                 *place = placed(to)?;
@@ -1444,6 +1378,9 @@ mod tests {
             let (spec, paint, _) = &state.forms()[0];
             assert_eq!((spec.form, spec.tree, paint.colours.as_slice()), (brickloft_core::spec::Form::Tree, Tree::of(kind), crate::paint::palette(name)), "{name}");
         }
+        // a plant made an arch again goes back to the plain colour, as the panel's Form list leaves it
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "arch round", "points": [[0.5, 0.5, 0.5], [9.5, 0.5, 0.5]], "radius": 8, "rise": "natural" } }), || 0.0).unwrap();
+        assert_eq!(state.forms()[0].1, Paint::default());
     }
 
     #[test]
@@ -1624,13 +1561,22 @@ mod tests {
         assert_eq!((state.built.bricks.len(), state.built.error), (4, 0.0));
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "fill": true, "mosaic": ["planks", 2, 0, 0, 1] } }), || 0.0).unwrap();
         assert!(state.built.bricks.len() > 20 && state.built.bricks.iter().all(|b| (b.min[2], b.ext[2]) == (0, 2)));
-        assert_eq!(state.paint.mode, crate::paint::Mode::Solid, "update_form recoloured a form it was not asked to");
+        // in the planks' colours, as `add_form` and the panel give a mosaic: in one colour it does not show (it kept its one colour)
+        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (crate::paint::Mode::Pattern, crate::paint::palette("planks")));
+        // and a change that leaves the mosaic as it was leaves the colours, as do colours of the caller's own
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["planks", 3, 0, 0, 7] } }), || 0.0).unwrap();
+        assert_eq!(state.paint.colours, crate::paint::palette("planks"));
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["bricks", 2, 0, 0, 1] }, "colour": { "mode": "pattern", "colours": ["#101010", "#f0f0f0"] } }), || 0.0).unwrap();
+        assert_eq!(state.paint.colours, vec![[16, 16, 16], [240, 240, 240]]);
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["planks", 2, 0, 0, 1] } }), || 0.0).unwrap();
         // its one point is its middle
         apply(&mut state, "move_point", &json!({ "index": 0, "point": 0, "to": [10, 0, 1] }), || 0.0).unwrap();
         assert_eq!(low_high(&state), ([-10, -15, 0], [30, 15, 2]));
         // a tube left on by another form is not kept, and what cannot be built is refused
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tube": true, "mosaic": "none" } }), || 0.0).unwrap();
         assert!(!state.spec.tube && state.built.bricks.len() == 1);
+        // (the mosaic taken off, it is back in the plain colour, as the panel's Texture list leaves it)
+        assert_eq!(state.paint, Paint::default());
         let now = state.forms();
         for bad in [json!({ "stretch": [1, 1] }), json!({ "stretch": [1e9, 1, 1] }), json!({ "radius": 0 }), json!({ "stretch": ["wide", 1, 1] })] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": bad }), || 0.0).is_err(), "{bad} was taken");

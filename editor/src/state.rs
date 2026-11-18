@@ -299,6 +299,185 @@ pub fn half_height(form: Menu, spec: &Spec) -> f64 {
     if form == Menu::Furniture { (2.0 * spec.radius * spec.stretch.z).round() / 2.0 } else { spec.radius }
 }
 
+/// The spec the editor starts every form from: the core's own defaults,
+/// which are the closest fit regardless of brick count, made to balance
+/// fit against brick count. A brick must bring the fit a quarter of a
+/// microbrick closer to be used, and the brick size is chosen to keep
+/// within a budget.
+fn editor_spec() -> Spec {
+    Spec { simplify: 0.25, grain: 0, budget: 2500, ..Spec::default() }
+}
+
+/// Give a form of the menu's `form` the sizes the editor starts one of
+/// its kind at, but those `given` says the caller has chosen (by the name
+/// a setting has in a saved form's text).
+///
+/// One decision for the panel, `State`, Randomize and MCP's `add_form`,
+/// which each wrote it out before. A form's usual radius each way is a
+/// crate for furniture, a twig for a tree and too narrow to build for a
+/// maze, so a form laid out has sizes of its own; the others start from
+/// the core's defaults and have nothing to set here.
+pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
+    match form {
+        Menu::Plant => {
+            let (height, spread) = brickloft_core::tree::Tree::usual_size(spec.tree.kind);
+            if !given("radius") {
+                spec.radius = spread;
+            }
+            if !given("rise") {
+                spec.rise = Some(height);
+            }
+        }
+        // (its size is a cube's, half a side and a stretch: the two are one choice)
+        Menu::Furniture if !given("radius") && !given("stretch") => (spec.radius, spec.stretch) = brickloft_core::furniture::Furniture::usual_form(spec.furniture.kind),
+        Menu::Furniture => {}
+        Menu::Maze => {
+            use brickloft_core::maze::{USUAL_HEIGHT, USUAL_SIZE};
+            if !given("radius") {
+                spec.radius = USUAL_SIZE.0;
+            }
+            if !given("thick") {
+                spec.thick = USUAL_SIZE.1;
+            }
+            if !given("rise") {
+                spec.rise = Some(USUAL_HEIGHT);
+            }
+        }
+        // (filled, at the size a mesh is opened at)
+        Menu::Imported => {
+            if !given("radius") {
+                spec.radius = USUAL_MESH_RADIUS;
+            }
+            if !given("fill") {
+                spec.fill = true;
+            }
+        }
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {}
+    }
+}
+
+/// The colours a form of the menu's `form` starts in if it has colours of
+/// its own: a form laid out, its parts' (a tree in one colour is a grey
+/// shape, and a bookcase a block); any other, its texture's (a hedge, the
+/// stepping stones or a mosaic, which in one colour would not show at
+/// all). `None` for a plain form.
+pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
+    use crate::paint::{furniture_paint, maze_palettes, maze_texture, palette, Mode};
+    let pattern = |colours: Vec<[u8; 3]>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
+    match form {
+        Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
+        Menu::Furniture => pattern(furniture_paint(&spec.furniture).to_vec()),
+        // (a maze's go by what its walls are)
+        Menu::Maze => pattern(maze_palettes(maze_texture(spec))[0].clone()),
+        // (a mesh's own, if it has any)
+        Menu::Imported => crate::import::paint_of(spec),
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => texture_of(form, spec).and_then(|texture| pattern(palette(texture).to_vec())),
+    }
+}
+
+/// The texture a form that is not laid out is built in, as the name its
+/// colours go by: `hedge` (an arch's alone), `stepping stones`, a mosaic's
+/// style, or `None` for plain brick.
+fn texture_of(form: Menu, spec: &Spec) -> Option<&'static str> {
+    (spec.hedge && form == Menu::Arch).then_some("hedge").or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
+}
+
+/// The colours a form takes on becoming what `now` is, from what it `was`
+/// (`None` for a form just added) and coloured `paint`; `None` keeps the
+/// colours it has.
+///
+/// One order of cases for the panel's Form list, MCP's `add_form` and
+/// `update_form` alike. They each had their own, and disagreed: a cube
+/// given a mosaic through `update_form` kept its one colour, in which the
+/// mosaic does not show, where `add_form` gave it the mosaic's. A form
+/// laid out comes in its parts' colours when it becomes one, or a maze
+/// when its walls change, or a mesh when it is another mesh; any other
+/// form in its texture's when it is given one. A form that stops being
+/// laid out, still in its parts' colours, goes back to the plain colour,
+/// and so does one whose texture is taken off, still in one of that
+/// texture's sets, as the panel has always done: a tree's colours are for
+/// a tree's parts, and laid on a cube they paint it all its trunk's brown.
+/// Colours given by whoever made the change win over all of these, and
+/// are the caller's to apply.
+pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint> {
+    let form = Menu::of(now.form);
+    let before = was.map(|was| Menu::of(was.form));
+    let new_form = before != Some(form);
+    // (whether the texture of a kind is new to it: added, or another style)
+    let newly = |of: fn(&Spec) -> Option<usize>| of(now).is_some() && was.map_or(true, |was| of(was) != of(now));
+    match form {
+        Menu::Plant | Menu::Furniture => new_form.then(|| usual_paint(form, now)).flatten(),
+        Menu::Maze => (new_form || was.is_some_and(|was| crate::paint::maze_texture(was) != crate::paint::maze_texture(now))).then(|| usual_paint(form, now)).flatten(),
+        // (a mesh with no colours of its own is in the plain colour)
+        Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
+            if newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
+                usual_paint(form, now)
+            } else if paint.mode != crate::paint::Mode::Pattern {
+                None
+            } else if new_form && before.is_some_and(Menu::laid_out) {
+                Some(Paint::default())
+            } else {
+                // (a texture taken off, the form still in one of its sets and not in colours of the user's own)
+                let gone = was.zip(before).and_then(|(was, before)| texture_of(before, was)).filter(|_| texture_of(form, now).is_none());
+                gone.filter(|texture| crate::paint::palettes(texture).iter().any(|set| paint.colours == *set)).map(|_| Paint::default())
+            }
+        }
+    }
+}
+
+/// Give a plant that lies along a line (a hedge, reeds, grass) the points
+/// of the line it starts on, three in a row along x, and any other plant
+/// its one point. Returns whether it lies along a line. See
+/// [`State::lay_tree`], which is this and the drag lock that goes with it.
+fn lay_line(spec: &mut Spec) -> bool {
+    use brickloft_core::tree::{Kind, Tree};
+    let kind = spec.tree.kind;
+    let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
+    let along = Tree::lies_along(kind);
+    if along {
+        if spec.points.len() < 2 {
+            // (as long as its stretch says, as MCP gives it; else three times its thickness, or for grass a patch a little longer than wide)
+            let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else if kind == Kind::Grass { 30.0 } else { (spec.radius * brickloft_core::tree::HEDGE_LENGTH).round() };
+            spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
+        }
+    } else {
+        spec.points.truncate(1);
+        // (a cherry keeps it: it is whether its fallen petals lie under it)
+        if kind != Kind::Cherry {
+            spec.closed = false;
+        }
+        spec.pulls.clear();
+    }
+    spec.stretch = DVec3::ONE;
+    along
+}
+
+/// A plant of `kind` as the editor starts one: its settings and its usual
+/// size, laid on its line if it lies along one. The seed is kept, so that
+/// going from kind to kind and back finds the same plant.
+fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
+    use brickloft_core::tree::{Kind, Tree};
+    spec.tree = Tree { seed: spec.tree.seed, ..Tree::of(kind) };
+    // (A new lawn has cliffs where its ground is made steep, at the
+    // middle setting; the number is one a pine keeps its baubles in.
+    // MCP's lawn has none unless asked: see `mcp_tools.json`.)
+    if kind == Kind::Grass {
+        spec.tree.baubles = 2;
+    }
+    usual_sizes(Menu::Plant, spec, |_| false);
+    // (reeds round a pond in grass: a few, until asked for more)
+    spec.depth = 3;
+    // (from one kind that lies along a line to another, the line is kept)
+    spec.stretch = DVec3::ONE;
+    // (A hedge's added points bend its line, and a bend that reaches
+    // only 8 along it, as a curve's starts out, is a kink in a hedge
+    // 12 thick: it starts at 40, a few thicknesses each way. The other
+    // kinds go back to what every form starts with.)
+    spec.pull_reach = if kind == Kind::Hedge { 40.0 } else { Spec::default().pull_reach };
+    lay_line(spec);
+}
+
 /// A brick of the workspace: the brick, its colour (`None` for the player's
 /// own in the game), and which form it belongs to (0 is the one being
 /// edited, then the others in order).
@@ -693,7 +872,7 @@ fn cell(x: f64, y: f64, z: f64) -> DVec3 {
 impl State {
     pub fn new() -> State {
         let mut state = State {
-            spec: Spec::default(),
+            spec: editor_spec(),
             form: Menu::Arch,
             arch: 0,
             lock: Lock::Free,
@@ -757,13 +936,6 @@ impl State {
             redone: Vec::new(),
             noted: Vec::new(),
         };
-        // The editor's starting point balances fit against brick count: a
-        // brick must bring the fit a quarter of a microbrick closer to be
-        // used, and the brick size is chosen to keep within a budget. The
-        // library's own defaults (in `Spec`) are the closest fit regardless.
-        state.spec.simplify = 0.25;
-        state.spec.grain = 0;
-        state.spec.budget = 2500;
         state.preset();
         // (The saved forms are not listed here but by the window, before its
         // first frame: see `lib::run_form`. Tests make a `State` by the
@@ -974,13 +1146,16 @@ impl State {
     /// of its own, in the set of its kind's colours that goes with the
     /// lawn's `season` (the number of the lawn's own set: Lawn, Meadow,
     /// Dry, Autumn, Winter).
+    ///
+    /// (It made a whole `State` for each plant, to have its usual settings:
+    /// a landscape of 48 plants made 48 editors. It is the same plant made
+    /// from what `State::usual_tree` is made of: see the test
+    /// `a_plant_randomize_sets_down_is_the_plant_a_whole_editor_made`.)
     fn plant_form(kind: brickloft_core::tree::Kind, height: f64, spread: f64, seed: u64, season: usize) -> (Spec, Paint) {
         use brickloft_core::tree::{Kind, KINDS};
-        let mut plant = State::new();
-        plant.form = Menu::Plant;
-        plant.preset();
-        plant.usual_tree(kind);
-        (plant.spec.tree.seed, plant.spec.rise, plant.spec.radius) = (seed, Some(height), spread);
+        let mut spec = Spec { form: Form::Tree, points: usual_points(Menu::Plant, 0.0).0, ..editor_spec() };
+        usual_plant(&mut spec, kind);
+        (spec.tree.seed, spec.rise, spec.radius) = (seed, Some(height), spread);
         let sets = crate::paint::palettes(KINDS[kind as usize].1);
         // which of the kind's sets: by the season where it has one for it, and any of them (by its seed) where its sets are colours of flower
         let any = seed as usize % sets.len();
@@ -1000,14 +1175,13 @@ impl State {
         };
         // (as full of leaf as they come: in scale with a lawn a tree is half its usual size or less, and its leaves are fewer for it)
         if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow) {
-            plant.spec.tree.fullness = 100;
+            spec.tree.fullness = 100;
         }
         // (in winter the broadleaf trees are bare)
         if season == 4 && matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow) {
-            plant.spec.tree.extras = true;
+            spec.tree.extras = true;
         }
-        plant.paint.colours = sets[set.min(sets.len() - 1)].to_vec();
-        (plant.full_spec(), plant.paint)
+        (spec, Paint { mode: crate::paint::Mode::Pattern, colours: sets[set.min(sets.len() - 1)].to_vec(), ..Paint::default() })
     }
 
     /// Make the lawn being edited a landscape, from `seed`: its ground
@@ -1629,14 +1803,15 @@ impl State {
     /// usual size, with no bricks until a file is opened for it. A mesh
     /// already opened in this form before another form was chosen is kept.
     fn usual_import(&mut self) {
+        usual_sizes(Menu::Imported, &mut self.spec, |_| false);
         let s = &mut self.spec;
-        (s.fill, s.radius, s.stretch) = (true, USUAL_MESH_RADIUS, DVec3::ONE);
+        s.stretch = DVec3::ONE;
         // (bricks priced at nothing: see `open_mesh`)
         (s.stones, s.mosaic, s.simplify) = (None, None, 0.0);
         (self.built, self.bounds) = (Built::default(), None);
         self.build_ms = 4.0 * SLOW_BUILD_MS;
         self.built_from = None;
-        if let Some(paint) = crate::import::paint_of(&self.spec) {
+        if let Some(paint) = usual_paint(Menu::Imported, &self.spec) {
             self.paint = paint;
         }
     }
@@ -1836,29 +2011,10 @@ impl State {
     /// along x is laid as long as that says: MCP's `add_form` and
     /// `update_form` take a hedge that way (see `mcp_tools.json`).
     fn lay_tree(&mut self) {
-        use brickloft_core::tree::{Kind, Tree};
-        if self.form != Menu::Plant {
-            return;
-        }
-        let kind = self.spec.tree.kind;
-        let at = self.spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
-        if Tree::lies_along(kind) {
-            if self.spec.points.len() < 2 {
-                // (as long as its stretch says, as MCP gives it; else three times its thickness, or for grass a patch a little longer than wide)
-                let long = if self.spec.stretch.x > 1.0 { self.spec.radius * self.spec.stretch.x } else if kind == Kind::Grass { 30.0 } else { (self.spec.radius * brickloft_core::tree::HEDGE_LENGTH).round() };
-                self.spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
-            }
-            // its dots stay on the ground
+        // (its dots stay on the ground)
+        if self.form == Menu::Plant && lay_line(&mut self.spec) {
             self.lock = Lock::Axis(2);
-        } else {
-            self.spec.points.truncate(1);
-            // (a cherry keeps it: it is whether its fallen petals lie under it)
-            if kind != Kind::Cherry {
-                self.spec.closed = false;
-            }
-            self.spec.pulls.clear();
         }
-        self.spec.stretch = DVec3::ONE;
     }
 
     /// The point a plant's height and spread dots stand at: the middle one
@@ -1929,27 +2085,12 @@ impl State {
     /// The colours come with it because a tree in the one colour a form
     /// starts in is a grey shape: its parts are told apart by colour.
     pub fn usual_tree(&mut self, kind: brickloft_core::tree::Kind) {
-        use brickloft_core::tree::{Tree, KINDS};
-        let (height, spread) = Tree::usual_size(kind);
-        self.spec.tree = Tree { seed: self.spec.tree.seed, ..Tree::of(kind) };
-        // (A new lawn has cliffs where its ground is made steep, at the
-        // middle setting; the number is one a pine keeps its baubles in.
-        // MCP's lawn has none unless asked: see `mcp_tools.json`.)
-        if kind == brickloft_core::tree::Kind::Grass {
-            self.spec.tree.baubles = 2;
+        usual_plant(&mut self.spec, kind);
+        if brickloft_core::tree::Tree::lies_along(kind) {
+            // (its dots stay on the ground)
+            self.lock = Lock::Axis(2);
         }
-        (self.spec.radius, self.spec.rise) = (spread, Some(height));
-        // (reeds round a pond in grass: a few, until asked for more)
-        self.spec.depth = 3;
-        // (from one kind that lies along a line to another, the line is kept)
-        self.spec.stretch = DVec3::ONE;
-        // (A hedge's added points bend its line, and a bend that reaches
-        // only 8 along it, as a curve's starts out, is a kink in a hedge
-        // 12 thick: it starts at 40, a few thicknesses each way. The other
-        // kinds go back to what every form starts with.)
-        self.spec.pull_reach = if kind == brickloft_core::tree::Kind::Hedge { 40.0 } else { Spec::default().pull_reach };
-        self.lay_tree();
-        self.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette(KINDS[kind as usize].1).to_vec(), ..Paint::default() };
+        self.paint = usual_paint(Menu::Plant, &self.spec).unwrap_or_default();
     }
 
     /// Make the form the furniture of `kind` as it starts out: its
@@ -1971,11 +2112,11 @@ impl State {
         let floor = snapped.points.first().map(|middle| brickloft_core::spec::cube_sides(&snapped, *middle)[2].0);
         // (and the seed with it: a chair made from a table of a set is a chair of that set)
         self.spec.furniture = Furniture { seed: self.spec.furniture.seed, ..Furniture::of(kind) };
-        (self.spec.radius, self.spec.stretch) = Furniture::usual_form(kind);
+        usual_sizes(Menu::Furniture, &mut self.spec, |_| false);
         if let (Some(floor), Some(middle)) = (floor, self.spec.points.first_mut()) {
             middle.z = floor + tall / 2.0;
         }
-        self.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::furniture_paint(&self.spec.furniture).to_vec(), ..Paint::default() };
+        self.paint = usual_paint(Menu::Furniture, &self.spec).unwrap_or_default();
     }
 
     /// Give every other piece of furniture in the workspace the seed and
@@ -2005,12 +2146,12 @@ impl State {
     /// The colours come with it because a maze is told its parts by
     /// colour: the strip that marks the way through is one of them.
     pub fn usual_maze(&mut self) {
-        use brickloft_core::maze::{Maze, USUAL_HEIGHT, USUAL_SIZE};
         let s = &mut self.spec;
-        s.maze = Maze { seed: s.maze.seed, ..Maze::default() };
-        (s.radius, s.thick, s.rise) = (USUAL_SIZE.0, USUAL_SIZE.1, Some(USUAL_HEIGHT));
+        s.maze = brickloft_core::maze::Maze { seed: s.maze.seed, ..brickloft_core::maze::Maze::default() };
         (s.stones, s.mosaic, s.stretch) = (None, None, DVec3::ONE);
-        self.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::maze_palettes("none")[0].clone(), ..Paint::default() };
+        usual_sizes(Menu::Maze, s, |_| false);
+        // (plain walls, so the colours of plain walls)
+        self.paint = usual_paint(Menu::Maze, &self.spec).unwrap_or_default();
     }
 
     /// How tall a maze's walls stand, and how thick the floor under them is.
@@ -3158,6 +3299,40 @@ mod tests {
         // and an arch with three points or more is an arc or a curve, under Arch still
         state.spec.points = vec![cell(0.0, 0.0, 0.0), cell(4.0, 0.0, 6.0), cell(8.0, 0.0, 0.0)];
         assert_eq!((state.form_for(Menu::Arch), Menu::of(Form::Arc)), (Form::Arc, Menu::Arch));
+    }
+
+    /// A plant as Randomize sets one down, made the way `plant_form` once
+    /// made it: a whole editor, its form made a plant, its kind chosen.
+    fn plant_the_long_way(kind: brickloft_core::tree::Kind, height: f64, spread: f64, seed: u64, season: usize) -> (Spec, Paint) {
+        let mut plant = State::new();
+        plant.form = Menu::Plant;
+        plant.preset();
+        plant.usual_tree(kind);
+        (plant.spec.tree.seed, plant.spec.rise, plant.spec.radius) = (seed, Some(height), spread);
+        let (_, paint) = State::plant_form(kind, height, spread, seed, season);
+        // (its colours are chosen by its season, as they are below: what is compared is everything else)
+        plant.paint.colours = paint.colours.clone();
+        use brickloft_core::tree::Kind;
+        if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow) {
+            plant.spec.tree.fullness = 100;
+        }
+        if season == 4 && matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow) {
+            plant.spec.tree.extras = true;
+        }
+        (plant.full_spec(), plant.paint)
+    }
+
+    #[test]
+    fn a_plant_randomize_sets_down_is_the_plant_a_whole_editor_made() {
+        // (`plant_form` made a `State` for every plant: a landscape of 48 plants made 48 editors)
+        for (kind, _) in brickloft_core::tree::KINDS {
+            for season in 0..5 {
+                for (height, spread, seed) in [(30.0, 9.0, 1), (61.0, 22.5, 77)] {
+                    let made = State::plant_form(kind, height, spread, seed, season);
+                    assert_eq!(made, plant_the_long_way(kind, height, spread, seed, season), "{kind:?} in season {season}");
+                }
+            }
+        }
     }
 
     #[test]
