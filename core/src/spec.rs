@@ -22,6 +22,11 @@ use std::f64::consts::PI;
 mod cube;
 pub use cube::sides as cube_sides;
 
+// An arch's legs to the ground, in a file of their own: what they are, when
+// an arch may have them, and their parts beside its outline.
+mod legs;
+pub use legs::{refused as legs_refused, Legs, MOST_PLINTH};
+
 // Why a form could not be built, as an enum that automatic brick size can
 // tell apart without reading words.
 mod error;
@@ -76,6 +81,11 @@ pub enum Form {
     /// names, `radius` from the middle of its box to each end of its
     /// longest side; `fill` for solid, or a shell `thick` through
     Imported,
+    /// 1 point, the middle of its foot: the pillar `pillar` describes,
+    /// `radius` its lower radius and `rise` its column's height (`None` for
+    /// its order's own); a colonnade of them in a row along x, its middle
+    /// at the point (see [`crate::pillar`]).
+    Pillar,
     /// Game bricks placed one at a time, each where it was put: `bricks`
     /// (see [`crate::bricks`]). Nothing is fitted; its one point is not
     /// read. It joins nothing and nothing joins it (the user, 2026-11-18).
@@ -84,7 +94,7 @@ pub enum Form {
 
 /// Every form, the arch standing for all its types and the spline for both
 /// its modes (`Form::Bezier` is its Bézier mode).
-pub const FORMS: [Form; 14] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported, Form::Bricks];
+pub const FORMS: [Form; 15] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported, Form::Pillar, Form::Bricks];
 
 /// How automatic mode chooses a form's brick size (see `build_upright`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +179,10 @@ impl Form {
             Form::Furniture => ("furniture", 1, Always1, false),
             Form::Maze => ("maze", 1, Finest, false),
             Form::Imported => ("imported", 1, Budget, false),
+            // (single microbricks when the size is automatic, as a maze: a
+            // pillar's mouldings and flutes are a cell or two, and coarser
+            // they are another pillar, not a rougher fit of this one)
+            Form::Pillar => ("pillar", 1, Finest, false),
             Form::Bricks => ("bricks", 1, Always1, false),
         };
         FormFacts { word, points, sizing, flat }
@@ -319,6 +333,12 @@ pub struct Spec {
     pub maze: crate::maze::Maze,
     /// Which mesh a `Form::Imported` is, and how it is fitted (see [`crate::mesh`]). Other forms take no notice of it.
     pub import: crate::mesh::Import,
+    /// Which pillar a `Form::Pillar` is (see [`crate::pillar`]). Other forms take no notice of it.
+    pub pillar: crate::pillar::Pillar,
+    /// An arch's legs to the ground (see [`Legs`]), `None` for none. Other
+    /// forms take no notice of them, and an arch that may not stand on them
+    /// (see [`legs_refused`]) is built without.
+    pub legs: Option<Legs>,
     /// The bricks of a `Form::Bricks` (see [`crate::bricks`]). Other forms
     /// take no notice of them. Shared and not copied: everything that
     /// remembers a form (undo every frame, the view's notes of what it
@@ -366,6 +386,8 @@ impl Default for Spec {
             furniture: crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase),
             maze: crate::maze::Maze::default(),
             import: crate::mesh::Import { colours: crate::mesh::form::USUAL_COLOURS, ..crate::mesh::Import::default() },
+            pillar: crate::pillar::Pillar::default(),
+            legs: None,
             bricks: Default::default(),
             simplify: 0.0,
             grain: 1,
@@ -786,6 +808,7 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.pulls = spec.pulls.iter().map(|(at, by)| (*at / g, *by / g)).collect();
     coarse.pull_reach /= g;
     coarse.stones = spec.stones.map(|s| crate::pattern::Stones { size: s.size / g, gap: s.gap / g, ..s });
+    coarse.legs = spec.legs.map(|l| Legs { ground: l.ground / g, plinth: (l.plinth as f64 / g).round() as i32, ..l });
     coarse.depth = ((spec.depth as f64 / g).round() as i32).max(1);
     coarse.max_ext = (spec.max_ext / grain.max(1)).max(1);
     // (a loose piece is as many microbricks across at any brick size: in larger bricks, fewer of them)
@@ -1386,6 +1409,16 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         }
         built.unmeasured = false;
     }
+    // An arch's plinths, imposts and columns, beside its outline (see
+    // `legs::attach`): after the arch is measured against its outline, which
+    // they are not in, and before it is flipped, which takes them with it.
+    // Their own volume is exact, a column's as nearly as its fit.
+    if let (Form::Arch(_), Solid::Flat { axis, .. }) = (coarse.form, &form.solid) {
+        if let Some(stance) = legs::stance(&coarse, &built.path, *axis) {
+            let added = legs::attach(&coarse, &stance, &mut built, is_glazed, threads);
+            built.solid += added;
+        }
+    }
     for (k, twice) in mirrors(&coarse).into_iter().enumerate() {
         let Some(twice) = twice else { continue };
         for b in &mut built.bricks {
@@ -1489,6 +1522,9 @@ pub enum Solid {
     /// A patch of grass, which is laid out from the height of its ground
     /// and is its bricks exactly, as furniture is (see [`crate::grass`]).
     Grass(std::sync::Arc<crate::grass::Model>),
+    /// A pillar, laid out part by part and measured afterwards against the
+    /// union of its parts (see [`crate::pillar`]).
+    Pillar(Box<crate::pillar::Model>),
 }
 
 /// The two axes a flat form's outline is drawn in, given the one it lies across.
@@ -1511,6 +1547,7 @@ impl Solid {
             Solid::Maze(walls) => walls.distance(p),
             Solid::Mesh(stood) => stood.distance(p),
             Solid::Grass(lawn) => lawn.distance(p),
+            Solid::Pillar(model) => model.distance(p),
             Solid::Flat {
                 region,
                 axis,
@@ -1581,6 +1618,7 @@ impl Probe {
             | Solid::Grass(_)
             | Solid::Maze(_)
             | Solid::Mesh(_)
+            | Solid::Pillar(_)
             | Solid::Pipe { .. } => None,
         }
     }
@@ -1589,6 +1627,15 @@ impl Probe {
     fn of(solid: Solid) -> Probe {
         Probe { solid, grain: 1.0, mirror: [None; 3], turn: Turn { orientation: UPRIGHT, about: [0; 3] } }
     }
+}
+
+/// How well `bricks` fit the solid `field` over cells `min..max`: the
+/// solid's volume, and the volume where the two disagree (see
+/// `report::measure`). For a form laid out of parts that measures each
+/// part against its own solid (see `pillar`).
+pub(crate) fn measure_field(field: Field, min: [i32; 3], max: [i32; 3], bricks: &[CellBrick], threads: Threads) -> Result<(f64, f64), String> {
+    let probe = Probe::of(Solid::Volume { field, min, max });
+    crate::report::measure(&probe, &Built { bricks: bricks.to_vec(), ..Built::default() }, threads)
 }
 
 /// The form of an already snapped spec, and its curve for drawing.
@@ -1712,6 +1759,11 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let (lo, hi) = walls.bounds();
             check_size(&[(hi.x - lo.x) as i64, (hi.y - lo.y) as i64, (hi.z - lo.z) as i64])?;
             Ok((Solid::Maze(Box::new(walls)), Vec::new()))
+        }
+        Form::Pillar => {
+            let foot = need()?[0];
+            let lay = crate::pillar::Lay { max_ext: spec.max_ext, wedges: spec.wedges, threads };
+            Ok((Solid::Pillar(Box::new(crate::pillar::Model::new(&spec.pillar, foot, spec.radius, spec.rise, lay)?)), Vec::new()))
         }
         // (nothing is fitted to placed bricks, and they join nothing: see `try_build`)
         Form::Bricks => Err("placed bricks are not a solid to fit".into()),
@@ -1927,7 +1979,7 @@ fn curve(
     };
     let lo = path.iter().fold(DVec3::MAX, |a, p| a.min(*p)) - reach;
     let hi = path.iter().fold(DVec3::MIN, |a, p| a.max(*p)) + reach;
-    let field = match normal {
+    let mut field = match normal {
         Some(normal) if !spec.tube => Field::Band {
             stroke: Stroke::new(&path, half, closed, Some(0.5)),
             origin: path[0],
@@ -1937,6 +1989,24 @@ fn curve(
         // a curve that does not lie in one plane has no flat band; a tube needs no plane
         _ => Field::Tube(Stroke::new(&path, half, closed, Some(0.5))),
     };
+    // An arch askew to the grid stands on plain piers alone: each a box
+    // the band's width and depth, turned to the arch, pushed up from the
+    // ground to its foot (architecture.md §2.3, step 3). It is fitted cell
+    // by cell, so a plinth, an impost or a column would be steps; and it
+    // takes no pattern now, so the piers change nothing there.
+    let mut lo = lo;
+    if let (Some(legs), Some(normal), false) = (legs::asked(spec), normal, closed) {
+        let ground = legs.ground.round();
+        let along = (path[path.len() - 1] - path[0]).truncate().normalize_or_zero();
+        let across = normal.truncate().normalize_or_zero();
+        for foot in [path[0], path[path.len() - 1]].into_iter().filter(|f| f.z - 0.5 >= ground + 1.0 && along != DVec2::ZERO) {
+            let at = foot.truncate();
+            let (a, b) = (along * half, across * spec.depth as f64 / 2.0);
+            let fill = Fill::new(vec![at - a - b, at + a - b, at + a + b, at - a + b]);
+            field = Field::Either(Box::new(field), Box::new(Field::Plate { fill, axis: 2, lo: ground, hi: foot.z }));
+            lo.z = lo.z.min(ground);
+        }
+    }
     volume(field, lo, hi, path)
 }
 
@@ -1962,6 +2032,18 @@ pub fn hedge_size(spec: &Spec) -> (f64, f64) {
 /// [`build_upright`] then builds it at a larger brick size.
 fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let (thick, deep) = hedge_size(spec);
+    // (on legs, the band run on down from each foot to the ground, and the hedge grown over it all: a plain pier of hedge; a plinth or a column is not offered with hedge, architecture.md §2.3)
+    let mut path = path;
+    if let (Some(legs), false) = (legs::asked(spec), closed) {
+        let ground = legs.ground.round() + 0.5;
+        let n = path.len() - 1;
+        if path[n].z - 0.5 >= ground + 0.5 {
+            path.push(DVec3::new(path[n].x, path[n].y, ground));
+        }
+        if path[0].z - 0.5 >= ground + 0.5 {
+            path.insert(0, DVec3::new(path[0].x, path[0].y, ground));
+        }
+    }
     let half = thick / 2.0;
     let long: f64 = path.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
     let most = crate::maze::walls::MOST_HEDGE;
@@ -2069,7 +2151,24 @@ fn planar(
     //
     // An arch is moved apart rather than aside, to keep its own middle (see `lay_band`).
     let (moved, extend) = lay_band(spec, &path, closed, band_off(spec, &path, closed, axis), axis);
-    let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
+    let mut flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
+    // An arch on legs: its band run on down to each plain pier's foot, as
+    // one stroke (see `legs`); or, on columns, cut level at the springing.
+    let stance = if closed { None } else { legs::stance(spec, &path, axis) };
+    let mut floor = f64::NEG_INFINITY;
+    if let Some(stance) = &stance {
+        if stance.column.is_none() {
+            let n = flat.len() - 1;
+            if stance.feet[1].standing {
+                flat.push(stance.leg_end(flat[n].x, extend));
+            }
+            if stance.feet[0].standing {
+                flat.insert(0, stance.leg_end(flat[0].x, extend));
+            }
+        } else {
+            floor = stance.feet.iter().map(|f| f.spring).fold(f64::INFINITY, f64::min);
+        }
+    }
     let region = if spec.fill {
         let mut poly: Vec<DVec2> = flat.iter().map(|p| p.truncate()).collect();
         if closed {
@@ -2078,9 +2177,29 @@ fn planar(
         if poly.len() < 3 {
             return Err("there is no area to fill".into());
         }
-        Region::Fill(Fill::new(poly))
+        // (a filled arch on legs fills down to their feet: the leg's end is a stroke's, run on by `extend`, and the fill reaches the ground itself)
+        if let Some(stance) = &stance {
+            let n = poly.len() - 1;
+            for k in [0, n] {
+                if (poly[k].y - stance.floor() - extend).abs() < 1e-9 {
+                    poly[k].y -= extend;
+                }
+            }
+        }
+        // Glazed, a filled arch is a window: the band is its frame and the
+        // fill its opening (see `glass::window`). Plain, it is the fill alone,
+        // as it always was.
+        if crate::glass::glazed(spec) && matches!(spec.form, Form::Arch(_)) {
+            Region::Both(Stroke::new(&flat, half, false, Some(extend)), Fill::new(poly))
+        } else {
+            Region::Fill(Fill::new(poly))
+        }
     } else {
-        Region::Stroke(Stroke::new(&flat, half, closed, Some(extend)))
+        let band = Stroke::new(&flat, half, closed, Some(extend));
+        match &stance {
+            Some(stance) if floor.is_finite() || !stance.squares().is_empty() => Region::Legs { band, squares: stance.squares(), floor },
+            _ => Region::Stroke(band),
+        }
     };
     let pad = if spec.fill { 1.0 } else { half + 1.5 };
     let lo = flat.iter().fold(DVec3::MAX, |a, p| a.min(*p)) - pad;
@@ -2274,6 +2393,8 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
     match solid {
         // nothing to fit, and nothing to measure: the furniture is these bricks
         Solid::Furniture(model) => Built { bricks: model.bricks.clone(), solid: model.volume, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone() },
+        // (a pillar is laid out part by part, each part measured as it is laid: see `pillar::Slab::lay`)
+        Solid::Pillar(model) => Built { bricks: model.bricks.clone(), solid: model.solid, error: model.error, path, grain: 1, unmeasured: false, shades: model.shades.clone() },
         // (nor a lawn: it is these bricks)
         Solid::Grass(lawn) => Built { bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone() },
         Solid::Maze(walls) => {

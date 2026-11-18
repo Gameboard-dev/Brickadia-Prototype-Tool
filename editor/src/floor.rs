@@ -59,6 +59,46 @@ pub fn level(forms: &[Placed]) -> f32 {
     forms.iter().filter_map(|(spec, place, bounds, _)| held_by(spec, *place, *bounds)).min().unwrap_or(0) as f32 / 2.0
 }
 
+/// Where an arch's legs reach, in cells up from the world's 0, for a
+/// form `spec` standing at `place` whose lowest brick is `low` (in the
+/// form's own cells): its legs' ground, where its legs are built and
+/// reach it; `None` for any other form.
+fn on_legs(spec: &Spec, place: [i32; 3], low: i32) -> Option<f64> {
+    let legs = spec.legs.filter(|_| matches!(spec.form, brickloft_core::spec::Form::Arch(_)) && brickloft_core::spec::legs_refused(spec).is_none())?;
+    let ground = legs.ground.round();
+    (low as f64 == ground).then(|| ground + place[2] as f64 / 2.0)
+}
+
+/// The height the floor is drawn at, in cells: under the lowest that any
+/// form holds it to by `gap` (the panel's "Floor below form"), or at
+/// `-gap` with no bricks anywhere; and at the foot of an arch's legs where
+/// they are lower still. The legs reach the floor the view draws (the
+/// user, 2026-11-18), so the floor is not then drawn a gap below them,
+/// which would leave them standing on nothing.
+pub fn drawn(forms: &[Placed], gap: f64) -> f32 {
+    let at = |(spec, place, bounds, _): &Placed| {
+        let (low, _) = (*bounds)?;
+        Some(on_legs(spec, *place, low[2]).unwrap_or_else(|| held_by(spec, *place, *bounds).unwrap_or(0) as f64 / 2.0 - gap))
+    };
+    forms.iter().filter_map(at).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.min(b)))).unwrap_or(-gap) as f32
+}
+
+/// The ground an arch's legs stand on, in cells up from the world's 0:
+/// the floor the view draws under the other forms (`forms`, which the
+/// caller gives without the arch), less the gap, counting no form that
+/// itself stands on legs, or the world's 0 where there is none.
+///
+/// Not under every form: the arch's own lowest brick would hold the floor
+/// at its feet, and its legs would have no length. Nor under other arches
+/// on legs, each of which would then hold the floor where the other's legs
+/// end. The world's 0 where nothing else is there: an arch raised above
+/// it, alone, then has legs to 0, and raising it lengthens them, as the
+/// plan has it (architecture.md §2.2).
+pub fn legs_ground(forms: &[Placed], gap: f64) -> f64 {
+    let free: Vec<i32> = forms.iter().filter(|(spec, ..)| spec.legs.is_none() || !matches!(spec.form, brickloft_core::spec::Form::Arch(_))).filter_map(|(spec, place, bounds, _)| held_by(spec, *place, *bounds)).collect();
+    free.iter().min().map_or(0.0, |low| *low as f64 / 2.0 - gap)
+}
+
 /// The floor, drawn at `at` cells up: a level square [`REACH`] cells to
 /// each side of the origin, facing up, at height 0 to be moved there, with
 /// a hole over every brick of `forms` that goes below `at`.
@@ -273,5 +313,28 @@ mod tests {
         let cubed = build(&cube).unwrap();
         let forms = [placed(&cube, &cubed, [0, 0, 0])];
         assert_eq!(mesh(&forms, level(&forms)).positions.len(), 6);
+    }
+
+    /// An arch's legs reach the floor drawn under the other forms, and the
+    /// floor is then drawn at their foot with no gap under it; with no
+    /// other form they reach the world's 0; another arch on legs does not
+    /// hold the floor for it.
+    #[test]
+    fn an_arch_on_legs_stands_on_the_drawn_floor() {
+        use brickloft_core::curves::ArchType;
+        use brickloft_core::spec::{Form, Legs};
+        let cube = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, -9.5)], radius: 5.5, fill: true, ..Spec::default() };
+        let cubed = build(&cube).unwrap();
+        let gap = 3.0;
+        let ground = legs_ground(&[placed(&cube, &cubed, [0, 0, 0])], gap);
+        assert_eq!(ground, -15.0 - gap);
+        assert_eq!(legs_ground(&[], gap), 0.0);
+        let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-9.5, 40.5, 20.5), DVec3::new(10.5, 40.5, 20.5)], thick: 4.0, depth: 4, grain: 1, legs: Some(Legs { ground, ..Legs::default() }), ..Spec::default() };
+        let arched = build(&arch).unwrap();
+        assert_eq!(arched.bricks.iter().map(|b| b.min[2]).min(), Some(ground as i32));
+        let forms = [placed(&cube, &cubed, [0, 0, 0]), placed(&arch, &arched, [0, 0, 0])];
+        assert_eq!(drawn(&forms, gap), ground as f32, "the floor is not at the legs' foot");
+        // (another arch on legs is not counted)
+        assert_eq!(legs_ground(&[placed(&arch, &arched, [0, 0, 0])], gap), 0.0);
     }
 }

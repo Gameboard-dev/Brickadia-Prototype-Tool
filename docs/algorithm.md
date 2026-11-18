@@ -5613,6 +5613,43 @@ An arch's band and a circle's outline are the same in every slice through
 their depth, so each cell of the outline is decided once for each way a
 slice can have it, and the slices take one or the other (`pushed`).
 
+#### Glass on an arch's legs
+
+A plain pier is the arch's band run on down to the ground as one stroke
+(section 7.15), so the greenhouse needs nothing new to glaze it. The
+purlins are placed along the band's middle from end to end, which now
+runs down each pier: they run on down the piers as the walls' rails,
+and the one at each end is a sill on the ground. The ribs are slices of
+the band across its depth and become the walls' posts, in line with the
+roof's. The wall a cell is laid against is the arch's whole outline, with
+the rectangles that square its ends above a slanted springing; the sheet
+of glass is still the band's middle. A column cannot hold a pane, so on
+columns only the roof is glazed, and the columns, plinths and imposts are
+laid as frame.
+
+#### The arched window
+
+A filled, glazed arch is a window whose head is the arch's own curve. Its
+outline is the band and everything the band encloses, down to the line
+between its feet or, on legs, to the ground. The band is the frame; a
+sill a rail tall runs along the bottom. As a round window is, it is
+glazed through its depth, held to at least 3 deep, with the pane a cell
+thick at the middle (two cells at an even depth) and the frame proud of
+it on both faces; each cell is frame or glass by its middle.
+
+Below the springing the opening is barred as a box's face is: posts the
+glass's width apart and rails its height apart, with a rail along the
+springing line. The head is barred one of two ways, chosen by its height
+against its width. A head at least two fifths as tall as the window is wide (a
+round or a pointed arch) is laid as a cathedral window's: the posts run
+on up as mullions until they meet the band, and a band of tracery a rail
+wide follows the arch a pane's height inside the frame. A flatter head
+(segmental, elliptical, a low triangle) is laid as a round window's:
+spokes from the middle of the springing line out to the arch, about the
+glass's width apart where they meet it, and rings about the same middle.
+The rule is a proposal awaiting the user's ruling, and is one function
+(`glass::head`) so that it can be changed.
+
 #### The tilings of a dome
 
 A dome's windows have 3, 5, 6 or 8 corners, each number its own tiling
@@ -5717,6 +5754,137 @@ parts are split), and a form whose box is more than 32 million cells, the
 bound of the cell-by-cell fitter, is built plain. Every place is decided
 by the form's own distances at the middle of its cell, so a glazed form
 is the same bricks on any number of threads and on any machine.
+
+### 7.15 An arch's legs
+
+An arch can stand on a pier under each foot that reaches the floor
+(`spec/legs.rs`). The user settled the rules on 2026-11-18: the legs
+always reach the floor, with no setting for their length; an impost is
+a tick; a plinth has a height; and an uneven arch, one tilted off level,
+has none. An arch whose feet are at different heights rises square to
+the line through them and leans; one on a grid tilted off level would
+have legs leaning with it, ending in a slope that bricks on that grid can
+only make as steps. Both are refused, and the panel says why.
+
+**The ground.** `Legs::ground` is a height in the form's own cells, which
+the core takes as it is. The editor keeps it at the floor the view draws
+under the other forms: a landscape's own ground, or the lowest brick of
+any other form, less the floor's gap; or the world's 0 where there is no
+other form. The arch's own bricks are left out, or its feet would hold
+the floor at their own height and the legs would have no length; so are
+other arches on legs, each of which would otherwise hold the floor where
+the other's legs end. An arch on legs holds the floor at its legs' foot,
+with no gap under it, so that the floor is drawn where the legs end. When
+a form under an arch already set down is moved, the arch's ground is set
+again and it is built again behind the window.
+
+**A plain pier** is part of the arch's flat outline (section 7.2): the
+band's stroke gains a point under each foot, at the ground, and the band
+is run on straight down. One outline, fitted once, means the pattern runs
+from the pier into the arch with no seam, and nothing in the rule that a
+pattern never reshapes a form is touched, since the pier is part of the
+form. Where the curve leaves its foot at a slant, the band's end is cut
+square to the curve, which leaves a notch on the outer side above the
+pier; a rectangle the band's width runs from the pier up to where the
+band's outer edge crosses the pier's outer side, found by stepping up
+that side, and fills it.
+
+**A column** stands in place of the pier: the band is cut level at the
+springing, the same rectangle squares its end above, and a pillar of the
+chosen order (section 7.16) as thick as the arch is thin either way runs
+from the ground (or the plinth) to the springing (or the impost). Under 6
+across a column would be a post, which the pier already is, so the pier
+is built.
+
+**Plinths and imposts** are wider than the band, so they are laid beside
+the outline, in cells it does not hold, after the arch is measured. A
+plinth is the Cube form's own box, a sixth of the arch's thickness wider
+than the pier on every side, so it takes the arch's pattern on its sides
+as a box does. An impost is a ring of whole cells round the pier just
+under the springing, a quarter of the thickness tall and an eighth out;
+on a column it is a block on the capital. Each is in whole cells, so its
+volume is exact and is added to the arch's.
+
+An arch at an angle to the grid stands on plain piers alone, boxes turned
+to it and pushed up from the ground, fitted cell by cell with the arch. An
+arch of hedge has its band run on down to the ground before the hedge is
+grown over it. A filled arch fills down to the ground between its legs.
+
+### 7.16 Pillars
+
+A pillar (`pillar.rs`) is a stack of parts, each owning a slab of whole
+cells in height: a plinth, the mouldings of a base, the shaft, the parts
+of the capital, and a pedestal under it and an entablature over it. Since
+no two slabs share a cell, the bricks need no joining, and each slab is
+laid by the method that suits its shape.
+
+| A slab of | How it is laid | Why |
+|---|---|---|
+| a turned moulding: a torus, a scotia, an echinus, a tapered plain shaft | `fit_lathe`, from its section (section 7.6) | rings joined by sloped pieces, where a cell-by-cell fit of a curved profile is a staircase |
+| an untapered round shaft | its disc pushed straight up, by `fit_planar` | `fit_lathe` holds a radius to whole cells beyond the least, half a cell about a cell's middle: a ring half a cell off all the way up, a tenth of a shaft 24 across |
+| a box: a plinth, an abacus, a pilaster's shaft, a pedestal's die | its bricks exactly | |
+| a fluted shaft, a clustered pier's shaft | its plan pushed straight up, fitted cell by cell | each column of cells is then one shape all the way up and joined into one upright brick; `fit_planar` follows one continuous outline and pays for every turn back, and a fluted outline came out an octagon with no flutes |
+| a capital's leaves, scrolls and cushion, a twisted shaft, mouldings swept round a square | cell by cell, by `fit_volume` | |
+
+A fluted shaft's taper is made in steps of half a cell in radius, each
+step its plan at that radius. Fitted cell by cell against the smooth
+taper, the flutes' sides changed from ramps to cubes at a different height
+in every column of cells, and the shaft was short bricks of every length,
+which read as rough stone and not as flutes; the taper is a cell or two
+in all at brick scale, and shows as a ring where the radius steps in.
+
+**Proportions.** Heights are in lower diameters: Tuscan 7 and Greek Doric
+7 (Vitruvius IV.7.2 and IV.1.8), Roman Doric 8, Ionic 9 and Corinthian 10
+(Vignola). The Solomonic column has the Corinthian's; the pier and the
+cushion column 6 and the clustered pier 8 are this design's. A base is
+half a diameter tall, a Tuscan or Doric capital half, an Ionic one tall
+enough for its scrolls to hang under the abacus, and a Corinthian one a
+whole diameter (IV.1.11). Where base and capital would leave the shaft
+less than a third of the height, both are cut down in proportion. A
+pedestal is a third of the column and an entablature a quarter (Vignola).
+The shaft narrows by a quarter (Tuscan) or a sixth from a third of the
+way up; the swell of entasis is less than a cell at any size there is
+and is left out.
+
+**Flutes.** A Doric flute is the arc on its breadth that Vitruvius
+draws, a fifth of the breadth deep, with sharp edges between; an Ionic or
+Corinthian flute a half circle with a fillet a quarter of the spacing.
+From 16 across a shaft has `4 floor(pi D / 16)` of them, as many as keep
+them 4 cells apart in a multiple of 4, which keeps the shaft its own image
+under quarter turns; from 32 the full 20 or 24.
+
+**The capitals.** An Ionic scroll is a disc 0.22 diameters in
+radius, its axis front to back, its eye 0.44 diameters out, joined to its
+twin by the channel across the top, with a spiral groove a cell deep in
+each face, its line and its gap each a cell: 1 turn at 12 across, 2 at 24
+and 3 from 32. The Corinthian bell flares from the shaft's top; on it
+stand two rows of eight leaves, the upper turned half a leaf, scalloped
+bumps up to 17 across, with a midrib and lobed edges from 18 and tips
+leaning out from 24; a small scroll on a stalk under each corner of the
+abacus, whose sides are hollowed from 32, with a boss on each from 40.
+Composite has Ionic-sized scrolls on the diagonals over an echinus. The
+cushion is a box cut by a sphere centred on its top face that reaches
+the shaft's circle at its foot. The Solomonic shaft is a disc whose
+centre turns about the axis, a single-start twist rising from a plain
+drum a sixth of the shaft tall.
+
+**A colonnade** is one pillar laid once and copied along X by its pitch,
+a whole number of cells (even for an even count, so that every axis is
+where the middle one would be), at least as wide as the widest part. The
+entablature is one beam swept round a rectangle the row's length.
+
+**Measuring.** Each slab is measured as it is laid, against its own solid
+in its own box: by the fitter that laid it where that fitter measures, a
+box exactly, and a turned part against its section spun round. Measured
+whole afterwards, as a pyramid is, every sample asked each slab where it
+was, and measuring took five times as long as laying. A slab fitted cell
+by cell is held to the mirror images its solid has (`spec::symmetrise`):
+`fit_volume`'s passes after the cells are chosen left a clustered pier's
+capital a cell different on one side.
+
+**Detail by size.** Under 6 across every order is a pier; Ionic and
+Corinthian need 12 and are Tuscan below it; a Solomonic twist 10, a
+clustered pier 12, a cushion 8.
 
 ## 8. Changing a form: mirror, turning, grids
 

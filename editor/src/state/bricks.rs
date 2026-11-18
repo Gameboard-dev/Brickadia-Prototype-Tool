@@ -355,8 +355,10 @@ impl State {
     /// lowest brick of any form, less the gap asked for. A brick dropped
     /// where the ray meets no brick lands on it.
     pub fn floor(&self) -> f64 {
-        let lowest = self.others.iter().filter_map(|i| i.bounds.map(|b| 2 * b.0[2] + i.place[2])).chain(self.bounds.map(|b| 2 * b.0[2] + self.place[2])).min().unwrap_or(0);
-        lowest as f64 / 2.0 - self.floor_gap
+        // (as the view draws it, an arch's legs and a lawn's ground among what holds it: see `floor::drawn`)
+        let edited = self.full_spec();
+        let forms: Vec<crate::floor::Placed> = self.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).chain([(&edited, self.place, self.bounds, &self.built.bricks[..])]).collect();
+        crate::floor::drawn(&forms, self.floor_gap) as f64
     }
 
     /// Where a brick of `asset` dropped from the palette would land, at a

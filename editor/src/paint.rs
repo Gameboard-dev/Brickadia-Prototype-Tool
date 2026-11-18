@@ -532,6 +532,16 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[168, 140, 120], [146, 122, 104], [190, 160, 130], [124, 110, 98], [178, 150, 124], [156, 132, 110], [200, 172, 142], [136, 118, 102]],
             &[[150, 148, 144], [128, 126, 122], [170, 168, 162], [112, 110, 106], [160, 158, 152], [138, 136, 132], [180, 178, 172], [120, 118, 114]],
         ],
+        // A pillar's parts, by `brickloft_core::pillar::SHAFT` and the
+        // rest: shaft, base, capital, pedestal, entablature, the capital's
+        // detail. White marble, each part a shade off the next so that the
+        // parts read without looking painted; then a warm sandstone, and a
+        // grey granite.
+        "pillar" => &[
+            &[[236, 232, 222], [214, 208, 196], [228, 223, 212], [204, 198, 186], [222, 216, 204], [246, 243, 234]],
+            &[[214, 188, 146], [192, 166, 126], [206, 180, 138], [180, 156, 118], [200, 174, 134], [226, 202, 162]],
+            &[[150, 150, 152], [128, 128, 132], [142, 142, 146], [118, 118, 122], [138, 138, 142], [166, 166, 170]],
+        ],
         // cream with terracotta, blue and ochre; blue and green tiles; black, grey and gold; night blue; terracotta; greens
         _ => &[
             &MOSAIC,

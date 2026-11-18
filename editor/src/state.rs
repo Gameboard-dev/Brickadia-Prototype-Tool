@@ -48,6 +48,8 @@ pub enum Menu {
     Landscape,
     Furniture,
     Maze,
+    /// a pillar or a colonnade of them (`Form::Pillar`)
+    Pillar,
     Imported,
     /// Game bricks placed one at a time from the palette, or pasted from
     /// the game (see `brickloft_core::bricks`)
@@ -58,8 +60,9 @@ impl Menu {
     /// The entries of the Form list, in its order. (Plant, then Furniture
     /// and the Maze after it, as they were asked for.) Bricks was last, and
     /// the palette was reached by choosing it; the user asked for the
-    /// palette in every form instead (2026-11-18).
-    pub const OFFERED: [Menu; 11] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
+    /// palette in every form instead (2026-11-18). The Pillar came in
+    /// phase 8, after the Maze.
+    pub const OFFERED: [Menu; 12] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze, Menu::Pillar];
 
     /// What the menu and the workspace's list call it.
     pub fn name(self) -> &'static str {
@@ -75,6 +78,7 @@ impl Menu {
             Menu::Landscape => "Landscape",
             Menu::Furniture => "Furniture",
             Menu::Maze => "Maze",
+            Menu::Pillar => "Pillar",
             Menu::Imported => "Imported",
             Menu::Bricks => "Bricks",
         }
@@ -97,6 +101,7 @@ impl Menu {
             Form::Landscape => Menu::Landscape,
             Form::Furniture => Menu::Furniture,
             Form::Maze => Menu::Maze,
+            Form::Pillar => Menu::Pillar,
             Form::Imported => Menu::Imported,
             Form::Bricks => Menu::Bricks,
         }
@@ -109,7 +114,7 @@ impl Menu {
     /// best-fit search to tune, and each has colours of its own parts.
     pub fn laid_out(self) -> bool {
         match self {
-            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => true,
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Imported | Menu::Bricks => true,
             Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => false,
         }
     }
@@ -119,7 +124,7 @@ impl Menu {
     pub fn curve(self) -> bool {
         match self {
             Menu::Arch | Menu::Circle | Menu::Spline => true,
-            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => false,
+            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Imported | Menu::Bricks => false,
         }
     }
 
@@ -127,7 +132,7 @@ impl Menu {
     /// slider (half its base, for a pyramid).
     pub fn one_radius(self) -> bool {
         match self {
-            Menu::Circle | Menu::Sphere | Menu::Pyramid => true,
+            Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Pillar => true,
             Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => false,
         }
     }
@@ -332,7 +337,7 @@ pub fn usual_points(form: Menu, radius: f64) -> (Vec<DVec3>, Vec<f64>) {
         Menu::Arch => (vec![cell(-8.0, 0.0, 0.0), cell(8.0, 0.0, 0.0)], Vec::new()),
         // on the floor (a mesh's point is its foot: see `brickloft_core::mesh::Stood::new`)
         // (a Bricks form's point is not read: its bricks are where they are)
-        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Maze | Menu::Imported | Menu::Bricks => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
+        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Maze | Menu::Pillar | Menu::Imported | Menu::Bricks => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
         // standing on the floor
         Menu::Cube => (vec![cell(0.0, 0.0, radius.floor())], Vec::new()),
         // Standing on the floor too. Its point is its middle, as a
@@ -414,6 +419,12 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
                 spec.rise = Some(USUAL_HEIGHT);
             }
         }
+        // (24 across: thick enough for every order's capital, and fluted)
+        Menu::Pillar => {
+            if !given("radius") {
+                spec.radius = USUAL_PILLAR_RADIUS;
+            }
+        }
         // (filled, at the size a mesh is opened at)
         Menu::Imported => {
             if !given("radius") {
@@ -439,6 +450,8 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
         Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
         Menu::Landscape => pattern(palette("grass").to_vec()),
         Menu::Furniture => pattern(furniture_paint(&spec.furniture).to_vec()),
+        // (its parts in stone a shade apart: see `brickloft_core::pillar::SHAFT`)
+        Menu::Pillar => pattern(palette("pillar").to_vec()),
         // (a maze's go by what its walls are)
         Menu::Maze => pattern(maze_palettes(maze_texture(spec))[0].clone()),
         // (a mesh's own, if it has any)
@@ -481,7 +494,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
     // (whether the texture of a kind is new to it: added, or another style)
     let newly = |of: fn(&Spec) -> Option<usize>| of(now).is_some() && was.map_or(true, |was| of(was) != of(now));
     match form {
-        Menu::Plant | Menu::Landscape | Menu::Furniture => new_form.then(|| usual_paint(form, now)).flatten(),
+        Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Pillar => new_form.then(|| usual_paint(form, now)).flatten(),
         Menu::Bricks => None,
         Menu::Maze => (new_form || was.is_some_and(|was| crate::paint::maze_texture(was) != crate::paint::maze_texture(now))).then(|| usual_paint(form, now)).flatten(),
         // (a mesh with no colours of its own is in the plain colour)
@@ -772,6 +785,11 @@ pub const SLOW_BUILD_MS: f64 = 50.0;
 /// little over a player's height in the game, which shows most models'
 /// shape and is quick to fit. It is made larger from there.
 pub const USUAL_MESH_RADIUS: f64 = 24.0;
+
+/// The radius a pillar starts at: 24 across, thick enough for every
+/// order's capital and for flutes (see `brickloft_core::pillar::built_as`
+/// and `flutes`), and 168 to 240 tall at the orders' own heights.
+pub const USUAL_PILLAR_RADIUS: f64 = 12.0;
 
 pub struct State {
     pub spec: Spec,
@@ -1263,6 +1281,8 @@ impl State {
 
     /// Make `item` the form being edited, with the bricks it already has.
     fn take_item(&mut self, item: Item) {
+        // (what its bricks were built from: the form as it was set down, which its spec as edited here may not be where its legs' ground has moved since, see `State::full_spec`)
+        let fitted = as_fitted(&item.spec);
         self.load_spec(item.spec);
         self.paint = item.paint;
         self.place = item.place;
@@ -1271,7 +1291,7 @@ impl State {
         self.problem = None;
         // its bricks are current: nothing to rebuild until it is changed
         // (unless it has none yet, and was waiting its turn to be built: then it is built as the form being edited is)
-        self.built_from = (!item.owed).then(|| as_fitted(&self.full_spec()));
+        self.built_from = (!item.owed).then_some(fitted);
         self.scene += 1;
     }
 
@@ -1396,7 +1416,7 @@ impl State {
     /// radius that ends on the lattice still does.
     pub fn resize(&mut self, cells: f64) -> bool {
         let round = match self.form {
-            Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
+            Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Imported => true,
             // (a curve through points, or a profile, has no one size: its points are its size; placed bricks are resized one by one)
             Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Bricks => false,
         };
@@ -1807,6 +1827,7 @@ impl State {
         let mut forms = snapshot.clone().into_iter();
         let Some((spec, paint, place)) = forms.next() else { return };
         let own = again(&spec);
+        let fitted = as_fitted(&spec);
         self.others = forms
             .map(|(spec, paint, place)| {
                 let found = again(&spec);
@@ -1828,7 +1849,8 @@ impl State {
         self.built_from = None;
         if let Some((built, bounds)) = own {
             (self.built, self.bounds, self.problem) = (built, bounds, None);
-            self.built_from = Some(as_fitted(&self.full_spec()));
+            // (the form its kept bricks were built from, which the form as edited may not be: see `take_item`)
+            self.built_from = Some(fitted);
         } else if self.form == Menu::Imported {
             // (a mesh is built behind the window, and until it is, it is not drawn as the bricks of whatever was here before)
             (self.built, self.bounds) = (Built::default(), None);
@@ -2787,7 +2809,7 @@ impl State {
         // up into a dome or a hollow shell.
         self.floor_gap = match self.form {
             Menu::Sphere | Menu::Revolve => 8.0,
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => 0.0,
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Imported | Menu::Bricks => 0.0,
         };
         match self.form {
             // an arch stays in its upright plane, and so do the other curves drawn through points, and a profile
@@ -2819,6 +2841,10 @@ impl State {
                 self.usual_furniture(kind);
             }
             Menu::Maze => self.usual_maze(),
+            Menu::Pillar => {
+                usual_sizes(Menu::Pillar, s, |_| false);
+                self.paint = usual_paint(Menu::Pillar, &self.spec).unwrap_or_default();
+            }
             Menu::Imported => self.usual_import(),
             Menu::Bricks => self.usual_bricks(),
         }
@@ -2919,6 +2945,51 @@ impl State {
         self.paint = usual_paint(Menu::Maze, &self.spec).unwrap_or_default();
     }
 
+    /// The ground an arch's legs stand on, in the world's cells: the floor
+    /// the view draws under every form but `skip` (an index into `others`)
+    /// and, where `skip` is given, the form being edited, which is one of
+    /// them then (see `floor::legs_ground`).
+    pub fn legs_ground(&self, skip: Option<usize>) -> f64 {
+        let edited = self.spec.clone();
+        let mut forms: Vec<crate::floor::Placed> = self.others.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, item)| (&item.spec, item.place, item.bounds, &item.built.bricks[..])).collect();
+        if skip.is_some() {
+            forms.push((&edited, self.place, self.bounds, &self.built.bricks[..]));
+        }
+        crate::floor::legs_ground(&forms, self.floor_gap)
+    }
+
+    /// Bring the legs of each arch among the others down to the floor as
+    /// it now is, and have any whose ground has moved built again (see
+    /// [`State::build_owed`]): the floor moves when a form under it is
+    /// moved, grown or taken away, and an arch set down earlier kept the
+    /// ground it had then. Returns whether any was. Cheap where none has
+    /// legs, as each frame asks.
+    pub fn settle_legs(&mut self) -> bool {
+        let mut moved = false;
+        for i in 0..self.others.len() {
+            let Some(legs) = self.others[i].spec.legs.filter(|_| matches!(self.others[i].spec.form, Form::Arch(_))) else { continue };
+            let item = &self.others[i];
+            let ground = self.legs_ground(Some(i)) - item.place[2] as f64 / 2.0 - if on_own_grid(&item.spec) { item.spec.grid_at[2] } else { 0.0 };
+            if (ground - legs.ground).abs() > 1e-9 {
+                let item = &mut self.others[i];
+                item.spec.legs = Some(brickloft_core::spec::Legs { ground, ..legs });
+                item.owed = true;
+                moved = true;
+            }
+        }
+        moved
+    }
+
+    /// How tall a pillar's pedestal is, and its column over it, in cells:
+    /// the column's height asked for, or its order's own (see
+    /// `brickloft_core::pillar::natural_height`); its pedestal a third of
+    /// that, or none.
+    pub fn pillar_height(&self) -> (f64, f64) {
+        let pillar = &self.spec.pillar;
+        let height = self.spec.rise.unwrap_or(brickloft_core::pillar::natural_height(pillar.order, pillar.base) * 2.0 * self.spec.radius).round().max(3.0);
+        (if pillar.pedestal { (height / 3.0).round().max(2.0) } else { 0.0 }, height)
+    }
+
     /// How tall a maze's walls stand, and how thick the floor under them is.
     pub fn maze_height(&self) -> (f64, f64) {
         (brickloft_core::maze::walls::height_of(&self.spec.maze, self.spec.rise), self.spec.maze.clamped().floor as f64)
@@ -3007,6 +3078,7 @@ impl State {
             Menu::Landscape => Form::Landscape,
             Menu::Furniture => Form::Furniture,
             Menu::Maze => Form::Maze,
+            Menu::Pillar => Form::Pillar,
             Menu::Imported => Form::Imported,
             Menu::Bricks => Form::Bricks,
         }
@@ -3027,6 +3099,10 @@ impl State {
         // a curve through an arch's points is open, whatever a spline left behind; and so is a Bézier curve, which offers no Closed
         if (self.form == Menu::Arch && s.points.len() != 3) || s.form == Form::Bezier {
             s.closed = false;
+        }
+        // an arch's legs reach the floor the view draws under the other forms (see `floor::legs_ground`)
+        if let (Some(legs), Menu::Arch) = (&mut s.legs, self.form) {
+            legs.ground = self.legs_ground(None) - self.place[2] as f64 / 2.0 - if on_own_grid(&self.spec) { self.spec.grid_at[2] } else { 0.0 };
         }
         s.cut = match self.cut {
             Cut::Whole => None,
@@ -3363,7 +3439,7 @@ impl State {
             Menu::Circle => Circle::axis_aligned(DVec3::ZERO, 1.0, self.spec.plane.min(2)).u,
             // along a mesh's longest side, which is the side its size is the length of
             Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| DVec3::AXES[(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
-            Menu::Arch | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Bricks => DVec3::X,
+            Menu::Arch | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Bricks => DVec3::X,
         }
     }
 
@@ -3536,6 +3612,15 @@ impl State {
             Menu::Spline | Menu::Revolve => {}
             Menu::Arch => all.push((Handle::Rise, (p[0] + p[1]) / 2.0 + DVec3::Z * self.arch_rise())),
             Menu::Circle | Menu::Sphere | Menu::Pyramid => all.push((Handle::Radius, p[0] + self.radius_dir() * self.spec.radius)),
+            // A pillar: its radius at its foot, and its height at the top of
+            // its capital (over the pedestal, under the entablature). A
+            // colonnade's dots are on the pillar at its middle.
+            Menu::Pillar => {
+                let foot = DVec3::new(p[0].x, p[0].y, p[0].z.floor());
+                let (pedestal, height) = self.pillar_height();
+                all.push((Handle::Radius, foot + DVec3::Z * (pedestal + 0.5) + self.radius_dir() * self.spec.radius));
+                all.push((Handle::Rise, foot + DVec3::Z * (pedestal + height)));
+            }
             // A mesh: one dot at the end of its longest side, for its size.
             // Its point is its foot, so the dot is the mesh's radius out
             // from the middle of its box, which is half its height up.
@@ -4073,7 +4158,7 @@ impl State {
                     self.spec.radius = snap(out.abs()).clamp(1.0, self.handle_limit());
                 }
                 // (the forms with a radius dot of their own; the others have none, and this is never asked of them)
-                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture | Menu::Bricks => {
+                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Pillar | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture | Menu::Bricks => {
                     let out = (hit - self.spec.points[0]).dot(self.radius_dir());
                     self.spec.radius = snap(out.abs()).clamp(0.5, self.handle_limit());
                 }
@@ -4090,6 +4175,11 @@ impl State {
                 Menu::Landscape => {
                     let height = snap(hit.z - self.spec.points[0].z.floor()).round();
                     self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, self.handle_limit()));
+                }
+                // (the column's height, over its pedestal)
+                Menu::Pillar => {
+                    let height = (hit.z - self.spec.points[0].z.floor() - self.pillar_height().0).round();
+                    self.spec.rise = Some(height.clamp(3.0, self.handle_limit()));
                 }
                 // (an arch on its two feet; no other form has a rise dot)
                 Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported | Menu::Bricks => {
@@ -4283,7 +4373,7 @@ mod tests {
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
         // (no Bricks: a Bricks form is made by dropping a brick from the palette, which every form has)
-        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
+        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze", "Pillar"]);
         // each entry's form is under that entry again, and so is each form the list leaves out
         let mut state = State::new();
         for menu in Menu::OFFERED.into_iter().chain([Menu::Imported, Menu::Bricks]) {

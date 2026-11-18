@@ -19,6 +19,28 @@ All lengths are in cells (microbricks). $`D`$ is a column's lower diameter.
 
 ## Part 1. Pillars
 
+**Done** in phase 8 (branch `pillars`, `core/src/pillar.rs`; features.md,
+Pillars; algorithm.md §7.16). What changed from this blueprint:
+
+- Eight orders, as the user chose when phase 8 began: Papyrus dropped,
+  Composite a setting on Corinthian (Ionic-sized scrolls on the
+  diagonals over an echinus, distinct from Corinthian by 15% at 24
+  across as well as 48), a colonnade (a count and a spacing in
+  diameters) and an entablature running across the row (open questions
+  1.7.1 to 1.7.4).
+- A fluted shaft is not fitted cell by cell against its smooth taper
+  (step 4): that gave short bricks of every length. Its plan is pushed
+  straight up, its taper in steps of half a cell. An untapered round
+  shaft is a disc pushed up by `fit_planar`, since `fit_lathe` held its
+  radius half a cell off.
+- Each slab is measured as it is laid, not the whole afterwards (step
+  10), which was five times the laying's time.
+- A pattern is not laid on a pillar's square parts (step 9): its parts
+  carry colours of their own, as furniture's do. Left for later.
+- Test 1.6.2: a Composite capital and a Corinthian pilaster are held to
+  their mirror images and not to a quarter turn (see the test's note).
+  Test 1.6.3 counts Doric flutes from 24, where they are a cell deep.
+
 ### 1.1 Research summary
 
 #### What defines each order
@@ -390,6 +412,32 @@ Corinthian 60 across is 600, which is within `MAX_SPAN` (1000).
 ---
 
 ## Part 2. Arch pillars
+
+**Done** in phase 8 (`core/src/spec/legs.rs`; features.md, An arch on
+legs; algorithm.md §7.15). What changed from this blueprint, after the
+user's rulings of 2026-11-18:
+
+- `Spec::legs` is `Legs { ground, impost, plinth, column }`; the tick is
+  **Pillars to the ground**, with an **Impost** tick, a **Plinth** tick
+  and height, and a **Column** drop-down.
+- "Uneven" is an arch whose feet are at different heights, or on a grid
+  tilted off level, or turned off upright: no legs, and the panel says
+  why. Test 2.6.4 tests that refusal in place of piers of two lengths.
+- The ground is the floor the editor draws under the other forms (open
+  question 2.7.1), not counting the arch itself or other arches on legs,
+  and the world's 0 with nothing else there; the floor is drawn at the
+  legs' foot.
+- A plain pier is the band's stroke run on down (as glass.md asked), not
+  a separate rectangle; a rectangle squares the band's end above a
+  slanted springing. On a column the band is cut level at the springing.
+- A glazed arch on plain piers has glazed walls; on columns, the
+  columns, plinths and imposts are frame and only the roof is glazed (the
+  open question of glass.md, decided here: a column cannot hold a pane).
+- **Filled** is the existing fill tick: on legs it fills down to the
+  ground; glazed, it is the arched window, its head barred by a rule
+  that awaits the user (`glass::head`).
+- An askew arch stands on plain piers alone; an arch of hedge grows its
+  hedge down its piers.
 
 ### 2.1 Research summary
 

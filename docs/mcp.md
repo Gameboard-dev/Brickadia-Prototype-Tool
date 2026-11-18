@@ -229,7 +229,7 @@ The settings Claude can give:
 
 | Setting | Meaning |
 |---|---|
-| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic`, `circle`, `spline`, `spline pulled`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `landscape`, `furniture`, `maze` or `imported`. `spline pulled` is a Bézier curve, the Spline form's Bézier mode. `arch conic` is a foot, a control point and the other foot, its weight the second of `weights`; given its feet alone it is the parabola of its rise. `bezier` and `arch parabolic` are refused with what to send instead: they became `spline pulled` and `arch conic` on 2026-11-18, and the editor reads no save from before. |
+| `form` | `arch round`, `arch pointed`, `arch triangular`, `arch elliptical`, `arch catenary`, `arch conic`, `circle`, `spline`, `spline pulled`, `sphere`, `revolve`, `pyramid`, `cube`, `tree`, `landscape`, `furniture`, `maze`, `pillar` or `imported`. `spline pulled` is a Bézier curve, the Spline form's Bézier mode. `arch conic` is a foot, a control point and the other foot, its weight the second of `weights`; given its feet alone it is the parabola of its rise. `bezier` and `arch parabolic` are refused with what to send instead: they became `spline pulled` and `arch conic` on 2026-11-18, and the editor reads no save from before. |
 | `points` | The form's own points as `[x, y, z]`: an arch's feet, a centre, a cube's middle, or the points of a curve or profile. A form added without points starts where the editor would start one. Points are kept as given: a spline whose points are far apart gains no others, as it does in the editor when a drag of one of its dots ends. |
 | `radius`, `rise`, `thick`, `depth` | Sizes in microbricks |
 | `fill`, `tube`, `closed` | Solid or shell, round tube or flat band, closed loop |
@@ -245,6 +245,8 @@ The settings Claude can give:
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
+| `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, turns, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
+| `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -508,6 +510,50 @@ depth of 2 or more.
 ```
 
 A rug wants a rectangle 100 microbricks or more across to show its detail.
+
+`pillar` says which pillar a `pillar` form is, as `[order, square,
+fluted, base, composite, pedestal, entablature, turns, shafts, count,
+spacing]` or the same as text with commas, of which only the order is
+needed. Its point is the middle of its foot, `radius` half its lower
+diameter, and `rise` the column's height from the foot of its base to the
+top of its capital, left out for the order's own.
+
+| Value | Meaning |
+|---|---|
+| `order` | `pier`, `tuscan`, `doric`, `ionic`, `corinthian`, `solomonic`, `clustered` or `cushion` |
+| `square` | 1: a square shaft, the order's pilaster (pier, tuscan, doric, ionic, corinthian) |
+| `fluted` | 1 (the usual): flutes down a doric, ionic or corinthian shaft from 16 across |
+| `base` | 1: a doric column on a base, the Roman Doric, 8 diameters tall |
+| `composite` | 1: a corinthian capital with Ionic scrolls on its corners |
+| `pedestal`, `entablature` | 1: a pedestal a third of the column's height; an entablature a quarter of it, one beam across a whole row |
+| `turns` | 1 to 8: the turns of a solomonic twist (3) |
+| `shafts` | 4 or 8: a clustered pier's shafts, 8 from 24 across (4) |
+| `count`, `spacing` | 1 to 16 pillars in a row along x, the row's middle at the point (1); the clear space between them in diameters, 0.5 to 6 (2.25) |
+
+```json
+{
+  "name": "add_form",
+  "arguments": {
+    "settings": { "form": "pillar", "radius": 12, "pillar": ["doric", 0, 1, 0, 0, 0, 1, 3, 4, 4, 1.5] }
+  }
+}
+```
+
+A pillar too thin for its order is built as a simpler one: Ionic and
+Corinthian need 12 across, and anything under 6 is a pier.
+
+`legs` stands an arch on a pier under each foot, as `[ground, impost,
+plinth, column]`; `none` takes them away. The piers reach the floor the
+editor draws, under the other forms or at 0, whatever `ground` is given:
+the editor sets it, and `get_workspace` tells it back. `impost` 1 is a
+ledge where the arch springs; `plinth` is how tall a block under each
+pier is, 0 for none; `column` is `none` for a plain pier, part of the
+arch's own outline that its pattern and glass run down, or an order of
+`pillar`, which needs the arch 6 thick and deep. An arch whose feet are at
+different heights, on a grid tilted off level, or built as a round tube
+stands on none. With `fill`, an arch on legs fills down to the floor;
+glazed, it is an arched window, and a glazed arch on plain piers is a
+greenhouse with glazed walls (see [features.md](features.md#an-arch-on-legs)).
 
 `glass` glazes a sphere, an arch, a cube or a circle: panes of the game's
 glass held in a frame, built as each kind of building is glazed (see

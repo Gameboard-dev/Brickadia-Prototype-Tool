@@ -129,6 +129,14 @@ pub fn spec_text(spec: &Spec) -> String {
     if let Some(glass) = &spec.glass {
         line("glass", fields::write(glass));
     }
+    // (an arch's legs: written only where it has them, as glass is)
+    if let Some(legs) = &spec.legs {
+        line("legs", fields::write(legs));
+    }
+    // (a pillar's settings: written only for a pillar, as glass is, so that a save of any other form is the text it was)
+    if spec.form == Form::Pillar {
+        line("pillar", fields::write(&spec.pillar));
+    }
     // (a Bricks form's bricks, on one line: written only for one, as glass is)
     if spec.form == Form::Bricks {
         line("bricks", crate::bricks::text(&spec.bricks));
@@ -265,6 +273,8 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "grass" => spec.grass = fields::read(value, line)?,
             "furniture" => spec.furniture = fields::read(value, line)?,
             "maze" => spec.maze = fields::read(value, line)?,
+            "pillar" => spec.pillar = fields::read(value, line)?,
+            "legs" => spec.legs = if value == "none" { None } else { Some(fields::read(value, line)?) },
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
             "import" => spec.import = fields::read(value, line)?,
             "bricks" => spec.bricks = std::sync::Arc::new(crate::bricks::read(value).map_err(|why| ReadError::Bricks { line, why })?),
@@ -384,8 +394,12 @@ mosaic = {values}
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
+                pillar: crate::pillar::Pillar::default(),
+                legs: Some(crate::spec::Legs { ground: -3.5, impost: true, plinth: 4, column: Some(crate::pillar::Order::Ionic) }),
                 bricks: Default::default(),
             },
+            // a pillar, every setting off its default
+            Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, turns: 5, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
             // a Bricks form, its bricks on one line
             Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
@@ -589,6 +603,9 @@ stones = 6.5,1.5,0.25,99
             glass: None,
             // (nor bricks, but for a Bricks form)
             bricks: Default::default(),
+            // (nor a pillar's settings, but for a pillar, nor legs)
+            pillar: crate::pillar::Pillar::default(),
+            legs: None,
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
         assert_eq!(spec_text(&spec), text);
