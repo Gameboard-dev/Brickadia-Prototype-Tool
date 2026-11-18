@@ -25,6 +25,7 @@ pub mod panel;
 pub mod places;
 pub mod ruler;
 pub mod send;
+pub mod settings;
 pub mod state;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
@@ -245,6 +246,8 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
+    // (and the tooltip switch, for the same reason: see `settings`; anything but "off" is on, so a damaged line leaves the tooltips showing)
+    state.tooltips = settings::load().get("tooltips") != Some("off");
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
     let mut leg: Option<(Vec3, Vec3, f64)> = None;
@@ -300,7 +303,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
         // handles take the mouse before the camera does
         for event in frame.events.iter_mut() {
             match event {
-                // Alt + right click on a point that was added takes it off again
+                // Alt + right click on a touch of a lawn's brush takes it off again (no other form has added points)
                 Event::MousePress { button: MouseButton::Right, position, modifiers, handled, .. } if !*handled && modifiers.alt => {
                     if let Ok(Some(hit)) = pick(&context, &camera, *position, &handle_mesh, Cull::Back) {
                         if let Some((Handle::Pull(which), _)) = shown_handles.get(hit.instance_id as usize) {
@@ -356,14 +359,19 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         if let Ok(Some(hit)) = hit {
                             let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()));
                             if let Some(form) = form {
-                                // With Alt, on the form being edited: a new
-                                // point is added there, and dragged from there.
+                                // With Alt, on the form being edited: on grass,
+                                // a touch of the brush is made there, and dragged
+                                // from there. On any other form nothing happens,
+                                // not even a move: Alt + click once added a point
+                                // to any form to pull it out of shape, which was
+                                // removed because it gave bad results everywhere
+                                // but the lawn's terrain, and a click that moved
+                                // the form instead would be a surprise.
                                 // (Alt, and Shift for marking forms: Shift is what
                                 // every other program picks several things with,
                                 // and it was taken here by the adding of points)
-                                let added = if modifiers.alt && form == 0 { state.add_pull(d(hit.position)) } else { None };
-                                if let Some(pull) = added {
-                                    dragging = Some(pull);
+                                if modifiers.alt && form == 0 {
+                                    dragging = state.add_pull(d(hit.position));
                                 } else if modifiers.shift && form > 0 {
                                     // with Shift, another form is picked as well as the one being edited, or let go
                                     state.toggle_pick(form - 1);
@@ -381,15 +389,17 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 }
                 Event::MouseMotion { position, modifiers, handled, .. } if dragging.is_some() => {
                     state.lift = modifiers.ctrl || modifiers.command;
-                    // Ctrl and not Shift: a press with Shift on the form being
-                    // edited adds a point to pull it by, so a drag begun with
-                    // Shift held never moved the form at all.
-                    state.merge = modifiers.ctrl || modifiers.command;
+                    // Ctrl stacks a moved form on what is in its way, where
+                    // without it the form goes into it and is joined. (Ctrl
+                    // and not Shift: Shift picks forms.)
+                    state.stack = modifiers.ctrl || modifiers.command;
                     let (origin, dir) = (camera.position_at_pixel(*position), camera.view_direction_at_pixel(*position));
                     state.drag(dragging.unwrap(), d(origin), d(dir), d(camera.view_direction()));
                     *handled = true;
                 }
                 Event::MouseRelease { button: MouseButton::Left, .. } => {
+                    // (a touch of the lawn's brush just made is let go of: taken hold of again, it is dragged by its dot)
+                    state.held_touch = None;
                     // a form only moved is the same form: there is no better fit to look for
                     if let (Some(handle), true) = (dragging.take().filter(|h| !matches!(h, Handle::Move | Handle::Slide(_) | Handle::Spin(_))), state.auto_best) {
                         state.snap_best(Some(handle));

@@ -145,17 +145,27 @@ pub enum Cut {
 }
 
 /// What a brush does to grass's ground.
+///
+/// There were three: Push up, Push down and Flatten, the first two each
+/// with an intensity set on a slider before the click. The user made the
+/// two pushes one mode, which raises or lowers the ground by which way
+/// the mouse is dragged. A touch is saved as it was: its height, positive
+/// to raise and negative to lower, is the amount Push up and Push down
+/// kept there, so no save changes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
-    Up,
-    Down,
+    /// A touch made at height 0 where the grass is clicked, and raised
+    /// or lowered there as far as the mouse is dragged up or down (see
+    /// [`State::held_touch`]).
+    Elevation,
+    /// A touch that brings the ground to the height it has where it was
+    /// clicked.
     Flatten,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Brush {
     pub range: f64,
-    pub amount: f64,
     pub action: Action,
     /// whether a touch does all it does out to a narrow band at its edge (see `brickloft_core::tree::Sculpt`)
     pub sharp: bool,
@@ -172,13 +182,14 @@ pub use brickloft_core::spec::SHARP;
 impl Brush {
     /// What a touch made with this brush is kept as, in the place an
     /// added point keeps how far it was pulled: its range, what it does
-    /// (see [`FLATTENS`]), and its amount, or for a flattening touch the
-    /// `level` it flattens to.
+    /// (see [`FLATTENS`]), and `level`: for Elevation how far it raises
+    /// the ground (below 0, lowers it), for Flatten the height it
+    /// flattens to. A raising touch is kept as Push up kept one, and a
+    /// lowering one as Push down did.
     pub fn touch(&self, level: f64) -> DVec3 {
         let edge = if self.sharp { SHARP } else { 0.0 };
         match self.action {
-            Action::Up => DVec3::new(self.range, edge, self.amount),
-            Action::Down => DVec3::new(self.range, edge, -self.amount),
+            Action::Elevation => DVec3::new(self.range, edge, level),
             Action::Flatten => DVec3::new(self.range, edge + FLATTENS, level),
         }
     }
@@ -453,6 +464,13 @@ fn lay_line(spec: &mut Spec) -> bool {
         if kind != Kind::Cherry {
             spec.closed = false;
         }
+    }
+    // Only grass has added points, the touches of its brush: a lawn made
+    // a hedge or reeds loses them, as any other plant does. (They once
+    // bent a hedge's or reeds' line. Added points were taken off every
+    // form but the lawn, because they gave bad results everywhere else,
+    // and a save of another form with any is refused.)
+    if kind != Kind::Grass {
         spec.pulls.clear();
     }
     spec.stretch = DVec3::ONE;
@@ -476,11 +494,8 @@ fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
     spec.depth = 3;
     // (from one kind that lies along a line to another, the line is kept)
     spec.stretch = DVec3::ONE;
-    // (A hedge's added points bend its line, and a bend that reaches
-    // only 8 along it, as a curve's starts out, is a kink in a hedge
-    // 12 thick: it starts at 40, a few thicknesses each way. The other
-    // kinds go back to what every form starts with.)
-    spec.pull_reach = if kind == Kind::Hedge { 40.0 } else { Spec::default().pull_reach };
+    // (the range a lawn's touch saved without one is given: what every form starts with)
+    spec.pull_reach = Spec::default().pull_reach;
     lay_line(spec);
 }
 
@@ -505,8 +520,10 @@ pub enum Handle {
     Move,
     /// moves the whole form along x, y or z alone: one of its three arrows
     Slide(usize),
-    /// a point added to a curve with Alt + click, which pulls the curve
-    /// out of shape where it was added
+    /// A touch of the brush on a lawn's ground, made with Alt + click
+    /// (see [`State::add_pull`]). Grass alone has them: points added to
+    /// any other form with Alt + click, which pulled it out of shape, were
+    /// removed because they gave bad results everywhere else.
     Pull(usize),
     /// one of the three rings, which turn the form's own grid about x, y or z
     Spin(usize),
@@ -605,6 +622,10 @@ pub struct State {
     pub claude_on: bool,
     /// where the editor is listening for Claude, or why it is not
     pub claude_note: String,
+    /// Whether the panel explains a setting when the pointer rests on it,
+    /// and shows its "?". Remembered on this computer (see `settings`),
+    /// and set from there when the program starts; on to begin with.
+    pub tooltips: bool,
     /// where the camera is and which way it looks (a direction of length
     /// one), in microbricks of the world: kept current by the frame loop,
     /// which owns the camera, for whoever asks from outside it
@@ -655,9 +676,16 @@ pub struct State {
     /// after each drag, move what was dragged to the best fit nearby
     pub auto_best: bool,
     /// The brush grass's ground is shaped with (see
-    /// `brickloft_core::tree::Sculpt`): how far it reaches, how much it
-    /// pushes, and what it does. Alt + click touches the ground with it.
+    /// `brickloft_core::tree::Sculpt`): how far it reaches and what it
+    /// does. Alt + click touches the ground with it.
     pub brush: Brush,
+    /// A touch of Elevation just made, while the mouse button is still
+    /// down: its number, and how far above its foot the grass was clicked.
+    /// It is raised or lowered by how far the cursor has risen or fallen
+    /// from there, and starts at 0 (see `drag_alone`). Forgotten when the
+    /// button is let go (`lib.rs`): after that the touch is dragged by its
+    /// dot, which stands at its height.
+    pub held_touch: Option<(usize, f64)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -677,13 +705,16 @@ pub struct State {
     built_from: Option<Spec>,
     /// whether a dot, a form or a slider is being dragged this frame
     pub busy: bool,
-    /// whether Ctrl is held during a drag: a point added to a circle then
-    /// moves straight out of the circle's plane instead of within it
+    /// whether Ctrl is held while the grass brush is held down: the touch
+    /// is then a stroke, made again wherever the cursor goes
     pub lift: bool,
-    /// Whether Ctrl is held during a drag. A form moved then goes where
-    /// it is dragged, into other forms if that is where, and is not set
-    /// down clear of them: the two are to be one build.
-    pub merge: bool,
+    /// Whether Ctrl is held during a drag. A form moved then comes to rest
+    /// on top of or beside the forms in its way, and is not joined to them.
+    /// Without it a form goes where it is dragged, into other forms if that
+    /// is where, and is joined to them by a smooth union (see
+    /// [`SMOOTH_BLEND`]). The user asked for joining to be the usual and
+    /// stacking the asked-for (2026-11-18).
+    pub stack: bool,
     /// the blend of the form being edited, and whether it is taken away
     /// from the forms it joins, when the view was last told of them: a
     /// change of either builds nothing (see `refresh`)
@@ -849,8 +880,19 @@ pub const GIZMO: f64 = 0.1;
 /// see `State::drag_alone`.
 const EDGE_ON: f64 = 0.3;
 
-/// How far from a dragged dot others go with it, in reaches of an added point.
-const FOLLOW_REACH: f64 = 3.0;
+/// How far from a dragged dot others go with it, in microbricks: three
+/// times the reach every form's added points started with, which is what
+/// it was measured in while every form took added points. They were
+/// removed from every form but grass, whose touches neither follow nor
+/// are followed, so the reach is a length of its own now.
+const FOLLOW_REACH: f64 = 24.0;
+
+/// The blend a form starts at when it is moved or grown into another, in
+/// microbricks along each (see `brickloft_core::blend`): a rounded join
+/// that can be seen, where 0 was a sharp crease that looked like two forms
+/// pushed together, and well under the 6 at most, which swallows a small
+/// form's detail into the fillet.
+pub const SMOOTH_BLEND: f64 = 2.0;
 
 /// How many changes can be undone. Each is a few hundred bytes.
 const HISTORY: usize = 200;
@@ -879,6 +921,7 @@ impl State {
             alert: None,
             deleting: None,
             claude_on: false,
+            tooltips: true,
             claude_note: String::new(),
             camera_at: ([0.0; 3], [1.0, 0.0, 0.0]),
             flight: std::collections::VecDeque::new(),
@@ -898,7 +941,8 @@ impl State {
             bounds: None,
             floor_gap: 0.0,
             auto_best: false,
-            brush: Brush { range: 24.0, amount: 8.0, action: Action::Up, sharp: false },
+            brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
+            held_touch: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -911,7 +955,7 @@ impl State {
             built_from: None,
             busy: false,
             lift: false,
-            merge: false,
+            stack: false,
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
             moving: false,
@@ -1074,34 +1118,37 @@ impl State {
         way_out(&mine, self.place, &taken, by)
     }
 
-    /// Move the other forms out of the way of the one being edited, where
-    /// reshaping it has grown it into them.
+    /// Join the form being edited to the forms on its grid that it now
+    /// overlaps, by a smooth union, or let it go of them if it overlaps
+    /// none. Called after it is moved, or rebuilt after being reshaped.
     ///
-    /// Each form it now touches goes to the nearest place, up or to a side,
-    /// that is clear of it and of every form already settled; the ones it
-    /// does not touch are settled first, so that a form pushed aside goes
-    /// round them and not into them.
-    fn push_others(&mut self) {
-        // (a form joined to others on purpose pushes none of them, and none of them is pushed out of it)
-        if self.others.is_empty() || self.joined() {
+    /// The other forms stay where they are. They were once pushed out of
+    /// the way, up or to a side, and the user found a workspace that
+    /// rearranged itself behind their back no help (2026-11-18). The game
+    /// refuses a brick whose box overlaps another's, so two forms that
+    /// overlap must be one build: joined. A join it already had keeps its
+    /// blend; a new one starts at [`SMOOTH_BLEND`]. `lean` is the way the
+    /// form was moving, for `settle_joins`; `moved` says whether it was
+    /// moved, or only rebuilt.
+    ///
+    /// Rebuilt in place, it is joined only where it overlaps a form not
+    /// joined already: one that is joined is part of a join with it
+    /// already (as when a saved workspace is opened), and taking a new
+    /// blend for that would move the forms of a join someone set up.
+    fn join_where_touching(&mut self, lean: [i32; 3], moved: bool) {
+        if self.others.is_empty() {
             return;
         }
-        let shares: Vec<bool> = self.others.iter().map(|o| o.spec.blend.is_none() && self.in_my_way(&o.spec)).collect();
-        let mut settled = vec![Standing::new(&self.built.bricks, self.place)];
-        // (most rebuilds touch nothing, and then there is nothing more to do)
-        if !self.others.iter().zip(&shares).any(|(o, shares)| *shares && settled[0].meets(cells_of(&o.built.bricks), o.place)) {
-            return;
+        let mine = Standing::new(&self.built.bricks, self.place);
+        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && mine.meets(cells_of(&o.built.bricks), o.place)).map(|o| o.spec.blend.is_some()).collect();
+        let was = self.spec.blend;
+        if met.is_empty() {
+            self.spec.blend = None;
+        } else if moved || met.iter().any(|joined| !joined) {
+            self.spec.blend = Some(was.unwrap_or(SMOOTH_BLEND));
+            self.settle_joins(lean);
         }
-        let touched: Vec<bool> = self.others.iter().zip(&shares).map(|(o, shares)| *shares && settled[0].meets(cells_of(&o.built.bricks), o.place)).collect();
-        for ((other, _), _) in self.others.iter().zip(&touched).zip(&shares).filter(|((_, t), shares)| !**t && **shares) {
-            settled.push(Standing::new(&other.built.bricks, other.place));
-        }
-        for (other, _) in self.others.iter_mut().zip(&touched).filter(|(_, t)| **t) {
-            let mine: Vec<[i32; 3]> = cells_of(&other.built.bricks).collect();
-            if let Some(by) = way_out(&mine, other.place, &settled, [0; 3]) {
-                other.place = [other.place[0] + by[0], other.place[1] + by[1], other.place[2] + by[2]];
-            }
-            settled.push(Standing::new(&other.built.bricks, other.place));
+        if self.spec.blend != was {
             self.scene += 1;
         }
     }
@@ -1585,7 +1632,7 @@ impl State {
 
     /// Every brick in the workspace, with its colour and its form.
     ///
-    /// Forms joined on purpose (see `merge`) overlap, and the game refuses
+    /// Forms joined (see `join_where_touching`) overlap, and the game refuses
     /// a brick whose box overlaps another's. They are made one build by
     /// `brickloft_core::blend::union`: fitted afresh where their surfaces
     /// meet, as a smooth union with the joined form's blend, and cut back
@@ -2266,7 +2313,7 @@ impl State {
                                 self.bounds = bounds_of(&built);
                                 self.built = built;
                                 self.problem = None;
-                                self.push_others();
+                                self.join_where_touching([0; 3], false);
                             }
                             Err(e) => self.problem = Some(e),
                         }
@@ -2350,7 +2397,7 @@ impl State {
                 self.bounds = bounds_of(&built);
                 self.built = built;
                 self.problem = None;
-                self.push_others();
+                self.join_where_touching([0; 3], false);
             }
             // keep showing the last good build under the message
             Err(e) => self.problem = Some(e),
@@ -2478,9 +2525,6 @@ impl State {
             let turned = first + back(*p - first);
             *p = DVec3::new(snap(turned.x), first.y, snap(turned.z));
         }
-        for (at, by) in self.spec.pulls.iter_mut() {
-            (*at, *by) = (first + back(*at - first), back(*by));
-        }
         // a grid of its own, unless it has one to itself already
         if self.others.iter().any(|o| o.spec.on_grid == self.spec.on_grid) {
             self.spec.on_grid = self.next_grid();
@@ -2521,10 +2565,8 @@ impl State {
     fn dots(&self) -> Vec<(Handle, DVec3)> {
         let p = &self.spec.points;
         let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().map(|(i, q)| (Handle::Point(i), *q)).collect();
-        // an added point is shown where it has pulled the curve to
-        // (a touch on grass's ground is shown on the ground as that touch left it at its middle: for a push, as high as it pushed)
-        let grass = self.is_grass();
-        all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), if grass { *at + DVec3::Z * by.z } else { *at + *by })));
+        // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
+        all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
         match self.form {
             _ if p.is_empty() => {}
@@ -2658,10 +2700,8 @@ impl State {
         if self.others.iter().any(|o| o.spec.on_grid == on && !o.picked) {
             let mut units = (gone * 2.0).round() as i32;
             let goes = |o: &Item| o.spec.on_grid == on && o.picked;
-            if self.merge {
-                // (joined with the blend it had if it was joined already, and a sharp crease if not)
-                self.spec.blend = Some(self.spec.blend.unwrap_or(0.0));
-            } else {
+            // (into the forms in the way unless Ctrl stacks: then as far as none of them meets a form that stays)
+            if self.stack {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
                 let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none()).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
                 let moved: Vec<(&[CellBrick], [i32; 3])> = std::iter::once((&self.built.bricks[..], self.place, self.spec.blend)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built.bricks[..], o.place, o.spec.blend))).filter(|m| m.2.is_none()).map(|m| (m.0, m.1)).collect();
@@ -2685,11 +2725,13 @@ impl State {
             for other in self.others.iter_mut().filter(|o| goes(o)) {
                 other.place[axis] = (other.place[axis] + units).clamp(-limit, limit);
             }
-            // (a whole microbrick at a time once joined, as in `move_by`)
-            if self.merge {
+            // (joined to what it now overlaps, a whole microbrick at a time, as in `move_by`; stacked, joined to nothing)
+            if self.stack {
+                self.spec.blend = None;
+            } else {
                 let mut lean = [0; 3];
                 lean[axis] = -units;
-                self.settle_joins(lean);
+                self.join_where_touching(lean, true);
             }
             self.scene += 1;
             let mut held = held;
@@ -2791,24 +2833,26 @@ impl State {
         self.grab.is_some()
     }
 
-    /// Move the form being edited by so many units, short of any other form
-    /// in the way; `held` is the point of it the drag has hold of.
+    /// Move the form being edited by so many units; `held` is the point of
+    /// it the drag has hold of. Into the forms in the way, and joined to
+    /// them; or with Ctrl, onto them or beside them and not joined.
     fn move_by(&mut self, by: [i32; 3], held: DVec3) {
-        // not into another form: onto it or beside it, unless Ctrl says into it
-        let Some(by) = (if self.merge { Some(by) } else { self.clear_of_others(by) }) else { return };
+        let Some(by) = (if self.stack { self.clear_of_others(by) } else { Some(by) }) else { return };
         if by == [0; 3] {
             return;
         }
-        // (joined with the blend it had if it was joined already, and a sharp crease if not)
-        self.spec.blend = self.merge.then(|| self.spec.blend.unwrap_or(0.0));
         let limit = (HANDLE_LIMIT * 2.0) as i32;
         let from = self.place;
         self.place = [0, 1, 2].map(|k| (self.place[k] + by[k]).clamp(-limit, limit));
-        // A joined form goes a whole microbrick at a time, to stay on the
-        // cells of the form it joins: an odd unit short of the pointer
-        // here, and the rest when the pointer has gone another unit.
-        if self.merge {
-            self.settle_joins(by.map(|v| -v));
+        // Stacked, it is clear of them and joined to none. Otherwise joined
+        // to what it now overlaps; and a joined form goes a whole
+        // microbrick at a time, to stay on the cells of the form it joins:
+        // an odd unit short of the pointer here, and the rest when the
+        // pointer has gone another unit.
+        if self.stack {
+            self.spec.blend = None;
+        } else {
+            self.join_where_touching(by.map(|v| -v), true);
         }
         let by = [0, 1, 2].map(|k| self.place[k] - from[k]);
         self.scene += 1;
@@ -2821,7 +2865,7 @@ impl State {
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
         let place = |state: &State| match handle {
             Handle::Point(i) => state.spec.points.get(i).copied(),
-            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| if state.is_grass() { *at + DVec3::Z * by.z } else { *at + *by }),
+            Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),
             _ => None,
         };
         if let Handle::Spin(axis) = handle {
@@ -2874,68 +2918,32 @@ impl State {
         // The dots near the one dragged go with it, by less the further off
         // they are, and by `follow` of its own movement at most: a run of
         // points is then moved as a shape, not one point at a time out of a
-        // line the others still hold. Added points follow whichever dot is
-        // dragged; the form's own dots follow only one another, since an
-        // added point is there to change the form's outline and not where
-        // the form is: a circle's middle stays put when its rim is pulled.
+        // line the others still hold. A lawn's touches, the only added
+        // points, neither follow nor are followed: each is a touch of the
+        // brush of its own.
         let (Some(before), Some(after)) = (before, place(self)) else { return };
         let moved = after - before;
         if self.follow <= 0.0 || moved == DVec3::ZERO {
             return;
         }
-        // (A plant's dots are the ends and bends of its line, set where they
-        // are wanted, and its reach of added points starts large for a
-        // hedge: scaled by that, a hedge's ends came along when its middle
-        // dot was dragged. They follow as far as any form's do at the start.)
-        let reach = FOLLOW_REACH * if self.form == Menu::Plant { Spec::default().pull_reach } else { self.spec.pull_reach.max(1.0) };
+        // (Once three times the form's own reach of added points. A plant
+        // was held to what that reach starts at, so that a hedge's ends did
+        // not come along when its middle dot was dragged; with added points
+        // gone from all but grass, every form is.)
+        let reach = FOLLOW_REACH;
         let share = |at: DVec3| {
             let d = at.distance(before);
             if d < reach { self.follow * 0.5 * (1.0 + (std::f64::consts::PI * d / reach).cos()) } else { 0.0 }
         };
         let on_grid = |v: f64| if self.fine_snap { snap(v) } else { v.floor() + 0.5 };
-        let points: Vec<DVec3> = self.spec.points.iter().enumerate().map(|(j, p)| if handle == Handle::Point(j) || matches!(handle, Handle::Pull(_)) { *p } else { (*p + moved * share(*p)).map(on_grid) }).collect();
-        // (grass's are touches of a brush, each its own: none follows another)
-        let grass = self.is_grass();
-        let pulls: Vec<(DVec3, DVec3)> = self.spec.pulls.iter().enumerate().map(|(j, (at, by))| if handle == Handle::Pull(j) || grass { (*at, *by) } else { (*at, (*by + moved * share(*at + *by)).map(snap)) }).collect();
-        (self.spec.points, self.spec.pulls) = (points, pulls);
+        self.spec.points = self.spec.points.iter().enumerate().map(|(j, p)| if handle == Handle::Point(j) || matches!(handle, Handle::Pull(_)) { *p } else { (*p + moved * share(*p)).map(on_grid) }).collect();
     }
 
     /// [`State::drag`], for the one dot alone.
     fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
-        // A point added to a circle is dragged within the circle's plane, or
-        // with Ctrl held, straight out of it: never a little of both, since
-        // a curve pulled even slightly out of its plane can no longer be
-        // built as a flat band (see `brickloft_core::spec::pulled`), and a drag
-        // in the plane facing the eye is nearly always a little of both.
-        // Which of the two was once decided by how the plane was seen, face
-        // on or from the side; but a ring lying flat is usually looked at
-        // from somewhere between, and the point then went up when it was
-        // meant to go out. Only seen almost exactly edge on, where the
-        // cursor cannot pick a place in the plane, does it go out of it
-        // unasked.
-        if let (Handle::Pull(i), Menu::Circle, Lock::Free) = (handle, self.form, self.lock) {
-            let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
-            let axis = self.spec.plane.min(2);
-            let normal = DVec3::AXES[axis];
-            if self.lift || view.dot(normal).abs() < 0.15 {
-                let mut within = by;
-                within[axis] = 0.0;
-                let foot = from + within + self.standing();
-                let Some(t) = along_line(foot, normal, origin, dir) else { return };
-                self.spec.pulls[i].1 = within + normal * snap(t);
-                return;
-            }
-            // face on: in the plane, as if the plane's axis were locked
-            let (was, kept) = (self.lock, by[axis]);
-            self.lock = Lock::Axis(axis);
-            self.drag_alone(handle, origin, dir, view);
-            self.lock = was;
-            self.spec.pulls[i].1[axis] = kept;
-            return;
-        }
         // A touch on grass's ground is dragged straight up and down, which
-        // changes how much it pushes, or the height it flattens to. Where
-        // it is and how far it reaches stay as they are.
+        // changes how far it raises or lowers the ground, or the height it
+        // flattens to. Where it is and how far it reaches stay as they are.
         if let (Handle::Pull(i), true) = (handle, self.is_grass()) {
             let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
             // With Ctrl held it is a stroke: the brush is dragged over
@@ -2960,8 +2968,16 @@ impl State {
                 return;
             }
             let Some(up) = along_line(from + self.standing(), DVec3::Z, origin, dir) else { return };
+            // A touch of Elevation just made is held where the grass was
+            // clicked, not by its dot, which stands at its foot: it goes
+            // up or down by as far as the cursor has from the click. Taken
+            // from the dot, the first movement of the mouse would have
+            // raised the ground by the height of the grass clicked on,
+            // before the hand had gone either way. A dot taken hold of is
+            // where the cursor is, and is followed as it always was.
+            let grip = self.held_touch.filter(|(held, _)| *held == i).map_or(0.0, |(_, above)| above);
             let floor = from.z.floor() - from.z;
-            let amount = snap(up).clamp(-HANDLE_LIMIT, HANDLE_LIMIT);
+            let amount = snap(up - grip).clamp(-HANDLE_LIMIT, HANDLE_LIMIT);
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
@@ -3009,7 +3025,7 @@ impl State {
             return;
         }
         let normal = match (handle, self.lock) {
-            (Handle::Point(_) | Handle::Move | Handle::Pull(_), Lock::Axis(a)) => DVec3::AXES[a],
+            (Handle::Point(_) | Handle::Move, Lock::Axis(a)) => DVec3::AXES[a],
             _ => view,
         };
         // A plane seen nearly edge on is no good to drag in: the cursor's
@@ -3062,14 +3078,8 @@ impl State {
                 self.move_by(by, at);
             }
             Handle::Slide(_) | Handle::Spin(_) | Handle::Side(_) => unreachable!("answered above"),
-            Handle::Pull(i) => {
-                let Some(&(from, _)) = self.spec.pulls.get(i) else { return };
-                let mut by = DVec3::new(snap(hit.x - from.x), snap(hit.y - from.y), snap(hit.z - from.z));
-                if let Lock::Axis(a) = self.lock {
-                    by[a] = 0.0; // kept in the curve's own plane
-                }
-                self.spec.pulls[i].1 = by;
-            }
+            // (a lawn's touch is answered above too; no other form has added points to drag)
+            Handle::Pull(_) => {}
             Handle::Radius => match self.form {
                 Menu::Plant => {
                     let (foot, across) = self.tree_middle();
@@ -3105,70 +3115,50 @@ impl State {
         }
     }
 
-    /// Whether points can be added to the form to pull it out of shape
-    /// (Alt + click).
+    /// Whether Alt + click adds a point to the form: on grass, a touch of
+    /// the brush on its ground. No other form takes one.
+    ///
+    /// Every curve, a sphere, a pyramid, a cube, a revolve, a hedge and
+    /// reeds once took points added with Alt + click and dragged to pull
+    /// the form out of shape. That was removed at the user's word, because
+    /// it gave bad results on the sphere and every other form; the lawn's
+    /// terrain is the one place it shapes well, as touches of a brush.
     pub fn can_pull(&self) -> bool {
-        match self.form {
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => true,
-            // (but a tree, which is grown and not drawn; a hedge and reeds are bent by them as a curve is, and grass's ground is raised)
-            Menu::Plant => brickloft_core::tree::Tree::lies_along(self.spec.tree.kind),
-            // (nor a maze, whose walls are where its cells are)
-            // (nor furniture, which is boards: there is no curve in it to pull)
-            // (nor a mesh, which is what its file says it is)
-            Menu::Maze | Menu::Furniture | Menu::Imported => false,
-        }
+        self.is_grass()
     }
 
-    /// Add a point to the curve nearest `at`, a place in the view (where a
-    /// brick was clicked), to be dragged from there. Returns its handle, or
-    /// `None` if the form is not a curve or there are already enough.
-    ///
-    /// The point takes hold of the curve where it is added and moves that
-    /// part of it as it is dragged; the form's own points and sizes stay as
-    /// they were. A bump on a circle could be had by turning the circle into
-    /// a curve through many points, but then it would be a circle no longer:
-    /// its radius could not be changed, nor the bump taken off again.
+    /// Touch grass's ground with the brush where `at`, a place in the view
+    /// (where a brick was clicked), is over it, to be dragged from there.
+    /// Returns its handle, or `None` if the form is not grass (see
+    /// [`State::can_pull`]) or has as many touches as it may.
     pub fn add_pull(&mut self, at: DVec3) -> Option<Handle> {
-        if !self.can_pull() || self.spec.pulls.len() >= self.full_spec().most_pulls() {
+        if !self.can_pull() || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
             return None;
         }
-        // (where it was clicked, as it is in the form's own grid)
+        // (where it was clicked, as it is in the form's own grid: on the ground, under the click)
         let at = into_grid(&self.spec, at) - self.standing();
-        // On a curve, or a profile spun about an axis, the point takes hold
-        // of the curve as last built where it comes nearest the click. A
-        // sphere or a pyramid has no curve: the point takes hold of its
-        // surface where it was clicked. Either way the place is kept as it
-        // is in the form before any turn, as all the form's points are.
-        let nearest_on_curve = || self.built.path.iter().copied().min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)));
-        let on = match self.form {
-            Menu::Sphere | Menu::Pyramid => at,
-            // grass: where it was clicked, on the ground
-            Menu::Plant if self.is_grass() => DVec3::new(at.x.round(), at.y.round(), self.spec.points.first().map_or(0.0, |p| p.z)),
-            // (a cube is pulled where its curve, the outline it is pushed through, comes nearest; a hedge or reeds where its line does)
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Revolve | Menu::Cube | Menu::Plant => nearest_on_curve()?,
-            // (`can_pull` has said no to these)
-            Menu::Furniture | Menu::Maze | Menu::Imported => return None,
-        };
-        let on = brickloft_core::spec::Turn::of(&self.spec.snapped()).back(on);
-        if self.is_grass() {
-            // A touch of the brush as the panel has it. Flattening is to
-            // the height the ground has where it was touched, as it is
-            // in the games that have such a tool: touch a hilltop to make
-            // a terrace at its height, or the flat beside a hill to level
-            // the hill's foot.
-            let level = if self.brush.action == Action::Flatten { snap(brickloft_core::spec::grass_ground(&self.spec.snapped(), on)) } else { 0.0 };
-            self.spec.pulls.push((on, self.brush.touch(level)));
-            // The brush stays the brush: the panel's sliders set what the
-            // next touch will be, and change no touch already made. A
-            // touch just made, or one dragged, used to become the one the
-            // sliders changed, so widening the range for the next stroke
-            // widened the last one, which is not what a brush does. A
-            // touch is changed by the panel only when asked (see
-            // `panel::brush`).
-            self.touched = None;
-            return Some(Handle::Pull(self.spec.pulls.len() - 1));
-        }
-        self.spec.pulls.push((on, DVec3::ZERO));
+        let on = DVec3::new(at.x.round(), at.y.round(), self.spec.points.first().map_or(0.0, |p| p.z));
+        // (kept as it is in the form before any turn, as all the form's points are, and the click with it)
+        let turn = brickloft_core::spec::Turn::of(&self.spec.snapped());
+        let (on, clicked) = (turn.back(on), turn.back(at));
+        // A touch of the brush as the panel has it. Flattening is to the
+        // height the ground has where it was touched, as it is in the
+        // games that have such a tool: touch a hilltop to make a terrace
+        // at its height, or the flat beside a hill to level the hill's foot.
+        let level = if self.brush.action == Action::Flatten { snap(brickloft_core::spec::grass_ground(&self.spec.snapped(), on)) } else { 0.0 };
+        self.spec.pulls.push((on, self.brush.touch(level)));
+        // Elevation's touch starts at 0 and is dragged from where the
+        // grass was clicked, up to raise the ground or down to lower it.
+        // (A flattening touch is dragged by its dot, as it always was: it
+        // starts on the ground, where its dot is.)
+        self.held_touch = (self.brush.action == Action::Elevation).then_some((self.spec.pulls.len() - 1, clicked.z - on.z));
+        // The brush stays the brush: the panel's sliders set what the next
+        // touch will be, and change no touch already made. A touch just
+        // made, or one dragged, used to become the one the sliders changed,
+        // so widening the range for the next stroke widened the last one,
+        // which is not what a brush does. A touch is changed by the panel
+        // only when asked (see `panel::brush`).
+        self.touched = None;
         Some(Handle::Pull(self.spec.pulls.len() - 1))
     }
 
@@ -3177,10 +3167,13 @@ impl State {
         self.form == Menu::Plant && self.spec.tree.kind == brickloft_core::tree::Kind::Grass
     }
 
-    /// Take off one added point, by its number: Alt + right click on it.
+    /// Take off one touch of a lawn's brush, by its number: Alt + right
+    /// click on its dot. (No other form has added points to take off.)
     pub fn remove_pull_at(&mut self, which: usize) {
         if which < self.spec.pulls.len() {
             self.spec.pulls.remove(which);
+            // (a held touch's number would now name another)
+            self.held_touch = None;
         }
     }
 }
@@ -3389,7 +3382,7 @@ mod tests {
     }
 
     #[test]
-    fn reshaping_a_form_pushes_its_neighbour_away() {
+    fn reshaping_a_form_into_its_neighbour_joins_them_and_leaves_the_neighbour_where_it_was() {
         let mut state = State::new();
         state.form = Menu::Sphere;
         state.preset();
@@ -3402,115 +3395,49 @@ mod tests {
         state.add_form(ball.full_spec());
         state.refresh(|| 0.0);
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
-        assert!(!overlap(&state));
+        assert!(!overlap(&state) && !state.joined());
         let (was, bricks) = (state.others[0].place, state.others[0].built.bricks.clone());
-        // grown until it would swallow half of the other
+        // grown until it would swallow half of the other: the other stays put, whole, and the two are joined by a smooth union
         state.spec.radius = 12.5;
         assert!(state.refresh(|| 0.0));
-        assert!(!overlap(&state), "the two overlap");
-        let other = &state.others[0];
-        assert_ne!(other.place, was, "the other form did not move");
-        // moved whole: only where it stands has changed
-        assert_eq!(other.built.bricks, bricks);
+        assert!(overlap(&state) && state.spec.blend == Some(SMOOTH_BLEND));
+        assert_eq!((state.others[0].place, &state.others[0].built.bricks), (was, &bricks), "the other form moved or changed");
+        // shrunk clear of it again, the join is let go
+        state.spec.radius = 4.5;
+        assert!(state.refresh(|| 0.0));
+        assert!(!overlap(&state) && !state.joined());
     }
 
+    /// Alt + click on any form but grass adds no point, and leaves the
+    /// form as it was: added points were removed from every form but the
+    /// lawn's terrain, because they gave bad results there.
     #[test]
-    fn a_point_added_to_a_circle_pulls_it_out_of_shape_there() {
+    fn alt_click_adds_a_point_to_no_form_but_grass() {
+        use brickloft_core::tree::Kind;
         let mut state = State::new();
-        state.form = Menu::Circle;
-        state.preset();
-        state.refresh(|| 0.0);
-        let (radius, centre) = (state.spec.radius, state.spec.points[0]);
-        // which way the circle faces, and a direction out from its middle within its plane
-        let across = state.spec.plane.min(2);
-        let (normal, out) = (DVec3::AXES[across], state.radius_dir());
-        let far = |state: &State, way: DVec3| {
-            let (lo, hi) = state.bounds.unwrap();
-            (0..3).map(|k| if way[k] > 0.5 { hi[k] as f64 } else if way[k] < -0.5 { -lo[k] as f64 } else { 0.0 }).sum::<f64>()
-        };
-        let (out_before, up_before) = (far(&state, out), far(&state, normal));
-        // clicked a little off the circle, and off its plane: the point lands on the curve
-        let handle = state.add_pull(centre + out * (radius + 0.8) + normal * 0.6).unwrap();
-        assert_eq!(handle, Handle::Pull(0));
-        let held = state.spec.pulls[0].0;
-        assert!((held - (centre + out * radius)).length() < 1.0, "held at {held:?}");
-        assert_eq!(state.handles().iter().find(|h| h.0 == handle).unwrap().1, held);
-        // Seen face on and dragged five cells outwards, with the cursor's
-        // ray a little askew: it moves in the plane and not out of it.
-        let target = held + out * 5.0;
-        let askew = (normal + out * 0.05).normalize();
-        state.drag(handle, target - askew * 80.0, askew, normal);
-        let by = state.spec.pulls[0].1;
-        assert!((by.dot(out) - 5.0).abs() <= 0.5 && by[across] == 0.0, "pulled by {by:?}");
-        assert!(state.refresh(|| 0.0));
-        assert!(state.problem.is_none(), "{:?}", state.problem);
-        assert!(far(&state, out) >= out_before + 4.0, "it did not grow outwards");
-        assert_eq!(far(&state, normal), up_before, "it left its plane");
-        // Seen from well to one side, it still moves in the plane: a ring
-        // lying flat is mostly looked at from above and to one side.
-        let slanted = (normal * 0.4 + out * 0.9).normalize();
-        let further = held + out * 7.0;
-        state.drag(handle, further - slanted * 80.0, slanted, slanted);
-        assert!((state.spec.pulls[0].1.dot(out) - 7.0).abs() <= 0.5 && state.spec.pulls[0].1[across] == 0.0, "pulled by {:?}", state.spec.pulls[0].1);
-        state.spec.pulls[0].1 = by;
-        // With Ctrl held, the same point goes straight out of the plane
-        // and keeps what it had within it.
-        state.lift = true;
-        let at = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
-        let side = normal.cross(out).normalize();
-        let eye = at - side * 80.0;
-        state.drag(handle, eye, (at + normal * 3.0 + out * 0.4 - eye).normalize(), side);
-        let lifted = state.spec.pulls[0].1;
-        assert!((lifted[across] - 3.0).abs() <= 0.5 && (lifted.dot(out) - by.dot(out)).abs() < 1e-9, "pulled by {lifted:?}");
-        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-        assert!(far(&state, normal) >= up_before + 2.0, "it did not rise out of its plane");
-        // Further than the circle is wide, both ways: an added point is not
-        // held within the circle's own size.
-        for lift in [4.0, 9.0, 20.0, 45.0] {
-            let at = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
-            let eye = at - side * 80.0;
-            let target = centre + out * radius + by + normal * lift;
-            state.drag(handle, eye, (target - eye).normalize(), side);
-            assert!((state.spec.pulls[0].1[across] - lift).abs() <= 0.5, "asked for {lift}, got {:?}", state.spec.pulls[0].1);
-            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-            assert!(far(&state, normal) >= up_before + lift - 2.0, "lifted {lift}, the bricks reach {}", far(&state, normal));
+        for form in [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Bezier, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Furniture, Menu::Maze] {
+            state.form = form;
+            state.preset();
+            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{form:?}: {:?}", state.problem);
+            let (spec, bricks) = (state.spec.clone(), state.built.bricks.clone());
+            // clicked where its first dot is
+            let on = state.spec.points[0] + state.standing();
+            assert!(!state.can_pull() && state.add_pull(on).is_none(), "{form:?} took a point");
+            assert!(state.spec == spec && !state.refresh(|| 0.0) && state.built.bricks == bricks, "{form:?} changed");
         }
-        state.spec.pulls[0].1 = by;
-        state.lift = false;
-        for reach in [9.0, 20.0, 45.0] {
-            let target = held + out * reach;
-            state.drag(handle, target - askew * 80.0, askew, normal);
-            assert!((state.spec.pulls[0].1.dot(out) - reach).abs() <= 0.5, "asked for {reach}, got {:?}", state.spec.pulls[0].1);
-            assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-            assert!(far(&state, out) >= out_before + reach - 2.0, "pulled {reach}, the bricks reach {}", far(&state, out));
-        }
-        state.spec.pulls[0].1 = by;
-        state.refresh(|| 0.0);
-        let top_before = out_before;
-        // the circle is still a circle: its radius and centre are as they were
-        assert_eq!((state.spec.radius, state.spec.points[0]), (radius, centre));
-        // one of several is taken off by its number, and the others are left as they were
-        state.spec.pulls.push((held + DVec3::Z, DVec3::Z));
-        let first = state.spec.pulls[0];
-        state.remove_pull_at(1);
-        state.remove_pull_at(7);
-        assert_eq!(state.spec.pulls, vec![first]);
-        // taken off again, it is round again; and a solid has no such points
-        state.remove_pull_at(0);
-        state.refresh(|| 0.0);
-        assert_eq!(far(&state, out), top_before);
-        // a sphere takes a point where its surface is clicked, and bulges there
-        state.form = Menu::Sphere;
+        // a hedge and reeds, which a point once bent, take none either; grass takes a touch
+        state.form = Menu::Plant;
         state.preset();
-        state.refresh(|| 0.0);
-        let wide = state.bounds.unwrap().1[0];
-        let side = state.spec.points[0] + DVec3::X * state.spec.radius;
-        let handle = state.add_pull(side).unwrap();
-        assert_eq!(state.spec.pulls[0].0, side);
-        state.drag(handle, side + DVec3::new(4.0, -80.0, 0.0), DVec3::Y, DVec3::Y);
-        assert!((state.spec.pulls[0].1.x - 4.0).abs() <= 0.5);
-        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-        assert!(state.bounds.unwrap().1[0] >= wide + 2, "the sphere did not bulge");
+        for (kind, takes) in [(Kind::Hedge, false), (Kind::Reeds, false), (Kind::Oak, false), (Kind::Grass, true)] {
+            state.usual_tree(kind);
+            state.refresh(|| 0.0);
+            let on = state.spec.points[1.min(state.spec.points.len() - 1)] + state.standing();
+            assert_eq!((state.can_pull(), state.add_pull(on).is_some()), (takes, takes), "{kind:?}");
+            assert_eq!(state.spec.pulls.len(), takes as usize, "{kind:?}");
+        }
+        // and a lawn made a hedge loses its touches, which no other form may have
+        state.usual_tree(Kind::Hedge);
+        assert!(state.spec.pulls.is_empty());
     }
 
     #[test]
@@ -3562,11 +3489,6 @@ mod tests {
         assert!(rose[3] <= rose[2], "{rose:?}");
         assert!(state.spec.points.iter().all(|p| (p.z - 0.5).fract() == 0.0 && p.y == was[0].y), "{:?}", state.spec.points);
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
-        // an added point follows too
-        state.spec.points = was.clone();
-        state.spec.pulls = vec![(was[1] + DVec3::new(1.0, 0.0, 1.0), DVec3::ZERO)];
-        drag_up(&mut state, 6.0);
-        assert!(state.spec.pulls[0].1.z > 3.0 && state.spec.pulls[0].1.z <= 6.0, "{:?}", state.spec.pulls);
     }
 
     #[test]
@@ -3730,10 +3652,9 @@ mod tests {
         assert_eq!(state.spec.points[1].z, state.spec.points[0].z, "the dot left the ground");
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         assert!(long(&state).1 > before.1 + 20.0, "{:?}", long(&state));
-        // a point added to it bends it further, as it does a curve
+        // no point is added to it: only grass takes one
         let on = state.built.path[state.built.path.len() / 4];
-        let added = state.add_pull(on + state.standing()).expect("no point could be added to a hedge");
-        assert_eq!(added, Handle::Pull(0));
+        assert!(state.add_pull(on + state.standing()).is_none() && state.spec.pulls.is_empty());
         // a hedge given one point and a stretch, as MCP may give one: it is laid as long as the stretch says, with its ends as dots
         let old = Spec { form: Form::Tree, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, rise: Some(30.0), stretch: DVec3::new(6.0, 1.0, 1.0), tree: brickloft_core::tree::Tree::of(Kind::Hedge), ..Spec::default() };
         state.load_spec(old);
@@ -3742,12 +3663,17 @@ mod tests {
         state.usual_tree(Kind::Grass);
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let flat = state.bounds.unwrap().1[2];
-        // a touch of the brush where it is clicked: as wide and as strong as the brush is, and the ground is a hill there
+        // a touch of the brush where it is clicked: as wide as the brush is, at height 0, and raised as far as it is dragged up from the click
         // (a new lawn has cliffs at their middle setting, in the number a pine keeps its baubles in)
         assert_eq!(state.spec.tree.baubles, 2);
-        state.brush = Brush { range: 20.0, amount: 6.0, action: Action::Up, sharp: false };
-        let handle = state.add_pull(DVec3::new(10.5, 3.5, 2.0) + state.standing()).expect("grass could not be touched");
-        assert_eq!((state.spec.pulls[0].1, state.touched), (DVec3::new(20.0, 0.0, 6.0), None));
+        state.brush = Brush { range: 20.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+        let handle = state.add_pull(clicked).expect("grass could not be touched");
+        assert_eq!((state.spec.pulls[0].1, state.touched), (DVec3::new(20.0, 0.0, 0.0), None));
+        drag_from_click(&mut state, handle, clicked, 6.0);
+        assert_eq!(state.spec.pulls[0].1, DVec3::new(20.0, 0.0, 6.0));
+        // (the button let go: taken hold of again, the touch is dragged by its dot)
+        state.held_touch = None;
         // A sharp edge is the brush's, for touches still to be made: ticked, the touch already made is as it was, and the next has it (32 in its middle number, and 48 if it flattens).
         {
             let mut sharp = State::new();
@@ -3755,10 +3681,13 @@ mod tests {
             sharp.preset();
             sharp.usual_tree(Kind::Grass);
             sharp.refresh(|| 0.0);
-            sharp.brush = Brush { range: 12.0, amount: 9.0, action: Action::Up, sharp: false };
+            sharp.brush = Brush { range: 12.0, action: Action::Elevation, sharp: false };
+            // (each raised 9, as a drag up from the click raises it)
             sharp.add_pull(DVec3::new(-10.5, 0.5, 2.0) + sharp.standing()).unwrap();
+            sharp.spec.pulls[0].1.z = 9.0;
             sharp.brush.sharp = true;
             sharp.add_pull(DVec3::new(10.5, 0.5, 2.0) + sharp.standing()).unwrap();
+            sharp.spec.pulls[1].1.z = 9.0;
             sharp.brush.action = Action::Flatten;
             sharp.add_pull(DVec3::new(10.5, 0.5, 2.0) + sharp.standing()).unwrap();
             assert_eq!(sharp.spec.pulls.iter().map(|touch| (touch.1.x, touch.1.y)).collect::<Vec<_>>(), [(12.0, 0.0), (12.0, SHARP), (12.0, SHARP + FLATTENS)]);
@@ -3777,8 +3706,11 @@ mod tests {
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         assert!(state.bounds.unwrap().1[2] >= flat + 10, "{} high raised, {flat} flat", state.bounds.unwrap().1[2]);
         // pushed down beside it, a hollow in the hill; and flattened on its flank, a terrace at the height the flank had there
-        state.brush = Brush { range: 10.0, amount: 4.0, action: Action::Down, sharp: false };
-        state.add_pull(DVec3::new(16.5, 3.5, 2.0) + state.standing()).unwrap();
+        state.brush = Brush { range: 10.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(16.5, 3.5, 2.0) + state.standing();
+        let hollow = state.add_pull(clicked).unwrap();
+        drag_from_click(&mut state, hollow, clicked, -4.0);
+        state.held_touch = None;
         assert_eq!(state.spec.pulls[1].1, DVec3::new(10.0, 0.0, -4.0));
         state.brush.action = Action::Flatten;
         let flank = brickloft_core::spec::grass_ground(&state.spec, DVec3::new(2.0, 4.0, 0.5));
@@ -3786,8 +3718,10 @@ mod tests {
         assert!(flank > 2.0 && state.spec.pulls[2].1.y != 0.0 && (state.spec.pulls[2].1.z - flank).abs() <= 0.25, "{:?}, flank {flank}", state.spec.pulls[2]);
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         // a stroke: with Ctrl held, the cursor moved 30 cells along the ground leaves a row of the same touch, 0.4 of its range apart
-        state.brush = Brush { range: 10.0, amount: 3.0, action: Action::Up, sharp: false };
-        let begun = state.add_pull(DVec3::new(-20.5, -5.5, 2.0) + state.standing()).unwrap();
+        state.brush = Brush { range: 10.0, action: Action::Elevation, sharp: false };
+        let clicked = DVec3::new(-20.5, -5.5, 2.0) + state.standing();
+        let begun = state.add_pull(clicked).unwrap();
+        drag_from_click(&mut state, begun, clicked, 3.0);
         let had = state.spec.pulls.len();
         state.lift = true;
         for step in 1..=60 {
@@ -3795,12 +3729,16 @@ mod tests {
             state.drag(begun, over + DVec3::Z * 200.0, -DVec3::Z, -DVec3::Z);
         }
         state.lift = false;
+        state.held_touch = None;
         let stroke = &state.spec.pulls[had - 1..];
         assert!(stroke.len() >= 13 && stroke.len() <= 17, "{} touches in a stroke of 60", stroke.len());
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
-        // and a patch takes far more touches than a form takes added points, up to its own most
-        assert!(state.spec.pulls.len() > brickloft_core::spec::MOST_PULLS && state.full_spec().most_pulls() == brickloft_core::spec::MOST_TOUCHES);
+        // and a patch takes touches up to its own most
+        let had = state.spec.pulls.len();
+        state.spec.pulls.resize(brickloft_core::spec::MOST_TOUCHES, state.spec.pulls[0]);
+        assert!(state.add_pull(DVec3::new(0.5, 0.5, 2.0) + state.standing()).is_none());
+        state.spec.pulls.truncate(had);
         // the line's dots moved, the touches stay as they are
         let before = state.spec.pulls.clone();
         let end = state.handles()[2].1;
@@ -3810,6 +3748,65 @@ mod tests {
         // a kind that does not lie along a line has one dot again, and no added points
         state.usual_tree(Kind::Oak);
         assert_eq!((state.spec.points.len(), state.spec.pulls.len()), (1, 0));
+    }
+
+    /// The mouse dragged straight up or down from where the grass was
+    /// clicked (`clicked`, a place in the view), by `by`, while the button
+    /// is still down: seen from the side, the cursor's ray level with
+    /// where it is to be.
+    fn drag_from_click(state: &mut State, handle: Handle, clicked: DVec3, by: f64) {
+        let to = clicked + DVec3::Z * by;
+        let eye = DVec3::new(to.x, to.y - 300.0, to.z);
+        state.drag(handle, eye, (to - eye).normalize(), DVec3::Y);
+    }
+
+    /// Elevation, the one mode the lawn's brush raises and lowers the
+    /// ground with: a touch made at height 0, dragged down from where the
+    /// grass was clicked, lowers the ground there by as much, and dragged
+    /// up raises it. Saved as Push down and Push up saved one, with its
+    /// height negative or positive.
+    #[test]
+    fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
+        use brickloft_core::tree::Kind;
+        let mut state = State::new();
+        state.form = Menu::Plant;
+        state.preset();
+        state.usual_tree(Kind::Grass);
+        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+        let (lowest, highest) = state.bounds.unwrap();
+        let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
+        let flat = ground(&state);
+        state.brush = Brush { range: 14.0, action: Action::Elevation, sharp: false };
+        // clicked on the grass a cell and a half over the lawn's foot: a touch at height 0, which changes nothing
+        let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+        let handle = state.add_pull(clicked).unwrap();
+        assert_eq!(state.spec.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, 0.0))]);
+        assert_eq!(ground(&state), flat);
+        // the first small movement of the mouse is a small change, not the height of the grass clicked on
+        drag_from_click(&mut state, handle, clicked, 0.4);
+        assert!(state.spec.pulls[0].1.z.abs() <= 0.5, "{:?}", state.spec.pulls[0]);
+        // dragged down 5: the ground there is 5 lower, and the lawn's bricks go deeper than they did
+        drag_from_click(&mut state, handle, clicked, -5.0);
+        assert_eq!(state.spec.pulls[0].1, DVec3::new(14.0, 0.0, -5.0));
+        assert_eq!(ground(&state), flat - 5.0);
+        assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+        assert!(state.bounds.unwrap().0[2] < lowest[2], "the ground was not lowered: {:?} then {:?}", lowest, state.bounds.unwrap().0);
+        // and on up, still holding the button: 7 above where it was clicked raises the ground 7
+        drag_from_click(&mut state, handle, clicked, 7.0);
+        assert_eq!((state.spec.pulls[0].1.z, ground(&state)), (7.0, flat + 7.0));
+        assert!(state.refresh(|| 0.0) && state.bounds.unwrap().1[2] > highest[2]);
+        // saved as a push up is, and read back the same; lowered, as a push down is
+        let text = brickloft_core::report::spec_text(&state.full_spec());
+        assert!(text.contains("\npulls = 11,4,0.5 > 14,0,7\n"), "{text}");
+        state.spec.pulls[0].1.z = -5.0;
+        let lowered = brickloft_core::report::parse_spec(&brickloft_core::report::spec_text(&state.full_spec())).unwrap();
+        assert_eq!(lowered.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, -5.0))]);
+        // let go, and taken hold of again by its dot, it follows the dot
+        state.held_touch = None;
+        let dot = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
+        let eye = DVec3::new(dot.x, dot.y - 300.0, dot.z - 2.0);
+        state.drag(handle, eye, DVec3::Y, DVec3::Y);
+        assert_eq!(state.spec.pulls[0].1.z, -7.0);
     }
 
     #[test]
@@ -3891,7 +3888,7 @@ mod tests {
     }
 
     #[test]
-    fn a_form_moved_with_ctrl_goes_into_another_and_gives_up_the_room_they_share() {
+    fn a_form_moved_goes_into_another_and_gives_up_the_room_they_share_and_with_ctrl_stops_against_it() {
         let ball = |radius: f64| Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 0.0)], radius, ..Spec::default() };
         let mut state = State::new();
         state.load_spec(ball(8.0));
@@ -3902,15 +3899,16 @@ mod tests {
         let apart = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
         let boxes_meet = |all: &[Painted]| all.iter().enumerate().any(|(n, a)| all[n + 1..].iter().any(|b| a.2 != b.2 && (0..3).all(|k| 2 * a.0.min[k] + a.3[k] < 2 * (b.0.min[k] + b.0.ext[k]) + b.3[k] && 2 * b.0.min[k] + b.3[k] < 2 * (a.0.min[k] + a.0.ext[k]) + a.3[k])));
-        // without Ctrl it stops against the other
+        // with Ctrl it stops against the other
+        state.stack = true;
         state.move_by(apart, DVec3::ZERO);
         assert!(!overlap(&state) && !state.joined());
         let whole = state.painted().iter().filter(|b| b.2 == 0).count();
-        // with Ctrl it goes all the way in, most of the way to the other's middle
-        state.merge = true;
+        // without it, it goes all the way in, most of the way to the other's middle, and is joined by a smooth union
+        state.stack = false;
         let most = [0, 1, 2].map(|k| (state.others[0].place[k] - state.place[k]) * 2 / 3);
         state.move_by(most, DVec3::ZERO);
-        assert!(overlap(&state) && state.joined(), "it did not go in");
+        assert!(overlap(&state) && state.spec.blend == Some(SMOOTH_BLEND), "it did not go in");
         // no brick's box overlaps a brick of the other form, and the joined one has lost bricks but not all
         let all = state.painted();
         assert!(!boxes_meet(&all), "two forms' bricks share room");
@@ -3929,25 +3927,28 @@ mod tests {
         state.spec.radius = 9.0;
         state.refresh(|| 0.0);
         assert!(state.others[0].spec.blend.is_some() && Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place), "the joined form was pushed out");
-        // moved without Ctrl, it is set clear again
+        // moved with Ctrl, it is set clear again
         state.activate(0);
-        state.merge = false;
+        state.stack = true;
         state.move_by([2, 0, 0], DVec3::ZERO);
         assert!(!overlap(&state) && !state.joined());
         assert!(!boxes_meet(&state.painted()));
     }
 
-    /// A cube with a sphere moved into its corner with Ctrl held, the
-    /// sphere being edited, and the bricks of the two wherever they stand.
+    /// A cube with a sphere moved into its corner, the sphere being edited
+    /// and joined to it with a sharp crease, and the bricks of the two
+    /// wherever they stand.
     fn a_sphere_in_a_cube() -> State {
         let mut state = a_cube();
         state.add_form(Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, fill: true, ..Spec::default() });
         state.refresh(|| 0.0);
         state.record();
-        state.merge = true;
+        state.stack = false;
         let to = [0, 1, 2].map(|k| state.others[0].place[k] + [20, 8, 30][k] - state.place[k]);
         state.move_by(to, DVec3::ZERO);
-        state.merge = false;
+        // (a sharp crease, the least blend, which the tests of a join compare others with)
+        state.spec.blend = Some(0.0);
+        state.stack = true;
         state.record();
         state
     }
@@ -4037,7 +4038,7 @@ mod tests {
         let cube = state.others[0].place;
         let off = |state: &State| [0, 1, 2].map(|k| (state.place[k] - cube[k]).rem_euclid(2));
         // dragged with Ctrl to a place an odd unit off along x and z, it stops a unit short of the pointer on each
-        state.merge = true;
+        state.stack = false;
         let to = [0, 1, 2].map(|k| cube[k] + [21, 8, 31][k] - state.place[k]);
         state.move_by(to, DVec3::ZERO);
         assert_eq!((off(&state), [0, 1, 2].map(|k| state.place[k] - cube[k])), ([0; 3], [21 - to[0].signum(), 8, 31 - to[2].signum()]));
@@ -4048,7 +4049,7 @@ mod tests {
         assert_eq!(state.place, at);
         state.move_by([2, 0, -3], DVec3::ZERO);
         assert_eq!(state.place, [at[0] + 2, at[1], at[2] - 2]);
-        state.merge = false;
+        state.stack = true;
         // set half off by other means (a save from before, or Claude), it is settled when next looked at, and that is said
         state.place[1] += 1;
         state.toast = None;
@@ -4129,9 +4130,11 @@ mod tests {
         state.refresh(|| 0.0);
         // moved a third of the way into the other, off its lines by an odd unit each way
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0] * 2 / 3 + 1, towards[1] * 2 / 3 + 1, 11], DVec3::ZERO);
         assert!(state.joined());
+        // (a sharp crease: a rounded join is fitted afresh, and is cells and slopes, not blocks)
+        state.spec.blend = Some(0.0);
         let all = state.painted();
         let mine: Vec<&Painted> = all.iter().filter(|b| b.2 == 0).collect();
         // what is left of a cube with a corner taken out is a handful of blocks, and most of the cube
@@ -4341,8 +4344,9 @@ mod tests {
         pull(&mut state, 2, 3.0);
         let two = places(&state);
         assert_eq!((two[0][2] - after[0][2], two[1][2] - after[1][2], two[2]), (6, 6, after[2]));
-        // moved down again beside the one that stays, and across at it: it stops short of it
+        // moved down again beside the one that stays, and across at it with Ctrl held: it stops short of it
         state.others[0].picked = false;
+        state.stack = true;
         pull(&mut state, 2, -8.0);
         let towards = [0, 1].map(|k| state.others[1].place[k] - state.place[k]);
         let axis = if towards[0].abs() > towards[1].abs() { 0 } else { 1 };
@@ -4363,17 +4367,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hedge_starts_with_added_points_that_reach_forty_and_other_plants_with_the_usual() {
-        let mut state = State::new();
-        state.form = Menu::Plant;
-        state.preset();
-        state.usual_tree(brickloft_core::tree::Kind::Hedge);
-        assert_eq!(state.spec.pull_reach, 40.0);
-        state.usual_tree(brickloft_core::tree::Kind::Oak);
-        assert_eq!(state.spec.pull_reach, Spec::default().pull_reach);
-    }
-
-    #[test]
     fn taking_a_change_back_builds_only_the_forms_it_changed() {
         let mut state = State::new();
         state.load_spec(Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 12.0)], radius: 12.0, fill: true, ..Spec::default() });
@@ -4385,7 +4378,7 @@ mod tests {
         // the cube is moved, and the move taken back: the sphere's bricks are the very ones it had
         let bricks = state.others[0].built.bricks.as_ptr();
         let was = state.place;
-        state.merge = false;
+        state.stack = true;
         state.move_by([0, 0, 6], DVec3::ZERO);
         state.record();
         assert!(state.undo() && state.place == was);
@@ -4447,7 +4440,7 @@ mod tests {
         state.add_cube();
         state.refresh(|| 0.0);
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0] * 2 / 3, towards[1] * 2 / 3, 10], DVec3::ZERO);
         assert!(state.joined());
         let together = state.painted();
@@ -4684,7 +4677,7 @@ mod tests {
         state.usual_tree(brickloft_core::tree::Kind::Oak);
         state.refresh(|| 0.0);
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0], towards[1], towards[2] + 4], DVec3::ZERO);
         println!("oak: {} bricks, joined {}", state.built.bricks.len(), state.joined());
         for n in 0..4 {
@@ -4779,16 +4772,16 @@ mod tests {
         let mut n = 0;
         time("move the cube a unit", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
         time("painted", Box::new(|| { std::hint::black_box(state.painted().len()); }));
-        time("push_others", Box::new(|| state.push_others()));
+        time("join_where_touching", Box::new(|| state.join_where_touching([0; 3], false)));
         // down among the blades, inside the lawn's box
-        state.merge = true;
+        state.stack = false;
         state.move_by([0, 0, -30], DVec3::ZERO);
-        state.merge = false;
+        state.stack = true;
         state.spec.blend = None;
         println!("cube at {:?}", state.place);
         let mut n = 0;
         time("move the cube a unit, among the blades", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
-        time("push_others, among the blades", Box::new(|| state.push_others()));
+        time("join_where_touching, among the blades", Box::new(|| state.join_where_touching([0; 3], false)));
         let mut n = 0;
         time("resize the cube and refresh", Box::new(|| { n += 1; state.spec.radius += if n % 2 == 0 { 1.0 } else { -1.0 }; state.refresh(|| 0.0); }));
         time("record a step to undo", Box::new(|| state.record()));
@@ -4796,7 +4789,7 @@ mod tests {
         state.refresh(|| 0.0);
         let mut n = 0;
         time("move the lawn a unit", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
-        time("push_others from the lawn", Box::new(|| state.push_others()));
+        time("join_where_touching from the lawn", Box::new(|| state.join_where_touching([0; 3], false)));
     }
 
     #[test]
@@ -5010,8 +5003,9 @@ mod tests {
         assert_eq!(state.place, moved);
         state.refresh(|| 0.0);
 
-        // dragged into the other form, it stops against it or comes to rest on it
+        // dragged into the other form with Ctrl held, it stops against it or comes to rest on it
         state.refresh(|| 0.0);
+        state.stack = true;
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
         assert!(!overlap(&state));
         // where each begins and ends in units, and so how far apart their middles are

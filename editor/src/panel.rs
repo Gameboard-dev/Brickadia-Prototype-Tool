@@ -46,27 +46,74 @@ fn for_name(text: &'static str, name: &str) -> &'static str {
     text.lines().find_map(|line| line.split_once(": ").filter(|(kinds, _)| kinds.split(", ").any(|k| k == name)).map(|(_, said)| said)).unwrap_or(text)
 }
 
-/// A small "?" that explains the control beside it when the pointer rests
-/// on it.
-///
-/// Every control also explains itself when the pointer rests on the control
-/// itself, which egui does for any widget. That alone left nothing on the
-/// panel to say that there was anything to read, so each control has a mark
-/// beside it as well.
-/// https://docs.rs/egui/latest/egui/struct.Response.html#method.on_hover_text
-pub(crate) fn hint(ui: &mut Ui, text: &str) {
-    ui.add(egui::Label::new(egui::RichText::new("?").weak()).sense(egui::Sense::hover())).on_hover_text(text);
+/// Where the tooltip switch (`State::tooltips`) is kept for the helpers
+/// below while the panel is drawn: in egui's memory for the frame, set at
+/// the top of [`show`]. The helpers are called from a hundred places with
+/// the `Ui` alone, and passing the state to every one of them would be a
+/// second argument at each call for one bool that every call reads alike.
+/// https://docs.rs/egui/latest/egui/util/id_type_map/struct.IdTypeMap.html
+fn tooltips_id() -> egui::Id {
+    egui::Id::new("brickloft tooltips on")
 }
 
-/// A control with its explanation: said when the pointer rests on the
-/// control, and on the "?" set after it (see [`hint`]).
-pub(crate) fn helped(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui) -> egui::Response) -> egui::Response {
-    ui.horizontal(|ui| {
-        let response = add(ui).on_hover_text(text);
-        hint(ui, text);
-        response
-    })
-    .inner
+/// Whether tooltips are switched on (they are, unless the panel was told otherwise).
+fn tooltips_on(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(tooltips_id())).unwrap_or(true)
+}
+
+/// `response`, explaining itself with `text` when the pointer rests on it,
+/// if tooltips are on. For a control alone on its line, or one of several
+/// on a line that each say something different.
+/// https://docs.rs/egui/latest/egui/struct.Response.html#method.on_hover_text
+pub(crate) fn told(response: egui::Response, text: &str) -> egui::Response {
+    if tooltips_on(&response.ctx) { response.on_hover_text(text) } else { response }
+}
+
+/// The small "?" set after a setting, to show that it has an explanation
+/// (with tooltips switched off, nothing). Hovering over a control alone
+/// gave no sign that there was anything to read, so each has the mark.
+fn mark(ui: &mut Ui) -> Option<egui::Response> {
+    tooltips_on(ui.ctx()).then(|| ui.add(egui::Label::new(egui::RichText::new("?").weak()).sense(egui::Sense::hover())))
+}
+
+/// A "?" that explains a whole line of controls, each of which says
+/// something of its own when the pointer rests on it (see [`told`]).
+pub(crate) fn hint(ui: &mut Ui, text: &str) {
+    if let Some(mark) = mark(ui) {
+        mark.on_hover_text(text);
+    }
+}
+
+/// A line of the panel that explains itself: whatever `add` lays out (a
+/// control with its label, or a label and a control and a button), then
+/// a "?", and the explanation when the pointer rests anywhere on the line.
+///
+/// Anywhere on the line, and not on the control alone, because the label
+/// is where a player looks first. egui's widgets do not agree on whether
+/// their label is part of them: a ComboBox's label is in its response, a
+/// tick box's text is part of the box, and a Slider's `.text` is a label
+/// laid after the slider and left out of what `add` returns (egui 0.34,
+/// `Slider::add_contents`), so a slider explained on its response alone
+/// said nothing over its name. A hover-only area over the line's rectangle,
+/// made after the controls, covers all of them: egui counts a widget that
+/// senses hover alone as hovered when it lies over the clickable widget
+/// under the pointer (egui's `interaction::interact`), and it takes no
+/// clicks or drags from them.
+/// https://docs.rs/egui/latest/egui/struct.Ui.html#method.interact
+pub(crate) fn helped<R>(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let line = ui.horizontal(|ui| {
+        let inner = add(ui);
+        mark(ui);
+        inner
+    });
+    explain_line(ui, &line.response, text);
+    line.inner
+}
+
+/// The hover-only area over a line that says what the line is for (see
+/// [`helped`]). Returned for the test that the label is covered.
+fn explain_line(ui: &mut Ui, line: &egui::Response, text: &str) -> Option<egui::Response> {
+    tooltips_on(ui.ctx()).then(|| ui.interact(line.rect, line.id.with("explained"), egui::Sense::hover()).on_hover_text(text))
 }
 
 /// A seed to type, the word Seed, an Another button that takes the next
@@ -74,17 +121,40 @@ pub(crate) fn helped(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui) -> egui:
 /// for a caller whose colours go with the seed. (Written out six times
 /// before, once for each thing that has a seed.)
 fn seed_row(ui: &mut Ui, seed: &mut u64, text: &str) -> bool {
-    ui.horizontal(|ui| {
+    helped(ui, text, |ui| {
         ui.add(egui::DragValue::new(seed).speed(1.0));
         ui.label("Seed");
         let another = ui.button("Another").clicked();
         if another {
             *seed = seed.wrapping_add(1);
         }
-        hint(ui, text);
         another
     })
-    .inner
+}
+
+/// The order a drop-down shows its entries in, as positions in `names`:
+/// alphabetical, with an entry called Random and then one called None
+/// first (docs/plan/README.md, "Interface"). The first `kept` entries go
+/// before even those, in their own order: an entry that is Random by
+/// another name ("The seed picks", "As its size has it"). Case is not
+/// counted, so the Texture list's "none" is pinned as None is; an accent
+/// sorts after z, which no list yet puts beside a plain letter.
+///
+/// The order shown and no more: each entry still sets the value it always
+/// set, so the numbers in a save, the core's lists and what MCP reads are
+/// all as they were. A list whose order means something (sizes from small
+/// to large, every 1 to 8 rings) does not come here.
+pub(crate) fn in_order(names: &[&str], kept: usize) -> Vec<usize> {
+    let kept = kept.min(names.len());
+    let pinned = |name: &str| match name.to_lowercase().as_str() {
+        "random" => 0,
+        "none" => 1,
+        _ => 2,
+    };
+    let mut order: Vec<usize> = (kept..names.len()).collect();
+    // (stable, so two names alike but for case keep the order they came in)
+    order.sort_by_cached_key(|&n| (pinned(names[n]), names[n].to_lowercase()));
+    (0..kept).chain(order).collect()
 }
 
 /// The Colours list of a kind's named sets, with "Your own" shown for
@@ -95,8 +165,8 @@ fn named_sets(ui: &mut Ui, paint: &mut crate::paint::Paint, sets: &[&[[u8; 3]]],
     let mut choice = now;
     helped(ui, text, |ui| {
         ComboBox::from_label("Colours").selected_text(now.map_or("Your own", |n| names[n])).show_ui(ui, |ui| {
-            for (n, name) in names.iter().enumerate() {
-                ui.selectable_value(&mut choice, Some(n), *name);
+            for n in in_order(names, 0) {
+                ui.selectable_value(&mut choice, Some(n), names[n]);
             }
         })
         .response
@@ -111,9 +181,10 @@ const AXES: [&str; 3] = ["X", "Y", "Z"];
 
 /// Saved forms: a folder to choose, its forms to open, and a name to save under.
 fn saved_forms(ui: &mut Ui, state: &mut State) {
-    ui.label("Saved forms").on_hover_text(help("saved_forms"));
+    told(ui.label("Saved forms"), help("saved_forms"));
     let before = state.folder.clone();
     helped(ui, help("saved_folder"), |ui| {
+        // (in alphabetical order already: see `store::folders`)
         ComboBox::from_label("Folder").selected_text(state.folder.as_str()).show_ui(ui, |ui| {
             for folder in state.folders.clone() {
                 ui.selectable_value(&mut state.folder, folder.clone(), folder);
@@ -142,15 +213,15 @@ fn saved_forms(ui: &mut Ui, state: &mut State) {
         ui.horizontal(|ui| {
             let id = egui::Id::new(("arcs saved form", &state.folder, name));
             ui.dnd_drag_source(id, Dragged { folder: state.folder.clone(), name: name.clone() }, |ui| {
-                ui.label(format!(":: {name}")).on_hover_text(help("saved_drag"));
+                told(ui.label(format!(":: {name}")), help("saved_drag"));
             });
-            if ui.small_button("Open").on_hover_text(help("saved_open")).clicked() {
+            if told(ui.small_button("Open"), help("saved_open")).clicked() {
                 open = Some((name.clone(), false));
             }
-            if ui.small_button("Add").on_hover_text(help("saved_add")).clicked() {
+            if told(ui.small_button("Add"), help("saved_add")).clicked() {
                 open = Some((name.clone(), true));
             }
-            if ui.small_button("Delete").on_hover_text(help("saved_delete")).clicked() {
+            if told(ui.small_button("Delete"), help("saved_delete")).clicked() {
                 delete = Some(name.clone());
             }
         });
@@ -217,6 +288,7 @@ pub struct Asked {
 /// Draw the panel.
 pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let mut asked = Asked::default();
+    ui.ctx().data_mut(|data| data.insert_temp(tooltips_id(), state.tooltips));
     // something that went wrong and has to be read, over the middle of the view
     if let Some((title, alert)) = state.alert.clone() {
         egui::Window::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
@@ -278,19 +350,26 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let panel = egui::Panel::left("settings").show_inside(ui, |ui| {
       egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Brickloft");
-        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Ctrl + drag a form moves it into another form and joins the two. Alt + click on a form adds a point there to pull it out of shape, and Alt + right-click takes one off; on a circle it moves within the circle's plane, or out of it with Ctrl held.");
+        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Dragged into another form, it goes in and the two are joined; Ctrl + drag sets it down on top of or beside it instead. On grass, Alt + click shapes the ground (see its brush below).");
         ui.label("View: right-drag looks around (right over backwards if you like), middle-click turns to face what the cursor is on, W A S D fly, Space or E rises, Q sinks, and Shift held flies faster.");
         ui.separator();
 
         // settings of the view, not of any one form: above everything that changes with the form
-        ui.horizontal(|ui| {
+        helped(ui, help("show_parts"), |ui| {
             ui.label("Show");
             ui.checkbox(&mut state.show_ruler, "Rulers");
             ui.checkbox(&mut state.show_rings, "Rings");
             ui.checkbox(&mut state.show_arrows, "Arrows");
             ui.checkbox(&mut state.show_dots, "Dots");
-            hint(ui, help("show_parts"));
         });
+        // A setting of the panel itself, under the view's: the one place
+        // that lists what is shown. Kept on this computer (see `settings`),
+        // and not in a save, which may be opened by someone who wants them.
+        if helped(ui, help("tooltips"), |ui| ui.checkbox(&mut state.tooltips, "Tooltips")).changed() {
+            if let Err(e) = crate::settings::remember("tooltips", if state.tooltips { "on" } else { "off" }) {
+                eprintln!("brickloft editor: the tooltip switch holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+            }
+        }
         // a web page cannot listen for connections: see `mcp`
         if cfg!(not(target_arch = "wasm32")) {
             helped(ui, help("claude_on"), |ui| ui.checkbox(&mut state.claude_on, "Let Claude drive the editor"));
@@ -309,8 +388,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         helped(ui, help("form"), |ui| {
             ComboBox::from_label("Form").selected_text(state.form.name()).show_ui(ui, |ui| {
                 // (not Imported: a mesh is opened by dropping or pasting its file, and its form is then editable like any other)
-                for menu in Menu::OFFERED {
-                    ui.selectable_value(&mut state.form, menu, menu.name());
+                for n in in_order(&Menu::OFFERED.map(Menu::name), 0) {
+                    ui.selectable_value(&mut state.form, Menu::OFFERED[n], Menu::OFFERED[n].name());
                 }
             })
             .response
@@ -334,15 +413,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if let Some(problem) = &state.problem {
             ui.colored_label(Color32::from_rgb(255, 120, 100), format!("Not built: {problem}"));
         }
-        ui.horizontal(|ui| {
+        helped(ui, help("sliders_go_up_to"), |ui| {
             ui.label("Sliders go up to");
-            ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0)).on_hover_text(help("sliders_go_up_to"));
-            hint(ui, help("sliders_go_up_to"));
+            ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
         });
-        ui.horizontal(|ui| {
+        helped(ui, help("longest_brick"), |ui| {
             ui.label("Longest brick");
-            ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0)).on_hover_text(help("longest_brick"));
-            hint(ui, help("longest_brick"));
+            ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
         });
         // One limit for every slider that sets a size. Each had its own (a
         // depth to 64 beside a radius to 60), so the limit shown was not the
@@ -382,8 +459,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 }
                 helped(ui, help("arch_kind"), |ui| {
                     ComboBox::from_label("Arch").selected_text(ARCHES[state.arch].0).show_ui(ui, |ui| {
-                        for (i, (name, _)) in ARCHES.iter().enumerate() {
-                            ui.selectable_value(&mut state.arch, i, *name);
+                        for i in in_order(&ARCHES.map(|(name, _)| name), 0) {
+                            ui.selectable_value(&mut state.arch, i, ARCHES[i].0);
                         }
                     })
                         .response
@@ -407,9 +484,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             Menu::Circle => {
                 helped(ui, help("facing"), |ui| {
-                    ComboBox::from_label("Facing").selected_text(["X", "Y", "Z (flat)"][s.plane.min(2)]).show_ui(ui, |ui| {
-                        for (i, name) in ["X", "Y", "Z (flat)"].iter().enumerate() {
-                            ui.selectable_value(&mut s.plane, i, *name);
+                    let facings = ["X", "Y", "Z (flat)"];
+                    ComboBox::from_label("Facing").selected_text(facings[s.plane.min(2)]).show_ui(ui, |ui| {
+                        for i in in_order(&facings, 0) {
+                            ui.selectable_value(&mut s.plane, i, facings[i]);
                         }
                     })
                         .response
@@ -461,10 +539,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     helped(ui, help("stretch"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
                 }
                 helped(ui, help("sphere_keep"), |ui| {
-                    ComboBox::from_label("Keep").selected_text(["Whole", "Dome", "Segment"][state.cut as usize]).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.cut, Cut::Whole, "Whole");
-                        ui.selectable_value(&mut state.cut, Cut::Dome, "Dome");
-                        ui.selectable_value(&mut state.cut, Cut::Segment, "Segment");
+                    let cuts = [(Cut::Whole, "Whole"), (Cut::Dome, "Dome"), (Cut::Segment, "Segment")];
+                    ComboBox::from_label("Keep").selected_text(cuts[state.cut as usize].1).show_ui(ui, |ui| {
+                        for n in in_order(&cuts.map(|(_, name)| name), 0) {
+                            ui.selectable_value(&mut state.cut, cuts[n].0, cuts[n].1);
+                        }
                     })
                         .response
                 });
@@ -523,8 +602,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve && s.tube {
             // how a round section is built: see `brickloft_core::fit_stack`
             ui.horizontal(|ui| {
-                ui.radio_value(&mut s.protrude, false, "Rounded").on_hover_text(help("tube_rounded"));
-                ui.radio_value(&mut s.protrude, true, "Protruded").on_hover_text(help("tube_protruded"));
+                told(ui.radio_value(&mut s.protrude, false, "Rounded"), help("tube_rounded"));
+                told(ui.radio_value(&mut s.protrude, true, "Protruded"), help("tube_protruded"));
                 hint(ui, help("tube_section"));
             });
         }
@@ -542,7 +621,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve {
             helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
         }
-        // (grass's added points are touches of a brush, each with a range of its own: see `tree`)
+        // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
         let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
         if !s.pulls.is_empty() && brushed {
             if ui.button(format!("Undo the last touch ({})", s.pulls.len())).clicked() {
@@ -554,19 +633,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 state.touched = None;
             }
         }
-        if !s.pulls.is_empty() && !brushed {
-            helped(ui, help("reach_of_added_points"), |ui| ui.add(Slider::new(&mut s.pull_reach, 1.0..=largest).logarithmic(true).step_by(0.5).text("Reach of added points")));
-            if ui.button(format!("Remove the last added point ({})", s.pulls.len())).clicked() {
-                s.pulls.pop();
-            }
-            // said where it applies, since the difference is large and not obvious
-            let across = s.plane.min(2);
-            if state.form == Menu::Circle && s.pulls.iter().any(|(_, by)| by[across] != 0.0) {
-                ui.label("A point pulled out of the circle's plane is built of sloped pieces where it was pulled, and is less smooth there than one pulled within the plane, more so the steeper it climbs. To tilt the whole circle, drag one of its rings.");
-            }
-        }
-        // Only for a form that has been joined: Ctrl + drag is what joins
-        // one, and a slider for a blend with nothing to blend into would be
+        // (Other forms once took added points too, with a slider for their
+        // reach and a button to take the last off. They were removed from
+        // every form but grass, because they gave bad results on them.)
+        // Only for a form that has been joined: moving or reshaping it into
+        // another is what joins one, and a slider for a blend with nothing to blend into would be
         // one more control that does nothing.
         if let Some(blend) = &mut s.blend {
             helped(ui, help("blend"), |ui| ui.add(Slider::new(blend, 0.0..=brickloft_core::blend::MAX_BLEND).step_by(0.5).text("Blend")));
@@ -580,18 +651,17 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve && s.tube && s.thick < 3.0 {
             ui.label("A round tube this thin is, in bricks, a square bar: there is no room for a rounder cross-section under 3 microbricks.");
         }
-        ui.horizontal(|ui| {
-            ui.label("Quarter turn").on_hover_text(help("quarter_turn"));
+        helped(ui, help("quarter_turn"), |ui| {
+            ui.label("Quarter turn");
             for (axis, name) in AXES.iter().enumerate() {
                 if ui.button(*name).clicked() {
                     asked.turn = Some(axis);
                 }
             }
-            hint(ui, help("quarter_turn"));
         });
         if crate::state::on_own_grid(s) {
-            ui.horizontal(|ui| {
-                ui.label("Its grid is at an angle.").on_hover_text(help("grid_at_an_angle"));
+            helped(ui, help("grid_at_an_angle"), |ui| {
+                ui.label("Its grid is at an angle.");
                 if ui.button("Level the grid").clicked() {
                     asked.level = true;
                 }
@@ -601,29 +671,28 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // (nor furniture: a bookcase's carcass is its own mirror image already, and its books are not meant to be)
         // (nor a mesh: it is fitted from its triangles, and half of it mirrored would be another mesh)
         if !state.form.laid_out() {
-            ui.horizontal(|ui| {
-                ui.label("Mirror").on_hover_text(help("mirror"));
+            helped(ui, help("mirror"), |ui| {
+                ui.label("Mirror");
                 for (axis, name) in AXES.iter().enumerate() {
                     ui.checkbox(&mut s.mirror[axis], *name);
                 }
-                hint(ui, help("mirror"));
             });
         }
         // (There was a second tickbox here, to make the bricks of a form that
         // was already symmetric mirror images of each other. It did nothing
         // that could be seen on most forms and was not understood, and a
         // mirrored form has its bricks made mirror images in any case.)
-        ui.horizontal(|ui| {
+        helped(ui, help("flip"), |ui| {
             ui.label("Flip");
             for (axis, name) in AXES.into_iter().enumerate() {
-                ui.checkbox(&mut s.flip[axis], name).on_hover_text(help("flip"));
+                ui.checkbox(&mut s.flip[axis], name);
             }
-            hint(ui, help("flip"));
         });
 
         // (There were Add point and Remove point buttons here, for the dots a
-        // form is drawn through. Alt + click and Alt + right-click on the
-        // form add and remove a point on any form, and are the one way now.)
+        // form is drawn through. They went when Alt + click and Alt +
+        // right-click added and removed points on any form; that is grass's
+        // brush alone now.)
 
         ui.separator();
         let lock_name = |l: Lock| match l {
@@ -634,8 +703,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         };
         helped(ui, help("dots_move"), |ui| {
             ComboBox::from_label("Dots move").selected_text(lock_name(state.lock)).show_ui(ui, |ui| {
-                for l in [Lock::Free, Lock::Axis(0), Lock::Axis(1), Lock::Axis(2)] {
-                    ui.selectable_value(&mut state.lock, l, lock_name(l));
+                let locks = [Lock::Free, Lock::Axis(0), Lock::Axis(1), Lock::Axis(2)];
+                for n in in_order(&locks.map(lock_name), 0) {
+                    ui.selectable_value(&mut state.lock, locks[n], lock_name(locks[n]));
                 }
             })
             .response
@@ -655,6 +725,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let size_name = |g: i32| if g == 0 { "Automatic".to_string() } else { format!("{g} microbrick{}", if g == 1 { "" } else { "s" }) };
         helped(ui, help("brick_size"), |ui| {
             ComboBox::from_label("Brick size").selected_text(size_name(s.grain)).show_ui(ui, |ui| {
+                // (Automatic, then from small to large: the order by name too while every size is one digit, and kept by number so that a size of 10 or 12 would not come between 1 and 2)
                 ui.selectable_value(&mut s.grain, 0, size_name(0));
                 for g in brickloft_core::spec::GRAINS {
                     ui.selectable_value(&mut s.grain, g, size_name(g));
@@ -687,8 +758,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it, shrink it, or raise Simplify.");
         }
         if built.solid > 0.0 {
-            ui.label(format!("Discrepancy: {:.2}% of the form's volume ({:.1} of {:.0} microbricks)", 100.0 * built.error / built.solid, built.error, built.solid))
-                .on_hover_text(help("discrepancy"));
+            told(ui.label(format!("Discrepancy: {:.2}% of the form's volume ({:.1} of {:.0} microbricks)", 100.0 * built.error / built.solid, built.error, built.solid)), help("discrepancy"));
         }
         ui.label(format!("Fitted in {:.0} ms", state.build_ms));
         if let Some(problem) = &state.problem {
@@ -724,20 +794,21 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 asked.gif = helped(ui, help("record_gif"), |ui| ui.button(if recording { "Stop recording" } else { "Record GIF" })).clicked();
                 // a recording under way keeps the size and rate it began with
                 ui.add_enabled_ui(!recording, |ui| {
-                    ComboBox::from_id_salt("gif size").width(80.0).selected_text(crate::gif::SIZES[state.gif.size].0).show_ui(ui, |ui| {
+                    // (each in the order of its sizes or its rates, which are weighed against each other, and not by name)
+                    let size = ComboBox::from_id_salt("gif size").width(80.0).selected_text(crate::gif::SIZES[state.gif.size].0).show_ui(ui, |ui| {
                         for (which, (name, _)) in crate::gif::SIZES.iter().enumerate() {
                             ui.selectable_value(&mut state.gif.size, which, *name);
                         }
                     })
-                        .response
-                        .on_hover_text(help("gif_size"));
-                    ComboBox::from_id_salt("gif rate").width(90.0).selected_text(crate::gif::RATES[state.gif.rate].0).show_ui(ui, |ui| {
+                        .response;
+                    told(size, help("gif_size"));
+                    let rate = ComboBox::from_id_salt("gif rate").width(90.0).selected_text(crate::gif::RATES[state.gif.rate].0).show_ui(ui, |ui| {
                         for (which, (name, _)) in crate::gif::RATES.iter().enumerate() {
                             ui.selectable_value(&mut state.gif.rate, which, *name);
                         }
                     })
-                        .response
-                        .on_hover_text(help("gif_rate"));
+                        .response;
+                    told(rate, help("gif_rate"));
                 });
             });
             asked.copy = helped(ui, help("copy_to_clipboard"), |ui| ui.add_enabled(state.problem.is_none() && !state.built.bricks.is_empty(), egui::Button::new("Copy to Clipboard")))
@@ -755,13 +826,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
 
 /// The workspace's forms: which is being edited, and adding and removing them.
 fn workspace(ui: &mut Ui, state: &mut State) {
-    ui.label("Workspace").on_hover_text(help("workspace"));
+    told(ui.label("Workspace"), help("workspace"));
     let tilted = |spec: &brickloft_core::spec::Spec| if crate::state::on_own_grid(spec) { ", at an angle" } else { "" };
     ui.label(format!("> {} (editing) on grid {}{}", state.form.name(), state.spec.on_grid + 1, tilted(&state.spec)));
     let mut switch = None;
     for (k, item) in state.others.iter().enumerate() {
         let label = format!(" {} {} on grid {}{}", if item.picked { "+" } else { " " }, item.name(), item.spec.on_grid + 1, tilted(&item.spec));
-        if ui.selectable_label(false, label).on_hover_text(help("workspace_form")).clicked() {
+        if told(ui.selectable_label(false, label), help("workspace_form")).clicked() {
             switch = Some(k);
         }
     }
@@ -775,16 +846,16 @@ fn workspace(ui: &mut Ui, state: &mut State) {
     }
     ui.label("Shift + click a form to pick it as well as the one being edited (it is marked +), and again to let it go; Ctrl+A picks all. Ctrl+C copies the form being edited and any marked +. Ctrl+V pastes what was copied onto this grid. Ctrl+D duplicates the form being edited.");
     ui.horizontal(|ui| {
-        if ui.button("Add to this grid").on_hover_text(help("add_to_this_grid")).clicked() {
+        if told(ui.button("Add to this grid"), help("add_to_this_grid")).clicked() {
             state.add_cube();
         }
-        if ui.button("New grid").on_hover_text(help("new_grid")).clicked() {
+        if told(ui.button("New grid"), help("new_grid")).clicked() {
             state.add_grid();
         }
-        if ui.button("Duplicate").on_hover_text(help("duplicate_form")).clicked() {
+        if told(ui.button("Duplicate"), help("duplicate_form")).clicked() {
             state.add_copy();
         }
-        if ui.add_enabled(!state.others.is_empty(), egui::Button::new("Remove")).on_hover_text(help("remove_form")).clicked() {
+        if told(ui.add_enabled(!state.others.is_empty(), egui::Button::new("Remove")), help("remove_form")).clicked() {
             state.remove_active();
         }
         hint(ui, help("workspace_buttons"));
@@ -867,8 +938,10 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let about = if walls { help("maze_texture") } else { help("pattern") };
     helped(ui, about, |ui| {
         ComboBox::from_label(egui::RichText::new("Texture").strong().color(ink)).selected_text(named(choice)).show_ui(ui, |ui| {
-            for n in (0..styles.len() + 4).filter(|n| offered(*n)) {
-                ui.selectable_value(&mut choice, n, named(n));
+            let listed: Vec<usize> = (0..styles.len() + 4).filter(|n| offered(*n)).collect();
+            let names: Vec<&str> = listed.iter().map(|n| named(*n)).collect();
+            for at in in_order(&names, 0) {
+                ui.selectable_value(&mut choice, listed[at], names[at]);
             }
         })
         .response
@@ -940,7 +1013,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let mut another = None;
     if (walls && s.maze.hedge) || (arch && s.hedge) {
         if arch {
-            ui.label("A hedge is at least 6 thick and 6 deep.").on_hover_text(help("arch_hedge"));
+            told(ui.label("A hedge is at least 6 thick and 6 deep."), help("arch_hedge"));
         }
         // the hedge's own settings, as the Plant form has them for a hedge (see `tree`)
         helped(ui, for_kind(help("tree_fullness"), brickloft_core::tree::Kind::Hedge), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text("Density")));
@@ -1077,8 +1150,8 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     };
     helped(ui, help("maze_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(titled(s.maze.kind)).show_ui(ui, |ui| {
-            for (kind, _) in KINDS {
-                ui.selectable_value(&mut s.maze.kind, kind, titled(kind));
+            for n in in_order(&KINDS.map(|(kind, _)| titled(kind)), 0) {
+                ui.selectable_value(&mut s.maze.kind, KINDS[n].0, titled(KINDS[n].0));
             }
         })
         .response
@@ -1115,6 +1188,7 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
         };
         helped(ui, help("maze_grow"), |ui| {
             ComboBox::from_label("Cells double").selected_text(grown(s.maze.grow)).show_ui(ui, |ui| {
+                // (by how many rings, and not by name, where "every 8 rings" would come before "every ring": square cells, which set their own count, first)
                 for grow in 0..=MOST_GROW {
                     ui.selectable_value(&mut s.maze.grow, grow, grown(grow));
                 }
@@ -1177,6 +1251,10 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     let mut kind = before;
     helped(ui, help("tree_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(plant_title(kind)).show_ui(ui, |ui| {
+            // (In the core's order, not by name, until the user decides
+            // how plants are listed: phase 5 groups them into categories,
+            // and whether those go in alphabetical order or the user's own
+            // is open, docs/plan/README.md, question 12.)
             for (k, _) in KINDS {
                 ui.selectable_value(&mut kind, k, plant_title(k));
             }
@@ -1199,8 +1277,8 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         let mut flower = was;
         helped(ui, help("bloom_flower"), |ui| {
             ComboBox::from_label("Flower").selected_text(titled(flower)).show_ui(ui, |ui| {
-                for (f, _) in FLOWERS {
-                    ui.selectable_value(&mut flower, f, titled(f));
+                for n in in_order(&FLOWERS.map(|(f, _)| titled(f)), 0) {
+                    ui.selectable_value(&mut flower, FLOWERS[n].0, titled(FLOWERS[n].0));
                 }
             })
             .response
@@ -1272,7 +1350,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     if Tree::lies_along(kind) {
         // (its length is its line's: there is no slider for it, which once tied it to the thickness)
-        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it. Alt + click on it adds a point to bend it further." });
+        ui.label(if kind == Kind::Grass { "Drag its yellow dots to lay it out." } else { "Drag its dots to lengthen or bend it." });
         if s.points.len() > 2 {
             helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, if kind == Kind::Grass { "Closed outline, filled" } else { "Closed loop" }));
         }
@@ -1328,10 +1406,10 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
             if s.tree.tinsel {
                 helped(ui, help("pine_hang"), |ui| ui.add(Slider::new(&mut s.tree.hang, brickloft_core::tree::HANG.0..=brickloft_core::tree::HANG.1).suffix("%").text("How far out the tinsel hangs")));
             }
-            ui.horizontal(|ui| {
-                ui.label("Lights").on_hover_text(help("pine_lights"));
+            helped(ui, help("pine_lights"), |ui| {
+                ui.label("Lights");
                 for (n, name) in ["None", "Lights", "Candles"].into_iter().enumerate() {
-                    ui.selectable_value(&mut s.tree.lights, n as u8, name).on_hover_text(help("pine_lights"));
+                    ui.selectable_value(&mut s.tree.lights, n as u8, name);
                 }
             });
             if s.tree.lights > 0 {
@@ -1410,12 +1488,16 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     let before = state.spec.furniture.kind;
     let mut kind = before;
     // (in groups, each under its name: twenty kinds in one run were a list to read through)
+    // (The kinds of each group in alphabetical order. The groups keep
+    // their order, as the Plant list keeps its own, until the user has
+    // said how groups are to be listed: docs/plan/README.md, question 12.)
     helped(ui, help("furniture_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(titled(kind)).height(420.0).show_ui(ui, |ui| {
             for (group, kinds) in GROUPS {
                 ui.label(egui::RichText::new(group).weak());
-                for (k, name) in kinds {
-                    ui.selectable_value(&mut kind, *k, *name);
+                let names: Vec<&str> = kinds.iter().map(|(_, name)| *name).collect();
+                for n in in_order(&names, 0) {
+                    ui.selectable_value(&mut kind, kinds[n].0, kinds[n].1);
                 }
             }
         })
@@ -1489,10 +1571,16 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             Field::Choice | Field::Second => {
                 let (value, text) = if setting.field == Field::Choice { (&mut f.choice, help("furniture_choice")) } else { (&mut f.second, help("furniture_second")) };
+                // The first choice is the seed's pick, Random by whatever
+                // name, and stays first. The rest are by name, but for a
+                // number of things (a chandelier's two, four or eight
+                // arms, a bed's one or two pillows), which count up.
+                let counted = matches!((kind, setting.field), (Kind::Chandelier | Kind::Bed, Field::Second));
+                let order: Vec<usize> = if counted { (0..setting.choices.len()).collect() } else { in_order(setting.choices, 1) };
                 helped(ui, for_name(text, named), |ui| {
                     ComboBox::from_label(setting.label).selected_text(setting.choices[(*value).clamp(0, setting.most) as usize]).show_ui(ui, |ui| {
-                        for (n, name) in setting.choices.iter().enumerate() {
-                            ui.selectable_value(value, n as i32, *name);
+                        for n in order {
+                            ui.selectable_value(value, n as i32, setting.choices[n]);
                         }
                     })
                     .response
@@ -1532,46 +1620,51 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// with a wide range do what strokes do, one at a time.
 fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usize>, s: &mut brickloft_core::spec::Spec, largest: f64) {
     use crate::state::{Action, Brush, SHARP};
-    ui.label("Shape the ground: Alt + click on the grass touches it with this brush. Keep the button down and hold Ctrl to paint a stroke of touches as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
+    ui.label("Shape the ground: Alt + click on the grass and, with the button still down, drag up to raise the ground there or down to lower it. Then hold Ctrl as well to paint a stroke of touches at that height as you move. The settings here are for touches still to be made. Drag a touch's orange dot up or down to change it, and Alt + right-click takes it off.");
     let named = |action: Action| match action {
-        Action::Up => "Push up",
-        Action::Down => "Push down",
+        Action::Elevation => "Elevation",
         Action::Flatten => "Flatten",
     };
     // the touch being changed, if there is one: the sliders show it, and change it and the brush together
     let touch = touched.filter(|i| *i < s.pulls.len());
     if let Some(i) = touch {
         let by = s.pulls[i].1;
-        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else if by.z < 0.0 { Action::Down } else { Action::Up }, by.y >= SHARP);
-        if !Brush::flattens(by) {
-            brush.amount = by.z.abs();
-        }
+        (brush.range, brush.action, brush.sharp) = (if by.x > 0.0 { by.x } else { brush.range }, if Brush::flattens(by) { Action::Flatten } else { Action::Elevation }, by.y >= SHARP);
     }
     let was = *brush;
     helped(ui, help("grass_action"), |ui| {
         ComboBox::from_label("Brush").selected_text(named(brush.action)).show_ui(ui, |ui| {
-            for action in [Action::Up, Action::Down, Action::Flatten] {
-                ui.selectable_value(&mut brush.action, action, named(action));
+            let actions = [Action::Elevation, Action::Flatten];
+            for n in in_order(&actions.map(named), 0) {
+                ui.selectable_value(&mut brush.action, actions[n], named(actions[n]));
             }
         })
         .response
     });
     helped(ui, help("grass_range"), |ui| ui.add(Slider::new(&mut brush.range, brickloft_core::tree::LEAST_RANGE..=largest.min(200.0)).logarithmic(true).step_by(1.0).text("Range")));
+    // A touch already made has its height or level here. A new one has
+    // none to set: Elevation's is how far the mouse is dragged, and
+    // Flatten's the height of the ground where it is clicked. (There was
+    // an Intensity slider for the pushes up and down, set before the
+    // click. With one Elevation mode the drag says how far, and which
+    // way, so the slider went.)
     let mut level = touch.map_or(0.0, |i| s.pulls[i].1.z);
-    if brush.action == Action::Flatten && touch.is_some() {
-        helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=largest.min(100.0)).step_by(0.5).text("Level")));
-    } else if brush.action != Action::Flatten {
-        helped(ui, help("grass_intensity"), |ui| ui.add(Slider::new(&mut brush.amount, 0.5..=largest.min(100.0)).logarithmic(true).step_by(0.5).text("Intensity")));
+    if touch.is_some() {
+        let most = largest.min(100.0);
+        match brush.action {
+            Action::Flatten => helped(ui, help("grass_level"), |ui| ui.add(Slider::new(&mut level, 0.0..=most).step_by(0.5).text("Level"))),
+            Action::Elevation => helped(ui, help("grass_height"), |ui| ui.add(Slider::new(&mut level, -most..=most).step_by(0.5).text("Height"))),
+        };
     }
     // (A sharp edge is what makes a cliff under a level top: the easing
-    // brush is steepest half way out, `pi * intensity / (2 * range)`, which
-    // passes 45 degrees only where the intensity is two thirds of the range.)
+    // brush is steepest half way out, `pi * height / (2 * range)`, which
+    // passes 45 degrees only where the height is two thirds of the range.)
     helped(ui, help("grass_sharp"), |ui| ui.checkbox(&mut brush.sharp, "Sharp edge (a table or a pit with steep sides)"));
     if let Some(i) = touch {
         let was_level = s.pulls[i].1.z;
         if *brush != was || level != was_level {
-            // (made a flattening touch, it flattens to the height it had pushed to)
-            s.pulls[i].1 = brush.touch(level.max(0.0));
+            // (made a flattening touch, it flattens to the height it had raised the ground to, or to the floor if it had lowered it)
+            s.pulls[i].1 = brush.touch(if brush.action == Action::Flatten { level.max(0.0) } else { level });
         }
         ui.horizontal(|ui| {
             ui.label(format!("Changing touch {} of {}.", i + 1, s.pulls.len()));
@@ -1596,8 +1689,8 @@ fn colours(ui: &mut Ui, state: &mut State) {
     let name = MODES.iter().find(|m| m.0 == paint.mode).map_or("", |m| m.1);
     helped(ui, help("colour_mode"), |ui| {
         ComboBox::from_label("Colour").selected_text(name).show_ui(ui, |ui| {
-            for (mode, name) in MODES {
-                ui.selectable_value(&mut paint.mode, mode, name);
+            for n in in_order(&MODES.map(|(_, name)| name), 0) {
+                ui.selectable_value(&mut paint.mode, MODES[n].0, MODES[n].1);
             }
         })
             .response
@@ -1633,10 +1726,10 @@ fn colours(ui: &mut Ui, state: &mut State) {
                     }
                 });
             }
-            if most > 1 && paint.colours.len() < most && ui.small_button("+").on_hover_text(help("colour_more")).clicked() {
+            if most > 1 && paint.colours.len() < most && told(ui.small_button("+"), help("colour_more")).clicked() {
                 paint.colours.push([230, 230, 230]);
             }
-            if most > 1 && paint.colours.len() > 2 && ui.small_button("-").on_hover_text(help("colour_fewer")).clicked() {
+            if most > 1 && paint.colours.len() > 2 && told(ui.small_button("-"), help("colour_fewer")).clicked() {
                 paint.colours.pop();
             }
             hint(ui, help("colours"));
@@ -1650,9 +1743,10 @@ fn colours(ui: &mut Ui, state: &mut State) {
         }
         if matches!(paint.mode, Mode::Blend | Mode::Stripes) && !plant {
             helped(ui, help("colour_runs_along"), |ui| {
-                ComboBox::from_label("Runs along").selected_text(["X", "Y", "Z (up)"][paint.axis.min(2)]).show_ui(ui, |ui| {
-                    for (i, axis) in ["X", "Y", "Z (up)"].iter().enumerate() {
-                        ui.selectable_value(&mut paint.axis, i, *axis);
+                let axes = ["X", "Y", "Z (up)"];
+                ComboBox::from_label("Runs along").selected_text(axes[paint.axis.min(2)]).show_ui(ui, |ui| {
+                    for i in in_order(&axes, 0) {
+                        ui.selectable_value(&mut paint.axis, i, axes[i]);
                     }
                 })
                     .response
@@ -1842,6 +1936,86 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn drop_downs_list_random_and_none_first_and_the_rest_by_name() {
+        fn shown<'a>(names: &[&'a str], kept: usize) -> Vec<&'a str> {
+            in_order(names, kept).into_iter().map(|n| names[n]).collect()
+        }
+        assert_eq!(shown(&["Whole", "Dome", "Segment"], 0), ["Dome", "Segment", "Whole"]);
+        // (case is not counted, so the Texture list's "none" is pinned as None is)
+        assert_eq!(shown(&["none", "stepping stones", "medallions", "rug", "planks", "bricks", "cobblestone", "hedge"], 0), ["none", "bricks", "cobblestone", "hedge", "medallions", "planks", "rug", "stepping stones"]);
+        assert_eq!(shown(&["Zed", "None", "alpha", "Random", "Beta"], 0), ["Random", "None", "alpha", "Beta", "Zed"]);
+        // a furniture setting's first choice is the seed's pick, Random by another name, and stays first
+        assert_eq!(shown(&["Random", "Knobs", "Bars", "None"], 1), ["Random", "None", "Bars", "Knobs"]);
+        assert_eq!(shown(&["The seed picks", "Ivy", "Clematis", "Climbing rose", "Wisteria", "A bare trellis"], 1), ["The seed picks", "A bare trellis", "Clematis", "Climbing rose", "Ivy", "Wisteria"]);
+        // every entry once, whatever is kept, and an empty list is no trouble
+        for kept in 0..6 {
+            let mut order = in_order(&["b", "a", "None", "c", "Random"], kept);
+            order.sort();
+            assert_eq!(order, [0, 1, 2, 3, 4]);
+        }
+        assert!(in_order(&[], 3).is_empty());
+    }
+
+    #[test]
+    // (the windowless way of running egui, as in the tests below)
+    #[allow(deprecated)]
+    fn a_line_explains_itself_over_its_label_as_well_as_its_control() {
+        // A slider with a name, laid out as the panel lays one out, and the
+        // pointer then put on the name. The slider alone does not count as
+        // hovered there, so an explanation hung on it said nothing over the
+        // name (the bug). The area over the whole line does.
+        let context = egui::Context::default();
+        let mut value = 5.0;
+        let mut pointer = None;
+        let mut seen = None;
+        for _ in 0..4 {
+            let mut input = egui::RawInput::default();
+            if let Some(at) = pointer {
+                input.events.push(egui::Event::PointerMoved(at));
+            }
+            let _ = context.run(input, |context| {
+                egui::SidePanel::left("panel").show(context, |ui| {
+                    let line = ui.horizontal(|ui| {
+                        let slider = ui.add(Slider::new(&mut value, 0.0..=10.0).text("A long name for the slider"));
+                        mark(ui);
+                        slider
+                    });
+                    let explained = explain_line(ui, &line.response, "what it does").expect("tooltips are on unless switched off");
+                    seen = Some((line.inner.rect, line.inner.hovered(), explained.hovered()));
+                });
+            });
+            // On the name, the last thing in the slider's rectangle. (egui
+            // widens the slider's rectangle to take in its name, but not its
+            // hovering: `Slider::ui` joins the response of the line round
+            // the slider, which does not count as hovered under the name.)
+            let (slider, _, _) = seen.unwrap();
+            pointer = Some(egui::pos2(slider.right() - 20.0, slider.center().y));
+        }
+        let (_, slider_hovered, line_hovered) = seen.unwrap();
+        assert!(!slider_hovered, "the slider now counts its name as its own: the area over the line may no longer be needed");
+        assert!(line_hovered, "the pointer on a slider's name is not seen by the line's explanation");
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn with_tooltips_off_there_is_no_mark_and_nothing_is_explained() {
+        let context = egui::Context::default();
+        let mut state = State::new();
+        for on in [true, false] {
+            state.tooltips = on;
+            let _ = context.run(egui::RawInput::default(), |context| {
+                egui::SidePanel::left("panel").show(context, |ui| {
+                    show(ui, &mut state);
+                    assert_eq!(tooltips_on(ui.ctx()), on);
+                    assert_eq!(mark(ui).is_some(), on);
+                    let line = ui.horizontal(|ui| ui.label("a setting"));
+                    assert_eq!(explain_line(ui, &line.response, "what it does").is_some(), on);
+                });
+            });
+        }
+    }
 
     use std::collections::{BTreeMap, BTreeSet};
 

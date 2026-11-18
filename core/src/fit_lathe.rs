@@ -413,8 +413,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
     // of both rings are in that box: each is under its own face, and its
     // face comes to the outline from its own side. Neither can be left out
     // without a step. So the two share the box, each keeping to its own
-    // side of the diagonal, as the two halves of a folded cell do in
-    // `fit_ribbon`.
+    // side of the diagonal, as the two halves of a cell folded along it.
     //
     // In a groove the box holds what either ring holds, and the rings'
     // pieces are on their own sides of the diagonal as they are made: two

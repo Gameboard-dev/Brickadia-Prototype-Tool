@@ -1,8 +1,9 @@
 # Victorian mansion: background research and interview questions
 
 This blueprint gathers the background for the Victorian mansion (phase 10)
-and the questions to put to the user before anything is designed. It holds
-no design and no plan of work. The user decided that the mansion replaces
+and the questions to put to the user before anything is designed. Section
+7 proposes how each part of the house is generated and joined to the
+others; it is a proposal for the user to settle, not a design. The user decided that the mansion replaces
 the old rule-program buildings, that it is one style, and that it comes
 after the furniture, pillars, stained glass and lamps; none of that is
 reopened here.
@@ -24,6 +25,7 @@ scale and 7.6 at furniture scale.
 | [4. Approaches](#4-approaches-briefly) | the families of generation technique, without a choice |
 | [5. Interview questions](#5-interview-questions) | 34 questions in eight groups |
 | [6. Dependencies and open risks](#6-dependencies-and-open-risks) | what must exist first and what could go wrong |
+| [7. Integration strategy](#7-integration-strategy-part-by-part) | for each of seven parts (plan, proportions, levels and stairs, windows and doors, plants, porch, roof), how it is made, what it takes and what it hands on; four questions |
 
 The main findings, before the detail:
 
@@ -882,3 +884,313 @@ weaker.
 | Walkability | step height and slope unknown; doors that open need a new component | the measurements of question 7; question 21 |
 | Coherence | rooms without windows, stairs through rooms, a feature where the style would not put it | rules from the sources (Flemming's two constraints, Kerr's layout numbers), and tests that count them |
 | Span | a house with grounds can pass the 1,000-cell span | grounds as separate forms |
+
+
+---
+
+## 7. Integration strategy, part by part
+
+The user ruled on 2026-11-18 that the mansion cannot be designed as one
+piece. Seven parts each need a strategy of their own first: how the part
+is generated, what it takes from the parts decided before it, and what it
+hands on. The seven are the floor plan, the proportions, the levels and
+staircases, the windows and doors, the plants (climbers and window boxes
+among them), the porch with its brackets, and the roof shape. This section
+proposes a strategy for each. Each is a proposal for the user to settle,
+alongside the interview of section 5, and none of it is built.
+
+The user gave two labelled drawings of Queen Anne houses with the ruling.
+They are kept out of the repository, since one is a supplier's sheet and
+the other a book's figure. Between them they name what the seven
+strategies must be able to make:
+
+| Part | What the drawings label |
+|---|---|
+| Massing | a complex, asymmetrical façade; irregular roof shapes mixing towers, bays, turrets, gables and dormers |
+| Roof | a deep hip or gable roof; scalloped slate; cresting along the ridge; a decorated gable end with a bargeboard, and a finial at its top; tall decorative chimneys |
+| Walls | siding; carved wooden panels; dentils under the eaves; a different material, texture or colour on each floor |
+| Windows | 6/1 double-hung sashes; the Queen Anne window, with small square panes round the upper sash |
+| Porch | a large porch with brackets or classical columns; porch posts, turned and sawn spandrels, running trim, brackets and corbels; a hand rail on sawn balusters; a newel with a finial at the foot of the steps |
+
+### 7.1 One house model, decided in stages, built from existing forms
+
+The proposal splits the generator in two. The first half decides the
+house as data: a small model of boxes, rooms, storeys, openings and roof
+planes, measured in cells, with no bricks in it. The second half turns
+the model into forms the editor already builds, placed together on one
+grid: walls as patterned Cubes, windows as the furniture window, plants
+as Plant forms, furniture as furniture. The workspace already joins
+overlapping forms on a grid into one build, and a form can be cut out of
+what it joins (the **carve** setting), which is how a window can be set
+into a wall.
+
+Two faults of the old rule programs (3.6) argue for this split. They
+decided the house and built its bricks in one pass over a grid of
+letters, so a window could be no smaller than a grid cell and a bad seed
+was found only after seconds of work. A model of boxes can be checked in
+microseconds, before any brick is built: every room has a door, every
+window lies on an outside wall with a room behind it, and no stair runs
+through a room. Those checks become tests over hundreds of seeds. Each
+form the model is built from also keeps its own tests and its own picture
+tools, so a fault in the porch is found and judged as a porch.
+
+The model is decided in stages. Each stage reads only what the stages
+before it decided, and adds its own part:
+
+| Stage | Reads | Adds to the model |
+|---|---|---|
+| 1. Proportions | the scale and the player's size | the module, storey heights, wall thickness, the sizes of doors, windows and steps |
+| 2. Floor plan | proportions; the footprint type and size | the masses (the boxes of the house) and the rooms of each storey |
+| 3. Levels and staircases | floor plan, proportions | floors, the stairwell, the stairs and their landings |
+| 4. Roof | masses, proportions | a roof on each mass, the valleys where two meet, dormers, chimneys |
+| 5. Porch | front door, plan, roof | the porch's deck, steps, posts, brackets, rail and roof |
+| 6. Windows and doors | rooms, walls, stairs, roof, porch | the openings in each wall, each with its kind and size |
+| 7. Plants | openings, porch, walls, the ground | window boxes, climbers, the garden |
+
+A stage never changes what an earlier stage decided. When its part does
+not fit, it gives up that part: a window with no room for it is left out,
+and the wall is not moved to make room. That rule is what lets every seed
+give a house, where the old programs failed on one seed in three to six
+(3.6). The porch comes before the windows, against the order the user
+listed the parts in, because the porch roof sets how high the upper
+windows above it may start; the porch needs only the front door, which
+the floor plan has already placed.
+
+### 7.2 Proportions
+
+One table of rules sizes everything from the player and the scale chosen
+in question 6. Every later stage asks the table for a size and never
+holds a number of its own. The player is now measured at 25 cells (3.1),
+so figure scale is 7 cm to a cell. Section 1.7 gives the period's
+storey heights, stair, eaves, bay and veranda sizes in feet, and the
+table turns them into cells at the chosen scale.
+
+The table also holds the house to the brick grid. A wall's height is a
+whole number of its pattern's courses, so that clapboard or brick courses
+do not end in a sliver at the eaves. A façade is a whole number of bays,
+each a window and the pier beside it, as the split grammars of section 4
+divide one ([Wonka et al. 2003](https://doi.org/10.1145/882262.882324)).
+Roof pitches are whole-number slopes, the mapping 1.7 proposes: 1 to 1 or
+steeper for Queen Anne and Gothic Revival, 1 to 2 for Italianate. A
+consequence follows for the user: a slider for, say, ceiling height moves
+in steps of a course, not of a cell.
+
+Decisions: the scale (question 6), and whether the table's sizes are
+fixed per style or exposed in the panel (question 24).
+
+### 7.3 Floor plan
+
+The plan is decided in two steps. The masses come first: a main block,
+then wings, a tower and bays, from a fixed set of footprint types (L, T,
+irregular Queen Anne, with or without a tower) sized by the module. The
+rooms follow, by splitting each storey's masses into rectangles: the hall
+and the stairwell first, the public rooms to the front, the service rooms
+to the back. Marson and Musse's squarified subdivision does this and
+always produces a plan ([Marson and Musse 2010](https://doi.org/10.1155/2010/624817)).
+Flemming found that plan type and style vary independently in real
+Queen Anne houses ([Flemming 1987](https://doi.org/10.1068/b140323)),
+so one plan generator can serve every substyle.
+
+The plan hands on: the rooms of each storey as rectangles with a kind;
+for each stretch of outside wall, the room behind it; which rooms share a
+door; and where the front door and the stairwell are.
+
+Decisions: questions 8 to 10 (size, storeys, footprint) and 15 (rooms).
+
+### 7.4 Levels and staircases
+
+Storey heights come from the proportions table, and each floor is a slab
+(a Cube with the plank pattern on top). The stairwell is a rectangle the
+floor plan reserved in the hall, with the same footprint on every storey
+the stair joins, which is what keeps a stair from running through a room.
+The stair is the **Staircase** furniture kind (below), and its shape is
+chosen to fit its well: a straight run, a dog-leg with a half landing, an
+L with a quarter landing, or a spiral in a round or square well. Its riser and tread
+come from the table, held to Kerr's rule that a lower riser takes a wider
+tread (1.7).
+
+Whether a player can walk the stair depends on a measurement not yet
+taken (question 38 of the README): the highest step a player climbs
+without jumping. If Kerr's riser, 3 cells at figure scale, is too high,
+each step needs a ramp of glass or a hidden wedge inside it.
+
+The balusters, hand rail and newel of the stair are the same parts as the
+porch's (7.6), so one balustrade builder serves both, and the stairs serve
+the porch steps too.
+
+The user asked on 2026-11-18 for the staircase to be a procedural
+furniture kind, **Staircase**, usable on its own as well as in the
+mansion, with a **spiral** stair made procedurally as the straight stair
+twisted round. The spiral is therefore the same generator as the straight
+run: the same treads, risers, stringer, balusters and hand rail, laid
+along a helix about a central post in place of along a line. Each tread
+becomes a wedge-shaped sector, narrow at the post and wide at the outer
+rail, and the turn per tread follows from the tread's depth measured on
+the walking line, about two thirds of the way out from the post, where
+the period's rule of riser and tread is held. The central post can be a
+pole brick once phase 8 adds them. The furniture box sets the stair's
+run and rise for a straight stair, and its width and rise for a spiral,
+whose turn (a quarter, a half, a whole turn or more) follows from the
+rise and the riser.
+
+Decisions: question 22 (steps or ramps, a back stair), question 9 (attic
+and cellar), and the step measurement.
+
+### 7.5 Roof
+
+Each mass gets a roof by rule: a hip or a gable on a box, a cone or a
+bell on a round tower, a pyramid on a square one, a shed roof on a bay.
+Where a wing meets the main block the two roofs overlap, and the
+workspace's join makes them one build, the valley falling out of the
+union. The straight skeleton is the general method for one roof over an
+irregular footprint ([Aichholzer et al. 1995](https://doi.org/10.1007/978-3-642-80350-5_65)),
+but a house of boxes does not need it: a roof per box, joined, gives the
+same planes.
+
+Existing forms give part of this. A gable is the Triangular arch with
+depth, and a square tower's roof is the Pyramid form. A hipped roof and
+a cone or bell on a round tower have no form yet. Dormers and chimneys
+are placed from what is below them: a dormer over a room of the attic
+storey, a chimney stack over each fireplace the furniture layout puts
+against a wall.
+
+Two risks belong to the roof. Scalloped slate is a pattern, and patterns
+today go on flat faces and a box's sides only (3.3), not on a slope.
+Cresting, bargeboards and finials are each a new small part, at or below
+one cell thick at figure scale (6).
+
+Decisions: question 11 (towers, dormers, cresting and the rest),
+question 23 (attic and roof), and whether scalloped slate is worth a
+sloped pattern.
+
+### 7.6 Porch with brackets
+
+The porch runs along the front on the side of the front door, and wraps
+a corner where the footprint has one (the L). Its length is a whole
+number of post bays. Its parts, with what builds each:
+
+| Part | Built by |
+|---|---|
+| Deck | a slab with the plank pattern |
+| Steps | the stair builder of 7.4 |
+| Posts | the pillars of architecture.md Part 1, or turned posts of pole and round bricks (phase 8) |
+| Brackets, spandrels, corbels, running trim | new small parts: sawn shapes laid flat in a plane of wedges, as the user's `Styled Bench.brz` shapes its ends |
+| Hand rail, balusters, newel, finial | the balustrade builder shared with the stairs |
+| Porch roof | the roof builder of 7.5: a shed or hipped roof |
+
+The porch hands its roof's top edge on to the windows, which keep the
+upper storey's sills above it.
+
+Decisions: question 11 (a porch, and whether it wraps), and turned posts
+against classical columns. At figure scale a porch post is 2 to 4 cells
+across, which only the plain Pier and Tuscan fit (3.3).
+
+### 7.7 Windows and doors
+
+Windows are placed from the rooms behind the walls. Each room gets
+windows on its outside walls, centred in the façade's bays, and windows
+are stacked over each other from floor to floor within a mass, which
+keeps an asymmetrical house orderly bay by bay. A window is left out
+where the porch roof, a stair landing or an inside wall would cut it.
+Doors follow the plan's list of rooms that share a door, and the front
+door stands on the porch.
+
+Each opening is the furniture window, carved into its wall: placed where
+it goes, with **carve** set, so the wall gives up the room the window
+takes. The window has the Arch form's head (round, pointed and the
+rest) or none, for the flat head of a sash. Two windows the drawings
+show need more than the window has today: the 6/1 double-hung sash (two
+sashes, the upper of six panes) and the Queen Anne upper sash with its
+border of small square panes. Both are glazing bar layouts, the kind the
+glass texture's window grid lays, so they may come as layouts of that
+grid. The stair landing takes the stained-glass window.
+
+Decisions: question 13 (now partly answered, since the furniture window
+has a flat head), question 21 (doors that open), and which window kinds
+each substyle uses.
+
+### 7.8 Plants, climbers and window boxes
+
+The plants come last and fit round everything else:
+
+- **Window boxes** go under chosen windows from the list of 7.7, sized to
+  the sill, as the window box plant of the Potted category
+  ([plants.md](plants.md) Part 4).
+- **Climbers** grow up a wall from the ground, around the openings of 7.7
+  and not over them, or up a porch post. The user's
+  `Creeping Vine.brz` is the model: branch, fern and flower bricks over
+  round and octagonal plates. It needs a climber kind in the Plant form,
+  told which faces it may grow on.
+- **The garden** is the Landscape form round the house, with a path to
+  the porch steps.
+
+The flower, fern and branch bricks are fixed in size (they cannot be
+resized), so a climber's spread is counted in whole bricks.
+
+Decisions: question 14 (grounds), and whether climbers are wanted on the
+mansion or as a form of their own as well.
+
+### 7.9 What follows for the order of work
+
+Each part can be built and judged before the house exists, and most are
+useful alone: a stair, a roof, a porch and a climber are each a form a
+user might want in any build. The proposal is therefore to build phase 10
+in steps, each ending in pictures for the user to judge:
+
+1. The proportions table and the floor plan, shown as coloured floor
+   boxes, one per room.
+2. The stair, as a form of its own.
+3. The roof, as a form of its own: hip, gable, cone, pyramid, shed.
+4. The porch, as a form of its own, with the balustrade.
+5. Windows and doors carved into walls, with the sash layouts.
+6. The plants: window boxes and the climber.
+7. The whole house, composed from the model.
+
+### 7.10 Questions on the strategy
+
+The user answered on 2026-11-18: I1, I2 and I3 yes, with the staircase as
+a furniture kind that also makes a spiral stair (7.4); I4 left to
+judgement, settled in 7.11.
+
+- **I1. The split.** A house model decided first, then built from existing
+  forms placed as a group: agreed? This also answers question 26 (one
+  form or many) with many.
+- **I2. The order.** Proportions, plan, levels, roof, porch, windows,
+  plants, with a stage giving up its own part rather than changing an
+  earlier one: agreed?
+- **I3. Parts as forms.** Should the stair, roof, porch and climber each be
+  a form the user can add on its own, before the mansion uses them?
+- **I4. The drawings.** Which of the labelled parts are must-haves for a
+  first house, and which can wait: cresting, bargeboards, dentils,
+  spandrels, scalloped slate, carved panels?
+
+### 7.11 What the first house covers
+
+The user left the choice of the drawings' parts to judgement. The rule
+applied is the one section 6 gives: a part that is more than a cell
+across at figure scale reads in bricks, and one at or below a cell reads
+as a row of single cells or as noise. The outline (roof, tower, porch,
+chimneys) carries the style, so the parts that make the outline come
+first.
+
+| In the first house | Why |
+|---|---|
+| The irregular massing: main block, wing, tower or turret, bay | it is the outline that tells a Queen Anne house from a box (1.10) |
+| Hip and gable roofs, cross gables, a tower's cone or pyramid, dormers | the outline again; each is a roof rule of 7.5 |
+| Tall chimneys | large, simple boxes that read at any scale |
+| The porch with posts, brackets, a hand rail on balusters, the newel with its finial, and steps | every drawing labels it; posts, brackets and balusters are each several cells at figure scale, and the balustrade is shared with the staircase |
+| A finial at the apex of each gable and tower | one small upright part, a few cells tall |
+| A plain bargeboard on each gable end | a band along the gable's edge, two cells deep, with a simple sawn edge at most |
+| Siding on the walls, and a different texture or colour on each floor | the plank and brick patterns exist; a change from floor to floor is a choice of pattern per storey |
+| 6/1 sash windows and the Queen Anne upper sash | glazing layouts of the glass texture's window grid (7.7) |
+
+| Left for later | Why |
+|---|---|
+| Cresting along the ridge | an iron lace a cell or less thick, at the top of the roof where it is seen against the sky as noise |
+| Dentils | blocks under the eaves at or below a cell each (section 6) |
+| Turned and sawn spandrels, running trim, corbels | pierced or turned work finer than a cell; brackets stand in for them on the porch |
+| Scalloped slate | needs patterns on sloped faces, which no pattern has yet (7.5) |
+| Carved wooden panels | relief finer than a cell |
+
+Each later part can be added to a built house without changing the
+others, because each stage of 7.1 only adds to the model.

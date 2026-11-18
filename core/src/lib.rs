@@ -8,9 +8,8 @@
 //! - [`fit_planar`] and [`fit_volume`] turn solids into bricks; [`fit_round`]
 //!   builds spheres and ellipsoids as one faceted solid, and [`fit_stack`]
 //!   round tubes as stacked outlines joined by sloped pieces
-//! - [`fit_lathe`], [`fit_pyramid`] and [`fit_ribbon`] lay out a turned
-//!   profile, a pyramid, and a tube or band whose curve rises and falls; [`shapes`] is the
-//!   microbrick shapes themselves
+//! - [`fit_lathe`] and [`fit_pyramid`] lay out a turned profile and a
+//!   pyramid; [`shapes`] is the microbrick shapes themselves
 //! - [`pattern`] lays a flat region as stepping stones or as a mosaic of coloured tiles
 //! - [`glass`] glazes a sphere, an arch or a box: panes of the game's glass in a frame
 //! - [`tree`] grows a tree, a bush or a flower as one solid of many parts
@@ -30,7 +29,6 @@ pub mod curves;
 pub mod fit_lathe;
 pub mod fit_planar;
 pub mod fit_pyramid;
-pub mod fit_ribbon;
 pub mod fit_round;
 pub mod fit_stack;
 pub mod fit_volume;

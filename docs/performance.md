@@ -468,8 +468,6 @@ the one-thread and all-thread columns.
 | Hollow sphere, radius 80, wall 4 | 8,553 | 921 | 880 | 108 | 34 | 34 | 9.4 |
 | Revolve (a bell, radius 50) | 14,310 | 733 | 747 | 140 | 125 | 119 | 38 |
 | Ring as a pipe, radius 60 | 737 | 188 | 184 | 45 | 26 | 25 | 16 |
-| Lifted tube, radius 60 | 3,266 | 708 | 707 | 158 | 120 | 116 | 78 |
-| Lifted band, radius 60 | 965 | 527 | 518 | 144 | 100 | 98 | 62 |
 | Torus, radius 40, 8 thick | 645 | 117 | 117 | 30 | 17 | 16 | 8.3 |
 | Spline band, 320 long, 20 wide | 243 | 61 | 64 | 36 | 66 | 67 | 38 |
 | Round arch, span 320 | 200 | 145 | 143 | 136 | 145 | 149 | 132 |
@@ -503,13 +501,13 @@ disc's outline. Cobblestone gains the most of the patterns, since each of
 its tiles looks through the stones near it, and bricks the least, a brick
 being found by arithmetic.
 
-Three rows hardly change. Bevelled bricks on a cube spend over half of
+Two rows hardly change. Bevelled bricks on a cube spend over half of
 their time finding the cube's sides and the cells of each (see
 [what stays on one thread](#what-stays-on-one-thread)). A long arch spends nine tenths of its time in the
 search for its outline, which stays on one thread (see
-[what stays on one thread](#what-stays-on-one-thread)). A lifted tube or
-band spends a third or more of its dragged time building columns under
-the lifted part, which also stays on one thread.
+[what stays on one thread](#what-stays-on-one-thread)). (Two more rows,
+a ring lifted out of its plane by an added point as a tube and as a band,
+were taken out with added points on every form but grass.)
 
 ### What is shared out
 
@@ -629,7 +627,6 @@ place, and a build is the same bricks as on a desktop.
 | Work | Time | Why it stays |
 |---|---|---|
 | The search for an outline (`Search::solve` in `fit_planar.rs`) | 137 ms of a 320-wide arch's 150 | Its stretches are solved in rounds, each round seeing what the last took, and all of them share a table of the triangles already measured. Two mirror-image stretches could be solved at once, for at most half the time. |
-| Columns under a lifted tube or band (`tube_columns` in `spec.rs`) | 20 to 40 ms | It looks through every segment of the curve for every cell. A grid of buckets, as the distance to a curve already uses, would remove most of that work, and that is the better change to make first. |
 | Scattering the points of stepping stones | 3 to 5 ms | Each point is kept or dropped by the points kept before it. |
 | Checking, refitting and laying stones | 1.3 ms for 200 stones, and about 1 ms more for each stone fitted again | Each stone is checked against every stone laid before it. |
 | Taking longer ramps, and joining cubes into boxes | 9 ms and 4 ms of a thin hollow sphere's 55 | Both take the largest piece first and go by what is already taken. |

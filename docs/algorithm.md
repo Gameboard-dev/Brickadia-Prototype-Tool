@@ -11,7 +11,7 @@ who knows what a brick and a grid are.
 - [5. Solids as distance functions](#5-solids-as-distance-functions)
 - [6. What is being minimised](#6-what-is-being-minimised)
 - [7. The fitters](#7-the-fitters)
-- [8. Changing a form: added points, mirror, turning, grids](#8-changing-a-form-added-points-mirror-turning-grids)
+- [8. Changing a form: mirror, turning, grids](#8-changing-a-form-mirror-turning-grids)
 - [9. Fit against brick count](#9-fit-against-brick-count)
 - [10. Measuring the result](#10-measuring-the-result)
 - [11. Symmetry](#11-symmetry)
@@ -229,7 +229,7 @@ flowchart TD
     A[Spec: form, points, sizes, options] --> B[Snap to the half-cell grid]
     B --> B2[Shrink by the brick size]
     B2 --> C[Curve: flatten to a polyline]
-    C --> D[Apply added points, then mirror]
+    C --> D[Mirror]
     D --> E[Solid: a distance function,<br/>plus a layout the fitter can use]
     E --> F{Which fitter?}
     F -->|flat band, filled outline or cube| G[Outline fitter]
@@ -238,7 +238,6 @@ flowchart TD
     F -->|furniture| I2[Laid out board by board]
     F -->|round tube lying flat| J[Pipe]
     F -->|profile spun about an axis| K[Stacked rings]
-    F -->|band or tube lifted out of its plane| L[Columns between two surfaces]
     F -->|anything else| M[Cell by cell]
     G --> N[Bricks]
     H --> N
@@ -247,7 +246,6 @@ flowchart TD
     I3 --> N
     J --> N
     K --> N
-    L --> N
     M --> N
     N --> O[Measure against the distance function]
     O --> P[Flip, scale back up, quarter turns]
@@ -455,7 +453,7 @@ within 5 cells of $`p`$. That lets the fitters and the measurement test one
 point in the middle of a large region and skip the whole region when the
 number is large enough ([performance.md](performance.md) explains how much
 time this saves). Operations that stretch space, such as squashing a round
-tube into an oval or pulling a point out of a sphere, could break the
+tube into an oval, could break the
 property, because stretching moves the surface further from where the
 formula thinks it is. They therefore scale their result down by the largest
 stretch they can cause, which keeps the number an underestimate.
@@ -481,7 +479,7 @@ cell of form, so $`E = 0.5`$. A cube adds half a cell too much, so
 $`E = 0.5`$. The ramp that matches the cut has $`E = 0`$.
 
 Each brick has its box to itself, because the game refuses bricks whose
-boxes overlap (section 7.7 has the one exception). $`E`$
+boxes overlap (section 7.6 has the one exception). $`E`$
 is then a sum over boxes, and each box can be judged on its own. That makes
 the simplest case exactly solvable. If every brick is one cell, each cell
 can hold nothing or one shape, the choices in different cells do not affect
@@ -774,8 +772,8 @@ is all whole cells to that fitter, which joins them into the largest
 boxes it can. A solid cube no longer than the longest brick is therefore
 one brick, and a cube is built with no discrepancy. Laying the boxes out
 directly would have been a few lines of code. The outline was used so
-that stepping stones, tile patterns and added points, which are all laid
-on a flat outline, work on a cube with nothing further written.
+that stepping stones and tile patterns, which are laid on a flat outline,
+work on a cube with nothing further written.
 
 Each pair of sides is put on lattice lines a whole number of cells apart.
 With $`r`$ for the cube's half side, $`s_k`$ for its stretch along axis
@@ -1146,8 +1144,8 @@ The two rings of a crease are now built on one outline of its circle
    back to back in separate boxes. Under a sloped side they need the same
    box, because that side crosses its box on the diagonal and each ring's
    face comes to the diagonal from its own side. The two bricks share the
-   box, one on each side of the diagonal, as the two halves of a folded cell
-   do in a lifted band (7.7). In a groove they are two tetrahedra. On a
+   box, one on each side of the diagonal, as the two halves of a cell
+   folded along it. In a groove they are two tetrahedra. On a
    ridge they are two half outer corners, which together make a roof with
    its ridge along the diagonal.
 3. Two bricks share a box only if they go through the same layers. Where
@@ -1169,172 +1167,26 @@ boxes of its two faces cross, is built cell by cell along that face: a
 staircase within half a cell of it. Its bricks' whole boxes were built solid
 before, and stood as far out as a box is deep.
 
-### 7.7 Bands and tubes lifted out of their plane
+### 7.7 Curves that do not lie in one plane
 
-When a point added to a flat curve pulls it up out of its plane, the
-curve's outline seen from above is unchanged, and only its height varies
-along it. These forms are built by [core/src/fit_ribbon.rs](../core/src/fit_ribbon.rs).
+A spline or Bézier curve whose points do not all lie in one plane of the
+grid has no outline to lay out. A spline through points at different
+heights that also wander from side to side is one. Such a curve is fitted
+cell by cell (7.1). Its band is built as a round tube as thick as the band,
+because a band needs a plane to be wide in, and this curve has none. An
+arc or an arch tilted against the grid does have a plane of its own, and
+keeps its band of rectangular section in that plane (`curve` in
+[core/src/spec.rs](../core/src/spec.rs)).
 
-<img src="images/lifted-torus.png" width="700" alt="A torus with one side pulled up out of its plane: the flat part is smooth, the lifted part is built of many small sloped bricks">
-
-A torus with one point pulled up by 10. The part still lying flat keeps its
-pipe, and the lifted part is built one cell of ground at a time.
-
-#### A lifted tube
-
-A lifted tube is treated as two surfaces over the ground it covers: its top
-and its underside. It keeps the eight-sided section of the flat pipe in
-7.5, moved straight up with the curve. Take a point of the ground at
-distance $`d`$ from the curve, where the curve is at height $`\ell`$ and
-climbing with slope $`m`$ (the height gained per cell travelled). Write
-$`r`$ for half the tube's width, $`H`$ for half its height and $`c`$ for
-its chamfer. The tube's top and underside there are at
-
-```math
-z_{\pm} = \ell \pm \big(H - \min(\max(d - (r - c),\ 0),\ c)\big)\sqrt{1 + m^2}
-```
-
-The bracket is the half-height of the octagon at distance $`d`$ from its
-middle. It is $`H`$ across the level top, falls one for one across the
-chamfer, and is $`H - c`$ at the wall. The square root is there because
-the tube's section stands square to its curve. Where the curve climbs, a
-vertical line crosses the section at a slant, so the tube is taller
-measured straight up. For example, with $`H = 4`$ directly over the curve
-($`d = 0`$) on a level stretch, the top is 4 above the curve. On a slope of
-1 in 1 ($`m = 1`$) it is $`4\sqrt{2} \approx 5.7`$ above. This is `span`
-inside `lifted_tube` in `spec.rs`:
-
-```rust
-    let span = |u: f64, v: f64| {
-        let (off, lift, slope) = near(u, v);
-        let tall = (half_tall - (off - (radius - chamfer)).clamp(0.0, chamfer)) * (1.0 + slope * slope).sqrt();
-        (centre + lift - tall, centre + lift + tall)
-    };
-```
-
-A round section was used first. Its top falls away ever more steeply
-towards its sides, and a surface steeper than one cell up per cell across
-cannot be made of bricks one cell square, so the sides came out as tall
-slivers standing proud of one another. With the octagon, the steep part is
-an upright wall. The stretch by $`\sqrt{1 + m^2}`$ is limited, so that the
-tube never reaches further than $`H`$ past the lowest and highest points of
-the curve over that ground. Without the limit, a curve that turns straight
-up for a short way made $`m`$ very large there and the tube a tall blade. A
-curve pulled into a loop passes over the same ground twice at two heights,
-and each pass is built as its own tube. Whole cells would give that wall the outline of a
-staircase wherever the tube runs at an angle to the grid, so each notch of
-the staircase is filled with half a cell, a ramp standing on end.
-
-Upright columns still fail where the curve itself climbs more steeply than
-one cell up per cell along, because the top and the underside are then
-steeper than a brick one cell square can follow, and the tube came out as a
-comb of tall fins. A curve cannot run steeply along all three axes at once,
-so such a stretch is built in columns lying on their sides, along the axis
-the curve runs least along there (`steep_stretches` in `spec.rs`). Seen
-along that axis, the steep stretch is a gently sloped tube again. Where a
-stretch built one way gives way to a stretch built the other, both are cut
-off square at a lattice plane the curve crosses once, and each keeps to its
-own side. A last pass leaves out any brick that shares room with one
-already placed, since the two ways of building do not agree to the cell at
-a tight turn.
-
-Bricks are laid a cell at a time and then joined: a row of like bricks end
-to end becomes one brick (`in_rows` in `fit_ribbon.rs`), so a slope that is
-level across a tube five cells wide is one ramp five wide.
-
-On a tube 11 across pulled up by 25 cells, the stepped share of the outside
-fell from 6.7% with a round section in upright columns to 3.5% now, and the
-brick count from 4,387 to 3,592.
-
-Each surface is built one cell of ground at a time, from its heights at the
-cell's four corners rounded to whole cells (`columns` and `parts_of` in
-`fit_ribbon.rs`). Corner heights that differ by any whole amount are joined
-by one brick as tall as needed:
-
-| The four corners | Brick or bricks |
-|---|---|
-| all level | none |
-| two next to each other higher | a ramp |
-| one higher | a hip, or a tetrahedron on half the cell if the surface is hollow there |
-| three higher | an inner corner, or a cut cube if the surface bulges there |
-| two opposite higher (a saddle) | two half outer corners along the ridge, or two tetrahedra along the valley |
-| three heights, one opposite pair level | each half of the cell rises from the level pair to its own corner: a tetrahedron where that corner is higher, a half outer corner where it is lower |
-
-Where the table offers two answers, the true surface's height over the
-middle of the cell decides which one fits. The underside is the same table
-applied upside down, and everything between the two surfaces is whole
-cubes.
-
-A cell whose four corners are at three or four heights with neither
-opposite pair level cannot be joined by single bricks. A tube running at an
-angle to the grid has many such cells, since its top falls one way across
-it and climbs another way along it. The nearer opposite pair is then set
-level at the height between them, which makes the cell two half squares.
-Its edge no longer quite meets its neighbours' at those two corners. The
-mismatch is a lip of half the height difference, where a plain block would
-be a step of all of it.
-
-Away from the lift, the tube keeps its ordinary pipe from 7.5. The ground is
-shared out a cell at a time. Cells under the lifted part are rebuilt from
-top to bottom, and so are cells under any sloped pipe brick that reaches
-into them, since such a brick cannot be cut.
-
-#### A lifted flat band
-
-A lifted flat band is built the same way as a lifted tube: its flat bricks
-are kept where the curve is still in its plane, and the rest is columns
-between an underside and a top (`lifted_band` in `spec.rs`). Only the
-section differs. A band's section is a rectangle, $`t`$ thick across the
-curve in the plane it lay in and $`D`$ deep the other way, and it stands
-square to the curve as the tube's octagon does. Where the curve climbs with
-slope $`m`$, the top and underside of an upright column are at
-
-```math
-z_{\pm} = \ell \pm \tfrac{D}{2}\sqrt{1 + m^2}
-```
-
-The band's two faces in its plane stay exactly upright however the curve
-climbs, so in upright columns they are walls, and the ground the columns
-stand on is the flat band's own outline. That outline has already been
-fitted, with long three-cornered bricks, by the outline fitter of 7.2. So
-the ground is taken from the flat band's bricks: one cell for each cell of a
-block, and half a box for each three-cornered brick, which is then given
-one sloped brick on top and one underneath, as long as the brick itself. A
-three-cornered brick is kept only where the band's top climbs no more than
-a cell and a half from one of its corners to another (`LONG_RISE`). One
-brick cannot follow a top that bends along it. Where a brick is given up,
-its ground is whole cells with their notches filled, as for a tube.
-
-Where the curve climbs steeply the columns are laid on their sides, as a
-tube's are. A rectangle has two pairs of faces, and for columns along any
-axis the pair that faces more nearly along the columns is their top and
-underside, and the other pair is the walls they stop at (`band_over` in
-`spec.rs`). The walls are taken to run straight along the columns. That is
-exact when the curve runs square to the columns as seen from above. When
-it does not, the rectangle is built as a slanted four-sided figure with the
-same top, underside and width through its middle.
-
-The band was first built from the flat band's own bricks, each moved up or
-down to the curve's height where it stood, with a sloped brick on top and
-the matching brick underneath where the curve climbed. That kept the
-fitted outline everywhere, and failed in two ways. A long three-cornered
-brick of the outline cannot be bent, so where the curve climbed along one
-it was moved whole and stood out of the band as a slab. And where the
-curve climbed more than a cell per cell, a cell's corners were further
-apart than the band was deep, and the cell became a plain block. The form
-was also measured as the flat band's rectangle slid straight up and down,
-which is thinner the steeper it climbs.
-
-| Form | Stepped before | Stepped now |
-|---|---|---|
-| ring of radius 8, 2 thick and 2 deep, pulled up by 7.5 and 3.5 | 23.9% | 11.2% |
-| the same ring 3.5 thick | 16.3% | 8.9% |
-| ring of radius 20, 4 thick and 3 deep, pulled up by 5 | 3.5% | 2.3% |
-| ring of radius 16, 4 thick and 4 deep, pulled up by 16 | 13.9% | 8.6% |
-| round arch of span 32, 3 thick and 4 deep, its crown pulled out by 8 | 10.9% | 5.7% |
-
-In these lifted forms, and nowhere else, two bricks may share a box, as
-the two halves of a cell folded along its diagonal.
+A flat curve pulled out of its plane by an added point was once built
+another way: as columns standing between a sloped top and a sloped
+underside, with the part still in the plane keeping its flat bricks.
+Added points were removed from every form but a patch of grass, because
+they gave bad results on the sphere and on every other form, and that
+builder went with them. No curve without an added point ever reached it.
+A curve that lies flat cannot leave its plane by being mirrored either:
+the mirror moves points only along its own axis, and a curve lying flat
+across that axis never crosses the mirror, so it is kept whole.
 
 ### 7.8 Stepping stones
 
@@ -2822,6 +2674,17 @@ falls on the same curve from there to its edge, which leaves a level
 terrace with a bank that runs back into the hill. The touches are applied
 in the order they were made, as strokes are.
 
+In the editor both kinds of push are one mode of the brush, Elevation.
+Alt + click makes a touch with $`a = 0`$ where the grass was clicked, and
+dragging the mouse with the button down sets $`a`$ to how far the cursor
+has risen or fallen from the click: up for a hill, down for a hollow. The
+height is measured from the click and not from the touch's dot, which
+stands at the foot of the lawn, because the click is on top of the grass:
+measured from the dot, the first small movement would have raised a hill
+as tall as the blades. Push up and Push down, which came before, each had
+an amount set on a slider before the click, and kept it where Elevation
+keeps $`a`$, so a lawn saved with them reads the same.
+
 A touch may have a sharp edge. It then does all it does out to a band at
 the edge of its range, a fifth of the range wide and two cells at least,
 and falls away over that band on the same curve. Pushing up makes a
@@ -2842,8 +2705,8 @@ flattening touch has 16, so a lawn saved before reads as it was.
 A touch may also be a stroke: with Ctrl held while the button is down,
 the same touch is made again wherever the cursor has moved 0.4 of the
 brush's range along the ground. A patch takes 240 touches. A touch is one
-of the form's added points, so it is undone, saved and copied like any
-other. A brush dragged across the ground was considered and not built:
+of the form's added points, which grass alone has, so it is undone, saved
+and copied with the form. A brush dragged across the ground was considered and not built:
 the ground it leaves would have to be kept as a grid of heights in the
 form, where everything a form keeps now is a few numbers a person can
 read.
@@ -4022,7 +3885,7 @@ Fewer bricks come from fewer rings.
 - A cut between two squares can fall along a ring wall where the wall is
   tangent to it, which lays that stretch as two thinner runs of bricks.
 - The room is one ring across and cannot be made larger, and there is
-  one way in. A maze takes no added points and cannot be mirrored.
+  one way in. A maze cannot be mirrored.
 
 ### 7.12 Furniture
 
@@ -5043,10 +4906,11 @@ Glass glazes a sphere, an arch, a box or a circle: a frame of bars with
 panes of the game's Glass material between them
 ([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
 dome, an arch a greenhouse, a box a window grid and a circle a round
-window. This section explains how the cells are fitted, how each is told
-frame or glass, and how the bars of each form are placed.
+window. This section explains how each cell is told frame or glass, how
+the bars of each form are placed, and how a dome's windows are laid out
+with from 3 to 8 corners.
 
-<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-bar-sides.png" width="340" alt="A close look at the bars of a dome, their sides sloping down to the glass">
+<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-corners-4.png" width="340" alt="A dome of radius 30 with square windows on a cube's grid">
 
 #### Why glass does not colour the plain form's bricks
 
@@ -5059,63 +4923,36 @@ part bar and part glass, and one brick has one material.
 
 So glass is fitted cell by cell, with the 30 unit shapes and the scoring
 of the cell-by-cell fitter (7.1). Three distance functions (section 5)
-describe the form: the wall, which is the frame's, a thin sheet at the
-middle of the wall, which is the glass's, and the bars, as how far a
-place is outside the nearest bar (negative inside one). The frame is the
-wall where the bars are, and the glass is the sheet where they are not.
-For the user's own greenhouse the pane is a microbrick thick in a frame
-two to four deep, and that proportion is kept: the frame stands proud of
-the glass on both faces.
+describe the form: the wall, which is the frame's; a thin sheet at the
+middle of the wall, which is the glass's; and the bars, as how far a
+place is outside the nearest bar. For the user's own greenhouse the pane
+is a microbrick thick in a frame two to four deep, and that proportion is
+kept: the frame stands proud of the glass on both faces.
 
-#### Fitting a cell where frame meets glass
+#### Each cell is frame or glass
 
-A cell well inside a bar, its middle more than a cell from the bar's
-side, holds only frame, and is fitted against the wall. A cell well clear
-of every bar holds only glass, and is fitted against the sheet. A cell
-near the side of a bar is fitted against the frame and the glass
-together, as one solid:
+Each cell of the form's box is told frame or glass by where its middle
+lies: frame within half a bar of a bar's middle, glass elsewhere
+(`Cell::told`). A frame cell is then fitted against the wall, and a
+glass cell against the sheet. For example, a cell at the middle of a
+hexagon is glass, and holds whatever unit shape matches the sheet there;
+a cell on a bar is frame, and holds the wall there, which is thicker. The
+frame's cells are joined into bricks among themselves and the glass's
+among themselves (`merge`), so that no brick is half glass, after the
+cell-by-cell fitter's own passes: lone corner pieces are taken off
+(`drop_spikes`), and ramps are stretched over gentle slopes such as the
+top of a dome (`stretch_ramps`), each taking the part its middle cell is.
 
-```rust
-        let frame = |p: DVec3| wall(p).max(bar(p));
-        let glass = |p: DVec3| sheet(p).max(-bar(p));
-        let both = |p: DVec3| frame(p).min(glass(p));
-```
+Telling the cells apart before fitting them keeps the frame and the glass
+from overlapping: each cell belongs to one part and is fitted once. The
+side of a bar, where frame meets glass, is therefore a step of whole
+cells. The frame still follows the form's own curved faces, inside and
+out, with sloped pieces, since a frame cell is fitted against the curved
+wall. Fitting the cells at a bar's side against frame and glass together,
+so that the side sloped with ramps and corner pieces, was tried: it was a
+fifth closer to the bars built exactly and cost a tenth more bricks, and
+the user found it looked worse. The blocks were kept.
 
-That solid steps down from the frame's face to the glass's at the side of
-the bar, and the cell-by-cell fitter fits that step as it fits any
-surface: with a ramp where it runs at 45 degrees to the grid, a corner
-piece where two such sides meet, and a stretched ramp where it runs at a
-shallower angle. The cell then holds one brick, and the brick is frame or
-glass by which of the two fills more of the cell's 64 samples (`Cell::met`).
-
-This was not the first way. Glass was first fitted by telling each cell
-frame or glass by its middle and then fitting it whole to its part, so
-that the side of every bar was a staircase of whole cells. The way it is
-fitted now was measured against that one on the same domes
-(`how_much_frame` in the tests), counting the samples the bricks get
-wrong against frame and glass as they would be built exactly:
-
-| Dome | Bricks, stepped / sloped | Wrong near a bar's side | Wrong elsewhere | Frame / exact frame |
-|---|---|---|---|---|
-| hexagons, radius 30 | 7,167 / 7,876 | 933 / 734 | 527 / 530 | 5,626 and 5,697 / 5,676 |
-| hexagons, radius 60 | 29,703 / 32,485 | 3,677 / 2,897 | 2,298 / 2,319 | 20,605 and 20,788 / 20,828 |
-| octagons, radius 30 | 7,258 / 8,474 | 1,152 / 930 | 426 / 424 | 7,102 and 7,299 / 7,132 |
-
-Fitting the sides of the bars this way leaves a fifth less wrong where a
-bar meets its pane, changes nothing away from the bars, and keeps the
-frame within 3% of its exact volume. It costs a tenth more bricks on a
-hexagon dome and a sixth more on an octagon dome, since the sloped pieces
-along a bar's side join less than whole cells do. A fifth is about what
-unit pieces can gain: a bar's side is one or two cells tall, and a cell
-can slope it at 45 degrees and no other angle except where a ramp is
-stretched.
-
-Each cell holds one brick, frame or glass. The frame's cells are joined
-into bricks among themselves and the glass's among themselves (`merge`),
-so that no brick is half glass, after the cell-by-cell fitter's own
-passes, run unchanged on the same flat array of one byte a cell: lone
-corner pieces are taken off (`drop_spikes`), and ramps are stretched over
-gentle slopes (`stretch_ramps`), each taking the part its middle cell is.
 Each brick's part is its colour number (`Built::shades`): 0 for the frame
 and 1 for the glass. The editor writes a brick of part 1 as the game's
 Glass material and every other as plastic (`glass_stuff` in
@@ -5167,10 +5004,8 @@ one side, so $`n`$ is moved by one to an odd number.
 Along the curve of an arch the same count is made on the band's length,
 measured along its middle, and the purlins are placed where they fall
 (`middles`). A place in the band is given its length along it by the
-nearest point of the band's middle (`Stroke::nearest`).
-
-A glass room stands on a floor of frame: of its six walls, the lowest is
-all frame, since a greenhouse stands on the ground and not on glass.
+nearest point of the band's middle (`Stroke::nearest`). A glass room
+stands on a floor of frame: of its six walls, the lowest is all frame.
 
 #### The round window
 
@@ -5181,213 +5016,151 @@ The rings are placed from the boss to the rim as a wall's rails are, the
 pane's height apart. Between each ring and the next there are as many
 spokes as keep the panes about the pane's width round their outer edge:
 four, a cross, at the least, and doubled as often as that needs from the
-ring inside. So every spoke runs on from the ring where it starts out to
-the rim, and the panes near the middle are not slivers. Distances are
-taken from the middle of the window, in the quarter of its face the place
-is in, folded over both axes: the spokes are a multiple of four from the
-first axis, so this is the same, and a place and its mirror image are
-the same numbers to the last digit.
+ring inside, so every spoke runs on from the ring where it starts out to
+the rim. Distances are taken in the quarter of the face the place is in,
+folded over both axes, so that a place and its mirror image are the same
+numbers to the last digit.
 
-Two things are fitted with care at the axes. A spoke along an axis of
-the face is a whole number of cells wide, odd about a cell's middle and
-even about a lattice point, a width that is not being made one wider:
-with its edges half way through a row of cells, each of those cells was
-half a spoke, fitted as a slanted piece, and the spoke had a seam down
-each side. And the window's outline is pushed out by 0.15 of a cell, the
-least of the swells of 7.3, so that a disc whose edge passes through the
-middle of the row of cells at each of its four ends keeps that row, as the
-plain disc does.
+A spoke along an axis of the face is a whole number of cells wide, odd
+about a cell's middle and even about a lattice point, a width that is not
+being made one wider: with its edges half way through a row of cells,
+each of those cells is a coin toss between frame and glass along the
+spoke's whole length. And the window's outline is pushed out by 0.15 of a
+cell, the least of the swells of 7.3, so that a disc whose edge passes
+through the middle of the row of cells at each of its four ends keeps
+that row, as the plain disc does.
 
-The window's outline is the same in every slice through its depth, as an
-arch's band is, so each cell of the outline is fitted once for each way a
-slice can have it and the slices take one or the other (`pushed`). A
-window or a greenhouse 120 deep costs little more to fit than one slice.
+An arch's band and a circle's outline are the same in every slice through
+their depth, so each cell of the outline is fitted once for each way a
+slice can have it, and the slices take one or the other (`pushed`).
 
-#### The geodesic dome
+#### The tilings of a dome
 
-A geodesic dome's points are those of an icosahedron whose twenty
+A dome's windows have from 3 to 8 corners, each number its own tiling of
+the sphere ([core/src/glass/tiling.rs](../core/src/glass/tiling.rs)).
+Every tiling is kept the same way, as the edges of its windows, each an
+arc of a great circle between two places on the sphere. A place's
+distance to the nearest bar is its distance to the nearest edge: from the
+plane of the edge's great circle where the place lies between the edge's
+ends, and from the nearer end where it does not. The plane passes
+through the dome's middle, so this is a true distance in cells at any
+depth in the wall. The edges are filed in buckets by their middles, so
+that the few near a place are found without looking at them all.
+
+| Corners | The tiling | Its fewest windows |
+|---|---|---|
+| 3 | triangles: a tetrahedron, an octahedron, or an icosahedron whose faces are cut into smaller triangles, whichever has its windows nearest the asked width | 4 |
+| 4 | squares: a cube whose faces are cut into a grid of equal angles, an odd number each way so that a square crowns the dome | 6 |
+| 5 | pentagons: the dodecahedron | 12 |
+| 6 | hexagons, with the twelve pentagons a sphere tiled so must have | 12 pentagons and 30 hexagons |
+| 8 | octagons, with a small square where four meet and a triangle at each of the cube's eight corners | 6 octagons and 8 triangles |
+
+The hexagons are the geodesic dome's own layout. An icosahedron's twenty
 triangles are each cut into $`f^2`$ smaller ones, $`f`$ being the
-frequency, pushed out onto the sphere: $`10 f^2 + 2`$ points. Each pane
-is the part of the surface nearer its point than any other (its Voronoi
-cell). Where five triangles meet, at the icosahedron's twelve corners,
-the pane is a pentagon, and elsewhere a hexagon. The icosahedron is the
-one with corners at $`(0, \pm 1, \pm\varphi)`$ and the two other turns of
-those, $`\varphi`$ being the golden ratio, turned about x so that one
-corner is straight up: a pentagon crowns the dome. A turn about x leaves
-x alone, so the points are their own mirror image across x exactly.
-
-A bar is where two points are equally near. Since all the points are
-one distance from the middle, the places equally near points $`a`$ and
-$`b`$ form a plane through the middle, square to $`a - b`$. A place
-$`q`$, measured from the middle, nearest to $`a`$, is this far from that
-plane:
-
-```math
-d = \frac{q \cdot (a - b)}{\lvert a - b \rvert}
-```
-
-and the least $`d`$ over every other point $`b`$ is how far $`q`$ is from
-the edge of its pane, in cells, at any depth in the wall. The few points
-near $`q`$ are found in a grid of buckets over the cube about the
-sphere, as the pieces of a path are found (section 5): the 27 buckets
-round $`q`$'s direction hold the nearest point and all its neighbours.
-A cell near the side of a bar asks its distance at 72 places, so the
-planes that may be nearest anywhere in the cell, those within two cells
-of the nearest at its middle, are found once for the cell, and each place
-asks only those (`Sites::planes`).
-
-The middles of neighbouring panes are $`R \arctan 2 / f`$ apart over
-the surface, $`\arctan 2`$ (63.4 degrees) being the angle an
-icosahedron's edge spans at its middle. So the frequency is
+frequency, and their corners pushed out onto the sphere: $`10 f^2 + 2`$
+places. Each window is the part of the sphere nearer its place than any
+other (its Voronoi cell), so its edges join the middles of the two small
+triangles either side of each side of a triangle. Where five triangles
+meet, at the icosahedron's twelve corners, the window is a pentagon, and
+elsewhere a hexagon. At frequency 1 every window is a pentagon, which is
+the dodecahedron. The icosahedron is the one with corners at
+$`(0, \pm 1, \pm\varphi)`$, turned about x so that one corner is straight
+up: a pentagon crowns the dome, and the tiling is its own mirror image
+across x. The middles of neighbouring windows are $`R \arctan 2 / f`$
+apart over the surface, so the frequency is
 
 ```math
 f = \mathrm{round}\left(\frac{R \arctan 2}{p + w}\right)
 ```
 
-held to the pane limits, to at most 63, and to at least 1. A dome of
-radius 30 with panes 16 wide and posts of 2 has
-$`f = \mathrm{round}(33.2 / 18) = 2`$. A dome always has a frame: one too
-small for panes of 6 between its bars has $`f = 1`$, twelve pentagons,
-smaller than 6.
+held to the pane limits and to between 2 and 63.
 
-The panes are one shape but not one size. Their middles are spaced
-evenly to within 8% at frequency 2, 22% at 4 and 36% at 8. The middle of
-each of the icosahedron's flat triangles is nearer the sphere's middle
-than its corners are, so pushing the points out onto the sphere spreads
-those near the middle of a triangle more.
+The octagons lie over the squares' grid: each square of the grid is an
+octagon whose corners are $`k = 1 / (2 + \sqrt 2)`$ of a square along
+each side from its corners, which makes the octagon's eight sides equal
+(the side along the square's edge is $`1 - 2k`$ and the slanting one
+$`k \sqrt 2`$). Where four squares meet, their four slanting sides make
+a small square window; where three faces of the cube meet, a triangle.
 
-#### The octagon dome
+There is no tiling of a sphere by heptagons, regular or mixed with a few
+of another shape in a pattern, so 7 corners asked for are 6.
 
-With eight corners the dome is laid out on a cube pushed onto the
-sphere. A place belongs to the face it points through, its largest
-coordinate, and is measured on that face as two angles from the face's
-middle, each over the angle of one cell, so that an octagon's middle is
-at whole numbers and the lines between cells at halves. The face is cut
-into an odd number of cells each way, so that an octagon crowns the
-dome. Within a cell the bars are the cell's sides, between the corners,
-and the sides of a square turned on its corner at each corner of the
-cell, reaching $`k = 1 / (2 + \sqrt 2)`$ of a cell along each side. That
-$`k`$ makes the octagon's eight sides equal: the side along the cell's
-edge is $`1 - 2k`$ and the slanting one $`k \sqrt 2`$, and these are
-equal when $`k = 1/(2 + \sqrt 2)`$. Where three faces of the cube meet,
-the square is a triangle. The distance to the nearest bar is in cells of
-the lattice, times the angle of a cell, times the distance from the
-middle (`octagon_distance`). The fewest octagons are one to a face: a
-cube with its corners cut off.
+Every place of a tiling is rounded to a fine grid once it is made, so
+that a place two faces share is the same number from both, and a tiling
+that is its own mirror image is so to the last digit.
+
+#### Fewer corners on a smaller dome
+
+The number of corners asked for is a most. As a dome gets smaller, the
+windows of each tiling get smaller with it, and below about 6 cells
+across between bars a window is a blob in a ring of frame. So a dome
+takes the most corners, of 8, 6, 5, 4 and 3 and no more than asked, whose
+smallest window at the fewest windows its tiling can have is still 6
+across between its bars (`corners_used`). The fewest windows' widths,
+from the middle of one to the middle of the next, are 109.5 degrees for
+the tetrahedron, 90 for the cube, 63.4 for the dodecahedron, 31.7 for
+the hexagons at frequency 2, and about 21.5 for the triangles at the
+cube's corners among the octagons. With posts of 2, a dome therefore has:
+
+| Radius | Corners, asked for 8 | Asked for 6, the usual |
+|---|---|---|
+| 21.3 and over | 8 | 6 |
+| 14.5 to 21.3 | 6 | 6 |
+| 7.2 to 14.5 | 5 | 5 |
+| 5.1 to 7.2 | 4 | 4 |
+| under 5.1 | 3 | 3 |
+
+The tetrahedron's four windows are the largest any tiling has, so the
+smallest domes are triangles and always have a frame, however small their
+windows are.
 
 #### A dome's rim and an ellipsoid
 
 The flat cut of a dome or a segment is put on a lattice plane, the face
 above the row of cells it would cut through, as the plain dome's is (7.3),
 so the bottom row of cells is whole. Each cell within a rail of the cut is
-frame, which gives the dome its ring to stand on.
-
-An ellipsoid is laid out as the sphere of its shortest radius squashed
-to it: the frame's distances are worked out on that sphere, so the bars
-are wider along the ellipsoid's longer axes in proportion.
+frame, which gives the dome its ring to stand on. An ellipsoid is laid
+out as the sphere of its shortest radius squashed to it, so its bars are
+wider along its longer axes in proportion.
 
 #### What it costs
 
-A dome of radius 60, glazed with hexagons, is built in about 120
-milliseconds on 16 threads, against 50 to 65 for the plain dome. It is
-about 32,000 bricks, against the plain dome's 2,248, because the sheet of
-glass at an angle to the grid is fitted a cell at a time and joins into
-few long bricks. Glazing keeps three bytes for each cell of the form's
-box (its shape, its part, and its shape again once the parts are split),
-and a form whose box is more than 32 million cells, the bound of the
-cell-by-cell fitter, is built plain. Every place is decided by the
-form's own distances and the fitter's own passes, so a glazed form is the
-same bricks on any number of threads and on any machine.
+A hexagon dome of radius 60 is built in about a tenth of a second on 16
+threads. It is about 30,000 bricks, against the plain dome's 2,248,
+because the sheet of glass at an angle to the grid is fitted a cell at a
+time and joins into few long bricks. Glazing keeps three bytes for each
+cell of the form's box (its shape, its part, and its shape again once the
+parts are split), and a form whose box is more than 32 million cells, the
+bound of the cell-by-cell fitter, is built plain. Every place is decided
+by the form's own distances and the fitter's own passes, so a glazed form
+is the same bricks on any number of threads and on any machine.
 
-## 8. Changing a form: added points, mirror, turning, grids
+## 8. Changing a form: mirror, turning, grids
 
-### Added points
-
-A point added at $`a`$ and dragged by an amount $`b`$ moves the form near
-$`a`$ and leaves the rest alone. A point of the form at distance $`d`$ from
-$`a`$ moves by $`b\,w(d)`$, where
-
-```math
-w(d) = \tfrac{1}{2}\left(1 + \cos\frac{\pi d}{\rho}\right)\ \text{for } d < \rho, \qquad w(d) = 0 \text{ otherwise}
-```
-
-and $`\rho`$ is the reach. The weight $`w`$ is 1 at the point itself,
-falls smoothly to 0 at the reach, and stays 0 beyond. The cosine makes the
-fall gentle at both ends, so the bump joins the rest of the form with no
-corner. For example, with a reach of 8 cells and a pull of 6 cells, the
-form moves 6 cells at the point, $`6 \times \tfrac12(1 + \cos 90^\circ) = 3`$
-cells at 4 cells away, and not at all 8 cells away. This is the loop in
-`pulled` in `spec.rs`:
-
-```rust
-    for (at, by) in pulls {
-        let held = (0..fine.len()).min_by(|a, b| fine[*a].distance_squared(*at).total_cmp(&fine[*b].distance_squared(*at))).unwrap();
-        for i in 0..fine.len() {
-            let mut d = (along[i] - along[held]).abs();
-            if closed {
-                d = d.min(whole - d);
-            }
-            if d < reach {
-                moved[i] += *by * (0.5 * (1.0 + (PI * d / reach).cos()));
-            }
-        }
-    }
-```
-
-<img src="images/added-point.png" width="700" alt="An arch with an orange point near its top left pulled outwards: the arch bulges there and is unchanged at its far foot">
-
-On a curve, $`d`$ is measured along the curve (`along`), not straight
-across. So a pull on one side of a narrow loop leaves the other side alone,
-even though the two are close in space. The polyline is first cut into
-pieces of half a cell, since a straight run is one long segment that could
-only move by its ends. A revolve's profile is pulled the same way.
-
-On a sphere or pyramid, $`d`$ is straight-line distance, and the pull acts
-on the distance function instead of on a curve. To answer the pulled form
-at a point $`p`$, the program needs the point that ended up at $`p`$. That
-point is $`p - t\,b`$, where the share $`t`$ satisfies
-$`t = w(\lvert p - t\,b - a\rvert)`$. The share $`t`$ appears on both sides,
-so there is no formula for it. It lies between 0 and 1, and the program
-finds it by bisection: it halves the range 14 times (`Field::Warp` in
-`sdf.rs`). Taking $`w`$ at $`p`$ itself, the easy approximation, is badly
-wrong when the pull is as long as its reach; a sphere pulled six cells
-bulged only three.
-
-#### Keeping the layout
-
-A sphere, pyramid or pipe with a point added keeps its own bricks wherever
-the pull does not reach (`patched` and `lifted_tube` in `spec.rs`). A cell
-counts as unchanged if the form's distance function is as it was at the
-cell's centre and one cell to each side. Bricks made only of unchanged
-cells are kept. The changed cells are refitted (by 7.1 for solids, by 7.7
-for tubes) and no others, so no cell is filled twice or left out. Without
-this, one bump on a ring 70 across sent the whole ring to the cell-by-cell
-fitter, and a fifth of its faces became steps.
+Points could once be added to any form with Alt + click and dragged to
+pull it out of shape, with the form round each point following by less
+the further off it was. They were removed from every form but a patch of
+grass, because they gave bad results on the sphere and on every other
+form. On grass the same points are the touches of the brush that shapes
+its ground (see the lawn in 7.10).
 
 ### Mirror
 
 Mirroring along an axis about the plane $`x_k = c`$ keeps the form's low
 side and replaces the high side with its mirror image. Here $`x_k`$ is the
-coordinate along that axis. For a curve, this is done to the polyline: the
-part with $`x_k \le c`$ is kept and followed by its reflection (`mirrored`
-in `spec.rs`). For a solid, it is done to the distance function, which is
-asked about the point
+coordinate along that axis, and $`c`$ is the middle of the form's points
+along it. For a curve, this is done to the polyline: the part with
+$`x_k \le c`$ is kept and followed by its reflection (`mirrored` in
+`spec.rs`). For example, with the mirror at $`c = 10`$, a point of the
+curve at $`x = 7`$ is kept and gains an image at $`x = 13`$, and a point
+at $`x = 13`$ is dropped.
 
-```math
-x_k' = c - \lvert x_k - c\rvert
-```
-
-instead of the point itself. A point on the low side is left as it is, and
-a point on the high side is reflected onto the low side. For example, with
-the mirror at $`c = 10`$, a point at $`x = 13`$ is answered as if it were at
-$`10 - 3 = 7`$.
-
-<img src="images/added-point-mirrored.png" width="700" alt="The same arch with Mirror X on: the bulge appears on both sides">
-
-Because the mirror is applied to the form before fitting, a lopsided arch
-becomes a symmetric arch and is fitted as one. Added points on the high
-side are moved to the low side first, so a point added on either side
-counts (`folded_pulls`).
+Because the mirror is applied to the curve before fitting, a lopsided arch
+becomes a symmetric arch and is fitted as one. Other forms are not
+reshaped by the mirror. Where a form is its own mirror image, its bricks
+are held to that symmetry (section 11). A sphere or pyramid with points
+added to it was once reshaped too, through its distance function; that
+went when added points were removed from every form but grass.
 
 ### Flip and quarter turns
 
@@ -6021,24 +5794,6 @@ whose chamfer is one cell, can only use slopes of 1 in $`n`$.
 A pipe has one chamfer, so its section is eight-sided whatever its size.
 Building thick tori as spun profiles was tried and measured rougher.
 
-A lifted tube or band is rougher than a flat one, more so the steeper it
-climbs. Where a tube is thinner than it climbs across one cell, that cell
-falls back to a plain block. Where a stretch built in upright columns
-meets one built lying down, the two surfaces do not meet to the cell, and
-the join shows as a seam.
-
-A lifted band keeps its fitted outline only where it climbs gently. Where
-a three-cornered brick of the outline is given up, and everywhere in a
-stretch built lying down, the band's edge is whole cells with their
-notches filled, which follows a slope of one in one and no other, so a
-band climbing two or three cells per cell shows a staircase along its
-edges. A three-cornered brick the band climbs along its long side is
-sloped on top or underneath but not both, and is a little too thick or too
-thin at one end. A band lying down whose curve does not run square to its
-columns is built slanted, as 7.7 describes. A band two cells deep is
-thinner than any of this can follow well: about a tenth of the outside of
-such a ring pulled up steeply is still stepped faces.
-
 A sphere's radius should end on the lattice. With the centre in the middle
 of a cell, a radius of 12.5 or 13.5 ends on a lattice plane, and 13 does
 not.
@@ -6072,7 +5827,7 @@ branch ends. Its smallest parts are two cells thick, so a
 tree under about 40 cells tall has room for an outline and little more.
 The leaves of an oak are balls of clusters and not leaves, and a pine's
 needles are the shoots that carry them. A tree is not its own mirror
-image and takes no added points.
+image.
 
 Stepping stones need a flat band, a filled outline or a cube. Laid with
 the gap at 0 they share their edges, but slivers remain at the rim of the

@@ -12,21 +12,40 @@ and two of the game's positional units, so half steps are single units.
 
 A 3D view of the bricks, with a panel down the left side. The form being
 edited is drawn in its colours with its **dots**; other forms are drawn a
-little darker. Each control in the panel has a small **?** beside it. Rest
-the pointer on the **?**, or on the control itself, to read what the
-control does.
+little darker. Each setting in the panel has a small **?** at the end of
+its line. Rest the pointer anywhere on that line (the setting's name, its
+control or the **?**) and a tooltip says what the setting does, with its
+unit or range where that helps. On a line of several buttons, each button
+says what it does and the **?** explains the line.
 
 | Dot | What it is |
 |---|---|
 | Yellow | one of the form's own points |
 | Light blue | a size: a radius, or an arch's height |
-| Orange | a point you added (see [Added points](#added-points)) |
+| Orange | a touch of a lawn's brush (see [Plants](#plants)) |
 
 At the form being edited are three **arrows**, and round the middle of its
 grid three **rings**, red for x, green for y and blue for z (see [Grids](#grids)). They
 are drawn a tenth the size of what is on the grid. The **Show** boxes at the
 top of the panel switch the rulers, the rings, the arrows and the form's dots on
 and off, each on its own. Anything hidden cannot be taken hold of either.
+
+**Tooltips**, under the **Show** boxes, switches the tooltips and the **?**
+marks off and on. The choice is kept on this computer from one run to the
+next, in a small text file called `settings` in `%LOCALAPPDATA%\brickloft`
+on Windows, or in `$XDG_CONFIG_HOME/brickloft` (usually
+`~/.config/brickloft`) on macOS and Linux. Each line of the file is one
+setting, such as `tooltips = off`. If the file cannot be read, the tooltips
+are on; if it cannot be written, the switch still holds until the editor
+closes. The browser page keeps the same choice in the page's own storage.
+
+Every drop-down list is in alphabetical order, with **Random** and
+**None** first where a list has them. Lists of sizes and counts (**Brick
+size**, a recording's size and rate, a maze's **Cells double**, a
+chandelier's arms, a bed's pillows) keep the order of their sizes or
+counts instead. The **Kind** list of a plant keeps its own order, and so
+do the groups of the furniture list, whose kinds are in alphabetical order
+within each group.
 
 **Let Claude drive the editor**, also at the top of the panel, lets Claude
 build and change forms while you watch (see [mcp.md](mcp.md)). It is off
@@ -38,7 +57,7 @@ until you tick it.
 
 | Form | Points | Options |
 |---|---|---|
-| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. Alt + click adds a point that pulls it out of shape (see [Added points](#added-points)). |
+| **Arch** | two feet, and a height | Kind: round, pointed, triangular, elliptical, parabolic, catenary. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
 | **Spline** | any number, passed through | **Closed loop** joins its end to its start. |
 | **Bézier** | any number, pulled towards | A weight per point: how hard it pulls. |
@@ -101,7 +120,8 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 - **Quarter turn X / Y / Z** turns the form a quarter turn within its grid.
   It is the same bricks facing another way, so a pyramid can lie on its side.
 - **Neighbouring dots follow** sets how much of a dragged dot's movement the
-  dots near it share, from 0 (it moves alone) to 1.
+  dots near it share, from 0 (it moves alone) to 1. The share falls away
+  with distance, out to 24 microbricks. A lawn's touches never follow.
 - **Snap to best fit nearby** tries each dot a whole microbrick either way
   (and half a microbrick too when **Snap dots to half microbricks** is on),
   and each size half a microbrick and a whole one either way, and keeps
@@ -111,27 +131,18 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 
 ### Added points
 
-**Alt + click** on any form adds an orange point there. Dragging it pulls
-that part of the form out of shape; the form around it follows by less the
-further off it is, out to **Reach of added points**.
-
-- On a curve the point takes hold of the curve, and the reach is measured
-  along it. On a circle it moves within the circle's plane; hold **Ctrl** to
-  move it straight out of the plane instead.
-- On a revolve it pulls the profile, so the form is wider or narrower all
-  the way round at that height.
-- On a sphere or pyramid it takes hold of the surface where you clicked.
-
-The form keeps its own points and sizes, so a pulled circle is still a
-circle whose radius can be changed. **Alt + right-click** an orange point
-to take it off, or use **Remove the last added point**. Up to 12 per form.
+Points can no longer be added to a form to pull it out of shape. Alt +
+click once did that on every form, and it was removed from all but grass
+because it gave bad results on the sphere and on the rest. On grass,
+Alt + click is the brush that shapes the ground (see [Plants](#plants)).
+A save of any other form with added points in it is refused when opened.
 
 ### Mirror
 
 **Mirror X / Y / Z** makes the form its own mirror image along that axis,
 about the middle of its points. The low side is kept and the high side
 becomes its image. An arch with one foot higher than the other gets two
-feet alike. A point added on either side appears on both.
+feet alike.
 
 ## The workspace
 
@@ -140,21 +151,24 @@ Several forms can be worked on together. The editor opens with one cube.
 - **Click a form** in the view, or its line in the list, to edit it.
 - **Drag a form by its bricks** to move it. It moves one unit at a time and
   stays the same bricks wherever it stands.
-- Forms on the same grid are kept clear of each other: one dragged into
-  another stops beside it or comes to rest on top of it, and one reshaped
-  until it reaches another pushes that one away.
-- **Ctrl + drag a form** to move it into another form on
-  its grid and join the two into one build (see [Joining forms](#joining-forms)).
+- A form dragged into another on its grid goes in, and the two are joined
+  into one build by a smooth union (see [Joining forms](#joining-forms)).
+  One reshaped until it reaches another is joined to it the same way. The
+  forms not being moved or reshaped always stay where they are.
+- **Ctrl + drag a form** to set it down on top of or beside the forms in
+  its way instead, not joined to them.
 - **Delete** removes the form being edited. **Ctrl+Z** and **Ctrl+Y** undo
   and redo.
 
 ### Joining forms
 
-The form being edited, dragged with **Ctrl** held, goes where it is
-dragged, into other forms if that is where, so a tower can be sunk into a
-wall or a dome set into a roof. The moved form is then joined to the others
-on its grid: the forms become one build, with no two bricks overlapping,
-which the game would refuse.
+The form being edited goes where it is dragged, into other forms if that
+is where, so a tower can be sunk into a wall or a dome set into a roof. The
+moved form is then joined to the others it overlaps on its grid: the forms
+become one build, with no two bricks overlapping, which the game would
+refuse. A new join starts with a **Blend** of 2, a rounded seam; a form
+reshaped into another is joined the same way. Moved clear of every other
+form, it is let go of the join.
 
 Where the two surfaces meet, the bricks are fitted afresh to the two forms
 as one solid, so the seam has no notch in it. Away from the seam each form
@@ -177,7 +191,7 @@ meet edge to edge as a sphere's do
 
 A joined form stands a whole number of microbricks from the form it joins,
 because the two can be fitted as one only if their bricks line up. A drag
-with Ctrl therefore moves a whole microbrick at a time, and a form joined
+into another form therefore moves a whole microbrick at a time, and a form joined
 half a microbrick off in any other way is moved by that half, with a note
 over the view. Forms built at one **Brick size** above 1 are lined up to
 whole bricks of that size, and are then joined in bricks of that size.
@@ -207,10 +221,10 @@ The walls of a hole are fitted a microbrick at a time, so a round hole is
 rougher inside than the same form is outside. A square one through a wall
 is blocks and nothing else.
 
-A joined form stays where it is when a form it sits in is reshaped, where
-an unjoined one would be pushed clear. Dragging it again without Ctrl sets
-it clear of the others. The join, its blend and whether it is cut out are
-part of the form, so undo, a save and a copy all keep them.
+A form stays where it is when a form it sits in is reshaped. Dragging it
+with **Ctrl** held sets it down on top of or beside the others, not joined.
+The join, its blend and whether it is cut out are part of the form, so
+undo, a save and a copy all keep them.
 
 Ctrl can also be pressed after the drag has begun.
 
@@ -222,7 +236,7 @@ is on a numbered grid, shown in the list.
 
 | Button | What it does |
 |---|---|
-| **Add to this grid** | a new cube on the same grid, in the plain colour: kept clear of the others on it, and turned and moved with them |
+| **Add to this grid** | a new cube on the same grid, in the plain colour: set down clear of the others on it, and turned and moved with them |
 | **New grid** | a new cube on a grid of its own |
 | **Duplicate** (or **Ctrl+D**) | a copy of the form being edited on its grid, in the same colours, set down beside it |
 
@@ -242,8 +256,8 @@ arrows stand at the middle of the forms they move: the form being edited and
 any on its grid picked with it (Shift + click).
 
 - **Drag an arrow** to move those forms along that axis, a unit at a time.
-  They stop short of the forms left behind, unless Ctrl is held to join
-  them. On a grid at an angle they move along the grid's own axis of that
+  They go into the forms left behind and are joined to them, unless Ctrl
+  is held: then they stop short of them. On a grid at an angle they move along the grid's own axis of that
   colour, which is not quite the way the arrow points.
 - With every form on the grid picked, or one form alone on it, the arrow
   moves the whole grid. A level grid moves a unit at a time; a grid at an
@@ -297,8 +311,8 @@ its format. A `.brz` made by an earlier version (every save from before
 open it in the version that made it. The text files of one form's
 settings that saves were before that (`.txt`) are not listed at all. A
 save may come from anyone, so a form in it is held to what Claude may
-send over MCP: at most 64 points, and 12 added points (240 touches of the
-brush for grass). One with more is refused.
+send over MCP: at most 64 points, and for grass 240 touches of the brush.
+One with more is refused.
 
 ## Patterns
 
@@ -424,6 +438,16 @@ because a narrower board would be half ramp and the floor would look
 ribbed. Sunk mortar is whole microbricks only: the stones or bricks keep
 their top microbrick, flat with upright sides, and the mortar does not.
 
+Unlike a bevel or grooves, sunk mortar goes round every face. A solid
+**Cube** with its mortar sunk is built as a core of mortar one microbrick
+in from every face, a handful of large bricks, under a shell one
+microbrick deep of the bricks or stones alone. Where the pattern has
+mortar the shell has a gap and the core shows through, so the mortar is
+one microbrick down on all six faces and on every edge and corner. The
+sides start their courses at the same corner, so a course meets itself
+round an edge. Another form with flat sides has its mortar sunk on its
+top, its underside (where it is 3 or more deep) and its sides.
+
 <img src="images/pattern-planks-grooved.png" width="300" alt="A floor of grooved planks, each row of boards one microbrick proud of the next"> <img src="images/pattern-cobblestone-sunk.png" width="300" alt="A floor of cobblestones standing one microbrick proud of sunk mortar"> <img src="images/pattern-bricks-sunk.png" width="300" alt="A floor of flat bricks in a running bond, each standing one microbrick proud of sunk mortar">
 
 ### The colours of a pattern
@@ -474,7 +498,7 @@ section 7.14.
 
 | The form | What glass makes of it |
 |---|---|
-| a sphere, a dome or a segment | a geodesic dome: hexagons with twelve pentagons among them, a pentagon at the top; or octagons with a small square where four meet, an octagon at the top. A dome or a segment has a rail round its flat rim. |
+| a sphere, a dome or a segment | a geodesic dome, its windows of 3 to 8 corners: triangles, squares, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a window grid. A hollow box with room inside is glazed on its walls and its roof, with a frame round each and bars across it, and stands on a floor of frame. A solid box, or one too thin for a room, is one window through its shortest length. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
@@ -483,7 +507,9 @@ section 7.14.
 
 <img src="images/glass-greenhouse.png" width="340" alt="A round arch 60 microbricks across and 120 deep glazed as a greenhouse, with ribs along its curve and purlins along its depth"> <img src="images/glass-room.png" width="340" alt="A glass room 160 microbricks long, 48 wide and 40 tall, its walls and roof window grids in a dark grey frame">
 
-<img src="images/glass-round-window.png" width="340" alt="A round window of radius 20: a rim, a boss, and eight spokes with glass between them"> <img src="images/glass-bar-sides.png" width="340" alt="A close look at the bars of a dome, their sides sloping down to the glass">
+<img src="images/glass-round-window.png" width="340" alt="A round window of radius 20: a rim, a boss, and eight spokes with glass between them"> <img src="images/glass-corners-3.png" width="340" alt="A dome of radius 30 asked for 3 corners: triangles">
+
+<img src="images/glass-corners-4.png" width="340" alt="A dome of radius 30 asked for 4 corners: squares on a cube's grid"> <img src="images/glass-corners-5.png" width="340" alt="A dome of radius 30 asked for 5 corners: the dodecahedron's pentagons">
 
 The frame is the form's whole wall, at its **Thickness** (a circle's at
 its **Depth**), and each pane is a thinner sheet at the middle of the
@@ -492,8 +518,9 @@ microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle,
 whichever puts it at the middle. Choosing glass raises the Thickness to 4
 on a sphere or an arch and to 3 on a box, and a circle's Depth to 3: the
 least that lets the frame stand proud. A solid sphere is glazed as a shell
-of its Thickness as well. Where a bar runs at an angle to the grid, its
-sides slope down to the glass with ramps and corner pieces.
+of its Thickness as well. Each microbrick of the wall is frame or glass,
+so the side of a bar that runs at an angle to the grid is a step of whole
+microbricks.
 
 The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts. Rails are the ones across, so its height
@@ -505,8 +532,9 @@ is the space between two rails.
 | **Pane height** | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome has none: its panes are as tall as they are wide. |
 | **Post width** | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | **Rail width** | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
-| **Panes** | a sphere's: **Hexagons** or **Octagons** |
+| **Corners per window** | the most corners a dome's windows have, 3 to 8: triangles, squares, pentagons, hexagons (with twelve pentagons) or octagons (with squares). 7 has no tiling of a sphere and is 6. A smaller dome has fewer, and the panel says how many are used. |
 | **Transparency** | how see-through the glass is, from 0% opaque to 100% clear. The panes are the game's Glass material at an intensity of a tenth of this: 80% is 8. |
+| **Frame** | **Blocks**, the form's own microbricks; or **Poles**, poles on grids of their own at the bars' angles, which is designed and not built yet, and is laid as blocks |
 
 A bar that runs at an angle to the grid (a dome's bars, an arch's
 purlins, a circle's rings and spokes) is at least 2 microbricks wide,
@@ -520,12 +548,19 @@ Glass comes in its own sets of colours: the first colour is the frame
 and the second the glass. The editor draws the glass seen through, more
 faintly the clearer it is. Glass is laid at single microbricks whatever
 **Brick size** and **Brick budget** say, because a bar one or two
-microbricks wide has no coarser form. A dome of radius 30 is about 7,900
-bricks and one of radius 60 about 32,000, each built in about a tenth of a
-second. A dome too small for panes of 6 between its bars still has a
-frame: it has the fewest panes a dome can have, twelve pentagons or six
-octagons, smaller than 6. A filled arch, an arch or a circle built as a
-round tube, and a cube with points added to it are built plain.
+microbricks wide has no coarser form. A dome of radius 30 is about 7,200
+bricks and one of radius 60 about 30,000, each built in about a tenth of a
+second. A filled arch, an arch or a circle built as a round tube, and a
+cube with points added to it are built plain.
+
+A dome's windows step down to fewer corners as it gets smaller, wherever
+its smallest window would be under 6 microbricks across between its bars
+at the fewest windows its tiling can have. With posts of 2, octagons
+need a radius of about 21, hexagons 14.5, pentagons 7.2 and squares 5.1;
+smaller domes are triangles, a tetrahedron's four at the smallest, and
+always have a frame.
+
+<img src="images/glass-step-down-r15.png" width="225" alt="A dome of radius 15 asked for 8 corners, built with hexagons"> <img src="images/glass-step-down-r7.png" width="225" alt="A dome of radius 7 asked for 8 corners, built with squares"> <img src="images/glass-step-down-r5.png" width="225" alt="A dome of radius 5 asked for 8 corners, built with triangles">
 
 ## Plants
 
@@ -588,7 +623,8 @@ more settings mean something different for each kind.
 A pine is dressed as a Christmas tree with **Star**, **Baubles** (how
 many, 0 for none), **Tinsel** (a garland wound round it, as tight to
 the stem or as far out among the boughs as **How far out the tinsel
-hangs** says) and **Lights**
+hangs** says: at 100% it lies on the ends of the boughs, and above that it
+hangs clear of them) and **Lights**
 (none, a string of lights, or candles on the ends of its boughs; 40 at
 most). In the game the star, baubles and tinsel are the metallic
 material and each light is a glowing brick with a small warm point light
@@ -599,8 +635,9 @@ view shows metal and lights as plain coloured bricks.
 Every tree (pine, palm, date palm, oak, beech, birch, willow, Scots pine,
 cypress, cherry) also has **Trunk width**, from 50% to 200% of what is
 usual for its kind and height. The limbs are thicker or thinner with the
-trunk. Bushes and flowers do not have it: their stems are already the
-thinnest bricks can show.
+trunk. A trunk is never made thinner than bricks can show, about three
+microbricks through. Bushes and flowers do not have it: their stems are
+already the thinnest bricks can show.
 
 A flower's **Spread** is half the width of its head, cup or bloom, and a
 clump is as many flowers as you ask for, each its own height.
@@ -639,8 +676,7 @@ A hedge, a stand of reeds and a patch of grass lie along a line. They
 start with three yellow dots in a row: drag an end to lengthen it and the
 middle one aside to bend it. **Sharp corners at its dots** runs it
 straight from dot to dot with a corner at each, and reeds inside a closed
-line fill it. Alt + click on a hedge or reeds adds a point
-that bends it further, and **Closed loop** joins a line of three or more
+line fill it. **Closed loop** joins a line of three or more
 points into a ring. The thickness is its own setting, with a dot out to
 one side of the line, and changing it leaves the length alone.
 
@@ -651,20 +687,27 @@ strip **Reach to each side** wide along its line; closed, it fills its
 outline. Its **Height** is the length of its blades. Its ground is shaped
 with a brush:
 
-- Choose **Push up**, **Push down** or **Flatten**, a **Range** and an
-  **Intensity**, then Alt + click on the grass. Each click is one touch.
+- Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
+  on the grass. Each click is one touch.
+- With **Elevation**, keep the button down and drag: up raises the ground
+  there and down lowers it, by as far as the cursor moves from where you
+  clicked. The touch keeps the height it has when you let go.
+- **Flatten** brings the ground to the height it has where you click.
 - **Sharp edge** makes the touch a table, a pit or a terrace with steep
   sides: it does all it does out to a narrow band at the edge of its
   range. It is a setting of the brush, for touches still to be made.
 - A touch leaves an orange dot. Drag it up or down to change how far it
-  pushes, or the level it flattens to. Alt + right-click takes it off.
-- The panel's sliders change the touch made or dragged last. **Next**
-  steps through the touches, and **New touches only** leaves them alone.
-- Flatten brings the ground to the height it has where you click.
-- Keep the button down after Alt + click and hold Ctrl to paint a stroke:
-  the same touch is made again every 0.4 of its range as you move.
+  raises or lowers the ground, or the level it flattens to. Alt +
+  right-click takes it off.
+- **Change a touch already made** puts the last touch in the panel, with
+  its **Height** (below 0 for a hollow), or for a flattening touch its
+  **Level**. **Next** steps through the touches, and **Done** goes back to
+  the brush's own settings.
+- After Alt + click, keep the button down and hold Ctrl as well to paint a
+  stroke: the same touch, at the height you dragged the first to, is made
+  again every 0.4 of its range as you move.
 - A patch takes 240 touches.
-- **Push down** goes below the lawn's own level. A hollow deeper than
+- **Elevation** dragged down goes below the lawn's own level. A hollow deeper than
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
@@ -672,8 +715,8 @@ with a brush:
   reaches below the floor it was laid on by the pond's depth, so raise it
   or set it on ground that deep.
 - **Raised ponds, with streams and waterfalls** lets a hollow on raised
-  ground hold water of its own. Push up a hill, push a hollow down into
-  its top, and dig another hollow beside the hill: the hollow on the
+  ground hold water of its own. Raise a hill, lower a hollow into its
+  top, and dig another hollow beside the hill: the hollow on the
   hill holds a pond as far below its rim as the lower pond is below the
   lawn, and a stream three cells wide steps down from it to the nearest
   water that stands lower. Each raised pond stands at its own height,
@@ -759,8 +802,7 @@ left on **Automatic** builds a plant at 1 microbrick, whatever the
 budget. A plant too large to be built at 1 microbrick is built at the
 finest brick size that fits, so the **Height** slider never stops
 short. A tree can be turned, flipped, moved, joined to other forms and
-put on a grid of its own like any form. It cannot be mirrored and takes no
-added points.
+put on a grid of its own like any form. It cannot be mirrored.
 
 ## Furniture
 
@@ -812,8 +854,8 @@ A bookcase starts 36 microbricks wide, 10 deep and 60 tall, which is
 87 bricks. A low shelf 20 wide and 20 tall is 27,
 and a wall 400 wide and 240 tall is 3,877, laid in about 0.3
 ms. A bookcase of more than 12,000 openings or 60,000 books is refused,
-and the panel says what to change. **Brick size**, the brick budget,
-**Mirror** and added points do not apply to furniture. It can be turned,
+and the panel says what to change. **Brick size**, the brick budget
+and **Mirror** do not apply to furniture. It can be turned,
 flipped, moved and put on a grid of its own like any form, and it is joined
 to another form by cutting alone.
 
@@ -839,6 +881,25 @@ three settings of its own under its own names.
 
 <img src="images/furniture-storage.png" width="700" alt="Tall cupboards, low long cupboards with a row of drawers, and chests of drawers, in three rows, one seed to a row"> <img src="images/furniture-lights.png" width="700" alt="Table lamps with drum, cone and globe shades, two standard lamps, chandeliers with two, four and eight lights, a small chandelier that is a single shade, and wall sconces">
 
+A number a setting leaves at the left end of its slider, **by its size**,
+is worked out from the piece's size:
+
+| Kind | Number | By its size |
+|---|---|---|
+| Desk, chest of drawers | drawers | one for every 6 microbricks of height |
+| Cupboard | doors side by side | one for every 14 microbricks of width |
+| Sofa | seats, each with a back cushion | one for each stretch as wide as the seat is deep |
+| Potted plant, window box | the pot's height, in tenths of the whole | three tenths, and nearly half for a tall planter |
+| Trellis | microbricks between one slat and the next | about a seventh of its width |
+
+A few ticks change more than their name says. A bench given **A back**
+takes its height to the top of the back, with the seat a little under half
+way up. A desk without **Drawers at both ends** has drawers at one end and
+two legs at the other. Some seeds give a dining table stretchers whether
+or not they are ticked. A round table top has its corners cut at 45
+degrees, with the legs standing in under it. **Cornice and skirting**, with
+**Use ramps and corner pieces** unticked, are square bands.
+
 **Seed** picks every choice a setting leaves on **Random**: the legs,
 the back, the handles, how heavy the sections are, wood or a thin metal
 frame, panelled or flat fronts, a cornice. **Another** takes the next
@@ -848,7 +909,8 @@ always thin and plain: square legs, no planks, no cornice. A leg is turned or ta
 microbricks and two), so beside a table with turned legs a chair at its
 usual size, whose legs are one microbrick, has square ones. Changing a piece's kind keeps its
 seed. **Make all the furniture match this** gives every other piece in
-the workspace this one's seed and colours in one step.
+the workspace this one's seed and colours in one step. Bookcases are left
+as they are.
 
 <img src="images/furniture-set.png" width="700" alt="One seed's set: a dining table, two chairs, a bench, a low cupboard, a standard lamp, a coffee table with a glass top and a sofa, all in one set of colours">
 
@@ -859,6 +921,8 @@ doors, metal, upholstery, a second cloth, the light of a lamp, pale
 linen, and a top of another stuff. One set therefore paints every piece
 of a room.
 
+A lamp's shade is a drum (a straight-sided ring round the light), a cone
+that slopes in towards its top, or a globe that is light all through.
 A lamp's bulb or flame is written to the game as a glowing brick, and
 with **Lights shine in the game** ticked it also carries a real light: one
 to a lamp and one to each candle, eight at most. Handles, a lamp's stem
@@ -867,7 +931,8 @@ and a metal frame are written in the game's metal.
 A plant in a pot is a pot laid out like the rest with one of the Plant
 form's plants growing in it: a yucca, a box ball, a hydrangea, peonies,
 tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree.
-The plant is fitted as plants are, so these three kinds are slower and
+The plant keeps its own proportions and is grown as large as the box above
+the soil has room for. It is fitted as plants are, so these three kinds are slower and
 heavier than the others: a potted plant is about 1,300 bricks and
 takes about 90 ms (a window box of four plants takes about 1.2 s). **Leaves can be walked through in the game** writes
 the leaves and flowers with their collision off.
@@ -875,7 +940,10 @@ the leaves and flowers with their collision off.
 <img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
 A trellis stands in a planter against the back of its box, so it can be
-set flat against a wall. Its lattice is square, diamond or arched, and a
+set flat against a wall. Its lattice is square (uprights with rails across
+in front of them), diamond (laths at 45 degrees each way inside a frame,
+made of sloped bricks) or arched (a square lattice with a stepped arch for
+its top), and a
 climber grows up it from the soil: ivy, a clematis, a climbing rose or
 wisteria. **Coverage** runs from a young plant with a few short stems to
 one that has nearly reached the top. The lattice always shows through.
@@ -883,7 +951,8 @@ one that has nearly reached the top. The lattice always shows through.
 <img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 A picture hangs flat against the back of its box. A painting is a sunset
-over water, a landscape or an abstract, and a portrait is a cartoon head
+over water, a landscape of hills with firs (on some seeds, mountains or a
+lake), or an abstract of rectangles, bands or arcs. A portrait is a cartoon head
 and shoulders whose skin, hair, clothes and smile the seed picks. Each
 subject has its own sets of colours (a warm sunset and a cool dawn;
 summer, autumn and winter). A picture is drawn a microbrick to a pixel,
@@ -910,15 +979,15 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | Setting | What it does |
 |---|---|
 | **Kind** | **Theta** is rings of corridors about a round room, with walls that are arcs and spokes. **Grid** is square cells about a square room. |
-| **Rings** | How many rings, the room counted as the first, from 2 to 40. Changing it keeps the corridors' width, so the maze grows. |
+| **Rings** | How many rings, the room counted as the first, from 2 to 40. Changing it keeps the corridors' width, so the maze grows. A grid maze has this many cells from its middle to its edge. |
 | **Ring gap** | A corridor and one wall, in microbricks. Changing it keeps the rings and resizes the maze. A corridor is at least 3 between its walls. |
-| **Cells in the first ring** | How many cells spokes cut the first ring into (theta only). |
-| **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. Every 2 is what the older brickmaze tool did. |
+| **Cells in the first ring** | How many cells spokes cut the first ring into, 1 to 64 (theta only). Fewer are used if that many would leave no room to pass between the spokes. |
+| **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. To keep cells square, a ring has twice the cells of the ring inside it wherever its cells would otherwise be more than twice as wide as the corridor. The number only ever doubles, so every spoke lines up with a spoke of the ring outside it. Every 2 is what the older brickmaze tool did. |
 | **Wall thickness** | Whole microbricks. |
 | **Wall height** | How tall the walls stand above the floor. |
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
-| **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. |
+| **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
@@ -951,8 +1020,7 @@ A hedge maze and a textured maze are tens of thousands of bricks. A maze
 is refused, with what to change, if its corridors would be under 3
 microbricks wide, its walls over 40,000 microbricks long in all, or its
 hedge more than can be built in a few seconds. It can be turned,
-flipped, moved and put on a grid of its own. It cannot be mirrored and
-takes no added points.
+flipped, moved and put on a grid of its own. It cannot be mirrored.
 
 ## Meshes from files
 
@@ -994,11 +1062,11 @@ missing. Opening the same file there again brings the form back.
 | **Size (longest side)** | The length of the model's longest side in microbricks. The light blue dot sets it by dragging, and Ctrl + scroll changes it too. The model stays standing on its foot. | Twice the size is about four times the bricks and the time, and eight times the memory. The bricks follow the surface more closely, since they are the same size on a larger model. |
 | **Up in the file** | Which of the file's axes points up. It is guessed when the file is opened: Z for a mesh that looks made by a network from a picture, else the axis the mesh has a flat underside along, else Y for `.glb` and `.obj` files and Z for `.ply`. | Changing it reads the file again. |
 | **Generation Type** | **Smoothed** lays ramps and corner pieces in the model's faces, stretched to the whole-number slope nearest each face. **Blocks** uses cubes alone. **Regions** is Smoothed with each flat face that has noise on it found whole and laid as one plane on the grid, moved up to half a microbrick. | On the figure 100 tall, Smoothed is 4,462 bricks at 1.8% discrepancy and Blocks is 1,355 at 4.2% with four times the area of steps. Blocks is two to four times as fast. On a house with a rough roof, Regions is a quarter to a half of Smoothed's bricks, at 0.2 to 1.4 points more discrepancy; on the meshes a network made that were tried, it finds next to nothing flat enough and changes little (see [the algorithm](algorithm.md#713-meshes-made-by-other-programs)). |
-| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**. | The inside costs few bricks either way. |
+| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
 | **Drop loose pieces under** | Leaves out every piece of the build smaller than this that touches no other piece, or that hangs on the rest by a neck two microbricks through or less: the scraps that float round a model made from a photograph. Such a model starts at 12, any other at 0. | The largest piece always stays, and so does a part that is thin all along, such as a chair's leg. A lump on a thicker neck stays too. |
 | **Smooth the surface** | How many times over the model's surface is smoothed before bricks are fitted, which takes small bumps off it and rounds its corners a little. 0 to begin with. | On a cottage made by a network, 40 times over was 4% fewer bricks and 8% less step, a little further from the file's surface. Changing it reads the file again. |
 | **Colours** | How many colours the model's own are reduced to, up to 32. 0 leaves them out. A single brick of one colour among bricks of another is given its neighbours' colour. | More colours are more bricks, since a brick is one colour: the figure is 3,264 bricks in 4 colours and 3,940 in 32. |
-| **Simplify** | What a brick is worth in microbricks of disagreement. Above 0, a stretched piece may stand further from the model for each brick it saves. | At 0.25 the figure is 3,247 bricks in place of 4,462, at 3.1% discrepancy in place of 1.8%. |
+| **Simplify** | What a brick is worth in microbricks of disagreement. Above 0, a stretched piece may stand further from the model for each brick it saves. It changes nothing for **Blocks**. | At 0.25 the figure is 3,247 bricks in place of 4,462, at 3.1% discrepancy in place of 1.8%. Above 0.5 it saves nothing more. |
 
 **Brick size**, **Brick budget** and **Longest brick** apply as they do
 to every form. Bricks of 2 are about a quarter as many as bricks of 1 and
@@ -1016,8 +1084,7 @@ sheet thinner than a microbrick, such as a cloak or a leaf, is built one
 microbrick thick. A sheet with one side only is not built.
 
 A model can be moved, turned by quarter turns, flipped, put on a grid of
-its own and joined to other forms. It cannot be mirrored and takes no
-added points. A model that takes more than a twentieth of a second to
+its own and joined to other forms. It cannot be mirrored. A model that takes more than a twentieth of a second to
 fit is fitted behind the window, which goes on drawing the bricks it has
 and says **Fitting the change...** until the new ones are ready.
 
@@ -1050,8 +1117,8 @@ clipboard. Each brick is one colour.
 |---|---|
 | **Simplify** | how much closer a sloped brick must bring a flat outline, or a model from a file, to be worth a brick. 0 is the closest fit; higher is fewer bricks. |
 | **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
-| **Longest brick** | the longest edge one brick may have, 80 by default. |
-| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth, reach of added points), 1000 microbricks by default. Lower it for a finer slider. |
+| **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
+| **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), 1000 microbricks by default. Lower it for a finer slider. |
 | **Use ramps and corner pieces** | off builds with cubes alone. |
 
 The panel shows the brick count by kind, the brick size chosen, the
@@ -1070,7 +1137,8 @@ The camera is flown.
 | Shift held | fly faster |
 
 The rulers give the form's lengths in microbricks. **Floor below
-form** lowers the floor so a form can be looked at from underneath.
+form** lowers the floor so a form can be looked at from underneath. The
+floor is see-through from below, and lowering it changes no bricks.
 
 ## Screenshots
 
@@ -1162,13 +1230,13 @@ passes a megabyte.
 |---|---|
 | Click a form | edit it |
 | Drag a form by its bricks | move it within its grid |
-| Ctrl + drag a form | move it into another form and join the two |
+| Drag a form | move it, into another form if that is where, and join the two |
+| Ctrl + drag a form | move it onto or beside the forms in its way, not joined |
 | Drag a dot | reshape the form; on a cube, move one side |
 | Drag an arrow | move the form being edited and any picked with it |
 | Drag a ring | turn the whole grid |
-| Alt + click a form | add a point to it |
-| Alt + right-click an added point | take it off |
-| Ctrl + drag an added point on a circle | move it out of the circle's plane |
+| Alt + click grass | touch its ground with the brush (nothing on any other form) |
+| Alt + right-click a touch's orange dot | take the touch off |
 | Shift + click another form | pick it as well as the one being edited |
 | Ctrl+A | mark every form |
 | Ctrl+C, Ctrl+V | copy, paste |

@@ -58,8 +58,8 @@ size as `New Examples/Creeping Vine.brz` and is a plant.
 
 ## The settings and their limits
 
-A glazed form carries six settings, saved as one line, `glass =
-width,height,post,rail,corners,transparency`, written only for a form
+A glazed form carries seven settings, saved as one line, `glass =
+width,height,post,rail,corners,transparency,frame`, written only for a form
 that has glass, so that the save of any other form is the text it was
 before. Posts are the upright bars, so a pane's width is the space
 between two posts; rails are the bars across, so its height is the space
@@ -69,8 +69,9 @@ between two rails.
 |---|---|---|---|
 | Pane width and height | 6 to 64 microbricks each | 16 and 16 | Below 6 a hexagon's corners are a microbrick apart and a cell cannot show them. Above 64 a pane is a wall of glass with a frame at its edge. 16 gives a dome of radius 30 about forty panes. A dome takes the width alone. |
 | Post and rail width | 1 to 4 microbricks each, at least 2 at an angle to the grid | 2 and 2 | One microbrick reads on a flat face, as the user's rails do. At an angle a band of cells one wide breaks into cells touching only at their corners. Past 4 the frame is more than the glass. |
-| Corners, on a dome | 6 or 8 | 6 | Hexagons with twelve pentagons, or octagons with small squares. |
+| Corners per window, on a dome | 3 to 8, a most | 6 | Each number its own tiling: triangles, squares, pentagons, hexagons with twelve pentagons, octagons with squares. 7 has no tiling and is 6. A smaller dome steps down to fewer. |
 | Transparency | 0 to 100% | 80% | The game's intensity, a tenth of this. |
+| Frame | `blocks` or `poles` | `blocks` | Blocks are the form's own microbricks. Poles are Mode 2, designed below and not built: until they are, a frame asked for as poles is built as blocks. |
 
 The panes along a face, a band or a dome are made alike, to a microbrick,
 and as near the asked size as a whole number of them allows; the count is
@@ -87,36 +88,33 @@ ever found to be otherwise.
 
 Every form is fitted by one method. Three distance functions describe it:
 the wall, which is the frame's; a thin sheet at the middle of the wall,
-which is the glass's; and the bars. A cell well inside a bar is fitted
-against the wall and a cell well clear of every bar against the sheet,
-each with the 30 unit shapes and the scoring that `fit_volume` uses. A
-cell near the side of a bar is fitted against frame and glass together,
-so the bar's side slopes down to the glass with ramps and corner pieces,
-and the cell is whichever of the two fills more of it. Last, the frame's
-cells are joined into bricks among themselves, and the glass's among
-themselves, so that no brick is half glass.
+which is the glass's; and the bars. Each cell of the form's box is told
+frame or glass by where its middle lies, and is then fitted against the
+wall or the sheet with the 30 unit shapes and the scoring that
+`fit_volume` uses. The frame's cells are then joined into bricks among
+themselves, and the glass's among themselves, so that no brick is half
+glass. So the side of a bar is a step of whole cells: the frame is
+blocks. It follows the form's own curved faces, inside and out, with
+sloped pieces, since a frame cell is fitted against the curved wall; the
+first version did the same.
 
-The user asked for this after seeing the first pictures: "whether the
-framing could use ramps and corner wedges to make it smoother and less
-stepped, without significantly worsening the form or making the
-edges/framing too much thicker". At first each cell was told frame or
-glass by its middle and fitted whole to its part, so the side of every
-bar was a staircase. The two ways were measured on the same domes against
+Sloped bar sides were tried and taken out. After the first pictures the
+user asked "whether the framing could use ramps and corner wedges to make
+it smoother and less stepped". Cells at a bar's side were then fitted
+against frame and glass together. Measured on the same domes against
 frame and glass as they would be built exactly:
 
-| Dome | Bricks, stepped / sloped | Samples wrong near a bar's side | Elsewhere | Frame volume, stepped / sloped / exact |
+| Dome | Bricks, blocks / sloped | Samples wrong near a bar's side | Elsewhere | Frame volume, blocks / sloped / exact |
 |---|---|---|---|---|
 | hexagons, radius 30 | 7,167 / 7,876 | 933 / 734 | 527 / 530 | 5,626 / 5,697 / 5,676 |
 | hexagons, radius 60 | 29,703 / 32,485 | 3,677 / 2,897 | 2,298 / 2,319 | 20,605 / 20,788 / 20,828 |
 | octagons, radius 30 | 7,258 / 8,474 | 1,152 / 930 | 426 / 424 | 7,102 / 7,299 / 7,132 |
 
-So the sloped sides are a fifth closer where a bar meets its pane, the
-rest of the form is unchanged, and the bars are as wide as before: the
-frame is within 3% of its exact volume either way. It costs a tenth more
-bricks on a hexagon dome and a sixth more on an octagon dome. A fifth is
-about what unit pieces can gain, since a cell slopes a bar's side at 45
-degrees and no other angle except where a ramp is stretched. The
-greenhouse went from 525 bricks to 537, and a box has no sloping bar.
+The sloped sides were a fifth closer where a bar meets its pane for a
+tenth more bricks, and the user found them worse to look at: "The ramps
+and corner wedges complicate it. Revert to the design before that". So
+Mode 1, Blocks, is the frame as first built, on every form: no bar, rib,
+purlin, rim, ring, spoke or boss has a sloped side.
 
 The frame is the form's wall at its Thickness (a circle's at its Depth),
 and the pane is 2 microbricks thick on a curve and 1 or 2 on a box or a
@@ -125,58 +123,65 @@ of the glass only where the wall is thicker than the pane, so choosing
 Glass in the panel raises the Thickness to 4 on a sphere or an arch and 3
 on a box, and a circle's Depth to 3.
 
-### A sphere or a dome
+### A sphere or a dome: windows of 3 to 8 corners
 
-A sphere becomes a geodesic dome. Its bars are the edges of a Goldberg
-polyhedron, the shape of a football: the points of an icosahedron whose
-twenty triangles are each cut into smaller ones, pushed out onto the
-sphere, each with the cell of the surface nearer to it than to any other
-point. Where five triangles meet the cell is a pentagon, and everywhere
-else a hexagon. The icosahedron stands on a corner, so a pentagon crowns
-the dome and the frame is its own mirror image across x. The bars are
-posts; the rim of a dome or a segment is a rail.
+The user asked for "a slider for 'corners per window' which moves from 3
+upward to maximum 8", and that "decreasing the dome size beyond a certain
+extent switches the number of corners for each 'window' of the dome
+down". Each number of corners is its own tiling of the sphere
+([core/src/glass/tiling.rs](../../core/src/glass/tiling.rs)), kept as the
+edges of its windows:
 
-The other choice, eight corners, lays the dome out on a cube pushed onto
-the sphere: each face is cut into cells of equal angle, each cell an
-octagon, with a small square where four meet and a triangle at each of
-the cube's eight corners. An octagon crowns the dome.
+| Corners | The tiling | Its fewest windows |
+|---|---|---|
+| 3 | triangles: a tetrahedron, an octahedron, or an icosahedron whose faces are cut into smaller triangles, whichever has its windows nearest the asked width | 4 |
+| 4 | squares: a cube whose faces are cut into a grid of equal angles | 6 |
+| 5 | pentagons: the dodecahedron | 12 |
+| 6 | hexagons with the twelve pentagons a sphere tiled so must have, the geodesic dome's own layout | 12 pentagons and 30 hexagons |
+| 8 | octagons with a small square where four meet and a triangle at each of the cube's eight corners | 6 octagons and 8 triangles |
 
-Hexagons are the usual choice, because their panes are more alike. The
-geodesic dome's panes are one shape, and their middles are spaced
-evenly to within 8% at frequency 2 and 22% at frequency 4, which are the
-frequencies of domes of radius 30 and 60 with the usual settings (36% at
-frequency 8). The twelve pentagons are hardly told from the hexagons.
-The octagon dome has panes of two sizes, and its squares are small: at
-radius 30 with panes of 16 an octagon's cell is about 16 microbricks
-across and a square about 6.5, which leaves about 4 of glass inside a
-bar of 2. In bricks the squares read as dots between the octagons.
+Seven has no tiling of a sphere: no pattern of heptagons, alone or with a
+few of another shape, closes round a sphere. So 7 is treated as 6. The
+slider keeps its seven steps and the panel says "6 corners at this size"
+under it; skipping the value would make the slider jump, and a mixed
+tiling of heptagons would not read as a pattern at all.
+
+Hexagons are the usual choice. Their windows are one shape, spaced
+evenly to within 8% at frequency 2 and 22% at frequency 4, the
+frequencies of domes of radius 30 and 60 with the usual settings. The
+octagon dome's squares are small: at radius 30 a square is about 6.5
+microbricks across, about 4 of glass inside a bar of 2.
+
+The corners asked for are a most. A dome takes the most corners, of 8,
+6, 5, 4 and 3 and no more than asked, whose smallest window at the
+fewest windows its tiling can have is still 6 across between its bars.
+With posts of 2:
+
+| Radius | Corners, asked for 8 | Asked for 6, the usual |
+|---|---|---|
+| 21.3 and over | 8 | 6 |
+| 14.5 to 21.3 | 6 | 6 |
+| 7.2 to 14.5 | 5 | 5 |
+| 5.1 to 7.2 | 4 | 4 |
+| under 5.1 | 3 | 3 |
+
+This also answers the small-dome question of the last round: a small
+dome steps down through pentagons and squares to triangles, and the
+smallest domes are a tetrahedron's four triangles, always framed. The
+user disliked the old small dome "because it has no frame"; every dome
+now has one. The panel shows the number used under the slider when it is
+fewer than asked, and MCP tells it as `glass_corners_used`.
+
+The tilings with a corner of their solid straight up (triangles,
+pentagons, hexagons) are their own mirror image across x, and those laid
+on a cube (squares, octagons) across x and y. A window crowns every dome
+but a triangle dome, whose top is a corner where bars meet.
 
 A dome or a segment has a rail round its flat rim, as a greenhouse dome
 stands on a ring. The flat cut is put on a lattice plane, as the plain
 dome's is, so the bottom row of cells is whole. A filled sphere is glazed
 as a shell too, its wall the Thickness through, because a solid ball with
 glass on its skin would read as a ball.
-
-### A small dome
-
-The user did not like the first small dome, of radius 7, "because it has
-no frame": a dome too small for panes of 6 between its bars was built as
-plain glass with a frame only at its rim. Now a dome always has a frame,
-and one too small for panes of 6 has the fewest panes a dome can have,
-smaller than 6. That leaves two shapes for a small dome, drawn at radius
-5, 7 and 10 for the user to choose between:
-
-- hexagons at frequency 1: twelve pentagons, a dodecahedron, a pentagon
-  at the top and five round it;
-- octagons one to a face: a cube with its corners cut off, an octagon at
-  the top, four round it and a triangle at each corner.
-
-Both have bars 2 wide, the narrowest that hold together on a curve. My
-recommendation is the hexagons, the dome's usual layout carried down to
-its fewest panes: at radius 7 its panes are about 6 across between bars
-and its top is one pentagon, where the octagon dome at that size has
-triangles of one or two cells of glass. Whichever the user chooses can be
-made the rule below a size.
 
 ### An arch
 
@@ -260,12 +265,13 @@ with one each in `editor/src/brz.rs` and `editor/src/mcp.rs`.
 | `a_window_has_its_pane_at_the_middle_of_a_frame_through_its_depth` | A pane off the middle of the wall, or a bar short of the wall's depth |
 | `panes_are_within_the_limits` | A pane narrower than 6 or wider than 64 at any length from 3 to 400 with every bar width, panes of unequal width, bars that are not their own mirror image |
 | `a_window_has_panes_and_bars_of_the_sizes_asked` | Pane width and height swapped or ignored |
-| `a_dome_is_closed_and_has_a_pane_at_the_top` | A hole in the dome in any of 400 directions, a frame in pieces, no pane at the top, for both hexagons and octagons |
-| `a_domes_bars_have_sloped_sides_and_keep_their_width` | Bar sides stepped by whole cells again, or a frame more than a twentieth off its exact volume |
-| `sloped_bar_sides_are_closer_and_change_nothing_else` | Sloping the bars' sides that leaves them no closer, or changes the form away from the bars |
+| `a_dome_is_closed_and_has_a_pane_at_the_top` | A hole in the dome in any of 400 directions, a frame in pieces, no window at the top, for 3, 4, 5, 6 and 8 corners |
+| `a_domes_bars_keep_their_width` | A frame more than a twentieth off its exact volume, for every number of corners |
+| `each_number_of_corners_is_its_own_tiling` | A tiling with the wrong edges: the tetrahedron's 6, the cube's 12, the dodecahedron's 30, the 120 of hexagons at frequency 2, the truncated cube's 36, and finer |
+| `a_smaller_dome_has_windows_of_fewer_corners` | The step-down at the wrong sizes, 7 not taken as 6, or the number used not told |
 | `a_glass_room_has_a_floor_of_frame` | Glass in a room's floor, or none in its roof |
 | `a_round_window_has_a_boss_and_spokes` | A round window without its boss or its cross of spokes, or without glass |
-| `a_small_sphere_still_has_a_frame` | A small dome with no frame above its rim, at radius 5, 7 and 10, both layouts |
+| `a_small_sphere_still_has_a_frame` | A small dome with no frame above its rim, at radius 4.5 to 10 |
 | `a_symmetric_form_is_glazed_symmetrically` | Bricks that are not their own mirror image on a sphere, a dome, an octagon dome, a room, a window, a greenhouse and a round window |
 | `glazing_is_the_same_every_time_and_on_any_number_of_threads` | Bricks that depend on the run or the number of threads |
 | `glass_on_another_form_changes_nothing` | A curve given glass built differently from one without |
@@ -293,17 +299,63 @@ intensity runs from 0 opaque to 10 clear. Panes have a width and a height,
 and posts and rails a width each. About 30,000 bricks for a large dome is
 accepted for now. A glass room's floor is frame. A circle is glazed with
 rings and spokes after the round window. The editor draws the glass seen
-through. And after seeing the pictures: the domes look good, the bars'
-sides are to slope, and a small dome must have a frame.
+through. After the second pictures: the domes look good; the sloped bar
+sides look worse than blocks; a small dome must have a frame; and a dome's
+windows have from 3 to 8 corners, fewer on a smaller dome.
+
+## Mode 2: handover
+
+The user's words for the second way to build the frame: "Uses N brick
+grids. Each hexagon (or other shape) is a brick grid. Each frame part is a
+brick grid at a different angle. Frame parts use diagonal poles of medium
+thickness. Frames at identical orientations (like at the poles) are merged
+into a single grid so they are on the same grid. There is no 'diagonal
+pole' brick, so it really would need to be a straight pole at a different
+angle. A single microbrick [node] is fitted centre wherever poles at
+different angles meet, joining them. Bricks on the same brick grid cannot
+overlap, but different brick grids can." The setting is in place
+(`glass::Bars::Poles`, saved as `poles`), and builds as blocks until Mode
+2 is built. These notes are for whoever designs it.
+
+- Where frame and glass are decided: `core/src/glass.rs`. `lay` picks the
+  form; `sphere` builds a `Dome` (wall, sheet, rim and bars as distance
+  functions) and tells each cell frame or glass by `Cell::told`; `Laid`
+  holds the cells and `Laid::finish` joins them into bricks, frame and
+  glass apart, with `shades` 0 and 1. `glass::fit` is called from
+  `spec::build_at`, which a glazed form reaches at brick size 1.
+- The dome's geometry Mode 2 needs is already there, as data:
+  `tiling::Tiling::edges` is every bar as a great-circle arc between two
+  places on the unit sphere. A pole goes along each edge and a node at
+  each end; places are snapped to a fine grid, so the ends of edges that
+  meet are equal numbers and can be gathered by `tiling::key`. The
+  windows are not kept as polygons; Mode 2's panes need them, from the
+  geodesic triangles (hexagons and pentagons are the triangles' duals) or
+  the cube's grid cells.
+- Edges of one orientation: the hexagon tiling is its own mirror image
+  across x only, the cube tilings across x and y, so bars come in mirror
+  pairs; few are parallel apart from those, and the user's "merged into a
+  single grid" will mostly hold round a pole of the solid.
+- One form's bricks are on one grid today. A form's own grid can be at an
+  angle (`Spec::grid`, `grid_at`, `on_grid`), and `editor/src/brz.rs`
+  writes each grid as a frozen `brdb::Entity` with its bricks
+  (`prefab`'s `own` map, one grid per `on_grid` number). Mode 2 needs one
+  form's build to carry many grids, each with its turn, its place and its
+  bricks; `Built` has none of that, and the editor's drawing, the picture
+  examples, joins (`blend`) and `brz` all read `Built::bricks` as one grid.
+- Poles: `PB_DefaultPole` is phase 6 of the main plan; until it reaches
+  `orient` and the drawing, a bar can be drawn as a long box on its grid.
+- Measured in Mode 1, for comparison: hexagon domes of radius 10, 30 and
+  60 are about 700, 7,200 and 30,000 bricks; the octagon dome of radius 30
+  about 7,300. In Mode 1 each is one grid.
 
 ## Open questions
 
-1. Which layout does the user want for a small dome: hexagons (twelve
-   pentagons) or octagons one to a face? The pictures are at radius 5, 7
-   and 10.
-2. Is a round window's look right: one boss, rings from the pane height,
+1. Is 7 corners taken as 6 acceptable, or should the slider skip 7?
+2. Are the step-down sizes right? With posts of 2 a dome has pentagons
+   below a radius of 14.5, squares below 7.2 and triangles below 5.1.
+3. Is a round window's look right: one boss, rings from the pane height,
    spokes doubling outwards? The pictures are at radius 10, 20 and 40.
-3. Should a greenhouse with upright walls and a pitched roof be one form?
+4. Should a greenhouse with upright walls and a pitched roof be one form?
    The user's example is three forms in Brickloft.
 
 Later work: fitting each pane as one flat sloped facet would cut a large

@@ -27,7 +27,7 @@ left for the design.
 
 Brickloft lets you work on the shape and leaves the bricks to the program.
 You edit a form through a few dots and settings: drag a foot of an arch,
-pull one point of a ring outwards, mirror it, turn it, colour it. The
+widen a ring, mirror it, turn it, colour it. The
 bricks are refitted as you go, so you see the real result at every step and
 can keep refining it. A tool that only converts a finished model into
 bricks gives you one answer at the end and no say in between. Here the
@@ -74,8 +74,8 @@ build while you watch (see [docs/mcp.md](docs/mcp.md)).
 | Imported | a 3D model from a `.glb`, `.obj` or `.ply` file, at any size, in its own colours |
 
 Curves are built as a flat band or as a round tube. Every form can be
-stretched, mirrored, turned, pulled out of shape at any point, coloured, and
-combined with others in one workspace.
+stretched, mirrored, turned, coloured, and combined with others in one
+workspace.
 
 A cube or a curve can be laid as a pattern in place of plain brick:
 stepping stones, medallions, a rug, planks, bricks or cobblestone. A
@@ -151,7 +151,7 @@ by hand.
 3. In Brickadia, paste.
 
 [docs/features.md](docs/features.md) covers everything else: the workspace,
-grids at an angle, joining forms, added points, mirroring, patterns,
+grids at an angle, joining forms, mirroring, patterns,
 colours, saved forms, the camera and every key.
 
 ## Documentation

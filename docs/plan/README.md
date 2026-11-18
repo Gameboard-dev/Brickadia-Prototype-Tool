@@ -210,6 +210,9 @@ from a blueprint, these stand.
   - **Tiffany lamp:** a kind of its own, not a shade on Lamp (question 26).
   - **Stained-glass window:** a furniture kind, not a form (below).
   - **Four-poster bed**, **Bar stool** and **Barrel**.
+  - **Staircase** (2026-11-18): straight, dog-leg, L and spiral, the
+    spiral being the straight stair twisted round a central post
+    ([victorian-mansion.md](victorian-mansion.md) §7.4).
 
 ### The stained-glass window
 
@@ -219,23 +222,20 @@ three-point arch's dots.
 
 - **Size:** any width and height, set by the furniture box; the box's depth
   is the glass's thickness.
-- **Head:** procedural, shaped like the arch by control points and
-  sliders, not chosen from a list (the user, 2026-11-18). The head is the
-  three-point conic of architecture.md §3: the two springings and a
-  control point, with a weight. Moving the point and the weight gives
-  every head the user and the plan named, and those between:
-
-  | Head | Control point | Weight |
-  |---|---|---|
-  | Flat | on the line between the springings | any |
-  | Gabled (two straight slopes meeting at a point) | above the middle | very high |
-  | Round or elliptical arch | above the middle | below 1 |
-  | Pointed (lancet) | above the middle, two conics meeting at the apex | the Pointiness slider |
-  | Lean-to (one slope) | above one springing | very high |
-  | Shouldered (corners cut) | not one conic: open question | |
-
-  So the window is drawn with the arch's dots in the view, as an arch is,
-  and the furniture box sets only its depth.
+- **Head:** built by the Arch form's own code, not by a curve of the
+  window's own (the user, 2026-11-18). The head is the path
+  `brickloft_core::curves::arch` returns for the two springings, the arch
+  type and the rise, so every head the Arch form can make, the window can
+  have: Round, Pointed, Triangular (a gable), Elliptical, Parabolic and
+  Catenary, and any arch type added to the Arch form later. The arch's
+  dots (its two feet and its crown) are shown in the view and dragged as
+  on an arch, and the furniture box sets only the window's depth.
+  - A **flat** head is the window with no arch: a Head tick, off.
+  - The **shouldered** and **lean-to** heads are not arch types, so the
+    window does not have them unless they are added to the Arch form.
+    That closes the earlier open question of the shouldered head.
+  - If the planned three-point conic arch (architecture.md §3) is added to
+    the Arch form, the window gains it with no work of its own.
 - **Lattice density:** a slider for the lead cames, saddle bars, armature
   and, in an arched head, the tracery.
 - **Glass:** transparent and coloured, in the game's glass material, with
@@ -335,6 +335,25 @@ The user measured the player in the game:
 The code and victorian-mansion.md assumed about 30 cells. Furniture sizes,
 the maze and the mansion's scale take 25 from now on. A step's height and
 the steepest walkable slope (question 38) are still to be measured.
+
+### The user's new example prefabs
+
+The user built these in the game as models to match (2026-11-18). They
+are in `Brickadia/New Examples/`.
+
+| Prefab | Bricks | What it is built from | For |
+|---|---|---|---|
+| `Windowed.brz` | 2,120 | microbricks and wedges: 1,151 glass, 939 plastic, 30 metallic | the Glass texture (with the glass agent) |
+| `Circular Window.brz` | 205 | microbricks, wedges and corner wedges, one `PB_DefaultPole` (4×4×1), all plastic | the Glass texture; the pole (phase 8) |
+| `Creeping Vine.brz` | 224 | `B_Branch`, `B_Fern`, `B_Flower`, `B_Small_Flower`, round and octagonal plates | a climbing plant (phase 5, plants) |
+| `Smaller Flowers.brz` | 94 | `B_Small_Flower`, `B_Fern`, micro wedges | smaller flowers (phase 5) |
+| `Smaller Pond Reeds.brz` | 154 | micro wedges only | smaller reeds (phase 5) |
+| `Smaller Sunflowers.brz` | 120 | `B_Small_Flower`, `B_Fern`, `B_Branch`, microbricks and wedges | smaller sunflowers (phase 5) |
+| `Styled Bench.brz` | 172 | microbricks and wedges | the bench's look (phase 6, furniture) |
+
+The flower, fern and branch bricks are fixed-size game bricks: they can be
+placed and turned but not resized, so a plant built from them keeps their
+sizes.
 
 ### Worktrees
 
@@ -468,7 +487,57 @@ of phase 1" above.
     - Is 1.4 right for the coconut palm, against 1.3 for every other trunk?
     - Do the buttress ridges stay?
 
-### Before phase 6: new content
+Answered on 2026-11-18, before phase 5 began:
+
+- 8: the arch's pillars always reach down to the floor (no length
+  setting). The impost is an optional tick. The Pillars tick is greyed
+  out on an arch that is uneven (tilted off level).
+- 9: Parabolic leaves the arch list; the Conic arch at weight 1 is the
+  same curve.
+- 10: Spline's Bézier mode offers neither Closed nor a "Make it an arch"
+  button.
+- 11: Reeds go in Bush.
+- 12: every drop-down is alphabetical, the plant categories, the plant
+  kinds and the furniture groups among them.
+- 13: Potted offers a bare pot.
+- 14 and 15, left to the phase's judgement: the Landscape saves its
+  foliage density and landscape number in the form, and another Randomize
+  keeps the view's facing; fungi join Randomize once they exist (phase 6).
+  The coconut palm keeps its limit of 1.4, and the buttress ridges stay,
+  shortened as plants.md §6 proposes. The user can overrule any of these
+  on the pictures.
+
+### Before phase 6: pole, round and octagonal bricks
+
+29. **The asset names and size rules.** The user put one of each new
+    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
+    (2026-11-18). Read from it:
+
+    | Kind | Assets | Size |
+    |---|---|---|
+    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
+    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
+    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
+    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
+
+    - No hexagonal brick is in the file. The user confirmed that the
+      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
+      is pole, round and octagonal bricks.
+    - The two rounded microbricks are procedural, so a leg or post of any
+      size can be rounded with them, where the fixed round bricks fit only
+      a seat or a foot (the research note above).
+    - Every brick in the file stands on the same floor (the microbricks,
+      1 cell tall, have their middles 1 game unit up), so each fixed
+      brick's height follows from the height of its middle: the round
+      bricks are 6 cells tall and their plates (F) 2; the 1× octagonal
+      pieces 5 and the 2× pieces 10; the octagonal plates 2. The widths
+      are taken from the names (1× is one stud, 5 cells; 2× two, 10 cells)
+      and the octagonal pieces read as cubes, as pipe pieces are. The
+      bricks phase confirms each against the game's own outline.
+30. **A basic brick or a procedural one:** where both fit exactly, should
+    the exporter prefer the basic brick?
+
+### Before phase 7: new content
 
 16. **Pillars:**
     - Composite as a Corinthian setting, or not at all?
@@ -520,7 +589,7 @@ of phase 1" above.
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
 
-### Before phase 7: prefab paste
+### Before phase 8: prefab paste
 
 27. **Where the missing-brick list is kept.** The brief says the editor's
     own folder. The project rule is that nothing is written beside the
@@ -532,14 +601,6 @@ of phase 1" above.
     - Should full-size box bricks show as plain boxes or be dropped?
     - Should the list be visible in the editor?
     - Can a pasted group be edited brick by brick?
-
-### Before phase 8: pole, round and hexagonal bricks
-
-29. **The asset names and size rules** of the pole, the round plate and any
-    hexagonal brick, looked up with the user. Is there a hexagonal brick, or
-    was the octagonal plate meant?
-30. **A basic brick or a procedural one:** where both fit exactly, should
-    the exporter prefer the basic brick?
 
 ### Before phase 9: TRELLIS.2
 
@@ -572,6 +633,13 @@ of phase 1" above.
     - the first version
 38. Before the interview: measure a step's height and the steepest slope a
     player can walk up, in the game. The player's size is measured (above).
+39. The integration strategy of each part of the house, which the user
+    asked to settle before the mansion itself (2026-11-18): floor plan,
+    proportions, levels and staircases, windows and doors, plants, the
+    porch with brackets, and the roof. A proposal for each, and four
+    questions on it, are in [victorian-mansion.md](victorian-mansion.md)
+    §7. Answered on 2026-11-18: the split, the order and parts as forms
+    agreed; the first house's parts chosen in §7.11.
 
 ## Phase order
 
@@ -586,17 +654,29 @@ of phase 1" above.
    - Maze defaults, trunks.
    - The Landscape form, Plant categories and the potted move.
    - The Bézier merge.
-6. **New content:**
+6. **Pole, round and octagonal bricks** in the exporter and renderer; the
+   bar stool, tables and plants that use them.
+7. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
-7. **Prefab paste** with the list of missing bricks.
-8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
-   bar stool, tables and plants that use them.
+   - The Staircase, with its spiral.
+8. **Prefab paste** with the list of missing bricks.
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
-10. **The Victorian mansion,** after the interview.
+10. **The Victorian mansion,** after the interview and once the strategy
+    for each of its parts is settled (question 39). Built in steps, each
+    judged on pictures: the plan, the stair, the roof, the porch, windows
+    and doors in walls, the plants, then the whole house.
+
+The bricks phase was moved ahead of new content at the user's suggestion
+(2026-11-18): the new furniture uses the pole, round and octagonal bricks
+(the coffee table's legs, the staircase's central post, stools' seats, the
+porch's turned posts), so each piece is built with them from the start and
+not rebuilt after. The other plan documents (furniture.md and the rest)
+were written before the move: there, "phase 6" means new content and
+"phase 8" these bricks.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP
 tools are updated as forms change.

@@ -604,6 +604,18 @@ fn rounded(p: DVec3) -> [f64; 3] {
     p.to_array().map(|v| (v * 1000.0).round() / 1000.0)
 }
 
+/// Refuses added points on any form but grass, where they are the touches
+/// of its brush. They were removed from every other form, which they pulled
+/// out of shape, because they gave bad results there (and a save of another
+/// form with any is refused: see `ReadError::PullsOffGrass`).
+fn lawn_only(spec: &Spec) -> Result<(), String> {
+    if spec.is_grass() {
+        Ok(())
+    } else {
+        Err("only grass (form tree, kind grass) takes added points, as the touches of its brush on the ground; no other form has them".into())
+    }
+}
+
 /// Three numbers out of a tool's arguments, each within `limit` of zero.
 fn three(value: Option<&Value>, name: &str, limit: f64) -> Result<[f64; 3], String> {
     let given: Vec<f64> = value.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -879,7 +891,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.open(forms);
         }
         // One dot of a form, as the mouse moves one: a point the form is
-        // drawn through, or a point added to pull it out of shape. The
+        // drawn through, or a touch of a lawn's brush. The
         // whole list could be sent through `update_form` instead, which
         // means reading it, changing one entry and writing every entry
         // back in the text a save keeps them in: arithmetic and copying
@@ -899,8 +911,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let hold = three(arguments.get("at"), "at", brickloft_core::spec::MAX_SPAN)?;
             let by = three(arguments.get("pulled_by"), "pulled_by", brickloft_core::spec::MAX_SPAN)?;
             let spec = &mut forms[at].0;
-            if spec.pulls.len() >= spec.most_pulls() {
-                return Err(format!("a form takes at most {} added points", spec.most_pulls()));
+            lawn_only(spec)?;
+            if spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
+                return Err(format!("a lawn takes at most {} touches", brickloft_core::spec::MOST_TOUCHES));
             }
             spec.pulls.push((DVec3::from_array(hold), DVec3::from_array(by)));
             if let Some(reach) = arguments.get("reach").filter(|r| !r.is_null()) {
@@ -913,6 +926,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let at = index(&forms)?;
             let which = arguments.get("added_point").and_then(Value::as_u64).ok_or("added_point is the number of one of the form's added points, counted from 0")? as usize;
             let spec = &mut forms[at].0;
+            lawn_only(spec)?;
             let count = spec.pulls.len();
             if which >= count {
                 return Err(format!("the form has {count} added points, numbered from 0"));
@@ -1502,13 +1516,27 @@ mod tests {
         let moved = said(apply(&mut state, "move_point", &json!({ "index": 0, "point": 1, "to": [12.5, 0.5, 0.5] }), || 0.0).unwrap());
         assert_eq!(moved["forms"][0]["points"][1], json!([12.5, 0.5, 0.5]));
         assert_eq!((state.spec.points[0], state.spec.points[1]), (before[0], DVec3::new(12.5, 0.5, 0.5)), "the other foot moved too");
-        // a point added to pull the arch's crown up, moved further, and taken off
-        let pulled = said(apply(&mut state, "add_pull_point", &json!({ "index": 0, "at": [2.5, 0.5, 8.5], "pulled_by": [0, 0, 3], "reach": 6 }), || 0.0).unwrap());
-        assert_eq!(pulled["forms"][0]["added_points"], json!([{ "at": [2.5, 0.5, 8.5], "pulled_by": [0.0, 0.0, 3.0] }]));
+        // An arch takes no added point, nor does any form but grass: each
+        // tool says so and leaves the workspace as it was.
+        let now = state.forms();
+        for (tool, arguments) in [
+            ("add_pull_point", json!({ "index": 0, "at": [2.5, 0.5, 8.5], "pulled_by": [0, 0, 3] })),
+            ("move_pull_point", json!({ "index": 0, "added_point": 0, "pulled_by": [0, 0, 6] })),
+            ("remove_pull_point", json!({ "index": 0, "added_point": 0 })),
+        ] {
+            let refused = apply(&mut state, tool, &arguments, || 0.0).unwrap_err();
+            assert!(refused.starts_with("only grass"), "{tool}: {refused}");
+            assert_eq!(state.forms(), now, "{tool} changed the workspace");
+        }
+        // On grass they are the touches of its brush: one added, made to push further, and taken off.
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": "grass" } }), || 0.0).unwrap();
+        let foot = state.spec.points[0];
+        let touched = said(apply(&mut state, "add_pull_point", &json!({ "index": 0, "at": foot.to_array(), "pulled_by": [12, 0, 3], "reach": 6 }), || 0.0).unwrap());
+        assert_eq!(touched["forms"][0]["added_points"], json!([{ "at": rounded(foot), "pulled_by": [12.0, 0.0, 3.0] }]));
         assert_eq!(state.spec.pull_reach, 6.0);
         let high = state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap();
-        apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": 0, "pulled_by": [0, 0, 6] }), || 0.0).unwrap();
-        assert!(state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() > high, "pulling the point further did not raise the arch");
+        apply(&mut state, "move_pull_point", &json!({ "index": 0, "added_point": 0, "pulled_by": [12, 0, 9] }), || 0.0).unwrap();
+        assert!(state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() > high, "pushing the touch further did not raise the ground");
         apply(&mut state, "remove_pull_point", &json!({ "index": 0, "added_point": 0 }), || 0.0).unwrap();
         assert!(state.spec.pulls.is_empty());
         // each is one step to undo
@@ -1545,9 +1573,11 @@ mod tests {
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "cube", "points": [[0, 0, 8]], "radius": 8, "fill": true }, "place": [0, 0, 0] }), || 0.0).unwrap();
         let ball = json!({ "form": "sphere", "points": [[0, 0, 0]], "radius": 9, "fill": true });
-        // set half in the cube's corner and not joined, it is only two forms in one place
-        let apart = said(apply(&mut state, "add_form", &json!({ "settings": ball, "place": [9, 3, 15] }), || 0.0).unwrap());
-        assert_eq!(apart["forms"][0]["settings"]["blend"], "none");
+        // set half in the cube's corner, it is joined to it by a smooth union, as a form dragged into another is
+        let added = said(apply(&mut state, "add_form", &json!({ "settings": ball, "place": [9, 3, 15] }), || 0.0).unwrap());
+        assert_eq!(added["forms"][0]["settings"]["blend"], "2");
+        // and set apart, it is only two forms in one place, each its own bricks
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "blend": "none" } }), || 0.0).unwrap();
         state.refresh(|| 0.0);
         let own = state.built.bricks.len() + state.others[0].built.bricks.len();
         assert_eq!(state.painted().len(), own);

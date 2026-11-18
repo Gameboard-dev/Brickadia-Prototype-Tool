@@ -92,9 +92,9 @@ file, the entry is a server of type `http` with the URL above.
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, and lowers the floor. |
 | `move_point` | Moves one of the points a form is drawn through (a yellow dot), leaving the others where they are. |
-| `add_pull_point` | Adds a point that pulls the form out of shape at one place (an orange dot), as Alt + click and a drag do. |
-| `move_pull_point` | Changes how far an added point pulls the form. |
-| `remove_pull_point` | Takes an added point off, so the form goes back to its own shape there. |
+| `add_pull_point` | Grass only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
+| `move_pull_point` | Grass only: changes what one touch of the brush does. |
+| `remove_pull_point` | Grass only: takes one touch off, so the ground is as the other touches leave it. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 
@@ -135,14 +135,14 @@ The settings Claude can give:
 | `stretch`, `cut`, `plane`, `weights` | Stretch per axis, the part of a sphere to keep, the axis a circle faces, a Bézier curve's pulls |
 | `radius` and `stretch` of a `cube` | `radius` is half the cube's side, and `stretch` scales it along x, y and z. A floor 40 by 30 and 2 deep is `radius` 20 with `stretch` `[1, 0.75, 0.05]`. Each length is rounded to a whole microbrick. With `fill` false the cube is hollow, with walls `thick` on every side. `depth`, `tube` and `plane` do nothing to a cube. |
 | `mirror`, `flip`, `turned` | Mirroring per axis, flipping per axis, quarter turns |
-| `pulls`, `pull_reach` | Points added to pull the form out of shape, and their reach |
+| `pulls`, `pull_reach` | Grass only: the touches of its brush, and the range of a touch saved without one. Any other form given `pulls` is refused. |
 | `tree` | `[kind, seed, fullness, count, bend, extras]` says which plant a `tree` form is (a tree, a bush or a flower); only the kind is needed (see below) |
 | `hedge` | `true` builds an arch as clipped hedge, grown as the `tree` setting says a hedge is (`hedge,seed,fullness,count,bend,extras`); `false` for plain brick |
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
-| `glass` | `[width, height, post, rail, corners, transparency]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
+| `glass` | `[width, height, post, rail, corners, transparency, frame]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -190,8 +190,8 @@ an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh
 hedge, reeds or grass given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
-as long as `radius`. On grass, `add_pull_point` is a touch of the brush
-that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
+as long as `radius`. On grass, and on no other form, `add_pull_point` is a
+touch of the brush that shapes its ground: `at` is where, and `pulled_by` is `[range, flatten,
 amount]`, with `flatten` 0 for a push (a negative amount pushes down) and
 16 to flatten the ground to the height `amount`. `protrude` true gives a hedge, reeds or grass sharp corners at its
 points. Grass's `count` is how far below it water stands (0 for none): a
@@ -364,10 +364,20 @@ is the space between two rails.
 | `height` | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome's panes are as tall as they are wide, and take the width. |
 | `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
-| `corners` | a sphere's panes: 6 for hexagons with twelve pentagons among them, a pentagon at the top; 8 for octagons with a small square where four meet and a triangle at eight places, an octagon at the top. Other forms ignore it. |
+| `corners` | the most corners a sphere's windows have, 3 to 8: 3 triangles, 4 squares, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet; 7 has no tiling of its own and is 6. A dome too small for so many has fewer (see below). Other forms ignore it. |
 | `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
+| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 
-Left out, the values are 16, 16, 2, 2, 6 and 80. A bar that runs at an
+Left out, the values are 16, 16, 2, 2, 6, 80 and `blocks`.
+
+A dome's windows step down to fewer corners as it gets smaller: wherever
+its smallest window, at the fewest windows its tiling can have, would be
+under 6 microbricks across between its bars, it takes the next tiling
+down, 8, 6, 5, 4, 3. With posts of 2 that is 8 corners from a radius of
+about 21, 6 from 14.5, 5 from 7.2, 4 from 5.1, and triangles below. The
+workspace tells each glazed dome's number as `glass_corners_used`.
+
+A bar that runs at an
 angle to the grid (a dome's bars, an arch's purlins, a circle's rings and
 spokes) is 2 at the least, since one cell wide it breaks into cells that
 touch only at their corners. A circle's spokes along the axes of its face
@@ -381,15 +391,14 @@ middle. Give `thick` 4 on a sphere or an arch and 3 on a box, and `depth`
 3 on a circle, for a frame that stands proud of the glass on both faces.
 A sphere's wall is a shell `thick` through even with `fill` true. A box
 with room inside it is one with `fill` false that is longer along every
-side than twice its `thick`. Where a bar runs at an angle to the grid,
-its sides slope with ramps and corner pieces.
+side than twice its `thick`. A bar's sides are whole cells: each
+cell is frame or glass by where its middle lies.
 
 Glass is laid at single microbricks whatever `grain` and `budget` say,
 because its bars are one or two microbricks wide. A dome of radius 30 is
-about 7,900 bricks and one of radius 60 about 32,000, each built in about
-a tenth of a second. A sphere too small for panes of 6 between its bars
-has fewer, smaller ones (twelve pentagons, or six octagons), and always a
-frame. A filled or round-tube arch, a round-tube circle and a cube with
+about 7,200 bricks and one of radius 60 about 30,000, each built in about
+a tenth of a second. The smallest domes are a few triangles, and always
+have a frame. A filled or round-tube arch, a round-tube circle and a cube with
 points added to it are built plain.
 
 For example, this call adds a greenhouse 60 microbricks across and 120
@@ -400,7 +409,7 @@ and purlins 2:
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [30, 20, 3, 2, 6, 80] }
+    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [30, 20, 3, 2, 6, 80, "blocks"] }
   }
 }
 ```
