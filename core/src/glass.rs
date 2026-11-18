@@ -32,33 +32,38 @@
 //! bricks and leave it as it was fitted, glass decides which bricks there
 //! are: a pane is thinner than the frame round it, so the bricks of the
 //! plain form cannot be kept and coloured. Each cell of the form's box is
-//! first told frame or glass by where its middle lies, and is then fitted
-//! against the frame's solid (the whole wall) or the glass's (the thin
-//! sheet), with the shapes and the scoring `fit_volume` uses. The cells
-//! are then joined into bricks, frame with frame and glass with glass, so
-//! that no brick is half glass. Telling the cells apart first, and not
-//! fitting the frame and the glass as two separate solids, keeps the two
-//! from overlapping: each cell belongs to one of them and is fitted once.
+//! first told frame or glass by where its middle lies, and is then kept as
+//! a whole cube where its middle is inside the frame's solid (the whole
+//! wall) or the glass's (the thin sheet), and left empty where it is not.
+//! The cells are then joined into bricks, frame with frame and glass with
+//! glass, so that no brick is half glass. Telling the cells apart first,
+//! and not building the frame and the glass as two separate solids, keeps
+//! the two from overlapping: each cell belongs to one of them.
 //!
-//! So the side of a bar, where frame meets glass, is a step of whole
-//! cells: the frame is blocks. Fitting those cells against frame and glass
-//! together, so that a bar's side sloped with ramps and corner pieces, was
-//! tried; the user found it looked worse and asked for the blocks back
-//! (2026-11-18). The frame still follows the form's own curved faces as
-//! any fitted surface does, since a frame cell is fitted against the
-//! curved wall. A second way to lay the frame, as poles on grids of their
-//! own at the bars' angles, is designed in `docs/plan/glass.md`.
+//! A glazed form is therefore cubes alone, and both the side of a bar and
+//! the form's own curved faces, inside and out, are steps of whole cells.
+//! Sloped pieces were tried twice and taken out at the user's request
+//! (2026-11-18). Ramps and corner wedges along a bar's sides "complicate
+//! it". On a dome's curved faces, where the first version fitted each cell
+//! with `fit_volume`'s 30 shapes, the user found ramps and wedges "not
+//! justified": they result "in an uglier outline" and make the dome "more
+//! asymmetrical". Each cell is decided by its middle alone, and a cell and its mirror image
+//! have middles that are mirror images, so the bricks are the mirror image
+//! of themselves wherever the form and its tiling are (the test
+//! `a_symmetric_form_is_glazed_symmetrically`). A form without glass is
+//! fitted as it always was. A second way to lay the frame, as poles on
+//! grids of their own at the bars' angles, is designed in
+//! `docs/plan/glass.md`.
 //!
-//! A sphere, an arch or a circle glazed this way is fitted cell by cell,
-//! and not by the fitters that lay the plain form as long facets
-//! (`fit_round`, `fit_planar`): a bar crosses such a facet at any angle,
-//! and a facet cannot be half frame. Ramps are still stretched over the
-//! gentle slope at the top of a dome, as `fit_volume` stretches them.
+//! A sphere, an arch or a circle glazed this way is laid cell by cell, and
+//! not by the fitters that lay the plain form as long facets (`fit_round`,
+//! `fit_planar`): a bar crosses such a facet at any angle, and a facet
+//! cannot be half frame.
 
-use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
+use crate::fit_volume::{merge, K};
 use crate::par::Threads;
 use crate::sdf::{Region, Stroke};
-use crate::shapes::{least_unshared, CUBE};
+use crate::shapes::CUBE;
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 
@@ -80,11 +85,11 @@ pub struct Glass {
     /// How wide a bar across is: a box's rails, an arch's purlins, the rim
     /// of a dome, and a circle's rings and rim.
     pub rail: i32,
-    /// The most corners a dome's windows have, 3 to 8: 3 triangles, 4
-    /// squares, 5 pentagons, 6 hexagons (with twelve pentagons), 8 octagons
-    /// (with small squares between them), and 7, which no tiling of a
-    /// sphere has, 6. A dome too small for windows of so many corners has
-    /// fewer (see [`tiling::corners_used`]). Other forms take no notice of it.
+    /// The most corners a dome's windows have, one of [`CORNERS`]: 3
+    /// triangles, 5 pentagons, 6 hexagons (with twelve pentagons), 8
+    /// octagons (with small squares between them). A dome too small for
+    /// windows of so many corners has fewer (see [`tiling::corners_used`]).
+    /// Other forms take no notice of it.
     pub corners: i32,
     /// How see-through the panes are, 0 to 100 percent (see [`intensity`]).
     pub clear: i32,
@@ -108,6 +113,22 @@ pub enum Bars {
 
 /// The save words of the ways a frame is built.
 pub const BARS: [(Bars, &str); 2] = [(Bars::Blocks, "blocks"), (Bars::Poles, "poles")];
+
+/// The numbers of corners a dome's windows may have, from fewest to most.
+/// The user chose these four for the slider and asked for 4 and 7 to be
+/// left out (2026-11-18): 4 was squares on a cube's grid, and 7, which no
+/// tiling of a sphere has, was built as 6.
+pub const CORNERS: [i32; 4] = [3, 5, 6, 8];
+
+/// The least depth of a round window (a glazed circle), in microbricks:
+/// the pane one cell thick at the middle, and the frame standing a cell
+/// proud of it on each face. At a depth of 1 or 2 the pane cannot be both
+/// thinner than the frame and at its middle, and the user saw a round
+/// window whose pane was as thick as its frame (2026-11-18). A circle's
+/// Depth starts at 1, and a form glazed over MCP keeps the depth it had,
+/// so a glazed circle is built at least this deep (see [`depth`]), as a
+/// form of hedge is built at least as thick as a hedge.
+pub const LEAST_ROUND_DEPTH: i32 = 3;
 
 /// The narrowest a pane may be asked to be. A hexagon five microbricks
 /// across is a blob with a bar round it: its six corners are a microbrick
@@ -161,8 +182,15 @@ impl Glass {
     pub fn clamped(self) -> Glass {
         let pane = |v: i32| v.clamp(LEAST_PANE, MOST_PANE);
         let bar = |v: i32| v.clamp(LEAST_FRAME, MOST_FRAME);
-        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: self.corners.clamp(3, 8), clear: self.clear.clamp(0, 100), bars: self.bars }
+        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: corners(self.corners), clear: self.clear.clamp(0, 100), bars: self.bars }
     }
+}
+
+/// The most of [`CORNERS`] that is no more than `asked`, and 3 below that.
+/// A save that asks for 4 or 7 is refused before it gets here (see
+/// `report::fields`), so this only holds a value set in code.
+pub fn corners(asked: i32) -> i32 {
+    CORNERS.into_iter().rev().find(|&c| c <= asked).unwrap_or(CORNERS[0])
 }
 
 /// Whether the game's glass is more see-through at a higher intensity.
@@ -197,6 +225,12 @@ pub fn glazed(spec: &Spec) -> bool {
     spec.glass.is_some() && suits(spec.form)
 }
 
+/// The depth a form is built at: a glazed circle's at least
+/// [`LEAST_ROUND_DEPTH`], and any other form's as asked.
+pub fn depth(spec: &Spec) -> i32 {
+    if glazed(spec) && spec.form == Form::Circle { spec.depth.max(LEAST_ROUND_DEPTH) } else { spec.depth }
+}
+
 /// How many corners a glazed sphere's windows have at its size, which may
 /// be fewer than its glass asks for (see [`tiling::corners_used`]); `None`
 /// for any other form. For the panel and MCP to say so.
@@ -224,7 +258,7 @@ const CELL_REACH: f64 = 0.87;
 /// and `solid` and `path` are what `spec::solid` made of it.
 pub(crate) fn fit(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Threads) -> Option<Built> {
     let laid = lay(spec, solid, threads)?;
-    let mut built = laid.finish(spec.wedges, spec.max_ext.max(1) as usize, threads);
+    let mut built = laid.finish(spec.max_ext.max(1) as usize);
     built.path = path.to_vec();
     Some(built)
 }
@@ -234,45 +268,30 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
     let glass = spec.glass?.clamped();
     match (spec.form, solid) {
         (Form::Sphere, _) => sphere(spec, glass, threads),
-        (Form::Arch(_), Solid::Flat { region: Region::Stroke(stroke), axis, min, max, w0, depth }) => arch(spec, glass, stroke, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
+        (Form::Arch(_), Solid::Flat { region: Region::Stroke(stroke), axis, min, max, w0, depth }) => arch(glass, stroke, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
         (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, Flat { min: *min, max: *max, w0: *w0, depth: *depth }),
         (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
         _ => None,
     }
 }
 
-/// The best unit brick for one cell, as `fit_volume` chooses it.
+/// What one cell holds, a whole cube or nothing; and, to measure the fit
+/// as `fit_volume` does, how many of the cell's 64 samples the solid fills
+/// and how many of them the cube, or the empty cell, gets wrong.
 #[derive(Clone, Copy)]
 struct Choice {
-    mask: u8,
-    /// the solid's samples in the cell, where the surface crosses it
-    bits: Option<u64>,
-    /// how many of the cell's samples the solid fills, and how many the brick gets wrong
+    kept: bool,
     inside: u32,
     wrong: u32,
 }
 
 impl Choice {
-    const WHOLE: Choice = Choice { mask: CUBE, bits: None, inside: (K * K * K) as u32, wrong: 0 };
-
-    /// From the samples the solid fills and the corners it holds: the
-    /// least disagreement, then the shape whose corners best match the
-    /// solid's, ties broken as `fit_volume::classify` breaks them (see
-    /// `least_unshared`).
-    fn of(bits: u64, corners: u8, wedges: bool) -> Choice {
-        let all = patterns();
-        let offered = if wedges { all } else { &all[..2] };
-        let mut scores = [(0u32, 0u32); 30];
-        for (score, (mask, pattern)) in scores.iter_mut().zip(offered) {
-            *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
-        }
-        let (mask, pattern) = offered[least_unshared(&scores[..offered.len()], 2)];
-        Choice { mask, bits: Some(bits), inside: bits.count_ones(), wrong: (bits ^ pattern).count_ones() }
-    }
+    const WHOLE: Choice = Choice { kept: true, inside: (K * K * K) as u32, wrong: 0 };
 }
 
 /// Where one cell's samples are: the cell's 64 sample points and 8
-/// corners, as `fit_volume` places them. For a cell of a flat outline
+/// corners, as `fit_volume` places them, and its middle, which decides
+/// what it holds. The samples only measure the fit. For a cell of a flat outline
 /// pushed through a depth (an arch, a circle), the points are those of
 /// the outline's cell that each sample lies over, in the plane of the
 /// outline, so the outline is fitted once for every cell along the depth.
@@ -310,9 +329,13 @@ impl Cell {
         }
     }
 
-    /// The cell fitted against the solid `f` (negative inside); `None`
-    /// where the solid does not reach it.
-    fn fitted(&self, f: &impl Fn(DVec3) -> f64, wedges: bool) -> Option<Choice> {
+    /// The cell against the solid `f` (negative inside): a whole cube
+    /// where its middle is strictly inside, and nothing where it is not.
+    /// `None` where the solid does not reach the cell. A cell whose middle
+    /// lies on the surface is exactly half full either way; it is left
+    /// empty, and so is its mirror image, so the outline stays the mirror
+    /// image of itself.
+    fn kept(&self, f: &impl Fn(DVec3) -> f64) -> Option<Choice> {
         let corner = self.corner.map(f);
         if corner.iter().all(|&v| v > CELL_REACH) {
             return None;
@@ -320,23 +343,23 @@ impl Cell {
         if corner.iter().all(|&v| v < -CELL_REACH) {
             return Some(Choice::WHOLE);
         }
-        // (strictly inside, as `fit_volume` samples)
-        let bits = (0..64).fold(0u64, |bits, s| bits | ((f(self.point[s]) < 0.0) as u64) << s);
-        let corners = (0..8).fold(0u8, |m, c| m | ((corner[c] <= 0.0) as u8) << c);
-        Some(Choice::of(bits, corners, wedges))
+        // (the samples, strictly inside as `fit_volume` samples, counted only where the surface crosses the cell)
+        let inside = self.point.iter().filter(|p| f(**p) < 0.0).count() as u32;
+        let kept = f(self.middle) < 0.0;
+        Some(Choice { kept, inside, wrong: if kept { (K * K * K) as u32 - inside } else { inside } })
     }
 
     /// The cell as frame or glass, and which it is (`true` for glass):
     /// frame where its middle is inside a bar (`bar` is how far a place is
-    /// outside the bars, negative inside), fitted against the frame's
-    /// `wall`, and glass elsewhere, fitted against the glass's `sheet`.
-    /// The whole cell is one or the other, so the side of a bar is a step
-    /// of whole cells.
-    fn told(&self, wall: &impl Fn(DVec3) -> f64, sheet: &impl Fn(DVec3) -> f64, bar: &impl Fn(DVec3) -> f64, wedges: bool) -> Option<(Choice, bool)> {
+    /// outside the bars, negative inside), kept against the frame's
+    /// `wall`, and glass elsewhere, kept against the glass's `sheet`. The
+    /// whole cell is one or the other, so the side of a bar is a step of
+    /// whole cells.
+    fn told(&self, wall: &impl Fn(DVec3) -> f64, sheet: &impl Fn(DVec3) -> f64, bar: &impl Fn(DVec3) -> f64) -> Option<(Choice, bool)> {
         if bar(self.middle) <= 0.0 {
-            self.fitted(wall, wedges).map(|c| (c, false))
+            self.kept(wall).map(|c| (c, false))
         } else {
-            self.fitted(sheet, wedges).map(|c| (c, true))
+            self.kept(sheet).map(|c| (c, true))
         }
     }
 }
@@ -352,21 +375,18 @@ struct Flat {
     depth: i32,
 }
 
-/// The cells of a form's box, each fitted and told frame or pane, before
-/// they are joined into bricks.
+/// The cells of a form's box, each kept or not and told frame or pane,
+/// before they are joined into bricks.
 ///
 /// Flat arrays, one byte a cell and x fastest, as `fit_volume::classify`
-/// keeps its own, so that its passes over them (`drop_spikes`,
-/// `stretch_ramps`, `merge`) can be run here unchanged.
+/// keeps its own, so that its `merge` joins them unchanged.
 struct Laid {
     min: [i32; 3],
     n: [usize; 3],
-    /// each cell's brick, as a corner mask (0 for none)
+    /// each cell's brick, as a corner mask: [`CUBE`], or 0 for none
     shape: Vec<u8>,
     /// whether each cell is glass
     pane: Vec<bool>,
-    /// the samples of every cell the surface crosses, by index, in order
-    sampled: Vec<(usize, u64)>,
     inside: u64,
     wrong: u64,
 }
@@ -375,45 +395,27 @@ impl Laid {
     /// `None` for a box of more than [`crate::spec::MAX_CELLS`] cells.
     fn new(min: [i32; 3], n: [usize; 3]) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= crate::spec::MAX_CELLS).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
+        (cells as i64 <= crate::spec::MAX_CELLS).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], inside: 0, wrong: 0 })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
         at[0] + self.n[0] * (at[1] + self.n[1] * at[2])
     }
 
-    /// Put a cell's choice in place. Cells must be put in the order of
-    /// their index, so that `sampled` is in order.
+    /// Put a cell's choice in place.
     fn put(&mut self, index: usize, choice: Choice, pane: bool) {
-        self.shape[index] = choice.mask;
+        self.shape[index] = if choice.kept { CUBE } else { 0 };
         self.pane[index] = pane;
-        if let Some(bits) = choice.bits {
-            self.sampled.push((index, bits));
-        }
         self.inside += choice.inside as u64;
         self.wrong += choice.wrong as u64;
     }
 
-    /// The cells as bricks: spikes taken off and ramps stretched over the
-    /// whole, as `fit_volume` does, and then the frame's cells and the
-    /// glass's joined each among themselves, so that no brick is part
-    /// frame and part glass. A stretched ramp takes the part its middle
-    /// cell is.
-    fn finish(mut self, wedges: bool, max_ext: usize, threads: Threads) -> Built {
+    /// The cells as bricks: the frame's cells and the glass's joined each
+    /// among themselves, so that no brick is part frame and part glass.
+    fn finish(mut self, max_ext: usize) -> Built {
         let n = self.n;
-        let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
         let mut shades = Vec::new();
-        if wedges {
-            wrong += drop_spikes(&mut self.shape, &self.sampled, n);
-            let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads);
-            wrong -= saved as i64;
-            for brick in stretched {
-                let middle = [0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2);
-                shades.push(if self.pane[self.index(middle)] { PANE } else { FRAME });
-                bricks.push(brick);
-            }
-        }
         let mut glass = vec![0u8; self.shape.len()];
         for (at, (frame, &pane)) in glass.iter_mut().zip(self.shape.iter_mut().zip(&self.pane)) {
             if pane {
@@ -431,7 +433,7 @@ impl Laid {
             }
         }
         let per_cell = (K * K * K) as f64;
-        Built { bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades }
+        Built { bricks, solid: self.inside as f64 / per_cell, error: self.wrong as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades }
     }
 }
 
@@ -518,8 +520,8 @@ fn from_nearest(middles: &[f64], at: f64) -> f64 {
 /// A box glazed: each face a window grid (see the module's notes).
 ///
 /// Every cell is whole, since a box's faces lie on the lattice and its
-/// bars along them, so nothing here is sampled and nothing needs sloping:
-/// a cell of the box's wall is frame or pane or empty by where it is.
+/// bars along them, so nothing here is sampled: a cell of the box's wall
+/// is frame or pane or empty by where it is.
 ///
 /// A box with room for a hollow inside it (its walls `thick` through, and
 /// more than twice that along every side) is glazed on its four walls and
@@ -597,14 +599,14 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
 }
 
 /// The cells of a flat outline pushed through a depth, glazed: each cell
-/// of the outline fitted once for each of the ways a slice of the depth
+/// of the outline decided once for each of the ways a slice of the depth
 /// may have it (`ways`, which gives the choice and whether it is glass),
 /// and each slice taking one of them for each cell (`which`, from the
 /// slice's place along the depth).
 ///
 /// An arch and a circle are the same outline in every slice along their
-/// axis, so the outline's cells are fitted once each, and a form a hundred
-/// deep costs no more to fit than one slice of it.
+/// axis, so the outline's cells are decided once each, and a form a
+/// hundred deep costs no more to lay than one slice of it.
 fn pushed<const WAYS: usize>(axis: usize, flat: Flat, ways: impl Fn(&Cell) -> [Option<(Choice, bool)>; WAYS], which: impl Fn(usize) -> usize) -> Option<Laid> {
     let (ua, va) = plane_axes(axis);
     let (nu, nv) = ((flat.max[0] - flat.min[0]).max(0) as usize, (flat.max[1] - flat.min[1]).max(0) as usize);
@@ -640,9 +642,9 @@ fn pushed<const WAYS: usize>(axis: usize, flat: Flat, ways: impl Fn(&Cell) -> [O
 /// frame.
 ///
 /// A rib is the band's whole wall in its slices of the depth. Elsewhere a
-/// cell is fitted where frame and glass meet (see [`Cell::met`]), so the
-/// sides of a purlin slope as the band curves.
-fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
+/// cell is frame or glass by its middle (see [`Cell::told`]), so the sides
+/// of a purlin, like the band's own curved faces, are steps of whole cells.
+fn arch(glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
     let rail = glass.rail.max(CURVED_FRAME) as f64;
     let half_pane = (CURVED_PANE / 2.0).min(stroke.half());
     // how far along the band's middle each of its pieces starts
@@ -669,8 +671,7 @@ fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> 
     let ribs = bars(flat.depth, glass.post, glass.width).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, glass.post, glass.width));
     let wall = |p: DVec3| stroke.eval(p);
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
-    let wedges = spec.wedges;
-    pushed(axis, flat, |cell| [cell.fitted(&wall, wedges).map(|c| (c, false)), cell.told(&wall, &sheet, &bar, wedges)], |w| if ribs[w] { 0 } else { 1 })
+    pushed(axis, flat, |cell| [cell.kept(&wall).map(|c| (c, false)), cell.told(&wall, &sheet, &bar)], |w| if ribs[w] { 0 } else { 1 })
 }
 
 /// A circle glazed as a round window, after the user's own: a rim round
@@ -679,8 +680,9 @@ fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> 
 ///
 /// The circle is the flat outline `spec::planar` made of it, a filled disc
 /// or a ring, across `axis`, filling `flat`. The window's face is the
-/// outline, and its depth the circle's Depth: the frame is the whole depth
-/// and the pane at the middle of it, as a box's window is.
+/// outline, and its depth the circle's Depth, at least
+/// [`LEAST_ROUND_DEPTH`]: the frame is the whole depth and the pane at the
+/// middle of it, as a box's window is.
 ///
 /// The rings are placed as a wall's rails are, from the boss (or a ring's
 /// inner edge) to the rim, the glass's height apart. The spokes are posts,
@@ -690,10 +692,10 @@ fn arch(spec: &Spec, glass: Glass, stroke: &Stroke, axis: usize, flat: Flat) -> 
 /// spoke runs on from the ring where it starts out to the rim, as a rose
 /// window's tracery does, and the panes near the middle are not slivers.
 ///
-/// Where a slice of the depth is the pane's, a cell is fitted where frame
-/// and glass meet (see [`Cell::met`]); where it stands proud of the pane,
-/// against the bars alone. The rings and spokes run at every angle to the
-/// grid, and their sides slope with them.
+/// In a slice of the depth that is the pane's, a cell is frame or glass by
+/// its middle (see [`Cell::told`]); in a slice that stands proud of the
+/// pane, it is frame or nothing. The rings and spokes run at every angle to
+/// the grid, and their sides are steps of whole cells.
 fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -> Option<Laid> {
     let (ua, va) = plane_axes(axis);
     let middle = *spec.points.first()?;
@@ -708,9 +710,10 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -
     let lopsided = |c: DVec2| (0..8).map(|k| f64::from(k) * std::f64::consts::FRAC_PI_4).map(|a| DVec2::from_angle(a) * reach).map(|d| (region.eval(c + d) - region.eval(c - d)).abs()).sum::<f64>();
     let centre = [point, point - DVec2::splat(0.5)].into_iter().min_by(|a, b| lopsided(*a).total_cmp(&lopsided(*b))).unwrap_or(point);
     // A spoke along an axis of the face is a whole number of cells wide:
-    // with its edges half way through a row of cells, each of those cells
-    // was half a spoke, fitted as a slanted piece, and the spoke had a seam
-    // down each side. So a window whose middle is a cell's middle has odd
+    // with its edges half way through a row of cells, the middles of those
+    // cells lie on the spoke's edge, and whether each is kept turns on the
+    // last digit of a sine (fitted with sloped pieces, as it first was, the
+    // spoke had a seam down each side). So a window whose middle is a cell's middle has odd
     // spokes, and one whose middle is a lattice point even ones; a width
     // asked for that is not is made one wider. The user's own round window
     // has spokes one cell wide, about a cell's middle.
@@ -761,11 +764,11 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -
         nearest
     };
     // The outline pushed out by a little: a disc about a cell's middle with
-    // a whole radius has its edge through the middle of the row of cells at
-    // each of its four ends, and those cells, exactly half full, were left
-    // out, a notch in the rim at each end. At 0.15 of a cell (the least of
-    // `fit_round`'s swells, for the same reason) they are three quarters
-    // full and kept, as the plain disc keeps them.
+    // a whole radius has its edge through the middle of the end cells of
+    // the row at each of its four ends, and those cells, exactly half full,
+    // were left out, a notch in the rim at each end. At 0.15 of a cell (the
+    // least of `fit_round`'s swells, for the same reason) their middles are
+    // inside and they are kept, as the plain disc keeps them.
     const SWELL: f64 = 0.15;
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y)) - SWELL;
     let nothing = |_: DVec3| f64::INFINITY;
@@ -773,24 +776,9 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -
     let depth = flat.depth.max(1);
     let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
     let from = (depth - thick) / 2;
-    let wedges = spec.wedges;
     // (in a slice that stands proud of the pane, a cell off the bars is empty)
-    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar, wedges), cell.told(&wall, &wall, &bar, wedges)], |w| (from..from + thick).contains(&(w as i32)) as usize)
+    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar), cell.told(&wall, &wall, &bar)], |w| (from..from + thick).contains(&(w as i32)) as usize)
 }
-
-/// A sphere, a dome or a segment glazed (see the module's notes).
-///
-/// The wall is the shell `thick` through inside the sphere's surface,
-/// whether the sphere is solid or hollow: glass is a wall, and a solid
-/// ball with a glass skin would be a ball. The bars are posts, strips of
-/// the whole wall within half a post of a line of the lattice, and a pane
-/// is the sheet [`CURVED_PANE`] thick at the middle of the wall between.
-/// The flat face of a dome or a segment has a rail along its rim, as a
-/// greenhouse dome stands on a ring. Each cell is fitted where frame and
-/// glass meet (see [`Cell::met`]), so a bar's sides slope round its pane.
-///
-/// An ellipsoid is laid out as the sphere of its shortest radius squashed
-/// to it, so its bars are wider along its longer axes, in proportion.
 
 /// A dome's solids: its wall, its sheet of glass and its bars, as
 /// distance functions, in one place for the fitting and for measuring it.
@@ -849,6 +837,20 @@ impl Dome {
     }
 }
 
+/// A sphere, a dome or a segment glazed (see the module's notes).
+///
+/// The wall is the shell `thick` through inside the sphere's surface,
+/// whether the sphere is solid or hollow: glass is a wall, and a solid
+/// ball with a glass skin would be a ball. The bars are posts, strips of
+/// the whole wall within half a post of an edge of the tiling, and a pane
+/// is the sheet [`CURVED_PANE`] thick at the middle of the wall between.
+/// The flat face of a dome or a segment has a rail along its rim, as a
+/// greenhouse dome stands on a ring. Each cell is frame, glass or nothing
+/// by its middle (see [`Cell::told`]), so the dome is cubes alone: a bar's
+/// sides and the wall's faces are steps of whole cells.
+///
+/// An ellipsoid is laid out as the sphere of its shortest radius squashed
+/// to it, so its bars are wider along its longer axes, in proportion.
 fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
     let dome = Dome::new(spec, glass)?;
     let (radii, middle) = (dome.radii, dome.middle);
@@ -861,7 +863,6 @@ fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
         high[2] = high[2].min(dome.hi.ceil() as i32);
     }
     let n = [0, 1, 2].map(|k| (high[k] - low[k]).max(0) as usize);
-    let wedges = spec.wedges;
     // (made first: a box too large to keep is refused before any of it is fitted)
     let mut laid = Laid::new(low, n)?;
     let (full, sheet) = (|p: DVec3| dome.full(p), |p: DVec3| dome.sheet(p));
@@ -876,7 +877,7 @@ fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
                 if full(cell.middle) > CELL_REACH {
                     continue;
                 }
-                if let Some((choice, pane)) = cell.told(&full, &sheet, &|p| dome.bar(p), wedges) {
+                if let Some((choice, pane)) = cell.told(&full, &sheet, &|p| dome.bar(p)) {
                     cells.push((x + n[0] * y, choice, pane));
                 }
             }

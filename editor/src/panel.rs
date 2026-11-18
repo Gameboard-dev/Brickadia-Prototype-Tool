@@ -619,7 +619,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
         // (a cube's depth is one of its three lengths)
         if is_curve {
-            helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
+            // (a round window is at least 3 deep, so that its pane is set into its frame on both faces: see `brickloft_core::glass::LEAST_ROUND_DEPTH`)
+            let round_window = state.form == Menu::Circle && brickloft_core::glass::glazed(s);
+            let least = if round_window { brickloft_core::glass::LEAST_ROUND_DEPTH } else { 1 };
+            helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, least..=(largest as i32).max(least)).logarithmic(true).text("Depth")));
+            if round_window && s.depth < least {
+                told(ui.label(format!("A round window is at least {least} deep.")), help("glass_round_depth"));
+            }
         }
         // (grass's added points, the only ones there are, are touches of a brush, each with a range of its own: see `tree`)
         let brushed = state.form == Menu::Plant && s.tree.kind == brickloft_core::tree::Kind::Grass;
@@ -971,12 +977,13 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // pane leaves the frame flush with the glass: the slider is moved
         // up to the least that stands the frame proud on both faces (4 on
         // a sphere or an arch, whose panes are 2 thick; 3 on a box's, which
-        // are 1; and a circle's depth to 3, its pane being 1 of them).
+        // are 1; and a circle's depth to 3, its pane being 1 of them, which
+        // is also the least a round window is built at).
         s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
         if s.glass.is_some() {
             match state.form {
                 Menu::Cube => s.thick = s.thick.max(3.0),
-                Menu::Circle => s.depth = s.depth.max(3),
+                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_ROUND_DEPTH),
                 _ => s.thick = s.thick.max(4.0),
             }
         }
@@ -1050,8 +1057,20 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
         }
         if ball {
-            // a most: a smaller dome has windows of fewer corners, and the line under it says how many
-            helped(ui, help("glass_corners"), |ui| ui.add(Slider::new(&mut glass.corners, 3..=8).text("Corners per window")));
+            // A most: a smaller dome has windows of fewer corners, and the
+            // line under it says how many. The slider steps 3, 5, 6, 8, the
+            // user's choice (2026-11-18): it runs over the place in
+            // `CORNERS` and shows the number there, so it moves as any
+            // slider does and never stops on 4 or 7.
+            use brickloft_core::glass::CORNERS;
+            let mut step = CORNERS.iter().position(|&c| c == brickloft_core::glass::corners(glass.corners)).unwrap_or(0);
+            let slider = Slider::new(&mut step, 0..=CORNERS.len() - 1)
+                .custom_formatter(|n, _| CORNERS.get(n as usize).map_or(String::new(), |c| c.to_string()))
+                .custom_parser(|typed| typed.trim().parse::<i32>().ok().and_then(|c| CORNERS.iter().position(|&o| o == c)).map(|n| n as f64))
+                .text("Corners per window");
+            if helped(ui, help("glass_corners"), |ui| ui.add(slider)).changed() {
+                glass.corners = CORNERS[step];
+            }
             if let Some(used) = used.filter(|used| *used != glass.corners) {
                 ui.label(format!("{used} corners at this size."));
             }

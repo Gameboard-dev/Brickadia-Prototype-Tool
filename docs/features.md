@@ -498,7 +498,7 @@ section 7.14.
 
 | The form | What glass makes of it |
 |---|---|
-| a sphere, a dome or a segment | a geodesic dome, its windows of 3 to 8 corners: triangles, squares, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
+| a sphere, a dome or a segment | a geodesic dome, its windows of 3, 5, 6 or 8 corners: triangles, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a window grid. A hollow box with room inside is glazed on its walls and its roof, with a frame round each and bars across it, and stands on a floor of frame. A solid box, or one too thin for a room, is one window through its shortest length. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
@@ -509,7 +509,7 @@ section 7.14.
 
 <img src="images/glass-round-window.png" width="340" alt="A round window of radius 20: a rim, a boss, and eight spokes with glass between them"> <img src="images/glass-corners-3.png" width="340" alt="A dome of radius 30 asked for 3 corners: triangles">
 
-<img src="images/glass-corners-4.png" width="340" alt="A dome of radius 30 asked for 4 corners: squares on a cube's grid"> <img src="images/glass-corners-5.png" width="340" alt="A dome of radius 30 asked for 5 corners: the dodecahedron's pentagons">
+<img src="images/glass-corners-5.png" width="340" alt="A dome of radius 30 asked for 5 corners: the dodecahedron's pentagons">
 
 The frame is the form's whole wall, at its **Thickness** (a circle's at
 its **Depth**), and each pane is a thinner sheet at the middle of the
@@ -517,10 +517,19 @@ wall, so the frame stands proud of the glass on both faces. A pane is 2
 microbricks thick on a sphere or an arch and 1 or 2 on a box or a circle,
 whichever puts it at the middle. Choosing glass raises the Thickness to 4
 on a sphere or an arch and to 3 on a box, and a circle's Depth to 3: the
-least that lets the frame stand proud. A solid sphere is glazed as a shell
-of its Thickness as well. Each microbrick of the wall is frame or glass,
-so the side of a bar that runs at an angle to the grid is a step of whole
-microbricks.
+least that lets the frame stand proud. A round window is built at least 3
+deep whatever its Depth, so that its pane is set into the frame on both
+faces; its Depth slider starts at 3, and the panel says so under it when
+a saved window asks for less. A solid sphere is glazed as a shell of its
+Thickness as well.
+
+A glazed form is built of whole microbricks alone, with no ramps or
+wedges. Each microbrick is kept where its middle lies inside the frame or
+the pane and left out where it does not, so both the side of a bar that
+runs at an angle to the grid and the form's own curved faces are steps of
+whole microbricks. Deciding by the middle keeps a dome the mirror image of
+itself across the planes it shares with the grid. The same form without
+glass is built as before, with ramps and wedges on its curves.
 
 The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts. Rails are the ones across, so its height
@@ -532,7 +541,7 @@ is the space between two rails.
 | **Pane height** | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome has none: its panes are as tall as they are wide. |
 | **Post width** | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | **Rail width** | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
-| **Corners per window** | the most corners a dome's windows have, 3 to 8: triangles, squares, pentagons, hexagons (with twelve pentagons) or octagons (with squares). 7 has no tiling of a sphere and is 6. A smaller dome has fewer, and the panel says how many are used. |
+| **Corners per window** | the most corners a dome's windows have: 3 (triangles), 5 (pentagons), 6 (hexagons with twelve pentagons) or 8 (octagons with squares). The slider steps through these four alone. A smaller dome has fewer, and the panel says how many are used. |
 | **Transparency** | how see-through the glass is, from 0% opaque to 100% clear. The panes are the game's Glass material at an intensity of a tenth of this: 80% is 8. |
 | **Frame** | **Blocks**, the form's own microbricks; or **Poles**, poles on grids of their own at the bars' angles, which is designed and not built yet, and is laid as blocks |
 
@@ -548,19 +557,19 @@ Glass comes in its own sets of colours: the first colour is the frame
 and the second the glass. The editor draws the glass seen through, more
 faintly the clearer it is. Glass is laid at single microbricks whatever
 **Brick size** and **Brick budget** say, because a bar one or two
-microbricks wide has no coarser form. A dome of radius 30 is about 7,200
-bricks and one of radius 60 about 30,000, each built in about a tenth of a
-second. A filled arch, an arch or a circle built as a round tube, and a
+microbricks wide has no coarser form. A dome of radius 30 is about 2,600
+bricks and one of radius 60 about 10,700, each built in under a tenth of
+a second. A filled arch, an arch or a circle built as a round tube, and a
 cube with points added to it are built plain.
 
-A dome's windows step down to fewer corners as it gets smaller, wherever
-its smallest window would be under 6 microbricks across between its bars
-at the fewest windows its tiling can have. With posts of 2, octagons
-need a radius of about 21, hexagons 14.5, pentagons 7.2 and squares 5.1;
-smaller domes are triangles, a tetrahedron's four at the smallest, and
-always have a frame.
+A dome's windows step down to fewer corners as it gets smaller, from 8
+to 6, 5 and 3, never more than asked, wherever its smallest window would
+be under 6 microbricks across between its bars at the fewest windows its
+tiling can have. With posts of 2, octagons need a radius of 21.3,
+hexagons 14.5 and pentagons 7.2; smaller domes are triangles, a
+tetrahedron's four at the smallest, and always have a frame.
 
-<img src="images/glass-step-down-r15.png" width="225" alt="A dome of radius 15 asked for 8 corners, built with hexagons"> <img src="images/glass-step-down-r7.png" width="225" alt="A dome of radius 7 asked for 8 corners, built with squares"> <img src="images/glass-step-down-r5.png" width="225" alt="A dome of radius 5 asked for 8 corners, built with triangles">
+<img src="images/glass-step-down-r15.png" width="225" alt="A dome of radius 15 asked for 8 corners, built with hexagons"> <img src="images/glass-step-down-r10.png" width="225" alt="A dome of radius 10 asked for 8 corners, built with pentagons"> <img src="images/glass-step-down-r5.png" width="225" alt="A dome of radius 5 asked for 8 corners, built with triangles">
 
 ## Plants
 

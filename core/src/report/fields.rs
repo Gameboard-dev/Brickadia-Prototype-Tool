@@ -437,7 +437,9 @@ impl Setting for Stones {
 /// rails, how many corners a dome's panes have at most, how see-through
 /// the glass is, and how its frame is built (`blocks` or `poles`). Numbers only, so the first chooses nothing: what is left out
 /// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
-/// wide and as tall as usual, in the usual frame.
+/// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
+/// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
+/// any other value out of range is held to it, as every setting's is.
 impl Setting for Glass {
     const KEY: &'static str = "glass";
     const LEAST: usize = 1;
@@ -453,7 +455,11 @@ impl Setting for Glass {
         v.whole("transparency", &mut self.clear)?;
         v.word("frame", &mut self.bars, &BARS)
     }
-    fn finish(self, _: usize) -> Result<Glass, ReadError> {
+    fn finish(self, line: usize) -> Result<Glass, ReadError> {
+        let offered = crate::glass::CORNERS;
+        if (offered[0]..=offered[offered.len() - 1]).contains(&self.corners) && !offered.contains(&self.corners) {
+            return Err(ReadError::NotOneOf { line, setting: Self::KEY, field: "corners", text: self.corners.to_string(), values: &crate::glass::CORNERS });
+        }
         // (from a save, which may be anyone's: kept to what the sliders allow)
         Ok(self.clamped())
     }

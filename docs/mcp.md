@@ -364,18 +364,18 @@ is the space between two rails.
 | `height` | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome's panes are as tall as they are wide, and take the width. |
 | `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
-| `corners` | the most corners a sphere's windows have, 3 to 8: 3 triangles, 4 squares, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet; 7 has no tiling of its own and is 6. A dome too small for so many has fewer (see below). Other forms ignore it. |
+| `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
 | `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
-| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
+| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each a whole cube of frame or of glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 
 Left out, the values are 16, 16, 2, 2, 6, 80 and `blocks`.
 
 A dome's windows step down to fewer corners as it gets smaller: wherever
 its smallest window, at the fewest windows its tiling can have, would be
 under 6 microbricks across between its bars, it takes the next tiling
-down, 8, 6, 5, 4, 3. With posts of 2 that is 8 corners from a radius of
-about 21, 6 from 14.5, 5 from 7.2, 4 from 5.1, and triangles below. The
-workspace tells each glazed dome's number as `glass_corners_used`.
+down, 8, 6, 5, 3. With posts of 2 that is 8 corners from a radius of
+21.3, 6 from 14.5, 5 from 7.2, and triangles below. The workspace tells
+each glazed dome's number as `glass_corners_used`.
 
 A bar that runs at an
 angle to the grid (a dome's bars, an arch's purlins, a circle's rings and
@@ -387,16 +387,19 @@ a lattice point, a width that is not being made one wider.
 The frame is the form's whole wall, `thick` through, and the pane is a
 sheet at the middle of the wall: 2 microbricks thick on a sphere or an
 arch, and 1 or 2 on a box or a circle, so that it is always at the
-middle. Give `thick` 4 on a sphere or an arch and 3 on a box, and `depth`
-3 on a circle, for a frame that stands proud of the glass on both faces.
-A sphere's wall is a shell `thick` through even with `fill` true. A box
-with room inside it is one with `fill` false that is longer along every
-side than twice its `thick`. A bar's sides are whole cells: each
-cell is frame or glass by where its middle lies.
+middle. Give `thick` 4 on a sphere or an arch and 3 on a box for a frame
+that stands proud of the glass on both faces. A circle is built at least
+3 deep whatever its `depth`, so that its pane is set into the frame on
+both faces. A sphere's wall is a shell `thick` through even with `fill`
+true. A box with room inside it is one with `fill` false that is longer
+along every side than twice its `thick`. A glazed form is whole cubes
+alone: each cell is kept where its middle lies inside the frame or the
+pane, so a bar's sides and the form's curved faces are steps of whole
+cells, with no ramps or wedges.
 
 Glass is laid at single microbricks whatever `grain` and `budget` say,
 because its bars are one or two microbricks wide. A dome of radius 30 is
-about 7,200 bricks and one of radius 60 about 30,000, each built in about
+about 2,600 bricks and one of radius 60 about 10,700, each built in under
 a tenth of a second. The smallest domes are a few triangles, and always
 have a frame. A filled or round-tube arch, a round-tube circle and a cube with
 points added to it are built plain.

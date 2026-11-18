@@ -11,20 +11,21 @@
 //! | Corners | The tiling | Its fewest windows |
 //! |---|---|---|
 //! | 3 | triangles: a tetrahedron, an octahedron, or an icosahedron whose faces are cut into smaller triangles | 4 |
-//! | 4 | squares: a cube whose faces are cut into a grid of equal angles | 6 |
 //! | 5 | pentagons: the dodecahedron | 12 |
 //! | 6 | hexagons, with the twelve pentagons a sphere tiled so must have (a Goldberg polyhedron, the geodesic dome's own) | 12 pentagons and 30 hexagons |
 //! | 8 | octagons, with a small square where four meet and a triangle at the cube's eight corners | 6 octagons and 8 triangles |
 //!
-//! There is no tiling of a sphere by heptagons, with or without a few of
-//! another shape in a regular pattern, so 7 corners asked for are 6: the
-//! number of corners is a most, and the tiling used is the one with the
-//! most corners that the dome is large enough for (see [`corners_used`]).
+//! These are the numbers of corners the user chose (2026-11-18,
+//! [`super::CORNERS`]). Squares on a cube's grid, once offered as 4, were
+//! taken out with them; there is no tiling of a sphere by heptagons, and 7
+//! had been built as 6. The number of corners is a most, and the tiling
+//! used is the one with the most corners that the dome is large enough for
+//! (see [`corners_used`]).
 //! https://en.wikipedia.org/wiki/Geodesic_polyhedron
 //! https://en.wikipedia.org/wiki/Goldberg_polyhedron
 //! https://en.wikipedia.org/wiki/Truncated_square_tiling
 
-use super::{panes, LEAST_PANE, MOST_FACE_CELLS, MOST_FREQUENCY, MOST_PANE};
+use super::{panes, CORNERS, LEAST_PANE, MOST_FACE_CELLS, MOST_FREQUENCY, MOST_PANE};
 use glam::DVec3;
 use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_2;
@@ -50,7 +51,6 @@ fn key(v: DVec3) -> [i64; 3] {
 /// less a bar, is at least [`LEAST_PANE`].
 ///
 /// - 3: the tetrahedron's faces, whose middles are 109.5 degrees apart.
-/// - 4: the cube's faces, 90 degrees apart.
 /// - 5: the dodecahedron's, arctan 2 (63.4 degrees) apart, as are the
 ///   icosahedron's corners they stand over.
 /// - 6: hexagons first appear at frequency 2, half that apart.
@@ -61,7 +61,6 @@ fn key(v: DVec3) -> [i64; 3] {
 fn fewest(corners: i32) -> f64 {
     match corners {
         3 => (-1.0f64 / 3.0).acos(),
-        4 => FRAC_PI_2,
         5 => 2f64.atan(),
         6 => 2f64.atan() / 2.0,
         _ => FRAC_PI_2 * (2f64.sqrt() - 1.0) / 3f64.sqrt(),
@@ -69,14 +68,14 @@ fn fewest(corners: i32) -> f64 {
 }
 
 /// The number of corners a dome of `radius` with bars `post` wide has,
-/// asked for at most `most`: the most of 8, 6, 5, 4 and 3, no more than
-/// asked, whose smallest window at its fewest windows is at least
-/// [`LEAST_PANE`] across between its bars. Below that a window is a blob
-/// in a ring of frame. A dome too small for any is triangles: the
+/// asked for at most `most`: the most of 8, 6, 5 and 3 ([`CORNERS`]), no
+/// more than asked, whose smallest window at its fewest windows is at
+/// least [`LEAST_PANE`] across between its bars. Below that a window is a
+/// blob in a ring of frame. A dome too small for any is triangles: the
 /// tetrahedron's four are the largest windows any tiling has, and the
 /// frame is kept however small they are.
 pub fn corners_used(radius: f64, post: f64, most: i32) -> i32 {
-    [8, 6, 5, 4, 3].into_iter().find(|&c| c <= most && radius * fewest(c) - post >= LEAST_PANE as f64).unwrap_or(3)
+    CORNERS.into_iter().rev().find(|&c| c <= most && radius * fewest(c) - post >= LEAST_PANE as f64).unwrap_or(CORNERS[0])
 }
 
 /// One edge of a tiling: a great-circle arc from `a` to `b`, and the
@@ -114,10 +113,9 @@ impl Tiling {
         let odd = |n: usize| if n % 2 == 1 { n } else { n + 1 };
         let edges = match corners {
             3 => triangles(radius, width, post),
-            4 => cube(odd(count(FRAC_PI_2).min(MOST_FACE_CELLS)), false),
             5 => dual(&geodesic(&icosahedron(), 1)),
             6 => dual(&geodesic(&icosahedron(), count(2f64.atan()).clamp(2, MOST_FREQUENCY))),
-            _ => cube(odd(count(FRAC_PI_2).min(MOST_FACE_CELLS)), true),
+            _ => octagons(odd(count(FRAC_PI_2).min(MOST_FACE_CELLS))),
         };
         Tiling::filed(edges, post / radius.max(1.0))
     }
@@ -324,8 +322,8 @@ fn triangles(radius: f64, width: i32, post: f64) -> Vec<(DVec3, DVec3)> {
 }
 
 /// A cube pushed out onto the sphere, each face cut into `across` by
-/// `across` cells of equal angle: their sides (squares), or the octagons
-/// and squares of the truncated square tiling laid over them (`octagons`).
+/// `across` cells of equal angle, and the octagons and squares of the
+/// truncated square tiling laid over those cells.
 ///
 /// A place on a face is given by two angles from the face's middle; a
 /// line of the grid is a plane through the middle of the sphere, so a
@@ -334,7 +332,7 @@ fn triangles(radius: f64, width: i32, post: f64) -> Vec<(DVec3, DVec3)> {
 /// cell, which makes its eight sides equal; where four cells meet, the
 /// four slanting sides make a square, and where three faces of the cube
 /// meet, a triangle.
-fn cube(across: usize, octagons: bool) -> Vec<(DVec3, DVec3)> {
+fn octagons(across: usize) -> Vec<(DVec3, DVec3)> {
     let n = across.max(1);
     let step = FRAC_PI_2 / n as f64;
     let mut seen: std::collections::BTreeMap<([i64; 3], [i64; 3]), (DVec3, DVec3)> = std::collections::BTreeMap::new();
@@ -357,22 +355,15 @@ fn cube(across: usize, octagons: bool) -> Vec<(DVec3, DVec3)> {
             for s in 0..n {
                 for t in 0..n {
                     let (s, t) = (s as f64, t as f64);
-                    if octagons {
-                        // the four sides along the cell's sides, and the four slanting ones at its corners
-                        add(at(s + k, t), at(s + 1.0 - k, t));
-                        add(at(s + k, t + 1.0), at(s + 1.0 - k, t + 1.0));
-                        add(at(s, t + k), at(s, t + 1.0 - k));
-                        add(at(s + 1.0, t + k), at(s + 1.0, t + 1.0 - k));
-                        add(at(s + k, t), at(s, t + k));
-                        add(at(s + 1.0 - k, t), at(s + 1.0, t + k));
-                        add(at(s + k, t + 1.0), at(s, t + 1.0 - k));
-                        add(at(s + 1.0 - k, t + 1.0), at(s + 1.0, t + 1.0 - k));
-                    } else {
-                        add(at(s, t), at(s + 1.0, t));
-                        add(at(s, t), at(s, t + 1.0));
-                        add(at(s + 1.0, t), at(s + 1.0, t + 1.0));
-                        add(at(s, t + 1.0), at(s + 1.0, t + 1.0));
-                    }
+                    // the four sides along the cell's sides, and the four slanting ones at its corners
+                    add(at(s + k, t), at(s + 1.0 - k, t));
+                    add(at(s + k, t + 1.0), at(s + 1.0 - k, t + 1.0));
+                    add(at(s, t + k), at(s, t + 1.0 - k));
+                    add(at(s + 1.0, t + k), at(s + 1.0, t + 1.0 - k));
+                    add(at(s + k, t), at(s, t + k));
+                    add(at(s + 1.0 - k, t), at(s + 1.0, t + k));
+                    add(at(s + k, t + 1.0), at(s, t + 1.0 - k));
+                    add(at(s + 1.0 - k, t + 1.0), at(s + 1.0, t + 1.0 - k));
                 }
             }
         }
