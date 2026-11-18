@@ -1543,7 +1543,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Bracket => "How far a shelf reaches",
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
-    helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, LEAST_SPREAD..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
+    helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, Tree::least_spread(kind)..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
     // (see `brz::stuff_of`)
     helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
     if Tree::lies_along(kind) {

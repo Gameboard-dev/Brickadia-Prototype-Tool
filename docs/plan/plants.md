@@ -595,6 +595,14 @@ What differs from the design below:
   gills do not fork.
 - Fungi are not planted by the Landscape's Randomize (question 3.7.2 is
   still open).
+- The usual sizes of 3.2 (12 to 40 tall, some taller than a player) were
+  far too large (the user, 2026-11-18). Each now starts at about its
+  real size beside a player 25 microbricks tall, a microbrick being about
+  7 cm (height by cap half width, in microbricks): fly agaric 7 by 3,
+  porcini 6 by 3, parasol 8 by 3.5, shaggy ink cap 7 by 1.5, chanterelle
+  and field mushroom 6 by 2.5, morel 6 by 1.5, puffball 6 by 3.5, and a
+  bracket's shelves 4 out on a stack 10 high. A fungus may reach a single
+  microbrick to a side, and has no ring under a cap 10 across.
 - A fly agaric 250 tall (its cap 234 across) is 153,000 to 162,000
   bricks and takes about 4 s in release, not the 2 s and 150,000 of
   3.6: its cap's two faces alone are some 86,000 cells. Gills are held to

@@ -1,9 +1,18 @@
 //! Fungi (docs/plan/plants.md Part 3): the fly agaric, porcini, parasol,
 //! shaggy ink cap, chanterelle, field mushroom, morel, puffball and bracket
 //! fungi. The stinkhorn and the bonnet are left out, and there are no
-//! mushroom houses (the user, 2026-11-18). A giant mushroom is any of them
-//! built large: what a size has room for is added as it grows (plants.md
-//! 3.5), and nothing is switched on apart.
+//! mushroom houses (the user, 2026-11-18).
+//!
+//! Each starts at about its real size beside a player, who stands 25
+//! microbricks tall (measured by the user, docs/plan/README.md "The
+//! player"), so a microbrick is about 7 cm: ankle to shin high, 6 to 8
+//! microbricks, with caps 3 to 7 across. That is up to twice life for the
+//! smallest, whose caps of 3 to 15 cm would be one or two microbricks and
+//! read as nothing; it is the least at which a cap, a stem and a ring are
+//! each a brick or more (the user, 2026-11-18, on fungi far too large).
+//! A giant mushroom is a deliberate fantasy: any of them built large,
+//! with what a size has room for added as it grows (plants.md 3.5), and
+//! nothing switched on apart.
 //!
 //! A mushroom standing up is round about its stem but for its gills,
 //! warts and scales, so its cap, ring and bulb are sections spun about its
@@ -68,10 +77,13 @@ impl One {
 }
 
 /// Grow `one` once, or as many times as the group has members, each set
-/// in its place (plants.md 3.3.5). `ratio` is the kind's cap radius over
-/// its height as it starts: a member of a group is given the cap its
-/// height has, where one alone has the spread asked for.
-fn grouped(g: &mut Grown, tree: &Tree, height: f64, spread: f64, ratio: f64, one: fn(&mut Grown, &One)) {
+/// in its place (plants.md 3.3.5). A member of a group is given the cap
+/// its height has, in the proportion its kind starts at, where one alone
+/// has the spread asked for.
+fn grouped(g: &mut Grown, tree: &Tree, height: f64, spread: f64, one: fn(&mut Grown, &One)) {
+    // (the kind's own proportion, from the size it starts at: one place for it, its row of `PLANTS`)
+    let (usual_height, usual_spread) = Tree::usual_size(tree.kind);
+    let ratio = usual_spread / usual_height;
     let (stage, full) = (tree.bend as f64 / 100.0, tree.fullness as f64 / 100.0);
     g.limb_record(vec![DVec3::ZERO, DVec3::Z * height], vec![1.0, 1.0], None, 0);
     let n = tree.count.max(1) as usize;
@@ -246,7 +258,9 @@ fn agaric(g: &mut Grown, o: &One, look: &Look) {
             }
         }
     }
-    if look.ring > 0.0 && o.stage > 0.3 && rs >= 0.6 {
+    // (no ring under a cap 10 across: on a stem a cell thick, a skirt round
+    // it is wider than the stem and hides it, and the mushroom reads as two caps)
+    if look.ring > 0.0 && o.stage > 0.3 && o.cap >= 5.0 {
         let at = o.stem(high, look.ring);
         let r = thick(look.ring);
         // (a skirt hanging from the stem, not a second cap: as wide as the stem at the most, and hanging steeply)
@@ -354,7 +368,7 @@ fn over_top(cap: &Cap, top: DVec3, up: DVec3, apart: f64, turn: f64) -> Vec<(DVe
 /// Bend is its stage, from egg to old; fullness how many warts the rain
 /// has left.
 pub(super) fn fly_agaric(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 14.0 / 30.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         agaric(g, o, &Look { stem: 0.15, club: 1.15, bulb: 2.0, volva: true, ring: 0.72, gills: true, cap: domed, dress: warts })
     });
 }
@@ -402,7 +416,7 @@ fn warts(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 ///
 /// Fullness is how much of the net shows.
 pub(super) fn porcini(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 14.0 / 24.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         agaric(g, o, &Look { stem: 0.42, club: 1.4, bulb: 0.0, volva: false, ring: 0.0, gills: false, cap: bun, dress: net })
     });
 }
@@ -429,7 +443,7 @@ fn net(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 /// middle, its brown scales in rings.
 /// https://www.first-nature.com/fungi/macrolepiota-procera.php
 pub(super) fn parasol(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 18.0 / 40.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         agaric(g, o, &Look { stem: 0.07, club: 1.1, bulb: 2.2, volva: false, ring: 0.78, gills: true, cap: drumstick, dress: scales })
     });
 }
@@ -475,7 +489,7 @@ fn scales(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 /// Bend is its stage: a closed bell, its edge come free of the stem, then
 /// inked; fullness how shaggy it is.
 pub(super) fn ink_cap(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 6.0 / 30.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         let r = o.cap.max(1.2);
         let bell = (r * 2.3).min(o.tall * 0.65);
         let high = (o.tall - bell * 0.85).max(1.0);
@@ -539,7 +553,7 @@ pub(super) fn ink_cap(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
 ///
 /// Bend is how wavy its margin is; fullness how deep its false gills.
 pub(super) fn chanterelle(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 8.0 / 12.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         let r = o.cap.max(1.5);
         let rise = r * 0.38;
         let high = (o.tall - rise).max(1.0);
@@ -598,7 +612,7 @@ pub(super) fn chanterelle(g: &mut Grown, tree: &Tree, height: f64, spread: f64) 
 /// stumps (plants.md 3.1).
 /// https://www.first-nature.com/fungi/agaricus-bisporus.php
 pub(super) fn field_mushroom(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 8.0 / 14.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         agaric(g, o, &Look { stem: 0.24, club: 1.05, bulb: 0.0, volva: false, ring: 0.62, gills: true, cap: domed, dress: flecks })
     });
 }
@@ -623,7 +637,7 @@ fn flecks(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 /// runs from the yellow morel to the black; Extras leaves the cap's lower
 /// edge free of the stalk.
 pub(super) fn morel(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 6.0 / 20.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         let r = o.cap.max(1.2);
         let cone = (o.tall * 0.62).max(r * 1.6);
         let high = (o.tall - cone).max(1.0);
@@ -661,7 +675,7 @@ pub(super) fn morel(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
 /// Bend runs from the ball to the pear; fullness is its warts; Extras is
 /// ripe: a ball's skin cracks (drawn by `shade`), a pear's pore opens.
 pub(super) fn puffball(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, 12.0 / 20.0, |g, o| {
+    grouped(g, tree, height, spread, |g, o| {
         let r = o.cap.max(1.5);
         let pear = o.stage;
         let tall = o.tall.min(r * (1.7 + 1.0 * pear)).max(2.0);

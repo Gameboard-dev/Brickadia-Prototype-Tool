@@ -326,19 +326,24 @@ pub const PLANTS: [Plant; 45] = {
         row(Kind::Agave, "agave", Succulent, (50, 30, 40), (8, 60), (40.0, 32.0), 34, false, Plain(succulent::agave)),
         row(Kind::Aloe, "aloe", Succulent, (40, 20, 30), (8, 40), (30.0, 18.0), 35, false, Plain(succulent::aloe)),
         Plant { least_height: 6.0, ..row(Kind::Echeveria, "echeveria", Succulent, (30, 40, 40), (12, 80), (10.0, 12.0), 36, false, Plain(succulent::echeveria)) },
-        // The fungi, at plants.md 3.2's sizes: a single mushroom's spread
-        // is its cap's half width, a group's how far it reaches. Each may
-        // be 6 tall, a cap on a stem (plants.md 1.5). Count is how many,
-        // and a bracket's its tiers.
-        Plant { least_height: 6.0, ..row(Kind::FlyAgaric, "flyagaric", Fungi, (50, 1, 60), (1, 30), (30.0, 14.0), 37, false, Plain(fungus::fly_agaric)) },
-        Plant { least_height: 6.0, ..row(Kind::Porcini, "porcini", Fungi, (50, 1, 60), (1, 30), (24.0, 14.0), 38, false, Plain(fungus::porcini)) },
-        Plant { least_height: 6.0, ..row(Kind::Parasol, "parasol", Fungi, (50, 1, 70), (1, 30), (40.0, 18.0), 39, false, Plain(fungus::parasol)) },
-        Plant { least_height: 6.0, ..row(Kind::InkCap, "inkcap", Fungi, (50, 1, 30), (1, 30), (30.0, 6.0), 40, false, Plain(fungus::ink_cap)) },
-        Plant { least_height: 6.0, ..row(Kind::Chanterelle, "chanterelle", Fungi, (50, 1, 40), (1, 30), (12.0, 8.0), 41, false, Plain(fungus::chanterelle)) },
-        Plant { least_height: 6.0, ..row(Kind::Mushroom, "mushroom", Fungi, (30, 1, 50), (1, 30), (14.0, 8.0), 42, false, Plain(fungus::field_mushroom)) },
-        Plant { least_height: 6.0, ..row(Kind::Morel, "morel", Fungi, (60, 1, 0), (1, 30), (20.0, 6.0), 43, false, Plain(fungus::morel)) },
-        Plant { least_height: 6.0, ..row(Kind::Puffball, "puffball", Fungi, (50, 1, 0), (1, 30), (20.0, 12.0), 44, false, Plain(fungus::puffball)) },
-        Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (30.0, 16.0), 45, false, Plain(fungus::bracket)) },
+        // The fungi, about their real size beside a player 25 tall, a
+        // microbrick being about 7 cm (see `fungus`): 6 to 8 tall, ankle to
+        // shin, with caps 3 to 7 across. plants.md 3.2 had them 12 to 40
+        // tall, some taller than a player, which the user found far too
+        // large (2026-11-18). A single mushroom's spread is its cap's half
+        // width, a group's how far it reaches; a bracket's how far a shelf
+        // reaches, its height the stack of shelves on its host. Each may be
+        // 6 tall, a cap on a stem (plants.md 1.5). Count is how many, and a
+        // bracket's its tiers.
+        Plant { least_height: 6.0, ..row(Kind::FlyAgaric, "flyagaric", Fungi, (50, 1, 60), (1, 30), (7.0, 3.0), 37, false, Plain(fungus::fly_agaric)) },
+        Plant { least_height: 6.0, ..row(Kind::Porcini, "porcini", Fungi, (50, 1, 60), (1, 30), (6.0, 3.0), 38, false, Plain(fungus::porcini)) },
+        Plant { least_height: 6.0, ..row(Kind::Parasol, "parasol", Fungi, (50, 1, 70), (1, 30), (8.0, 3.5), 39, false, Plain(fungus::parasol)) },
+        Plant { least_height: 6.0, ..row(Kind::InkCap, "inkcap", Fungi, (50, 1, 30), (1, 30), (7.0, 1.5), 40, false, Plain(fungus::ink_cap)) },
+        Plant { least_height: 6.0, ..row(Kind::Chanterelle, "chanterelle", Fungi, (50, 1, 40), (1, 30), (6.0, 2.5), 41, false, Plain(fungus::chanterelle)) },
+        Plant { least_height: 6.0, ..row(Kind::Mushroom, "mushroom", Fungi, (30, 1, 50), (1, 30), (6.0, 2.5), 42, false, Plain(fungus::field_mushroom)) },
+        Plant { least_height: 6.0, ..row(Kind::Morel, "morel", Fungi, (60, 1, 0), (1, 30), (6.0, 1.5), 43, false, Plain(fungus::morel)) },
+        Plant { least_height: 6.0, ..row(Kind::Puffball, "puffball", Fungi, (50, 1, 0), (1, 30), (6.0, 3.5), 44, false, Plain(fungus::puffball)) },
+        Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (10.0, 4.0), 45, false, Plain(fungus::bracket)) },
         // the climbing vine: about the height and reach of the user's Creeping Vine (see `vine`)
         row(Kind::Vine, "vine", Potted, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
     ]
@@ -476,6 +481,13 @@ impl Tree {
         kind.plant().least_height
     }
 
+    /// The least a plant of a kind may reach to each side, in cells:
+    /// [`LEAST_SPREAD`], or a cell for a fungus, whose cap at its real size
+    /// is two or three microbricks across.
+    pub fn least_spread(kind: Kind) -> f64 {
+        if kind.plant().category == Category::Fungi { FUNGUS_LEAST_SPREAD } else { LEAST_SPREAD }
+    }
+
     /// Whether a kind lies along a line the form's points give (see [`Lay`]).
     pub fn lies_along(kind: Kind) -> bool {
         kind.plant().along
@@ -501,6 +513,8 @@ pub const HEDGE_LENGTH: f64 = 3.0;
 /// trunk with anything on it.
 pub const LEAST_HEIGHT: f64 = 12.0;
 pub const LEAST_SPREAD: f64 = 3.0;
+/// The least a fungus may reach to each side (see [`Tree::least_spread`]).
+pub const FUNGUS_LEAST_SPREAD: f64 = 1.0;
 
 // The colour numbers. 0 is the trunk, since the first colour of a set is
 // the one a pattern's ground has to itself (see `pattern::colour_of`).
@@ -978,7 +992,7 @@ impl Model {
         let tree = tree.clamped();
         // (a pot's plant at the least it was before flowers could be small: see `Model::in_pot`)
         let least = if small_ok { Tree::least_height(tree.kind) } else { Tree::least_height(tree.kind).max(LEAST_HEIGHT) };
-        let (height, spread) = (height.max(least), spread.max(LEAST_SPREAD));
+        let (height, spread) = (height.max(least), spread.max(Tree::least_spread(tree.kind)));
         // each kind has numbers of its own from one seed (see `Plant::salt`)
         let salt = 0x7EE5_0001u64 + tree.kind.plant().salt;
         let mut grown = Grown { parts: Vec::new(), limbs: Vec::new(), forks: Vec::new(), numbers: Numbers(tree.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt) };
