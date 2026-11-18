@@ -3,6 +3,7 @@
     {
       "name": "get_workspace",
       "title": "Read the workspace",
+      "annotations": { "readOnlyHint": true },
       "description": "Every form in the editor's workspace, the one being edited first. Each has its index (its place in this list, which the other tools take), its settings as names and values, its grid's angle in degrees, its colour, where it stands in microbricks, the box its bricks fill (`box_in_grid`: low and high corners and size within its own grid; `box_in_world`: the same box's extent and centre in the world, which differs when the grid is at an angle), how many bricks it was fitted with, and its discrepancy: the volume where the bricks and the true form disagree, as a percentage of the form's volume. A form's `points` are measured from where it stands (`place`), so a point's position in its grid is the point plus `place`. Call this first, and again whenever the player may have changed something by hand.",
       "inputSchema": {
         "type": "object",
@@ -200,6 +201,7 @@
     {
       "name": "take_screenshot",
       "title": "Take a screenshot",
+      "annotations": { "readOnlyHint": true },
       "description": "A picture of the editor's window as the player sees it now: the 3D view of the bricks and, unless `panel` is false, the settings panel down its left side. Use it to look at what has been built, since a form's brick count and discrepancy do not say how it looks. Returned as a PNG image.",
       "inputSchema": {
         "type": "object",
@@ -264,6 +266,7 @@
     {
       "name": "measure_between",
       "title": "Measure between two forms",
+      "annotations": { "readOnlyHint": true },
       "description": "How two forms stand relative to each other: the vector and the distance from the first one's centre to the second's, in the world, and the gap between the boxes their bricks fill along each axis (a negative gap is an overlap of that much). The gap is given in the world, and also within their grid if they share one, which is the one to use for setting forms a whole number of microbricks apart.",
       "inputSchema": {
         "type": "object",
@@ -289,6 +292,7 @@
     {
       "name": "get_camera",
       "title": "Read the camera",
+      "annotations": { "readOnlyHint": true },
       "description": "Where the editor's camera is in the world, in microbricks (z is up), and which way it looks: as a direction of length one, and as a heading (degrees round the upright from +x towards +y) and a tilt (degrees up from level). Also how many legs of a flight it still has to fly.",
       "inputSchema": {
         "type": "object",
@@ -539,6 +543,7 @@
     {
       "name": "list_meshes",
       "title": "List the mesh files that can be built",
+      "annotations": { "readOnlyHint": true },
       "description": "The mesh files in the editor's imports folder: each one's name, which is what an `imported` form's `import` setting takes (see add_form), and its size in bytes. A file gets there when the player opens it in the editor, which copies it in under a name made from its content, so the names are sixteen hexadecimal digits and `.glb`, `.obj` or `.ply`. Files anywhere else on the computer cannot be listed, opened or named through these tools.",
       "inputSchema": {
         "type": "object",

@@ -69,6 +69,46 @@ pub(crate) fn helped(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui) -> egui:
     .inner
 }
 
+/// A seed to type, the word Seed, an Another button that takes the next
+/// one, and what the seed is for. Returns whether Another was pressed,
+/// for a caller whose colours go with the seed. (Written out six times
+/// before, once for each thing that has a seed.)
+fn seed_row(ui: &mut Ui, seed: &mut u64, text: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(seed).speed(1.0));
+        ui.label("Seed");
+        let another = ui.button("Another").clicked();
+        if another {
+            *seed = seed.wrapping_add(1);
+        }
+        hint(ui, text);
+        another
+    })
+    .inner
+}
+
+/// The Colours list of a kind's named sets, with "Your own" shown for
+/// colours that are none of them. Puts the set chosen in `paint`, and
+/// returns which it was, if one was. (A plant's and a piece of furniture's.)
+fn named_sets(ui: &mut Ui, paint: &mut crate::paint::Paint, sets: &[&[[u8; 3]]], names: &[&str], text: &str) -> Option<usize> {
+    let now = sets.iter().position(|set| paint.mode == Mode::Pattern && paint.colours == *set);
+    let mut choice = now;
+    helped(ui, text, |ui| {
+        ComboBox::from_label("Colours").selected_text(now.map_or("Your own", |n| names[n])).show_ui(ui, |ui| {
+            for (n, name) in names.iter().enumerate() {
+                ui.selectable_value(&mut choice, Some(n), *name);
+            }
+        })
+        .response
+    });
+    let n = choice.filter(|_| choice != now)?;
+    (paint.mode, paint.colours) = (Mode::Pattern, sets[n].to_vec());
+    Some(n)
+}
+
+/// The names of the three axes, as the panel's lists and buttons have them.
+const AXES: [&str; 3] = ["X", "Y", "Z"];
+
 /// Saved forms: a folder to choose, its forms to open, and a name to save under.
 fn saved_forms(ui: &mut Ui, state: &mut State) {
     ui.label("Saved forms").on_hover_text(help("saved_forms"));
@@ -381,7 +421,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 // tube and gained flat sides between them. A tube's size
                 // is its Thickness, and one control says so.
                 ui.label("Stretch:");
-                for (axis, name) in ["X", "Y", "Z"].iter().enumerate().filter(|(axis, _)| *axis != s.plane.min(2)) {
+                for (axis, name) in AXES.iter().enumerate().filter(|(axis, _)| *axis != s.plane.min(2)) {
                     helped(ui, help("stretch_circle"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
                 }
                 // (none across its plane: a change of Facing would otherwise leave the stretch it had within the old plane across the new one)
@@ -399,7 +439,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     for (axis, (low, high)) in sides.into_iter().enumerate() {
                         let before = high - low;
                         let mut size = before;
-                        helped(ui, help("cube_size"), |ui| ui.add(Slider::new(&mut size, 1.0..=(2.0 * largest).max(1.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text(format!("Size along {}", ["X", "Y", "Z"][axis]))));
+                        helped(ui, help("cube_size"), |ui| ui.add(Slider::new(&mut size, 1.0..=(2.0 * largest).max(1.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text(format!("Size along {}", AXES[axis]))));
                         if size != before && size.is_finite() {
                             // about its middle, which stays where it is
                             s.radius = snapped.radius;
@@ -417,7 +457,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
             Menu::Sphere => {
                 ui.label("Stretch:");
-                for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+                for (axis, name) in AXES.iter().enumerate() {
                     helped(ui, help("stretch"), |ui| ui.add(Slider::new(&mut s.stretch[axis], 0.25..=1000.0).logarithmic(true).text(*name)));
                 }
                 helped(ui, help("sphere_keep"), |ui| {
@@ -542,7 +582,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
         ui.horizontal(|ui| {
             ui.label("Quarter turn").on_hover_text(help("quarter_turn"));
-            for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+            for (axis, name) in AXES.iter().enumerate() {
                 if ui.button(*name).clicked() {
                     asked.turn = Some(axis);
                 }
@@ -563,7 +603,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if !state.form.laid_out() {
             ui.horizontal(|ui| {
                 ui.label("Mirror").on_hover_text(help("mirror"));
-                for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+                for (axis, name) in AXES.iter().enumerate() {
                     ui.checkbox(&mut s.mirror[axis], *name);
                 }
                 hint(ui, help("mirror"));
@@ -575,7 +615,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // mirrored form has its bricks made mirror images in any case.)
         ui.horizontal(|ui| {
             ui.label("Flip");
-            for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+            for (axis, name) in AXES.into_iter().enumerate() {
                 ui.checkbox(&mut s.flip[axis], name).on_hover_text(help("flip"));
             }
             hint(ui, help("flip"));
@@ -871,29 +911,17 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         helped(ui, for_kind(help("tree_fullness"), brickloft_core::tree::Kind::Hedge), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text("Density")));
         helped(ui, for_kind(help("tree_bend"), brickloft_core::tree::Kind::Hedge), |ui| ui.add(Slider::new(&mut s.tree.bend, 0..=100).suffix("%").text("Looseness")));
         helped(ui, for_kind(help("tree_extras"), brickloft_core::tree::Kind::Hedge), |ui| ui.checkbox(&mut s.tree.extras, "Berries"));
-        ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut s.tree.seed).speed(1.0));
-            ui.label("Seed");
-            if ui.button("Another").clicked() {
-                s.tree.seed = s.tree.seed.wrapping_add(1);
-                another = Some(s.tree.seed);
-            }
-            hint(ui, help("tree_seed"));
-        });
+        if seed_row(ui, &mut s.tree.seed, help("tree_seed")) {
+            another = Some(s.tree.seed);
+        }
     }
     if let Some(laid) = s.stones.as_mut().filter(|_| !walls) {
         helped(ui, help("stone_size"), |ui| ui.add(Slider::new(&mut laid.size, brickloft_core::pattern::LEAST_STONE..=largest.min(100.0)).logarithmic(true).step_by(0.5).text("Stone size")));
         helped(ui, help("stone_gap"), |ui| ui.add(Slider::new(&mut laid.gap, brickloft_core::pattern::LEAST_GAP..=8.0).step_by(0.5).text("Gap")));
         helped(ui, help("stone_uneven"), |ui| ui.add(Slider::new(&mut laid.uneven, 0.0..=1.0).step_by(0.05).text("Uneven")));
-        ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut laid.seed).speed(1.0));
-            ui.label("Seed");
-            if ui.button("Another").clicked() {
-                laid.seed = laid.seed.wrapping_add(1);
-                another = Some(laid.seed);
-            }
-            hint(ui, help("pattern_seed"));
-        });
+        if seed_row(ui, &mut laid.seed, help("pattern_seed")) {
+            another = Some(laid.seed);
+        }
     }
     if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge) {
         // (each style shows the settings it has a use for)
@@ -936,15 +964,9 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         if matches!(style, "medallions" | "rug") && !walls {
             helped(ui, help("pattern_border"), |ui| ui.add(Slider::new(&mut laid.border, 0..=6).text("Border")));
         }
-        ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut laid.seed).speed(1.0));
-            ui.label("Seed");
-            if ui.button("Another").clicked() {
-                laid.seed = laid.seed.wrapping_add(1);
-                another = Some(laid.seed);
-            }
-            hint(ui, help("pattern_seed"));
-        });
+        if seed_row(ui, &mut laid.seed, help("pattern_seed")) {
+            another = Some(laid.seed);
+        }
     }
     if let Some(seed) = another {
         let sets = sets(choice);
@@ -1019,14 +1041,7 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("maze_entrance"), |ui| ui.add(Slider::new(&mut s.maze.entrance, 0..=359).suffix("°").text("Way in, round the rim")));
     helped(ui, help("maze_floor"), |ui| ui.add(Slider::new(&mut s.maze.floor, 0..=MOST_FLOOR).text("Floor thickness (0 for none)")));
     helped(ui, help("maze_solution"), |ui| ui.checkbox(&mut s.maze.solution, "Mark the way through"));
-    ui.horizontal(|ui| {
-        ui.add(egui::DragValue::new(&mut s.maze.seed).speed(1.0));
-        ui.label("Seed");
-        if ui.button("Another").clicked() {
-            s.maze.seed = s.maze.seed.wrapping_add(1);
-        }
-        hint(ui, help("maze_seed"));
-    });
+    seed_row(ui, &mut s.maze.seed, help("maze_seed"));
 }
 
 /// What a kind of plant is called in the panel's list.
@@ -1113,22 +1128,11 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // which of the kind's sets of colours, if it is in one of them
     let (sets, names) = (crate::paint::palettes(named), crate::paint::tree_palette_names(named));
-    let now = sets.iter().position(|set| state.paint.mode == Mode::Pattern && state.paint.colours == *set);
-    let mut choice = now;
-    helped(ui, help("tree_colours"), |ui| {
-        ComboBox::from_label("Colours").selected_text(now.map_or("Your own", |n| names[n])).show_ui(ui, |ui| {
-            for (n, name) in names.iter().enumerate() {
-                ui.selectable_value(&mut choice, Some(n), *name);
-            }
-        })
-        .response
-    });
-    if let Some(n) = choice.filter(|_| choice != now) {
+    if let Some(n) = named_sets(ui, &mut state.paint, sets, names, help("tree_colours")) {
         // (grass's Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
         if kind == Kind::Grass {
             state.spec.fill = names[n] == "Winter";
         }
-        (state.paint.mode, state.paint.colours) = (Mode::Pattern, sets[n].to_vec());
         // (the view is drawn again: the colour controls further down look
         // for a change made in them, and this one was made before they
         // looked, so a tree stayed in its old colours until something
@@ -1281,14 +1285,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         }
         Kind::Peony | Kind::Sunflower | Kind::Tulip | Kind::Hydrangea | Kind::Petunia | Kind::Grass | Kind::Cypress | Kind::Daisy | Kind::Daffodil | Kind::Bed => {}
     }
-    ui.horizontal(|ui| {
-        ui.add(egui::DragValue::new(&mut s.tree.seed).speed(1.0));
-        ui.label("Seed");
-        if ui.button("Another").clicked() {
-            s.tree.seed = s.tree.seed.wrapping_add(1);
-        }
-        hint(ui, help("tree_seed"));
-    });
+    seed_row(ui, &mut s.tree.seed, help("tree_seed"));
     // A landscape from one press, for grass: beside the seed's Another,
     // which goes on meaning other blades on the same ground. Each press
     // is the next landscape, so pressing again is how to see another.
@@ -1345,18 +1342,7 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     let picked_before = state.paint.mode == Mode::Pattern && state.paint.colours == crate::paint::furniture_paint(&state.spec.furniture);
     let colours = state.spec.furniture.colours();
     let (sets, names) = (crate::paint::palettes(colours), crate::paint::furniture_palette_names(colours));
-    let now = sets.iter().position(|set| state.paint.mode == Mode::Pattern && state.paint.colours == *set);
-    let mut choice = now;
-    helped(ui, help("furniture_colours"), |ui| {
-        ComboBox::from_label("Colours").selected_text(now.map_or("Your own", |n| names[n])).show_ui(ui, |ui| {
-            for (n, name) in names.iter().enumerate() {
-                ui.selectable_value(&mut choice, Some(n), *name);
-            }
-        })
-        .response
-    });
-    if let Some(n) = choice.filter(|_| choice != now) {
-        (state.paint.mode, state.paint.colours) = (Mode::Pattern, sets[n].to_vec());
+    if named_sets(ui, &mut state.paint, sets, names, help("furniture_colours")).is_some() {
         // (drawn again now: see the same lines of `tree`)
         state.scene += 1;
     }
@@ -1435,14 +1421,7 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
         }
     }
-    ui.horizontal(|ui| {
-        ui.add(egui::DragValue::new(&mut f.seed).speed(1.0));
-        ui.label("Seed");
-        if ui.button("Another").clicked() {
-            f.seed = f.seed.wrapping_add(1);
-        }
-        hint(ui, for_name(help("furniture_seed"), named));
-    });
+    seed_row(ui, &mut f.seed, for_name(help("furniture_seed"), named));
     // The colours the seed picked go with it when the seed is changed.
     // Colours a player has chosen or made their own are left alone.
     if picked_before && state.spec.furniture.seed != seed_before {

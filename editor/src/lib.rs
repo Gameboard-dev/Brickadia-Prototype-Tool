@@ -33,8 +33,9 @@ pub mod tiles;
 
 use brickloft_core::shapes::all_masks;
 
-/// Where the editor listens for Claude: `mcp::address()`, said here as well
-/// so that the panel, which the browser build has too, can show it.
+/// Where the editor listens for Claude. Here and not in `mcp`, which the
+/// browser build has not, so that the panel, which it has, can show it;
+/// `mcp::PORT` is checked against it by a test there.
 pub const CLAUDE_ADDRESS: &str = "http://127.0.0.1:7878/mcp";
 use brickloft_core::DVec3;
 use state::{Handle, State};
@@ -97,8 +98,7 @@ fn now_ms() -> f64 {
     }
 }
 
-/// The colour a brick left to the player's own colour in the game is shown in.
-const UNPAINTED: [u8; 3] = [214, 208, 196];
+use paint::UNPAINTED;
 
 /// The meshes of a set that have bricks, each with the forms its bricks belong to: what a click on the view is tried against.
 fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a dyn Geometry, Option<&'a Vec<usize>>)> {
@@ -490,7 +490,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 match mcp::Server::start() {
                     Ok(server) => {
                         claude = Some(server);
-                        state.claude_note = format!("Listening at {}", mcp::address());
+                        state.claude_note = format!("Listening at {CLAUDE_ADDRESS}");
                     }
                     Err(why) => {
                         state.claude_on = false;
@@ -508,9 +508,9 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 if called.iter().any(|name| name == "take_screenshot") {
                     // a picture is of the editor, not of the notice that one was asked for
                     state.toast = None;
-                } else if let Some(last) = called.iter().rev().find(|name| !name.starts_with("get_") && *name != "measure_between" && !name.ends_with("_gif")) {
+                } else if let Some(last) = called.iter().rev().find(|name| !mcp::read_only(name) && !name.ends_with("_gif")) {
                     // (nor is a recording, which has its own mark and says where it was saved)
-                    // (asking about the workspace changes nothing, and is not announced)
+                    // (a tool that only asks changes nothing, and is not announced: `readOnlyHint` in mcp_tools.json says which)
                     state.toast = Some((format!("Claude: {}", last.replace('_', " ")), None));
                 }
             }

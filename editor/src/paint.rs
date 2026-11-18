@@ -31,6 +31,26 @@ pub const MODES: [(Mode, &str); 4] = [
 /// this many the eye stops seeing bands on a form a few dozen bricks long.
 const STEPS: f64 = 6.0;
 
+impl Mode {
+    /// Every way of colouring, in the panel's order.
+    pub const ALL: [Mode; 4] = [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Pattern];
+
+    /// The word MCP's tools give and take for it (see `mcp_tools.json`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Solid => "one",
+            Mode::Blend => "blend",
+            Mode::Stripes => "stripes",
+            Mode::Pattern => "pattern",
+        }
+    }
+}
+
+/// The colour a brick left to the player's own colour is drawn in, and
+/// written to the game in: the colour a form starts in. (Written out in
+/// three places before.)
+pub const UNPAINTED: [u8; 3] = [214, 208, 196];
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Paint {
     pub mode: Mode,
@@ -44,7 +64,7 @@ pub struct Paint {
 
 impl Default for Paint {
     fn default() -> Self {
-        Paint { mode: Mode::Solid, colours: vec![[214, 208, 196], [70, 110, 190]], axis: 2, width: 2 }
+        Paint { mode: Mode::Solid, colours: vec![UNPAINTED, [70, 110, 190]], axis: 2, width: 2 }
     }
 }
 

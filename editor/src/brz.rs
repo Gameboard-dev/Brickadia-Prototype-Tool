@@ -31,7 +31,7 @@ const fn asset(kind: Kind) -> &'static str {
 
 /// What a brick with no colour of its own gets in a file, which has no
 /// player to take a colour from: the neutral one the editor draws it in.
-const UNPAINTED: [u8; 3] = [214, 208, 196];
+use crate::paint::UNPAINTED;
 
 /// The intensity water's glass is written with, of 10 (see `brick_for`).
 const WATER_INTENSITY: u8 = 6;

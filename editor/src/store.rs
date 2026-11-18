@@ -56,7 +56,7 @@ fn saved_number(mode: Mode) -> usize {
 
 /// The reverse of [`saved_number`].
 fn saved_mode(number: usize) -> Option<Mode> {
-    [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Pattern].into_iter().find(|mode| saved_number(*mode) == number)
+    Mode::ALL.into_iter().find(|mode| saved_number(*mode) == number)
 }
 
 /// The line that begins each form in a file's description. (It keeps the
@@ -440,7 +440,7 @@ mod tests {
             assert!(unpack(bad.as_bytes(), false).is_err(), "{bad}");
         }
         // and every colouring there is comes back as itself
-        for mode in [Mode::Solid, Mode::Blend, Mode::Stripes, Mode::Pattern] {
+        for mode in Mode::ALL {
             state.paint.mode = mode;
             assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.mode, mode);
         }

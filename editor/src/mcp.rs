@@ -253,10 +253,6 @@ impl Server {
     }
 }
 
-/// The address to give Claude.
-pub fn address() -> String {
-    format!("http://127.0.0.1:{PORT}/mcp")
-}
 
 // ---------------------------------------------------------------- HTTP
 
@@ -463,9 +459,28 @@ fn answer(body: &str, call: &dyn Fn(&str, &Value) -> Answered) -> Option<Value> 
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
+/// Each tool's name, and whether it only asks: MCP's own `readOnlyHint`
+/// annotation in `mcp_tools.json`, read once.
+/// https://modelcontextprotocol.io/specification/2025-06-18/server/tools
+///
+/// Which tools changed nothing was decided by the shape of their names
+/// in `lib::run_form` (`get_`, `measure_between`), which announced
+/// `list_meshes` over the view as if it had done something.
+fn tool_table() -> &'static [(String, bool)] {
+    static TABLE: std::sync::OnceLock<Vec<(String, bool)>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let listed: Value = serde_json::from_str(TOOLS).unwrap_or(Value::Null);
+        listed["tools"].as_array().map(|tools| tools.iter().filter_map(|t| Some((t["name"].as_str()?.to_string(), t["annotations"]["readOnlyHint"].as_bool().unwrap_or(false)))).collect()).unwrap_or_default()
+    })
+}
+
 fn tool_names() -> Vec<String> {
-    let listed: Value = serde_json::from_str(TOOLS).unwrap_or(Value::Null);
-    listed["tools"].as_array().map(|tools| tools.iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect()).unwrap_or_default()
+    tool_table().iter().map(|(name, _)| name.clone()).collect()
+}
+
+/// Whether the tool `name` only asks about the editor, and changes nothing in it.
+pub fn read_only(name: &str) -> bool {
+    tool_table().iter().any(|(tool, only)| tool == name && *only)
 }
 
 // ---------------------------------------------------------------- the tools
@@ -541,15 +556,13 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     Ok(spec)
 }
 
-const MODES: [(Mode, &str); 4] = [(Mode::Solid, "one"), (Mode::Blend, "blend"), (Mode::Stripes, "stripes"), (Mode::Pattern, "pattern")];
-
 /// A form's colouring with `changes` made to it.
 fn recoloured(paint: &Paint, changes: &Value) -> Result<Paint, String> {
     let mut paint = paint.clone();
     let changes = changes.as_object().ok_or("colour is an object")?;
     for (key, value) in changes {
         match key.as_str() {
-            "mode" => paint.mode = MODES.iter().find(|m| Some(m.1) == value.as_str()).ok_or("mode is one, blend, stripes or pattern")?.0,
+            "mode" => paint.mode = Mode::ALL.into_iter().find(|m| Some(m.word()) == value.as_str()).ok_or("mode is one, blend, stripes or pattern")?,
             "colours" => {
                 let colours = value.as_array().filter(|c| (1..=crate::paint::MOST_COLOURS).contains(&c.len())).ok_or("colours is a list of one to 32 colours")?;
                 paint.colours = colours
@@ -664,7 +677,7 @@ fn workspace(state: &State) -> Value {
                 "settings": settings,
                 "grid_degrees": degrees_from_grid(spec.grid),
                 "colour": {
-                    "mode": MODES.iter().find(|m| m.0 == paint.mode).map_or("one", |m| m.1),
+                    "mode": paint.mode.word(),
                     "colours": paint.colours.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect::<Vec<_>>(),
                     "runs_along": (["x", "y", "z"][paint.axis.min(2)]),
                     "stripe_width": paint.width,
@@ -803,7 +816,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         _ => {}
     }
     match name {
-        "get_workspace" => {}
+        // (only asks: told as the rest are, once the workspace is current, but with nothing counted as changed)
+        "get_workspace" => {
+            state.refresh(now_ms);
+            state.build_owed_now();
+            return Ok(workspace(state).to_string());
+        }
         "add_form" => {
             if forms.len() >= MAX_FORMS {
                 return Err(format!("the workspace is full at {MAX_FORMS} forms"));
@@ -1018,6 +1036,22 @@ mod tests {
             assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
         }
         assert_eq!(tool_names().len(), 19);
+    }
+
+    #[test]
+    fn the_tools_that_only_ask_say_so_and_change_nothing() {
+        // (`readOnlyHint` in mcp_tools.json: the view does not announce them, and asking for the workspace counts as no change)
+        let only: Vec<String> = tool_names().into_iter().filter(|name| read_only(name)).collect();
+        assert_eq!(only, ["get_workspace", "take_screenshot", "measure_between", "get_camera", "list_meshes"]);
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        let (scene, forms) = (state.scene, state.forms());
+        for name in ["get_workspace", "get_camera", "list_meshes"] {
+            apply(&mut state, name, &json!({}), || 0.0).unwrap();
+            assert_eq!((state.scene, state.forms()), (scene, forms.clone()), "{name} changed something");
+        }
+        // and the address the panel shows is the port listened on
+        assert!(crate::CLAUDE_ADDRESS.starts_with(&format!("http://127.0.0.1:{PORT}/")));
     }
 
     #[test]

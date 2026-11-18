@@ -98,6 +98,12 @@ file, the entry is a server of type `http` with the URL above.
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 
+The tools that only ask (`get_workspace`, `take_screenshot`,
+`measure_between`, `get_camera` and `list_meshes`) carry MCP's
+[`readOnlyHint`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
+annotation. The editor reads the same mark: it says over the view what
+Claude did with every other tool, and nothing for these.
+
 ### Forms and their settings
 
 A form is named by its **index**, its place in the list `get_workspace`

@@ -240,9 +240,15 @@ pub struct Leg {
 pub type Bounds = ([i32; 3], [i32; 3]);
 
 fn bounds_of(built: &Built) -> Option<Bounds> {
-    let lo = |i: usize| built.bricks.iter().map(|b| b.min[i]).min();
-    let hi = |i: usize| built.bricks.iter().map(|b| b.min[i] + b.ext[i]).max();
-    (!built.bricks.is_empty()).then(|| ([0, 1, 2].map(|i| lo(i).unwrap()), [0, 1, 2].map(|i| hi(i).unwrap())))
+    bricks_box(&built.bricks)
+}
+
+/// The box some bricks fill, in cells; `None` for no bricks. (`Standing`
+/// worked it out again for itself.)
+fn bricks_box(bricks: &[CellBrick]) -> Option<Bounds> {
+    let lo = |i: usize| bricks.iter().map(|b| b.min[i]).min();
+    let hi = |i: usize| bricks.iter().map(|b| b.min[i] + b.ext[i]).max();
+    (!bricks.is_empty()).then(|| ([0, 1, 2].map(|i| lo(i).unwrap()), [0, 1, 2].map(|i| hi(i).unwrap())))
 }
 
 /// A form in the workspace that is not the one being edited: what it is,
@@ -1348,7 +1354,7 @@ impl State {
         // further grids in what is pasted stay grids of their own, numbered
         // after the ones already here.
         let (joined, here) = (forms[0].0.on_grid, (self.spec.on_grid, self.spec.grid, self.spec.grid_at));
-        let after = std::iter::once(self.spec.on_grid).chain(self.others.iter().map(|o| o.spec.on_grid)).max().unwrap_or(0) + 1;
+        let after = self.next_grid();
         for (mut spec, paint, place) in forms {
             if spec.on_grid == joined {
                 (spec.on_grid, spec.grid, spec.grid_at) = here;
@@ -2381,7 +2387,7 @@ impl State {
         match self.form {
             Menu::Circle => Circle::axis_aligned(DVec3::ZERO, 1.0, self.spec.plane.min(2)).u,
             // along a mesh's longest side, which is the side its size is the length of
-            Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| [DVec3::X, DVec3::Y, DVec3::Z][(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
+            Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| DVec3::AXES[(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
             Menu::Arch | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Furniture | Menu::Maze => DVec3::X,
         }
     }
@@ -2434,7 +2440,7 @@ impl State {
     /// the ring's plane, as an angle about the ring's middle. `None` if the
     /// ring is seen edge on.
     fn round_ring(&self, axis: usize, about: DVec3, origin: DVec3, dir: DVec3) -> Option<f64> {
-        let normal = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+        let normal = DVec3::AXES[axis];
         let facing = dir.dot(normal);
         if facing.abs() < 0.05 {
             return None;
@@ -2494,7 +2500,7 @@ impl State {
         }
         // a grid of its own, unless it has one to itself already
         if self.others.iter().any(|o| o.spec.on_grid == self.spec.on_grid) {
-            self.spec.on_grid = std::iter::once(self.spec.on_grid).chain(self.others.iter().map(|o| o.spec.on_grid)).max().unwrap_or(0) + 1;
+            self.spec.on_grid = self.next_grid();
         }
         // about the upright within the grid first, then the grid's own angle
         self.spec.grid = turns(about(2, angle), self.spec.grid);
@@ -2750,10 +2756,15 @@ impl State {
         Spec { form: Form::Cube, points, radius, fill: true, max_ext: s.max_ext, grain: s.grain, budget: s.budget, simplify: s.simplify, wedges: s.wedges, ..fresh }
     }
 
+    /// The number of a grid no form is on yet.
+    fn next_grid(&self) -> u32 {
+        std::iter::once(self.spec.on_grid).chain(self.others.iter().map(|o| o.spec.on_grid)).max().unwrap_or(0) + 1
+    }
+
     /// Start another grid with a new cube on it (see [`State::fresh_cube`]),
     /// level until its rings are turned.
     pub fn add_grid(&mut self) {
-        let next = std::iter::once(self.spec.on_grid).chain(self.others.iter().map(|o| o.spec.on_grid)).max().unwrap_or(0) + 1;
+        let next = self.next_grid();
         self.add_form(Spec { on_grid: next, ..self.fresh_cube() });
         self.lock = Lock::Free;
     }
@@ -2786,7 +2797,7 @@ impl State {
     /// or meets it implausibly far off.
     fn on_arrow(&self, axis: usize, origin: DVec3, dir: DVec3) -> Option<DVec3> {
         let (middle, _) = self.gizmo()?;
-        let a = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+        let a = DVec3::AXES[axis];
         along_line(middle, a, origin, dir).map(|t| middle + a * t)
     }
 
@@ -2922,7 +2933,7 @@ impl State {
         if let (Handle::Pull(i), Menu::Circle, Lock::Free) = (handle, self.form, self.lock) {
             let Some(&(from, by)) = self.spec.pulls.get(i) else { return };
             let axis = self.spec.plane.min(2);
-            let normal = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+            let normal = DVec3::AXES[axis];
             if self.lift || view.dot(normal).abs() < 0.15 {
                 let mut within = by;
                 within[axis] = 0.0;
@@ -2989,7 +3000,7 @@ impl State {
             let snapped = self.spec.snapped();
             let Some(&middle) = snapped.points.first() else { return };
             let (axis, (low, high)) = (side / 2, brickloft_core::spec::cube_sides(&snapped, middle)[(side / 2).min(2)]);
-            let Some(gone) = along_line(at, [DVec3::X, DVec3::Y, DVec3::Z][axis], origin, dir) else { return };
+            let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
             // on a whole microbrick, never past the side opposite, and no further out than any dot goes
             let (low, high) = if side % 2 == 0 { ((low + gone).round().clamp(-HANDLE_LIMIT, high - 1.0), high) } else { (low, (high + gone).round().clamp(low + 1.0, HANDLE_LIMIT)) };
             // The same sides as a middle, half a side and a stretch, which
@@ -3015,7 +3026,7 @@ impl State {
             return;
         }
         let normal = match (handle, self.lock) {
-            (Handle::Point(_) | Handle::Move | Handle::Pull(_), Lock::Axis(a)) => [DVec3::X, DVec3::Y, DVec3::Z][a],
+            (Handle::Point(_) | Handle::Move | Handle::Pull(_), Lock::Axis(a)) => DVec3::AXES[a],
             _ => view,
         };
         // A plane seen nearly edge on is no good to drag in: the cursor's
@@ -3212,8 +3223,7 @@ struct Standing {
 
 impl Standing {
     fn new(bricks: &[CellBrick], place: [i32; 3]) -> Standing {
-        let low = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k]).min().unwrap_or(0));
-        let high = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0));
+        let (low, high) = bricks_box(bricks).unwrap_or(([0; 3], [0; 3]));
         Standing { bricks: bricks.to_vec(), cells: std::cell::OnceCell::new(), low, high, place }
     }
 
@@ -3430,7 +3440,7 @@ mod tests {
         let (radius, centre) = (state.spec.radius, state.spec.points[0]);
         // which way the circle faces, and a direction out from its middle within its plane
         let across = state.spec.plane.min(2);
-        let (normal, out) = ([DVec3::X, DVec3::Y, DVec3::Z][across], state.radius_dir());
+        let (normal, out) = (DVec3::AXES[across], state.radius_dir());
         let far = |state: &State, way: DVec3| {
             let (lo, hi) = state.bounds.unwrap();
             (0..3).map(|k| if way[k] > 0.5 { hi[k] as f64 } else if way[k] < -0.5 { -lo[k] as f64 } else { 0.0 }).sum::<f64>()
