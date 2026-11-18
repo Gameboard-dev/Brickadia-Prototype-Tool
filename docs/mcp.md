@@ -114,7 +114,7 @@ options and what a hidden editor cannot do.
 |---|---|
 | `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
-| `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). |
+| `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
 | `select_form` | Makes a form the one being edited, so its dots and settings show, and turns the camera to face it. |
 | `measure_between` | Gives the offset and distance between two forms' centres and the gap between their boxes along each axis. |
@@ -138,6 +138,8 @@ options and what a hidden editor cannot do.
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
+| `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
+| `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -157,11 +159,51 @@ view makes a Bricks form when a brick is dropped, but `add_form` with
 `form = bricks` still starts one, holding one microbrick, for these tools.
 
 The tools that only ask (`get_workspace`, `take_screenshot`,
-`measure_between`, `get_camera`, `list_meshes`, `list_brick_assets` and
-`list_bricks`) carry MCP's
+`measure_between`, `get_camera`, `list_meshes`, `list_brick_assets`,
+`list_bricks` and `get_jobs`) carry MCP's
 [`readOnlyHint`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
 annotation. The editor reads the same mark: it says over the view what
 Claude did with every other tool, and nothing for these.
+
+### Long work
+
+A change made through the tools is built before the answer is sent, so
+the workspace Claude is told about is the one on screen. A large form can
+take seconds to build: a tree six times its usual size takes about two.
+While the editor carries out one call it does nothing else, and the
+window is not drawn.
+
+`get_jobs` lists the work under way, as the progress bar over the view
+shows it (see [features.md](features.md#progress-bars)):
+
+```json
+{"jobs": [{"name": "Building the oak", "stage": "fitting", "fraction": 0.301, "seconds": 1.0, "cancel": "build"}]}
+```
+
+`fraction` is how far the job has got, from 0 to 1, or `null` where it is
+not measured. `cancel` is the word `cancel_job` takes to stop the job, or
+`null` where the job cannot be stopped and leave the workspace as it was.
+An empty list means nothing is under way.
+
+`get_jobs` is answered on the connection's own thread, from a list the
+editor keeps current between frames, and not by the frame loop. So it is
+answered even while another call is being carried out, and that call is
+listed as `Carrying out update_form`, with how long it has run and no
+fraction, since one call may build several forms in turn.
+
+`update_form` with `wait: false` changes the form being edited and
+answers at once. The form is then built behind the window, as a change
+made in the panel is, with its progress bar, and the answer says so under
+`building`. Until the build is done, the workspace has the bricks the
+form had before. To wait for it, call `get_jobs` until the list is empty,
+and then `get_workspace` or `take_screenshot`. `cancel_job` with `build`
+puts the form back as it was. A form other than the one being edited is
+built before the answer whatever `wait` says.
+
+`cancel_job` also stops the other work a player may start: `plants`
+takes back a Randomize while its plants are being built, `search` stops a
+search for the best fit, and `mesh`, `report` and `copy` stop a mesh file
+being opened, a report being written or a copy to the clipboard.
 
 ### Forms and their settings
 
@@ -739,7 +781,10 @@ A tool call arrives on a listener thread and is handed to the editor's
 frame loop, which carries it out between drawing two frames and hands the
 answer back. The workspace is therefore only ever changed from one place,
 and a change made by Claude is fitted and drawn in the same frame as one
-made by hand.
+made by hand. `get_jobs` is the one exception: it changes nothing, and
+the listener thread answers it from a list of the work under way that the
+frame loop keeps current, so that it is answered while the frame loop is
+busy with another call (see [Long work](#long-work)).
 
 The code is in [editor/src/mcp.rs](../editor/src/mcp.rs), and the tools'
 names, descriptions and schemas are in

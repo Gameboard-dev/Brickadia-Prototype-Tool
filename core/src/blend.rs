@@ -293,10 +293,16 @@ pub fn union_with(members: &[Member], threads: Threads) -> Vec<Piece> {
     let boxes: Vec<Option<Box3>> = members.iter().map(|m| m.built.bricks.iter().map(|b| in_units(b, m.place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))))).collect();
     let order = order(members, &boxes);
     let mut pieces: Vec<Vec<Piece>> = members.iter().enumerate().map(|(member, m)| m.built.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }).collect()).collect();
-    for cluster in clusters(members, &boxes, &order) {
-        refit(members, &cluster, &mut pieces, threads);
+    // Half of a progress bar for fitting the joins afresh, shared evenly
+    // among the groups of joined forms, and half for giving up the room:
+    // which is the longer goes by how the forms meet, and either was
+    // seconds in a large join (docs/performance.md, "Progress").
+    let clusters = clusters(members, &boxes, &order);
+    for (k, cluster) in clusters.iter().enumerate() {
+        let share = 0.5 / clusters.len() as f64;
+        crate::progress::part(k as f64 * share, (k + 1) as f64 * share, crate::progress::Stage::Joining, || refit(members, cluster, &mut pieces, threads));
     }
-    give_up_room(members, &order, &mut pieces);
+    crate::progress::part(0.5, 1.0, crate::progress::Stage::Joining, || give_up_room(members, &order, &mut pieces));
     // What is taken away has done its cutting, and none of it is built.
     for (member, pieces) in members.iter().zip(&mut pieces) {
         if carves(member.spec) {
@@ -896,6 +902,12 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
         return;
     }
     let parts = &solid.parts;
+    // Each step's share of a progress bar, by how many distances it asks
+    // for: the cells' samples the most. Not timed: in the large join that
+    // was (docs/performance.md, "Progress"), these steps were quick and
+    // giving up room took nearly all of it.
+    use crate::progress::{begin, Stage};
+    let step = begin(0.0, 0.1, Stage::Joining);
     let mut zone: HashSet<[i32; 3]> = seeds(&solid, threads).into_iter().collect();
     if zone.is_empty() {
         return;
@@ -961,6 +973,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     // share the corner; then the cells' samples. Asking at each cell's own
     // eight corners was two thirds of all the distances asked for.
     let place = |i: usize| DVec3::from_array(cell_at(i).map(|v| v as f64));
+    let step = step.then(0.1, 0.3, Stage::Joining);
     let middles: Vec<[f64; MOST]> = threads.map(wanted.len(), 4 * CELLS_A_THREAD, |at| solid.each(place(wanted[at]) + 0.5));
     // (the corners of a block `n` cells a side are numbered as a block one cell larger each way)
     let corner_number = |i: usize, c: usize| {
@@ -970,15 +983,18 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     let mut corners: Vec<usize> = wanted.iter().zip(&middles).filter(|(_, middle)| surely(&solid, middle).is_none()).flat_map(|(&i, _)| (0..8).map(move |c| corner_number(i, c))).collect();
     corners.sort_unstable();
     corners.dedup();
+    let step = step.then(0.3, 0.45, Stage::Joining);
     let at_corners: Vec<[f64; MOST]> = threads.map(corners.len(), 4 * CELLS_A_THREAD, |at| {
         let c = corners[at];
         solid.each(DVec3::new((origin[0] + (c % (n[0] + 1)) as i32) as f64, (origin[1] + (c / (n[0] + 1) % (n[1] + 1)) as i32) as f64, (origin[2] + (c / ((n[0] + 1) * (n[1] + 1))) as i32) as f64))
     });
+    let step = step.then(0.45, 0.75, Stage::Joining);
     let fitted: Vec<(u8, Option<Crossed>)> = threads.map(wanted.len(), CELLS_A_THREAD, |at| {
         let i = wanted[at];
         // (found by halving: the corners are in order, and every one asked for here is among them)
         fit_cell(&solid, place(i), wedges, &middles[at], |c| at_corners[corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled")])
     });
+    let _step = step.then(0.75, 1.0, Stage::Joining);
     // (the few cells fitted one at a time below ask at their own corners)
     let fit_at = |i: usize| fit_cell(&solid, place(i), wedges, &solid.each(place(i) + 0.5), |c| solid.each(corner_of(place(i), c)));
     let mut shape = vec![0u8; mark.len()];
@@ -1260,7 +1276,17 @@ impl Room {
 /// up nothing, since none of it is built.
 fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) {
     let all_of = |pieces: &[Piece], place: [i32; 3]| pieces.iter().map(|p| in_units(&p.brick, place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
+    // A progress bar's share for each form in proportion to the cells its
+    // bricks fill, and moved on by the cells gone through: this is on one
+    // thread, and a block cut where another form reaches into it is gone
+    // through cell by cell, so a count of bricks moved the bar unevenly.
+    let volume = |pieces: &[Piece]| pieces.iter().map(|p| p.brick.ext.iter().map(|e| *e as u64).product::<u64>()).sum::<u64>();
+    let volumes: Vec<u64> = order.iter().map(|&i| volume(&pieces[i])).collect();
+    let whole = volumes.iter().sum::<u64>().max(1) as f64;
+    let mut before_mine = 0;
     for (rank, &i) in order.iter().enumerate() {
+        let _form = crate::progress::begin(before_mine as f64 / whole, (before_mine + volumes[rank]) as f64 / whole, crate::progress::Stage::Joining);
+        before_mine += volumes[rank];
         let me = &members[i];
         if carves(me.spec) {
             continue;
@@ -1278,7 +1304,13 @@ fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) 
         }
         let room = Room::new(before);
         let mut left: Vec<Piece> = Vec::with_capacity(pieces[i].len());
+        let (mut gone_through, step) = (0u64, volumes[rank] / 64 + 1);
         for piece in &pieces[i] {
+            let cells_in = piece.brick.ext.iter().map(|e| *e as u64).product::<u64>();
+            if (gone_through + cells_in) / step > gone_through / step {
+                crate::progress::reached(gone_through as usize, volumes[rank] as usize);
+            }
+            gone_through += cells_in;
             let whole = in_units(&piece.brick, me.place);
             let hits = room.hits(&whole);
             if hits.is_empty() {

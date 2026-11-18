@@ -16,6 +16,7 @@ pub mod floor;
 pub mod gif;
 pub mod icon;
 pub mod import;
+pub mod jobs;
 pub mod launch;
 pub mod material;
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,7 +121,7 @@ fn open_window(_: &launch::Launch) -> Result<Window, WindowError> {
 
 /// Milliseconds from some fixed moment. `std::time::Instant` is not
 /// available in the browser, where it panics.
-fn now_ms() -> f64 {
+pub(crate) fn now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]
     return js_sys::Date::now();
     #[cfg(not(target_arch = "wasm32"))]
@@ -334,6 +335,8 @@ pub fn run_form(launch: launch::Launch) {
     state.list_saved();
     state.claude_on = claude;
     state.claude_port = launch.port;
+    // (a quick form's build is waited for no longer than a slow one's is noticed: see `State::refresh_behind`)
+    state.patience_ms = state::SLOW_BUILD_MS;
     // (and the tooltip switch, for the same reason: see `settings`; anything but "off" is on, so a damaged line leaves the tooltips showing)
     state.tooltips = settings::load().get("tooltips") != Some("off");
     // the leg of a flight the camera is on: where it set out from and
@@ -766,6 +769,12 @@ pub fn run_form(launch: launch::Launch) {
         let rebuilt = state.refresh(now_ms);
         // (and the forms set down without bricks, a landscape's plants, are built one at a time behind it: see `State::build_owed`)
         let rebuilt = state.build_owed() || rebuilt;
+        // (a mesh file read behind the window is made a form once it has been: see `State::drop_mesh`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_opening() || rebuilt;
+        // (and a join put together behind the window is drawn once it has come: see `State::pieces`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_join() || rebuilt;
         if rebuilt || first || shown_gap != state.floor_gap || shown_scene != state.scene {
             shown_gap = state.floor_gap;
             // the floor sits under the lowest brick of any form, or a lawn's own ground, less the gap asked for, and is open over a pond dug below it (see `floor`)
@@ -1000,26 +1009,48 @@ pub fn run_form(launch: launch::Launch) {
         }
         first = false;
 
+        // what a copy or a report written behind the window came to, since the last frame (see `State::chore`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut finished = state.poll_chores();
         #[cfg(not(target_arch = "wasm32"))]
         if asked.copy || copy_keyed {
-            // Said over the view as well as in the panel: the keys give no
-            // other sign that anything happened. A copy that worked is said
-            // in passing; one that did not has to be read and closed.
             // what is picked: the form being edited, and any picked with it
             // (every brick, those of plants still waiting to be built among them)
             state.build_owed_now();
             let (bricks, forms) = state.copied();
-            let said = brz::copy(&bricks, &forms);
-            if said.starts_with("Copied") {
-                state.toast = Some((said.clone(), None));
-            } else {
-                state.alert = Some(("Not copied", said.clone()));
-            }
-            state.report_note = said;
+            // (written behind the window, with a bar, if it is large: see `State::chore`)
+            let name = format!("Copying {} bricks", bricks.len());
+            finished.extend(state.chore(name, jobs::Cancel::Copy, move || brz::copy(&bricks, &forms)).map(|said| (jobs::Cancel::Copy, said)));
         }
         if asked.clear_reports {
             state.report_note = send::clear_reports();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if asked.report {
+            // (the report builds the form again and measures it, behind the window as a copy is written)
+            let spec = state.full_spec();
+            let report = move || match brickloft_core::report::report(&spec) {
+                Ok(text) => send::save_report(&text),
+                Err(e) => format!("No report: {e}"),
+            };
+            finished.extend(state.chore("Writing the report".into(), jobs::Cancel::Report, report).map(|said| (jobs::Cancel::Report, said)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for (what, said) in finished {
+            if what == jobs::Cancel::Copy {
+                // Said over the view as well as in the panel: the keys give
+                // no other sign that anything happened. A copy that worked
+                // is said in passing; one that did not has to be read and
+                // closed.
+                if said.starts_with("Copied") {
+                    state.toast = Some((said.clone(), None));
+                } else {
+                    state.alert = Some(("Not copied", said.clone()));
+                }
+            }
+            state.report_note = said;
+        }
+        #[cfg(target_arch = "wasm32")]
         if asked.report {
             state.report_note = match brickloft_core::report::report(&state.full_spec()) {
                 Ok(text) => send::save_report(&text),

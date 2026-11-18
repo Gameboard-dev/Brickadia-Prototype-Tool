@@ -134,6 +134,42 @@ pub struct Server {
     /// when the last connection was made, in milliseconds after `began`
     heard: Arc<AtomicU64>,
     began: Instant,
+    /// The work under way, for `get_jobs`, which is answered from here on
+    /// the connection's own thread and not by the frame loop (see
+    /// [`Board`]).
+    board: Board,
+}
+
+/// The work under way as `get_jobs` tells it: the editor's jobs as the
+/// frame loop last saw them (see `State::jobs`), and the tool call being
+/// carried out, if one is.
+///
+/// A tool call is carried out by the frame loop, which does nothing else
+/// until it is done. One that builds a large form holds it for seconds,
+/// and a `get_jobs` sent meanwhile on another connection would wait
+/// behind it to be told nothing was under way. So `get_jobs` is answered
+/// from this, which the frame loop writes and the connection's thread
+/// reads. Each job holds its progress bar itself, so what it reads is
+/// current even while the frame loop is held. A lock is right here: it is
+/// taken once a frame and once a call, never in a loop.
+type Board = Arc<std::sync::Mutex<Vec<crate::jobs::Job>>>;
+
+/// The jobs as `get_jobs` gives them.
+fn jobs_told(jobs: &[crate::jobs::Job], now_ms: f64) -> String {
+    let listed: Vec<Value> = jobs
+        .iter()
+        .map(|job| {
+            let stage = job.progress.stage();
+            json!({
+                "name": job.name,
+                "stage": (stage != brickloft_core::progress::Stage::Starting).then(|| stage.word()),
+                "fraction": job.progress.fraction().map(|f| (f as f64 * 1000.0).round() / 1000.0),
+                "seconds": ((now_ms - job.began_ms) / 100.0).round() / 10.0,
+                "cancel": job.cancel.map(crate::jobs::Cancel::word),
+            })
+        })
+        .collect();
+    json!({ "jobs": listed }).to_string()
 }
 
 /// Counts a connection as open for as long as it is held, however its
@@ -174,6 +210,8 @@ impl Server {
         let stopped = stop.clone();
         let (open, heard, began) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicU64::new(0)), Instant::now());
         let (opened, hearing) = (open.clone(), heard.clone());
+        let board: Board = Arc::default();
+        let read = board.clone();
         std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -184,8 +222,9 @@ impl Server {
                         opened.fetch_add(1, Ordering::Relaxed);
                         hearing.store(began.elapsed().as_millis() as u64, Ordering::Relaxed);
                         let open = Open(opened.clone());
+                        let board = read.clone();
                         std::thread::spawn(move || {
-                            serve_one(stream, &calls);
+                            serve_one(stream, &calls, &board);
                             drop(open);
                         });
                     }
@@ -193,7 +232,7 @@ impl Server {
                 }
             }
         });
-        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began }, port))
+        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began, board }, port))
     }
 
     /// Whether the editor is to close now: `quit` has been called, and its
@@ -216,6 +255,12 @@ impl Server {
     pub fn serve(&mut self, state: &mut State, now_ms: impl Fn() -> f64 + Copy) -> Vec<String> {
         let mut called = Vec::new();
         self.ripe = self.waiting.len();
+        let post = |board: &Board, jobs: Vec<crate::jobs::Job>| {
+            if let Ok(mut posted) = board.lock() {
+                *posted = jobs;
+            }
+        };
+        post(&self.board, state.jobs());
         while let Ok(call) = self.calls.try_recv() {
             if self.quitting.is_some() {
                 let _ = call.answer.send(Err("the editor is closing".into()));
@@ -252,7 +297,12 @@ impl Server {
                 let panel = call.arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
                 self.waiting.push((width, panel, call.answer));
             } else {
+                // (the call itself on the board while it is carried out: how far it has got is not measured, since it may build several forms in turn, but how long it has run is told)
+                let mut jobs = state.jobs();
+                jobs.push(crate::jobs::Job { name: format!("Carrying out {}", call.name), began_ms: crate::now_ms(), progress: brickloft_core::progress::Progress::new(), cancel: None });
+                post(&self.board, jobs);
                 let answer = apply(state, &call.name, &call.arguments, now_ms).map(Answer::Text);
+                post(&self.board, state.jobs());
                 // (the asker may have given up waiting: nothing to do about that)
                 let _ = call.answer.send(answer);
             }
@@ -478,7 +528,7 @@ fn respond(stream: &mut TcpStream, status: u16, body: &str, json: bool) {
 }
 
 /// Read one request from a connection, answer it, and close.
-fn serve_one(mut stream: TcpStream, calls: &Sender<Call>) {
+fn serve_one(mut stream: TcpStream, calls: &Sender<Call>, board: &Board) {
     // (a connection taken from a listener that does not block may not block either)
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(SOCKET_WAIT));
@@ -513,8 +563,12 @@ fn serve_one(mut stream: TcpStream, calls: &Sender<Call>) {
     }
     body.truncate(head.length);
     let Ok(text) = std::str::from_utf8(&body) else { return respond(&mut stream, 400, "the request's body is not text", false) };
-    // a tool call is handed to the frame loop and waited for
+    // a tool call is handed to the frame loop and waited for; but for `get_jobs`, answered here (see `Board`)
     let call = |name: &str, arguments: &Value| -> Answered {
+        if name == "get_jobs" {
+            let jobs = board.lock().map(|jobs| jobs.clone()).unwrap_or_default();
+            return Ok(Answer::Text(jobs_told(&jobs, crate::now_ms())));
+        }
         let (answer, answered) = channel();
         calls.send(Call { name: name.to_string(), arguments: arguments.clone(), answer }).map_err(|_| "the editor is closing".to_string())?;
         answered.recv_timeout(CALL_WAIT).map_err(|_| "the editor did not answer in time".to_string())?
@@ -889,6 +943,14 @@ fn brick_colour(text: &str) -> Result<[u8; 4], String> {
 /// Carry out one tool call on the workspace. `Ok` is what to tell Claude,
 /// `Err` why it was not done; nothing is changed by a call that fails.
 pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn() -> f64 + Copy) -> Result<String, String> {
+    // Whether a change is built before the answer is given, as every change
+    // is unless `update_form` is told `wait: false`. The form is then built
+    // behind the window, as a change the player makes in the panel is,
+    // with its progress bar; `get_jobs` tells how far it has got and
+    // `cancel_job` stops it. A tree some times its usual size takes
+    // seconds to build, all of them with the editor held and the window
+    // not drawn while a call waits for it.
+    let waited = name != "update_form" || arguments.get("wait").and_then(Value::as_bool).unwrap_or(true);
     let index = |forms: &[Placed]| -> Result<usize, String> {
         let index = arguments.get("index").and_then(Value::as_u64).ok_or("index is the form's place in the list get_workspace gives")? as usize;
         if index < forms.len() { Ok(index) } else { Err(format!("there is no form {index}: the workspace has {}", forms.len())) }
@@ -986,6 +1048,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.scene += 1;
             return Ok(json!({ "rulers": state.show_ruler, "rings": state.show_rings, "arrows": state.show_arrows, "dots": state.show_dots, "floor_below": state.floor_gap, "brick_search": state.brick_search }).to_string());
         }
+        // (answered by the connection's thread when called over the socket: see `Board`)
+        "get_jobs" => return Ok(jobs_told(&state.jobs(), crate::now_ms())),
         "list_meshes" => {
             let meshes: Vec<Value> = crate::import::listed().into_iter().map(|(name, bytes)| json!({ "name": name, "bytes": bytes })).collect();
             return Ok(json!({ "meshes": meshes }).to_string());
@@ -1055,15 +1119,13 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
             state.record();
-            // set down beside what is there, and edited; then as asked
+            // set down where asked, or else beside what is there, and edited
             // (a form with colours of its own given none comes in them, as it does from the panel: see `state::own_paint`)
             let own = crate::state::own_paint(None, &spec, &Paint::default());
-            state.add_form(spec);
+            // (set down where it is asked to be, so that it is joined to what it is set in as it is built: see `State::add_form_at`)
+            state.add_form_at(spec, place);
             if let Some(paint) = paint.or(own) {
                 state.paint = paint;
-            }
-            if let Some(place) = place {
-                state.place = place;
             }
         }
         "update_form" => {
@@ -1071,7 +1133,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let (spec, paint, place) = &mut forms[at];
             let was = spec.clone();
             *spec = changed(spec, settings)?;
-            crate::import::built(spec)?;
+            // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
+            if waited {
+                crate::import::built(spec)?;
+            }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
             } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
@@ -1158,6 +1223,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if at > 0 {
                 state.activate(at - 1);
             }
+        }
+        "cancel_job" => {
+            let word = arguments.get("job").and_then(Value::as_str).unwrap_or("");
+            let what = crate::jobs::Cancel::of_word(word).ok_or("job is the `cancel` word get_jobs gives a job that can be stopped: build, plants, search, mesh, report or copy")?;
+            let said = state.cancel(what)?;
+            return Ok(format!("{said}. {}", workspace(state)));
         }
         "randomize_lawn" => {
             let at = index(&forms)?;
@@ -1279,6 +1350,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         other => return Err(format!("Unknown tool: {other}")),
     }
     state.scene += 1;
+    if !waited {
+        // (the form being edited is built at the next frame, behind the window where it is slow: see `State::refresh_behind`)
+        let mut told = workspace(state);
+        told["building"] = json!("The change is being built behind the window: get_jobs tells how far it has got, and the bricks above are those it had before.");
+        return Ok(told.to_string());
+    }
     state.refresh(now_ms);
     // (a landscape opened or put back has plants waiting to be built: all of them now, since Claude is told the bricks)
     state.build_owed_now();
@@ -1332,7 +1409,7 @@ mod tests {
             let said = apply(&mut state, &name, &json!({}), || 0.0);
             assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
         }
-        assert_eq!(tool_names().len(), 28);
+        assert_eq!(tool_names().len(), 30);
         // the steps `pointer` takes, each checked
         assert_eq!(pointer_steps(&json!({"steps": [{"action": "press", "x": 10, "y": 20.5, "ctrl": true}, {"action": "release", "x": 12, "y": 20, "button": "right"}]})).unwrap(), [Pointing { kind: Step::Press, at: [10.0, 20.5], right: false, ctrl: true, shift: false, alt: false }, Pointing { kind: Step::Release, at: [12.0, 20.0], right: true, ctrl: false, shift: false, alt: false }]);
         for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
@@ -1380,14 +1457,32 @@ mod tests {
     }
 
     #[test]
+    fn a_change_built_behind_the_window_is_told_by_get_jobs_and_stopped_by_cancel_job() {
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        let before = state.forms();
+        let told: Value = serde_json::from_str(&apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": "oak", "radius": 150, "rise": 260 }, "wait": false }), || 0.0).unwrap()).unwrap();
+        assert!(told["building"].is_string(), "{told}");
+        // the next frame begins it behind the window (as one that outlasts the window's wait)
+        state.patience_ms = 0.0;
+        state.refresh_behind(|| 0.0);
+        let jobs: Value = serde_json::from_str(&apply(&mut state, "get_jobs", &json!({}), || 0.0).unwrap()).unwrap();
+        assert_eq!((jobs["jobs"][0]["name"].as_str(), jobs["jobs"][0]["cancel"].as_str()), (Some("Building the oak"), Some("build")), "{jobs}");
+        apply(&mut state, "cancel_job", &json!({ "job": "build" }), || 0.0).unwrap();
+        assert!(state.forms() == before && state.jobs().is_empty());
+        assert!(apply(&mut state, "cancel_job", &json!({ "job": "build" }), || 0.0).is_err());
+        assert!(apply(&mut state, "cancel_job", &json!({ "job": "everything" }), || 0.0).is_err());
+    }
+
+    #[test]
     fn the_tools_that_only_ask_say_so_and_change_nothing() {
         // (`readOnlyHint` in mcp_tools.json: the view does not announce them, and asking for the workspace counts as no change)
         let only: Vec<String> = tool_names().into_iter().filter(|name| read_only(name)).collect();
-        assert_eq!(only, ["get_workspace", "take_screenshot", "measure_between", "get_camera", "list_meshes", "list_brick_assets", "list_bricks"]);
+        assert_eq!(only, ["get_workspace", "take_screenshot", "measure_between", "get_camera", "list_meshes", "list_brick_assets", "list_bricks", "get_jobs"]);
         let mut state = State::new();
         state.refresh(|| 0.0);
         let (scene, forms) = (state.scene, state.forms());
-        for name in ["get_workspace", "get_camera", "list_meshes"] {
+        for name in ["get_workspace", "get_camera", "list_meshes", "get_jobs"] {
             apply(&mut state, name, &json!({}), || 0.0).unwrap();
             assert_eq!((state.scene, state.forms()), (scene, forms.clone()), "{name} changed something");
         }

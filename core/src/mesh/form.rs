@@ -300,7 +300,9 @@ impl Stood {
         let max_ext = max_ext.max(1) as usize;
         let smooth = wedges && self.fitter != Fitter::Blocks;
         let by_regions = smooth && self.fitter == Fitter::Regions;
-        let found = scan(&stand, n, smooth, threads);
+        // (each stage's share of a progress bar, from a large mesh's times, where the scan and the stretched pieces were nearly all of it: see `scan`; the stages a mesh may not have are given a few percent each)
+        use crate::progress::{begin, part, Stage};
+        let found = part(0.0, 0.6, Stage::Fitting, || scan(&stand, n, smooth, threads));
         let (mut shape, mut sampled, mut facing, mut nearest, kept, mut stages, pairs) = (found.shape, found.sampled, found.facing, found.nearest, found.kept, found.stages, found.pairs);
         // (each cell with the triangles in it, which only the regions are found from: let go at once for any other fitter)
         let pairs = if by_regions { pairs } else { Vec::new() };
@@ -320,6 +322,7 @@ impl Stood {
             crossed[cell / 64] |= 1 << (cell % 64);
         }
         if self.loose > 0 {
+            let _part = begin(0.6, 0.63, Stage::Fitting);
             let part = |i: usize| shape[i] != 0 || crossed[i / 64] >> (i % 64) & 1 == 1;
             let mut gone = loose(&part, n, self.loose as usize, None);
             // And the pieces that hang on the rest by a neck (see `necked`): what is left once the loose pieces are out,
@@ -362,6 +365,7 @@ impl Stood {
         // crosses as they are once the planes are written.
         let mut settled = None;
         if by_regions {
+            let _part = begin(0.63, 0.72, Stage::Fitting);
             let found = super::regions::settle(&stand, n, &mut shape, &mut sampled, &mut facing, &mut nearest, &pairs, &kept, true, threads);
             drop_spikes(&mut shape, &sampled, n);
             crossed.fill(0);
@@ -373,6 +377,7 @@ impl Stood {
         }
         drop(pairs);
         if let Some(thick) = self.shell {
+            let _part = begin(0.72, 0.74, Stage::Fitting);
             solid -= per_cell * hollowed(&mut shape, &crossed, n, thick) as i64;
             stages.push(("hollowed", lap()));
         }
@@ -391,6 +396,7 @@ impl Stood {
         let mut bricks = Vec::new();
         if smooth {
             let surface = |k: usize, _: DVec3| facing[k];
+            let _part = begin(0.74, 0.94, Stage::Fitting);
             let (stretched, saved, sought, laid) = guided(&surface, &mut shape, &sampled, n, max_ext, (price.max(0.0) * per_cell as f64).round().min(1e6) as u32, &kept, threads);
             error -= saved;
             bricks = stretched;
@@ -410,6 +416,7 @@ impl Stood {
         }
         let palette = self.palette();
         let mut shades = Vec::new();
+        let _part = begin(0.94, 1.0, if palette.is_empty() { Stage::Fitting } else { Stage::Colouring });
         if palette.is_empty() {
             bricks.extend(merge(shape, n, max_ext));
         } else {

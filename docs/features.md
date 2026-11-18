@@ -56,6 +56,73 @@ until you tick it.
 
 <img src="images/rulers-and-gizmo.png" width="700" alt="An arch with rulers along each axis and, at its middle, the arrows that move its grid and the rings that turn it">
 
+## Progress bars
+
+Work that takes more than a moment shows a progress bar at the top right
+of the view, under the bar of bricks to place. The bar names the work,
+its stage and how far it has got, for example "Building the oak:
+fitting, 40%". The user asked for this on 2026-11-18: "Any operation that
+could be expensive should bring up a progress bar."
+
+A bar appears only once its work has run for a quarter of a second, so
+the quick edits that make up most of the work never flash one. It lies
+over the view, so the panel does not move when it comes and goes. Where
+the work cannot measure how far it has got, a block moves back and forth
+along the bar in place of a filling. When two pieces of work run at once,
+the one that has run longer has the bar.
+
+| Work | When it is slow | What fills the bar | What Cancel does |
+|---|---|---|---|
+| Building the form being edited | A tree a few times its usual size, a large mesh, sphere or maze: seconds | Each stage of the build (shaping, fitting, measuring, texturing, colouring), by the pieces of work each is shared out in | Stops the build and puts the form back as its bricks on screen show it |
+| Building the plants of a landscape | Randomize on a large lawn: about a second for its plants | The plants built, and how far the one being built has got | Takes back the Randomize, if nothing has changed since |
+| Joining forms | A sphere joined into a large tree's crown: several seconds | The joins fitted afresh, then the room given up, cell by cell | No Cancel |
+| Finding the best fit | A large form, which is built once for each value tried | The values tried, out of the most there can be | Stops the search; the form is as it was |
+| Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
+| Writing a report | A large form, which the report builds and measures again: about a second for a tree three times its usual size | The build | Stops; no report is written |
+| Copying to the clipboard | A large workspace: 80 milliseconds for 150,000 bricks | Not measured: a moving block | Stops before the clipboard is touched |
+
+A form that is slow to build is built behind the window, and the view
+goes on drawing its old bricks until the new ones are ready. A change
+made while a build runs waits for it and is built next. **Cancel** stops
+the build under way and puts the form back to what the bricks on screen
+are of, with the colours and place it had then, so every change made
+since those bricks were built is taken back at once. The change is not
+kept as a step to undo, because Ctrl + Y would then build it all again.
+Keeping the change unbuilt was the other choice, and it left the panel
+showing one size while the view showed another.
+
+A form that has been quick to build can become slow at a stroke, for
+example when a size of 25,000 is typed where it was 100. Its build is
+then handed to another thread too. The window waits a twentieth of a
+second for it, so that a quick build appears in the frame it was asked
+in, and a slower one goes on behind the window with its bar.
+
+Choosing another form while the one being edited is still being built
+sets that form down with the bricks it had. Its new bricks come behind
+the window, under a bar of their own ("Building the plants (1 of 1)" for
+a plant). Before this change the build was finished at once, with the
+window held and no bar.
+
+Two joined forms are put together behind the window too. Until the join
+is ready, each form is drawn with its own bricks, as joined forms are
+while one of them is dragged, and the join appears when it is ready. A
+copy or a save waits for the join, so what is copied or saved is
+joined. A join has no Cancel, because the change that caused it was a
+form moved into another, and Ctrl + Z takes that back.
+
+Some work still holds the window with no bar:
+
+- A change Claude makes through MCP is built before Claude is answered,
+  unless Claude asks for it to be built behind the window (see
+  [mcp.md](mcp.md)).
+- Pasting a prefab of forms builds each pasted form once as it is set
+  down: 0.7 seconds for an oak three times its usual size. A prefab made
+  in the game holds placed bricks, which need no fitting, and pastes
+  200,000 bricks in under a fifth of a second.
+- Saving, stopping a GIF recording and pressing Randomize itself are
+  quick at every size measured; the times are in
+  [performance.md](performance.md#progress).
+
 ## Forms
 
 | Form | Points | Options |

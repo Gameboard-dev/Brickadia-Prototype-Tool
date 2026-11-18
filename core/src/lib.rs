@@ -20,6 +20,7 @@
 //! - [`blend`] joins the forms on one grid, or takes one away from another
 //! - [`spec`] ties them together: a [`spec::Spec`] in, bricks out
 //! - [`par`] shares a build's work out over the processor's cores
+//! - [`progress`] how far a long build has got, for a progress bar, and a way to stop it
 //! - [`special`] the bricks that are not corner masks: the pole, the round and octagonal bricks
 //! - [`orient`] maps each brick to a game asset, orientation and size
 //! - [`report`] writes a form and its fit out as text, to be read back or inspected
@@ -43,6 +44,7 @@ pub mod orient;
 pub mod par;
 pub mod pattern;
 pub mod plates;
+pub mod progress;
 pub mod report;
 pub mod sdf;
 pub mod shapes;
