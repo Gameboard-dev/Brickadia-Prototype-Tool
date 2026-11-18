@@ -24,7 +24,7 @@ fn main() {
     // overrides go in a second [spec] section at the end, where a later line wins
     let overrides: Vec<String> = args.map(|a| a.replacen('=', " = ", 1)).collect();
     text = format!("{text}\n[spec]\n{}\n", overrides.join("\n"));
-    match parse_spec(&text).and_then(|spec| report(&spec)) {
+    match parse_spec(&text).map_err(String::from).and_then(|spec| report(&spec)) {
         Ok(report) => print!("{report}"),
         Err(e) => {
             eprintln!("inspect: {e}");

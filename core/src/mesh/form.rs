@@ -156,50 +156,6 @@ impl Import {
     pub fn clamped(self) -> Import {
         Import { loose: self.loose.clamp(0, MOST_LOOSE), colours: self.colours.clamp(0, MOST_COLOURS), smooth: self.smooth.clamp(0, MOST_SMOOTH), ..self }
     }
-
-    /// As a save has it: the name (or `none`), which way is up, the
-    /// fitter, the size under which loose pieces are dropped, and how many
-    /// colours, and how many times over it is smoothed (a save from before
-    /// that could be set has no sixth value, and is not smoothed).
-    pub fn text(&self) -> String {
-        let word = |words: &[(u8, &'static str)], which: u8| words.iter().find(|w| w.0 == which).map_or("", |w| w.1);
-        let (ups, fitters) = (UPS.map(|(up, name)| (up as u8, name)), FITTERS.map(|(fitter, name)| (fitter as u8, name)));
-        format!("{},{},{},{},{},{}", if self.name.is_empty() { "none" } else { &self.name }, word(&ups, self.up as u8), word(&fitters, self.fitter as u8), self.loose, self.colours, self.smooth)
-    }
-
-    /// The reverse of [`Import::text`]: the name, and then as many of the
-    /// rest as are given. The mesh is not found here (see [`Import`]).
-    pub fn read(text: &str) -> Result<Import, MeshError> {
-        let bad = |why: &str| MeshError::Malformed { kind: "import setting", why: why.to_string() };
-        let parts: Vec<&str> = text.split(',').map(str::trim).collect();
-        if parts.len() > 6 {
-            return Err(bad("expected `name,up,fitter,loose,colours,smooth`, or the first few of them"));
-        }
-        let mut import = Import { colours: USUAL_COLOURS, ..Import::default() };
-        if parts[0] != "none" {
-            Import::named(parts[0])?;
-            import.name = parts[0].to_string();
-            // (which is what it is opened with in the editor, where nothing else is said)
-            import.up = Up::usual_for(parts[0]);
-        }
-        if let Some(up) = parts.get(1) {
-            import.up = UPS.iter().find(|u| u.1 == *up).ok_or_else(|| bad("up is x, y or z"))?.0;
-        }
-        if let Some(fitter) = parts.get(2) {
-            import.fitter = FITTERS.iter().find(|f| f.1 == *fitter).ok_or_else(|| bad("the fitter is smoothed, blocks or regions"))?.0;
-        }
-        let whole = |text: &str| text.parse::<i64>().map(|v| v.clamp(0, 100_000) as i32).map_err(|_| bad("expected a whole number"));
-        if let Some(loose) = parts.get(3) {
-            import.loose = whole(loose)?;
-        }
-        if let Some(colours) = parts.get(4) {
-            import.colours = whole(colours)?;
-        }
-        if let Some(smooth) = parts.get(5) {
-            import.smooth = whole(smooth)?;
-        }
-        Ok(import.clamped())
-    }
 }
 
 /// A mesh stood in the lattice, ready to be built or asked where it is.
@@ -869,18 +825,19 @@ mod tests {
         for bad in ["", "none", "../0123456789abcdef.glb", "0123456789abcdef.glb/..", "0123456789abcdef.exe", "0123456789ABCDEF.glb", "0123456789abcde.glb", "0123456789abcdef0.glb", "C:\\0123456789abcdef.glb", "0123456789abcdef.glb.glb", "0123456789abcdef", "con.glb", "0123456789abcde/.glb", "0123456789abcdef.glb\0"] {
             assert_eq!(Import::named(bad), Err(MeshError::NotAnImport { name: bad.to_string() }), "{bad:?}");
         }
-        // and what a save says of a mesh is read back as it was written, with its numbers brought within bounds
+        // and what a save says of a mesh is read back as it was written, with its numbers brought within bounds (the line is read in `report::fields`)
+        use crate::report::{parse_spec, spec_text, ReadError};
+        let read = |text: &str| parse_spec(&format!("import = {text}")).map(|spec| spec.import);
         let import = Import { name: "0123456789abcdef.ply".into(), mesh: None, up: Up::X, fitter: Fitter::Blocks, loose: 7, colours: 5, smooth: 9 };
-        assert_eq!(Import::read("0123456789abcdef.ply,x,blocks,7,5").unwrap(), Import { smooth: 0, ..import.clone() });
-        assert_eq!(Import::read(&import.text()).unwrap(), import);
-        assert_eq!(Import::read("none").unwrap(), Import { colours: USUAL_COLOURS, ..Import::default() });
+        assert_eq!(read("0123456789abcdef.ply,x,blocks,7,5").unwrap(), Import { smooth: 0, ..import.clone() });
+        assert_eq!(parse_spec(&spec_text(&crate::spec::Spec { import: import.clone(), ..crate::spec::Spec::default() })).unwrap().import, import);
+        assert_eq!(read("none").unwrap(), Import { colours: USUAL_COLOURS, ..Import::default() });
         // a name alone is the mesh as the editor opens it: a PLY file with z up, the others with y
-        assert_eq!((Import::read("0123456789abcdef.ply").unwrap().up, Import::read("0123456789abcdef.obj").unwrap().up, Import::read("0123456789abcdef.ply,y").unwrap().up), (Up::Z, Up::Y, Up::Y));
-        assert_eq!(Import::read("none,z,smoothed,99999,99999").unwrap(), Import { up: Up::Z, loose: MOST_LOOSE, colours: MOST_COLOURS, ..Import::default() });
-        assert!(matches!(Import::read("../../secret.glb"), Err(MeshError::NotAnImport { .. })));
-        for bad in ["none,w", "none,y,round", "none,y,blocks,many", "none,y,blocks,1,2,3,4"] {
-            assert!(matches!(Import::read(bad), Err(MeshError::Malformed { .. })), "{bad}");
-        }
+        assert_eq!((read("0123456789abcdef.ply").unwrap().up, read("0123456789abcdef.obj").unwrap().up, read("0123456789abcdef.ply,y").unwrap().up), (Up::Z, Up::Y, Up::Y));
+        assert_eq!(read("none,z,smoothed,99999,99999").unwrap(), Import { up: Up::Z, loose: MOST_LOOSE, colours: MOST_COLOURS, ..Import::default() });
+        assert!(matches!(read("../../secret.glb"), Err(ReadError::Mesh { error: MeshError::NotAnImport { .. }, .. })));
+        assert!(matches!(read("none,w"), Err(ReadError::UnknownWord { field: "up", .. })) && matches!(read("none,y,round"), Err(ReadError::UnknownWord { field: "fitter", .. })));
+        assert!(matches!(read("none,y,blocks,many"), Err(ReadError::NotA { field: "loose", .. })) && matches!(read("none,y,blocks,1,2,3,4"), Err(ReadError::WrongCount { .. })));
     }
 
     #[test]

@@ -102,7 +102,7 @@ A report has these sections:
 In a section drawing, `#` is brick and form, `O` is brick outside the form,
 `!` is form with no brick, and `.` is neither.
 
-`core/src/report.rs` documents the format.
+`core/src/report.rs` documents the format. The `[spec]` section is a form's save text, written and read by `core/src/report/text.rs`.
 
 ## The grid-at-an-angle trial
 
@@ -141,6 +141,8 @@ core/src/
   blend.rs        joined forms fitted as one solid where they meet
   par.rs          sharing work out over threads
   report.rs       measuring a fit; the report format
+  report/         a form's save text: text.rs (spec_text and parse_spec), fields.rs (each comma setting
+                  listed once, for writing, reading and naming), error.rs (ReadError, what reading can fail with)
   surface.rs      the surface survey and section drawings
 editor/src/
   lib.rs          the frame loop: events, fit, draw
