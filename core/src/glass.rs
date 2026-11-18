@@ -100,8 +100,6 @@ pub struct Glass {
     /// windows of so many corners has fewer (see [`tiling::corners_used`]).
     /// Other forms take no notice of it.
     pub corners: i32,
-    /// How see-through the panes are, 0 to 100 percent (see [`intensity`]).
-    pub clear: i32,
     /// How the frame is built (see [`Bars`]).
     pub bars: Bars,
     /// Whether a glass box's bottom face is solid frame, as a greenhouse
@@ -193,14 +191,15 @@ impl Glass {
     /// How a form is glazed when glass is first chosen. Panes 16 each way,
     /// a little over half the 30 by 18 of the user's greenhouse, so that a
     /// dome of radius 30 has some forty of them; posts and rails 2 wide;
-    /// hexagons; and 80% see-through.
-    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, clear: 80, bars: Bars::Blocks, floor: false };
+    /// and hexagons. How see-through the panes are is not a setting of the
+    /// glass but the alpha of the panes' colour (see [`intensity`]).
+    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, bars: Bars::Blocks, floor: false };
 
     /// Each setting brought within what it may be.
     pub fn clamped(self) -> Glass {
         let pane = |v: i32| v.clamp(LEAST_PANE, MOST_PANE);
         let bar = |v: i32| v.clamp(LEAST_FRAME, MOST_FRAME);
-        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: corners(self.corners), clear: self.clear.clamp(0, 100), bars: self.bars, floor: self.floor }
+        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: corners(self.corners), bars: self.bars, floor: self.floor }
     }
 }
 
@@ -217,19 +216,38 @@ pub fn corners(asked: i32) -> i32 {
 /// `material_intensity`), and what it does to glass is written nowhere
 /// the editor's authors have found. The user, who has seen it in the game,
 /// says 0 is fully opaque and 10 fully transparent (2026-11-18): `true`.
-/// This one constant turns the slider round if that is ever found to be
-/// otherwise, and the test `transparency_maps_to_intensity` says which way
-/// it runs.
+/// This one constant turns the scale round if that is ever found to be
+/// otherwise, and the test `alpha_maps_to_intensity` says which way it
+/// runs.
 pub const CLEARER_AT_HIGHER: bool = true;
 
-/// The intensity a pane's glass is written with for a transparency of
-/// `clear` percent: the nearest tenth, counted from the clear end. With
-/// [`CLEARER_AT_HIGHER`] true, 100% is 10, 80% is 8 and 0% is 0.
-pub fn intensity(clear: i32) -> u8 {
-    let clear = clear.clamp(0, 100);
-    let towards = if CLEARER_AT_HIGHER { clear } else { 100 - clear };
-    // (whole numbers, halves rounded up: 75% is 8 and not 7.5)
-    ((towards + 5) / 10) as u8
+/// How clear the game's glass is for a colour of `alpha` (of 255), in
+/// tenths: 0 opaque, 10 wholly clear. It is the nearest tenth of how far
+/// the alpha is below opaque, so 255 is 0, the panes' usual 51 is 8 and 0
+/// is 10. These are the game's eleven steps, and the editor draws them too.
+///
+/// A brick's colour in the game is red, green and blue alone. What makes
+/// it see-through is its material, glass, at an intensity of 0 to 10, so
+/// an alpha is written as that material at that intensity (see
+/// [`intensity`]), and the 256 alphas fall into eleven steps. Alphas from
+/// 243 to 254 round to the first step, glass that is not seen through.
+/// Such a brick is still written as glass and not as plastic: an alpha
+/// below 255 says the colour is meant to be seen through (the user,
+/// 2026-11-18), and glass at 0 still has the glass's shine, so the alpha
+/// changes how the brick looks. Plastic there would make those twelve
+/// alphas the same as 255.
+pub fn tenths_clear(alpha: u8) -> u8 {
+    // (rounded to the nearest; no alpha lies on a half)
+    (((255 - alpha as u32) * 10 + 127) / 255) as u8
+}
+
+/// The intensity the game's glass is written with for a colour of
+/// `alpha`: [`tenths_clear`], counted from whichever end
+/// [`CLEARER_AT_HIGHER`] says is clear. With it true, 255 is 0, 51 is 8
+/// and 0 is 10.
+pub fn intensity(alpha: u8) -> u8 {
+    let clear = tenths_clear(alpha);
+    if CLEARER_AT_HIGHER { clear } else { 10 - clear }
 }
 
 /// Whether a form is one glass is laid on: a sphere (a dome, a segment),

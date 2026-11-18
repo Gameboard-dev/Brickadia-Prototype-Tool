@@ -557,7 +557,6 @@ is the space between two rails.
 | **Post width** | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | **Rail width** | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | **Corners per window** | the most corners a dome's windows have: 3 (triangles), 5 (pentagons), 6 (hexagons with twelve pentagons) or 8 (octagons with squares). The slider steps through these four alone. A smaller dome has fewer, and the panel says how many are used. |
-| **Transparency** | how see-through the glass is, from 0% opaque to 100% clear. The panes are the game's Glass material at an intensity of a tenth of this: 80% is 8. |
 | **Frame** | **Blocks**, the form's own microbricks; or **Poles**, poles on grids of their own at the bars' angles, which is designed and not built yet, and is laid as blocks |
 | **Solid floor** | on a glass box, makes the bottom face solid frame to stand on, as a greenhouse stands on solid ground. Unticked, the usual, all six faces are glass. A box glazed as one window has no floor, and the tick is greyed. |
 
@@ -570,8 +569,12 @@ wide. About a cell's middle, which is where a circle's point usually is,
 that is an odd width, so a width of 2 asked there is built 3.
 
 Glass comes in its own sets of colours: the first colour is the frame
-and the second the glass. The editor draws the glass seen through, more
-faintly the clearer it is. Glass is laid at single microbricks whatever
+and the second the glass. How see-through the panes are is the alpha of
+the second colour (see [Transparency](#transparency)), which starts at 51 of 255,
+eight tenths clear, the game's intensity 8. The panes are the game's
+Glass material whatever their alpha, and at 255 they are glass that is
+not seen through. The editor draws the panes seen through, more faintly
+the clearer they are. Glass is laid at single microbricks whatever
 **Brick size** and **Brick budget** say, because a bar one or two
 microbricks wide has no coarser form. A dome of radius 30 is about 2,600
 bricks and one of radius 60 about 10,700, each built in under a tenth of
@@ -1184,6 +1187,37 @@ form of any size: a cube 20 microbricks tall blended through three colours
 changes colour every few microbricks up it, where it would otherwise be one
 brick of one colour. The cuts add bricks. A sloped brick whose slope runs
 along the axis cannot be cut into the same shape, and keeps one colour.
+
+### Transparency
+
+The colour wheel sets each colour's alpha as well as its hue, from 255,
+opaque, to 0, wholly clear. A brick in the game has no alpha of its own.
+Its colour is red, green and blue, and only its material makes it
+see-through, so a brick whose colour has an alpha under 255 is written to
+the game in its Glass material. The material's intensity runs from 0
+(opaque) to 10 (clear), and the alpha is rounded to the nearest of these
+eleven steps: an alpha of 128 is 5, and 51 is 8. Alphas from 243 to 254
+round to 0, glass that is not seen through. Such a brick is still glass
+and has the glass's shine, so an alpha just under 255 still changes how
+it looks. At 255 a brick is plastic, or whatever its kind is written as
+(a pond's water, a lamp's glow). Water or a lamp given an alpha is glass
+at the alpha's intensity, and still lets the player walk through it or
+still carries its light.
+
+A blend fades the alpha along with the hue, so a form can run from solid
+to clear, and a brick is cut where only the alpha changes. Stripes and a
+pattern give each brick one of the colours, with that colour's own alpha.
+
+The editor draws a brick of alpha under 255 seen through, at the game's
+step for it, so a brick of alpha 250 looks nearly solid and one of 0
+faint. Such a brick casts no shadow, and a click on it takes hold of its
+form. A pond's water is drawn seen through whatever its alpha, because
+the game's water is glass whatever its colour.
+
+A save keeps a colour's alpha as a fourth number only when it is under
+255, so a save whose colours are all opaque reads as it did before
+colours had an alpha. Over MCP a colour is `#rrggbb`, or `#rrggbbaa` with
+an alpha (see [mcp.md](mcp.md)).
 
 ## Fit and brick count
 

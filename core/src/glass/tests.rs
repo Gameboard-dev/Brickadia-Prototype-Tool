@@ -525,11 +525,12 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, clear: 35, bars: Bars::Poles, floor: true }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, clear: 0, bars: Bars::Blocks, floor: false }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{},{frame},{}\n", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.clear, glass.floor as u8)), "{text}");
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -537,30 +538,42 @@ fn glass_is_saved_and_read_back() {
     assert_eq!(parse_spec("glass = none").unwrap().glass, None);
     // left out, a value is as glass starts out; past its range, it is held to it
     assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 1,200,9,0,1,150").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, clear: 100, bars: Bars::Blocks, floor: false }));
-    assert_eq!(parse_spec("glass = 16,16,2,2,9,80,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 16,16,2,2,6,80,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::USUAL }));
+    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }));
+    assert_eq!(parse_spec("glass = 16,16,2,2,9,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
+    assert_eq!(parse_spec("glass = 16,16,2,2,6,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::USUAL }));
     // corners of 4 and 7, which the slider no longer offers, are refused, and the message says what may be
     for corners in [4, 7] {
-        let refused = parse_spec(&format!("glass = 16,16,2,2,{corners},80")).unwrap_err().to_string();
+        let refused = parse_spec(&format!("glass = 16,16,2,2,{corners}")).unwrap_err().to_string();
         assert!(refused.contains(&format!("corners is `{corners}`")) && refused.contains("`3`, `5`, `6` or `8`"), "{refused}");
     }
-    assert!(parse_spec("glass = 16,16,2,2,6,80,beams").is_err() && parse_spec("glass = 16,16,2,2,6,80,blocks,yes").is_err() && parse_spec("glass = 16,16,2,2,6,80,blocks,1,1").is_err() && parse_spec("glass = clear").is_err());
+    assert!(parse_spec("glass = 16,16,2,2,6,beams").is_err() && parse_spec("glass = 16,16,2,2,6,blocks,yes").is_err() && parse_spec("glass = 16,16,2,2,6,blocks,1,1").is_err() && parse_spec("glass = clear").is_err());
+    // A save from when the glass had a transparency, its sixth value
+    // (2026-11-18, before it became the panes' alpha), is refused with a
+    // message and not read as other glass: the number is no frame, and
+    // with the frame and floor after it there is one value too many.
+    for old in ["glass = 16,16,2,2,6,80", "glass = 16,16,2,2,6,80,blocks", "glass = 16,16,2,2,6,80,blocks,0"] {
+        let refused = parse_spec(old).unwrap_err().to_string();
+        assert!(refused.contains("glass"), "{old}: {refused}");
+    }
 }
 
 #[test]
-fn transparency_maps_to_intensity() {
-    // the nearest tenth, from the clear end, whichever end that is
-    for clear in -5..=105 {
-        let c = clear.clamp(0, 100);
-        assert_eq!(intensity(clear) as i32, ((if CLEARER_AT_HIGHER { c } else { 100 - c }) + 5) / 10, "{clear}%");
+fn alpha_maps_to_intensity() {
+    // the nearest tenth of the way from opaque to clear, whichever end of the game's scale is clear
+    for alpha in 0..=255u8 {
+        let clear = ((255.0 - alpha as f64) / 255.0 * 10.0).round() as u8;
+        assert_eq!(tenths_clear(alpha), clear, "alpha {alpha}");
+        assert_eq!(intensity(alpha), if CLEARER_AT_HIGHER { clear } else { 10 - clear }, "alpha {alpha}");
     }
-    // as the user has it: 0 is opaque and 10 clear, so 100% is 10 and the usual 80% is 8
+    // eleven steps, each reached
+    let steps: std::collections::HashSet<u8> = (0..=255u8).map(tenths_clear).collect();
+    assert_eq!(steps.len(), 11);
+    // as the user has it: 0 is opaque and 10 clear, so opaque is 0, the panes' usual 51 is 8 and none at all is 10;
+    // and the alphas just under opaque are the first step, glass that is not seen through
     if CLEARER_AT_HIGHER {
-        for (clear, written) in [(100, 10), (80, 8), (75, 8), (50, 5), (24, 2), (0, 0)] {
-            assert_eq!(intensity(clear), written, "{clear}%");
+        for (alpha, written) in [(255, 0), (254, 0), (243, 0), (242, 1), (128, 5), (51, 8), (0, 10)] {
+            assert_eq!(intensity(alpha), written, "alpha {alpha}");
         }
-        assert_eq!(intensity(Glass::USUAL.clear), 8);
     }
 }
 

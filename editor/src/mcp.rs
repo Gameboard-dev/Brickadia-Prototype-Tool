@@ -552,6 +552,20 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     crate::store::read_form(&text)
 }
 
+/// A colour as MCP writes it: `#rrggbb` when it is opaque, as before
+/// colours had an alpha, and `#rrggbbaa` when it is not, the alpha last
+/// as CSS writes it (https://www.w3.org/TR/css-color-4/#hex-notation).
+fn hex_of(c: &crate::paint::Rgba) -> String {
+    if c[3] < crate::paint::OPAQUE { format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]) } else { format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) }
+}
+
+/// The reverse of [`hex_of`]: `#rrggbb`, opaque, or `#rrggbbaa`.
+fn colour_of_hex(text: &str) -> Option<crate::paint::Rgba> {
+    let hex = text.strip_prefix('#').filter(|s| matches!(s.len(), 6 | 8) && s.is_ascii())?;
+    let parts: Vec<u8> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).ok()).collect::<Option<_>>()?;
+    Some([parts[0], parts[1], parts[2], parts.get(3).copied().unwrap_or(crate::paint::OPAQUE)])
+}
+
 /// A form's colouring with `changes` made to it.
 fn recoloured(paint: &Paint, changes: &Value) -> Result<Paint, String> {
     let mut paint = paint.clone();
@@ -561,17 +575,7 @@ fn recoloured(paint: &Paint, changes: &Value) -> Result<Paint, String> {
             "mode" => paint.mode = Mode::ALL.into_iter().find(|m| Some(m.word()) == value.as_str()).ok_or("mode is one, blend, stripes or pattern")?,
             "colours" => {
                 let colours = value.as_array().filter(|c| (1..=crate::paint::MOST_COLOURS).contains(&c.len())).ok_or("colours is a list of one to 32 colours")?;
-                paint.colours = colours
-                    .iter()
-                    .map(|c| {
-                        let hex = c.as_str().and_then(|s| s.strip_prefix('#')).filter(|s| s.len() == 6 && s.is_ascii())?;
-                        Some([0, 2, 4].map(|at| u8::from_str_radix(&hex[at..at + 2], 16).ok()))
-                    })
-                    .map(|c| match c {
-                        Some([Some(r), Some(g), Some(b)]) => Ok([r, g, b]),
-                        _ => Err("a colour is written #rrggbb".to_string()),
-                    })
-                    .collect::<Result<_, _>>()?;
+                paint.colours = colours.iter().map(|c| c.as_str().and_then(colour_of_hex).ok_or("a colour is written #rrggbb, or #rrggbbaa with its alpha")).collect::<Result<_, _>>()?;
             }
             "runs_along" => paint.axis = ["x", "y", "z"].iter().position(|a| Some(*a) == value.as_str()).ok_or("runs_along is x, y or z")?,
             "stripe_width" => paint.width = value.as_i64().filter(|w| (1..=1000).contains(w)).ok_or("stripe_width is a whole number from 1 to 1000")? as i32,
@@ -686,7 +690,7 @@ fn workspace(state: &State) -> Value {
                 "grid_degrees": degrees_from_grid(spec.grid),
                 "colour": {
                     "mode": paint.mode.word(),
-                    "colours": paint.colours.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect::<Vec<_>>(),
+                    "colours": paint.colours.iter().map(hex_of).collect::<Vec<_>>(),
                     "runs_along": (["x", "y", "z"][paint.axis.min(2)]),
                     "stripe_width": paint.width,
                 },
@@ -1165,6 +1169,10 @@ mod tests {
         assert_eq!((forms[0]["settings"]["form"].as_str(), forms[0]["settings"]["radius"].as_str()), (Some("sphere"), Some("9.5")));
         assert_eq!(forms[0]["place"], json!([20.0, 0.0, 3.5]));
         assert_eq!(forms[0]["colour"]["colours"], json!(["#ff0000", "#0000ff"]));
+        // with an alpha: taken as #rrggbbaa and told back the same, and opaque told back as #rrggbb however it was given
+        let clear = said(apply(&mut state, "update_form", &json!({ "index": 0, "colour": { "colours": ["#ff0000ff", "#0000ff33", "#00ff0000"] } }), || 0.0).unwrap());
+        assert_eq!((clear["forms"][0]["colour"]["colours"].clone(), state.paint.colours.clone()), (json!(["#ff0000", "#0000ff33", "#00ff0000"]), vec![[255, 0, 0, 255], [0, 0, 255, 51], [0, 255, 0, 0]]));
+        apply(&mut state, "update_form", &json!({ "index": 0, "colour": { "colours": ["#ff0000", "#0000ff"] } }), || 0.0).unwrap();
         assert!(forms[0]["bricks"].as_u64().unwrap() > 50 && forms[0]["discrepancy_percent"].as_f64().unwrap() < 10.0);
         assert_eq!(state.spec.radius, 9.5);
 
@@ -1195,6 +1203,9 @@ mod tests {
             json!({ "index": 0, "settings": { "points": "1,2,3\nradius = 5" } }),
             json!({ "index": 7, "settings": { "radius": 5 } }),
             json!({ "index": 0, "colour": { "colours": ["red"] } }),
+            json!({ "index": 0, "colour": { "colours": ["#ff00ff0"] } }),
+            json!({ "index": 0, "colour": { "colours": ["#ff00ff0g"] } }),
+            json!({ "index": 0, "colour": { "colours": ["#ff00ff0000"] } }),
             json!({ "index": 0, "colour": { "colours": [] } }),
             json!({ "index": 0, "place": [1e12, 0, 0] }),
             json!({ "index": 0, "settings": { "grid_degrees": [1, 2] } }),
@@ -1355,7 +1366,7 @@ mod tests {
         assert!(state.forms()[0].0.maze.path && state.forms()[0].1.colours.len() == 16 && state.painted().iter().filter(|b| b.1.is_some_and(|c| stones.contains(&c))).count() > 50);
         // colours given are kept
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "grid,4" }, "colour": { "mode": "pattern", "colours": ["#101010", "#f0f0f0", "#ff0000"] } }), || 0.0).unwrap();
-        assert_eq!(state.forms()[0].1.colours, vec![[16, 16, 16], [240, 240, 240], [255, 0, 0]]);
+        assert_eq!(state.forms()[0].1.colours, vec![[16, 16, 16, 255], [240, 240, 240, 255], [255, 0, 0, 255]]);
         // what is no maze is refused; numbers out of range are brought within it; and one too large or too narrow is refused with the workspace as it was
         for bad in [json!("hexagons"), json!("theta,minus one"), json!("theta,1,2,3,4,5,6,1,0,0,0"), json!(""), json!("theta\nradius = 900")] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": bad } }), || 0.0).is_err(), "{bad} was accepted");
@@ -1378,7 +1389,7 @@ mod tests {
         // by its kind alone it is a red rose facing up, at its usual size
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "flower" } }), || 0.0).unwrap());
         assert_eq!((state.spec.tree, state.spec.radius, state.spec.rise), (Tree::of(Kind::Flower), Tree::usual_size(Kind::Flower).1, Some(Tree::usual_size(Kind::Flower).0)));
-        assert_eq!((added["forms"][0]["settings"]["bloom"].as_str(), state.paint.colours.as_slice()), (Some("rose,0,0,0,0"), crate::paint::palette("flower")));
+        assert_eq!((added["forms"][0]["settings"]["bloom"].as_str(), state.paint.colours.as_slice()), (Some("rose,0,0,0,0"), crate::paint::palette("flower").as_slice()));
         let upright = state.built.bricks.clone();
         // which flower and how it lies, given beside the kind in either order of the two, and alone afterwards
         let lying = Bloom { flower: Flower::WaterLily, tilt: 60, turn: 45, stem: true, fallen: true };
@@ -1414,20 +1425,34 @@ mod tests {
         let mut state = State::new();
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
-        let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8, 60] } }), || 0.0).unwrap());
-        assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, clear: 60, bars: brickloft_core::glass::Bars::Blocks, floor: false }));
-        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("12,20,2,3,8,60,blocks,0"), Mode::Pattern, crate::paint::palette("glass")));
+        let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8] } }), || 0.0).unwrap());
+        assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, bars: brickloft_core::glass::Bars::Blocks, floor: false }));
+        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0"), Mode::Pattern, crate::paint::palette("glass")));
         // a dome of radius 20 is too small for octagons, and the windows it has are told back
         assert_eq!(added["forms"][0]["glass_corners_used"].as_i64(), Some(6));
-        // its glass drawn seen through, in the glass's colour
-        assert_eq!(state.waters()[0].map(|w| w.0), Some(crate::paint::palette("glass")[1]));
+        // its panes are as clear as their colour's alpha, told back as #rrggbbaa, and drawn seen through in their colour
+        let pane = crate::paint::palette("glass")[PANE as usize];
+        assert_eq!((pane[3], added["forms"][0]["colour"]["colours"][1].as_str()), (crate::paint::PANE_ALPHA, Some(hex_of(&pane).as_str())));
+        assert!(hex_of(&pane).ends_with("33"));
         assert!(state.built.shades.contains(&PANE) && state.built.shades.len() == state.built.bricks.len());
+        let waters = state.waters();
+        let drawn: Vec<Option<crate::paint::Rgba>> = state.painted().iter().map(|b| crate::state::seen_through(&waters, b.1, b.2)).collect();
+        assert!(state.built.shades.iter().zip(&drawn).all(|(s, d)| (*s == PANE) == d.is_some()), "a pane drawn solid, or a frame seen through");
+        assert!(drawn.iter().flatten().all(|d| *d == [pane[0], pane[1], pane[2], crate::paint::drawn_alpha(crate::paint::PANE_ALPHA)]));
+        // given more alpha, the panes are written to the game as less clear glass
+        apply(&mut state, "update_form", &json!({ "index": 0, "colour": { "colours": ["#3d3d40", "#eae0d6cc"] } }), || 0.0).unwrap();
+        assert_eq!(state.paint.colours[PANE as usize][3], 0xcc);
+        // (and back in glass's own colours, which the glass taken off below takes with it)
+        let own: Vec<String> = crate::paint::palette("glass").iter().map(hex_of).collect();
+        apply(&mut state, "update_form", &json!({ "index": 0, "colour": { "colours": own } }), || 0.0).unwrap();
+        // a glass with the transparency it once had, a sixth number, is refused
+        assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, 80] } }), || 0.0).is_err());
         // the first few values alone, the rest as glass starts out
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [24] } }), || 0.0).unwrap();
         assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::USUAL }));
-        // a glass box's solid floor, the eighth value, 1 or 0
-        let floored = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, 80, "blocks", 1] } }), || 0.0).unwrap());
-        assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::USUAL }), Some("16,16,2,2,6,80,blocks,1")));
+        // a glass box's solid floor, the seventh value, 1 or 0
+        let floored = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 1] } }), || 0.0).unwrap());
+        assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::USUAL }), Some("16,16,2,2,6,blocks,1")));
         // taken off, it is the plain dome in the plain colour
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "none" } }), || 0.0).unwrap();
         assert_eq!((state.forms()[0].0.glass, state.forms()[0].1.mode), (None, Mode::Solid));
@@ -1447,14 +1472,14 @@ mod tests {
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch pointed", "points": feet, "thick": 10, "depth": 12, "hedge": true, "tree": "hedge,3,80,5,40,1" } }), || 0.0).unwrap());
         assert!(state.spec.hedge && state.spec.hedged());
         assert_eq!(state.spec.tree, Tree { seed: 3, fullness: 80, bend: 40, extras: true, ..Tree::of(Kind::Hedge) });
-        assert_eq!((added["forms"][0]["settings"]["hedge"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("true"), Mode::Pattern, crate::paint::palette("hedge")));
+        assert_eq!((added["forms"][0]["settings"]["hedge"].as_str(), state.paint.mode, state.paint.colours.as_slice()), (Some("true"), Mode::Pattern, crate::paint::palette("hedge").as_slice()));
         let hedge = state.built.bricks.len();
         assert!(hedge > 2000 && state.built.shades.len() == hedge, "{hedge} bricks");
         // taken off, it is the plain arch; put back on a plain arch, it is hedge in a hedge's colours again
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "hedge": false }, "colour": { "mode": "one", "colours": ["#808080"] } }), || 0.0).unwrap();
         assert!(!state.forms()[0].0.hedge && state.built.bricks.len() < 400, "{} bricks", state.built.bricks.len());
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "hedge": true } }), || 0.0).unwrap();
-        assert_eq!((state.built.bricks.len(), state.forms()[0].1.colours.as_slice()), (hedge, crate::paint::palette("hedge")));
+        assert_eq!((state.built.bricks.len(), state.forms()[0].1.colours.as_slice()), (hedge, crate::paint::palette("hedge").as_slice()));
         // one step back is the plain arch, and forward again the hedge
         assert!(state.undo() && !state.forms()[0].0.hedge);
         assert!(state.redo() && state.forms()[0].0.hedge);
@@ -1483,7 +1508,7 @@ mod tests {
         assert_eq!(state.spec.tree, Tree { seed: 3, ..Tree::of(Kind::Palm) }, "the settings not given are not the kind's own");
         assert!(state.built.bricks.len() > 5000 && state.built.shades.len() == state.built.bricks.len(), "{} bricks", state.built.bricks.len());
         // in the palm's colours, as the pattern has them, and told so
-        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("palm")));
+        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("palm").as_slice()));
         assert_eq!(added["forms"][0]["colour"]["mode"], "pattern");
         assert_eq!(added["forms"][0]["settings"]["tree"], "palm,3,60,20,45,0,100,0,0,0,1,80");
         // every brick is painted the colour of its part: trunk and leaves both
@@ -1510,7 +1535,7 @@ mod tests {
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "arch round", "points": [[0.5, 0.5, 0.5], [9.5, 0.5, 0.5]], "radius": 8, "rise": "natural" } }), || 0.0).unwrap();
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "tree", "tree": name, "radius": Tree::usual_size(kind).1 / 2.0, "rise": Tree::usual_size(kind).0 / 2.0, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
             let (spec, paint, _) = &state.forms()[0];
-            assert_eq!((spec.form, spec.tree, paint.colours.as_slice()), (brickloft_core::spec::Form::Tree, Tree::of(kind), crate::paint::palette(name)), "{name}");
+            assert_eq!((spec.form, spec.tree, paint.colours.as_slice()), (brickloft_core::spec::Form::Tree, Tree::of(kind), crate::paint::palette(name).as_slice()), "{name}");
         }
         // a plant made an arch again goes back to the plain colour, as the panel's Form list leaves it
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "arch round", "points": [[0.5, 0.5, 0.5], [9.5, 0.5, 0.5]], "radius": 8, "rise": "natural" } }), || 0.0).unwrap();
@@ -1712,12 +1737,12 @@ mod tests {
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "fill": true, "mosaic": ["planks", 2, 0, 0, 1] } }), || 0.0).unwrap();
         assert!(state.built.bricks.len() > 20 && state.built.bricks.iter().all(|b| (b.min[2], b.ext[2]) == (0, 2)));
         // in the planks' colours, as `add_form` and the panel give a mosaic: in one colour it does not show (it kept its one colour)
-        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (crate::paint::Mode::Pattern, crate::paint::palette("planks")));
+        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (crate::paint::Mode::Pattern, crate::paint::palette("planks").as_slice()));
         // and a change that leaves the mosaic as it was leaves the colours, as do colours of the caller's own
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["planks", 3, 0, 0, 7] } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours, crate::paint::palette("planks"));
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["bricks", 2, 0, 0, 1] }, "colour": { "mode": "pattern", "colours": ["#101010", "#f0f0f0"] } }), || 0.0).unwrap();
-        assert_eq!(state.paint.colours, vec![[16, 16, 16], [240, 240, 240]]);
+        assert_eq!(state.paint.colours, vec![[16, 16, 16, 255], [240, 240, 240, 255]]);
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "mosaic": ["planks", 2, 0, 0, 1] } }), || 0.0).unwrap();
         // its one point is its middle
         apply(&mut state, "move_point", &json!({ "index": 0, "point": 0, "to": [10, 0, 1] }), || 0.0).unwrap();
@@ -1749,7 +1774,7 @@ mod tests {
         assert_eq!((added["forms"][0]["settings"]["form"].as_str(), added["forms"][0]["settings"]["furniture"].as_str()), (Some("furniture"), Some("bookcase,1,2,0,11,34,3,1,1,85,0,0,0,0,1")));
         assert_eq!((state.spec.form, state.spec.furniture, state.others.len()), (brickloft_core::spec::Form::Furniture, Furniture::of(Kind::Bookcase), 1));
         assert_eq!(low_high(&state), ([-18, -5, 0], [18, 5, 60]));
-        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("bookcase")));
+        assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("bookcase").as_slice()));
         assert!(state.built.error == 0.0 && state.built.shades.len() == state.built.bricks.len() && books(&state) > 40);
         // resized as a cube is, by half a side and a stretch, and its settings given as a list: 80 by 8 by 48, bare
         let wide = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "furniture": ["bookcase", 7, 1, 4, 9, 0, 0, 0, 0, 0], "radius": 4, "stretch": [10, 1, 6], "points": [[0, 0, 24]] } }), || 0.0).unwrap());
@@ -1757,7 +1782,7 @@ mod tests {
         assert_eq!(low_high(&state), ([-40, -4, 0], [40, 4, 48]));
         // two sides, a top, a bottom and four shelves, each one brick
         assert_eq!((state.built.bricks.len(), books(&state), state.built.error), (8, 0, 0.0));
-        assert_eq!(state.paint.colours.as_slice(), crate::paint::palette("bookcase"), "update_form recoloured a form it was not asked to");
+        assert_eq!(state.paint.colours.as_slice(), crate::paint::palette("bookcase").as_slice(), "update_form recoloured a form it was not asked to");
         // filled, by the kind and the settings up to the one wanted; the same seed is the same books, and another seed others
         let fill = json!({ "index": 0, "settings": { "furniture": "bookcase,7,1,4,9,0,0,0,0,100" } });
         apply(&mut state, "update_form", &fill, || 0.0).unwrap();
@@ -1781,7 +1806,7 @@ mod tests {
         // a form changed into furniture comes in the furniture's colours, and keeps the colours asked for with the change
         apply(&mut state, "update_form", &json!({ "index": 1, "settings": { "form": "furniture", "radius": 5, "stretch": [2, 1, 3], "points": [[0, 0, 15]] } }), || 0.0).unwrap();
         let (spec, paint, _) = &state.forms()[1];
-        assert_eq!((spec.form, paint.mode, paint.colours.as_slice()), (brickloft_core::spec::Form::Furniture, Mode::Pattern, crate::paint::palette("bookcase")));
+        assert_eq!((spec.form, paint.mode, paint.colours.as_slice()), (brickloft_core::spec::Form::Furniture, Mode::Pattern, crate::paint::palette("bookcase").as_slice()));
         apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": "bookcase,2" }, "colour": { "mode": "pattern", "colours": ["#ffffff", "#dddddd", "#ff0000", "#00ff00", "#0000ff"] } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours.len(), 5);
     }
@@ -1800,7 +1825,7 @@ mod tests {
             let (low, high) = ([0, 1, 2].map(|k| b.iter().map(|b| b.min[k]).min().unwrap()), [0, 1, 2].map(|k| b.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap()));
             // (on the floor, or for what hangs with its top where its box's is)
             assert!((low[2] == 0 || high[2] == h) && (0..3).all(|k| high[k] - low[k] <= [w, d, h][k]) && high[2] - low[2] >= h / 2, "{name}: from {low:?} to {high:?}");
-            assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::furniture_paint(&state.spec.furniture)), "{name}");
+            assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::furniture_paint(&state.spec.furniture).as_slice()), "{name}");
             assert!(state.built.shades.len() == state.built.bricks.len() && added["forms"][0]["settings"]["furniture"].as_str().unwrap().starts_with(name), "{name}");
             // its seed and its own settings are the values after the bookcase's ten, and are read back as they were sent
             let sent = json!([name, 5, 2, 0, 11, 34, 3, 1, 1, 40, 2, 3, 1, 1, 0]);
@@ -1813,7 +1838,7 @@ mod tests {
         }
         // a style word (styles are gone), a kind that is none or was removed, and a value too many are refused, and leave the workspace as it was
         apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": "sofa,3" } }), || 0.0).unwrap();
-        assert_eq!(state.paint.colours.as_slice(), crate::paint::furniture_paint(&state.spec.furniture));
+        assert_eq!(state.paint.colours.as_slice(), crate::paint::furniture_paint(&state.spec.furniture).as_slice());
         let now = state.forms();
         for bad in ["sofa,3,2,0,11,34,3,1,1,85,random", "hammock", "armchair", "stool", "sofa,3,2,0,11,34,3,1,1,85,1,1,1,1,1,1", "sofa,3,2,0,11,34,3,1,1,85,many"] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "furniture": bad } }), || 0.0).is_err(), "{bad} was taken");

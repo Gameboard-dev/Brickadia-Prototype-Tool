@@ -4,6 +4,11 @@
 //! each takes the colour for where its centre lies. A smooth blend picks from
 //! a few steps between the colours. A pattern's bricks are coloured by the
 //! numbers the pattern gives them.
+//!
+//! A colour carries an alpha, how opaque it is (see [`Rgba`]). The game's
+//! bricks are red, green and blue alone, and a colour less than opaque is
+//! written as the game's glass (see `brz`), so the alpha is how
+//! see-through the brick is.
 
 use brickloft_core::shapes::CellBrick;
 
@@ -46,16 +51,70 @@ impl Mode {
     }
 }
 
+/// A colour: red, green and blue as sRGB bytes, then its alpha, how
+/// opaque it is, of 255. The alpha is not multiplied into the rest, so a
+/// pane keeps its tint however clear it is made; that is the form the
+/// game takes the colour in, and the form egui's colour picker edits
+/// (`Hsva::to_srgba_unmultiplied`).
+///
+/// The user asked for colours with alpha, so that a colour can be seen
+/// through and a blend fades as well as changing hue (2026-11-18). The
+/// alpha is the fourth byte of an array and not a field of a struct of
+/// its own: an array of four is `Copy`, `Eq` and `Hash` as it stands, a
+/// blend runs over its four parts by index as it ran over three, and
+/// nothing about a colour needs guarding that a type would guard.
+pub type Rgba = [u8; 4];
+
+/// The alpha of a colour that is not seen through at all.
+pub const OPAQUE: u8 = 255;
+
+/// An opaque colour from its red, green and blue. The sets of colours
+/// below are written as these three, being opaque but for one pane.
+pub const fn opaque([r, g, b]: [u8; 3]) -> Rgba {
+    [r, g, b, OPAQUE]
+}
+
+/// A set of colours written as red, green and blue, all opaque.
+pub fn all_opaque(set: &[[u8; 3]]) -> Vec<Rgba> {
+    set.iter().map(|c| opaque(*c)).collect()
+}
+
+/// The alpha a glazed form's panes start in: 51 of 255, eight tenths of
+/// the way to clear, so that the game's glass is written at an intensity
+/// of 8 (see `brickloft_core::glass::intensity`). It is the 80% the
+/// Transparency slider of the Glass texture started at, before the slider
+/// was taken away and the panes' colour given the alpha in its place (the
+/// user, 2026-11-18).
+pub const PANE_ALPHA: u8 = 51;
+
+/// How solid the editor draws a brick of a colour of `alpha`, of 255: by
+/// the game's step of glass for it (see
+/// `brickloft_core::glass::tenths_clear`), from 225 for glass not seen
+/// through down to 25 for clear. Never 0, at which the brick would not be
+/// drawn at all.
+///
+/// It is the line the Glass texture's Transparency slider drew panes by,
+/// 25 and 2 more for each percent short of clear, taken in the game's
+/// tenths, so that a pane at the usual [`PANE_ALPHA`] looks as a pane at
+/// the usual 80% did: 65, about a quarter, through which what is behind is
+/// seen. The alpha itself, 51 there, would draw panes fainter than they
+/// were; and drawn by the eleven steps, the editor shows what the game
+/// will: a brick of alpha 250, which the game shows as glass not seen
+/// through, is not drawn half clear.
+pub fn drawn_alpha(alpha: u8) -> u8 {
+    25 + 20 * (10 - brickloft_core::glass::tenths_clear(alpha))
+}
+
 /// The colour a brick left to the player's own colour is drawn in, and
 /// written to the game in: the colour a form starts in. (Written out in
 /// three places before.)
-pub const UNPAINTED: [u8; 3] = [214, 208, 196];
+pub const UNPAINTED: Rgba = opaque([214, 208, 196]);
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Paint {
     pub mode: Mode,
-    /// the colours, as sRGB bytes: one to [`MOST_COLOURS`]
-    pub colours: Vec<[u8; 3]>,
+    /// the colours, one to [`MOST_COLOURS`]
+    pub colours: Vec<Rgba>,
     /// the direction a blend or stripes run in: 0, 1, 2 for x, y, z
     pub axis: usize,
     /// how wide a stripe is, in microbricks
@@ -64,7 +123,7 @@ pub struct Paint {
 
 impl Default for Paint {
     fn default() -> Self {
-        Paint { mode: Mode::Solid, colours: vec![UNPAINTED, [70, 110, 190]], axis: 2, width: 2 }
+        Paint { mode: Mode::Solid, colours: vec![UNPAINTED, opaque([70, 110, 190])], axis: 2, width: 2 }
     }
 }
 
@@ -102,7 +161,24 @@ pub const WOOD: [[u8; 3]; 8] = [[150, 104, 64], [133, 90, 54], [166, 118, 76], [
 ///
 /// In every set the first colour is the ground and the rest are for the
 /// pattern's features (see `brickloft_core::pattern::colour_of`).
-pub fn palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
+///
+/// Every colour is opaque but a glazed form's panes, which start at
+/// [`PANE_ALPHA`]. The sets are written as red, green and blue in
+/// [`opaque_palettes`] and given their alphas here: an alpha on each of
+/// some two thousand colours, nearly all 255, would make the table harder
+/// to read for the sake of one colour in it.
+pub fn palettes(style: &str) -> Vec<Vec<Rgba>> {
+    let mut sets: Vec<Vec<Rgba>> = opaque_palettes(style).iter().map(|set| all_opaque(set)).collect();
+    if style == "glass" {
+        for set in &mut sets {
+            set[brickloft_core::glass::PANE as usize][3] = PANE_ALPHA;
+        }
+    }
+    sets
+}
+
+/// The sets of colours of [`palettes`], as red, green and blue.
+fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
     match style {
         // a deep red ground; dark blue; teal; ivory; black and gold
         "rug" => &[
@@ -442,7 +518,7 @@ pub fn palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
 /// The colour the strip that marks a maze's way through starts in: a
 /// yellow that shows on brick red, stone grey, wood brown and hedge green
 /// alike.
-pub const WAY: [u8; 3] = [246, 204, 46];
+pub const WAY: Rgba = opaque([246, 204, 46]);
 
 /// The sets of colours a maze may be given, by the texture of its walls:
 /// `none` for plain walls, `hedge`, or a pattern's name.
@@ -457,15 +533,15 @@ pub const WAY: [u8; 3] = [246, 204, 46];
 /// footpath, numbered from `walls::PATH` (see [`path_colours`]). They are
 /// there whether the path is or not, so that ticking it brings no change
 /// of colours.
-pub fn maze_palettes(texture: &str) -> Vec<Vec<[u8; 3]>> {
+pub fn maze_palettes(texture: &str) -> Vec<Vec<Rgba>> {
     if texture == "none" {
         // pale stone on grey; sandstone; dark stone
-        return vec![vec![[128, 124, 116], [214, 208, 196], WAY], vec![[150, 126, 98], [214, 188, 144], WAY], vec![[96, 98, 104], [62, 64, 72], WAY]];
+        return [[[128, 124, 116], [214, 208, 196]], [[150, 126, 98], [214, 188, 144]], [[96, 98, 104], [62, 64, 72]]].iter().map(|set| all_opaque(set).into_iter().chain([WAY]).collect()).collect();
     }
     palettes(texture)
         .iter()
         .map(|set| {
-            let mut colours: Vec<[u8; 3]> = (0..USUAL_COLOURS as u8).map(|shade| set[brickloft_core::pattern::colour_of(shade, set.len())]).collect();
+            let mut colours: Vec<Rgba> = (0..USUAL_COLOURS as u8).map(|shade| set[brickloft_core::pattern::colour_of(shade, set.len())]).collect();
             colours[USUAL_COLOURS - 1] = WAY;
             if texture == "hedge" {
                 colours.extend(path_colours());
@@ -477,8 +553,8 @@ pub fn maze_palettes(texture: &str) -> Vec<Vec<[u8; 3]>> {
 
 /// The colours of a hedge maze's footpath: the stepping stones' first set,
 /// a stone's colour to each of its eight numbers.
-pub fn path_colours() -> [[u8; 3]; 8] {
-    let stones = palettes("stepping stones")[0];
+pub fn path_colours() -> [Rgba; 8] {
+    let stones = palette("stepping stones");
     std::array::from_fn(|n| stones[n % stones.len()])
 }
 
@@ -553,15 +629,15 @@ pub fn furniture_palette_names(kind: &str) -> &'static [&'static str] {
 /// The colours a piece of furniture starts in: of its sets, the one its
 /// seed picks (see `brickloft_core::furniture::Furniture::colour_pick`).
 /// A bookcase and a picture start in their first, as they always have.
-pub fn furniture_paint(f: &brickloft_core::furniture::Furniture) -> &'static [[u8; 3]] {
-    let sets = palettes(f.colours());
+pub fn furniture_paint(f: &brickloft_core::furniture::Furniture) -> Vec<Rgba> {
+    let mut sets = palettes(f.colours());
     let picked = if matches!(f.colours(), "furniture" | "pots") { ((f.colour_pick() * sets.len() as f64) as usize).min(sets.len() - 1) } else { 0 };
-    sets[picked]
+    sets.swap_remove(picked)
 }
 
 /// The colours a mosaic of a style starts in.
-pub fn palette(style: &str) -> &'static [[u8; 3]] {
-    palettes(style)[0]
+pub fn palette(style: &str) -> Vec<Rgba> {
+    palettes(style).swap_remove(0)
 }
 
 /// The most colours a paint may have: one for each number a form may
@@ -587,14 +663,14 @@ impl Paint {
     /// the pattern's ground, and the rest shared among its features (see
     /// `brickloft_core::pattern::colour_of`). `None` for a paint with no
     /// colours.
-    pub fn shade(&self, shade: u8) -> Option<[u8; 3]> {
+    pub fn shade(&self, shade: u8) -> Option<Rgba> {
         (!self.colours.is_empty()).then(|| self.colours[brickloft_core::pattern::colour_of(shade, self.colours.len())])
     }
 
     /// The colour of `brick`, in a form occupying cells `lo..hi`. `None` only
     /// for a paint with no colours at all, which is then left to whatever
     /// colour the player has selected in the game.
-    pub fn colour(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3]) -> Option<[u8; 3]> {
+    pub fn colour(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3]) -> Option<Rgba> {
         self.colour_along(brick, lo, hi, self.axis.min(2), false)
     }
 
@@ -603,7 +679,11 @@ impl Paint {
     /// or if `back` from its high end. A plant's run up it, from its foot,
     /// whichever way the plant has been turned or flipped (see
     /// `State::grows_along`).
-    pub fn colour_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Option<[u8; 3]> {
+    ///
+    /// A blend fades the alpha along with the rest, so that a form can run
+    /// from solid to clear (the user, 2026-11-18). Stripes and a pattern
+    /// give each brick one of the colours, with that colour's own alpha.
+    pub fn colour_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Option<Rgba> {
         let colours = &self.colours;
         let count = colours.len();
         if count == 0 {
@@ -629,7 +709,7 @@ impl Paint {
                 let below = (place.floor() as usize).min(count - 2);
                 let part = ((place - below as f64) * STEPS).round() / STEPS;
                 let (a, b) = (colours[below], colours[below + 1]);
-                [0, 1, 2].map(|k| (a[k] as f64 + (b[k] as f64 - a[k] as f64) * part).round() as u8)
+                [0, 1, 2, 3].map(|k| (a[k] as f64 + (b[k] as f64 - a[k] as f64) * part).round() as u8)
             }
         })
     }
@@ -638,6 +718,8 @@ impl Paint {
 impl Paint {
     /// `brick` cut across `axis` wherever a blend or stripes change colour
     /// along it, each piece with its colour (see [`Paint::colour_along`]).
+    /// A change of alpha alone is a change of colour: the pieces on either
+    /// side of it are glass of different steps in the game.
     ///
     /// A brick is one colour, taken where its middle is. A form is fitted
     /// in the fewest bricks that fit it, and a plain box of a usual size is
@@ -653,13 +735,13 @@ impl Paint {
     /// `axis` (a box, or a slope that lies across it), so that each piece
     /// is the same shape cut shorter; one sloped along the way keeps its one
     /// colour. Any other way of colouring leaves the brick whole.
-    pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Vec<(CellBrick, Option<[u8; 3]>)> {
+    pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Vec<(CellBrick, Option<Rgba>)> {
         let whole = || vec![(*brick, self.colour_along(brick, lo, hi, axis, back))];
         let even = (0..8u8).all(|c| (brick.mask >> c & 1) == (brick.mask >> (c ^ (1 << axis)) & 1));
         if !matches!(self.mode, Mode::Blend | Mode::Stripes) || self.colours.len() < 2 || brick.ext[axis] < 2 || !even {
             return whole();
         }
-        let mut pieces: Vec<(CellBrick, Option<[u8; 3]>)> = Vec::new();
+        let mut pieces: Vec<(CellBrick, Option<Rgba>)> = Vec::new();
         for layer in brick.min[axis]..brick.min[axis] + brick.ext[axis] {
             let mut slice = *brick;
             (slice.min[axis], slice.ext[axis]) = (layer, 1);
@@ -685,7 +767,7 @@ mod tests {
         }
         // stepping stones are light browns and greys: no colour of theirs is far from grey, or dark, or bright
         for colour in palettes("stepping stones").iter().flat_map(|set| set.iter()) {
-            let (most, least) = (*colour.iter().max().unwrap() as i32, *colour.iter().min().unwrap() as i32);
+            let (most, least) = (*colour[..3].iter().max().unwrap() as i32, *colour[..3].iter().min().unwrap() as i32);
             assert!(most - least <= 70 && (100..=205).contains(&most) && colour[0] >= colour[2], "{colour:?} is no light brown or grey");
         }
     }
@@ -696,8 +778,9 @@ mod tests {
         CellBrick { mask: 0xff, min: [z * 7 % 5, 0, z], ext: [1, 1, 1] }
     }
 
-    const RED: [u8; 3] = [200, 0, 0];
-    const BLUE: [u8; 3] = [0, 0, 200];
+    const RED: Rgba = [200, 0, 0, 255];
+    const BLUE: Rgba = [0, 0, 200, 255];
+    const GREEN: Rgba = [0, 200, 0, 255];
 
     fn paint(mode: Mode) -> Paint {
         Paint { mode, colours: vec![RED, BLUE], axis: 2, width: 3 }
@@ -735,11 +818,11 @@ mod tests {
     fn a_brick_is_cut_where_a_blend_or_stripes_change_colour_along_it() {
         // a cube of 20 cells laid as one brick, blended up it through three colours
         let cube = CellBrick { mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
-        let three = Paint { colours: vec![RED, [0, 200, 0], BLUE], ..paint(Mode::Blend) };
+        let three = Paint { colours: vec![RED, GREEN, BLUE], ..paint(Mode::Blend) };
         let pieces = three.cut_along(&cube, [0; 3], [20; 3], 2, false);
         // every colour of the three is there, in order from the foot, and the pieces fill the brick exactly
-        let colours: Vec<[u8; 3]> = pieces.iter().map(|p| p.1.unwrap()).collect();
-        assert!(colours.len() > 6 && colours[0] == RED && colours.contains(&[0, 200, 0]) && *colours.last().unwrap() == BLUE, "{colours:?}");
+        let colours: Vec<Rgba> = pieces.iter().map(|p| p.1.unwrap()).collect();
+        assert!(colours.len() > 6 && colours[0] == RED && colours.contains(&GREEN) && *colours.last().unwrap() == BLUE, "{colours:?}");
         assert_eq!(pieces.iter().map(|p| p.0.ext[2]).sum::<i32>(), 20);
         assert!(pieces.windows(2).all(|w| w[0].0.min[2] + w[0].0.ext[2] == w[1].0.min[2] && w[0].1 != w[1].1));
         // stripes 3 wide: cut every 3 cells
@@ -754,16 +837,52 @@ mod tests {
     #[test]
     fn a_blend_runs_from_the_first_colour_to_the_last_in_a_few_steps() {
         let p = paint(Mode::Blend);
-        let all: Vec<[u8; 3]> = (0..40).map(|z| p.colour(&brick(z), [0; 3], [1, 1, 40]).unwrap()).collect();
+        let all: Vec<Rgba> = (0..40).map(|z| p.colour(&brick(z), [0; 3], [1, 1, 40]).unwrap()).collect();
         assert_eq!(all[0], RED);
         assert_eq!(all[39], BLUE);
         // red only ever falls and blue only ever rises
         assert!(all.windows(2).all(|w| w[1][0] <= w[0][0] && w[1][2] >= w[0][2]));
-        let distinct: std::collections::HashSet<[u8; 3]> = all.iter().copied().collect();
+        let distinct: std::collections::HashSet<Rgba> = all.iter().copied().collect();
         assert_eq!(distinct.len(), STEPS as usize + 1);
         // three colours: the middle one is reached half way
-        let three = Paint { colours: vec![RED, [0, 200, 0], BLUE], ..p };
-        assert_eq!(three.colour(&brick(20), [0; 3], [1, 1, 41]), Some([0, 200, 0]));
+        let three = Paint { colours: vec![RED, GREEN, BLUE], ..p };
+        assert_eq!(three.colour(&brick(20), [0; 3], [1, 1, 41]), Some(GREEN));
+    }
+
+    #[test]
+    fn a_blend_fades_the_alpha_and_a_brick_is_cut_where_only_the_alpha_changes() {
+        // opaque red to clear blue: the alpha runs from 255 to 0 as the red falls and the blue rises
+        let fading = Paint { colours: vec![RED, [0, 0, 200, 0]], ..paint(Mode::Blend) };
+        let all: Vec<Rgba> = (0..40).map(|z| fading.colour(&brick(z), [0; 3], [1, 1, 40]).unwrap()).collect();
+        assert_eq!((all[0], all[39]), (RED, [0, 0, 200, 0]));
+        assert!(all.windows(2).all(|w| w[1][3] <= w[0][3]) && all.iter().any(|c| c[3] > 0 && c[3] < 255), "{all:?}");
+        // one hue, solid to clear: the brick is cut wherever the alpha changes, and nowhere else
+        let cube = CellBrick { mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
+        let clearing = Paint { colours: vec![BLUE, [0, 0, 200, 0]], ..paint(Mode::Blend) };
+        let pieces = clearing.cut_along(&cube, [0; 3], [20; 3], 2, false);
+        assert!(pieces.len() == STEPS as usize + 1 && pieces.iter().all(|p| p.1.unwrap()[..3] == BLUE[..3]), "{pieces:?}");
+        assert!(pieces.windows(2).all(|w| w[0].1.unwrap()[3] > w[1].1.unwrap()[3]));
+        // stripes and a pattern give each colour its own alpha
+        let half = [0, 0, 200, 128];
+        let stripes = Paint { colours: vec![RED, half], ..paint(Mode::Stripes) };
+        assert_eq!([0, 3].map(|z| stripes.colour(&brick(z), [0; 3], [1, 1, 40]).unwrap()), [RED, half]);
+        assert_eq!(Paint { colours: vec![RED, half], ..paint(Mode::Pattern) }.shade(1), Some(half));
+    }
+
+    #[test]
+    fn only_a_glazed_forms_panes_start_less_than_opaque() {
+        // every colour of every set is opaque, but the panes of glass, which start eight tenths clear
+        for style in brickloft_core::pattern::STYLES.iter().map(|s| s.name).chain(["glass", "furniture", "pots", "bookcase", "oak", "grass", "stepping stones"]) {
+            for set in palettes(style) {
+                for (n, colour) in set.iter().enumerate() {
+                    let pane = style == "glass" && n == brickloft_core::glass::PANE as usize;
+                    assert_eq!(colour[3], if pane { PANE_ALPHA } else { OPAQUE }, "{style}, colour {n}");
+                }
+            }
+        }
+        assert_eq!(brickloft_core::glass::intensity(PANE_ALPHA), if brickloft_core::glass::CLEARER_AT_HIGHER { 8 } else { 2 });
+        // drawn as the Transparency slider drew a pane at 80%, and never not at all
+        assert_eq!((drawn_alpha(PANE_ALPHA), drawn_alpha(0), drawn_alpha(254)), (65, 25, 225));
     }
 
     #[test]

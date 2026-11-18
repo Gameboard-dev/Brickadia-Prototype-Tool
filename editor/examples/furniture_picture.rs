@@ -61,8 +61,8 @@ fn main() {
             }
         };
         let sets = brickloft_editor::paint::palettes(spec.furniture.colours());
-        let chosen = set.map_or_else(|| brickloft_editor::paint::furniture_paint(&spec.furniture), |n| sets[n.min(sets.len() - 1)]);
-        let colours: Vec<[f64; 3]> = chosen.iter().map(|c| c.map(f64::from)).collect();
+        let chosen = set.map_or_else(|| brickloft_editor::paint::furniture_paint(&spec.furniture), |n| sets[n.min(sets.len() - 1)].clone());
+        let colours: Vec<[f64; 3]> = chosen.iter().map(|c| [c[0], c[1], c[2]].map(f64::from)).collect();
         println!("{kind} {}x{}x{}: {} bricks, discrepancy {}", size[0], size[1], size[2], built.bricks.len(), built.error);
         all.push((built, stands, colours));
     }
