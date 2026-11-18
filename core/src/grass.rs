@@ -103,7 +103,32 @@ const KNEE: f64 = 2.0;
 /// How tall a lawn's blades are and how far it reaches to each side of its
 /// line when nothing says: short and thick, a lawn. Longer and thinner,
 /// rough grass.
-pub const USUAL_SIZE: (f64, f64) = (5.0, 20.0);
+///
+/// The reach is 48, and a new lawn's line runs [`USUAL_LINE`] to each
+/// side of its middle, so a new lawn is 144 by 96. The user chose a wider
+/// new lawn (2026-11-18) once its edge sloped: a new lawn was a strip 100
+/// by 40, and sloped at the usual one in two its middle, 20 from either
+/// long side, held no hill over 10 high. Under the slope the ground
+/// stands no higher than half its distance from the outline, and the
+/// middle of a patch 96 across is 48 from its long sides: room for 24,
+/// so a hill brushed 20 high there keeps its full height with the bank's
+/// bend ([`KNEE`]) to spare. 20 is the height of a usual hill: Randomize
+/// makes its table about 21 high on a lawn 180 by 120 and its ridge's
+/// hills 7 to 17, and the editor's test of the brush drags a hill to 14.
+/// A waterfall from Randomize needs an outline 36 across at that slope
+/// (see [`land`]), which this is well over: the reach to each side alone
+/// is 48. Not larger, since a lawn's bricks and its build go with its
+/// area: this is 3.5 times the strip's, 18,000 bricks with a hill in it,
+/// against 28,000 for a lawn 180 by 120 with 24 touches.
+pub const USUAL_SIZE: (f64, f64) = (5.0, 48.0);
+
+/// How far a new lawn's line runs to each side of its middle, from the
+/// first of its three dots to the last: with [`USUAL_SIZE`]'s reach, a
+/// patch half as long again as it is wide, 144 by 96. A square would take
+/// a line of no length, and a lawn's line is what its dots bend; so a
+/// patch longer one way, as the strip was, but not much longer, since the
+/// middle's height is set by the narrower way.
+pub const USUAL_LINE: f64 = 24.0;
 
 /// The shortest a lawn's blades may be, in cells: under the dozen a plant
 /// must be, since a blade is a column with a sloped tip.

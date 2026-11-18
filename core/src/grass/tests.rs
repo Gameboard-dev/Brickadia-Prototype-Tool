@@ -58,7 +58,8 @@ fn how_long_a_lawn_takes() {
 
 #[test]
 fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
-    let (height, spread) = USUAL_SIZE;
+    // (a strip 40 across, as a new lawn was until 2026-11-18: the counts below are of it)
+    let (height, spread) = (USUAL_SIZE.0, 20.0);
     let strip = along(&[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0)], spread, false);
     let flat = build(&strip).unwrap();
     // thin: nowhere taller than its blades and the soil under them

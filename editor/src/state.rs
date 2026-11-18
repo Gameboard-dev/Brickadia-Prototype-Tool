@@ -529,12 +529,14 @@ fn lay_line(spec: &mut Spec) -> bool {
 }
 
 /// Give a lawn the line it starts on if it has none: three points in a row
-/// along x, a patch a little longer than it is wide, or as long as its
-/// stretch says, as MCP gives it.
+/// along x, a patch half as long again as it is wide (144 by 96, wide
+/// enough for a usual hill in its middle under the slope at its edge: see
+/// `brickloft_core::grass::USUAL_SIZE`), or as long as its stretch says,
+/// as MCP gives it.
 fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
-        let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { 30.0 };
+        let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { brickloft_core::grass::USUAL_LINE };
         spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
     }
     spec.stretch = DVec3::ONE;
@@ -4113,8 +4115,6 @@ mod tests {
         // a lawn: a point added where it is clicked, and lifted, raises the ground there
         state.form = Menu::Landscape;
         state.preset();
-        // (with the ground keeping its height to the edge: a new lawn is a strip 40 across, and sloped down at its edges at one in two it holds no hill over 10 high, which the one below is; see `brickloft_core::grass::edged`)
-        state.spec.grass.edge = false;
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let flat = state.bounds.unwrap().1[2];
         // a touch of the brush where it is clicked: as wide as the brush is, at height 0, and raised as far as it is dragged up from the click
@@ -5009,6 +5009,48 @@ mod tests {
         state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("grass").to_vec(), ..Paint::default() };
         state.refresh(|| 0.0);
         state
+    }
+
+    /// A new lawn is wide enough for a usual hill in its middle under the
+    /// slope at its edge, and for a waterfall from Randomize: the user
+    /// chose a wider new lawn once its edge sloped (2026-11-18), where the
+    /// strip 40 across it was held no hill over 10 high at one in two.
+    #[test]
+    fn a_new_lawn_holds_a_usual_hill_in_its_middle_and_a_waterfall() {
+        use brickloft_core::grass::USUAL_SLOPE;
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        assert!(state.refresh(|| 0.0) && state.problem.is_none());
+        let (lo, hi) = state.bounds.unwrap();
+        // (144 by 96 from its outline to its outline, which runs through the middles of cells: one cell more each way of bricks)
+        assert_eq!((hi[0] - lo[0], hi[1] - lo[1], state.spec.grass.edge, state.spec.grass.slope), (145, 97, true, USUAL_SLOPE), "a new lawn from {lo:?} to {hi:?}");
+        // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
+        let middle = state.spec.points[1];
+        let hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
+        let ground = brickloft_core::spec::lawn_ground(&hill).unwrap();
+        let (lo, hi) = ground.cells();
+        let mut cells = 0;
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+            let raw = brickloft_core::spec::grass_ground(&hill, DVec3::new(x as f64 + 0.5, y as f64 + 0.5, middle.z));
+            if raw >= 0.5 {
+                cells += 1;
+                assert_eq!(ground.at(x, y).unwrap().height, raw, "the hill at {x}, {y}");
+            }
+        }
+        assert!(cells > 1000 && ground.at(middle.x.floor() as i32, middle.y.floor() as i32).unwrap().height == 20.0);
+        // the strip a new lawn was, 100 by 40, flattens that hill to 10 and a little under
+        let strip = Spec { radius: 20.0, points: vec![middle - DVec3::X * 30.0, middle, middle + DVec3::X * 30.0], ..hill.clone() };
+        let top = brickloft_core::spec::lawn_ground(&strip).unwrap().at(middle.x.floor() as i32, middle.y.floor() as i32).unwrap().height;
+        assert!(top <= 10.0, "the old strip held the hill at {top}");
+        // and Randomize has room for its waterfall on it
+        for seed in 1..=3 {
+            let mut lawn = State::new();
+            lawn.form = Menu::Landscape;
+            lawn.preset();
+            lawn.refresh(|| 0.0);
+            assert!(lawn.randomize_lawn(seed, 0).unwrap().fall.is_some(), "seed {seed}: no waterfall on a new lawn");
+        }
     }
 
     /// Wait for every form set down without bricks to be built behind the window, as the frames of a few seconds would.

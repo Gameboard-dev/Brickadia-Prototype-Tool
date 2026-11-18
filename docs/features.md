@@ -921,7 +921,10 @@ own, and a save from before then is refused. It lies along a line of
 yellow dots, three to begin with: drag an end to lengthen it and the
 middle one aside to bend it, and **Sharp corners at its dots** runs it
 straight from dot to dot. Open, it is a strip **Reach to each side** wide
-along its line; with **Closed outline, filled** it fills its outline.
+along its line; with **Closed outline, filled** it fills its outline. A
+new lawn is 144 by 96 microbricks, its dots 24 apart and its reach 48,
+so that a hill raised in its middle keeps its height under the slope at
+its edge.
 **Blade length** is how long its blades are, **How thick it grows** and
 **Lean** how thickly they grow and how far they lean, and **Seed** which
 blades and stones it has on the same ground. Its ground is shaped with a
@@ -984,8 +987,9 @@ brush:
   outline rises to the floor there, and its water stays a bank's width
   in. At 50% the bank keeps its grass; at 100% it is bare soil where
   **Cliffs** is 3. On a narrow strip the bank also limits how high the
-  middle can be: a new lawn is 40 across, which at 50% holds a hill 10
-  high. Untick it to keep the ground at its height to the edge, as every
+  middle can be: a lawn 40 across holds a hill 10 high at 50%. A new
+  lawn is 144 by 96, and keeps a hill 20 high in its middle at its full
+  height. Untick it to keep the ground at its height to the edge, as every
   lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
   sculpted afresh, in place of any touches it has: a table of rock with
