@@ -43,9 +43,10 @@ Every drop-down list is in alphabetical order, with **Random** and
 **None** first where a list has them. Lists of sizes and counts (**Brick
 size**, a recording's size and rate, a maze's **Cells double**, a
 chandelier's arms, a bed's pillows) keep the order of their sizes or
-counts instead. The **Kind** list of a plant keeps its own order, and so
-do the groups of the furniture list, whose kinds are in alphabetical order
-within each group.
+counts instead. A plant is chosen in two lists, **Category** and then
+**Kind**, both alphabetical, and the furniture list's groups are
+alphabetical too, with their kinds in alphabetical order within each
+group (the user, 2026-11-18).
 
 **Let Claude drive the editor**, also at the top of the panel, lets Claude
 build and change forms while you watch (see [mcp.md](mcp.md)). It is off
@@ -66,7 +67,7 @@ until you tick it.
 | **Cube** | its middle, and a dot on each of its six sides | A size along each of x, y and z, in whole microbricks; solid or hollow (see [The cube](#the-cube)). |
 | **Plant** | the foot of its trunk or stem | Kind: a pine, palm, oak or beech tree; a boxwood bush, a hedge or a hydrangea; a peony, a sunflower, a tulip, petunias, daisies or daffodils, or a bed of them mixed; a single flower (a rose, a water lily or a gerbera); a Scots pine, a date palm, a birch, a willow or a cherry in blossom; a cypress or a yucca; reeds. Height, spread, three settings of its own and a seed (see [Plants](#plants)). |
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
-| **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed, plants in pots and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
+| **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
 | **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
@@ -579,11 +580,18 @@ tetrahedron's four at the smallest, and always have a frame.
 
 **Plant** grows a tree, a bush or a flower: a pine, a palm or an oak; a
 beech; a boxwood bush, a hedge or a hydrangea; peonies, sunflowers,
-tulips or petunias; a stand of reeds. They are one form with a
-**Kind** because they are set and coloured the same way: a height, a
-spread, three settings and a seed. Each kind is grown by a method of its
-own, from the facts of how that plant grows: how they are made is in
-[algorithm.md](algorithm.md), section 7.10.
+tulips or petunias; a stand of reeds; or a plant in a pot. They are one
+form with a **Kind** because they are set and coloured the same way: a
+height, a spread, three settings and a seed. Each kind is grown by a
+method of its own, from the facts of how that plant grows: how they are
+made is in [algorithm.md](algorithm.md), section 7.10.
+
+A kind is chosen in two lists. **Category** is Bush, Cacti & succulents,
+Flower, Potted or Tree, and **Kind** lists that category's kinds. Both
+lists are alphabetical. Fungi has no kinds yet and is not listed. A
+category keeps the kind last chosen in it, so going back to Tree finds
+the tree you had. The reeds are a bush, and the yucca is in Cacti &
+succulents.
 
 <img src="images/tree-pine-decorated.png" width="330" alt="A pine with a gold star on its leader and red and gold baubles under the ends of its boughs"> <img src="images/tree-oak-autumn.png" width="330" alt="An oak in its early autumn colours: gold leaves in clumps, orange in their shade, on dark spreading limbs">
 
@@ -731,6 +739,41 @@ budget. A plant too large to be built at 1 microbrick is built at the
 finest brick size that fits, so the **Height** slider never stops
 short. A tree can be turned, flipped, moved, joined to other forms and
 put on a grid of its own like any form. It cannot be mirrored.
+
+### Potted
+
+The Potted category holds the plants in pots: a **Potted plant**, a
+**Hanging basket**, a **Window box**, and a **Trellis** in a planter with a
+climber. They were kinds of furniture until 2026-11-18, and they build
+the same bricks they did. Each fills a box, as it did as furniture, set
+by **Width** and its depth and height, and these settings of its own take
+the place of the three a plant has:
+
+| Setting | Which kinds | What it does |
+|---|---|---|
+| **Pot** | potted plant | terracotta with a saucer, glazed, a square planter on feet, or a tall planter |
+| **Plant** | potted plant, hanging basket, window box | a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree; **None** leaves the pot empty |
+| **Pot height** | potted plant, window box | in tenths of the whole: three tenths when left at 0, and nearly half for a tall planter |
+| **Lattice** | trellis | square, diamond, or square with an arched top |
+| **Microbricks between slats** | trellis | about a seventh of its width when left at 0 |
+| **Climber** | trellis | ivy, a clematis, a climbing rose, wisteria, or none |
+| **Coverage** | trellis | from a young plant with a few short stems to one that has nearly reached the top |
+
+The plant keeps its own proportions and is grown as large as the box
+above the soil has room for. A potted plant is about 1,300 bricks and
+takes about 90 ms; a window box of four plants takes about 1.2 s. **Leaves
+can be walked through in the game** writes the leaves and flowers with
+their collision off.
+
+<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
+
+A trellis stands in its planter against the back of its box, so it can be
+set flat against a wall. A square lattice is uprights with rails across in
+front of them, and a diamond one is laths at 45 degrees each way inside a
+frame, made of sloped bricks. The climber grows up it from the soil, and
+the lattice always shows through.
+
+<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 ## Landscape
 
@@ -905,7 +948,6 @@ three settings of its own under its own names.
 | Seating | chair, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
 | Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
 | Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
-| Plants in pots | potted plant, hanging basket, window box, trellis with a climber | the pot; which plant or climber; the pot's height; the lattice and how open it is; **Coverage** |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
 
 <img src="images/furniture-tables.png" width="700" alt="Dining tables, coffee tables with a pane of glass in a wooden frame, side tables and desks, in three rows: each row one seed, so the pieces of a row share their legs, weight and colours">
@@ -922,8 +964,6 @@ is worked out from the piece's size:
 | Desk, chest of drawers | drawers | one for every 6 microbricks of height |
 | Cupboard | doors side by side | one for every 14 microbricks of width |
 | Sofa | seats, each with a back cushion | one for each stretch as wide as the seat is deep |
-| Potted plant, window box | the pot's height, in tenths of the whole | three tenths, and nearly half for a tall planter |
-| Trellis | microbricks between one slat and the next | about a seventh of its width |
 
 A few ticks change more than their name says. A bench given **A back**
 takes its height to the top of the back, with the seat a little under half
@@ -960,28 +1000,6 @@ A lamp's bulb or flame is written to the game as a glowing brick, and
 with **Lights shine in the game** ticked it also carries a real light: one
 to a lamp and one to each candle, eight at most. Handles, a lamp's stem
 and a metal frame are written in the game's metal.
-
-A plant in a pot is a pot laid out like the rest with one of the Plant
-form's plants growing in it: a yucca, a box ball, a hydrangea, peonies,
-tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree.
-The plant keeps its own proportions and is grown as large as the box above
-the soil has room for. It is fitted as plants are, so these three kinds are slower and
-heavier than the others: a potted plant is about 1,300 bricks and
-takes about 90 ms (a window box of four plants takes about 1.2 s). **Leaves can be walked through in the game** writes
-the leaves and flowers with their collision off.
-
-<img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
-
-A trellis stands in a planter against the back of its box, so it can be
-set flat against a wall. Its lattice is square (uprights with rails across
-in front of them), diamond (laths at 45 degrees each way inside a frame,
-made of sloped bricks) or arched (a square lattice with a stepped arch for
-its top), and a
-climber grows up it from the soil: ivy, a clematis, a climbing rose or
-wisteria. **Coverage** runs from a young plant with a few short stems to
-one that has nearly reached the top. The lattice always shows through.
-
-<img src="images/furniture-trellis.png" width="700" alt="Six trellises seen from the front, from bare to overgrown, with square, diamond and arched lattices and ivy, clematis, roses and wisteria">
 
 A picture hangs flat against the back of its box. A painting is a sunset
 over water, a landscape of hills with firs (on some seeds, mountains or a

@@ -1080,6 +1080,20 @@ mod tests {
         assert!(crate::CLAUDE_ADDRESS.starts_with(&format!("http://127.0.0.1:{PORT}/")));
     }
 
+    /// The plants in pots left Furniture for the Plant form's Potted
+    /// category (the user, 2026-11-18): asked for as furniture, each is
+    /// refused with where it went, and as a plant it is made.
+    #[test]
+    fn a_plant_in_a_pot_asked_for_as_furniture_is_told_where_it_went() {
+        let mut state = State::new();
+        for kind in ["potted", "basket", "windowbox", "trellis"] {
+            let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": kind } }), || 0.0).unwrap_err();
+            assert!(refused.contains("Potted category") && refused.contains("tree = potted"), "{kind}: {refused}");
+            apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": kind } }), || 0.0).unwrap_or_else(|e| panic!("{kind}: {e}"));
+            assert!(state.problem.is_none() && !state.built.bricks.is_empty(), "{kind}");
+        }
+    }
+
     #[test]
     fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
         let mut state = State::new();
