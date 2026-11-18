@@ -346,9 +346,10 @@ pub fn palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
         // A plant in a pot's colours, in the order of its own numbers
         // (`brickloft_core::furniture`'s `pots`): the pot, its rim or the
         // band of its glaze, the soil, stems, two greens, and two colours
-        // of flower. On a trellis the second is the lattice.
+        // of flower. On a trellis the second is the lattice. (The Plant
+        // form's Potted kinds, which were furniture, go by their own words.)
         // white glaze with a dark band and pink flowers; a dark planter with white flowers
-        "pots" => &[
+        "pots" | "potted" | "basket" | "windowbox" | "trellis" => &[
             &[[236, 234, 228], [60, 62, 66], [70, 52, 40], [110, 84, 56], [78, 140, 70], [52, 104, 56], [236, 130, 170], [250, 214, 90]],
             &[[52, 54, 58], [110, 114, 120], [66, 50, 38], [108, 84, 58], [92, 146, 84], [60, 108, 64], [246, 244, 236], [240, 200, 70]],
             &[[190, 104, 70], [170, 88, 58], [72, 54, 40], [112, 86, 58], [86, 146, 66], [56, 110, 54], [224, 60, 70], [250, 210, 80]],
@@ -470,6 +471,7 @@ pub fn maze_texture(spec: &brickloft_core::spec::Spec) -> &'static str {
 /// [`palettes`] has them, for the list they are chosen from.
 pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
     match kind {
+        "potted" | "basket" | "windowbox" | "trellis" => furniture_palette_names("pots"),
         "pine" => &["Spruce green", "Under snow", "Blue spruce", "In frost"],
         "palm" => &["Coconut palm", "Dusty", "At sunset"],
         "boxwood" => &["Box green", "Dark yew", "Golden privet"],
@@ -649,7 +651,8 @@ mod tests {
         let mut keys: Vec<&str> = KINDS.iter().flat_map(|(kind, _)| (0..6).flat_map(move |choice| (0..8).map(move |seed| Furniture { choice, seed, ..Furniture::of(*kind) }.colours()))).collect();
         keys.sort();
         keys.dedup();
-        assert!(keys.len() >= 7, "{keys:?}");
+        // (six since the plants in pots, with their own sets, became the Plant form's)
+        assert!(keys.len() >= 6, "{keys:?}");
         for key in keys {
             assert_eq!(palettes(key).len(), furniture_palette_names(key).len(), "{key}");
         }

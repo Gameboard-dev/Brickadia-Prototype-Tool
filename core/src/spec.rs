@@ -1616,6 +1616,20 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let foot = need()?[0];
             let (usual, _) = crate::tree::Tree::usual_size(spec.tree.kind);
             let (height, spread) = (spec.rise.unwrap_or(usual), spec.radius);
+            // A plant in a pot is laid out by the furniture's code, as it
+            // was when it was furniture, in the box on its point's floor:
+            // `rise` tall, `radius` to each side front to back and
+            // `stretch.x` times that side to side.
+            if let Some(piece) = spec.tree.pot.furniture(spec.tree.kind, spec.tree.seed, spec.tube) {
+                let side = |middle: f64, half: f64| {
+                    let long = (2.0 * half).round().max(1.0);
+                    let low = (middle - long / 2.0 - 0.5).ceil();
+                    (low, low + long)
+                };
+                let floor = foot.z.floor();
+                let sides = [side(foot.x, spread * spec.stretch.x.max(0.05)), side(foot.y, spread), (floor, floor + height.round().max(1.0))];
+                return Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&piece, sides, spec.max_ext, spec.wedges)?)), Vec::new()));
+            }
             // Refused by its size before it is grown: a tree's parts are
             // as many as its size has room for. This is a guard against
             // a size no tree could be grown at, and is loose on purpose:
@@ -2422,7 +2436,8 @@ fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
 /// solid is.
 pub fn plant(spec: &Spec) -> Option<std::sync::Arc<crate::tree::Model>> {
     let spec = spec.snapped();
-    if spec.form != Form::Tree || spec.grain > 1 {
+    // (nor a plant in a pot, which is laid out as furniture is: see `solid_as_made`)
+    if spec.form != Form::Tree || spec.grain > 1 || spec.tree.kind.plant().category == crate::tree::Category::Potted {
         return None;
     }
     let foot = *spec.points.first()?;

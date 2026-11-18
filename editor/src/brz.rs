@@ -156,6 +156,15 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
     if spec.form == Form::Furniture {
         return furniture_stuff(spec);
     }
+    // A plant in a pot is laid out as the piece of furniture it was, in the
+    // same box (see `brickloft_core::tree::Pot`), and its leaves are walked
+    // through as that piece's were.
+    if let (Form::Tree, Some(piece), Some(foot)) = (spec.form, spec.tree.pot.furniture(spec.tree.kind, spec.tree.seed, spec.tube), spec.points.first()) {
+        let height = spec.rise.unwrap_or(tree::Tree::usual_size(spec.tree.kind).0).round().max(1.0);
+        let middle = DVec3::new(foot.x, foot.y, foot.z.floor() + height / 2.0);
+        let radius = spec.radius.max(0.5);
+        return furniture_stuff(&brickloft_core::spec::Spec { form: Form::Furniture, points: vec![middle], radius, stretch: DVec3::new(spec.stretch.x, 1.0, height / (2.0 * radius)), furniture: piece, ..spec.clone() });
+    }
     let grass = spec.form == Form::Landscape;
     let as_grown = (spec.form == Form::Tree || grass) && spec.turned == brickloft_core::shapes::UPRIGHT && !spec.flip.contains(&true);
     let kind = spec.tree.kind;

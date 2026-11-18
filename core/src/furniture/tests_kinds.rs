@@ -152,7 +152,7 @@ fn every_setting_of_every_kind_changes_the_piece() {
     for kind in kinds() {
         // (large, so that every part has room to be there; but a fitted plant at its usual size and from two seeds, for the time it takes)
         let size = Furniture::usual_size(kind).map(|v| v as i32 * if fitted(kind) { 1 } else { 2 });
-        for setting in settings(kind).iter().filter(|s| !matches!(s.field, Field::Shine | Field::Cover) && !(Furniture::of(kind).planted() && s.field == Field::Extra)) {
+        for setting in settings(kind).iter().filter(|s| !matches!(s.field, Field::Shine) && !(Furniture::of(kind).planted() && s.field == Field::Extra)) {
             let mut seen = HashSet::new();
             // (seeds whose own choices leave the setting something to change: no rails between the legs already, and four legs to put them between)
             let open: Vec<u64> = (0..).filter(|seed| { let set = Set::of(*seed); !set.stretcher && set.leg != settings::Leg::Trestle }).take(5).collect();

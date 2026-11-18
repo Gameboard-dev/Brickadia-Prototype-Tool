@@ -347,6 +347,10 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
             if !given("rise") {
                 spec.rise = Some(height);
             }
+            // (a window box or a trellis is wider than it is deep: its width is a stretch of its depth, as when it was furniture)
+            if let (Some([wide, deep, _]), false) = (brickloft_core::tree::usual_box(spec.tree.kind), given("stretch")) {
+                spec.stretch = DVec3::new(wide / deep, 1.0, 1.0);
+            }
         }
         // (its reach to each side of its line, and its blades' length)
         Menu::Landscape => {
@@ -486,7 +490,10 @@ fn lay_line(spec: &mut Spec) -> bool {
     // results everywhere else, and a save of another form with any is
     // refused.)
     spec.pulls.clear();
-    spec.stretch = DVec3::ONE;
+    // (but a plant in a pot, whose width is a stretch of its depth)
+    if brickloft_core::tree::usual_box(kind).is_none() {
+        spec.stretch = DVec3::ONE;
+    }
     along
 }
 
@@ -508,9 +515,9 @@ fn lay_lawn(spec: &mut Spec) {
 fn usual_plant(spec: &mut Spec, kind: brickloft_core::tree::Kind) {
     use brickloft_core::tree::Tree;
     spec.tree = Tree { seed: spec.tree.seed, ..Tree::of(kind) };
-    usual_sizes(Menu::Plant, spec, |_| false);
-    // (from one kind that lies along a line to another, the line is kept)
+    // (from one kind that lies along a line to another, the line is kept; and a plant in a pot is given its own width)
     spec.stretch = DVec3::ONE;
+    usual_sizes(Menu::Plant, spec, |_| false);
     // (the range a lawn's touch saved without one is given: what every form starts with)
     spec.pull_reach = Spec::default().pull_reach;
     lay_line(spec);
@@ -647,6 +654,10 @@ pub struct State {
     /// one), in microbricks of the world: kept current by the frame loop,
     /// which owns the camera, for whoever asks from outside it
     pub camera_at: ([f64; 3], [f64; 3]),
+    /// The plant kinds chosen in the Plant form during this run, the last
+    /// last: a change of category takes the kind last used in it. Not
+    /// saved (docs/plan/plants.md §1.2).
+    pub last_plants: Vec<brickloft_core::tree::Kind>,
     /// The legs of a flight the camera has been sent on, flown by the frame
     /// loop one after another.
     pub flight: std::collections::VecDeque<Leg>,
@@ -936,6 +947,7 @@ impl State {
             tooltips: true,
             claude_note: String::new(),
             camera_at: ([0.0; 3], [1.0, 0.0, 0.0]),
+            last_plants: Vec::new(),
             flight: std::collections::VecDeque::new(),
             toast: None,
             #[cfg(not(target_arch = "wasm32"))]

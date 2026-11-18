@@ -1,4 +1,4 @@
-//! The comma settings of a save (`tree`, `bloom`, `grass`, `furniture`, `maze`,
+//! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
 //! `mosaic`, `stones`, `import`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
@@ -34,7 +34,7 @@ use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
 use crate::pattern::{Mosaic, Stones, STYLES};
-use crate::tree::{Bloom, Tree, FLOWERS};
+use crate::tree::{Bloom, Pot, Tree, FLOWERS};
 
 /// What a comma setting's values are done with, one at a time, in order.
 pub(super) trait Values {
@@ -247,6 +247,29 @@ impl Setting for Tree {
     }
 }
 
+/// A plant in a pot (see [`Pot`]): the pot's shape, the plant in it (-1
+/// for none), the pot's height in tenths, and a trellis's lattice,
+/// microbricks between slats, climber and how much the climber covers.
+impl Setting for Pot {
+    const KEY: &'static str = "pot";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Pot, ReadError> {
+        Ok(Pot::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.whole("shape", &mut self.shape)?;
+        v.whole("plant", &mut self.plant)?;
+        v.whole("height", &mut self.height)?;
+        v.whole("lattice", &mut self.lattice)?;
+        v.whole("slats", &mut self.slats)?;
+        v.whole("climber", &mut self.climber)?;
+        v.whole("cover", &mut self.cover)
+    }
+    fn finish(self, _: usize) -> Result<Pot, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
 /// A lawn (the Landscape form): which lawn, how thickly its blades grow
 /// and how far they lean (0 to 100), how far below it water stands, how
 /// readily steep ground is a cliff, whether it has raised ponds, how
@@ -312,6 +335,10 @@ impl Setting for Furniture {
     const KEY: &'static str = "furniture";
     const LEAST: usize = 1;
     fn start(first: &str, line: usize) -> Result<Furniture, ReadError> {
+        // (the plants in pots are the Plant form's now: told so, and not that there is no such piece)
+        if ["potted", "basket", "windowbox", "trellis"].contains(&first) {
+            return Err(ReadError::Moved { line, setting: "furniture", word: first.to_string(), now: "plants in pots are the Plant form's Potted category: `form = tree` with `tree = potted` (or basket, windowbox, trellis) and the pot in `pot`" });
+        }
         Ok(Furniture::of(word_of(&crate::furniture::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {

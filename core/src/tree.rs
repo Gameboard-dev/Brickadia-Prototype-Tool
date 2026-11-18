@@ -54,6 +54,8 @@ mod bloom;
 pub use bloom::{Bloom, Flower, FLOWERS, MOST_TILT};
 mod over;
 pub use over::{Over, PROUD};
+mod potted;
+pub use potted::{usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
 
 /// The golden angle, in radians: the turn between one leaf and the next
 /// that never lines two leaves up, so each has the most light (Vogel 1979).
@@ -102,11 +104,20 @@ pub enum Kind {
     Cherry,
     /// a single flower head with no plant under it (see [`bloom`])
     Flower,
+    /// a plant in a pot, or the pot alone (see [`Pot`])
+    Potted,
+    /// a hanging basket
+    Basket,
+    /// a window box
+    WindowBox,
+    /// a trellis in a planter, with a climber
+    Trellis,
 }
 
-/// Which group of plants a kind is in. Every kind has one; the editor's
-/// menu does not group by it yet (phase 5 of docs/plan/plants.md), and
-/// `Potted` and `Fungi` have no kinds yet.
+/// Which group of plants a kind is in, the first of the Plant form's two
+/// drop-downs (docs/plan/plants.md Part 1). Every kind has one, kept in
+/// its row of [`PLANTS`], and a category is never saved: it follows from
+/// the kind. `Fungi` has no kinds until phase 6 brings them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Tree,
@@ -119,6 +130,15 @@ pub enum Category {
 }
 
 impl Category {
+    /// Every category, in the user's order (Tree, Flower, Bush, Potted,
+    /// Fungi, Cacti & succulents). A menu sorts them by title.
+    pub const ALL: [Category; 6] = [Category::Tree, Category::Flower, Category::Bush, Category::Potted, Category::Fungi, Category::Succulent];
+
+    /// Its kinds, in the order of [`PLANTS`].
+    pub fn kinds(self) -> impl Iterator<Item = Kind> {
+        PLANTS.into_iter().filter(move |p| p.category == self).map(|p| p.kind)
+    }
+
     /// Its name in a menu.
     pub fn title(self) -> &'static str {
         match self {
@@ -143,6 +163,9 @@ enum Grow {
     /// grown straight and laid along its line, or each of several lines:
     /// a hedge, or a stand of reeds (see `Model::grown`)
     Along,
+    /// not grown here: a pot laid out by `crate::furniture`'s code, with
+    /// the plant in it grown there (see [`Pot`])
+    Pot,
 }
 
 /// One kind of plant: everything about it but the code that grows it.
@@ -183,7 +206,7 @@ pub struct Plant {
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 23] = {
+pub const PLANTS: [Plant; 27] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -229,13 +252,20 @@ pub const PLANTS: [Plant; 23] = {
         // blown, and its height the bloom's own depth. Its count is unused;
         // its bend is how open it is.
         row(Kind::Flower, "flower", Flower, (60, 1, 60), (1, 1), (28.0, 24.0), 24, false, Plain(bloom::flower)),
+        // The plants in pots, as they started as furniture: the height of
+        // its box, and half its depth (see `potted::usual_box`). Their
+        // fullness, count and bend are not read.
+        Plant { least_height: 6.0, ..row(Kind::Potted, "potted", Potted, (60, 1, 0), (1, 1), (46.0, 13.0), 25, false, Pot) },
+        Plant { least_height: 6.0, ..row(Kind::Basket, "basket", Potted, (60, 1, 0), (1, 1), (44.0, 14.0), 26, false, Pot) },
+        Plant { least_height: 6.0, ..row(Kind::WindowBox, "windowbox", Potted, (60, 1, 0), (1, 1), (26.0, 7.0), 27, false, Pot) },
+        Plant { least_height: 6.0, ..row(Kind::Trellis, "trellis", Potted, (60, 1, 0), (1, 1), (56.0, 5.0), 28, false, Pot) },
     ]
 };
 
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 23] = {
-    let mut kinds = [(Kind::Pine, ""); 23];
+pub const KINDS: [(Kind, &str); 27] = {
+    let mut kinds = [(Kind::Pine, ""); 27];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -302,6 +332,8 @@ pub struct Tree {
     pub shine: bool,
     /// A single flower head: which flower, which way it faces and what lies with it.
     pub bloom: Bloom,
+    /// A plant in a pot: the pot, the plant in it, and a trellis's lattice and climber.
+    pub pot: Pot,
 }
 
 /// The most lights a pine carries, strung or as candles. Each is a light
@@ -316,7 +348,7 @@ impl Tree {
     /// The tree of a kind as it starts out (see [`PLANTS`]).
     pub fn of(kind: Kind) -> Tree {
         let (fullness, count, bend) = kind.plant().start;
-        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default() }
+        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default() }
     }
 
     /// The fewest and most of whatever `count` counts, for a kind.
@@ -328,7 +360,7 @@ impl Tree {
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Tree {
         let (least, most) = Tree::count_range(self.kind);
-        Tree { fullness: self.fullness.clamp(0, 100), count: self.count.clamp(least, most), bend: self.bend.clamp(0, 100), girth: self.girth.clamp(GIRTH.0, GIRTH.1), baubles: self.baubles.clamp(0, 100), hang: self.hang.clamp(HANG.0, HANG.1), lights: self.lights.min(2), bloom: self.bloom.clamped(), ..self }
+        Tree { fullness: self.fullness.clamp(0, 100), count: self.count.clamp(least, most), bend: self.bend.clamp(0, 100), girth: self.girth.clamp(GIRTH.0, GIRTH.1), baubles: self.baubles.clamp(0, 100), hang: self.hang.clamp(HANG.0, HANG.1), lights: self.lights.min(2), bloom: self.bloom.clamped(), pot: self.pot.clamped(), ..self }
     }
 
     /// Whether a kind has a trunk whose thickness [`Tree::girth`] sets: the
@@ -760,6 +792,8 @@ impl Model {
             // (hedge grown over a solid, which only `Model::over` asks for, and of a hedge)
             (_, Some(over)) if tree.kind == Kind::Hedge => over::hedge(&mut grown, &tree, over),
             (Grow::Plain(grow), _) => grow(&mut grown, &tree, height, spread),
+            // (a pot is laid out, not grown: `spec` sends these to the furniture's code before they reach here)
+            (Grow::Pot, _) => {}
             (Grow::Broadleaf { habit, fallen }, _) => broadleaf(&mut grown, &tree, height, spread, habit, fallen && lay.closed),
             (Grow::Along, _) => {
                 // grown straight, then laid along its line (see [`Grown::lay_along`]); of several lines, each line's after the last's
@@ -3311,6 +3345,11 @@ mod tests {
     use super::*;
     use crate::spec::{build, Form, Spec};
 
+    /// The kinds grown here: all but the plants in pots, which are laid out by the furniture's code (see `potted`).
+    fn grown_kinds() -> impl Iterator<Item = (Kind, &'static str)> {
+        KINDS.into_iter().filter(|(kind, _)| kind.plant().category != Category::Potted)
+    }
+
     fn spec(kind: Kind, seed: u64) -> Spec {
         let (height, spread) = Tree::usual_size(kind);
         Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), grain: 0, tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
@@ -3327,7 +3366,7 @@ mod tests {
         use std::sync::Mutex;
         use std::time::{Duration, Instant};
         let _ = Duration::ZERO;
-        for (kind, name) in KINDS {
+        for (kind, name) in grown_kinds() {
             let spec = spec(kind, 1);
             let start = Instant::now();
             let model = Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius);
@@ -3403,7 +3442,7 @@ mod tests {
 
     #[test]
     fn one_seed_is_one_tree_and_another_seed_another() {
-        for (kind, name) in KINDS {
+        for (kind, name) in grown_kinds() {
             let (a, again, other) = (build(&small(kind, 5)).unwrap(), build(&small(kind, 5)).unwrap(), build(&small(kind, 6)).unwrap());
             assert!(a.bricks.len() > 400, "{name}: only {} bricks", a.bricks.len());
             assert_eq!((&a.bricks, &a.shades), (&again.bricks, &again.shades), "{name}: one seed gave two trees");
@@ -3416,7 +3455,7 @@ mod tests {
 
     #[test]
     fn no_two_bricks_share_a_cell_and_each_has_its_colour() {
-        for (kind, name) in KINDS {
+        for (kind, name) in grown_kinds() {
             // (with its extras, but a broadleaf tree's, which is to be bare)
             let built = build(&Spec { tree: Tree { extras: !matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cherry), ..small(kind, 2).tree }, ..small(kind, 2) }).unwrap();
             let mut seen = std::collections::HashSet::new();
@@ -3678,7 +3717,7 @@ mod tests {
     /// from the tree are. Checked against all the parts, one by one.
     #[test]
     fn the_bucket_grid_agrees_with_asking_every_part() {
-        for (kind, name) in KINDS {
+        for (kind, name) in grown_kinds() {
             let spec = small(kind, 4);
             let tree = Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius);
             let (lo, hi) = tree.bounds();
@@ -3719,7 +3758,7 @@ mod tests {
     #[test]
     #[cfg(not(debug_assertions))]
     fn a_tree_a_hundred_tall_builds_in_about_a_second() {
-        for (kind, name) in KINDS {
+        for (kind, name) in grown_kinds() {
             // (a bush or a flower at its own size, which is under a hundred)
             let (height, spread) = Tree::usual_size(kind);
             let tall = height.min(100.0);
@@ -4287,6 +4326,37 @@ mod tests {
         let fork = birch.limbs[0].path.last().unwrap().z;
         assert!(reach(&birch, 8.25).0 * 2.0 <= height / 22.0, "a birch {} through, {height} tall", reach(&birch, 8.25).0 * 2.0);
         assert!(reach(&birch, (fork * 0.8).floor() + 0.25).0 <= reach(&birch, 2.25).0);
+    }
+
+    /// The plants in pots moved from Furniture to the Plant form's Potted
+    /// category (the user, 2026-11-18): each builds as a plant the same
+    /// bricks in the same colours it built as furniture in the same box,
+    /// for several seeds and settings; a bare pot has no plant in it; no
+    /// furniture kind left is a plant in a pot; and every category but
+    /// Fungi, which phase 6 fills, has kinds.
+    #[test]
+    fn a_plant_in_a_pot_is_the_bricks_it_was_as_furniture() {
+        use crate::furniture::{Furniture, Kind as Piece};
+        for (kind, piece) in [(Kind::Potted, Piece::Potted), (Kind::Basket, Piece::Basket), (Kind::WindowBox, Piece::WindowBox), (Kind::Trellis, Piece::Trellis)] {
+            let [wide, deep, tall] = usual_box(kind).unwrap();
+            for (seed, pot) in [(1, Pot::default()), (2, Pot { shape: 2, plant: 4, height: 4, lattice: 2, slats: 5, climber: 3, cover: 90 }), (3, Pot { plant: 7, lattice: 3, climber: 1, ..Pot::default() })] {
+                let plant = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: deep / 2.0, stretch: DVec3::new(wide / deep, 1.0, 1.0), rise: Some(tall), tube: seed == 2, tree: Tree { seed, pot, ..Tree::of(kind) }, ..Spec::default() };
+                let furniture = pot.furniture(kind, seed, seed == 2).unwrap();
+                assert_eq!(furniture.kind, piece);
+                let (lo, hi) = (DVec3::new(0.5, 0.5, 0.0), DVec3::new(0.5, 0.5, tall));
+                let piece = Spec { form: Form::Furniture, points: vec![(lo + hi) / 2.0], radius: deep / 2.0, stretch: DVec3::new(wide / deep, 1.0, tall / deep), furniture, ..Spec::default() };
+                let (a, b) = (build(&plant).unwrap(), build(&piece).unwrap());
+                assert!(a.bricks.len() > 20 && a.bricks == b.bricks && a.shades == b.shades, "{kind:?} seed {seed}: {} bricks as a plant, {} as furniture", a.bricks.len(), b.bricks.len());
+            }
+        }
+        // a bare pot: no leaf or flower in it, and fewer bricks than with its plant
+        let pot = |plant: i32| build(&Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 13.0, rise: Some(46.0), tree: Tree { pot: Pot { plant, ..Pot::default() }, ..Tree::of(Kind::Potted) }, ..Spec::default() }).unwrap();
+        let (bare, planted) = (pot(BARE), pot(3));
+        assert!(bare.shades.iter().all(|s| *s < crate::furniture::LEAF) && bare.bricks.len() * 3 < planted.bricks.len(), "{} bricks bare and {} planted", bare.bricks.len(), planted.bricks.len());
+        assert!(crate::furniture::KINDS.iter().all(|(kind, _)| !Furniture::of(*kind).planted()));
+        assert!(Category::ALL.iter().all(|c| (*c == Category::Fungi) == (c.kinds().count() == 0)));
+        assert_eq!(Category::Potted.kinds().collect::<Vec<_>>(), [Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis]);
+        assert_eq!((Kind::Reeds.plant().category, Kind::Yucca.plant().category), (Category::Bush, Category::Succulent));
     }
 
     /// A trunk's cross-section in the layer whose cells' middles are at
