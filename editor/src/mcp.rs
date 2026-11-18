@@ -712,6 +712,19 @@ fn workspace(state: &State) -> Value {
     json!({ "forms": listed })
 }
 
+/// A brick's colour from `#rrggbb` or `#rrggbbaa` (an alpha under ff is the game's glass).
+fn brick_colour(text: &str) -> Result<[u8; 4], String> {
+    let hex = text.trim_start_matches('#');
+    let byte = |k: usize| hex.get(2 * k..2 * k + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
+    match hex.len() {
+        6 => Some([byte(0), byte(1), byte(2), Some(255)]),
+        8 => Some([byte(0), byte(1), byte(2), byte(3)]),
+        _ => None,
+    }
+    .and_then(|c| Some([c[0]?, c[1]?, c[2]?, c[3]?]))
+    .ok_or(format!("colour is #rrggbb or #rrggbbaa, not {text}"))
+}
+
 /// Carry out one tool call on the workspace. `Ok` is what to tell Claude,
 /// `Err` why it was not done; nothing is changed by a call that fails.
 pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn() -> f64 + Copy) -> Result<String, String> {
@@ -1013,6 +1026,79 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
             return Ok(told.to_string());
         }
+        // The Bricks form, brick by brick (see `state::bricks`). Each change
+        // is refused whole, with why, if it would overlap a brick on the
+        // form's grid or make a size the game has not got of an asset.
+        "list_brick_assets" => {
+            let assets: Vec<Value> = brickloft_core::bricks::CATALOGUE.iter().map(|a| {
+                let sizes = match a.sizes {
+                    brickloft_core::bricks::Sizes::Fixed(size) => json!({ "fixed": size }),
+                    brickloft_core::bricks::Sizes::Free { least, step } => json!({ "least": least, "step": step, "most": brickloft_core::bricks::MOST }),
+                };
+                json!({ "asset": a.name, "label": a.label, "sizes": sizes, "usual": a.usual })
+            }).collect();
+            return Ok(json!({ "assets": assets, "note": "sizes are in microbricks along the brick's own x, y and z; a step of 0 is an axis it is not resized along" }).to_string());
+        }
+        "list_bricks" | "place_brick" | "move_bricks" | "resize_brick" | "turn_bricks" | "delete_bricks" => {
+            let at = index(&forms)?;
+            if forms[at].0.form != brickloft_core::spec::Form::Bricks {
+                return Err(format!("form {at} is not a Bricks form: add one with add_form and `form = bricks`"));
+            }
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            let numbers = |key: &str| -> Result<Vec<usize>, String> { arguments.get(key).and_then(Value::as_array).ok_or(format!("{key} is a list of brick numbers from list_bricks"))?.iter().map(|n| n.as_u64().map(|n| n as usize).ok_or(format!("{key} is a list of whole numbers"))).collect() };
+            let whole3 = |key: &str| -> Result<[i32; 3], String> { let v: Vec<i32> = arguments.get(key).and_then(Value::as_array).ok_or(format!("{key} is three whole numbers"))?.iter().filter_map(|n| n.as_i64()).filter(|n| n.abs() <= 1_000_000).map(|n| n as i32).collect(); <[i32; 3]>::try_from(v).map_err(|_| format!("{key} is three whole numbers")) };
+            match name {
+                "list_bricks" => {
+                    let listed: Vec<Value> = state.spec.bricks.iter().enumerate().map(|(n, b)| json!({ "brick": n, "asset": b.asset().name, "orientation": b.orientation, "low": b.min, "size": b.size, "extent": b.ext(), "colour": format!("#{:02x}{:02x}{:02x}{:02x}", b.colour[0], b.colour[1], b.colour[2], b.colour[3]), "material": brickloft_core::bricks::MATERIALS.iter().find(|m| m.0 == b.material).map_or("plastic", |m| m.2) })).collect();
+                    return Ok(json!({ "form": at, "bricks": listed, "note": "low is the low corner of a brick's box in microbricks of the form; size is along its own axes and extent along the world's" }).to_string());
+                }
+                "place_brick" => {
+                    let name = arguments.get("asset").and_then(Value::as_str).ok_or("asset is a brick's name from list_brick_assets")?;
+                    let asset = brickloft_core::bricks::find(name).ok_or(format!("{name} is not a brick the editor can draw: list_brick_assets lists them"))?;
+                    let mut brick = brickloft_core::bricks::Brick::new(asset, whole3("at")?, state.brick_colour);
+                    if arguments.get("size").is_some_and(|s| !s.is_null()) {
+                        brick.size = whole3("size")?;
+                    }
+                    if let Some(o) = arguments.get("orientation").filter(|o| !o.is_null()) {
+                        brick.orientation = o.as_u64().filter(|o| *o < 24).ok_or("orientation is one of the game's 24, 0 to 23; 16 is upright")? as u8;
+                    }
+                    if let Some(colour) = arguments.get("colour").and_then(Value::as_str) {
+                        brick.colour = brick_colour(colour)?;
+                    }
+                    state.record();
+                    state.place_exactly(brick)?;
+                }
+                "move_bricks" => {
+                    let (which, by) = (numbers("bricks")?, whole3("by")?);
+                    state.record();
+                    state.move_exactly(&which, by)?;
+                }
+                "resize_brick" => {
+                    let which = arguments.get("brick").and_then(Value::as_u64).ok_or("brick is a brick's number from list_bricks")? as usize;
+                    let size = whole3("size")?;
+                    state.record();
+                    state.resize_exactly(which, size)?;
+                }
+                "turn_bricks" => {
+                    let which = numbers("bricks")?;
+                    state.numbered(&which)?;
+                    let axis = ["x", "y", "z"].iter().position(|a| Some(*a) == arguments.get("axis").and_then(Value::as_str)).ok_or("axis is x, y or z")?;
+                    let back = arguments.get("back").and_then(Value::as_bool).unwrap_or(false);
+                    state.record();
+                    state.selected = which;
+                    state.turn_bricks(axis, back)?;
+                }
+                _ => {
+                    let which = numbers("bricks")?;
+                    state.numbered(&which)?;
+                    state.record();
+                    state.selected = which;
+                    state.delete_bricks();
+                }
+            }
+        }
         other => return Err(format!("Unknown tool: {other}")),
     }
     state.scene += 1;
@@ -1067,14 +1153,40 @@ mod tests {
             let said = apply(&mut state, &name, &json!({}), || 0.0);
             assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
         }
-        assert_eq!(tool_names().len(), 19);
+        assert_eq!(tool_names().len(), 26);
+    }
+
+    /// A Bricks form built through the tools: bricks placed, listed, moved,
+    /// resized and turned, each refused with why where it would overlap a
+    /// brick on the grid or make a size the game has not got.
+    #[test]
+    fn bricks_are_placed_and_changed_and_refused_with_why() {
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "bricks" }, "place": [100, 0, 0] }), || 0.0).unwrap();
+        let place = |state: &mut State, asset: &str, at: [i32; 3]| apply(state, "place_brick", &json!({ "index": 0, "asset": asset, "at": at }), || 0.0);
+        place(&mut state, "PB_DefaultMicroWedge", [0, 0, 0]).unwrap();
+        place(&mut state, "B_1x1_Round", [4, 0, 0]).unwrap();
+        assert!(place(&mut state, "PB_DefaultMicroBrick", [1, 1, 1]).unwrap_err().contains("overlap"));
+        assert!(place(&mut state, "PB_Nothing", [9, 9, 9]).unwrap_err().contains("list_brick_assets"));
+        let listed: Value = serde_json::from_str(&apply(&mut state, "list_bricks", &json!({ "index": 0 }), || 0.0).unwrap()).unwrap();
+        assert_eq!(listed["bricks"].as_array().unwrap().len(), 2);
+        assert!(apply(&mut state, "move_bricks", &json!({ "index": 0, "bricks": [0], "by": [3, 0, 0] }), || 0.0).unwrap_err().contains("overlap"));
+        apply(&mut state, "move_bricks", &json!({ "index": 0, "bricks": [0], "by": [0, 0, 6] }), || 0.0).unwrap();
+        assert!(apply(&mut state, "resize_brick", &json!({ "index": 0, "brick": 1, "size": [6, 5, 6] }), || 0.0).unwrap_err().contains("one size"));
+        apply(&mut state, "resize_brick", &json!({ "index": 0, "brick": 0, "size": [3, 2, 1] }), || 0.0).unwrap();
+        apply(&mut state, "turn_bricks", &json!({ "index": 0, "bricks": [0], "axis": "z" }), || 0.0).unwrap();
+        assert_eq!(state.spec.bricks[0].ext(), [2, 3, 1]);
+        apply(&mut state, "delete_bricks", &json!({ "index": 0, "bricks": [1] }), || 0.0).unwrap();
+        assert_eq!(state.spec.bricks.len(), 1);
+        assert!(apply(&mut state, "list_bricks", &json!({ "index": 1 }), || 0.0).unwrap_err().contains("not a Bricks form"));
     }
 
     #[test]
     fn the_tools_that_only_ask_say_so_and_change_nothing() {
         // (`readOnlyHint` in mcp_tools.json: the view does not announce them, and asking for the workspace counts as no change)
         let only: Vec<String> = tool_names().into_iter().filter(|name| read_only(name)).collect();
-        assert_eq!(only, ["get_workspace", "take_screenshot", "measure_between", "get_camera", "list_meshes"]);
+        assert_eq!(only, ["get_workspace", "take_screenshot", "measure_between", "get_camera", "list_meshes", "list_brick_assets", "list_bricks"]);
         let mut state = State::new();
         state.refresh(|| 0.0);
         let (scene, forms) = (state.scene, state.forms());

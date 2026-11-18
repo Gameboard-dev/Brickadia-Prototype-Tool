@@ -201,5 +201,13 @@
   "whole_circle": "Builds the whole circle through the three points. Unticked, the arc from the first point to the last.",
   "workspace": "The forms you are working on, each with the grid it stands on. Click one to edit it.",
   "workspace_buttons": "Add to this grid sets a new cube beside the forms on this grid, and New grid gives it a grid of its own. Duplicate copies the form being edited, and Remove takes it out.",
-  "workspace_form": "Edit this form. Clicking it in the view does the same."
+  "workspace_form": "Edit this form. Clicking it in the view does the same.",
+  "palette": "Every brick the editor can draw. Drag one into the view to place it on the floor or against a brick.",
+  "missing_bricks": "Bricks a paste could not show. Every such name is added to missing-bricks.txt in this computer's settings folder.",
+  "brick_mode": "What dragging a picked brick does: Move moves it a microbrick at a time, Resize shows dots on the sides it may be resized along.",
+  "brick_colour": "The colour of the picked bricks, and of the next brick placed. Alpha under 255 is the game's glass.",
+  "brick_material": "What the picked bricks are made of in the game.",
+  "brick_turn": "A quarter turn of the picked bricks about X, Y or Z. Keys X, Y and Z do the same; Shift turns the other way.",
+  "brick_delete": "Takes the picked bricks away (Delete).",
+  "brick_duplicate": "Sets a copy of the picked bricks beside them (Ctrl+D)."
 }

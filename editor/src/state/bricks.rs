@@ -427,6 +427,68 @@ impl State {
         self.selection().iter().map(|&n| self.spec.bricks[n].cell()).collect()
     }
 
+    /// Put `brick` into the Bricks form being edited exactly where it says,
+    /// for MCP: refused, with why, if the game has no such size of its
+    /// asset or it would overlap a brick on its grid. Returns its number.
+    pub fn place_exactly(&mut self, brick: Brick) -> Result<usize, String> {
+        self.bricks_only()?;
+        brick.asset().check(brick.size).map_err(|e| e.to_string())?;
+        if !self.bricks_fit(&[brick], &[]) {
+            return Err("not placed: it would overlap a brick on its grid".into());
+        }
+        std::sync::Arc::make_mut(&mut self.spec.bricks).push(brick);
+        self.scene += 1;
+        Ok(self.spec.bricks.len() - 1)
+    }
+
+    /// Move bricks `which` of the form being edited by `by` cells, for MCP:
+    /// refused, with why, if they would overlap a brick on their grid.
+    pub fn move_exactly(&mut self, which: &[usize], by: [i32; 3]) -> Result<(), String> {
+        self.bricks_only()?;
+        self.numbered(which)?;
+        let moved: Vec<Brick> = which.iter().map(|&n| Brick { min: [0, 1, 2].map(|k| self.spec.bricks[n].min[k] + by[k]), ..self.spec.bricks[n] }).collect();
+        if !self.bricks_fit(&moved, which) {
+            return Err("not moved: they would overlap a brick on their grid".into());
+        }
+        let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
+        for (&n, b) in which.iter().zip(moved) {
+            all[n] = b;
+        }
+        self.scene += 1;
+        Ok(())
+    }
+
+    /// Resize brick `n` to `size` in its own frame, its low corner kept,
+    /// for MCP: refused, with why, if the game does not make its asset at
+    /// that size or it would overlap a brick on its grid.
+    pub fn resize_exactly(&mut self, n: usize, size: [i32; 3]) -> Result<(), String> {
+        self.bricks_only()?;
+        self.numbered(&[n])?;
+        let b = Brick { size, ..self.spec.bricks[n] };
+        b.asset().check(size).map_err(|e| e.to_string())?;
+        if !self.bricks_fit(&[b], &[n]) {
+            return Err("not resized: it would overlap a brick on its grid".into());
+        }
+        std::sync::Arc::make_mut(&mut self.spec.bricks)[n] = b;
+        self.scene += 1;
+        Ok(())
+    }
+
+    /// An error unless the form being edited is a Bricks form.
+    fn bricks_only(&self) -> Result<(), String> {
+        if self.is_bricks() { Ok(()) } else { Err("that form is not a Bricks form: add one with add_form and `form = bricks`".into()) }
+    }
+
+    /// An error unless every one of `which` is a brick of the form being edited.
+    pub fn numbered(&self, which: &[usize]) -> Result<(), String> {
+        let count = self.spec.bricks.len();
+        match which.iter().find(|&&n| n >= count) {
+            Some(n) => Err(format!("there is no brick {n}: the form has {count}, numbered from 0")),
+            None if which.is_empty() => Err("name at least one brick, by its number from list_bricks".into()),
+            None => Ok(()),
+        }
+    }
+
     /// Whether `other`, another form, would be moved into a Bricks form,
     /// which no form joins. (Used by the move of a form, which stops short
     /// of a Bricks form in its way as Ctrl stops it short of any form.)
