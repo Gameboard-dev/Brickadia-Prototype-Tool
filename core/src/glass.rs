@@ -10,10 +10,11 @@
 //! - an arch is a greenhouse: ribs that follow the arch's curve, one at
 //!   each end and more between, and purlins that run the arch's depth,
 //!   one at each foot and more between;
-//! - a box is a window grid: a frame round each face, and bars across it
-//!   both ways. A box with room inside is glazed on its four walls and its
-//!   roof, and stands on a floor of frame; a solid box, or one too thin to
-//!   have a room in it, is one window through its shortest length;
+//! - a box is a hollow glass box, solid or not: each of its six faces is
+//!   a window grid of its own, a frame round its edge and bars across it
+//!   both ways, with its panes set into the wall. With a solid floor it
+//!   stands on a floor of frame. A box too thin to hold two walls with a
+//!   gap between them is one window through its shortest length;
 //! - a circle is a round window: a rim, rings, spokes between them and a
 //!   boss at the middle, after the user's own round window.
 //!
@@ -103,6 +104,12 @@ pub struct Glass {
     pub clear: i32,
     /// How the frame is built (see [`Bars`]).
     pub bars: Bars,
+    /// Whether a glass box's bottom face is solid frame, as a greenhouse
+    /// stands on solid ground; `false` glazes all six faces. The user
+    /// asked for "one independent glass inset for each face of the cube.
+    /// Six in total" (2026-11-18), so it starts `false`. Other forms, and
+    /// a box glazed as one window, take no notice of it.
+    pub floor: bool,
 }
 
 /// How a glazed form's frame is built.
@@ -128,16 +135,17 @@ pub const BARS: [(Bars, &str); 2] = [(Bars::Blocks, "blocks"), (Bars::Poles, "po
 /// tiling of a sphere has, was built as 6.
 pub const CORNERS: [i32; 4] = [3, 5, 6, 8];
 
-/// The least depth of a window glazed through its thickness, a round
-/// window (a glazed circle) or a box glazed as one window, in
-/// microbricks: the pane one cell thick at the middle, and the frame
-/// standing a cell proud of it on each face. At a depth of 1 or 2 the pane
-/// cannot be both thinner than the frame and at its middle, and the user
-/// saw a round window whose pane was as thick as its frame (2026-11-18);
-/// the box is held to it too, at the user's request the same day. A
-/// circle's Depth starts at 1, and a form glazed over MCP keeps the size it
-/// had, so such a window is built at least this deep (see [`depth`] and
-/// [`cube`]), as a form of hedge is built at least as thick as a hedge.
+/// The least depth of a window glazed through its thickness, in
+/// microbricks: a round window (a glazed circle), a box glazed as one
+/// window, and each wall of a glass box. At this depth the pane is one
+/// cell thick at the middle, and the frame stands a cell proud of it on
+/// each face. At a depth of 1 or 2 the pane cannot be both thinner than
+/// the frame and at its middle, and the user saw a round window whose pane
+/// was as thick as its frame (2026-11-18); the box is held to it too, at
+/// the user's request the same day. A circle's Depth starts at 1, a box's
+/// Thickness at 2, and a form glazed over MCP keeps the size it had, so
+/// such a window is built at least this deep (see [`depth`] and [`cube`]),
+/// as a form of hedge is built at least as thick as a hedge.
 pub const LEAST_WINDOW: i32 = 3;
 
 /// The narrowest a pane may be asked to be. A hexagon five microbricks
@@ -186,13 +194,13 @@ impl Glass {
     /// a little over half the 30 by 18 of the user's greenhouse, so that a
     /// dome of radius 30 has some forty of them; posts and rails 2 wide;
     /// hexagons; and 80% see-through.
-    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, clear: 80, bars: Bars::Blocks };
+    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, clear: 80, bars: Bars::Blocks, floor: false };
 
     /// Each setting brought within what it may be.
     pub fn clamped(self) -> Glass {
         let pane = |v: i32| v.clamp(LEAST_PANE, MOST_PANE);
         let bar = |v: i32| v.clamp(LEAST_FRAME, MOST_FRAME);
-        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: corners(self.corners), clear: self.clear.clamp(0, 100), bars: self.bars }
+        Glass { width: pane(self.width), height: pane(self.height), post: bar(self.post), rail: bar(self.rail), corners: corners(self.corners), clear: self.clear.clamp(0, 100), bars: self.bars, floor: self.floor }
     }
 }
 
@@ -243,31 +251,68 @@ pub fn depth(spec: &Spec) -> i32 {
 
 /// Whether a window glazed through its thickness is asked to be thinner
 /// than [`LEAST_WINDOW`], and so is built deeper than asked: a round window
-/// of Depth 1 or 2, or a box glazed as one window through a length of 1 or
-/// 2. For the panel to say so.
+/// of Depth 1 or 2, a box glazed as one window through a length of 1 or 2,
+/// or a glass box whose Thickness is under 3. For the panel to say so.
 pub fn held_deeper(spec: &Spec) -> bool {
     if !glazed(spec) {
         return false;
     }
     match spec.form {
         Form::Circle => spec.depth < LEAST_WINDOW,
-        Form::Cube => {
-            // (the box as it is built: at brick size 1, snapped to the lattice)
-            let spec = spec.snapped();
-            let Some(&middle) = spec.points.first() else { return false };
-            let len = crate::spec::cube_sides(&spec, middle).map(|(lo, hi)| (hi - lo) as i32);
-            !has_room(&spec, len) && len.iter().min().is_some_and(|&l| l < LEAST_WINDOW)
-        }
+        Form::Cube => match built_box(spec) {
+            Some((true, _)) => asked_wall(spec) < LEAST_WINDOW,
+            Some((false, len)) => len.iter().min().is_some_and(|&l| l < LEAST_WINDOW),
+            None => false,
+        },
         _ => false,
     }
 }
 
-/// Whether a box `len` long along each axis is glazed as a room, on its
-/// walls and roof: not filled, and longer along every side than twice its
-/// wall. Any other box is one window through its shortest length.
+/// Whether a glazed box is built as a glass box, its six faces glazed
+/// each on its own; `false` where it is one window through its shortest
+/// length, or is not a glazed box. For the panel, which offers a solid
+/// floor only where there is one.
+pub fn glass_box(spec: &Spec) -> bool {
+    glazed(spec) && spec.form == Form::Cube && built_box(spec).is_some_and(|(room, _)| room)
+}
+
+/// A box's lengths as it is built, at brick size 1 and snapped to the
+/// lattice, and whether it [`has_room`] for a glass box; `None` for a box
+/// with no middle.
+fn built_box(spec: &Spec) -> Option<(bool, [i32; 3])> {
+    let spec = spec.snapped();
+    let &middle = spec.points.first()?;
+    let len = crate::spec::cube_sides(&spec, middle).map(|(lo, hi)| (hi - lo) as i32);
+    Some((has_room(&spec, len), len))
+}
+
+/// The wall a box's Thickness asks for, in whole cells.
+fn asked_wall(spec: &Spec) -> i32 {
+    spec.thick.round().max(1.0) as i32
+}
+
+/// How deep each wall of a glass box is built: its Thickness, held to
+/// [`LEAST_WINDOW`] so that the pane is set into the wall on both faces.
+fn box_wall(spec: &Spec) -> i32 {
+    asked_wall(spec).max(LEAST_WINDOW)
+}
+
+/// Whether a box `len` long along each axis is glazed as a glass box,
+/// each of its faces a wall of glass: whether every side holds two walls
+/// back to back with a gap of at least a cell between them, the walls
+/// being [`box_wall`] deep. Any other box is one window through its
+/// shortest length. Whether the box is filled does not matter: a glazed
+/// box is hollow either way, as the user decided (2026-11-18). Before
+/// that a filled box, the Cube's usual state, was one window through its
+/// shortest length, with a single pane in the middle of the cube.
+///
+/// The gap keeps the two windows apart: with none, the two walls of a box
+/// 6 through would make one slab with two panes in it, which reads as
+/// neither a box nor a window. A glass box with the usual walls of 3 is
+/// therefore at least 7 along every side.
 fn has_room(spec: &Spec, len: [i32; 3]) -> bool {
-    let wall = spec.thick.round().max(1.0) as i32;
-    !spec.fill && len.iter().all(|&l| 2 * wall < l)
+    let wall = box_wall(spec);
+    len.iter().all(|&l| 2 * wall < l)
 }
 
 /// How many corners a glazed sphere's windows have at its size, which may
@@ -622,6 +667,23 @@ fn barred(len: i32, bar: i32, pane: i32) -> Vec<bool> {
     is
 }
 
+/// For each of `len` cells along one side of a glass box's face, whether
+/// it is frame: the `wall` cells at each end, where the walls of the
+/// faces next to it cross it, and the bars across the opening between
+/// them. The bars are counted as [`barred`] counts them along the opening
+/// with a bar at each end, and those two end bars are the walls at the
+/// edges. Counted along the whole side, as a window is, a pane next to an
+/// edge lost the part of it the wall covered: with walls of 3 and posts of
+/// 2, every pane at an edge was a cell narrower than the rest.
+fn framed(len: i32, wall: i32, bar: i32, pane: i32) -> Vec<bool> {
+    let opening = len - 2 * wall;
+    if opening < 1 {
+        return vec![true; len.max(0) as usize];
+    }
+    let inner = barred(opening + 2 * bar, bar, pane);
+    (0..len).map(|c| c < wall || c >= len - wall || inner[(c - wall + bar) as usize]).collect()
+}
+
 /// The middles of the bars along a length `len`, `bar` wide, with panes
 /// about `pane` between them and one bar at each end: the first and the
 /// last are `bar / 2` in from the ends. A curve's bars (an arch's
@@ -650,23 +712,30 @@ fn from_nearest(middles: &[f64], at: f64) -> f64 {
 /// bars along them, so nothing here is sampled: a cell of the box's wall
 /// is frame or pane or empty by where it is.
 ///
-/// A box with room for a hollow inside it (its walls `thick` through, and
-/// more than twice that along every side) is glazed on its four walls and
-/// its roof, each wall a frame `thick` deep with its pane at the middle
-/// of that depth, and stands on a floor of frame: a greenhouse stands on
-/// solid ground, not on glass. A cell in two walls at once is along an
-/// edge of the box, and is frame. Any other box is one window through its
-/// shortest length, as the plain cube lays a pattern through it: the frame
-/// round its face and the bars across it are the box's whole depth, and
-/// the pane is at the middle. A window less than [`LEAST_WINDOW`] through
-/// is built a cell deeper on each face, so that its middle stays where it
-/// was: 1 through becomes 3, and 2 becomes 4.
+/// A box with room for two walls and a gap along every side (see
+/// [`has_room`]) is a glass box, solid or not. Each of its six faces is a
+/// wall [`box_wall`] deep: its Thickness, and at least [`LEAST_WINDOW`].
+/// Each wall has the frame round its edge, the bars across it, and its
+/// panes at the middle of its depth, so the frame stands proud of the
+/// glass inside the box as well as out. The inside is empty. A cell in two
+/// walls at once is on an edge or a corner of the box, and is frame. With
+/// the glass's `floor` the bottom wall is all frame, as a greenhouse stands
+/// on solid ground. Any other box is one window through its shortest
+/// length, as the plain cube lays a pattern through it: the frame round
+/// its face and the bars across it are the box's whole depth, and the pane
+/// is at the middle. A window less than [`LEAST_WINDOW`] through is built a
+/// cell deeper on each face, so that its middle stays where it was: 1
+/// through becomes 3, and 2 becomes 4.
 ///
 /// Along x and y the bars are posts, with panes the glass's width between
-/// them, and along z they are rails, with panes its height: a wall's panes
-/// are as wide and as tall as asked, and a roof's are the width both ways.
-/// Every face counts its bars along an axis from the same length, so the
-/// bars of two faces meet at the edge they share.
+/// them, and along z they are rails, with panes its height: a side wall's
+/// panes are as wide and as tall as asked, and the roof's and the floor's
+/// are the width both ways. Each face of a glass box counts its bars from
+/// its own opening, the part of it inside the walls that cross it at its
+/// edges (see [`framed`]), so all its panes are alike. Two faces that
+/// share an edge have the same opening along it, and so the same bars,
+/// which meet at the edge; one list of bars along each axis serves every
+/// face.
 ///
 /// A pane is one cell thick where the wall's depth is odd and two where it
 /// is even, so that it is always at the middle and the frame stands as far
@@ -678,7 +747,7 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
     let mut min = sides.map(|(lo, _)| lo as i32);
     // (the axis the plain cube is pushed through: the shortest, and of two as short the later)
     let through = (0..3).rev().min_by_key(|&k| len[k]).unwrap_or(2);
-    let wall = spec.thick.round().max(1.0) as i32;
+    let wall = box_wall(spec);
     let rooms = has_room(spec, len);
     if !rooms && len[through] < LEAST_WINDOW {
         min[through] -= 1;
@@ -691,7 +760,11 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
         let from = (depth - thick) / 2;
         from..from + thick
     };
-    let across: [Vec<bool>; 3] = std::array::from_fn(|k| if k == 2 { barred(len[k], glass.rail, glass.height) } else { barred(len[k], glass.post, glass.width) });
+    // (along each axis, which cells are frame across a face: rails and the pane's height up z, posts and its width along x and y)
+    let across: [Vec<bool>; 3] = std::array::from_fn(|k| {
+        let (bar, pane) = if k == 2 { (glass.rail, glass.height) } else { (glass.post, glass.width) };
+        if rooms { framed(len[k], wall, bar, pane) } else { barred(len[k], bar, pane) }
+    });
     let mut laid = Laid::new(min, n)?;
     for z in 0..n[2] {
         for y in 0..n[1] {
@@ -706,8 +779,8 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     let mut walls = (0..3).filter(|&k| inward[k] < wall);
                     match (walls.next(), walls.next()) {
                         (None, _) => continue, // the room inside
-                        // (the floor: low along z)
-                        (Some(2), None) if o[2] < wall => (None, wall),
+                        // (a solid floor: low along z)
+                        (Some(2), None) if glass.floor && o[2] < wall => (None, wall),
                         (Some(k), None) => (Some(k), wall),
                         _ => (None, wall), // an edge or a corner of the box
                     }

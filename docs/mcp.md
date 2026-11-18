@@ -143,7 +143,7 @@ The settings Claude can give:
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
-| `glass` | `[width, height, post, rail, corners, transparency, frame]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
+| `glass` | `[width, height, post, rail, corners, transparency, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -392,10 +392,10 @@ A rug wants a rectangle 100 microbricks or more across to show its detail.
 glass held in a frame, built as each kind of building is glazed (see
 [features.md](features.md#glass)). A sphere, whole or cut to a dome or a
 segment, becomes a geodesic dome. An arch becomes a greenhouse, with ribs
-along its curve and purlins along its depth. A cube becomes a window
-grid: on the walls and roof of a box with room inside it, which stands on
-a floor of frame, or as one window through the shortest length of any
-other box. A circle becomes a round window, with a rim, a boss, rings and
+along its curve and purlins along its depth. A cube becomes a hollow
+glass box whatever its `fill`, each of its six faces a window grid of its
+own, or one window through its shortest length where it is too thin for
+that. A circle becomes a round window, with a rim, a boss, rings and
 spokes. Every other form takes no notice of it, and on these four it
 takes the place of `mosaic`, `stones` and `hedge`.
 
@@ -412,8 +412,9 @@ is the space between two rails.
 | `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
 | `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of transparency / 10, rounded, the game's 0 being opaque and 10 fully clear: 80 is 8. |
 | `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
+| `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
 
-Left out, the values are 16, 16, 2, 2, 6, 80 and `blocks`.
+Left out, the values are 16, 16, 2, 2, 6, 80, `blocks` and 0.
 
 A dome's windows step down to fewer corners as it gets smaller: wherever
 its smallest window, at the fewest windows its tiling can have, would be
@@ -432,14 +433,19 @@ a lattice point, a width that is not being made one wider.
 The frame is the form's whole wall, `thick` through, and the pane is a
 sheet at the middle of the wall: 2 microbricks thick on a sphere or an
 arch, and 1 or 2 on a box or a circle, so that it is always at the
-middle. Give `thick` 4 on a sphere or an arch and 3 on a box for a frame
-that stands proud of the glass on both faces. A circle is built at least
-3 deep whatever its `depth`, and a box glazed as one window at least 3
-through (a box 1 or 2 through grows a cell on each face), so that the
-pane is set into the frame on both faces. A sphere's wall is a shell
-`thick` through even with `fill` true. A box with room inside it is one
-with `fill` false that is longer along every side than twice its
-`thick`. Each cell is frame or glass by where its middle lies, so a bar's
+middle. Give `thick` 4 on a sphere or an arch for a frame that stands
+proud of the glass on both faces. A circle is built at least 3 deep
+whatever its `depth`, a box glazed as one window at least 3 through (a
+box 1 or 2 through grows a cell on each face), and each wall of a glass
+box at least 3 thick whatever its `thick`, so that the pane is set into
+the frame on both faces. A sphere's wall is a shell `thick` through even
+with `fill` true, and a glazed cube is hollow even with `fill` true. A
+cube is a glass box when every side is longer than twice its wall, the
+wall being `thick` held to 3, so that two walls fit back to back with a
+gap between them; otherwise it is one window. With walls of 3, a box 20
+by 7 by 16 is a glass box and one 20 by 6 by 16 a window. Each face of a
+glass box has its own frame, bars and panes, the panes set into the
+middle of the wall's depth, and the inside is empty. Each cell is frame or glass by where its middle lies, so a bar's
 sides are steps of whole cells. A glazed sphere is whole cubes alone,
 with no ramps or wedges on its curved faces; an arch's curved faces and a
 circle's outline keep their ramps and wedges.

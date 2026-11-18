@@ -198,6 +198,17 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // shapes: 6 to 10 ms a touch on a lawn of 28,000 bricks, and as much
     // for every step of dragging any form beside one.
     let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..2).flat_map(|_| masks.iter()).map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
+    // The seen-through bricks (water, ice, glass, and the ghosts of forms
+    // taken away) show the faces that look towards the camera only. Both
+    // sides were drawn, so a pane of glass was four faces deep through a
+    // glass box (the near pane's front and back, the far pane's back and
+    // front), each laid over the last: the user found glass nearly opaque
+    // and white (2026-11-18). A brick is closed and wound outward (see
+    // `material::BrickMaterial::render_states`), so one face of each brick
+    // is all the eye passes through on the way in.
+    for object in water_meshes.iter_mut().chain(ghost_meshes.iter_mut()) {
+        object.material.render_states.cull = Cull::Back;
+    }
     let mut handle_mesh = Gm::new(
         InstancedMesh::new(&context, &Instances::default(), &CpuMesh::sphere(16)),
         ColorMaterial::new_opaque(&context, &CpuMaterial { albedo: Srgba::WHITE, ..Default::default() }),
