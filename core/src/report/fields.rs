@@ -1,5 +1,5 @@
 //! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
-//! `mosaic`, `stones`, `import`), each listed once.
+//! `mosaic`, `stones`, `glass`, `import`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
 //! oak, the seventh of them, 80% full. Its writer and its reader were
@@ -29,6 +29,7 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
+use crate::glass::{Glass, BARS};
 use crate::grass::Grass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
@@ -80,7 +81,7 @@ pub(super) fn read<S: Setting>(value: &str, line: usize) -> Result<S, ReadError>
     let mut names = Names(Vec::new());
     let Ok(()) = start.clone().values(&mut names) else { unreachable!() };
     if parts.len() < S::LEAST || parts.len() > names.0.len() {
-        return Err(ReadError::WrongCount { line, setting: S::KEY, fields: names.0, least: S::LEAST, none: matches!(S::KEY, "mosaic" | "stones") });
+        return Err(ReadError::WrongCount { line, setting: S::KEY, fields: names.0, least: S::LEAST, none: matches!(S::KEY, "mosaic" | "stones" | "glass") });
     }
     start.values(&mut Read { parts: &parts, at: 0, line, setting: S::KEY })?;
     start.finish(line)
@@ -494,5 +495,37 @@ impl Setting for Stones {
             }
         }
         Ok(Stones { size: self.size.max(crate::pattern::LEAST_STONE), gap: self.gap.max(crate::pattern::LEAST_GAP), uneven: self.uneven.clamp(0.0, 1.0), ..self })
+    }
+}
+
+/// Glass: how wide and how tall its panes are, how wide its posts and its
+/// rails, how many corners a dome's panes have at most, how see-through
+/// the glass is, and how its frame is built (`blocks` or `poles`). Numbers only, so the first chooses nothing: what is left out
+/// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
+/// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
+/// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
+/// any other value out of range is held to it, as every setting's is.
+impl Setting for Glass {
+    const KEY: &'static str = "glass";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Glass, ReadError> {
+        Ok(Glass::USUAL)
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.whole("width", &mut self.width)?;
+        v.whole("height", &mut self.height)?;
+        v.whole("post", &mut self.post)?;
+        v.whole("rail", &mut self.rail)?;
+        v.whole("corners", &mut self.corners)?;
+        v.whole("transparency", &mut self.clear)?;
+        v.word("frame", &mut self.bars, &BARS)
+    }
+    fn finish(self, line: usize) -> Result<Glass, ReadError> {
+        let offered = crate::glass::CORNERS;
+        if (offered[0]..=offered[offered.len() - 1]).contains(&self.corners) && !offered.contains(&self.corners) {
+            return Err(ReadError::NotOneOf { line, setting: Self::KEY, field: "corners", text: self.corners.to_string(), values: &crate::glass::CORNERS });
+        }
+        // (from a save, which may be anyone's: kept to what the sliders allow)
+        Ok(self.clamped())
     }
 }

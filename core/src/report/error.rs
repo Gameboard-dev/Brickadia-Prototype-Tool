@@ -57,6 +57,12 @@ pub enum ReadError {
     PullsOffGrass { line: usize },
     /// A number outside what it may be.
     OutOfRange { line: usize, setting: &'static str, field: &'static str, text: String, low: f64, high: f64 },
+    /// A whole number within its range that is not one of the few it may
+    /// be: a dome's corners per window, which are 3, 5, 6 or 8 and not 4 or
+    /// 7 (see [`crate::glass::CORNERS`]). Refused and not moved to a
+    /// neighbour, since either neighbour is a different tiling from the
+    /// one the save asked for.
+    NotOneOf { line: usize, setting: &'static str, field: &'static str, text: String, values: &'static [i32] },
     /// The `import` setting's mesh name, which only [`MeshError`] words.
     Mesh { line: usize, error: MeshError },
     /// More points or touches than a form may have (see
@@ -82,6 +88,7 @@ impl ReadError {
             | ReadError::NotAPull { line, .. }
             | ReadError::PullsOffGrass { line }
             | ReadError::OutOfRange { line, .. }
+            | ReadError::NotOneOf { line, .. }
             | ReadError::Mesh { line, .. }
             | ReadError::Moved { line, .. } => Some(*line),
             ReadError::TooMany { .. } => None,
@@ -135,6 +142,10 @@ impl fmt::Display for ReadError {
             ReadError::NotAPull { text, .. } => write!(f, "pulls: expected a point, then >, then how far it moves, not `{text}`"),
             ReadError::PullsOffGrass { .. } => write!(f, "pulls: only a landscape takes added points, as the touches of its brush; no other form has them any more"),
             ReadError::OutOfRange { setting, field, text, low, high, .. } => write!(f, "{} is `{text}`, and it is from {low} to {high}", place(setting, field)),
+            ReadError::NotOneOf { setting, field, text, values, .. } => {
+                let values: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+                write!(f, "{} is `{text}`, and it is one of {}", place(setting, field), either(&values.iter().map(String::as_str).collect::<Vec<_>>()))
+            }
             ReadError::Mesh { error, .. } => write!(f, "import: {error}"),
             ReadError::TooMany { what, found, most } => write!(f, "a form takes at most {most} {what}, and this one has {found}"),
             ReadError::Moved { setting, word, now, .. } => write!(f, "{setting} `{word}` is no longer one: {now}"),

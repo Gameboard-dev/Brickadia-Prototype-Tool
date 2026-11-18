@@ -4977,6 +4977,265 @@ beside Smoothed and is not the usual fitter.
   is the usual case.
 - Changing which way is up reads and indexes the file again.
 
+### 7.14 Glass
+
+Glass glazes a sphere, an arch, a box or a circle: a frame of bars with
+panes of the game's Glass material between them
+([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
+dome, an arch a greenhouse, a box a window grid and a circle a round
+window. This section explains how each cell is told frame or glass, how
+the bars of each form are placed, and how a dome's windows are laid out
+with 3, 5, 6 or 8 corners.
+
+<img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame"> <img src="images/glass-dome-octagons.png" width="340" alt="A dome of radius 30 glazed with octagons, with small square windows where four meet">
+
+#### Why glass does not colour the plain form's bricks
+
+A tile pattern (7.9) fits the form as it would be plain and then colours
+its bricks. Glass cannot work that way, for two reasons. A pane is
+thinner than the frame round it, so some of the plain form's wall is not
+built at all. And the plain sphere and arch are laid as long facets
+(7.2 and 7.3) that cross the bars at every angle, so a facet would be
+part bar and part glass, and one brick has one material.
+
+So glass is laid cell by cell. Three distance functions (section 5) describe the form: the wall, which is the frame's; a thin sheet at the
+middle of the wall, which is the glass's; and the bars, as how far a
+place is outside the nearest bar. For the user's own greenhouse the pane
+is a microbrick thick in a frame two to four deep, and that proportion is
+kept: the frame stands proud of the glass on both faces.
+
+#### Each cell is frame or glass
+
+Each cell of the form's box is told frame or glass by where its middle
+lies: frame within half a bar of a bar's middle, glass elsewhere
+(`Cell::told`). A frame cell is then laid against the wall, and a glass
+cell against the sheet, in one of two ways (`Faces`). On a sphere or a
+dome a cell is a whole cube where its middle is inside its solid, and
+nothing where it is not (`Cell::kept`). On an arch or a circle it holds
+whichever of the 30 unit shapes of the cell-by-cell fitter (7.1) best
+matches its solid (`Cell::fitted`), and lone corner pieces are then taken
+off (`drop_spikes`) and ramps stretched over gentle slopes
+(`stretch_ramps`), each stretched ramp taking the part its middle cell
+is. For example, a cell at the middle of a hexagon is glass, and is kept
+only if it lies in the thin sheet at the middle of the wall; a cell on a
+bar is frame, and is kept anywhere in the wall, which is thicker. The
+frame's cells are joined into bricks among themselves and the glass's
+among themselves (`merge`), so that no brick is half glass.
+
+Telling the cells apart before laying them keeps the frame and the glass
+from overlapping: each cell belongs to one part. The side of a bar, where
+frame meets glass, is therefore a step of whole cells on every form: a
+sloped shape comes only where the wall's or the sheet's own surface
+crosses a cell. Fitting the cells at a bar's side against frame and glass
+together, so that the side sloped with ramps and corner pieces, was a
+fifth closer to the bars built exactly and cost a tenth more bricks, and
+the user found it looked worse.
+
+A dome's own faces were first fitted with the unit shapes too; the user
+found that its ramps and wedges gave the dome an uglier outline and made
+it look less symmetric, and asked for cubes alone. A cell decided by its
+middle alone has a mirror image decided the same way, so a glazed dome
+is the mirror image of itself wherever its tiling is. Shown the
+greenhouse and the round window in cubes, the user asked for their
+sloped faces back, as their own examples have them, so those two keep
+the fitting of the first version. The sphere without glass is fitted as
+before (7.3), with its sloped pieces.
+
+Where the faces are cubes, the samples of the cell-by-cell fitter are
+still counted where the form's surface crosses a cell, but only to
+measure the fit: the discrepancy is the samples the cube, or the empty
+cell, gets wrong.
+
+Each brick's part is its colour number (`Built::shades`): 0 for the frame
+and 1 for the glass. The editor writes a brick of part 1 as the game's
+Glass material and every other as plastic (`glass_stuff` in
+[editor/src/brz.rs](../editor/src/brz.rs)).
+
+#### The pane's thickness, and the narrowest bar
+
+On a curve the sheet of glass is 2 cells thick. A sheet one cell thick
+at an angle to the grid leaves holes: where it passes between the
+middles of two cells, neither middle is inside it, and both are left
+empty. On a box or a circle the sheet lies along the grid and is 1 cell
+thick where the wall's depth is odd and 2 where it is even, so that it is
+always at the middle. A round window, and a box glazed as one window, is
+built at least 3 deep whatever its size (`glass::LEAST_WINDOW`): at a
+depth of 1 or 2 the pane would fill the whole depth and be as thick as
+its frame. A box 1 or 2 through grows a cell on each face, so that its
+middle stays where it was. A bar that runs at an angle to the grid is 2 cells
+wide at the least for the same reason: a band of cells whose middles lie
+within half a bar of a line is unbroken only if the bar is as wide as a
+cell measured across the line, which is up to $`\sqrt 2`$ at 45 degrees.
+
+#### Posts and rails, and where they go
+
+The bars are of two kinds, each with a width of its own: posts, the
+upright ones, and rails, the ones across. A pane's width is the space
+between two posts, and its height the space between two rails. On a box
+the bars along x and y are posts and those along z are rails, so a wall's
+panes are as wide and as tall as asked and a roof's are the width both
+ways. On an arch the ribs are posts and the purlins rails; on a dome the
+bars are posts and the rim a rail; on a circle the spokes are posts and
+the rings and the rim rails.
+
+On a flat length, such as a face of a box or the depth of an arch, the
+bars stand at both ends and evenly between. With a length of $`L`$
+cells, bars $`w`$ wide and a pane asked to be $`p`$ wide, the number of
+panes is
+
+```math
+n = \mathrm{round}\left(\frac{L - w}{p + w}\right)
+```
+
+held so that no pane is narrower than 6 or wider than 64 (`panes`). In
+words: the length less one bar is shared out as pitches of a pane and a
+bar. For example, a wall 297 long with posts of 3 and panes 30 wide has
+$`n = \mathrm{round}(294 / 33) = 9`$, the nine bays of the user's
+greenhouse, and the same wall 39 tall with rails of 1 and panes 18 tall
+has $`n = \mathrm{round}(38 / 19) = 2`$, its two rows. Bar $`k`$ starts
+at $`\mathrm{round}(k (L - w) / n)`$, counted from the nearer end, so that
+the bars are their own mirror image about the middle (`bars`). When
+$`L - w`$ is odd and $`n`$ even, the middle bar would stand half a cell to
+one side, so $`n`$ is moved by one to an odd number.
+
+Along the curve of an arch the same count is made on the band's length,
+measured along its middle, and the purlins are placed where they fall
+(`middles`). A place in the band is given its length along it by the
+nearest point of the band's middle (`Stroke::nearest`). A glass room
+stands on a floor of frame: of its six walls, the lowest is all frame.
+
+#### The round window
+
+A circle's window has a rim round its edge, a boss at its middle, rings
+between them and spokes from the boss outwards, after the round window
+the user built: a ring, a cross of bars through the middle and a boss.
+The rings are placed from the boss to the rim as a wall's rails are, the
+pane's height apart. Between each ring and the next there are as many
+spokes as keep the panes about the pane's width round their outer edge:
+four, a cross, at the least, and doubled as often as that needs from the
+ring inside, so every spoke runs on from the ring where it starts out to
+the rim. Distances are taken in the quarter of the face the place is in,
+folded over both axes, so that a place and its mirror image are the same
+numbers to the last digit.
+
+A spoke along an axis of the face is a whole number of cells wide, odd
+about a cell's middle and even about a lattice point, a width that is not
+being made one wider: with its edges half way through a row of cells,
+each of those cells is a coin toss between frame and glass along the
+spoke's whole length. And the window's outline is pushed out by 0.15 of a
+cell, the least of the swells of 7.3, so that a disc whose edge passes
+through the middle of the row of cells at each of its four ends keeps
+that row, as the plain disc does.
+
+An arch's band and a circle's outline are the same in every slice through
+their depth, so each cell of the outline is decided once for each way a
+slice can have it, and the slices take one or the other (`pushed`).
+
+#### The tilings of a dome
+
+A dome's windows have 3, 5, 6 or 8 corners, each number its own tiling
+of the sphere ([core/src/glass/tiling.rs](../core/src/glass/tiling.rs)).
+Every tiling is kept the same way, as the edges of its windows, each an
+arc of a great circle between two places on the sphere. A place's
+distance to the nearest bar is its distance to the nearest edge: from the
+plane of the edge's great circle where the place lies between the edge's
+ends, and from the nearer end where it does not. The plane passes
+through the dome's middle, so this is a true distance in cells at any
+depth in the wall. The edges are filed in buckets by their middles, so
+that the few near a place are found without looking at them all.
+
+| Corners | The tiling | Its fewest windows |
+|---|---|---|
+| 3 | triangles: a tetrahedron, an octahedron, or an icosahedron whose faces are cut into smaller triangles, whichever has its windows nearest the asked width | 4 |
+| 5 | pentagons: the dodecahedron | 12 |
+| 6 | hexagons, with the twelve pentagons a sphere tiled so must have | 12 pentagons and 30 hexagons |
+| 8 | octagons, with a small square where four meet and a triangle at each of the cube's eight corners | 6 octagons and 8 triangles |
+
+The hexagons are the geodesic dome's own layout. An icosahedron's twenty
+triangles are each cut into $`f^2`$ smaller ones, $`f`$ being the
+frequency, and their corners pushed out onto the sphere: $`10 f^2 + 2`$
+places. Each window is the part of the sphere nearer its place than any
+other (its Voronoi cell), so its edges join the middles of the two small
+triangles either side of each side of a triangle. Where five triangles
+meet, at the icosahedron's twelve corners, the window is a pentagon, and
+elsewhere a hexagon. At frequency 1 every window is a pentagon, which is
+the dodecahedron. The icosahedron is the one with corners at
+$`(0, \pm 1, \pm\varphi)`$, turned about x so that one corner is straight
+up: a pentagon crowns the dome, and the tiling is its own mirror image
+across x. The middles of neighbouring windows are $`R \arctan 2 / f`$
+apart over the surface, so the frequency is
+
+```math
+f = \mathrm{round}\left(\frac{R \arctan 2}{p + w}\right)
+```
+
+held to the pane limits and to between 2 and 63.
+
+The octagons lie over a grid of squares on a cube pushed out onto the
+sphere, each face cut into an odd number of squares of equal angle each
+way, so that an octagon crowns the dome. Each square of the grid is an
+octagon whose corners are $`k = 1 / (2 + \sqrt 2)`$ of a square along
+each side from its corners, which makes the octagon's eight sides equal
+(the side along the square's edge is $`1 - 2k`$ and the slanting one
+$`k \sqrt 2`$). Where four squares meet, their four slanting sides make
+a small square window; where three faces of the cube meet, a triangle.
+
+These four are the numbers the user chose for the slider. The squares
+of the grid alone, once offered as 4 corners, were taken out with them,
+and there is no tiling of a sphere by heptagons, regular or mixed with a
+few of another shape in a pattern.
+
+Every place of a tiling is rounded to a fine grid once it is made, so
+that a place two faces share is the same number from both, and a tiling
+that is its own mirror image is so to the last digit.
+
+#### Fewer corners on a smaller dome
+
+The number of corners asked for is a most. As a dome gets smaller, the
+windows of each tiling get smaller with it, and below about 6 cells
+across between bars a window is a blob in a ring of frame. So a dome
+takes the most corners, of 8, 6, 5 and 3 and no more than asked, whose
+smallest window at the fewest windows its tiling can have is still 6
+across between its bars (`corners_used`). The fewest windows' widths,
+from the middle of one to the middle of the next, are 109.5 degrees for
+the tetrahedron, 63.4 for the dodecahedron, 31.7 for the hexagons at
+frequency 2, and about 21.5 for the triangles at the cube's corners among
+the octagons. A tiling whose fewest windows are $`\theta`$ radians apart
+fits a dome of radius $`R`$ with bars $`w`$ wide when
+$`R \theta - w \ge 6`$, so with posts of 2 a dome has:
+
+| Radius | Corners, asked for 8 | Asked for 6, the usual | Asked for 5 |
+|---|---|---|---|
+| 21.3 and over | 8 | 6 | 5 |
+| 14.5 to 21.3 | 6 | 6 | 5 |
+| 7.2 to 14.5 | 5 | 5 | 5 |
+| under 7.2 | 3 | 3 | 3 |
+
+The tetrahedron's four windows are the largest any tiling has, so the
+smallest domes are triangles and always have a frame, however small their
+windows are.
+
+#### A dome's rim and an ellipsoid
+
+The flat cut of a dome or a segment is put on a lattice plane, the face
+above the row of cells it would cut through, as the plain dome's is (7.3),
+so the bottom row of cells is whole. Each cell within a rail of the cut is
+frame, which gives the dome its ring to stand on. An ellipsoid is laid
+out as the sphere of its shortest radius squashed to it, so its bars are
+wider along its longer axes in proportion.
+
+#### What it costs
+
+A hexagon dome of radius 60 is built in under a tenth of a second on 16
+threads. It is 10,652 bricks, against the plain dome's 2,248, because the
+sheet of glass at an angle to the grid is laid a cell at a time and its
+cubes join into bricks only along the grid. Glazing keeps three bytes for each
+cell of the form's box (its shape, its part, and its shape again once the
+parts are split), and a form whose box is more than 32 million cells, the
+bound of the cell-by-cell fitter, is built plain. Every place is decided
+by the form's own distances at the middle of its cell, so a glazed form
+is the same bricks on any number of threads and on any machine.
+
 ## 8. Changing a form: mirror, turning, grids
 
 Points could once be added to any form with Alt + click and dragged to

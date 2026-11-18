@@ -622,7 +622,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
         // (a cube's depth is one of its three lengths)
         if is_curve {
-            helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, 1..=largest as i32).logarithmic(true).text("Depth")));
+            // (a round window is at least 3 deep, so that its pane is set into its frame on both faces: see `brickloft_core::glass::LEAST_WINDOW`)
+            let round_window = state.form == Menu::Circle && brickloft_core::glass::glazed(s);
+            let least = if round_window { brickloft_core::glass::LEAST_WINDOW } else { 1 };
+            helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, least..=(largest as i32).max(least)).logarithmic(true).text("Depth")));
+            if round_window && s.depth < least {
+                told(ui.label(format!("A round window is at least {least} deep.")), help("glass_window_depth"));
+            }
         }
         // (a lawn's added points, the only ones there are, are touches of a brush, each with a range of its own: see `landscape`)
         let brushed = state.form == Menu::Landscape;
@@ -754,6 +760,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if state.spec.mosaic.is_some() && state.spec.grain == 0 {
             // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
             ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
+        } else if brickloft_core::glass::glazed(&state.spec) {
+            // (nor is glass, at any brick size: see `brickloft_core::glass`)
+            ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
         } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
             ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it, shrink it, or raise Simplify.");
         }
@@ -876,7 +885,10 @@ fn workspace(ui: &mut Ui, state: &mut State) {
 ///
 /// For a curve or a cube, which have a flat face to lay it on (a round
 /// tube too: see `brickloft_core::spec::pattern_flat_faces`; a cube is its
-/// largest face pushed through its shortest length).
+/// largest face pushed through its shortest length). And glass, which is
+/// not a pattern but a frame with panes in it, for the forms it is laid
+/// on: a sphere (whose list holds nothing else), an arch and a cube (see
+/// `brickloft_core::glass`).
 fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // A maze has the same list for what its walls are made of: the
     // patterns that can be wrapped along a wall (see
@@ -885,7 +897,8 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let walls = state.form == Menu::Maze;
     // (and an arch has it too: the same hedge, grown over the arch's own band)
     let arch = state.form == Menu::Arch;
-    if !(state.form.curve() || state.form == Menu::Cube || walls) {
+    let ball = state.form == Menu::Sphere;
+    if !(state.form.curve() || state.form == Menu::Cube || walls || ball) {
         return;
     }
     // A warm tint laid over whichever theme the panel is in, and the
@@ -901,26 +914,40 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // each, since a form has one pattern at most. 0 is none, 1
     // the stepping stones, and 2 onwards the styles of mosaic.
     let styles = &brickloft_core::pattern::STYLES;
-    // (the last on the list, past the styles, and for a maze or an arch alone)
+    // (past the styles, and for a maze or an arch alone)
     let hedge = styles.len() + 2;
+    // (the last, for the forms glass is laid on: see `brickloft_core::glass::suits`)
+    let glassy = styles.len() + 3;
+    let glazes = arch || state.form == Menu::Cube || ball || state.form == Menu::Circle;
     let named = |choice: usize| match choice {
         0 => "none",
         1 => "stepping stones",
         n if n == hedge => "hedge",
+        n if n == glassy => "glass",
         _ => styles[(choice - 2).min(styles.len() - 1)].name,
     };
-    // what of the list a form may have: a maze no stepping stones and no rug, and nothing else a hedge
-    let offered = |choice: usize| if walls { choice != 1 && named(choice) != "rug" } else { choice != hedge || arch };
+    // What of the list a form may have: a maze no stepping stones, no rug
+    // and no glass; a sphere none or glass; and nothing else a hedge, or
+    // glass but an arch or a cube.
+    let offered = |choice: usize| {
+        if walls {
+            choice != 1 && named(choice) != "rug" && choice != glassy
+        } else if ball {
+            choice == 0 || choice == glassy
+        } else {
+            (choice != hedge || arch) && (choice != glassy || glazes)
+        }
+    };
     // the sets of colours a choice comes in, which for a maze have the floor and the way through among them
     let sets = |choice: usize| if walls { crate::paint::maze_palettes(named(choice)) } else { crate::paint::palettes(named(choice)).iter().map(|set| set.to_vec()).collect() };
-    let before = if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
+    let before = if s.glass.is_some() && glazes { glassy } else if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
     // (a maze given a rug or stones from outside has plain walls: see `brickloft_core::maze::walls::wrapped`)
     let before = if offered(before) { before } else { 0 };
     let mut choice = before;
     let about = if walls { help("maze_texture") } else { help("pattern") };
     helped(ui, about, |ui| {
         ComboBox::from_label(egui::RichText::new("Texture").strong().color(ink)).selected_text(named(choice)).show_ui(ui, |ui| {
-            let listed: Vec<usize> = (0..styles.len() + 3).filter(|n| offered(*n)).collect();
+            let listed: Vec<usize> = (0..styles.len() + 4).filter(|n| offered(*n)).collect();
             let names: Vec<&str> = listed.iter().map(|n| named(*n)).collect();
             for at in in_order(&names, 0) {
                 ui.selectable_value(&mut choice, listed[at], names[at]);
@@ -948,6 +975,21 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // is. (The solid is thickened to that when it is built in any
         // case; the sliders are moved so that they say what is built.)
         s.hedge = choice == hedge;
+        // Glass, as it starts out. Its frame is the form's wall and its
+        // panes a sheet at the middle of it, so a wall no thicker than the
+        // pane leaves the frame flush with the glass: the slider is moved
+        // up to the least that stands the frame proud on both faces (4 on
+        // a sphere or an arch, whose panes are 2 thick; 3 on a box's, which
+        // are 1; and a circle's depth to 3, its pane being 1 of them, which
+        // is also the least a round window is built at).
+        s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
+        if s.glass.is_some() {
+            match state.form {
+                Menu::Cube => s.thick = s.thick.max(3.0),
+                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_WINDOW),
+                _ => s.thick = s.thick.max(4.0),
+            }
+        }
         if s.hedge {
             let (thick, deep) = brickloft_core::spec::hedge_size(s);
             (s.thick, s.depth) = (thick, deep as i32);
@@ -956,7 +998,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         s.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
         // (`then` and not `then_some`, which works its value out whether or not it is wanted: with the stepping stones chosen that was 1 - 2, and the editor stopped)
         // (cobbles start uneven: all alike, they are a grid of squares)
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
+        s.mosaic = (choice >= 2 && choice != hedge && choice != glassy).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
         // A pattern is its colours, and each has colours of its
         // own to start in (a rug's reds and golds, a floor of
         // planks' browns). They are brought in with the pattern
@@ -999,7 +1041,63 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             another = Some(laid.seed);
         }
     }
-    if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge) {
+    // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
+    let used = brickloft_core::glass::corners_used(s);
+    // (a box glazed as one window is at least 3 through, as a round window is deep: said where its sizes ask for less, since it is built so)
+    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(s);
+    if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
+        use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE};
+        if held {
+            told(ui.label(format!("A window is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
+        }
+        // (a dome's panes are as tall as they are wide, so it has the width alone)
+        helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
+        if !ball {
+            helped(ui, help("glass_height"), |ui| ui.add(Slider::new(&mut glass.height, LEAST_PANE..=MOST_PANE).text("Pane height")));
+        }
+        helped(ui, help("glass_post"), |ui| ui.add(Slider::new(&mut glass.post, LEAST_FRAME..=MOST_FRAME).text("Post width")));
+        helped(ui, help("glass_rail"), |ui| ui.add(Slider::new(&mut glass.rail, LEAST_FRAME..=MOST_FRAME).text("Rail width")));
+        // Said where it applies, since there the slider moves and the bar
+        // does not: a bar at an angle to the grid is 2 at the least (a
+        // dome's posts, an arch's rails, a circle's both).
+        let curved = (ball && glass.post < CURVED_FRAME) || (arch && glass.rail < CURVED_FRAME) || (state.form == Menu::Circle && glass.post.min(glass.rail) < CURVED_FRAME);
+        if curved {
+            ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
+        }
+        if ball {
+            // A most: a smaller dome has windows of fewer corners, and the
+            // line under it says how many. The slider steps 3, 5, 6, 8, the
+            // user's choice (2026-11-18): it runs over the place in
+            // `CORNERS` and shows the number there, so it moves as any
+            // slider does and never stops on 4 or 7.
+            use brickloft_core::glass::CORNERS;
+            let mut step = CORNERS.iter().position(|&c| c == brickloft_core::glass::corners(glass.corners)).unwrap_or(0);
+            let slider = Slider::new(&mut step, 0..=CORNERS.len() - 1)
+                .custom_formatter(|n, _| CORNERS.get(n as usize).map_or(String::new(), |c| c.to_string()))
+                .custom_parser(|typed| typed.trim().parse::<i32>().ok().and_then(|c| CORNERS.iter().position(|&o| o == c)).map(|n| n as f64))
+                .text("Corners per window");
+            if helped(ui, help("glass_corners"), |ui| ui.add(slider)).changed() {
+                glass.corners = CORNERS[step];
+            }
+            if let Some(used) = used.filter(|used| *used != glass.corners) {
+                ui.label(format!("{used} corners at this size."));
+            }
+        }
+        // How the frame is built. Blocks before Poles: alphabetical, which is also the order they were made in.
+        let named = |bars: Bars| if bars == Bars::Poles { "Poles" } else { "Blocks" };
+        helped(ui, help("glass_frame"), |ui| {
+            ComboBox::from_label("Frame").selected_text(named(glass.bars)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut glass.bars, Bars::Blocks, named(Bars::Blocks));
+                ui.selectable_value(&mut glass.bars, Bars::Poles, named(Bars::Poles));
+            })
+            .response
+        });
+        if glass.bars == Bars::Poles {
+            ui.label("Poles are not built yet: the frame is laid as blocks.");
+        }
+        helped(ui, help("glass_clear"), |ui| ui.add(Slider::new(&mut glass.clear, 0..=100).suffix("%").text("Transparency")));
+    }
+    if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge && choice != glassy) {
         // (each style shows the settings it has a use for)
         let style = named(choice);
         let masonry = matches!(style, "bricks" | "cobblestone");
@@ -1722,6 +1820,33 @@ fn brush(ui: &mut Ui, brush: &mut crate::state::Brush, touched: &mut Option<usiz
     }
 }
 
+/// One colour of a form: a button that opens the colour wheel when
+/// clicked, and a menu to copy the colour or paste one when right-clicked.
+///
+/// The menu has an id of its own. egui gives the wheel the id of the
+/// button with "popup" added, and a context menu takes the same one by
+/// default (`Popup::default_response_id`, egui 0.34), so the two were one
+/// pop-up to egui: the menu, not opened by a right click, closed it again
+/// in the frame the wheel opened, and the wheel shut as soon as it was
+/// clicked open (the user, 2026-11-18).
+/// https://docs.rs/egui/latest/egui/containers/popup/struct.Popup.html#method.id
+fn colour_button(ui: &mut Ui, colour: &mut [u8; 3]) -> egui::Response {
+    let copied = egui::Id::new("copied colour");
+    let button = ui.color_edit_button_srgb(colour);
+    egui::Popup::context_menu(&button).id(button.id.with("copy or paste")).show(|ui| {
+        if ui.button("Copy colour").clicked() {
+            ui.data_mut(|data| data.insert_temp(copied, *colour));
+            ui.close();
+        }
+        let held: Option<[u8; 3]> = ui.data(|data| data.get_temp(copied));
+        if ui.add_enabled(held.is_some(), egui::Button::new("Paste colour")).clicked() {
+            *colour = held.unwrap_or(*colour);
+            ui.close();
+        }
+    });
+    button
+}
+
 /// How the form being edited is coloured.
 fn colours(ui: &mut Ui, state: &mut State) {
     let before = state.paint.clone();
@@ -1753,20 +1878,9 @@ fn colours(ui: &mut Ui, state: &mut State) {
         // it on the other, from the menu a right click on either opens.
         // The copied colour is kept in the panel's own memory and not on
         // the system clipboard, which holds the last prefab copied.
-        let copied = egui::Id::new("copied colour");
         ui.horizontal_wrapped(|ui| {
             for colour in paint.colours.iter_mut().take(most) {
-                ui.color_edit_button_srgb(colour).context_menu(|ui| {
-                    if ui.button("Copy colour").clicked() {
-                        ui.data_mut(|data| data.insert_temp(copied, *colour));
-                        ui.close();
-                    }
-                    let held: Option<[u8; 3]> = ui.data(|data| data.get_temp(copied));
-                    if ui.add_enabled(held.is_some(), egui::Button::new("Paste colour")).clicked() {
-                        *colour = held.unwrap_or(*colour);
-                        ui.close();
-                    }
-                });
+                colour_button(ui, colour);
             }
             if most > 1 && paint.colours.len() < most && told(ui.small_button("+"), help("colour_more")).clicked() {
                 paint.colours.push([230, 230, 230]);
@@ -2075,6 +2189,36 @@ mod tests {
                     assert_eq!(explain_line(ui, &line.response, "what it does").is_some(), on);
                 });
             });
+        }
+    }
+
+    #[test]
+    // (the windowless way of running egui, as in the tests above)
+    #[allow(deprecated)]
+    fn a_colour_button_opens_its_wheel_on_a_click_and_its_menu_on_a_right_click() {
+        // A colour button clicked, and some frames after; then the same for
+        // a right click. The wheel shut in the frame it opened (the bug),
+        // because the copy-and-paste menu shared its pop-up's id.
+        for (button, opened) in [(egui::PointerButton::Primary, "the colour wheel"), (egui::PointerButton::Secondary, "the copy-and-paste menu")] {
+            let context = egui::Context::default();
+            let mut colour = [10, 20, 30];
+            let mut at = None;
+            let mut open = Vec::new();
+            for frame in 0..8 {
+                let mut input = egui::RawInput::default();
+                if let Some(rect) = at {
+                    let pos = egui::Rect::center(&rect);
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    if frame == 3 || frame == 4 {
+                        input.events.push(egui::Event::PointerButton { pos, button, pressed: frame == 3, modifiers: Default::default() });
+                    }
+                }
+                let _ = context.run(input, |context| {
+                    egui::SidePanel::left("panel").show(context, |ui| at = Some(colour_button(ui, &mut colour).rect));
+                });
+                open.push(egui::Popup::is_any_open(&context));
+            }
+            assert_eq!(open, [false, false, false, false, true, true, true, true], "{opened} did not open, or did not stay open");
         }
     }
 

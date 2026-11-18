@@ -9,7 +9,57 @@ every decision already made, what the research found that changes the plan,
 and the questions still open.
 
 The work happens on the branch `claude/procedural-gen-refactor-uvnjdw`, and
-the user checks the result at the end of every phase.
+the user checks the result at the end of every phase. [Progress](#progress)
+below says where each phase stands.
+
+## Progress
+
+Updated 2026-11-18. Commits are on `claude/procedural-gen-refactor-uvnjdw`
+unless a branch is named. Work on a branch of its own is merged once the
+user has judged its pictures.
+
+| Phase | Status | What it delivered | Commits |
+|---|---|---|---|
+| 1. Research and plan | Done | this folder; the user's answers from the end of the phase | 55a3ef2, 7ae59fb |
+| 2. Removals | Done | MarkovJunior, `wfc.rs`, `generate/`, the mesh trial and the import pane removed; the furniture styles and eight kinds removed; saves record their version and any other is refused | be55a2b to 9cf6028, d1bb7d9 |
+| 3. Codebase audit | Done | the audit (audit-core.md, audit-editor.md) and its six editor fixes and core half | 4344e7f, 0cb74bd to d84048e, 1821bb6 |
+| 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
+| 5. Fixes and organisation | In progress, branch `fixes` | done: the Randomize timing test, maze defaults, trunk feet, small reeds round a lawn's water, the Landscape form (saves now version 3), plant categories with the Potted move and bare pots. Left: the Bézier merge with the Conic arch, thicker hedges, willow, date palm and birch put back, the oak's shelf, the maze footpath | see `docs/plan/phase5-handover.md` on `fixes` |
+| 6. Pole, round and octagonal bricks | Not started | | |
+| 7. New content | Not started | | |
+| 8. Prefab paste, then aligned grids stage 1 | Not started | | |
+| 9. TRELLIS.2 and the PROMPT bar | Not started | | |
+| 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |
+
+Work done alongside the phases, at the user's request:
+
+| Work | Status | Commits |
+|---|---|---|
+| The Regions fitter, chosen under Generation Type | Done | 7480174, 8f1bc34 |
+| The coffee table, with a pane of glass in a wooden frame | Done | 9eacaa8 |
+| Sunk mortar for bricks and cobblestone, on every face | Done | 51e6e7a, cf5dbf1 |
+| Forms dragged into others are joined by a smooth union; Ctrl stacks them | Done | 8da02e0 |
+| Added points only on the lawn's terrain; one Elevation brush | Done | 4bcbd0e |
+| The colour wheel no longer closes as it opens | Done | 5bcdb14 |
+| A blend or stripes shown on a form of any size | Done | 2324a07 |
+| The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
+| Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
+| Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
+
+Waiting on the user:
+
+- When the arch's legs are built (phase 7): whether a glazed arch's legs
+  offer classical columns, and whether a plinth under a glazed wall is
+  plain frame (glass.md).
+- Phase 5's pictures once its last items are done, and its open questions:
+  the colour of the reed heads, whether Fungi is listed while empty, and
+  whether a separate "Bare pot" kind is wanted.
+- Before phase 6: where a fixed brick and a resizable one fit equally,
+  which the exporter uses (question 30).
+- Before phase 7: the chandelier's lights, drops and Brass design
+  (question 24), among the questions under "Before phase 7".
+- Before phase 10: a step's height and the steepest walkable slope,
+  measured in the game (question 38), and the interview (question 37).
 
 ## The blueprints
 
@@ -21,6 +71,8 @@ the user checks the result at the end of every phase.
 | [furniture.md](furniture.md) | Pole and round bricks beside the microbricks, the styles replaced by per-kind settings, the bar stool and tables, grand chandeliers, four-poster beds, the Tiffany lamp, pasting any prefab with a list of missing bricks | 2, 6, 7, 8 |
 | [pictures-and-statue.md](pictures-and-statue.md) | Paintings with many subjects and brushwork after Van Gogh, original cartoon portraits, the statue with a subject and a pose | 6 |
 | [trellis.md](trellis.md) | Prompt to picture to mesh on the player's own computer: the models, their licences and memory, the service in WSL2, the PROMPT bar | 9 |
+| [glass.md](glass.md) | The Glass texture as built: domes, greenhouses, window grids and round windows; Mode 2 (Poles) handover | done; Mode 2 after 6 |
+| [aligned-grids.md](aligned-grids.md) | The mesh to bricks converter turning its grid to suit the mesh (stage 1), and later splitting a mesh into parts on grids of their own (stage 2) | before 9; after glass Mode 2 |
 | [victorian-mansion.md](victorian-mansion.md) | Background research and the interview questions; no design until the interview | 10 |
 
 ## Decisions already made
@@ -61,6 +113,16 @@ blueprints work within them and do not reopen them.
 - **Bézier** leaves the menu as a form. A three-point arch type takes its
   place for arch heads, and multi-point Bézier becomes a mode of Spline.
   Old saves keep loading (architecture.md §3).
+- **Hedge becomes a texture** (the user, 2026-11-18), in the Texture
+  list beside the patterns, for any form with a solid: a hedge along a
+  Spline or Arc in place of the Hedge plant, a clipped box on a Cube, a
+  topiary ball on a Sphere, an arch of hedge, a hedged ring or disc, and a
+  maze's walls. It is grown by the code that already grows hedge over an
+  arch and a maze (`core/src/tree/over.rs`), which takes any distance
+  function. The Hedge plant leaves the Plant form, and the maze's own
+  Hedge tick becomes the Hedge texture; its colour sets and its density,
+  berries and seed move with it. A follow-up to phase 5, by a fresh agent
+  once phase 5's own items are merged.
 - **Pillar** is a new form with variants, each kept only where it is
   clearly distinct in bricks.
 - **Arch** gets a tick that runs pillars from its two feet down to the
@@ -489,6 +551,9 @@ of phase 1" above.
 
 Answered on 2026-11-18, before phase 5 began:
 
+- 8: the arch's pillars always reach down to the floor (no length
+  setting). The impost is an optional tick. The Pillars tick is greyed
+  out on an arch that is uneven (tilted off level).
 - 9: Parabolic leaves the arch list; the Conic arch at weight 1 is the
   same curve.
 - 10: Spline's Bézier mode offers neither Closed nor a "Make it an arch"
@@ -504,7 +569,37 @@ Answered on 2026-11-18, before phase 5 began:
   shortened as plants.md §6 proposes. The user can overrule any of these
   on the pictures.
 
-### Before phase 6: new content
+### Before phase 6: pole, round and octagonal bricks
+
+29. **The asset names and size rules.** The user put one of each new
+    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
+    (2026-11-18). Read from it:
+
+    | Kind | Assets | Size |
+    |---|---|---|
+    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
+    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
+    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
+    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
+
+    - No hexagonal brick is in the file. The user confirmed that the
+      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
+      is pole, round and octagonal bricks.
+    - The two rounded microbricks are procedural, so a leg or post of any
+      size can be rounded with them, where the fixed round bricks fit only
+      a seat or a foot (the research note above).
+    - Every brick in the file stands on the same floor (the microbricks,
+      1 cell tall, have their middles 1 game unit up), so each fixed
+      brick's height follows from the height of its middle: the round
+      bricks are 6 cells tall and their plates (F) 2; the 1× octagonal
+      pieces 5 and the 2× pieces 10; the octagonal plates 2. The widths
+      are taken from the names (1× is one stud, 5 cells; 2× two, 10 cells)
+      and the octagonal pieces read as cubes, as pipe pieces are. The
+      bricks phase confirms each against the game's own outline.
+30. **A basic brick or a procedural one:** where both fit exactly, should
+    the exporter prefer the basic brick?
+
+### Before phase 7: new content
 
 16. **Pillars:**
     - Composite as a Corinthian setting, or not at all?
@@ -556,7 +651,7 @@ Answered on 2026-11-18, before phase 5 began:
 26. **The Tiffany lamp** (a kind of its own):
     - Does a light inside a glass shade light the room in the game?
 
-### Before phase 7: prefab paste
+### Before phase 8: prefab paste
 
 27. **Where the missing-brick list is kept.** The brief says the editor's
     own folder. The project rule is that nothing is written beside the
@@ -568,30 +663,6 @@ Answered on 2026-11-18, before phase 5 began:
     - Should full-size box bricks show as plain boxes or be dropped?
     - Should the list be visible in the editor?
     - Can a pasted group be edited brick by brick?
-
-### Before phase 8: pole, round and hexagonal bricks
-
-29. **The asset names and size rules.** The user put one of each new
-    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
-    (2026-11-18). Read from it:
-
-    | Kind | Assets | Size |
-    |---|---|---|
-    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
-    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
-    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
-    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
-
-    - No hexagonal brick is in the file. The user confirmed that the
-      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
-      is pole, round and octagonal bricks.
-    - The two rounded microbricks are procedural, so a leg or post of any
-      size can be rounded with them, where the fixed round bricks fit only
-      a seat or a foot (the research note above).
-    - The size of each fixed brick in microbricks is still to be measured,
-      for example by placing it beside microbricks in the game.
-30. **A basic brick or a procedural one:** where both fit exactly, should
-    the exporter prefer the basic brick?
 
 ### Before phase 9: TRELLIS.2
 
@@ -645,21 +716,34 @@ Answered on 2026-11-18, before phase 5 began:
    - Maze defaults, trunks.
    - The Landscape form, Plant categories and the potted move.
    - The Bézier merge.
-6. **New content:**
+6. **Pole, round and octagonal bricks** in the exporter and renderer; the
+   bar stool, tables and plants that use them.
+7. **New content:**
    - Pillars and arch pillars.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
    - The Staircase, with its spiral.
-7. **Prefab paste** with the list of missing bricks.
-8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
-   bar stool, tables and plants that use them.
+8. **Prefab paste** with the list of missing bricks.
+   - Then aligned grids stage 1: the mesh converter turns its grid to suit
+     the mesh, before the statues of phase 9 are made from meshes
+     (aligned-grids.md).
+   - After glass Mode 2: aligned grids stage 2, a mesh split into parts
+     on grids of their own (aligned-grids.md).
 9. **The TRELLIS.2 service** and the PROMPT bar; paintings, portraits
    and statues from prompts.
 10. **The Victorian mansion,** after the interview and once the strategy
     for each of its parts is settled (question 39). Built in steps, each
     judged on pictures: the plan, the stair, the roof, the porch, windows
     and doors in walls, the plants, then the whole house.
+
+The bricks phase was moved ahead of new content at the user's suggestion
+(2026-11-18): the new furniture uses the pole, round and octagonal bricks
+(the coffee table's legs, the staircase's central post, stools' seats, the
+porch's turned posts), so each piece is built with them from the start and
+not rebuilt after. The other plan documents (furniture.md and the rest)
+were written before the move: there, "phase 6" means new content and
+"phase 8" these bricks.
 
 `cargo test` passes at the end of every phase, and the docs and the MCP
 tools are updated as forms change.
