@@ -51,6 +51,7 @@ Work done alongside the phases, at the user's request:
 | Stud marks on the round bricks; the round and square dining plates and the thin lattice in their true shapes, from the user's screenshots measured by program | Done | 85525fd |
 | The placer reworked: a brick bar in every form, drop with a live preview, arrows and drag to move, side dots to resize, Ctrl keeps the height; the drop and resize bugs fixed | Done | af3aac4, dc873aa |
 | The editor run hidden for agents' tests: `--hidden`, `--port`, `--size`, and a `quit` tool | Done | 95cfe6c |
+| The brick bar searched and scrolled in one row; placed bricks at half-microbrick positions, so that one can be centred on another; a pasted prefab one Bricks form | Done, branch `placer2` | |
 | A landscape's edge sloped down to the ground (a tick, on by default, and an Edge slope slider), so it no longer hovers on a sheer wall of soil | In progress, branch `landedge` | |
 | Stained glass as a mode of the Glass texture, in place of the furniture window | Planned: mosaic in phase 7, subjects from prompts in phase 9 | see [glass.md](glass.md) |
 

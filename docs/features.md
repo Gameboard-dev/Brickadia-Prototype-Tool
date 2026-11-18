@@ -281,13 +281,13 @@ an angle is copied as a grid of its own, frozen in place.
 | **Ctrl+C** | copies the form being edited, and any others marked `+`, as a Brickadia prefab (`brickloft-build.brz`) on the clipboard |
 | **Shift + click** another form | picks it as well as the one being edited (it is marked `+`), or lets it go |
 | **Ctrl+A** | marks every form |
-| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on; a prefab from the game comes in as Bricks forms; a `.glb`, `.obj` or `.ply` file copied in a file manager is opened as a new Imported form |
+| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on; a prefab from the game comes in as a Bricks form; a `.glb`, `.obj` or `.ply` file copied in a file manager is opened as a new Imported form |
 | **Ctrl+D** | duplicates the form being edited, as **Duplicate** does, without using the clipboard |
 
 The prefab carries each form's bricks, colours, place and grid, and, in its
 description, the settings each form was made from. That is how a paste back
 into the editor gives forms and not a fixed lump of bricks. A `.brz` made
-elsewhere is pasted as Bricks forms, its bricks to be edited one by one
+elsewhere is pasted as a Bricks form, its bricks to be edited one by one
 (see [Prefabs from the game](#prefabs-from-the-game)).
 
 A short notice at the top of the view confirms a copy or paste and fades.
@@ -337,16 +337,27 @@ stops on top of it or beside it, as Ctrl stops a form against any other.
 ### The palette
 
 **Bricks to place**, the bar across the top of the view, shows every
-brick the editor can draw as an icon, in as many rows as the view's width
-needs, and stays there whatever form is edited and however far the panel
-is scrolled. The colour button at its start is the colour the next brick
-comes in; the icons are drawn in it. Rest the pointer on an icon for its
-name, unless the tooltips are off. Drag an icon into the view to place
-that brick.
+brick the editor can draw as an icon, and stays there whatever form is
+edited and however far the panel is scrolled. The colour button at its
+start is the colour the next brick comes in; the icons are drawn in it.
+Rest the pointer on an icon for its name, unless the tooltips are off.
+Drag an icon into the view to place that brick.
+
+The icons are one row with a scroll bar under it. Drag the scroll bar, or
+turn the mouse wheel over the icons, to scroll them sideways. The bar is
+the same height however wide the window is and however many icons it
+shows (the user, 2026-11-18).
+
+The search box after the colour button keeps only the bricks whose name
+holds what is typed, in any case: every word typed must be in the name
+the palette gives the brick or in its game asset name. "round", "pole",
+"oct" and "B_2x2" each find what they say. Empty the box, or press Escape
+in it, to show every brick again. The box stays where it is while the
+icons scroll.
 
 Carried over the view, the brick itself is drawn where it would land, in
 its colour and the view's light, inside a pale glass a hair larger than
-it, and it moves with the pointer a microbrick at a time; its icon is not
+it, and it moves with the pointer half a microbrick at a time; its icon is not
 drawn there (the user, 2026-11-18). Where there is no room for it, it is
 drawn as red glass alone. Let go, it is placed exactly where it was
 shown. Over the panel and the bar, where it cannot land, the icon follows
@@ -354,9 +365,13 @@ the pointer instead. Escape, or letting go over the panel or the bar,
 puts it back and places nothing.
 
 - It lands against the face of the brick or form under the pointer, or on
-  the floor if there is nothing there, centred on the pointer across that
-  face and snapped to the microbrick grid. It lands under the pointer on a
-  screen scaled above 100% too.
+  the floor if there is nothing there. Across that face its middle goes
+  to the half microbrick nearest the pointer, so it can stand centred on
+  a brick of either width: a 1x1 round brick centred on a 2x2 plate, or a
+  microbrick one wide on one two wide. Where the pointer is within a
+  microbrick of a place that lines the brick up with the brick under it,
+  it goes there instead: centred on that brick, or flush with one of its
+  sides. It lands under the pointer on a screen scaled above 100% too.
 - If that spot is taken, it goes to the nearest free place out from the
   face, then up, then to the sides.
 - It goes into the form being edited if that is a Bricks form on the grid
@@ -410,11 +425,11 @@ press lands decides (the user, 2026-11-18).
   is, so a resize along y keeps one made along x. With several bricks
   picked there are no dots, since a dot would resize one of them alone.
 - **An arrow:** the red, green and blue arrows stand at the picked
-  bricks, and dragging one moves them all along its axis a microbrick at
-  a time, stopping short of a brick in the way. With none picked, the
-  arrows move the form's grid, as they do for any form.
+  bricks, and dragging one moves them all along its axis half a
+  microbrick at a time, stopping short of a brick in the way. With none
+  picked, the arrows move the form's grid, as they do for any form.
 - **The brick itself:** dragging a picked brick moves every picked brick
-  a microbrick at a time, in the plane facing the camera. A brick in the
+  half a microbrick at a time, in the plane facing the camera. A brick in the
   way stops them: they come to rest on top of it or beside it. With
   **Ctrl** held they keep their height: they move on the level through
   the point held, and a brick in the way stops them short of it. Ctrl can
@@ -422,6 +437,13 @@ press lands decides (the user, 2026-11-18).
   down on top of or beside other forms instead of joining them; placed
   bricks never join, so for them Ctrl keeps the level.)
 - **Anywhere else:** the view's usual mouse actions.
+
+A placed brick stands anywhere in half microbricks, the game's own unit
+for where a brick stands, and its size is in whole microbricks, in the
+steps the game resizes its asset by. They stood on whole microbricks, so
+a brick could not be centred on one of the other parity, such as one
+microbrick wide on two (the user, 2026-11-18). Forms fitted with bricks,
+and their joins, are still built on whole microbricks.
 
 **Bricks move** in the section keeps a drag of the brick itself to a
 plane, as **Dots move** does for a form's dots. The section also shows
@@ -447,22 +469,25 @@ The quarter-turn buttons lower in the panel turn the picked bricks, or all
 of the form's bricks if none is picked.
 
 A Bricks form is saved and copied with its bricks: each brick's asset,
-turn, place, size, colour, and its material where that is not plastic.
+turn, place in half microbricks, size, colour, and its material where
+that is not plastic.
 Ctrl+V of a copied Bricks form gives it back as it was.
 
 ### Prefabs from the game
 
 A prefab copied in the game, or any `.brz` file not made by this editor,
-is pasted with Ctrl+V or dropped on the window as Bricks forms on the
+is pasted with Ctrl+V or dropped on the window as one Bricks form on the
 world's grid, set down beside what is there:
 
 - Every brick the editor can draw comes in as it is, in its colour. Glass
   comes in as a colour with alpha (its intensity read as that alpha), and
   metal, glow and the rest keep their material and intensity. What each
   brick stops, and whether it is seen, are kept too.
-- A brick that stands half a microbrick off the others' grid goes into a
-  Bricks form of its own, a unit off the first, so that every brick keeps
-  its place exactly. A prefab may therefore paste as several Bricks forms.
+- Every brick keeps its place exactly, to the half microbrick, in the one
+  form, including bricks that stand half a microbrick off the others. Such
+  bricks each went into a Bricks form of their own until placed bricks
+  could stand on half microbricks: the user's Smaller Sunflowers pasted as
+  eight forms, and pastes as one.
 - Copied back with Ctrl+C, the prefab is the same bricks as the one
   pasted, moved as a whole, less what was left out. Each of the user's
   example prefabs was pasted and copied back this way and compared brick

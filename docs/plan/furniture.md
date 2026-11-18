@@ -1703,6 +1703,43 @@ $`0.45 S`$ for Cone and Dome, $`0.55 S`$ for Irregular.
 >   them on the level through the point held. With several picked there
 >   are no dots.
 
+> **Changed on 2026-11-18** (branch `placer2`), at the user's request: "a
+> mini search bar", "a horizontal scroll bar", and bricks that "snap to
+> positional units" so that they can be centred.
+>
+> - The brick bar has a search box after the colour button. It keeps the
+>   bricks every typed word of which is in the palette's name or the game
+>   asset name, in any case (`palette::matches`); Escape in it empties it.
+> - The icons are one row in a `ScrollArea::horizontal` with its scroll
+>   bar always shown, solid under the icons, and the wheel over it scrolls
+>   it sideways. The search box stays outside the scrolling part. The bar
+>   is the same height at any window width and with any number of icons.
+> - A placed brick's low corner is held in units, half cells
+>   (`Brick::low`), and its size stays in cells. Placing, the arrows and
+>   the drag move it a unit at a time; resizing keeps the asset's steps.
+>   Overlap is tested in units, and touching bricks may stand. A dropped
+>   brick's middle goes to the unit nearest the pointer, or within a
+>   microbrick of it to the middle that centres it on the brick it lands
+>   on or sets it flush with one of that brick's sides
+>   (`state::bricks::across`; [algorithm.md](../algorithm.md#where-a-dropped-brick-lands)).
+> - Drawn, picked, outlined and given dots at its true place: a brick a
+>   unit off its form's cells is built on the cell below (`Brick::cell`)
+>   and drawn that unit further (`Brick::odd`). A form moved up to a
+>   Bricks form stops against its bricks taken in lots by parity, and a
+>   Bricks form is left out of the union of joined forms.
+> - The save's text holds the low corner in units; the save version stays
+>   3, since it was not yet released. A .brz is written with each brick's
+>   exact middle.
+> - A pasted prefab is one Bricks form, whatever its bricks' parities. The
+>   user's examples before and after, in forms: Circular Window 3 to 1,
+>   Creeping Vine 2 to 1, Smaller Flowers 3 to 1, Smaller Pond Reeds 1 to
+>   1, Smaller Sunflowers 8 to 1, Styled Bench 5 to 1, Windowed 3 to 1,
+>   and the three clipboards of `New Bricks` 2, 1 and none (one brick the
+>   editor does not draw) to 1, 1 and none. Every drawable brick of each
+>   still comes back the same in every respect.
+> - MCP's `place_brick` and `move_bricks` take microbricks that may end
+>   in a half, as every length MCP takes, and `list_bricks` gives them so.
+
 ### 7.1 Research summary
 
 Today `brz::read` refuses any file that names an asset outside the nine

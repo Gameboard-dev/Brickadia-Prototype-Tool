@@ -372,7 +372,7 @@ one closed surface and its true shape.
 
 The Bricks form is the one form with nothing to fit: it is a list of game
 bricks, each an asset, one of the 24 orientations, a size in its own frame
-and the low corner of its box in cells
+in cells, and the low corner of its box in units, two to a cell
 ([core/src/bricks.rs](../core/src/bricks.rs)). Its build is those bricks,
 in that order, each drawn as the editor draws that asset. It is written to
 the game from the list itself, each brick as the asset, size and turn it
@@ -388,10 +388,13 @@ is tried on a copy of the bricks it changes, and kept only if none of them
 meets a box in its way. The boxes in the way are the form's other bricks
 and every brick of every other form on the same grid. Boxes meet when
 their extents overlap along all three axes; boxes that only touch do not
-meet. They are compared in game units, two to a cell, because two forms
-may stand an odd unit apart. Each other form is passed over by its bounding
-box first, so a large lawn beside the bricks costs one test until a brick
-comes near it. Bricks on different grids are never compared.
+meet. They are compared in game units, two to a cell, because a placed
+brick stands on whole units and two forms may stand an odd unit apart. A
+brick half a cell into another, $`[0, 4)`$ and $`[3, 7)`$ along x in
+units, meets it; one half a cell along it and against its side,
+$`[0, 4)`$ and $`[4, 8)`$, does not. Each other form is passed over by
+its bounding box first, so a large lawn beside the bricks costs one test
+until a brick comes near it. Bricks on different grids are never compared.
 
 A drag that would overlap is not refused but stopped: the bricks come to
 rest at the nearest free place out from the face they were dropped on, or
@@ -427,15 +430,45 @@ side whose own axis there has a step, so a basic brick shows none. A
 side is dragged in whole steps, and a size the rule refuses or an overlap
 stops it at the last size allowed.
 
-#### Bricks a unit apart
+#### Positions in units
 
-The game places a brick by its middle, in units. On the editor's grid a
-brick's middle is at $`2\,\mathrm{min} + \mathrm{ext} - 1`$ units, so a
-brick whose middle has the other parity along an axis stands a unit off
-the grid. A pasted prefab may hold both kinds. Its bricks are gathered by
-parity, into one Bricks form for each of the at most eight ways, each
-form standing that unit off the first. Every brick then keeps its place
-exactly, and each form's bricks are on whole cells.
+The game places a brick by its middle, in units, two to a cell. On the
+editor's grid a brick whose low corner is at $`\mathrm{low}`$ units and
+whose extent is $`\mathrm{ext}`$ cells has its middle at
+$`\mathrm{low} + \mathrm{ext} - 1`$ units, so a pasted brick's low corner
+is $`\mathrm{pos} - \mathrm{ext} + 1`$, exactly. A placed brick stands on
+whole units and is moved a unit at a time, by its arrows and by a drag;
+its size stays in cells, in its asset's steps. Held in cells, a brick of
+odd width could not be centred on one of even width, a microbrick on two
+or a 1x1 round brick (5 cells) on a 2x2 plate (10), and a pasted prefab
+whose bricks stood a unit off one another was split into a Bricks form
+for each of up to eight parities. It is now one form (the user,
+2026-11-18).
+
+Everything else the editor draws and fits is on whole cells, so a placed
+brick a unit off its form's cells is built on the cell below and drawn,
+picked and outlined that unit further along. A form moved up to a Bricks
+form is tested against its bricks gathered by parity, each lot at its
+form's place and that unit more, so that every box is where it stands;
+and a Bricks form is left out of the union that joins forms, since it
+joins nothing.
+
+#### Where a dropped brick lands
+
+A brick dropped from the palette goes against the face the pointer is
+on, at that face's unit. Across the face, along each of the two axes,
+its middle goes to the unit nearest the pointer. Where it lands on a
+brick, three middles line it up with that brick: centred on it, and flush
+with its low or its high side. If one of them is within a microbrick (2
+units) of the pointer, the brick takes the nearest of them, centred where
+two are as near. A brick's middle is always a whole unit, its extent in
+units being even, so centred is always a place it can stand.
+
+The unit nearest the pointer alone would centre a 1x1 round brick on a
+2x2 plate only with the pointer within a quarter of a microbrick of the
+plate's middle; the pull widens that to a microbrick each way, and the
+flush places are what a brick set at the edge of another is usually
+meant to be. Further out than that, the brick lands where it is aimed.
 
 ## 3. From a form to bricks: the pipeline
 
