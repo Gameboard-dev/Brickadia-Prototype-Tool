@@ -1809,10 +1809,17 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // A trunk made fatter draws in under its fork, by up to three
     // tenths over its own thickness of height: its limbs leave from
     // round its middle, and left square its top was a shelf round them.
+    // (a trunk that divides into all its limbs at one place, as an oak's does: see where its limbs are laid)
+    let one_place = !habit.leader && habit.stagger == 0.0;
     let shoulder = 0.3 * (fat - 1.0).clamp(0.0, 1.0);
-    let trunk = g.trunk(DVec3::ZERO, bole, habit.foot.base, &|z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + habit.foot.flare * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }), TRUNK);
+    let thick = |z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + habit.foot.flare * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) });
+    let trunk = g.trunk(DVec3::ZERO, bole, habit.foot.base, &thick, TRUNK);
+    // (the size of its top on the lattice, from its middle to a face: see `Grown::trunk`)
+    let rim = (thick(bole) - 0.5).round() + 0.5;
     // and narrowing under its fork to what its limbs are together, so that they do not leave a shoulder
-    g.cone(DVec3::Z * (bole - neck * 0.4), DVec3::Z * (bole + neck * 0.7), neck * 0.85, neck * 0.6, TRUNK);
+    // (an oak's from the size of the trunk's top: from three quarters of it, the top was bare outside it between the limbs)
+    let collar = if one_place { rim } else { neck * 0.85 };
+    g.cone(DVec3::Z * (bole - neck * 0.4), DVec3::Z * (bole + neck * 0.7), collar, neck * 0.6, TRUNK);
     // the roots where they leave the trunk: buttresses running down into the ground
     let roots = 5 + (g.unit() * 3.0) as usize;
     let turn = g.between(0.0, TAU);
@@ -2005,9 +2012,27 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     let (wide, tall) = (out / reach, (over - bole) / rise);
     let place = |p: DVec3| DVec3::new(fork.x + (p.x - fork.x) * wide, fork.y + (p.y - fork.y) * wide, bole + (p.z - bole) * tall);
     for n in first..g.limbs.len() {
-        let path: Vec<DVec3> = g.limbs[n].path.iter().map(|p| place(*p)).collect();
+        let mut path: Vec<DVec3> = g.limbs[n].path.iter().map(|p| place(*p)).collect();
         // (as thick as the trunk makes them, but a thin tree's twigs no thinner than twigs are)
         let radius: Vec<f64> = g.limbs[n].radius.iter().map(|r| (r * fat).max(r.min(TWIG))).collect();
+        // An oak's limbs leave the top of its trunk each with its outer
+        // side flush with the trunk's, and not from its axis. From the
+        // axis, five limbs each under half the trunk's width, and a collar
+        // three quarters of it, left the trunk cut off level round them a
+        // cell and a half to two wide: a shelf where the trunk ended and
+        // the branching began, at every size and thickness (the user, on
+        // the pictures, 2026-11-18; see
+        // `a_trunk_runs_into_its_limbs_with_no_ledge_where_it_divides`).
+        // A trunk drawn in under its fork instead, which was tried, was a
+        // bottle with the limbs spreading from its neck, and on a small
+        // tree a waist. Only a limb's first point moves, once the crown is
+        // grown, so that each seed's crown is the one it was. The other
+        // kinds carry their stem on through the fork at its own width, a
+        // leader or limbs leaving it one after another, and had no shelf.
+        if one_place && g.limbs[n].parent == Some(trunk) {
+            let way = (path[1] - path[0]).truncate().normalize_or_zero();
+            path[0] += (way * (rim - radius[0]).max(0.0)).extend(0.0);
+        }
         g.limbs[n].radius = radius.clone();
         let level = g.limbs[n].level;
         for i in 1..path.len() {
@@ -3730,8 +3755,9 @@ mod tests {
                 let from = &tree.limbs[limb.parent.unwrap()];
                 assert!(limb.radius[0] <= from.radius.iter().cloned().fold(0.0, f64::max) + 1e-9);
                 assert_eq!(limb.level, from.level + 1);
-                // it starts on the limb it springs from
-                assert!(from.path.iter().any(|p| p.distance(limb.path[0]) < 1e-6), "a limb starts in the air");
+                // it starts on the limb it springs from, or in it: a limb off the top of the trunk starts with its outer side flush with the trunk's
+                let on = |p: DVec3| from.path.windows(2).map(|w| { let d = w[1] - w[0]; p.distance(w[0] + d * ((p - w[0]).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0)) }).fold(f64::MAX, f64::min);
+                assert!(on(limb.path[0]) < 1e-6 || (limb.level == 1 && on(limb.path[0]) <= tree.limbs[0].radius.last().unwrap() + 0.5), "a limb starts in the air");
                 // and thins or holds along its length, never thickens
                 assert!(limb.radius.windows(2).all(|w| w[1] <= w[0] + 1e-9));
             }
@@ -4713,5 +4739,93 @@ mod tests {
             }
         }
         assert!(faults.is_empty(), "{} stems with a step in them:\n{}", faults.len(), faults.join("\n"));
+    }
+
+    /// How far a trunk reaches from its middle at a height, on the mean of
+    /// sixteen ways round. Not the least of them, as `reach` gives: where
+    /// limbs part, the least is down between two of them, the fork itself.
+    fn reach_round(tree: &Model, z: f64) -> f64 {
+        let out = |way: DVec3| (1..1200).map(|n| n as f64 * 0.05).find(|far| tree.eval(DVec3::new(0.5, 0.5, z) + way * *far) > 0.0).unwrap();
+        (0..16).map(|k| k as f64 * TAU / 16.0).map(|a| out(DVec3::new(a.cos(), a.sin(), 0.0))).sum::<f64>() / 16.0
+    }
+
+    /// How much of the wood round a trunk's axis, within its width and a
+    /// cell, is level on top between a thickness under its fork and a
+    /// thickness over: in square cells, the area whose surface faces
+    /// within twenty degrees of straight up. Found on the solid, not its
+    /// cells, in which a slope of a cell in five and a step look alike:
+    /// down each line on a grid of half cells to the first wood under air.
+    fn level_top(tree: &Model, fork: f64, stem: f64) -> f64 {
+        let (wide, step) = (stem + 1.0, 0.5);
+        let n = (wide / step).ceil() as i32;
+        let mut area = 0.0;
+        for (i, j) in (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))) {
+            let (x, y) = (i as f64 * step, j as f64 * step);
+            if x.hypot(y) > wide {
+                continue;
+            }
+            let at = |z: f64| DVec3::new(0.5 + x, 0.5 + y, z);
+            let mut z = fork + stem;
+            let mut air = tree.eval(at(z)) > 0.0;
+            while z > fork - stem {
+                z -= 0.1;
+                let wood = tree.eval(at(z)) < 0.0;
+                if air && wood {
+                    let h = 0.02;
+                    let slope = |d: DVec3| tree.eval(at(z) + d * h) - tree.eval(at(z) - d * h);
+                    let up = DVec3::new(slope(DVec3::X), slope(DVec3::Y), slope(DVec3::Z)).normalize_or_zero();
+                    if up.z > 0.94 && !is_leaf(tree.shade(at(z))) {
+                        area += step * step;
+                    }
+                    break;
+                }
+                air = !wood;
+            }
+        }
+        area
+    }
+
+    /// Where a broadleaf's trunk divides, it runs into its limbs with no
+    /// ledge: from a thickness under its fork to half a thickness over,
+    /// the trunk never draws in by a cell or more from one layer to the
+    /// next, nor stands out and draws back in, and little of its wood is
+    /// level on top: under a fifth of the area of its section there, and
+    /// four square cells, the corners of a small eight-sided trunk under
+    /// the round stem that carries on from it (a beech or a willow at six
+    /// tenths of its size, which the user passed). The oak's trunk was a
+    /// column to its fork, cut off level there, with its collar and its
+    /// limbs, each under half its width, standing on it: a shelf a cell
+    /// and a half to two cells wide round it, at every size and thickness
+    /// (the user, on the pictures, 2026-11-18). Seen failing on the oak at
+    /// six of its nine; the beech, the willow and the cherry, which the
+    /// user passed, are held to it too.
+    #[test]
+    fn a_trunk_runs_into_its_limbs_with_no_ledge_where_it_divides() {
+        let mut faults = Vec::new();
+        for kind in [Kind::Oak, Kind::Beech, Kind::Willow, Kind::Cherry] {
+            for (seed, size, girth) in [(1, 1.0, 100), (2, 1.0, 100), (3, 1.0, 100), (1, 0.6, 100), (2, 1.5, 100), (1, 1.0, 50), (2, 1.0, 200), (3, 0.6, 200), (3, 1.5, 50)] {
+                let (height, spread) = Tree::usual_size(kind);
+                let tree = Model::new(&Tree { seed, girth, ..Tree::of(kind) }, DVec3::splat(0.5), (height * size).round(), (spread * size).round());
+                let (fork, stem) = (tree.limbs[0].path.last().unwrap().z, tree.forks[0].0);
+                let heights: Vec<f64> = ((fork - stem).max(1.0) as usize..=(fork + stem * 0.5) as usize).map(|k| k as f64 + 0.25).collect();
+                let reaches: Vec<f64> = heights.iter().map(|z| reach_round(&tree, *z)).collect();
+                let name = format!("{kind:?} seed {seed} at {size} size and {girth}% girth (fork {fork:.1}, {stem:.1} thick)");
+                for (n, pair) in reaches.windows(2).enumerate() {
+                    if pair[0] - pair[1] >= 0.8 {
+                        faults.push(format!("{name}: {:.1} then {:.1} at {} up", pair[0], pair[1], heights[n + 1]));
+                    }
+                }
+                for (n, three) in reaches.windows(3).enumerate() {
+                    if three[1] - three[0].max(three[2]) >= 0.8 {
+                        faults.push(format!("{name}: out to {:.1} at {} up between {:.1} and {:.1}", three[1], heights[n + 1], three[0], three[2]));
+                    }
+                }
+                let (level, section) = (level_top(&tree, fork, stem), PI * stem * stem);
+                if level > 0.2 * section + 4.0 {
+                    faults.push(format!("{name}: {level:.1} square cells level on top, of a section of {section:.1}"));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{} faults where trunks divide:\n{}", faults.len(), faults.join("\n"));
     }
 }
