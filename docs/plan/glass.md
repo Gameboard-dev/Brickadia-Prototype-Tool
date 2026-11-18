@@ -267,6 +267,13 @@ arch of hedge are built plain, because none of them has a band to glaze.
 The band's curved faces, inside and out, and the pane's are fitted with
 ramps and wedges, as the roof of the user's greenhouse is laid.
 
+**Built in phase 8** (`spec::legs`; algorithm.md §7.14, Glass on an
+arch's legs): the plain pier is the band run on down, glazed as the
+plan below asks, with the purlins as the walls' rails and a sill on the
+ground; on columns the columns and plinths are frame and only the roof is
+glazed, and a plinth is always frame. A filled, glazed arch is the arched
+window (algorithm.md §7.14, The arched window).
+
 A greenhouse with upright walls under its roof, like the user's
 `Windowed.brz`, will come from the arch's pillars, the piers to the
 ground planned in [architecture.md](architecture.md) Part 2, and not from

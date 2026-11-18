@@ -1782,6 +1782,48 @@ mod tests {
         assert!(!state.built.bricks.is_empty() && state.problem.is_none());
     }
 
+    /// A pillar and an arch's legs over MCP: added, told back as a save
+    /// writes them, changed, and refused when they are nonsense; an arch on
+    /// legs reaches the floor under the other forms, a cube set down below
+    /// it lengthens them, and an uneven arch keeps its setting but stands
+    /// on none.
+    #[test]
+    fn a_pillar_and_an_arch_on_legs_go_over_mcp_and_back() {
+        use brickloft_core::pillar::{Order, Pillar};
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "pillar" } }), || 0.0).unwrap());
+        assert_eq!((state.spec.form, state.spec.pillar, state.spec.radius), (brickloft_core::spec::Form::Pillar, Pillar::default(), crate::state::USUAL_PILLAR_RADIUS));
+        assert_eq!(added["forms"][0]["settings"]["pillar"], "tuscan,0,1,0,0,0,0,3,4,1,2.25");
+        assert_eq!((state.paint.mode, &state.paint.colours), (Mode::Pattern, &crate::paint::palette("pillar")));
+        let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "pillar": ["ionic", 0, 1, 0, 0, 1, 1, 3, 4, 3, 2] } }), || 0.0).unwrap());
+        assert_eq!(state.forms()[0].0.pillar, Pillar { order: Order::Ionic, pedestal: true, entablature: true, count: 3, spacing: 2.0, ..Pillar::default() });
+        assert_eq!(changed["forms"][0]["settings"]["pillar"], "ionic,0,1,0,0,1,1,3,4,3,2");
+        assert!(changed["forms"][0]["bricks"].as_u64().unwrap() > 1000);
+        for bad in [json!({ "pillar": "papyrus" }), json!({ "pillar": "ionic,0,thick" }), json!({ "legs": "0,1,2,papyrus" })] {
+            assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": bad }), || 0.0).is_err(), "{bad} was accepted");
+        }
+        // an arch on legs, standing over the pillar's floor at 0; then a cube below it moves the floor down
+        let arch = json!({ "settings": { "form": "arch round", "points": [[-19.5, 0.5, 30.5], [20.5, 0.5, 30.5]], "thick": 4, "depth": 4, "legs": "0,1,4,none" }, "place": [0, 200, 0] });
+        let added = said(apply(&mut state, "add_form", &arch, || 0.0).unwrap());
+        assert_eq!(added["forms"][0]["settings"]["legs"], "0,1,4,none");
+        let lowest = |state: &State| state.built.bricks.iter().map(|b| b.min[2]).min().unwrap() + state.place[2] / 2;
+        assert_eq!(lowest(&state), 0, "the legs do not reach the floor");
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "cube", "points": [[0.5, 0.5, -20.5]], "radius": 4 }, "place": [0, -200, 0] }), || 0.0).unwrap();
+        let arch = state.forms().iter().position(|f| f.0.legs.is_some()).unwrap();
+        apply(&mut state, "select_form", &json!({ "index": arch }), || 0.0).unwrap();
+        state.refresh(|| 0.0);
+        let floor = crate::floor::legs_ground(&state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).collect::<Vec<_>>(), state.floor_gap);
+        assert_eq!(lowest(&state) as f64, floor, "the legs did not follow the floor down");
+        assert!(floor < 0.0);
+        // uneven: kept, told back, and built without legs
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "points": [[-19.5, 0.5, 30.5], [20.5, 0.5, 36.5]] } }), || 0.0).unwrap();
+        assert!(state.spec.legs.is_some());
+        assert!(lowest(&state) > 20, "an uneven arch stood on legs");
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "legs": "none" } }), || 0.0).unwrap();
+        assert_eq!(state.spec.legs, None);
+    }
+
     #[test]
     fn a_maze_is_added_and_changed_and_a_hostile_one_refused() {
         use brickloft_core::maze::{Kind, Maze, USUAL_HEIGHT, USUAL_SIZE};

@@ -138,6 +138,7 @@ Some work still holds the window with no bar:
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
 | **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
 | **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
+| **Pillar** | the middle of its foot, a dot for its radius at its foot and one at the top of its capital | Order: pier, Tuscan, Doric, Ionic, Corinthian, Solomonic, clustered pier or cushion. Its own height or one set, a pilaster, flutes, a base, Composite, a pedestal, an entablature, and a row of them (see [Pillars](#pillars)). |
 | **Bricks** | none: its bricks are where they were put | Not in the **Form** list. Single game bricks dropped from the palette or pasted from the game, each moved, resized and turned on its own. The first brick dropped on a grid makes one (see [Placing bricks](#placing-bricks)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
@@ -177,6 +178,37 @@ An arch, circle or spline is a curve, and is built one of three ways:
 
 **Fill the area the curve encloses** fills a closed flat curve: a ring
 becomes a disc, and a round-tube ring a disc with a rounded rim.
+
+### An arch on legs
+
+**Pillars to the ground** stands an arch on a pier under each foot. The
+piers always reach the floor the view draws, so they have no length to
+set: raise the arch and they grow. The floor they reach is the one under
+the other forms (a landscape's own ground, or the lowest brick of any
+other form, less **Floor below form**), or the world's 0 where there is
+no other form. An arch whose feet are at different heights leans, and so
+does one on a grid tilted off level; for either the tick is greyed, with
+a line saying why. A form moved under an arch on legs, or taken away,
+moves the floor, and the arch's legs follow it.
+
+A plain pier is the arch's own band run on straight down, so the arch's
+pattern runs down it with no seam. Under it:
+
+| Setting | What it does |
+|---|---|
+| **Impost** | A ledge round each pier where the arch springs, a quarter of the arch's thickness tall. |
+| **Plinth**, **Plinth height** | A block under each pier, wider than it on every side by a sixth of the arch's thickness, from 2 microbricks tall. It takes the arch's pattern on its sides. |
+| **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; thinner, the plain pier is built. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. |
+
+Where the arch leaves its foot at a slant, a triangular or conic arch,
+the band's end is squared off above the leg, so that the pier's outer
+face runs straight up into the arch. An arch at an angle to the grid
+stands on plain piers alone; an arch of hedge grows its hedge down its
+piers, and takes no plinth, impost or column.
+
+**Fill the area the curve encloses** on an arch on legs fills down to
+the floor between them: a wall with the arch's shape cut along its top.
+Glazed, it is an arched window (see [Glass](#glass)).
 
 ## Shaping a form
 
@@ -763,6 +795,8 @@ section 7.14.
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a hollow glass box, whether **Solid** is ticked or not. Each of its six faces is a window grid of its own, with a frame round its edge, bars across it and panes set into the wall, and the inside is empty. **Solid floor** makes the bottom face frame to stand on. A box too thin to hold two walls with a gap between them is one window through its shortest length. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
+| an arch on legs | a greenhouse with upright walls: the piers are the arch's band run on down, glazed as it is, so the purlins run on down them as the walls' rails, with a sill of frame on the ground, and the ribs become the walls' posts. On columns, the columns, plinths and imposts are frame, and only the roof is glass: a column cannot hold a pane. |
+| a filled arch | an arched window, at least 3 deep with its pane set into the middle: the arch's band is its frame, a sill runs along the bottom, posts and rails bar the opening below the springing, and the head is barred as a cathedral window's where it is at least half as tall as the window is wide (the posts run on up, and a band of tracery follows the arch), or as a round window's where it is flatter (spokes and rings about the middle of the springing line). On legs, the window reaches the floor. Which head gets which is a proposal awaiting the user. |
 
 <img src="images/glass-dome.png" width="340" alt="A dome of radius 30 glazed with hexagons and pentagons in a dark grey frame, with a rail round its rim"> <img src="images/glass-dome-octagons.png" width="340" alt="The same dome glazed with octagons, with small square panes where four octagons meet">
 
@@ -1434,6 +1468,43 @@ is refused, with what to change, if its corridors would be under 3
 microbricks wide, its walls over 40,000 microbricks long in all, or its
 hedge more than can be built in a few seconds. It can be turned,
 flipped, moved and put on a grid of its own. It cannot be mirrored.
+
+## Pillars
+
+**Pillar** builds a column of one of the classical orders, or of their
+kin, from its foot to the top of its capital, with a pedestal under it
+and an entablature over it if asked for. Its parts are told apart by
+colour, in a white marble to start with (sandstone and granite are among
+its sets of colours). How it is laid out is in
+[algorithm.md](algorithm.md), section 7.16.
+
+| Order | What it is |
+|---|---|
+| **Pier** | A plain post, round or square, with a chamfered foot and cap. |
+| **Tuscan** | A plain shaft narrowed by a quarter at the top, on a plinth and a torus, under a round echinus and a square abacus. 7 diameters tall. |
+| **Doric** | Greek Doric: no base, a fluted shaft with sharp edges between its flutes, rings under a flaring echinus, a square abacus. 7 diameters tall, or 8 on a **Base** (Roman Doric). |
+| **Ionic** | A fluted shaft on an Attic base (two tori with a hollow between), under two scrolls whose spirals face front and back. 9 diameters tall. |
+| **Corinthian** | A fluted shaft on an Attic base, under a capital as tall as the column is thick: a bell with two rows of eight leaves, a small scroll under each corner of the abacus, and an abacus with hollow sides. 10 diameters tall. **Composite** puts Ionic scrolls on the corners over the leaves. |
+| **Solomonic** | A shaft twisted like a corkscrew from a plain drum, under a Corinthian capital. **Turns of the twist**, 1 to 8. |
+| **Clustered pier** | Gothic: four or eight slender shafts round a core, untapered, with base and capital following their plan. |
+| **Cushion** | Romanesque: a plain shaft under a cube rounded off underneath to meet it, each face a half disc. |
+
+| Setting | What it does |
+|---|---|
+| **Radius** | Half the column's lower diameter. A pillar starts 24 across. |
+| **Its order's own height**, **Column height** | The column's height from the foot of its base to the top of its capital: its order's own number of diameters, or a height of your own. The dot at the top of the capital sets it too. |
+| **Square (a pilaster)** | A square shaft with flat faces and the capital and base swept round a square: pier, Tuscan, Doric, Ionic and Corinthian. |
+| **Fluted** | Flutes down a Doric, Ionic or Corinthian shaft. |
+| **Pedestal** | A pedestal under the column, a third of its height. |
+| **Entablature** | A beam over the column a quarter of its height: architrave, frieze and cornice. Ionic and Corinthian architraves have three steps (fasciae), a Doric frieze has triglyphs, and from 32 across the cornice has dentils. Over a row of pillars it is one beam across them all. |
+| **Pillars in a row**, **Spacing (diameters)** | A colonnade: up to 16 pillars along X, the row's middle at the form's point, the clear space between neighbours in lower diameters. 2.25 is the spacing Vitruvius thought best. |
+
+Detail grows with size. Under 6 across every order is a pier. Ionic and
+Corinthian capitals need 12, and below that are built as Tuscan; a twist
+needs 10 and a clustered pier 12. Flutes start at 16: up to 31 across a
+shaft has fewer, wider flutes, as many as keep them 4 microbricks apart,
+and from 32 the full 20 (Doric) or 24. A line in the panel says when a
+pillar is built as something simpler than its order.
 
 ## Meshes from files
 

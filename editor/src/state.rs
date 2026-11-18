@@ -1281,6 +1281,8 @@ impl State {
 
     /// Make `item` the form being edited, with the bricks it already has.
     fn take_item(&mut self, item: Item) {
+        // (what its bricks were built from: the form as it was set down, which its spec as edited here may not be where its legs' ground has moved since, see `State::full_spec`)
+        let fitted = as_fitted(&item.spec);
         self.load_spec(item.spec);
         self.paint = item.paint;
         self.place = item.place;
@@ -1289,7 +1291,7 @@ impl State {
         self.problem = None;
         // its bricks are current: nothing to rebuild until it is changed
         // (unless it has none yet, and was waiting its turn to be built: then it is built as the form being edited is)
-        self.built_from = (!item.owed).then(|| as_fitted(&self.full_spec()));
+        self.built_from = (!item.owed).then_some(fitted);
         self.scene += 1;
     }
 
@@ -1825,6 +1827,7 @@ impl State {
         let mut forms = snapshot.clone().into_iter();
         let Some((spec, paint, place)) = forms.next() else { return };
         let own = again(&spec);
+        let fitted = as_fitted(&spec);
         self.others = forms
             .map(|(spec, paint, place)| {
                 let found = again(&spec);
@@ -1846,7 +1849,8 @@ impl State {
         self.built_from = None;
         if let Some((built, bounds)) = own {
             (self.built, self.bounds, self.problem) = (built, bounds, None);
-            self.built_from = Some(as_fitted(&self.full_spec()));
+            // (the form its kept bricks were built from, which the form as edited may not be: see `take_item`)
+            self.built_from = Some(fitted);
         } else if self.form == Menu::Imported {
             // (a mesh is built behind the window, and until it is, it is not drawn as the bricks of whatever was here before)
             (self.built, self.bounds) = (Built::default(), None);

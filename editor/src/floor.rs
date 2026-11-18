@@ -314,4 +314,27 @@ mod tests {
         let forms = [placed(&cube, &cubed, [0, 0, 0])];
         assert_eq!(mesh(&forms, level(&forms)).positions.len(), 6);
     }
+
+    /// An arch's legs reach the floor drawn under the other forms, and the
+    /// floor is then drawn at their foot with no gap under it; with no
+    /// other form they reach the world's 0; another arch on legs does not
+    /// hold the floor for it.
+    #[test]
+    fn an_arch_on_legs_stands_on_the_drawn_floor() {
+        use brickloft_core::curves::ArchType;
+        use brickloft_core::spec::{Form, Legs};
+        let cube = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, -9.5)], radius: 5.5, fill: true, ..Spec::default() };
+        let cubed = build(&cube).unwrap();
+        let gap = 3.0;
+        let ground = legs_ground(&[placed(&cube, &cubed, [0, 0, 0])], gap);
+        assert_eq!(ground, -15.0 - gap);
+        assert_eq!(legs_ground(&[], gap), 0.0);
+        let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-9.5, 40.5, 20.5), DVec3::new(10.5, 40.5, 20.5)], thick: 4.0, depth: 4, grain: 1, legs: Some(Legs { ground, ..Legs::default() }), ..Spec::default() };
+        let arched = build(&arch).unwrap();
+        assert_eq!(arched.bricks.iter().map(|b| b.min[2]).min(), Some(ground as i32));
+        let forms = [placed(&cube, &cubed, [0, 0, 0]), placed(&arch, &arched, [0, 0, 0])];
+        assert_eq!(drawn(&forms, gap), ground as f32, "the floor is not at the legs' foot");
+        // (another arch on legs is not counted)
+        assert_eq!(legs_ground(&[placed(&arch, &arched, [0, 0, 0])], gap), 0.0);
+    }
 }

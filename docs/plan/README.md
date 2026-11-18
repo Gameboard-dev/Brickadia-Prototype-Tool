@@ -27,7 +27,7 @@ user has judged its pictures.
 | 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
 | 6. Pole, round and octagonal bricks | Done | the pole, round and octagonal bricks and the rounded microbricks as bricks of their own (furniture.md Part 1): exporter, renderer, paste, counts; the coffee table on poles, round legs, tops and pedestals, the lamp's stem, the bar stool. Question 30 has a default | a73ad4c, 30dfb8a |
 | 7. Brick placer and prefab paste | Done | the Bricks form, the palette, Move and Resize modes, turns, MCP tools; prefabs from the game pasted as Bricks forms and copied back unchanged, the missing-brick list; round bricks in LDraw's proportions; the square and round plates and thin lattice | 412f0e3 to the last commit on `placer` |
-| 8. New content, then aligned grids stage 1 | Not started | | |
+| 8. New content, then aligned grids stage 1 | Under way | stream A on `pillars`: the Pillar form (eight orders, pilasters, flutes, Composite, pedestal, entablature, colonnades) and an arch's legs to the drawn floor (impost, plinth, columns), glazed walls and the arched window | 1e61339 and after, on `pillars` |
 | 9. TRELLIS.2 and the PROMPT bar | Not started | | |
 | 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |
 
@@ -60,9 +60,11 @@ Work done alongside the phases, at the user's request:
 
 Waiting on the user:
 
-- When the arch's legs are built (phase 7): whether a glazed arch's legs
-  offer classical columns, and whether a plinth under a glazed wall is
-  plain frame (glass.md).
+- The arched window's head (phase 8, stream A): the proposal, a cathedral
+  layout for a head at least half as tall as the window is wide and a
+  round-window layout for a flatter one, is built as `glass::head` and
+  awaits the user's ruling. A glazed arch's columns and plinths were
+  decided as frame, with only the roof glazed on columns.
 - Question 30: where a fixed brick and a resizable one fit equally,
   which is laid. Phase 6 chose a default, used until the user answers otherwise: a
   post, leg or stem is a pole; a seat, foot or top is the fixed round
