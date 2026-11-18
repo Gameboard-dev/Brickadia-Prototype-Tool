@@ -115,7 +115,7 @@ pub(super) fn grow(r: &mut Room, plant: Plant, foot: DVec3, lo: [i32; 3], hi: [i
     }
     let (tall, spread) = Tree::usual_size(plant);
     let mut scale = room.z / tall;
-    let mut grown = Grown::new(&tree, foot, tall * scale, spread * scale);
+    let mut grown = Grown::in_pot(&tree, foot, tall * scale, spread * scale);
     // how far it reaches from its foot, against how far it may
     let (low, top) = grown.bounds();
     let reach = DVec3::new((foot.x - low.x).max(top.x - foot.x), (foot.y - low.y).max(top.y - foot.y), top.z - foot.z);
@@ -123,7 +123,7 @@ pub(super) fn grow(r: &mut Room, plant: Plant, foot: DVec3, lo: [i32; 3], hi: [i
     // (grown again only where it was well over: a leaf's width past the side is cut off instead)
     if fits < 0.9 {
         scale *= fits.max(0.2);
-        grown = Grown::new(&tree, foot, tall * scale, spread * scale);
+        grown = Grown::in_pot(&tree, foot, tall * scale, spread * scale);
     }
     // the pot as it is now: its bricks' boxes, which the plant keeps out of
     let pot: Vec<(DVec3, DVec3)> = r.lay.bricks.iter().map(|b| (DVec3::new(b.min[0] as f64, b.min[1] as f64, b.min[2] as f64), DVec3::new((b.min[0] + b.ext[0]) as f64, (b.min[1] + b.ext[1]) as f64, (b.min[2] + b.ext[2]) as f64))).collect();

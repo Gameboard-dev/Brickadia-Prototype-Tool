@@ -56,6 +56,14 @@ mod over;
 pub use over::{Over, PROUD};
 mod potted;
 pub use potted::{usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
+mod succulent;
+mod fungus;
+pub use fungus::{Group, GROUPS};
+mod small;
+mod vine;
+pub use vine::{Climb, CLIMBS};
+#[cfg(test)]
+mod tests_new_kinds;
 
 /// The golden angle, in radians: the turn between one leaf and the next
 /// that never lines two leaves up, so each has the most light (Vogel 1979).
@@ -112,12 +120,52 @@ pub enum Kind {
     WindowBox,
     /// a trellis in a planter, with a climber
     Trellis,
+    // The cacti and succulents (docs/plan/plants.md Part 2): the nine the
+    // user chose of the thirteen (2026-11-18), the yucca among them above.
+    /// a saguaro: one ribbed column with upturned arms
+    Saguaro,
+    /// an organ pipe cactus: many ribbed stems from the ground
+    OrganPipe,
+    /// a barrel cactus: one ribbed ball or squat column
+    Barrel,
+    /// a candelabra euphorbia: a bare trunk under a crown of jointed ridged branches
+    Candelabra,
+    /// a prickly pear: flat pads on pads
+    PricklyPear,
+    /// an agave: a rosette of broad toothed grey leaves
+    Agave,
+    /// an aloe: a rosette of narrower fleshy leaves
+    Aloe,
+    /// an echeveria or houseleek: a tight low rosette with offsets
+    Echeveria,
+    // The fungi (Part 3), without the stinkhorn and the bonnet (the user, 2026-11-18).
+    /// the fly agaric: a red cap with white warts
+    FlyAgaric,
+    /// a porcini: a brown bun on a fat stem
+    Porcini,
+    /// a parasol mushroom: a wide flat cap on a thin tall stem
+    Parasol,
+    /// a shaggy ink cap: a tall shaggy bell
+    InkCap,
+    /// a chanterelle: a yellow funnel
+    Chanterelle,
+    /// the field or button mushroom
+    Mushroom,
+    /// a morel: a pitted cone on a stalk
+    Morel,
+    /// a puffball: a ball or a pear with no cap
+    Puffball,
+    /// bracket fungi: shelves on wood
+    Bracket,
+    /// a climbing vine, up a wall or round a post (with the trellis in Potted)
+    Vine,
 }
 
 /// Which group of plants a kind is in, the first of the Plant form's two
 /// drop-downs (docs/plan/plants.md Part 1). Every kind has one, kept in
 /// its row of [`PLANTS`], and a category is never saved: it follows from
-/// the kind. `Fungi` has no kinds until phase 6 brings them.
+/// the kind. `Fungi` had no kinds, and no place in the menu, until
+/// phase 8 brought them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Tree,
@@ -203,10 +251,14 @@ pub struct Plant {
     grow: Grow,
 }
 
+/// The least a flower that may be built small may be tall: the user's
+/// smallest flowers stand 6 cells tall (see `small`).
+const SMALL_LEAST: f64 = 6.0;
+
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 27] = {
+pub const PLANTS: [Plant; 45] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -223,14 +275,14 @@ pub const PLANTS: [Plant; 27] = {
         // a hedge's spread is half its thickness; its length is apart (see [`Model::with_length`])
         Plant { along: true, ..row(Kind::Hedge, "hedge", Bush, (60, 5, 25), (1, 40), (36.0, 12.0), 8, false, Along) },
         // a peony's spread is half the width of a full-blown bloom
-        row(Kind::Peony, "peony", Flower, (60, 3, 75), (1, 9), (56.0, 10.0), 9, false, Plain(peony)),
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Peony, "peony", Flower, (60, 3, 75), (1, 9), (56.0, 10.0), 9, false, Plain(peony)) },
         // a flower's spread is its head's: half the width of a
         // sunflower's head, petals and all, and of a tulip's cup
-        row(Kind::Sunflower, "sunflower", Flower, (60, 3, 40), (1, 12), (90.0, 17.0), 5, false, Plain(sunflower)),
-        row(Kind::Tulip, "tulip", Flower, (60, 5, 30), (1, 12), (64.0, 6.0), 6, false, Plain(tulip)),
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Sunflower, "sunflower", Flower, (60, 3, 40), (1, 12), (90.0, 17.0), 5, false, Plain(sunflower)) },
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Tulip, "tulip", Flower, (60, 5, 30), (1, 12), (64.0, 6.0), 6, false, Plain(tulip)) },
         row(Kind::Hydrangea, "hydrangea", Bush, (60, 9, 30), (1, 24), (46.0, 28.0), 10, false, Plain(hydrangea)),
         // (a petunia is a hand high and several across)
-        row(Kind::Petunia, "petunia", Flower, (60, 26, 40), (3, 80), (20.0, 26.0), 11, false, Plain(petunia)),
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Petunia, "petunia", Flower, (60, 26, 40), (3, 80), (20.0, 26.0), 11, false, Plain(petunia)) },
         // a stand of reeds' spread is half its width; its length is apart, as a hedge's is
         Plant { along: true, ..row(Kind::Reeds, "reeds", Bush, (60, 24, 35), (1, 120), (84.0, 10.0), 12, false, Along) },
         // (no kind has 13, which grass had: it is the Landscape form, `crate::grass`)
@@ -240,12 +292,13 @@ pub const PLANTS: [Plant; 27] = {
         row(Kind::ScotsPine, "scotspine", Tree, (60, 5, 55), (3, 9), (130.0, 44.0), 17, true, Broadleaf { habit: &SCOTS, fallen: false }),
         // (one column: its count has nothing to count)
         row(Kind::Cypress, "cypress", Tree, (60, 1, 15), (1, 1), (110.0, 11.0), 18, true, Plain(cypress)),
-        row(Kind::Yucca, "yucca", Succulent, (55, 34, 25), (8, 80), (34.0, 24.0), 19, false, Plain(yucca)),
+        // (with Trunk above 0, a Joshua tree: see `succulent::yucca_plant`)
+        row(Kind::Yucca, "yucca", Succulent, (55, 34, 25), (8, 80), (34.0, 24.0), 19, false, Plain(succulent::yucca_plant)),
         // a daisy's and a daffodil's spread is half the width of its flower
-        row(Kind::Daisy, "daisy", Flower, (50, 7, 30), (1, 20), (40.0, 6.0), 20, false, Plain(daisies)),
-        row(Kind::Daffodil, "daffodil", Flower, (50, 5, 30), (1, 20), (46.0, 6.0), 21, false, Plain(daffodils)),
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Daisy, "daisy", Flower, (50, 7, 30), (1, 20), (40.0, 6.0), 20, false, Plain(daisies)) },
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Daffodil, "daffodil", Flower, (50, 5, 30), (1, 20), (46.0, 6.0), 21, false, Plain(daffodils)) },
         // a bed's spread is how far the bed reaches
-        row(Kind::Bed, "bed", Flower, (50, 14, 40), (2, 40), (56.0, 36.0), 22, false, Plain(bed)),
+        Plant { least_height: SMALL_LEAST, ..row(Kind::Bed, "bed", Flower, (50, 14, 40), (2, 40), (56.0, 36.0), 22, false, Plain(bed)) },
         // (wider than it is tall)
         row(Kind::Cherry, "cherry", Tree, (60, 7, 40), (3, 9), (84.0, 56.0), 23, true, Broadleaf { habit: &CHERRY, fallen: true }),
         // A single flower's spread is half the width of the bloom full
@@ -259,13 +312,42 @@ pub const PLANTS: [Plant; 27] = {
         Plant { least_height: 6.0, ..row(Kind::Basket, "basket", Potted, (60, 1, 0), (1, 1), (44.0, 14.0), 26, false, Pot) },
         Plant { least_height: 6.0, ..row(Kind::WindowBox, "windowbox", Potted, (60, 1, 0), (1, 1), (26.0, 7.0), 27, false, Pot) },
         Plant { least_height: 6.0, ..row(Kind::Trellis, "trellis", Potted, (60, 1, 0), (1, 1), (56.0, 5.0), 28, false, Pot) },
+        // The cacti and succulents, at the sizes plants.md 2.2 gives them:
+        // the saguaro's spread is its arms' reach, a rosette's half its
+        // width. A barrel's count is its ribs, held to what its girth has
+        // room for (see `succulent::ribs`), and the smallest of them may
+        // be 6 tall, where a barrel is a ball (plants.md 1.5).
+        row(Kind::Saguaro, "saguaro", Succulent, (50, 3, 10), (0, 8), (120.0, 30.0), 29, false, Plain(succulent::saguaro)),
+        row(Kind::OrganPipe, "organpipe", Succulent, (50, 9, 30), (3, 30), (90.0, 30.0), 30, false, Plain(succulent::organ_pipe)),
+        Plant { least_height: 6.0, ..row(Kind::Barrel, "barrel", Succulent, (50, 21, 0), (8, 40), (30.0, 16.0), 31, false, Plain(succulent::barrel)) },
+        row(Kind::Candelabra, "candelabra", Succulent, (60, 14, 40), (4, 40), (110.0, 40.0), 32, false, Plain(succulent::candelabra)),
+        row(Kind::PricklyPear, "pricklypear", Succulent, (50, 12, 40), (3, 60), (40.0, 30.0), 33, false, Plain(succulent::prickly_pear)),
+        // (an agave is half again as wide as it is tall; an aloe about as wide)
+        row(Kind::Agave, "agave", Succulent, (50, 30, 40), (8, 60), (40.0, 32.0), 34, false, Plain(succulent::agave)),
+        row(Kind::Aloe, "aloe", Succulent, (40, 20, 30), (8, 40), (30.0, 18.0), 35, false, Plain(succulent::aloe)),
+        Plant { least_height: 6.0, ..row(Kind::Echeveria, "echeveria", Succulent, (30, 40, 40), (12, 80), (10.0, 12.0), 36, false, Plain(succulent::echeveria)) },
+        // The fungi, at plants.md 3.2's sizes: a single mushroom's spread
+        // is its cap's half width, a group's how far it reaches. Each may
+        // be 6 tall, a cap on a stem (plants.md 1.5). Count is how many,
+        // and a bracket's its tiers.
+        Plant { least_height: 6.0, ..row(Kind::FlyAgaric, "flyagaric", Fungi, (50, 1, 60), (1, 30), (30.0, 14.0), 37, false, Plain(fungus::fly_agaric)) },
+        Plant { least_height: 6.0, ..row(Kind::Porcini, "porcini", Fungi, (50, 1, 60), (1, 30), (24.0, 14.0), 38, false, Plain(fungus::porcini)) },
+        Plant { least_height: 6.0, ..row(Kind::Parasol, "parasol", Fungi, (50, 1, 70), (1, 30), (40.0, 18.0), 39, false, Plain(fungus::parasol)) },
+        Plant { least_height: 6.0, ..row(Kind::InkCap, "inkcap", Fungi, (50, 1, 30), (1, 30), (30.0, 6.0), 40, false, Plain(fungus::ink_cap)) },
+        Plant { least_height: 6.0, ..row(Kind::Chanterelle, "chanterelle", Fungi, (50, 1, 40), (1, 30), (12.0, 8.0), 41, false, Plain(fungus::chanterelle)) },
+        Plant { least_height: 6.0, ..row(Kind::Mushroom, "mushroom", Fungi, (30, 1, 50), (1, 30), (14.0, 8.0), 42, false, Plain(fungus::field_mushroom)) },
+        Plant { least_height: 6.0, ..row(Kind::Morel, "morel", Fungi, (60, 1, 0), (1, 30), (20.0, 6.0), 43, false, Plain(fungus::morel)) },
+        Plant { least_height: 6.0, ..row(Kind::Puffball, "puffball", Fungi, (50, 1, 0), (1, 30), (20.0, 12.0), 44, false, Plain(fungus::puffball)) },
+        Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (30.0, 16.0), 45, false, Plain(fungus::bracket)) },
+        // the climbing vine: about the height and reach of the user's Creeping Vine (see `vine`)
+        row(Kind::Vine, "vine", Potted, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
     ]
 };
 
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 27] = {
-    let mut kinds = [(Kind::Pine, ""); 27];
+pub const KINDS: [(Kind, &str); 45] = {
+    let mut kinds = [(Kind::Pine, ""); 45];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -334,6 +416,14 @@ pub struct Tree {
     pub bloom: Bloom,
     /// A plant in a pot: the pot, the plant in it, and a trellis's lattice and climber.
     pub pot: Pot,
+    /// A yucca or an aloe: how far it has grown up on a trunk, 0 for none
+    /// (a rosette on the ground) to 100: a yucca becomes a Joshua tree and
+    /// an aloe a quiver tree (the user, 2026-11-18). Other kinds ignore it.
+    pub trunk: i32,
+    /// A fungus: whether it stands alone, in a troop, a clump or a ring.
+    pub group: Group,
+    /// The climbing vine: what it climbs.
+    pub climb: Climb,
 }
 
 /// The most lights a pine carries, strung or as candles. Each is a light
@@ -352,7 +442,7 @@ impl Tree {
     /// The tree of a kind as it starts out (see [`PLANTS`]).
     pub fn of(kind: Kind) -> Tree {
         let (fullness, count, bend) = kind.plant().start;
-        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default() }
+        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default(), trunk: 0, group: Group::Single, climb: Climb::Wall }
     }
 
     /// The fewest and most of whatever `count` counts, for a kind.
@@ -364,7 +454,7 @@ impl Tree {
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Tree {
         let (least, most) = Tree::count_range(self.kind);
-        Tree { fullness: self.fullness.clamp(0, 100), count: self.count.clamp(least, most), bend: self.bend.clamp(0, 100), girth: self.girth.clamp(GIRTH.0, GIRTH.1), baubles: self.baubles.clamp(0, 100), hang: self.hang.clamp(HANG.0, HANG.1), lights: self.lights.min(2), bloom: self.bloom.clamped(), pot: self.pot.clamped(), ..self }
+        Tree { fullness: self.fullness.clamp(0, 100), count: self.count.clamp(least, most), bend: self.bend.clamp(0, 100), girth: self.girth.clamp(GIRTH.0, GIRTH.1), baubles: self.baubles.clamp(0, 100), hang: self.hang.clamp(HANG.0, HANG.1), lights: self.lights.min(2), bloom: self.bloom.clamped(), pot: self.pot.clamped(), trunk: self.trunk.clamp(0, 100), ..self }
     }
 
     /// Whether a kind has a trunk whose thickness [`Tree::girth`] sets: the
@@ -489,6 +579,29 @@ enum Shape {
     /// for regular, and under 0 for a length that slopes from one size
     /// on the lattice to another.
     Column { a: DVec3, b: DVec3, ra: f64, rb: f64, slack: f64, cut: f64 },
+    /// An ellipsoid at any angle: `turn` takes a point into its own frame,
+    /// where it is a `Blob` of radii `1 / inv`. Turning changes no length,
+    /// so its value is Blob's, never more than the distance. A prickly
+    /// pear's pad, an echeveria's leaf and a bracket's shelf lie at angles
+    /// a Blob, square to the grid, cannot take (plants.md 2.2). A quaternion
+    /// and not a matrix: four numbers where nine would make every part
+    /// larger, and parts are read millions of times a fit.
+    Disc { c: DVec3, turn: glam::DQuat, inv: DVec3, least: f64 },
+    /// A round cone in the half-plane through an axis, spun about it: the
+    /// solid of revolution whose section is the round cone from `a` to
+    /// `b` (each as distance out from the axis and height along it) of
+    /// radii `ra` and `rb`. The axis goes through `c` along `up`. A
+    /// mushroom's cap, its ring and a puffball are such solids, a chain of
+    /// these following the section's middle line (plants.md 3.3.1).
+    ///
+    /// The distance is the section's, which for a solid of revolution is
+    /// the true distance: the nearest point of it lies in the half-plane
+    /// through the point and the axis. It is exact, as a round cone is,
+    /// where a stack of flattened balls was not even a lower bound once
+    /// stacked, and a flat cap of round cones along the axis swelled into
+    /// balls as wide as the cap. A section that reaches the axis is taken
+    /// with its mirror image, as the solid it spins into is.
+    Spun { c: DVec3, up: DVec3, a: glam::DVec2, b: glam::DVec2, ra: f64, rb: f64 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -528,6 +641,14 @@ impl Shape {
             }
             // (as `sdf::Field::Ellipsoid`: exact for a ball, and never more than the distance)
             Shape::Blob { c, inv, least, .. } => (((p - c) * inv).length() - 1.0) * least,
+            Shape::Disc { c, turn, inv, least } => ((turn * (p - c) * inv).length() - 1.0) * least,
+            Shape::Spun { c, up, a, b, ra, rb } => {
+                let d = p - c;
+                let along = d.dot(up);
+                let out = (d - up * along).length();
+                let q = glam::DVec2::new(out, along);
+                spun(q, a, b, ra, rb).min(spun(glam::DVec2::new(-out, along), a, b, ra, rb))
+            }
             Shape::Column { a, b, ra, rb, slack, cut } => {
                 let t = ((p.z - a.z) / (b.z - a.z)).clamp(0.0, 1.0);
                 let q = (p.truncate() - a.truncate().lerp(b.truncate(), t)).abs();
@@ -557,7 +678,58 @@ impl Shape {
                 let r = ra.max(rb) * 1.09;
                 (a.min(b) - DVec3::new(r, r, 0.0), a.max(b) + DVec3::new(r, r, 0.0))
             }
+            // (a ball round its middle as wide as its longest radius: a box round it turned is no tighter for most turns)
+            Shape::Disc { c, inv, .. } => {
+                let r = 1.0 / inv.min_element();
+                (c - r, c + r)
+            }
+            // (a ball round where the section's ends lie on the axis, as far as the section reaches)
+            Shape::Spun { c, up, a, b, ra, rb } => {
+                let (low, high) = ((a.y - ra).min(b.y - rb), (a.y + ra).max(b.y + rb));
+                let out = (a.x.abs() + ra).max(b.x.abs() + rb);
+                let (m, half) = (c + up * (low + high) / 2.0, (high - low) / 2.0);
+                let r = (out * out + half * half).sqrt();
+                (m - r, m + r)
+            }
         }
+    }
+
+    /// Moved by `by`.
+    fn moved(&mut self, by: DVec3) {
+        match self {
+            Shape::Cone { a, .. } => *a += by,
+            Shape::Blob { c, .. } | Shape::Disc { c, .. } | Shape::Spun { c, .. } => *c += by,
+            Shape::Column { a, b, .. } => {
+                *a += by;
+                *b += by;
+            }
+        }
+    }
+}
+
+/// The distance from `q` to the round cone from `a` to `b` of radii `ra`
+/// and `rb`, in the plane: Quilez's uneven capsule.
+/// https://iquilezles.org/articles/distfunctions2d/
+fn spun(q: glam::DVec2, a: glam::DVec2, b: glam::DVec2, ra: f64, rb: f64) -> f64 {
+    let (p, ab) = (q - a, b - a);
+    let h = ab.length_squared();
+    if h < 1e-12 {
+        return p.length() - ra.max(rb);
+    }
+    let r = ra - rb;
+    // one end's circle holds the other's: the whole is that circle
+    if h <= r * r {
+        return if ra >= rb { p.length() - ra } else { (q - b).length() - rb };
+    }
+    let q = glam::DVec2::new(p.dot(glam::DVec2::new(ab.y, -ab.x)).abs(), p.dot(ab)) / h;
+    let c = glam::DVec2::new((h - r * r).sqrt(), r);
+    let (k, m, n) = (c.x * q.y - c.y * q.x, c.dot(q), q.dot(q));
+    if k < 0.0 {
+        (h * n).sqrt() - ra
+    } else if k > c.x {
+        (h * (n + 1.0 - 2.0 * q.y)).sqrt() - rb
+    } else {
+        m - ra
     }
 }
 
@@ -698,6 +870,13 @@ pub struct Model {
     lattice: Vec<f32>,
     /// A solid the plant is cut off at, [`PROUD`] outside it: for hedge grown over a form (see [`over`]). Asked where the plant is, not from its foot.
     within: Option<std::sync::Arc<dyn Fn(DVec3) -> f64 + Send + Sync>>,
+    /// The most y anything of it reaches: the face of the tree a bracket
+    /// fungus stands against, which is the high y side of its box when it
+    /// has no stump of its own (plants.md 3.3.4). A half-space cut off by a
+    /// plain `max`, which keeps the value under the distance.
+    cut: Option<f64>,
+    /// the number the lattice was made from, for patterns drawn from it by hash (see `fungus::shade`)
+    seed: u32,
 }
 
 impl std::fmt::Debug for Model {
@@ -772,29 +951,42 @@ impl Model {
     /// each wall, each built on its own, would have been bricks laid
     /// twice over wherever two walls meet.
     pub fn laid_all(tree: &Tree, base: DVec3, height: f64, spread: f64, lays: &[Lay]) -> Model {
-        Model::grown(tree, base, height, spread, lays, None)
+        Model::grown(tree, base, height, spread, lays, None, true)
+    }
+
+    /// [`Model::new`], for the plant in a pot (`furniture::pots`): never
+    /// built as the user's small flowers are (see `small`), however small
+    /// its pot makes it. A pot's plant is grown at the size its pot has
+    /// room for, a tulip in a small pot under 20 cells, and was built as a
+    /// tulip is before the small flowers came; it is kept so.
+    pub(crate) fn in_pot(tree: &Tree, base: DVec3, height: f64, spread: f64) -> Model {
+        Model::grown(tree, base, height, spread, &[Lay::straight(spread * HEDGE_LENGTH)], None, false)
     }
 
     /// Hedge grown over a solid, which is given from `base` as a plant's
     /// parts are (see [`over`]). `tree` gives its density, its looseness,
     /// its berries and its seed, whatever kind it says it is.
     pub fn over(tree: &Tree, base: DVec3, over: &Over) -> Model {
-        Model::grown(&Tree { kind: Kind::Hedge, ..*tree }, base, over.hi.z, over.half, &[], Some(over))
+        Model::grown(&Tree { kind: Kind::Hedge, ..*tree }, base, over.hi.z, over.half, &[], Some(over), false)
     }
 
     /// What [`Model::laid_all`] and [`Model::over`] both are: the plant
     /// grown, moved to where it stands, and filed.
-    fn grown(tree: &Tree, base: DVec3, height: f64, spread: f64, lays: &[Lay], over: Option<&Over>) -> Model {
+    fn grown(tree: &Tree, base: DVec3, height: f64, spread: f64, lays: &[Lay], over: Option<&Over>, small_ok: bool) -> Model {
         let none = Lay::default();
         let lay = lays.first().unwrap_or(&none);
         let tree = tree.clamped();
-        let (height, spread) = (height.max(Tree::least_height(tree.kind)), spread.max(LEAST_SPREAD));
+        // (a pot's plant at the least it was before flowers could be small: see `Model::in_pot`)
+        let least = if small_ok { Tree::least_height(tree.kind) } else { Tree::least_height(tree.kind).max(LEAST_HEIGHT) };
+        let (height, spread) = (height.max(least), spread.max(LEAST_SPREAD));
         // each kind has numbers of its own from one seed (see `Plant::salt`)
         let salt = 0x7EE5_0001u64 + tree.kind.plant().salt;
         let mut grown = Grown { parts: Vec::new(), limbs: Vec::new(), forks: Vec::new(), numbers: Numbers(tree.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt) };
         match (tree.kind.plant().grow, over) {
             // (hedge grown over a solid, which only `Model::over` asks for, and of a hedge)
             (_, Some(over)) if tree.kind == Kind::Hedge => over::hedge(&mut grown, &tree, over),
+            // (a flower under a size is built as the user's small ones are: see `small`)
+            (Grow::Plain(_), _) if small_ok && small::is_small(tree.kind, height) => small::flowers(&mut grown, &tree, height, spread),
             (Grow::Plain(grow), _) => grow(&mut grown, &tree, height, spread),
             // (a pot is laid out, not grown: `spec` sends these to the furniture's code before they reach here)
             (Grow::Pot, _) => {}
@@ -846,14 +1038,7 @@ impl Model {
         let stand = DVec3::new(base.x, base.y, floor);
         let ground = floor;
         for part in &mut grown.parts {
-            match &mut part.shape {
-                Shape::Cone { a, .. } => *a += stand,
-                Shape::Blob { c, .. } => *c += stand,
-                Shape::Column { a, b, .. } => {
-                    *a += stand;
-                    *b += stand;
-                }
-            }
+            part.shape.moved(stand);
         }
         for limb in &mut grown.limbs {
             limb.path.iter_mut().for_each(|p| *p += stand);
@@ -942,7 +1127,9 @@ impl Model {
         let clear = steps.iter().map(|s| NEAR.max(((*s).clamp(1, far + 1) - 1) as f64 * bucket * COARSE as f64) as f32).collect();
         let seed = tree.seed as u32 ^ 0x5EED;
         let lattice = (0..LATTICE * LATTICE * LATTICE).map(|n| hash((n % LATTICE) as i32, (n / LATTICE % LATTICE) as i32, (n / (LATTICE * LATTICE)) as i32, seed) as f32).collect();
-        Model { kind: tree.kind, parts: grown.parts, limbs: grown.limbs, forks: grown.forks, ground, lo, hi, origin, bucket, per_bucket: 1.0 / bucket, dims, coarse, start, items, clear, lattice, within: over.map(|over| {
+        // (on the last whole cell inside the box's side, so no brick reaches past it)
+        let cut = (tree.kind == Kind::Bracket && !tree.extras).then_some((stand.y + spread).floor());
+        Model { kind: tree.kind, cut, seed, parts: grown.parts, limbs: grown.limbs, forks: grown.forks, ground, lo, hi, origin, bucket, per_bucket: 1.0 / bucket, dims, coarse, start, items, clear, lattice, within: over.map(|over| {
             let solid = over.solid.clone();
             std::sync::Arc::new(move |p: DVec3| solid(p - stand)) as std::sync::Arc<dyn Fn(DVec3) -> f64 + Send + Sync>
         }) }
@@ -1000,6 +1187,9 @@ impl Model {
         if let Some(within) = self.within.as_ref().filter(|_| best < NEAR) {
             best = best.max(within(p) - PROUD);
         }
+        if let Some(y) = self.cut {
+            best = best.max(p.y - y);
+        }
         (best.max(under), which)
     }
 
@@ -1039,6 +1229,10 @@ impl Model {
             // a cherry's bark is banded across with pale lenticels: every third layer of its trunk, broken here and there
             (Kind::Cherry, Shape::Column { .. }, TRUNK) if (p.z.floor() as i64).rem_euclid(3) == 1 && noise(&self.lattice, DVec3::new(p.x * 0.6, p.y * 0.6, p.z * 0.3)) > -0.35 => STAR,
             (Kind::Birch, _, TRUNK | LIMB) if noise(&self.lattice, DVec3::new(p.x * 0.35, p.y * 0.35, p.z * 1.1)) > 0.42 => EXTRA,
+            // the white flecks of an aloe's leaves, and the bands of a zebra haworthia in its colour set
+            (Kind::Aloe, _, LEAF | LEAF_DARK | LEAF_LIGHT) if noise(&self.lattice, DVec3::new(p.x * 0.7, p.y * 0.7, p.z * 1.6)) > 0.55 => TOP,
+            // the patterns on fungi: see `fungus::shade`
+            (Kind::FlyAgaric | Kind::Porcini | Kind::Parasol | Kind::Morel | Kind::Puffball | Kind::Bracket, shape, shade) => fungus::shade(self.kind, shape, shade, p, self.seed),
             (_, _, shade) => shade,
         }
     }
@@ -2819,14 +3013,7 @@ impl Grown {
     /// grown at the foot of a bed, set down in its place in it.
     fn shift(&mut self, parts: usize, limbs: usize, by: DVec3) {
         for part in &mut self.parts[parts..] {
-            match &mut part.shape {
-                Shape::Cone { a, .. } => *a += by,
-                Shape::Blob { c, .. } => *c += by,
-                Shape::Column { a, b, .. } => {
-                    *a += by;
-                    *b += by;
-                }
-            }
+            part.shape.moved(by);
         }
         for limb in &mut self.limbs[limbs..] {
             limb.path.iter_mut().for_each(|p| *p += by);
@@ -3468,9 +3655,18 @@ mod tests {
     use super::*;
     use crate::spec::{build, Form, Spec};
 
-    /// The kinds grown here: all but the plants in pots, which are laid out by the furniture's code (see `potted`).
+    /// The kinds grown here before phase 8: all but the plants in pots,
+    /// which are laid out by the furniture's code (see `potted`). Phase 8's
+    /// kinds have tests of their own below, for what they are: a mushroom
+    /// half its usual size is a few hundred bricks, which the tests of a
+    /// tree's bricks here would take for a failure.
     fn grown_kinds() -> impl Iterator<Item = (Kind, &'static str)> {
-        KINDS.into_iter().filter(|(kind, _)| kind.plant().category != Category::Potted)
+        KINDS.into_iter().filter(|(kind, _)| kind.plant().category != Category::Potted && !new_in_phase_8(*kind))
+    }
+
+    /// The kinds phase 8 brought: the cacti and succulents but the yucca, the fungi and the climbing vine.
+    fn new_in_phase_8(kind: Kind) -> bool {
+        kind.plant().salt >= 29
     }
 
     fn spec(kind: Kind, seed: u64) -> Spec {
@@ -4478,8 +4674,9 @@ mod tests {
         let (bare, planted) = (pot(BARE), pot(3));
         assert!(bare.shades.iter().all(|s| *s < crate::furniture::LEAF) && bare.bricks.len() * 3 < planted.bricks.len(), "{} bricks bare and {} planted", bare.bricks.len(), planted.bricks.len());
         assert!(crate::furniture::KINDS.iter().all(|(kind, _)| !Furniture::of(*kind).planted()));
-        assert!(Category::ALL.iter().all(|c| (*c == Category::Fungi) == (c.kinds().count() == 0)));
-        assert_eq!(Category::Potted.kinds().collect::<Vec<_>>(), [Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis]);
+        // (every category has kinds since phase 8 brought the fungi, and the climbing vine stands in Potted beside the trellis)
+        assert!(Category::ALL.iter().all(|c| c.kinds().count() > 0));
+        assert_eq!(Category::Potted.kinds().collect::<Vec<_>>(), [Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis, Kind::Vine]);
         assert_eq!((Kind::Reeds.plant().category, Kind::Yucca.plant().category), (Category::Bush, Category::Succulent));
     }
 

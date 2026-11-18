@@ -479,7 +479,7 @@ fn turn_all(g: &mut Grown, parts: usize, pivot: DVec3, tilt: f64, turn: f64) {
             Shape::Cone { a, ba, .. } => (*a, *ba) = (pivot + spin(*a - pivot), spin(*ba)),
             Shape::Blob { c, .. } => *c = pivot + spin(*c - pivot),
             // (a bloom has none)
-            Shape::Column { .. } => {}
+            Shape::Column { .. } | Shape::Disc { .. } | Shape::Spun { .. } => {}
         }
     }
 }

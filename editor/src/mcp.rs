@@ -1944,6 +1944,35 @@ mod tests {
         }
     }
 
+    /// Phase 8's kinds and their settings over MCP: a quiver tree, a fairy
+    /// ring and a vine on a post are added, told back in the workspace, and
+    /// read from a save as they were sent; a word that is no group is refused.
+    #[test]
+    fn phase_8s_plants_go_there_and_back_over_mcp() {
+        use brickloft_core::tree::{Climb, Group, Kind, Tree};
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let cases = [
+            (json!({ "form": "tree", "tree": "aloe,4", "trunk": 70, "rise": 40, "radius": 18 }), "trunk", "70", Tree { seed: 4, trunk: 70, ..Tree::of(Kind::Aloe) }),
+            (json!({ "form": "tree", "tree": "mushroom,2,30,8", "fungus": "ring", "rise": 12, "radius": 20 }), "fungus", "ring", Tree { seed: 2, fullness: 30, count: 8, group: Group::Ring, ..Tree::of(Kind::Mushroom) }),
+            (json!({ "form": "tree", "tree": "vine,3", "vine": "post", "rise": 40, "radius": 15 }), "vine", "post", Tree { seed: 3, climb: Climb::Post, ..Tree::of(Kind::Vine) }),
+            (json!({ "form": "tree", "tree": "saguaro", "rise": 60, "radius": 15 }), "tree", "saguaro,1,50,3,10,0,100,0,0,0,1,80", Tree::of(Kind::Saguaro)),
+        ];
+        for (settings, key, told, tree) in cases {
+            let added = said(apply(&mut state, "add_form", &json!({ "settings": settings }), || 0.0).unwrap());
+            assert_eq!(state.spec.tree, tree);
+            // (the plant just added: a new workspace starts with a form of its own, and the list is not in the order they were added)
+            let kind = tree.kind.plant().word;
+            let last = added["forms"].as_array().unwrap().iter().find(|f| f["settings"]["form"] == "tree" && f["settings"]["tree"].as_str().is_some_and(|t| t.split(',').next() == Some(kind) && t.split(',').nth(1) == Some(&tree.seed.to_string()))).unwrap();
+            assert_eq!(last["settings"][key], told, "{}", last["settings"]);
+            assert!(state.built.bricks.len() > 50, "{key}: {} bricks", state.built.bricks.len());
+        }
+        let opened = crate::store::forms_in(&crate::store::describe(&state.forms())).unwrap();
+        assert_eq!(opened.iter().map(|form| form.0.tree).collect::<Vec<_>>(), state.forms().iter().map(|form| form.0.tree).collect::<Vec<_>>());
+        let ring = state.forms().iter().position(|form| form.0.tree.kind == Kind::Mushroom).unwrap();
+        assert!(apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "heap" } }), || 0.0).is_err());
+    }
+
     #[test]
     fn a_tree_is_added_by_its_kind_alone_at_its_usual_size_and_in_its_own_colours() {
         use brickloft_core::tree::{Kind, Tree};

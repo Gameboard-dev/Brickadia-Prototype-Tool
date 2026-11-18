@@ -315,6 +315,102 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[112, 100, 84], [92, 132, 136], [66, 104, 112], [132, 166, 166], [120, 150, 140], [244, 238, 214], [200, 80, 90], [240, 210, 90]],
             &[[112, 96, 72], [86, 136, 70], [60, 104, 56], [222, 212, 110], [128, 150, 96], [244, 238, 214], [200, 80, 90], [240, 210, 90]],
         ],
+        // Phase 8's plants. The cacti and succulents: their crests, grooves,
+        // lit parts, fruit, areoles' wool, spines or teeth, and flowers.
+        // A saguaro: grey-green with white flowers and red fruit; dusty
+        "saguaro" => &[
+            &[[112, 98, 76], [78, 122, 72], [54, 92, 58], [110, 150, 92], [196, 44, 62], [236, 230, 210], [214, 196, 150], [250, 248, 236]],
+            &[[112, 98, 76], [104, 132, 96], [76, 104, 76], [138, 162, 120], [176, 52, 64], [230, 226, 212], [200, 186, 150], [250, 246, 230]],
+        ],
+        // an organ pipe: darker green, pale flowers; a hedgehog's magenta ones
+        "organpipe" => &[
+            &[[112, 98, 76], [70, 112, 74], [46, 82, 56], [100, 140, 96], [188, 60, 70], [230, 224, 204], [206, 190, 150], [240, 222, 226]],
+            &[[112, 98, 76], [80, 120, 78], [54, 90, 58], [110, 148, 96], [200, 60, 120], [232, 226, 206], [210, 196, 160], [214, 52, 150]],
+        ],
+        // a barrel: the fishhook's red spines and orange flowers; the golden barrel's yellow
+        "barrel" => &[
+            &[[112, 98, 76], [82, 124, 74], [56, 92, 56], [112, 150, 90], [220, 170, 40], [226, 214, 180], [176, 52, 46], [236, 120, 40]],
+            &[[112, 98, 76], [96, 138, 76], [66, 104, 58], [128, 164, 92], [220, 190, 60], [246, 234, 200], [236, 206, 70], [248, 214, 60]],
+        ],
+        // a candelabra: bark and green branches, dark thorns, yellow-green flowers, red capsules; blue-green
+        "candelabra" => &[
+            &[[106, 96, 80], [74, 118, 70], [48, 84, 52], [104, 146, 90], [180, 50, 46], [200, 200, 160], [52, 44, 38], [196, 198, 92]],
+            &[[110, 102, 90], [86, 126, 112], [58, 94, 84], [118, 154, 140], [180, 50, 46], [200, 200, 170], [52, 44, 38], [196, 198, 92]],
+        ],
+        // a prickly pear: green pads, yellow flowers and purple fruit; the purple-padded kind
+        "pricklypear" => &[
+            &[[110, 100, 74], [104, 142, 74], [76, 112, 58], [136, 170, 94], [150, 34, 84], [230, 220, 160], [210, 196, 140], [246, 214, 70]],
+            &[[110, 100, 74], [122, 112, 136], [92, 82, 112], [150, 140, 160], [150, 34, 84], [236, 226, 170], [210, 196, 140], [246, 214, 70]],
+        ],
+        // an agave: blue-grey; with yellow edges
+        "agave" => &[
+            &[[96, 104, 90], [112, 146, 150], [84, 116, 124], [146, 176, 176], [120, 120, 80], [200, 210, 200], [70, 56, 46], [236, 210, 70]],
+            &[[96, 104, 90], [96, 136, 92], [70, 108, 72], [214, 204, 104], [120, 120, 80], [200, 210, 190], [70, 56, 46], [236, 210, 70]],
+        ],
+        // an aloe: green flecked white, yellow flowers; coral; a zebra haworthia, dark with white bands
+        "aloe" => &[
+            &[[110, 100, 80], [104, 146, 94], [78, 118, 76], [136, 172, 118], [140, 120, 80], [226, 232, 214], [230, 236, 220], [246, 206, 64]],
+            &[[110, 100, 80], [134, 140, 96], [108, 112, 76], [168, 168, 120], [140, 120, 80], [230, 226, 206], [232, 230, 214], [236, 96, 60]],
+            &[[90, 84, 70], [50, 80, 58], [34, 60, 44], [70, 104, 76], [120, 110, 80], [236, 238, 230], [236, 238, 230], [230, 220, 200]],
+        ],
+        // an echeveria: blue-green with pink tips; hens and chicks, green with red tips
+        "echeveria" => &[
+            &[[110, 100, 80], [128, 164, 160], [206, 120, 140], [160, 192, 184], [200, 150, 90], [220, 226, 220], [210, 200, 190], [240, 150, 90]],
+            &[[110, 100, 80], [104, 146, 84], [170, 52, 60], [136, 172, 104], [200, 150, 90], [210, 220, 200], [200, 190, 170], [230, 190, 80]],
+        ],
+        // The fungi: stem, cap, scales or the cap's middle, a lit or pale
+        // part, ink or spores, warts, gills or pores, the ring and volva.
+        // A fly agaric: red with white warts; the orange one
+        "flyagaric" => &[
+            &[[244, 240, 228], [206, 36, 30], [150, 24, 24], [232, 80, 50], [40, 34, 34], [250, 248, 238], [246, 242, 230], [240, 236, 222]],
+            &[[244, 240, 228], [236, 150, 40], [190, 104, 30], [246, 186, 70], [40, 34, 34], [250, 246, 226], [246, 240, 220], [240, 234, 214]],
+        ],
+        // a porcini: brown bun, pale stem, olive pores; the dark bay
+        "porcini" => &[
+            &[[226, 214, 186], [150, 96, 54], [110, 66, 36], [176, 122, 74], [60, 44, 30], [246, 240, 226], [210, 200, 120], [226, 214, 186]],
+            &[[214, 196, 166], [96, 56, 34], [70, 40, 26], [124, 78, 48], [60, 44, 30], [240, 232, 216], [200, 190, 110], [214, 196, 166]],
+        ],
+        // a parasol: buff with brown scales
+        "parasol" => &[
+            &[[230, 220, 200], [214, 196, 162], [120, 84, 56], [234, 222, 196], [60, 44, 30], [236, 228, 210], [244, 238, 226], [244, 238, 226]],
+        ],
+        // a shaggy ink cap: white with buff scales and black ink
+        "inkcap" => &[
+            &[[244, 242, 236], [240, 236, 226], [190, 170, 140], [250, 248, 244], [30, 28, 30], [214, 196, 168], [70, 64, 66], [244, 242, 236]],
+        ],
+        // a chanterelle: egg yolk yellow; pale
+        "chanterelle" => &[
+            &[[232, 170, 50], [240, 178, 48], [214, 146, 40], [248, 204, 90], [120, 80, 30], [244, 196, 80], [226, 160, 50], [240, 178, 48]],
+            &[[238, 214, 160], [244, 222, 168], [222, 196, 140], [250, 236, 196], [120, 96, 60], [246, 226, 180], [232, 206, 150], [244, 222, 168]],
+        ],
+        // a field mushroom: white cap, pink gills; the honey fungus; a brown cap
+        "mushroom" => &[
+            &[[240, 236, 228], [246, 242, 234], [200, 180, 160], [252, 250, 246], [70, 50, 40], [240, 232, 220], [222, 150, 140], [238, 232, 224]],
+            &[[226, 200, 150], [210, 160, 70], [160, 110, 50], [230, 190, 110], [70, 50, 40], [236, 220, 170], [238, 226, 196], [244, 236, 214]],
+            &[[232, 222, 206], [150, 112, 82], [110, 80, 58], [178, 140, 108], [60, 44, 34], [220, 206, 186], [110, 76, 60], [232, 222, 206]],
+        ],
+        // a morel: tan ridges over darker pits; the black morel
+        "morel" => &[
+            &[[236, 226, 200], [196, 166, 110], [140, 106, 64], [222, 198, 146], [196, 166, 110], [236, 226, 200], [140, 106, 64], [236, 226, 200]],
+            &[[230, 222, 204], [120, 100, 80], [44, 36, 32], [150, 130, 104], [120, 100, 80], [230, 222, 204], [44, 36, 32], [230, 222, 204]],
+        ],
+        // a puffball: white, cracking to buff; the common puffball, buff with white warts
+        "puffball" => &[
+            &[[240, 236, 226], [244, 240, 232], [180, 160, 130], [250, 248, 242], [240, 236, 226], [236, 230, 216], [120, 100, 80], [244, 240, 232]],
+            &[[226, 214, 186], [222, 206, 170], [170, 146, 110], [236, 224, 196], [222, 206, 170], [246, 242, 230], [90, 72, 56], [222, 206, 170]],
+        ],
+        // brackets: the artist's conk, brown banded with a white face; chicken of the woods; the oyster
+        "bracket" => &[
+            &[[104, 84, 64], [120, 84, 52], [80, 56, 38], [168, 130, 90], [60, 44, 30], [230, 220, 200], [236, 230, 216], [236, 230, 216]],
+            &[[104, 84, 64], [238, 150, 40], [200, 110, 30], [246, 206, 70], [60, 44, 30], [246, 220, 120], [244, 214, 100], [244, 214, 100]],
+            &[[104, 84, 64], [176, 170, 160], [130, 124, 116], [210, 204, 194], [60, 44, 30], [230, 226, 216], [236, 232, 222], [236, 232, 222]],
+        ],
+        // the climbing vine: one green, as the user's prefab (38, 92, 38), with white flowers; purple flowers; autumn
+        "vine" => &[
+            &[[70, 84, 44], [38, 92, 38], [30, 72, 32], [58, 116, 52], [126, 98, 70], [244, 240, 232], [38, 92, 38], [240, 210, 80]],
+            &[[70, 84, 44], [52, 104, 46], [36, 80, 36], [76, 128, 60], [126, 98, 70], [150, 80, 180], [52, 104, 46], [240, 220, 120]],
+            &[[90, 70, 46], [200, 90, 40], [160, 50, 30], [226, 150, 50], [126, 98, 70], [240, 230, 200], [200, 90, 40], [240, 210, 80]],
+        ],
         // daisies: white rays round yellow; pink; yellow
         "daisy" => &[
             &[[96, 138, 64], [72, 126, 62], [52, 100, 50], [112, 158, 78], [88, 128, 60], [248, 248, 244], [244, 200, 40], [200, 150, 30]],
@@ -332,6 +428,8 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[98, 140, 70], [74, 128, 72], [54, 102, 60], [114, 160, 90], [100, 140, 66], [240, 96, 110], [250, 214, 60], [250, 244, 230]],
             &[[98, 140, 70], [74, 128, 72], [54, 102, 60], [114, 160, 90], [100, 140, 66], [250, 246, 240], [240, 150, 180], [248, 210, 80]],
             &[[98, 140, 70], [74, 128, 72], [54, 102, 60], [114, 160, 90], [100, 140, 66], [230, 60, 40], [250, 170, 30], [250, 226, 80]],
+            // the user's Smaller Flowers, as measured: two greens, a paler one for the sepals, magenta and mauve heads
+            &[[92, 130, 38], [92, 130, 38], [83, 108, 50], [124, 164, 64], [92, 130, 38], [136, 46, 113], [113, 69, 102], [124, 164, 64]],
         ],
         // Grass: its soil first, then three greens, then its pond: the bed
         // (and the heads of reeds), the water, sand and stones. Then its
@@ -396,6 +494,8 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[92, 132, 56], [70, 124, 52], [48, 96, 44], [112, 156, 66], [84, 118, 50], [246, 196, 30], [150, 100, 40], [70, 46, 28]],
             &[[86, 122, 54], [66, 116, 52], [46, 90, 44], [104, 146, 64], [80, 110, 50], [176, 70, 30], [230, 160, 40], [50, 32, 24]],
             &[[100, 138, 62], [78, 130, 58], [54, 100, 48], [120, 162, 72], [92, 124, 56], [250, 232, 130], [170, 130, 60], [90, 64, 36]],
+            // the user's Smaller Sunflowers, as measured: one green, orange petals with paler tips, a brown middle
+            &[[83, 108, 50], [83, 108, 50], [83, 108, 50], [104, 132, 64], [83, 108, 50], [246, 166, 56], [251, 191, 85], [124, 85, 53]],
         ],
         // red tulips; yellow; pink; purple; white; orange flamed with red
         "tulip" => &[
@@ -588,13 +688,31 @@ pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
         "scotspine" => &["Scots pine", "Under snow"],
         "cypress" => &["Cypress", "Blue juniper", "Golden"],
         "yucca" => &["Yucca", "Blue agave", "Variegated"],
+        "saguaro" => &["Saguaro", "Dusty"],
+        "organpipe" => &["Organ pipe", "Hedgehog"],
+        "barrel" => &["Fishhook barrel", "Golden barrel"],
+        "candelabra" => &["Candelabra", "Blue-green"],
+        "pricklypear" => &["Prickly pear", "Purple pads"],
+        "agave" => &["Blue agave", "Yellow-edged"],
+        "aloe" => &["Aloe vera", "Coral aloe", "Zebra haworthia"],
+        "echeveria" => &["Blue echeveria", "Hens and chicks"],
+        "flyagaric" => &["Fly agaric", "Orange"],
+        "porcini" => &["Porcini", "Dark bay"],
+        "parasol" => &["Parasol"],
+        "inkcap" => &["Shaggy ink cap"],
+        "chanterelle" => &["Chanterelle", "Pale"],
+        "mushroom" => &["Field mushroom", "Honey fungus", "Brown cap"],
+        "morel" => &["Yellow morel", "Black morel"],
+        "puffball" => &["Giant puffball", "Common puffball"],
+        "bracket" => &["Artist's conk", "Chicken of the woods", "Oyster"],
+        "vine" => &["Green, as the user's vine", "Purple flowers", "Autumn"],
         "daisy" => &["White", "Pink", "Yellow"],
         "daffodil" => &["Yellow", "White with a yellow trumpet", "White with an orange trumpet"],
-        "bed" => &["Spring mix", "Pink and white", "Hot colours"],
+        "bed" => &["Spring mix", "Pink and white", "Hot colours", "Magenta and mauve, as the user's small ones"],
         "cherry" => &["Pale pink", "Deep pink", "White", "Mixed", "Summer leaf", "Autumn"],
         "petunia" => &["Purple", "Pink", "White", "Red", "Blue and white"],
         "reeds" => &["Summer", "Autumn straw", "Purple plumes"],
-        "sunflower" => &["Yellow", "Red-bronze", "Lemon"],
+        "sunflower" => &["Yellow", "Red-bronze", "Lemon", "Orange, as the user's small ones"],
         "flower" => &["Red", "Pink", "White", "Yellow", "Cream edged with red"],
         "tulip" => &["Red", "Yellow", "Pink", "Purple", "White", "Orange flamed"],
         _ => &["Summer", "Early autumn", "Late autumn", "Spring"],
