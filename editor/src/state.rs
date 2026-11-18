@@ -348,12 +348,13 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
         Menu::Furniture if !given("radius") && !given("stretch") => (spec.radius, spec.stretch) = brickloft_core::furniture::Furniture::usual_form(spec.furniture.kind),
         Menu::Furniture => {}
         Menu::Maze => {
-            use brickloft_core::maze::{USUAL_HEIGHT, USUAL_SIZE};
+            use brickloft_core::maze::{USUAL_HEDGE, USUAL_HEIGHT, USUAL_SIZE};
             if !given("radius") {
                 spec.radius = USUAL_SIZE.0;
             }
+            // (hedge walls start as thick as the Texture list makes them on choosing hedge)
             if !given("thick") {
-                spec.thick = USUAL_SIZE.1;
+                spec.thick = if spec.maze.hedge { USUAL_HEDGE } else { USUAL_SIZE.1 };
             }
             if !given("rise") {
                 spec.rise = Some(USUAL_HEIGHT);
@@ -3535,7 +3536,9 @@ mod tests {
         assert_eq!((rim.x, rim.y, rim.z), (0.5 + USUAL_SIZE.0, 0.5, USUAL_HEIGHT / 2.0));
         let high = |state: &State| state.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap();
         let far = |state: &State| state.built.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap();
-        assert_eq!((high(&state), far(&state)), (USUAL_HEIGHT as i32, (USUAL_SIZE.0 + USUAL_SIZE.1 / 2.0) as i32), "the dots are not where the bricks end");
+        // (the outside of the rim wall is half a thickness past the dot, which stands in the middle of a cell; the bricks end on the cell boundary at or within it)
+        let outside = |radius: f64| (0.5 + radius + USUAL_SIZE.1 / 2.0).floor() as i32;
+        assert_eq!((high(&state), far(&state)), (USUAL_HEIGHT as i32, outside(USUAL_SIZE.0)), "the dots are not where the bricks end");
         // the top dot dragged down ten cells lowers the walls by ten, and the bricks follow
         let eye = DVec3::new(0.5, -400.0, top.z);
         state.drag(Handle::Rise, eye, (top - DVec3::Z * 10.0 - eye).normalize(), DVec3::Y);
@@ -3552,7 +3555,7 @@ mod tests {
         state.drag(Handle::Radius, eye, (rim + DVec3::X * 30.0 - eye).normalize(), DVec3::Y);
         assert_eq!((state.spec.radius, state.spec.maze.rings), (USUAL_SIZE.0 + 30.0, Maze::default().rings));
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
-        assert_eq!(far(&state), (USUAL_SIZE.0 + 30.0 + USUAL_SIZE.1 / 2.0) as i32);
+        assert_eq!(far(&state), outside(USUAL_SIZE.0 + 30.0));
         // dragged in until its walls no longer fit, they are built thinner (see `brickloft_core::maze::Layout::new`)
         state.spec.radius = 30.0;
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);

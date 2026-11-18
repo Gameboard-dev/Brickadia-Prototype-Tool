@@ -908,7 +908,7 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | **Ring gap** | A corridor and one wall, in microbricks. Changing it keeps the rings and resizes the maze. A corridor is at least 3 between its walls. |
 | **Cells in the first ring** | How many cells spokes cut the first ring into, 1 to 64 (theta only). Fewer are used if that many would leave no room to pass between the spokes. |
 | **Cells double** | How the number of cells grows outwards (theta only): **to keep cells square**, or every 1 to 8 rings. To keep cells square, a ring has twice the cells of the ring inside it wherever its cells would otherwise be more than twice as wide as the corridor. The number only ever doubles, so every spoke lines up with a spoke of the ring outside it. Every 2 is what the older brickmaze tool did. |
-| **Wall thickness** | Whole microbricks. |
+| **Wall thickness** | Whole microbricks. A maze starts 5 thick, with six rings 24 apart. |
 | **Wall height** | How tall the walls stand above the floor. |
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
@@ -924,7 +924,7 @@ middle drags the walls' height. Ctrl + scroll resizes it too.
 | Texture | The walls |
 |---|---|
 | **none** | plain fitted walls: long sloped bricks round every ring, a few hundred to a few thousand bricks |
-| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall. |
+| **hedge** | the Plant form's hedge grown along every wall, with its **Density**, **Looseness**, **Berries** and seed. At least 6 thick and 12 tall; walls under 8 thick are made 8 when hedge is chosen. |
 | **bricks** | courses of bricks that run level along each wall and bend round the rings with it |
 | **cobblestone**, **planks**, **medallions** | the same patterns as on a floor, wrapped along each wall |
 

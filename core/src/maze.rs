@@ -87,8 +87,18 @@ pub const MOST_FLOOR: i32 = 8;
 /// The height of a wall when none is given, in cells: a little over a
 /// player's own, so that the maze cannot be seen over.
 pub const USUAL_HEIGHT: f64 = 30.0;
-/// The radius and wall thickness a maze starts at.
-pub const USUAL_SIZE: (f64, f64) = (120.0, 4.0);
+/// The radius and wall thickness a maze starts at. Six rings at 144 are
+/// 24 apart, a corridor 19 wide between walls 5 thick. They were 120 and
+/// 4, a corridor 16 wide; the user asked on 2026-11-18 for slightly
+/// thicker walls and slightly wider gaps between rings. The radius grows
+/// and not the number of rings, which would change the maze and not its
+/// proportions.
+pub const USUAL_SIZE: (f64, f64) = (144.0, 5.0);
+/// The thickness a maze's walls are given when they become hedge, if they
+/// are thinner: two cells over the least a hedge can be ([`LEAST_HEDGE`]),
+/// which was where they started and looked thin beside the corridors
+/// (the user, 2026-11-18).
+pub const USUAL_HEDGE: f64 = LEAST_HEDGE + 2.0;
 /// The least open width a corridor, or a cell between two spokes, may
 /// have, in cells. Under this the walls on either side are within a cell
 /// or two of touching and the fit of one runs into the other.
