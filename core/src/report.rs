@@ -1307,6 +1307,100 @@ furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
             .contains("unknown key"));
     }
 
+    /// Every setting as a version-2 save writes it, read into a literal
+    /// `Spec` and written back to the same text. A round trip alone would
+    /// not notice two values swapped in both the writer and the reader:
+    /// this pins each value to its place. Every number here differs from
+    /// its neighbours, so a value read into the wrong place shows.
+    #[test]
+    fn every_setting_is_read_from_its_place_in_a_version_2_line() {
+        let text = "form = arch catenary
+points = -7.5,0.5,0.5; 8.5,0.5,3
+weights = 1; 2.5
+radius = 12.5
+stretch = 1,0.5,2
+rise = 6.5
+thick = 3.5
+depth = 7
+fill = true
+closed = true
+tube = true
+protrude = true
+plane = 0
+cut = -0.5,inf
+wedges = false
+flip = true,false,true
+symmetric = true
+mirror = false,true,false
+turned = 7
+grid = 0,0.6,0,0.8
+grid_at = 3,-1.5,20
+on_grid = 2
+pulls = 1,2.5,-3 > 0,0.5,4
+pull_reach = 6.5
+simplify = 0.25
+grain = 0
+budget = 2500
+max_ext = 40
+blend = 2.5
+carve = true
+hedge = true
+mosaic = bricks,3,1,2,41,0,50,1,40,30,0,0
+tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55
+bloom = gerbera,35,250,1,0
+furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0
+maze = grid,11,9,3,9876543210987654321,200,2,1,0
+import = 0123456789abcdef.glb,x,blocks,9,21,14
+stones = 6.5,1.5,0.25,99
+";
+        use crate::{furniture, maze, mesh, pattern, tree};
+        let spec = Spec {
+            form: Form::Arch(ArchType::Catenary),
+            points: vec![DVec3::new(-7.5, 0.5, 0.5), DVec3::new(8.5, 0.5, 3.0)],
+            weights: vec![1.0, 2.5],
+            radius: 12.5,
+            stretch: DVec3::new(1.0, 0.5, 2.0),
+            rise: Some(6.5),
+            thick: 3.5,
+            depth: 7,
+            fill: true,
+            closed: true,
+            tube: true,
+            protrude: true,
+            plane: 0,
+            cut: Some((-0.5, f64::INFINITY)),
+            wedges: false,
+            flip: [true, false, true],
+            symmetric: true,
+            mirror: [false, true, false],
+            turned: 7,
+            grid: [0.0, 0.6, 0.0, 0.8],
+            grid_at: [3.0, -1.5, 20.0],
+            on_grid: 2,
+            pulls: vec![(DVec3::new(1.0, 2.5, -3.0), DVec3::new(0.0, 0.5, 4.0))],
+            pull_reach: 6.5,
+            simplify: 0.25,
+            grain: 0,
+            budget: 2500,
+            max_ext: 40,
+            blend: Some(2.5),
+            carve: true,
+            hedge: true,
+            mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, stagger: 50, upright: true, uneven: [40, 30] }),
+            tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false } },
+            furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false },
+            maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false },
+            import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
+            stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
+        };
+        assert_eq!(parse_spec(text).unwrap(), spec);
+        assert_eq!(spec_text(&spec), text);
+        // the twelfth value of a mosaic is the bevel of planks and cobblestone
+        let cobbled = parse_spec("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,0,1").unwrap().mosaic.unwrap();
+        assert!(cobbled.bevel && cobbled.uneven == [60, 50] && cobbled.stagger == -1 && cobbled.mortar);
+        assert!(spec_text(&Spec { mosaic: Some(cobbled), ..Spec::default() }).contains("mosaic = cobblestone,2,0,0,7,1,-1,0,60,50,0,1\n"));
+    }
+
     /// A save may be anyone's: one opened from a file is held to the counts
     /// a tool call over MCP is, of points and of added points (grass's
     /// touches of a brush among them), whichever order its lines come in.
