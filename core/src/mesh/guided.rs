@@ -167,6 +167,8 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
     let known: Patterns = RwLock::new(HashMap::new());
     let standing: &[u8] = shape;
     let form = |i: usize| if slot[i] > 0 { sampled[slot[i] as usize - 1].1 } else { unit[standing[i] as usize] };
+    // (finding the pieces, shared out, and laying them, on one thread: each its share of a progress bar, from their times on a large mesh)
+    let part = crate::progress::begin(0.0, 0.6, crate::progress::Stage::Fitting);
     let found = threads.map_ranges(sampled.len(), 40, |range| {
         let mut cands = Vec::new();
         for k in range {
@@ -222,6 +224,7 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
     });
     let mut cands: Vec<Cand> = found.into_iter().flatten().collect();
     let found_ms = lap();
+    let _part = part.then(0.6, 1.0, crate::progress::Stage::Fitting);
     cands.sort_unstable_by_key(|c| (c.start, c.mask, c.ext));
     cands.dedup_by_key(|c| (c.start, c.mask, c.ext));
     // Pieces of one size, facing one way, that stand on one lattice of
@@ -249,7 +252,11 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
         taken[cell] = true;
     }
     let (mut bricks, mut saved) = (Vec::new(), 0i64);
-    for c in &cands {
+    for (k, c) in cands.iter().enumerate() {
+        // (the bar moved on every sixty-fourth of the pieces)
+        if k % (cands.len() / 64 + 1) == 0 {
+            crate::progress::reached(k, cands.len());
+        }
         let ext = c.ext.map(|v| v as usize);
         let cells = |i: usize| c.start + i % ext[0] + (i / ext[0] % ext[1]) * strides[1] + (i / (ext[0] * ext[1])) * strides[2];
         if (0..c.cells as usize).any(|i| taken[cells(i)]) {

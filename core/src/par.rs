@@ -37,6 +37,13 @@
 //!
 //! The browser build has no threads (`wasm32-unknown-unknown` cannot start
 //! one), so there every call does its work in place on the one thread.
+//!
+//! Work shared out here is also what moves a progress bar (see
+//! [`crate::progress`]): each piece a thread finishes is a step of the
+//! current stage's share of the bar, and before taking a piece each thread
+//! looks whether the work has been asked to stop. Both are a counter and a
+//! flag read once a piece, so a build with a bar costs what one without
+//! does, and makes the same bricks.
 
 use std::ops::Range;
 
@@ -121,6 +128,8 @@ impl Threads {
     pub fn map_ranges<R: Send>(self, len: usize, least: usize, work: impl Fn(Range<usize>) -> R + Sync) -> Vec<R> {
         let threads = self.worth(len, least);
         if threads <= 1 {
+            // (work too small to share out is too small to show on a bar, but a build asked to stop stops here too)
+            crate::progress::check();
             return vec![work(0..len)];
         }
         self.share(len, threads, &work)
@@ -141,16 +150,30 @@ impl Threads {
         // of pieces behind a lock would do the same with more to go wrong.
         // https://doc.rust-lang.org/std/sync/atomic/struct.AtomicUsize.html#method.fetch_add
         let next = AtomicUsize::new(0);
+        // The progress bar's share for this work, if it has one: moved on
+        // by each piece finished, out of all of them (see `progress`). Each
+        // thread works with it quiet, so that work shared out again inside
+        // a piece does not move the bar for the whole share.
+        let span = crate::progress::current();
+        let finished = AtomicUsize::new(0);
         let take = || {
-            let mut done: Vec<(usize, R)> = Vec::new();
-            loop {
-                // (`Relaxed`: only the count itself is shared, and each number is handed out once whatever the ordering)
-                let k = next.fetch_add(1, Ordering::Relaxed);
-                if k >= pieces {
-                    return done;
+            crate::progress::within(span.as_ref().map(|s| s.quiet()), || {
+                let mut done: Vec<(usize, R)> = Vec::new();
+                loop {
+                    if let Some(span) = &span {
+                        span.check();
+                    }
+                    // (`Relaxed`: only the count itself is shared, and each number is handed out once whatever the ordering)
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= pieces {
+                        return done;
+                    }
+                    done.push((k, work(range(k))));
+                    if let Some(span) = &span {
+                        span.reach((finished.fetch_add(1, Ordering::Relaxed) + 1) as f64 / pieces as f64);
+                    }
                 }
-                done.push((k, work(range(k))));
-            }
+            })
         };
         let mut results: Vec<Option<R>> = (0..pieces).map(|_| None).collect();
         std::thread::scope(|scope| {

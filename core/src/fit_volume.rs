@@ -112,18 +112,20 @@ pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 
     if n.contains(&0) {
         return Fit::default();
     }
-    let (mut shape, sampled, solid, mut error) = classify(f, min, n, opts);
+    // (each step's share of a progress bar, as timed on a large tree: see `progress::part`)
+    use crate::progress::{part, Stage};
+    let (mut shape, sampled, solid, mut error) = part(0.0, 0.6, Stage::Fitting, || classify(f, min, n, opts));
     let max_ext = opts.max_ext.max(1) as usize;
     if opts.wedges {
         error = (error as i64 + drop_spikes(&mut shape, &sampled, n)) as u64;
     }
     let mut bricks = Vec::new();
     if opts.wedges && opts.stretch {
-        let (stretched, saved) = stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads);
+        let (stretched, saved) = part(0.6, 0.92, Stage::Fitting, || stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads));
         bricks = stretched;
         error -= saved;
     }
-    bricks.extend(merge(shape, n, max_ext));
+    bricks.extend(part(0.92, 1.0, Stage::Fitting, || merge(shape, n, max_ext)));
     for b in &mut bricks {
         for i in 0..3 {
             b.min[i] += min[i];
@@ -520,7 +522,8 @@ pub(crate) fn stretch_ramps(
     // `par::Threads::map_ranges`). Taking the ramps, largest saving first,
     // goes by what is already taken and stays on one thread.
     let standing: &[u8] = shape;
-    let found = threads.map_ranges(sampled.len(), 400, |range| {
+    // (the finding, shared out, is most of this on a large tree or a thin shell, and the taking, on one thread, the rest: each its share of a progress bar)
+    let found = crate::progress::part(0.0, 0.85, crate::progress::Stage::Fitting, || threads.map_ranges(sampled.len(), 400, |range| {
         let shape = standing;
         let mut cands = Vec::new();
         for &(cell, bits) in &sampled[range] {
@@ -577,7 +580,8 @@ pub(crate) fn stretch_ramps(
             }
         }
         cands
-    });
+    }));
+    let _taking = crate::progress::begin(0.85, 1.0, crate::progress::Stage::Fitting);
     let mut cands: Vec<Cand> = found.into_iter().flatten().collect();
     // the same placement is found from each cell it covers
     cands.sort_unstable_by_key(|c| (c.start, c.which));
@@ -603,7 +607,13 @@ pub(crate) fn stretch_ramps(
     let mut wanted = std::collections::HashMap::new();
     let (mut bricks, mut saved) = (Vec::new(), 0u64);
     let mut i = 0;
+    // (the bar moved on every sixty-fourth of the candidates: see the parts above)
+    let mut told = 0;
     while i < cands.len() {
+        if i >= told {
+            crate::progress::reached(i, cands.len());
+            told = i + cands.len() / 64 + 1;
+        }
         let end = i + cands[i..]
             .iter()
             .take_while(|c| key(c) == key(&cands[i]))
@@ -702,6 +712,8 @@ pub(crate) fn merge(mut shape: Vec<u8>, n: [usize; 3], max_ext: usize) -> Vec<Ce
     let index = |x: usize, y: usize, z: usize| x + n[0] * (y + n[1] * z);
     let mut bricks = Vec::new();
     for z in 0..n[2] {
+        // (on one thread: a layer a step of its progress bar)
+        crate::progress::reached(z, n[2]);
         for y in 0..n[1] {
             for x in 0..n[0] {
                 let mask = shape[index(x, y, z)];

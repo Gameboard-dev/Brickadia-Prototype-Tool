@@ -656,8 +656,31 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
     let mut best: Option<Built> = None;
     let mut last_error = None;
     let limit = spec.snapped().coarsest_grain();
-    for &grain in GRAINS.iter().rev().filter(|g| **g <= limit) {
-        match build_at(spec, grain, measured, threads) {
+    let tried: Vec<i32> = GRAINS.iter().rev().copied().filter(|g| *g <= limit).collect();
+    // Each size's share of a progress bar. A size `g` times finer looks
+    // at `g` cubed as many cells, and its share is in proportion. The
+    // sizes still to come are those up to the first that would be over
+    // budget, if its bricks grow from the last size's as a surface does,
+    // with the square of how much finer it is: past that one the loop
+    // stops. Without shares, the coarsest size filled the bar in a tenth
+    // of the time; with shares for every size, a mesh kept at the
+    // coarsest size never moved it. The first size has no count to go by
+    // and is given a third at least.
+    let weight = |g: i32| 1.0 / (g * g * g) as f64;
+    let (mut from, mut last) = (0.0, None);
+    for (k, &grain) in tried.iter().enumerate() {
+        let ahead = match last {
+            Some((bricks, was)) => tried[k..].iter().position(|g| bricks as f64 * (was as f64 / *g as f64).powi(2) > spec.budget as f64).map_or(tried.len(), |at| k + at + 1),
+            None => tried.len(),
+        };
+        let share = weight(grain) / tried[k..ahead].iter().map(|g| weight(*g)).sum::<f64>();
+        let to = from + (1.0 - from) * if k == 0 { share.max(1.0 / 3.0) } else { share };
+        let at = crate::progress::part(from, to, crate::progress::Stage::Shaping, || build_at(spec, grain, measured, threads));
+        from = to;
+        if let Ok(built) = &at {
+            last = Some((built.bricks.len(), grain));
+        }
+        match at {
             Ok(built) if built.bricks.is_empty() => {} // too coarse to hold the form at all
             Ok(built) => {
                 let over = built.bricks.len() > spec.budget;
@@ -1264,7 +1287,19 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
 fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result<Built, BuildError> {
     let g = grain.max(1) as f64;
     let coarse = coarse(spec, grain);
-    let (solid, path) = solid(&coarse, threads)?;
+    // Each stage's share of a progress bar (see `progress::part`), from
+    // timings of large builds (docs/performance.md, "Progress"). Making
+    // the solid is a twentieth of any build. A form laid out whole is
+    // measured afterwards, which takes several times as long as laying it
+    // out, and the two have about half the bar each: half and not more
+    // for the measuring, since a sphere too thin to be laid out is fitted
+    // cell by cell in the laying out's share. Any other form is fitted
+    // for the rest of the bar, less a fifth for a texture's tiles.
+    use crate::progress::{part, Stage};
+    let (solid, path) = part(0.0, 0.05, Stage::Shaping, || solid(&coarse, threads))?;
+    let laid_out = measured && matches!(solid, Solid::Round { .. } | Solid::Pyramid { .. } | Solid::Stack { .. } | Solid::Pipe { .. });
+    let fitted = if laid_out { 0.45 } else if coarse.mosaic.is_some() { 0.8 } else { 1.0 };
+    let patterned = if laid_out { 0.5 } else { 1.0 };
     // A turned form is laid out two ways and the closer kept, which means
     // measuring both. Unmeasured, it is laid out one way only: what is on
     // screen during a drag may then change a little when the mouse is let
@@ -1274,12 +1309,12 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         _ => None,
     };
     // (a glazed form is laid out by `glass`, which tells its frame from its panes: `None` for any other)
-    let glazed = if grain == 1 && quick.is_none() { crate::glass::fit(&coarse, &solid, &path, threads) } else { None };
+    let glazed = if grain == 1 && quick.is_none() { part(0.05, fitted, Stage::Fitting, || crate::glass::fit(&coarse, &solid, &path, threads)) } else { None };
     let is_glazed = glazed.is_some();
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
         (None, Some(bricks)) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
-        (None, None) => fit(&coarse, &solid, path, g, threads),
+        (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
     if coarse.form == Form::Imported && built.bricks.is_empty() {
@@ -1298,8 +1333,10 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // these, the outside of a grid maze was taken for the side of a box and
     // patterned over, in colour numbers the maze keeps for other things)
     if grain == 1 && coarse.form != Form::Maze && !is_glazed {
-        pattern_flat_faces(&coarse, &mut built, threads);
-        pattern_side_faces(&coarse, &mut built, threads);
+        part(fitted, patterned, Stage::Patterning, || {
+            pattern_flat_faces(&coarse, &mut built, threads);
+            pattern_side_faces(&coarse, &mut built, threads);
+        });
     }
     let form = Probe::of(solid);
     // (a mirrored form is its own mirror image, so its bricks are held to it too)
@@ -1318,7 +1355,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             _ => (None, [0; 3], [0; 3]),
         };
         let plain = unpatterned.filter(|_| !built.shades.is_empty()).map(|bricks| Built { bricks, ..Built::default() });
-        match crate::report::measure(&form, plain.as_ref().unwrap_or(&built), threads) {
+        match part(patterned, 1.0, Stage::Measuring, || crate::report::measure(&form, plain.as_ref().unwrap_or(&built), threads)) {
             Ok((volume, wrong)) => {
                 built.solid = volume;
                 built.error = wrong;
@@ -2246,10 +2283,12 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
                 stretch: true,
                 threads,
             };
-            let fit = fit_volume(&|p| field.eval(p), *min, *max, &opts);
+            // (a tree's share of a progress bar, as timed: see `build_at`)
+            let colours = matches!(field, Field::Tree(_));
+            let fit = crate::progress::part(0.0, if colours { 0.88 } else { 1.0 }, crate::progress::Stage::Fitting, || fit_volume(&|p| field.eval(p), *min, *max, &opts));
             // a tree's bricks each have the colour of the part they are of
             let (bricks, shades) = match field {
-                Field::Tree(tree) => tree.colour(fit.bricks, spec.max_ext, threads),
+                Field::Tree(tree) => crate::progress::part(0.88, 1.0, crate::progress::Stage::Colouring, || tree.colour(fit.bricks, spec.max_ext, threads)),
                 _ => (fit.bricks, Vec::new()),
             };
             Built {
@@ -2270,12 +2309,14 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
             let mut seen = crate::report::Seen::new();
             let form = Probe::of(Solid::Volume { field: field.clone(), min: *min, max: *max });
             let ways = [false, true].map(|short_sides| {
-                let bricks = turned(spec, solid, g, short_sides, threads)?;
+                // (half of a progress bar's share each: see `build_at`)
+                let half = if short_sides { 0.5 } else { 0.0 };
+                let bricks = crate::progress::part(half, half + 0.1, crate::progress::Stage::Fitting, || turned(spec, solid, g, short_sides, threads))?;
                 let mut built = Built { bricks, solid: 0.0, error: 0.0, path: Vec::new(), grain: 1, unmeasured: true, shades: Vec::new() };
                 // The two totals only: the record a report keeps of every
                 // cell took most of the time here, and was thrown away. And
                 // what the form holds of each cell is asked once for both.
-                if let Ok((volume, wrong)) = crate::report::measure_with(&form, &built, &mut seen, threads) {
+                if let Ok((volume, wrong)) = crate::progress::part(half + 0.1, half + 0.5, crate::progress::Stage::Measuring, || crate::report::measure_with(&form, &built, &mut seen, threads)) {
                     (built.solid, built.error, built.unmeasured) = (volume, wrong, false);
                 }
                 Some(built)
@@ -2295,7 +2336,7 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
             field,
             min,
             max,
-        } => match fit_round_on(round, threads).filter(|_| spec.wedges) {
+        } => match crate::progress::part(0.0, 0.1, crate::progress::Stage::Fitting, || fit_round_on(round, threads)).filter(|_| spec.wedges) {
             Some(bricks) => Built {
                 bricks,
                 solid: 0.0,
@@ -2305,7 +2346,8 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
                 unmeasured: true,
                 shades: Vec::new(),
             },
-            None => fit(
+            // (the rest of the bar, if the sphere could not be laid out after all: see `build_at`)
+            None => crate::progress::part(0.1, 1.0, crate::progress::Stage::Fitting, || fit(
                 spec,
                 &Solid::Volume {
                     field: field.clone(),
@@ -2315,7 +2357,7 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
                 path,
                 g,
                 threads,
-            ),
+            )),
         },
         Solid::Flat {
             region,
