@@ -398,12 +398,20 @@ mosaic = {values}
             // a plant in a pot, a bare one, and a trellis
             Spec { form: Form::Tree, points: vec![at(1.0, 2.0, 0.0)], radius: 13.0, rise: Some(46.0), tube: true, tree: crate::tree::Tree { seed: 31, pot: crate::tree::Pot { shape: 4, plant: crate::tree::BARE, height: 5, ..Default::default() }, ..crate::tree::Tree::of(crate::tree::Kind::Potted) }, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(1.0, 2.0, 0.0)], radius: 5.0, stretch: DVec3::new(3.6, 1.0, 1.0), rise: Some(56.0), tree: crate::tree::Tree { seed: 32, pot: crate::tree::Pot { lattice: 2, slats: 4, climber: 3, cover: 80, ..Default::default() }, ..crate::tree::Tree::of(crate::tree::Kind::Trellis) }, ..Spec::default() },
+            // sizes past 1000, the span a form was held to until 2026-11-18 (`spec::MAX_SPAN`): an oak 2000 tall with its trunk at a tenth, the least, and a spline 20,000 long
+            Spec { form: Form::Tree, points: vec![at(1.5, 2.5, 0.0)], radius: 1130.0, rise: Some(2000.0), tree: crate::tree::Tree { seed: 4, girth: crate::tree::GIRTH.0, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() },
+            Spec { form: Form::Spline, points: vec![at(-10000.0, 0.5, 0.5), at(0.5, 3000.5, 0.5), at(10000.0, 0.5, 2500.0)], thick: 1500.0, ..Spec::default() },
         ];
         // a short line, as MCP sends one: what is left out is as the kind starts out, and what is out of range is brought within it
         assert_eq!(parse_spec("form = tree
 tree = oak,7,100,2,0,0").unwrap().tree.girth, 100);
         assert_eq!(parse_spec("form = tree
 tree = oak,7,100,2,0,0,900").unwrap().tree.girth, 200);
+        // (a tenth is the least, since 2026-11-18; it was half)
+        assert_eq!(parse_spec("form = tree
+tree = oak,7,100,2,0,0,10").unwrap().tree.girth, 10);
+        assert_eq!(parse_spec("form = tree
+tree = oak,7,100,2,0,0,3").unwrap().tree.girth, 10);
         // each number is held to its own range once, by `Tree::clamped`: a stand of reeds may be 120 strong, which a reader that held every count to 100 first did not allow
         assert_eq!(parse_spec("tree = reeds,1,60,110").unwrap().tree.count, 110);
         assert_eq!(parse_spec("tree = reeds,1,60,99999999999").unwrap().tree.count, crate::tree::Tree::count_range(crate::tree::Kind::Reeds).1);

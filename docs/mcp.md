@@ -137,6 +137,7 @@ options and what a hidden editor cannot do.
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
+| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -256,7 +257,7 @@ along a hedge, a hydrangea's heads, the flowers in a clump, a stand's
 stems), how bent (0 to 100: a pine's droop, a
 palm's lean, an oak's gnarl, a hedge's looseness, how open a peony or a
 tulip is, a sunflower's nod, how far petunias trail, reeds' sway) and 1 or 0 for its extras (a star and baubles, coconuts,
-an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number is a tree's trunk width, 50 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
+an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number is a tree's trunk width, 10 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
 hedge or reeds given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times

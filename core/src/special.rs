@@ -82,7 +82,9 @@
 //!   units across and 5 of its 24 tall, under the full 20 across: [`FOOT`]
 //!   of its height and [`NARROW`] of its width;
 //! - the plate, LDraw's 6141 (Plate 1 x 1 Round, which 4073 now names),
-//!   carries a stud 12 units across, [`LIP`] of its width. The game's
+//!   carries a stud 12 units across. The user found the lip a little
+//!   narrow beside the game's (2026-11-18), so [`LIP`] is 13 units of the
+//!   20, 3.25 cells; 3.5 was judged too wide before. The game's
 //!   plate holds the stud inside its box of 2 cells, so the disc is the
 //!   lower half of the box ([`BODY`]) and the stud the upper, as the
 //!   user's picture of it shows.
@@ -140,7 +142,7 @@ pub const PIECES: [Piece; 13] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::
 pub const FOOT: f64 = 5.0 / 24.0;
 pub const NARROW: f64 = 16.0 / 20.0;
 pub const BODY: f64 = 0.5;
-pub const LIP: f64 = 12.0 / 20.0;
+pub const LIP: f64 = 13.0 / 20.0;
 
 /// The shape a piece is, in its own frame. Two pieces of one shape are
 /// drawn alike; a pole and a 2x2 round brick are both cylinders, but are
