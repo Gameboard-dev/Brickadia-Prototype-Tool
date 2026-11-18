@@ -595,6 +595,13 @@ Answered on 2026-11-18, before phase 5 began:
     | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
     | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
 
+    - A second file, `New Bricks/Clipboard_2026-11-18_15-39-57.brz`, adds
+      three procedural bricks the user says resize in four directions:
+      `BP_SquarePlate` (10×10×2), `BP_RoundPlate` (10×10×2) and
+      `BP_LatticeThin` (10×10×1). Added in phase 7, with the round
+      bricks' true profiles (the 1x1 Round's indent at its foot, the round
+      plate's raised lip) and one Pole in the palette, resized in every
+      direction.
     - No hexagonal brick is in the file. The user confirmed that the
       octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
       is pole, round and octagonal bricks.
