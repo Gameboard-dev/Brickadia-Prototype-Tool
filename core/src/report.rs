@@ -158,21 +158,12 @@ const CELLS_A_THREAD: usize = 8_000;
 /// looked at, on one thread, and for the same sphere that was another
 /// sixth of the measuring.
 fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, threads: Threads) -> Result<Analysis, String> {
-    if built.bricks.is_empty() {
+    let Some((low, high)) = crate::shapes::bounds(&built.bricks) else {
         return Err("there are no bricks to analyse".into());
-    }
+    };
     // every brick, and a margin around them for parts of the form left unbuilt
     let pad = built.grain.max(1) + 1;
-    let min = [0, 1, 2].map(|i| built.bricks.iter().map(|b| b.min[i]).min().unwrap() - pad);
-    let max = [0, 1, 2].map(|i| {
-        built
-            .bricks
-            .iter()
-            .map(|b| b.min[i] + b.ext[i])
-            .max()
-            .unwrap()
-            + pad
-    });
+    let (min, max) = (low.map(|v| v - pad), high.map(|v| v + pad));
     let dims = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
     let count = dims[0] * dims[1] * dims[2];
     let limit = if keep { MAX_ANALYSIS_CELLS } else { MAX_MEASURE_CELLS };

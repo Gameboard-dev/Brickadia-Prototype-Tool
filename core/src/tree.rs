@@ -1004,15 +1004,7 @@ impl Model {
             if b.mask != CUBE || b.ext == [1; 3] {
                 return vec![self.shade(middle(b.min, b.ext))];
             }
-            let mut found = Vec::with_capacity((b.ext[0] * b.ext[1] * b.ext[2]) as usize);
-            for z in 0..b.ext[2] {
-                for y in 0..b.ext[1] {
-                    for x in 0..b.ext[0] {
-                        found.push(self.shade(middle([b.min[0] + x, b.min[1] + y, b.min[2] + z], [1; 3])));
-                    }
-                }
-            }
-            found
+            b.cells().map(|cell| self.shade(middle(cell, [1; 3]))).collect()
         });
         for (b, found) in bricks.into_iter().zip(asked) {
             if found.iter().all(|f| *f == found[0]) {
@@ -1020,24 +1012,14 @@ impl Model {
                 out.push(b);
                 continue;
             }
-            let mut each = found.into_iter();
-            for z in 0..b.ext[2] {
-                for y in 0..b.ext[1] {
-                    for x in 0..b.ext[0] {
-                        loose[each.next().unwrap().min(7) as usize].push([b.min[0] + x, b.min[1] + y, b.min[2] + z]);
-                    }
-                }
+            // (each cell with what was found there, both in the order `cells` gives)
+            for (cell, shade) in b.cells().zip(found) {
+                loose[shade.min(7) as usize].push(cell);
             }
         }
         for (shade, cells) in loose.iter().enumerate().filter(|(_, cells)| !cells.is_empty()) {
-            let lo = [0, 1, 2].map(|k| cells.iter().map(|c| c[k]).min().unwrap());
-            let n = [0, 1, 2].map(|k| (cells.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-            let mut grid = vec![0u8; n[0] * n[1] * n[2]];
-            for c in cells {
-                grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
-            }
-            for b in fit_volume::merge(grid, n, max_ext.max(1) as usize) {
-                out.push(CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext });
+            for b in fit_volume::merged(cells, max_ext) {
+                out.push(b);
                 shades.push(shade as u8);
             }
         }

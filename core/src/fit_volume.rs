@@ -672,6 +672,25 @@ pub(crate) fn stretch_ramps(
 
 /// Join cubes into boxes and ramps into longer ramps.
 ///
+/// Loose unit cubes, wherever they are, joined into boxes by [`merge`]: laid
+/// in a grid over their own box, merged, and moved back. A form patched
+/// where points were added, a lifted tube's whole cells and a plant's cells
+/// of one colour are each such a heap. A heap whose box is more than
+/// [`crate::spec::MAX_CELLS`] is left as unit cubes, as the grid would
+/// then be more memory than a build may take.
+pub(crate) fn merged(cells: &[[i32; 3]], max_ext: i32) -> Vec<CellBrick> {
+    let Some(lo) = cells.first().map(|first| cells.iter().fold(*first, |lo, c| [0, 1, 2].map(|k| lo[k].min(c[k])))) else { return Vec::new() };
+    let n = [0, 1, 2].map(|k| (cells.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
+    if (n[0] * n[1] * n[2]) as i64 > crate::spec::MAX_CELLS {
+        return cells.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }).collect();
+    }
+    let mut grid = vec![0u8; n[0] * n[1] * n[2]];
+    for c in cells {
+        grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
+    }
+    merge(grid, n, max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }).collect()
+}
+
 /// Cubes merge greedily: grow a run along x, then that run along y, then the
 /// slab along z. Finding the fewest boxes is NP-hard; this is the standard
 /// greedy pass, linear in the number of cells, and in practice within a small
@@ -934,7 +953,7 @@ mod tests {
         let n = [28usize; 3];
         let (shape, _, _, _) = classify(&sphere, [-14; 3], n, &Opts::default());
         let flip = |mask: u8, axis: usize| {
-            (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ (1 << axis)))
+            crate::shapes::mirror_mask(mask, axis)
         };
         for z in 0..28 {
             for y in 0..28 {

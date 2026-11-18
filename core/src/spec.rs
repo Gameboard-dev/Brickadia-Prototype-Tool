@@ -741,7 +741,7 @@ pub fn symmetrise(bricks: &mut Vec<CellBrick>, distance: &dyn Fn(DVec3) -> f64) 
         let mirror = |b: &CellBrick| {
             let mut m = *b;
             m.min[k] = twice - b.min[k] - b.ext[k];
-            m.mask = (0..8u8).fold(0u8, |mask, c| mask | (b.mask >> c & 1) << (c ^ (1 << k)));
+            m.mask = crate::shapes::mirror_mask(b.mask, k);
             m
         };
         // Is the form itself symmetric here? Asked at the middle of every
@@ -923,8 +923,8 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
     // the least a side must be each way to be a face, and the most cells a form may fill for its sides to be looked for
     const LEAST_SIDE: i32 = 4;
     const MOST_CELLS: i64 = 1 << 26;
-    let lo = [0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k]).min().unwrap_or(0));
-    let hi = [0, 1, 2].map(|k| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0));
+    // (`else` cannot be taken: there are bricks, as asked above)
+    let Some((lo, hi)) = crate::shapes::bounds(&built.bricks) else { return };
     let size = [0, 1, 2].map(|k| (hi[k] - lo[k]) as i64);
     if size.iter().product::<i64>() > MOST_CELLS {
         return;
@@ -1123,7 +1123,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         for b in &mut built.bricks {
             b.min[k] = twice as i32 - b.min[k] - b.ext[k];
             // each corner of the box changes ends along this axis
-            b.mask = (0..8u8).fold(0u8, |m, c| m | (b.mask >> c & 1) << (c ^ (1 << k)));
+            b.mask = crate::shapes::mirror_mask(b.mask, k);
         }
         for p in &mut built.path {
             p[k] = twice - p[k];
@@ -1384,10 +1384,7 @@ fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after:
         let middle = DVec3::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5, c[2] as f64 + 0.5);
         as_it_was(middle) && [DVec3::X, DVec3::Y, DVec3::Z].iter().all(|step| as_it_was(middle + *step) && as_it_was(middle - *step))
     };
-    let cells = |b: &CellBrick| {
-        let (m, e) = (b.min, b.ext);
-        (0..e[2]).flat_map(move |z| (0..e[1]).flat_map(move |y| (0..e[0]).map(move |x| [m[0] + x, m[1] + y, m[2] + z])))
-    };
+    let cells = |b: &CellBrick| b.cells();
     let mut bricks: Vec<CellBrick> = Vec::new();
     // single cubes to be joined up again: those left of a cube cut by the
     // change, and those the fitter adds
@@ -1446,19 +1443,7 @@ fn patched(spec: &Spec, laid: Vec<CellBrick>, before: &Field, scale: f64, after:
             }
         }
     }
-    if !loose.is_empty() {
-        let lo = [0, 1, 2].map(|k| loose.iter().map(|c| c[k]).min().unwrap());
-        let n = [0, 1, 2].map(|k| (loose.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-        if (n[0] * n[1] * n[2]) as i64 <= MAX_CELLS {
-            let mut grid = vec![0u8; n[0] * n[1] * n[2]];
-            for c in &loose {
-                grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
-            }
-            bricks.extend(fit_volume::merge(grid, n, spec.max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }));
-        } else {
-            bricks.extend(loose.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }));
-        }
-    }
+    bricks.extend(fit_volume::merged(&loose, spec.max_ext));
     // laid out whole and measured afterwards, as a pyramid is
     Ok((Solid::Pyramid { bricks: Some(bricks).filter(|b| !b.is_empty()), field: after, min, max }, path))
 }
@@ -2122,10 +2107,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
     // with two bricks in one place is not known.
     {
         let mut at: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
-        let cells = |b: &CellBrick| {
-            let (min, ext) = (b.min, b.ext);
-            (0..ext[0] * ext[1] * ext[2]).map(move |k| [min[0] + k % ext[0], min[1] + k / ext[0] % ext[1], min[2] + k / (ext[0] * ext[1])])
-        };
+        let cells = |b: &CellBrick| b.cells();
         // whether a point is inside a brick
         let holds = |b: &CellBrick, p: [f64; 3]| {
             let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
@@ -2165,17 +2147,7 @@ fn lifted(spec: &Spec, laid: &[CellBrick], path: &[DVec3], axis: usize, plane: f
     if !whole.is_empty() {
         whole.sort();
         whole.dedup();
-        let lo = [0, 1, 2].map(|k| whole.iter().map(|c| c[k]).min().unwrap());
-        let n = [0, 1, 2].map(|k| (whole.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-        if (n[0] * n[1] * n[2]) as i64 <= MAX_CELLS {
-            let mut grid = vec![0u8; n[0] * n[1] * n[2]];
-            for c in &whole {
-                grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
-            }
-            bricks.extend(fit_volume::merge(grid, n, spec.max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }));
-        } else {
-            bricks.extend(whole.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }));
-        }
+        bricks.extend(fit_volume::merged(&whole, spec.max_ext));
     }
     bricks
 }
@@ -4024,7 +3996,7 @@ mod tests {
     #[test]
     fn a_symmetric_arch_is_fitted_symmetrically() {
         use std::collections::HashSet;
-        let flip = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
         // feet given as they are, not through `at` (which adds half a cell),
         // all on cell centres as the editor places them: an even number of
         // cells apart (the first is where this test's feet always were), an
@@ -4240,7 +4212,7 @@ mod tests {
             let mut back: Vec<CellBrick> = flipped.bricks.clone();
             for b in &mut back {
                 b.min[axis] = twice - b.min[axis] - b.ext[axis];
-                b.mask = (0..8u8).fold(0u8, |m, c| m | (b.mask >> c & 1) << (c ^ (1 << axis)));
+                b.mask = crate::shapes::mirror_mask(b.mask, axis);
             }
             assert_eq!(back, plain.bricks);
             // and measured against the mirrored form, it fits exactly as well
@@ -4254,7 +4226,7 @@ mod tests {
     /// cut at a slant, and its two feet came out as different bricks.
     #[test]
     fn a_horseshoe_arch_has_two_feet_alike() {
-        let flip = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
         for (thick, tube) in [(7.0, false), (7.5, true), (3.0, false), (5.0, true)] {
             for rise in [20.0, 24.0, 27.0] {
                 let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, simplify: 0.25, ..Spec::default() };

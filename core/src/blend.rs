@@ -866,8 +866,8 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
             // (counted from where the first form stands, which the others are whole bricks from)
             let off = [0, 1, 2].map(|k| if size == 1 { (m.place[k] - parity[k]) / 2 } else { ((m.place[k] - parity[k]) / 2 - first[k]) / size });
             let bricks: Vec<CellBrick> = m.built.bricks.iter().map(|b| CellBrick { mask: b.mask, min: b.min.map(|v| v / size), ext: b.ext.map(|v| v / size) }).collect();
-            let low = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k]).min().unwrap_or(0) + off[k]);
-            let high = [0, 1, 2].map(|k| bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap_or(0) + off[k]);
+            let (low, high) = crate::shapes::bounds(&bricks).unwrap_or(([0; 3], [0; 3]));
+            let (low, high) = ([0, 1, 2].map(|k| low[k] + off[k]), [0, 1, 2].map(|k| high[k] + off[k]));
             let wide = reach(MAX_BLEND);
             let near = (DVec3::new(low[0] as f64, low[1] as f64, low[2] as f64) - wide, DVec3::new(high[0] as f64, high[1] as f64, high[2] as f64) + wide);
             Some(Part { member, probe, off, low, high, near, bricks })

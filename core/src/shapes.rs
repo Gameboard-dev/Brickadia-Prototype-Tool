@@ -468,6 +468,29 @@ impl CellBrick {
         let v = (self.ext[0] * self.ext[1] * self.ext[2]) as f64;
         shape_info(self.mask).map_or(0.0, |s| s.kind.volume() * v)
     }
+
+    /// Every cell the brick's box covers, x fastest, then y, then z: the
+    /// order the callers that were each written out by hand all used, which
+    /// some of them depend on (a cell's place in this order is zipped with
+    /// a list made in the same order).
+    pub fn cells(&self) -> impl Iterator<Item = [i32; 3]> {
+        let (m, e) = (self.min, self.ext);
+        (0..e[2]).flat_map(move |z| (0..e[1]).flat_map(move |y| (0..e[0]).map(move |x| [m[0] + x, m[1] + y, m[2] + z])))
+    }
+}
+
+/// The box of some bricks: their lowest cell along each axis, and one past
+/// their highest. `None` for no bricks.
+pub fn bounds(bricks: &[CellBrick]) -> Option<([i32; 3], [i32; 3])> {
+    let first = bricks.first()?;
+    Some(bricks.iter().fold((first.min, first.min), |(lo, hi), b| ([0, 1, 2].map(|k| lo[k].min(b.min[k])), [0, 1, 2].map(|k| hi[k].max(b.min[k] + b.ext[k])))))
+}
+
+/// A brick's mask mirrored along `axis`: corner `c` goes to the corner
+/// across the brick's middle that way, which is `c` with bit `axis` turned
+/// over (corner `c` is at `(c & 1, c >> 1 & 1, c >> 2)`).
+pub fn mirror_mask(mask: u8, axis: usize) -> u8 {
+    (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ (1 << axis)))
 }
 
 #[cfg(test)]
@@ -558,7 +581,7 @@ mod tests {
             }
         }
         // a half inner corner and its mirror image are different bricks
-        let mirrored = |mask: u8| (0..8u8).fold(0u8, |m, c| m | (mask >> c & 1) << (c ^ 1));
+        let mirrored = |mask: u8| mirror_mask(mask, 0);
         assert_eq!(shape_info(mirrored(0x47)).unwrap().kind, Kind::HalfInnerInv);
         assert_eq!(shape_info(mirrored(0x07)).unwrap().kind, Kind::Inner);
         // and a hip with the inner corner that lacks it fills the box
