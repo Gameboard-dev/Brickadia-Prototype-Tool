@@ -42,14 +42,15 @@ Work done alongside the phases, at the user's request:
 | Added points only on the lawn's terrain; one Elevation brush | Done | 4bcbd0e |
 | The colour wheel no longer closes as it opens | Done | 5bcdb14 |
 | A blend or stripes shown on a form of any size | Done | 2324a07 |
-| The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Last changes under way, branch `glass`; the user approved the domes and round windows | see `docs/plan/glass.md` on `glass` |
+| The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
 | Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
 | Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
 
 Waiting on the user:
 
-- The glass branch's last pictures (greenhouse, round windows, a thin
-  glazed box), then the merge.
+- When the arch's legs are built (phase 7): whether a glazed arch's legs
+  offer classical columns, and whether a plinth under a glazed wall is
+  plain frame (glass.md).
 - Phase 5's pictures once its last items are done, and its open questions:
   the colour of the reed heads, whether Fungi is listed while empty, and
   whether a separate "Bare pot" kind is wanted.
@@ -70,6 +71,7 @@ Waiting on the user:
 | [furniture.md](furniture.md) | Pole and round bricks beside the microbricks, the styles replaced by per-kind settings, the bar stool and tables, grand chandeliers, four-poster beds, the Tiffany lamp, pasting any prefab with a list of missing bricks | 2, 6, 7, 8 |
 | [pictures-and-statue.md](pictures-and-statue.md) | Paintings with many subjects and brushwork after Van Gogh, original cartoon portraits, the statue with a subject and a pose | 6 |
 | [trellis.md](trellis.md) | Prompt to picture to mesh on the player's own computer: the models, their licences and memory, the service in WSL2, the PROMPT bar | 9 |
+| [glass.md](glass.md) | The Glass texture as built: domes, greenhouses, window grids and round windows; Mode 2 (Poles) handover | done; Mode 2 after 6 |
 | [aligned-grids.md](aligned-grids.md) | The mesh to bricks converter turning its grid to suit the mesh (stage 1), and later splitting a mesh into parts on grids of their own (stage 2) | before 9; after glass Mode 2 |
 | [victorian-mansion.md](victorian-mansion.md) | Background research and the interview questions; no design until the interview | 10 |
 
