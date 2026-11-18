@@ -210,6 +210,9 @@ from a blueprint, these stand.
   - **Tiffany lamp:** a kind of its own, not a shade on Lamp (question 26).
   - **Stained-glass window:** a furniture kind, not a form (below).
   - **Four-poster bed**, **Bar stool** and **Barrel**.
+  - **Staircase** (2026-11-18): straight, dog-leg, L and spiral, the
+    spiral being the straight stair twisted round a central post
+    ([victorian-mansion.md](victorian-mansion.md) §7.4).
 
 ### The stained-glass window
 
@@ -609,7 +612,8 @@ of phase 1" above.
     proportions, levels and staircases, windows and doors, plants, the
     porch with brackets, and the roof. A proposal for each, and four
     questions on it, are in [victorian-mansion.md](victorian-mansion.md)
-    §7.
+    §7. Answered on 2026-11-18: the split, the order and parts as forms
+    agreed; the first house's parts chosen in §7.11.
 
 ## Phase order
 
@@ -629,6 +633,7 @@ of phase 1" above.
    - Cacti and succulents, fungi.
    - The triangle laying for paintings and portraits, from picture files.
    - The cathedral window, the Tiffany lamp, chandeliers, four-poster beds.
+   - The Staircase, with its spiral.
 7. **Prefab paste** with the list of missing bricks.
 8. **Pole, round and hexagonal bricks** in the exporter and renderer; the
    bar stool, tables and plants that use them.

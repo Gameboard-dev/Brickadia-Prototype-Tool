@@ -1003,8 +1003,9 @@ Storey heights come from the proportions table, and each floor is a slab
 (a Cube with the plank pattern on top). The stairwell is a rectangle the
 floor plan reserved in the hall, with the same footprint on every storey
 the stair joins, which is what keeps a stair from running through a room.
-The stair's shape is chosen to fit its well: a straight run, a dog-leg
-with a half landing, or an L with a quarter landing. Its riser and tread
+The stair is the **Staircase** furniture kind (below), and its shape is
+chosen to fit its well: a straight run, a dog-leg with a half landing, an
+L with a quarter landing, or a spiral in a round or square well. Its riser and tread
 come from the table, held to Kerr's rule that a lower riser takes a wider
 tread (1.7).
 
@@ -1016,6 +1017,21 @@ each step needs a ramp of glass or a hidden wedge inside it.
 The balusters, hand rail and newel of the stair are the same parts as the
 porch's (7.6), so one balustrade builder serves both, and the stairs serve
 the porch steps too.
+
+The user asked on 2026-11-18 for the staircase to be a procedural
+furniture kind, **Staircase**, usable on its own as well as in the
+mansion, with a **spiral** stair made procedurally as the straight stair
+twisted round. The spiral is therefore the same generator as the straight
+run: the same treads, risers, stringer, balusters and hand rail, laid
+along a helix about a central post in place of along a line. Each tread
+becomes a wedge-shaped sector, narrow at the post and wide at the outer
+rail, and the turn per tread follows from the tread's depth measured on
+the walking line, about two thirds of the way out from the post, where
+the period's rule of riser and tread is held. The central post can be a
+pole brick once phase 8 adds them. The furniture box sets the stair's
+run and rise for a straight stair, and its width and rise for a spiral,
+whose turn (a quarter, a half, a whole turn or more) follows from the
+rise and the riser.
 
 Decisions: question 22 (steps or ramps, a back stair), question 9 (attic
 and cellar), and the step measurement.
@@ -1132,6 +1148,10 @@ in steps, each ending in pictures for the user to judge:
 
 ### 7.10 Questions on the strategy
 
+The user answered on 2026-11-18: I1, I2 and I3 yes, with the staircase as
+a furniture kind that also makes a spiral stair (7.4); I4 left to
+judgement, settled in 7.11.
+
 - **I1. The split.** A house model decided first, then built from existing
   forms placed as a group: agreed? This also answers question 26 (one
   form or many) with many.
@@ -1143,3 +1163,34 @@ in steps, each ending in pictures for the user to judge:
 - **I4. The drawings.** Which of the labelled parts are must-haves for a
   first house, and which can wait: cresting, bargeboards, dentils,
   spandrels, scalloped slate, carved panels?
+
+### 7.11 What the first house covers
+
+The user left the choice of the drawings' parts to judgement. The rule
+applied is the one section 6 gives: a part that is more than a cell
+across at figure scale reads in bricks, and one at or below a cell reads
+as a row of single cells or as noise. The outline (roof, tower, porch,
+chimneys) carries the style, so the parts that make the outline come
+first.
+
+| In the first house | Why |
+|---|---|
+| The irregular massing: main block, wing, tower or turret, bay | it is the outline that tells a Queen Anne house from a box (1.10) |
+| Hip and gable roofs, cross gables, a tower's cone or pyramid, dormers | the outline again; each is a roof rule of 7.5 |
+| Tall chimneys | large, simple boxes that read at any scale |
+| The porch with posts, brackets, a hand rail on balusters, the newel with its finial, and steps | every drawing labels it; posts, brackets and balusters are each several cells at figure scale, and the balustrade is shared with the staircase |
+| A finial at the apex of each gable and tower | one small upright part, a few cells tall |
+| A plain bargeboard on each gable end | a band along the gable's edge, two cells deep, with a simple sawn edge at most |
+| Siding on the walls, and a different texture or colour on each floor | the plank and brick patterns exist; a change from floor to floor is a choice of pattern per storey |
+| 6/1 sash windows and the Queen Anne upper sash | glazing layouts of the glass texture's window grid (7.7) |
+
+| Left for later | Why |
+|---|---|
+| Cresting along the ridge | an iron lace a cell or less thick, at the top of the roof where it is seen against the sky as noise |
+| Dentils | blocks under the eaves at or below a cell each (section 6) |
+| Turned and sawn spandrels, running trim, corbels | pierced or turned work finer than a cell; brackets stand in for them on the porch |
+| Scalloped slate | needs patterns on sloped faces, which no pattern has yet (7.5) |
+| Carved wooden panels | relief finer than a cell |
+
+Each later part can be added to a built house without changing the
+others, because each stage of 7.1 only adds to the model.
