@@ -2230,8 +2230,12 @@ x(t) = \frac{a\,H}{2.7}\left(1 - (1 - t)^{2.7}\right)
 
 to one side of its foot, where $`a`$ is the slope at the foot, set by
 **Lean** up to 0.85. The slope is $`a\,(1 - t)^{1.7}`$, which is steepest
-at the foot and zero at the top. The trunk is swollen at the foot to about
-1.7 times its width higher up, and hardly tapers above that.
+at the foot and zero at the top. The trunk swells slightly at the foot, by
+0.3 of its thickness, and tapers by a fifth from foot to crown; a coconut
+palm's trunk is "slender and slightly swollen at the base"
+([World Agroforestry](https://apps.worldagroforestry.org/treedb/AFTPDFS/Cocos_nucifera.PDF)).
+A date palm swells by 0.12 and tapers by a tenth, so its trunk is nearly a
+column.
 
 The trunk is eight-sided. Its section is taken level and not square to the
 lean, so four of its eight faces lie on the grid's own planes at any lean
@@ -3146,14 +3150,28 @@ over the whole length if that is shorter. A broadleaf trunk of thickness
 $`g`$ at height $`z`$ has the size
 
 ```math
-g\,\bigl(1 + 0.36\,\rho\,e^{-z / 2.2g}\bigr)
+g\,\bigl(1 + 0.22\,\rho\,e^{-z / 1.5g}\bigr)
 ```
 
 with $`\rho`$ the kind's share of roots, so it widens to its foot by a
-third at most, over about twice its own thickness of height. Buttress
-roots are ridges 0.3 of the trunk thick that run down that flare from no
-higher than half way to the fork, and a kind with $`\rho < 0.7`$ has
-none. A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
+fifth at most, over one and a half times its own thickness of height.
+Buttress roots are ridges 0.3 of the trunk thick that run down that flare
+from 1.6 to 2.2 thicknesses up (and no higher than half way to the fork)
+to 1.1 to 1.25 thicknesses out, and a kind with $`\rho < 0.7`$ has none.
+
+Below three thicknesses up, a trunk's size is held to one step of the
+lattice over its size at that height, and to that size itself where the
+trunk is three cells across there. The sizes go in whole cells of radius,
+so without the hold a thin trunk one step wider at its foot was 1.4 to 1.7
+times as wide there however little it flared. A test holds every kind's
+foot to 1.3 times its width half way up its clear trunk, more by the
+taper of a paraboloid stem between the two heights and by one size of the
+lattice at the least; the coconut palm has 1.4. That is the stump ratio
+foresters measure, 1.1 to 1.25 times the width at breast height (Wharton's
+stump equations, [USDA NE-322](https://www.archive.org/download/predictingdiamet322whar/predictingdiamet322whar.pdf)),
+with room for the root collar. Before this, an oak's or a willow's foot
+was 1.4 to 1.5 times as wide as half way up, with ridges reaching nearly
+twice the trunk's radius out, and a palm's 1.4 to 1.75. A tree that keeps its stem narrows to 0.78 of $`g`$ at its fork,
 and the limbs there share that section by da Vinci's rule. A beech, a willow and a cherry do not divide at one place. Above the
 fork the stem goes on for 5.5 (beech) or 3.6 (willow, cherry) of the
 trunk's thicknesses, and the limbs leave it one after another along that

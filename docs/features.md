@@ -502,7 +502,7 @@ own, from the facts of how that plant grows: how they are made is in
 | Kind | What it is |
 |---|---|
 | **Pine** | a spruce, the Christmas tree: a straight stem with tiers of drooping boughs that shorten to one pointed leader, each bough a flat spray of side shoots |
-| **Palm** | a coconut palm: a slender, ringed, eight-sided trunk, swollen at the foot, that leans and curves upright, and one crown of arching fronds with a row of leaflets down each side |
+| **Palm** | a coconut palm: a slender, ringed, eight-sided trunk, slightly swollen at the foot, that leans and curves upright, and one crown of arching fronds with a row of leaflets down each side |
 | **Oak** | an oak grown in the open: a short thick trunk, flared at the foot, dividing into heavy crooked limbs that spread wide and fork again and again, with leaves in separate masses at the ends of the branches |
 | **Boxwood bush** | a dense rounded evergreen: a closed, lumpy mound of leaves on several short stems |
 | **Beech tree** | a smooth grey trunk carrying on up through a tall, dense, oval crown of flat layers of leaves |

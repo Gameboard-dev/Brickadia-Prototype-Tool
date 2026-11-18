@@ -1412,7 +1412,14 @@ fn palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64, date: bool) {
         let t = (z / top).clamp(0.0, 1.0);
         towards * (steep * top * (1.0 - (1.0 - t).powf(2.7)) / 2.7) + cross * (wave * (t * TAU * 0.8 + wave_at).sin() * t) + DVec3::Z * z
     };
-    let thick = |z: f64| slim * (1.0 + 0.22 * (1.0 - z / top)) + slim * 0.75 * (-z / (slim * 2.4)).exp();
+    // The foot was swollen by three quarters of the trunk, nearly twice
+    // as wide as near the top. A coconut palm's trunk is "slender and
+    // slightly swollen at the base" (World Agroforestry, Cocos nucifera),
+    // and no source found gives a date palm a swollen foot: the coconut's
+    // swells by 0.3 and the date palm's is a near column (the user asked
+    // on 2026-11-18 that no trunk be too wide at its foot; plants.md §6).
+    let (taper, swell) = if date { (0.1, 0.12) } else { (0.22, 0.3) };
+    let thick = |z: f64| slim * (1.0 + taper * (1.0 - z / top)) + slim * swell * (-z / (slim * 2.4)).exp();
     // the trunk, ring by ring
     let ring = (slim * 1.5).clamp(3.0, 7.0).round();
     let rings = (top / ring).ceil() as usize;
@@ -1709,7 +1716,7 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // oak's crookedness is in its limbs. The number its crook was drawn from is drawn still and not used, so that every seed grows the tree it grew before.)
     let _ = g.between(0.0, TAU);
     let stem = |z: f64| DVec3::Z * z;
-    // (widening to its foot by up to a third, over twice its own thickness of height)
+    // (widening to its foot by up to a fifth, over one and a half times its own thickness of height)
     // A tree that keeps its stem through its crown narrows all the way up
     // it, and is at its fork a little over three quarters of what it is
     // near the ground; one that divides there into limbs is a column to
@@ -1717,12 +1724,18 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
     // (A slender one to three fifths. And one whose limbs leave it up a length of stem narrows by a seventh below them, where an oak, which divides at one place, is a column.)
     let neck = if slender { girth * 0.62 } else if habit.leader { girth * 0.78 } else if habit.stagger > 0.0 { girth * 0.86 } else { girth };
     // (the flare of a trunk made fatter is no taller than the usual trunk's: twice as tall, it would reach the fork, and the trunk be a cone)
-    let flare = girth * 2.2 / tree.stout().max(1.0);
+    // The flare was up to 0.36 of the trunk over 2.2 of its thicknesses
+    // of height, which with the buttresses made an oak's foot 1.4 to 1.5
+    // times as wide as its trunk half way up. A real trunk's foot is
+    // 1.1 to 1.25 times its width at breast height (docs/plan/plants.md
+    // §6.1.1), and the user asked on 2026-11-18 that no trunk be too wide
+    // at its foot: 0.22 over 1.5 thicknesses, with the ridges below.
+    let flare = girth * 1.5 / tree.stout().max(1.0);
     // A trunk made fatter draws in under its fork, by up to three
     // tenths over its own thickness of height: its limbs leave from
     // round its middle, and left square its top was a shelf round them.
     let shoulder = 0.3 * (fat - 1.0).clamp(0.0, 1.0);
-    let trunk = g.trunk(DVec3::ZERO, bole, &|z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + 0.36 * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }), TRUNK);
+    let trunk = g.trunk(DVec3::ZERO, bole, &|z: f64| (girth + (neck - girth) * (z / bole).min(1.0)) * (1.0 + 0.22 * habit.roots * (-z / flare).exp()) * (1.0 - shoulder * { let t = ((z - bole + girth) / girth).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }), TRUNK);
     // and narrowing under its fork to what its limbs are together, so that they do not leave a shoulder
     g.cone(DVec3::Z * (bole - neck * 0.4), DVec3::Z * (bole + neck * 0.7), neck * 0.85, neck * 0.6, TRUNK);
     // the roots where they leave the trunk: buttresses running down into the ground
@@ -1736,9 +1749,15 @@ fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit
         // cones reaching two and a half trunks out, ending half way up
         // a trunk that had hardly widened: a wide skirt with a post
         // standing in it. A slender tree has none.
-        let far = girth * g.between(1.55, 1.95) * habit.roots;
+        // They reached 1.55 to 1.95 trunk radii out, from 2.4 to 3.4 up,
+        // which made the foot's widest span nearly twice the trunk's.
+        // They stay (the user, 2026-11-18), shortened to 1.1 to 1.25
+        // radii, as docs/plan/plants.md §6.3 proposes, and starting
+        // lower. The number of draws is the same, so a seed's crown is
+        // the one it was.
+        let far = girth * g.between(1.1, 1.25) * habit.roots;
         // (and no higher than half way up to its fork)
-        let high = (girth * g.between(2.4, 3.4) * habit.roots).min(bole * 0.5);
+        let high = (girth * g.between(1.6, 2.2) * habit.roots).min(bole * 0.5);
         if habit.roots >= 0.7 {
             g.cone(out * girth * 0.72 + DVec3::Z * high, out * far - DVec3::Z * girth * 0.2, girth * 0.3, girth * 0.24, TRUNK);
         }
@@ -2721,8 +2740,19 @@ impl Grown {
     /// what puts its faces there: so many cells and a half from its
     /// middle, which stands in the middle of a cell. Below a cell and a
     /// half it is too thin to be eight-sided and is round as before.
+    ///
+    /// The sizes go in steps of a whole cell of radius, so a thin trunk's
+    /// foot one step wider than its middle was 1.4 to 1.7 times as wide
+    /// however little flare was asked for. Near the foot (below three
+    /// thicknesses up, and half the trunk) it is therefore held to one
+    /// step over its size there, and to that size itself where the trunk
+    /// is three cells across: a flare is then shown only where the lattice
+    /// can show it in proportion (docs/plan/plants.md §6.3).
     fn trunk(&mut self, foot: DVec3, top: f64, thick: &dyn Fn(f64) -> f64, shade: u8) -> usize {
-        let size = |z: f64| (thick(z) - 0.5).round() + 0.5;
+        let raw = |z: f64| (thick(z) - 0.5).round() + 0.5;
+        let above = (top * 0.5).min(3.0 * thick(0.0));
+        let cap = if raw(above) < 2.5 { raw(above) } else { raw(above) + 1.0 };
+        let size = |z: f64| if z < above { raw(z).min(cap) } else { raw(z) };
         // the lengths of one size, from the ground up
         let mut lengths: Vec<(f64, f64, f64)> = Vec::new();
         let mut from = 0.0;
@@ -3544,9 +3574,10 @@ mod tests {
             let (face, diagonal, corner) = (to(0.0), to(45.0), to(22.5));
             assert!((face - diagonal).abs() < 0.02 * face, "faces at {face} and {diagonal}");
             assert!((corner / face - 1.0824).abs() < 0.01, "corner at {corner}, face at {face}: not an octagon");
-            // swollen at the foot, and slender: under a twelfth of its height through
-            let foot = surface(&tree, DVec3::new(0.5, 0.5, 1.5), DVec3::X);
-            assert!(foot > face * 1.4, "foot {foot}, half way up {face}");
+            // Slightly swollen at the foot, in bricks: its bottom layer wider than half way up, by under 1.4 times. (It was 1.4 to 1.75 times;
+            // see `no_trunk_is_much_wider_at_its_foot_than_half_way_up`.) And slender: under a twelfth of its height through.
+            let (foot, half_way) = (slice(&tree, 0.5, [0, 0]).0, slice(&tree, z.floor() + 0.5, [middle.x.floor() as i32, middle.y.floor() as i32]).0);
+            assert!(foot > half_way * 1.05 && foot <= half_way * 1.4, "foot {foot} across, half way up {half_way}");
             assert!(face * 2.0 < height / 12.0);
             // ringed: both colours of trunk up one side of it
             let side: Vec<u8> = (2..(top.z * 0.8) as i32).map(|k| {
@@ -4267,6 +4298,78 @@ mod tests {
         let fork = birch.limbs[0].path.last().unwrap().z;
         assert!(reach(&birch, 8.25).0 * 2.0 <= height / 22.0, "a birch {} through, {height} tall", reach(&birch, 8.25).0 * 2.0);
         assert!(reach(&birch, (fork * 0.8).floor() + 0.25).0 <= reach(&birch, 2.25).0);
+    }
+
+    /// A trunk's cross-section in the layer whose cells' middles are at
+    /// height `z`: the cells inside the plant and not leaf, joined to the
+    /// cell `axis`, within 40 of it. As the diameter of a circle of the
+    /// same area, and the widest it reaches along x or y, in cells.
+    fn slice(tree: &Model, z: f64, axis: [i32; 2]) -> (f64, i32) {
+        let wood = |x: i32, y: i32| { let p = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, z); tree.eval(p) < 0.0 && !is_leaf(tree.shade(p)) };
+        let (mut seen, mut next) = (std::collections::HashSet::from([axis]), vec![axis]);
+        if !wood(axis[0], axis[1]) {
+            return (0.0, 0);
+        }
+        while let Some([x, y]) = next.pop() {
+            for at in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+                if (at[0] - axis[0]).abs() <= 40 && (at[1] - axis[1]).abs() <= 40 && !seen.contains(&at) && wood(at[0], at[1]) {
+                    seen.insert(at);
+                    next.push(at);
+                }
+            }
+        }
+        let span = |k: usize| seen.iter().map(|c| c[k]).max().unwrap() - seen.iter().map(|c| c[k]).min().unwrap() + 1;
+        (2.0 * (seen.len() as f64 / std::f64::consts::PI).sqrt(), span(0).max(span(1)))
+    }
+
+    /// No trunk is much wider at its foot than half way up its clear
+    /// length (docs/plan/plants.md §6, asked for by the user on
+    /// 2026-11-18). A real trunk's foot is 1.1 to 1.25 times its width at
+    /// breast height (stump-to-breast-height equations, plants.md §6.1.1),
+    /// so the foot may be 1.3 times the width half way up, more by the
+    /// taper of a paraboloid stem between the two heights, and one size of
+    /// the lattice (2.8 cells) over it at the least. The coconut palm's
+    /// base is slightly swollen, and has 1.4. Buttress ridges (oak,
+    /// willow, cherry) may reach half as far again across the foot, so
+    /// that they show.
+    #[test]
+    fn no_trunk_is_much_wider_at_its_foot_than_half_way_up() {
+        let mut faults = Vec::new();
+        for kind in [Kind::Oak, Kind::Beech, Kind::Birch, Kind::Willow, Kind::ScotsPine, Kind::Cherry, Kind::Pine, Kind::Palm, Kind::DatePalm] {
+            // (each kind's usual size, and the thinnest and thickest trunks, where the faults were)
+            for (seed, size, girth) in [(1, 1.0, 100), (2, 1.0, 100), (1, 0.6, 50), (2, 1.5, 200), (3, 1.0, 200), (3, 1.5, 50), (1, 0.6, 200), (2, 1.0, 50)] {
+                let (height, spread) = Tree::usual_size(kind);
+                let height = (height * size).round();
+                let tree = Model::new(&Tree { seed, girth, ..Tree::of(kind) }, DVec3::new(0.5, 0.5, 0.5), height, (spread * size).round());
+                let trunk = tree.limbs[0].path.last().unwrap().z;
+                // half way up the clear trunk: to the fork, below a pine's lowest boughs, or along a palm's lean
+                let mid = match kind {
+                    Kind::Pine => height * 0.09,
+                    Kind::Palm | Kind::DatePalm => trunk * 0.45,
+                    _ => trunk * 0.5,
+                }.floor() + 0.5;
+                let axis = |z: f64| { let at = level_middle(&tree, z).unwrap_or(glam::DVec2::splat(0.5)); [at.x.floor() as i32, at.y.floor() as i32] };
+                // the foot: the lowest layer with trunk in it
+                let foot = (0..4).map(|k| k as f64 + 0.5).find(|z| slice(&tree, *z, axis(*z)).0 > 0.0).unwrap();
+                let ((at_foot, foot_span), (half_way, mid_span)) = (slice(&tree, foot, axis(foot)), slice(&tree, mid, axis(mid)));
+                let limit = match kind {
+                    Kind::Palm => 1.4,
+                    Kind::DatePalm => 1.3,
+                    _ => 1.3 / (1.0 - mid / height).sqrt(),
+                };
+                let spread_limit = if matches!(kind, Kind::Oak | Kind::Willow | Kind::Cherry) { 1.5 * limit / 1.3 } else { limit };
+                // (a twentieth of a cell for the rounding of a slice's area)
+                if at_foot > (limit * half_way).max(half_way + 2.8) + 0.05 || foot_span > ((spread_limit * mid_span as f64).ceil() as i32).max(mid_span + 2) {
+                    faults.push(format!("{kind:?} seed {seed} at {size} size and {girth}% girth: {at_foot:.1} across at its foot (widest {foot_span}), {half_way:.1} at {mid} up (widest {mid_span}), a limit of {limit:.2}"));
+                }
+            }
+        }
+        // the cypress's stem is inside its foliage, so it is held by its skeleton: never wider towards the ground than above
+        for seed in 1..4 {
+            let stem = &model(Kind::Cypress, seed).limbs[0].radius;
+            assert!(stem.windows(2).all(|w| w[0] >= w[1]), "a cypress stem of {stem:?}");
+        }
+        assert!(faults.is_empty(), "{} trunks too wide at the foot:\n{}", faults.len(), faults.join("\n"));
     }
 
     #[test]
