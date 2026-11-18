@@ -395,7 +395,7 @@ impl Lay {
             return;
         }
         match crate::special::round_for(ext, false) {
-            piece @ (Piece::Round | Piece::RoundPlate) => {
+            piece @ (Piece::Round | Piece::RoundPlate | Piece::RoundWide) => {
                 self.bricks.push(CellBrick { mask: CUBE, special: Special::new(piece, crate::shapes::UPRIGHT), min: lo, ext });
                 self.shades.push(shade);
             }

@@ -65,15 +65,27 @@
 //! Those four are the guesses here, and each is one entry of
 //! [`Profile::inside`] to change.
 //!
-//! A round brick and a round plate are not plain cylinders. The user
+//! The 1x1 round brick and plate are not plain cylinders. The user
 //! pointed out (2026-11-18), with pictures from the game, that "the 1x1
 //! Round brick has an indent at the bottom, and the 1x1f round has a lip
-//! at the top, like the LEGO equivalents": the brick stands on a narrower
-//! band ([`FOOT`] of its height, [`NARROW`] of its width), and the plate
-//! carries a smaller disc on top ([`LIP`] of its width, over the top
-//! [`1 - BODY`](BODY) of its height). The plates are a piece of their own,
-//! [`Piece::RoundPlate`], for that. The proportions are read off the
-//! pictures, and are each one constant to change.
+//! at the top, like the LEGO equivalents". Their proportions are those of
+//! the LEGO parts as the LDraw parts library models them
+//! (https://library.ldraw.org, parts under CC BY 2.0), at a cell to 4 LDraw
+//! units (a stud is 20 units and 5 cells):
+//!
+//! - the brick, LDraw's 3062b (Brick 1 x 1 Round), stands on a band 16
+//!   units across and 5 of its 24 tall, under the full 20 across: [`FOOT`]
+//!   of its height and [`NARROW`] of its width;
+//! - the plate, LDraw's 6141 (Plate 1 x 1 Round, which 4073 now names),
+//!   carries a stud 12 units across, [`LIP`] of its width. The game's
+//!   plate holds the stud inside its box of 2 cells, so the disc is the
+//!   lower half of the box ([`BODY`]) and the stud the upper, as the
+//!   user's picture of it shows.
+//!
+//! The 2x2 round brick and plate are plain cylinders, a piece of their own
+//! ([`Piece::RoundWide`]): LDraw's 6143 (Brick 2 x 2 Round) runs the full
+//! width to its foot, and its 4032 (Plate 2 x 2 Round) is a plain disc,
+//! its four studs above its box.
 
 use crate::shapes::{compose, CellBrick, ORIENT};
 use std::sync::OnceLock;
@@ -100,18 +112,20 @@ pub enum Piece {
     RoundCorner,
     /// a fixed round plate: a disc with a smaller one on top of it
     RoundPlate,
+    /// a fixed 2x2 round brick or plate: a plain cylinder
+    RoundWide,
 }
 
-pub const PIECES: [Piece; 9] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner, Piece::RoundPlate];
+pub const PIECES: [Piece; 10] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner, Piece::RoundPlate, Piece::RoundWide];
 
 /// How much of a round brick's height its narrower foot is, and how much
 /// of its width; how much of a round plate's height is its disc, and how
 /// much of its width the lip on top of the disc is. (See the module's notes.)
-// (none of them on a point where `tables` samples a shape, (k + 1/2) / 9, which would tell a shape from its mirror image by rounding)
-pub const FOOT: f64 = 0.15;
-pub const NARROW: f64 = 0.8;
-pub const BODY: f64 = 0.6;
-pub const LIP: f64 = 0.7;
+// (FOOT is on no point where `tables` samples a shape, (k + 1/2) / 9, where rounding could tell a shape from its mirror image; BODY is on one exactly, 4.5 / 9, which a mirror image meets at the same value)
+pub const FOOT: f64 = 5.0 / 24.0;
+pub const NARROW: f64 = 16.0 / 20.0;
+pub const BODY: f64 = 0.5;
+pub const LIP: f64 = 12.0 / 20.0;
 
 /// The shape a piece is, in its own frame. Two pieces may be one shape: a
 /// pole and a round brick are both a cylinder, and are drawn alike.
@@ -142,7 +156,7 @@ pub const OCTAGON: f64 = std::f64::consts::SQRT_2;
 impl Piece {
     pub fn profile(self) -> Profile {
         match self {
-            Piece::Pole => Profile::Cylinder,
+            Piece::Pole | Piece::RoundWide => Profile::Cylinder,
             Piece::Round => Profile::Footed,
             Piece::RoundPlate => Profile::Lipped,
             Piece::Octo => Profile::Octagon,
@@ -166,6 +180,7 @@ impl Piece {
             Piece::RoundHalf => "rounded half",
             Piece::RoundCorner => "rounded corner",
             Piece::RoundPlate => "round plate",
+            Piece::RoundWide => "2x2 round brick",
         }
     }
 }
@@ -263,8 +278,8 @@ pub const ASSETS: [Asset; 16] = [
     Asset { name: "PB_DefaultPole", piece: Piece::Pole, size: None },
     fixed("B_1x1_Round", Piece::Round, [5, 5, 6]),
     fixed("B_1x1F_Round", Piece::RoundPlate, [5, 5, 2]),
-    fixed("B_2x2_Round", Piece::Round, [10, 10, 6]),
-    fixed("B_2x2F_Round", Piece::RoundPlate, [10, 10, 2]),
+    fixed("B_2x2_Round", Piece::RoundWide, [10, 10, 6]),
+    fixed("B_2x2F_Round", Piece::RoundWide, [10, 10, 2]),
     fixed("B_1x_Octo", Piece::Octo, [5, 5, 5]),
     fixed("B_2x_Octo", Piece::Octo, [10, 10, 10]),
     fixed("B_1x1F_Octo", Piece::Octo, [5, 5, 2]),
@@ -294,7 +309,7 @@ pub const ALONG: [u8; 3] = [3, 8, crate::shapes::UPRIGHT];
 /// brick or plate where one is exactly its size, and a pole otherwise.
 pub fn round_for(ext: [i32; 3], post: bool) -> Piece {
     let fits = |piece: Piece| Special::new(piece, crate::shapes::UPRIGHT).asset(ext).is_some();
-    match [Piece::Round, Piece::RoundPlate].into_iter().find(|p| !post && fits(*p)) {
+    match [Piece::Round, Piece::RoundPlate, Piece::RoundWide].into_iter().find(|p| !post && fits(*p)) {
         Some(piece) => piece,
         None => Piece::Pole,
     }
@@ -612,14 +627,14 @@ mod tests {
     #[test]
     fn each_asset_is_found_at_its_own_size_and_turned() {
         let up = |piece| Special::new(piece, UPRIGHT);
-        assert_eq!(up(Piece::RoundPlate).asset([10, 10, 2]).unwrap().name, "B_2x2F_Round");
+        assert_eq!(up(Piece::RoundWide).asset([10, 10, 2]).unwrap().name, "B_2x2F_Round");
         assert_eq!(up(Piece::Round).asset([5, 5, 6]).unwrap().name, "B_1x1_Round");
         assert!(up(Piece::Round).asset([6, 6, 2]).is_none() && up(Piece::Octo).asset([5, 5, 6]).is_none());
         assert_eq!(up(Piece::Octo).asset([5, 5, 2]).unwrap().name, "B_1x1F_Octo");
         assert_eq!(up(Piece::Pole).asset([3, 3, 40]).unwrap().name, "PB_DefaultPole");
         // a round plate on its side along x is 2 along x and 10 across
-        assert_eq!(Special::new(Piece::RoundPlate, ALONG[0]).asset([2, 10, 10]).unwrap().name, "B_2x2F_Round");
-        assert!(Special::new(Piece::RoundPlate, ALONG[0]).asset([10, 10, 2]).is_none());
+        assert_eq!(Special::new(Piece::RoundWide, ALONG[0]).asset([2, 10, 10]).unwrap().name, "B_2x2F_Round");
+        assert!(Special::new(Piece::RoundWide, ALONG[0]).asset([10, 10, 2]).is_none());
         // a pole along each axis has its own z along it
         for axis in 0..3 {
             let mut ext = [4, 4, 4];
