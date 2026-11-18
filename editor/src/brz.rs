@@ -666,7 +666,8 @@ mod tests {
         let water: Vec<(&Brick, &brickloft_core::shapes::CellBrick)> = world.bricks.iter().zip(&dug.bricks).zip(&dug.shades).filter(|(_, s)| **s == brickloft_core::tree::WATER).map(|(b, _)| b).collect();
         assert!(!water.is_empty() && water.len() < 60, "{} bricks of water", water.len());
         let cells: i32 = water.iter().map(|(_, c)| c.ext[0] * c.ext[1] * c.ext[2]).sum();
-        assert!(cells > 300 && cells / water.len() as i32 >= 8, "{cells} cells of water in {} bricks", water.len());
+        // (over 200 cells: the pond reaches the strip's edges, where the ground slopes up to the floor, and was over 300 before it did)
+        assert!(cells > 200 && cells / water.len() as i32 >= 8, "{cells} cells of water in {} bricks", water.len());
         for (brick, _) in &water {
             assert_eq!(brick.material, brdb::assets::materials::GLASS);
             assert_eq!(brick.material_intensity, 6);

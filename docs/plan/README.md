@@ -48,7 +48,7 @@ Work done alongside the phases, at the user's request:
 | The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
 | Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
 | Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
-| A landscape's edge sloped down to the ground (a tick, on by default, and an Edge slope slider), so it no longer hovers on a sheer wall of soil | Planned, next free agent | |
+| A landscape's edge sloped down to the ground (a tick, on by default, and an Edge slope slider), so it no longer hovers on a sheer wall of soil | Done on `landedge`, waiting on the user's pictures | see [algorithm.md](../algorithm.md), The edge |
 | Stained glass as a mode of the Glass texture, in place of the furniture window | Planned: mosaic in phase 7, subjects from prompts in phase 9 | see [glass.md](glass.md) |
 
 Waiting on the user:

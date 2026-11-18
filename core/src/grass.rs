@@ -64,6 +64,42 @@ pub const MOST_CLIFFS: i32 = 3;
 /// The deepest water may stand under a lawn ([`Grass::water`]).
 pub const MOST_WATER: i32 = 40;
 
+/// How steep the slope at a landscape's edge is when nothing says
+/// ([`Grass::slope`]), as a grade: cells down for every hundred across.
+///
+/// 50, one down for two across (27 degrees), because it is the steepest
+/// grade on which grass still grows whole with **Cliffs** at 2, where
+/// Randomize puts it. Grass begins to thin at three quarters of the first
+/// threshold, 0.75 at 2, and the steepness is taken as up to 1.15 times
+/// what it is where a cliff's edge wanders (see `Ground::after`), so the
+/// least grade that thins it is 0.65. A gentler default spends lawn: a
+/// landscape raised 16 then has a bank 32 cells wide all round, a fifth
+/// of a lawn 180 across. And a player walks up it: the ground steps a
+/// cell at a time with a sloped brick in each step, and Unreal's
+/// characters walk up to 44.77 degrees unless a game changes it
+/// (`WalkableFloorAngle`,
+/// <https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/GameFramework/UCharacterMovementComponent>).
+/// Brickadia's own limit and step height are still to be measured
+/// (docs/plan/README.md, question 38).
+///
+/// The range is 25 to 100. One in four is about as gentle as a bank can
+/// be before it takes up the lawn (64 cells round a landscape raised 16),
+/// and one in one, 45 degrees, is the steepest a player can be counted
+/// on to walk up at Unreal's default. At 100 a bank is bare soil where
+/// **Cliffs** is 2 or 3, as any slope that steep is.
+pub const USUAL_SLOPE: i32 = 50;
+/// See [`USUAL_SLOPE`].
+pub const LEAST_SLOPE: i32 = 25;
+/// See [`USUAL_SLOPE`].
+pub const MOST_SLOPE: i32 = 100;
+
+/// How far in height the slope at a landscape's edge eases into the
+/// ground it meets, in cells (see [`edged`]). The bend is this divided by
+/// the slope across: four cells at one in two. Under a cell it would be a
+/// crease, as the ground is laid in bricks a cell tall; much over two,
+/// and the bank under a low rise would be all bend and no slope.
+const KNEE: f64 = 2.0;
+
 /// How tall a lawn's blades are and how far it reaches to each side of its
 /// line when nothing says: short and thick, a lawn. Longer and thinner,
 /// rough grass.
@@ -114,11 +150,21 @@ pub struct Grass {
     /// axis, or -1 until the first press, which takes the view's. Kept so
     /// that another press composes for the same view (the user, 2026-11-18).
     pub facing: i32,
+    /// Whether its ground slopes down to the floor at its outline (see
+    /// [`edged`]). On for a new lawn: the user asked whether a
+    /// landscape's edges could be pinned to the ground with a slope, so
+    /// that it no longer seems to hover (2026-11-18). Until then the
+    /// ground kept its height to the outline, and raised ground ended in
+    /// a skin of soil two cells thick standing in the air.
+    pub edge: bool,
+    /// How steep that slope is, as a grade: cells down for every hundred
+    /// across, [`LEAST_SLOPE`] to [`MOST_SLOPE`].
+    pub slope: i32,
 }
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1 }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE }
     }
 }
 
@@ -126,7 +172,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), ..self }
     }
 }
 
@@ -293,10 +339,13 @@ struct Waters {
     /// the streams, a cell apart along their lengths
     stream: Vec<Flow>,
     /// What the flood was made from, kept for the next: whether the lawn
-    /// covers each place of the grid, and how high the sculpted ground is
-    /// there. Empty where there was no flood.
+    /// covers each place of the grid, how high the sculpted ground is
+    /// there, and how far inside the outline the place is where the
+    /// ground slopes down at the edge (see `Made::far`). Empty where there
+    /// was no flood.
     inside: Vec<bool>,
     lifted: Vec<f64>,
+    far: Vec<f32>,
 }
 
 impl Waters {
@@ -312,7 +361,7 @@ impl Waters {
 
     /// Water at one level and no more: every pond at `lower`, and no stream.
     fn still(lower: f64, lo: DVec3, step: f64) -> Waters {
-        Waters { lo, step, nx: 0, ny: 0, pond: Vec::new(), ponds: Vec::new(), lower, near: Vec::new(), stream: Vec::new(), inside: Vec::new(), lifted: Vec::new() }
+        Waters { lo, step, nx: 0, ny: 0, pond: Vec::new(), ponds: Vec::new(), lower, near: Vec::new(), stream: Vec::new(), inside: Vec::new(), lifted: Vec::new(), far: Vec::new() }
     }
 
     /// Whether a lawn with this lay has a flood made of it, on a grid of
@@ -652,6 +701,64 @@ fn wander(x: i32, y: i32, which: i32, seed: u32) -> f64 {
     low + (high - low) * v
 }
 
+/// The height `h` of the ground at a place `far` inside a landscape's
+/// outline, held under the slope at its edge: no further from the floor
+/// than `slope * far`, eased into the ground it meets.
+///
+/// The ground is held inside a cone that rises from the outline at the
+/// slope set: `|h|` is brought down to `slope * far` where it is higher
+/// than that. So the bank reaches as far in as the ground is high,
+/// `h / slope`, and a higher landscape has a wider bank. Ground dug below
+/// the floor is held the same way from underneath, so a pond cut by the
+/// outline rises to the floor there and its water never stands against
+/// the outline as a wall. Ground the cone does not reach is left as the
+/// touches made it, to the bit, so a lawn with nothing near its edge is
+/// the lawn it was.
+///
+/// The lower of the two heights is taken smoothly, by the quadratic
+/// smooth minimum (<https://iquilezles.org/articles/smin/>) over [`KNEE`]
+/// of height, so the bank runs into the ground above it with no crease.
+/// Its slope is a weighted mean of the two slopes it is between, so on
+/// level ground the bank is no steeper than `slope`. It is held at or
+/// above the floor (a smooth minimum dips under the lower of the two by
+/// up to a quarter of the knee where they meet), so the ground at the
+/// outline is the floor.
+///
+/// Easing the height by a factor, `h * smoothstep(far / width)` with the
+/// width from the height there, was the other way, and was not taken.
+/// The bank's slope would then go by how fast the ground rises inwards as
+/// well, and where it rises steeply, as it does at a table near the
+/// outline, the product dips: a hollow at the foot of the table, which
+/// the flood would fill with a pond. Taking the lower of two heights
+/// makes no hollow the ground did not have, since the distance from the
+/// outline has no low point inside it.
+fn edged(h: f64, far: f64, slope: f64) -> f64 {
+    let (high, cap) = (h.abs(), (slope * far).max(0.0));
+    let gap = (KNEE - (high - cap).abs()).max(0.0);
+    let held = (high.min(cap) - gap * gap / (4.0 * KNEE)).max(0.0);
+    held.copysign(h)
+}
+
+/// How far a place is inside the outline of a lawn that lies along `run`
+/// and reaches `spread` to each side of it, filling it if it is `closed`;
+/// negative outside. What [`edged`] holds the ground by.
+///
+/// Inside a closed outline it is the reach plus the distance to the line,
+/// and anywhere else the reach less that distance, which is 0 exactly
+/// where the lawn stops covering. Both are at most the true distance to
+/// where the lawn stops (a way out from inside crosses the line and then
+/// goes the reach further), and both change by no more than a cell for a
+/// cell, so a bank held to `slope` times this is no steeper than `slope`.
+/// Where an outline turns in on itself the true distance is more, and the
+/// bank there is a little narrower and gentler than it need be.
+fn inside(run: &Run, spread: f64, closed: bool, p: DVec3) -> f64 {
+    if closed && run.holds(p) {
+        spread + run.distance(p)
+    } else {
+        spread - run.distance(p)
+    }
+}
+
 /// The ground under a patch of grass: for each cell of it, how high it
 /// is, what its skin is, and what water stands on it.
 ///
@@ -706,13 +813,14 @@ struct Site {
     water: Option<u64>,
     levels: u8,
     cliffs: u8,
+    edge: Option<u64>,
     seed: u32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, seed }
+        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), seed }
     }
 }
 
@@ -721,8 +829,14 @@ impl Site {
 struct Made {
     site: Site,
     touches: Vec<Sculpt>,
-    /// how high the sculpted ground is at each cell, before any stream is cut into it
+    /// how high the sculpted ground is at each cell, before any stream is cut into it, and before it is held under the slope at the edge
     was: Vec<f64>,
+    /// How far each cell is inside the outline ([`inside`]), where the
+    /// ground slopes down at the edge; empty where it does not. Worked
+    /// out once for an outline and kept with it, since a touch changes
+    /// heights and not where the outline is: as many as there are cells,
+    /// each asking every piece of the line how far off it is.
+    far: Vec<f32>,
     waters: Option<Waters>,
     /// the cells marked [`REED`]
     reeded: Vec<u32>,
@@ -840,6 +954,15 @@ impl Ground {
         let stand = DVec3::new(base.x, base.y, base.z.floor());
         let run = Run::new(lay);
         let covered = |p: DVec3| run.distance(p) <= spread || (lay.closed && run.holds(p));
+        // How far a place is inside the outline, and a height held under
+        // the slope at the edge (see `edged`). Kept as a number of 32 bits
+        // whether it was worked out now or kept, so that the two are the
+        // same number. Everything that reads the ground's height, the
+        // water, the cliffs and the soil, reads the held height; `was`
+        // keeps the touches' own, which the next touch is applied to.
+        let edge = lay.edge;
+        let far = |p: DVec3| inside(&run, spread, lay.closed, p) as f32;
+        let held = |h: f64, far: f32| edge.map_or(h, |slope| edged(h, far as f64, slope));
         let sculpted = |p: DVec3| ground(&lay.mounds, p);
         let seed = seed_of(grass);
         let site = Site::of(base, spread, lay, seed);
@@ -865,6 +988,17 @@ impl Ground {
         let touches_were = was_made.as_mut().map(|m| std::mem::take(&mut m.touches));
         let change = touches_were.as_ref().map_or_else(|| Change::whole(&lay.mounds), |were| Change::between(were, &lay.mounds));
         let mut was = was_made.as_mut().map_or_else(|| vec![0.0; cells], |m| std::mem::take(&mut m.was));
+        // (Each cell's distance inside the outline: kept if it was, since
+        // the outline is the site's, and worked out row by row if not. Its
+        // sign is whether the lawn covers the cell, see `inside`, which a
+        // number of 32 bits keeps: a negative distance too small for one
+        // is -0.0.)
+        let far_kept = was_made.as_mut().map_or_else(Vec::new, |m| std::mem::take(&mut m.far));
+        let far_cells: Vec<f32> = match edge {
+            None => Vec::new(),
+            Some(_) if far_kept.len() == cells => far_kept,
+            Some(_) => threads.map(n[1], 16, |j| (0..n[0]).map(|i| far(DVec3::new((lo[0] + i as i32) as f64 + 0.5 - stand.x, (lo[1] + j as i32) as f64 + 0.5 - stand.y, 0.0))).collect::<Vec<f32>>()).concat(),
+        };
         let mut waters_were = was_made.and_then(|m| m.waters);
         let waters = lay.water.map(|lower| {
             let step = 2.4;
@@ -874,25 +1008,37 @@ impl Ground {
             }
             let at = |c: usize| DVec3::new(low.x + (c % nx) as f64 * step, low.y + (c / nx) as f64 * step, 0.0);
             // the grid's samples: those kept, with the ones the touches that differ reach taken again
-            let (inside, lifted) = match waters_were.as_mut().filter(|w| w.inside.len() == nx * ny && w.lifted.len() == nx * ny) {
+            let (inside, lifted, far_at) = match waters_were.as_mut().filter(|w| w.inside.len() == nx * ny && w.lifted.len() == nx * ny && w.far.len() == if edge.is_some() { nx * ny } else { 0 }) {
                 Some(were) => {
-                    let (inside, mut lifted) = (std::mem::take(&mut were.inside), std::mem::take(&mut were.lifted));
+                    let (inside, mut lifted, far_at) = (std::mem::take(&mut were.inside), std::mem::take(&mut were.lifted), std::mem::take(&mut were.far));
                     let marks = change.marks([nx, ny], low.truncate(), step);
                     for j in marks.lo[1]..marks.hi[1] {
                         for c in (j * nx + marks.lo[0]..j * nx + marks.hi[0]).filter(|c| marks.marked[*c] && inside[*c]) {
                             lifted[c] = change.height(lifted[c], at(c));
                         }
                     }
-                    (inside, lifted)
+                    (inside, lifted, far_at)
                 }
                 None => {
                     let inside: Vec<bool> = (0..nx * ny).map(|c| covered(at(c))).collect();
                     let lifted = (0..nx * ny).map(|c| if inside[c] { sculpted(at(c)) } else { 0.0 }).collect();
-                    (inside, lifted)
+                    let far_at = if edge.is_some() { (0..nx * ny).map(|c| far(at(c))).collect() } else { Vec::new() };
+                    (inside, lifted, far_at)
                 }
             };
-            let mut waters = Waters::found(lower, &inside, &lifted, &sculpted, low, step, nx, ny, seed);
-            (waters.inside, waters.lifted) = (inside, lifted);
+            // (The flood is of the ground held under the slope at the edge,
+            // so a hollow by the outline spills over the bank and holds no
+            // more water than the bank allows: see `Waters`, which needs
+            // nothing else to keep water off a bank.)
+            let banked: Vec<f64>;
+            let high = if edge.is_some() {
+                banked = lifted.iter().zip(&far_at).map(|(h, far)| held(*h, *far)).collect();
+                &banked
+            } else {
+                &lifted
+            };
+            let mut waters = Waters::found(lower, &inside, high, &|p: DVec3| held(sculpted(p), if edge.is_some() { far(p) } else { 0.0 }), low, step, nx, ny, seed);
+            (waters.inside, waters.lifted, waters.far) = (inside, lifted, far_at);
             waters
         });
         // whether the water is where it was: if not, every cell is worked out again
@@ -921,11 +1067,13 @@ impl Ground {
                     let (x, y) = (lo[0] + i as i32, lo[1] + j as i32);
                     let p = DVec3::new(x as f64 + 0.5 - stand.x, y as f64 + 0.5 - stand.y, 0.0);
                     let was = if touched.marked[c] { change.height(was[c], p) } else { was[c] };
-                    let here = waters.as_ref().map_or(was, |w| w.ground(p, was));
+                    let shaped = if edge.is_some() { held(was, far_cells[c]) } else { was };
+                    let here = waters.as_ref().map_or(shaped, |w| w.ground(p, shaped));
                     let top = floor + (here + SOIL_OVER).round() as i32;
                     // (whether the lawn covers a cell goes by its line, which is the site's: as it was, if it was kept)
-                    let mut flags = if known { made.flags[c] & COVERED } else if covered(p) { COVERED } else { 0 };
-                    let Some(Wet { level, by, over, foot: lands, face }) = waters.as_ref().map(|w| w.level(p, was)) else { return (was, here, top, 0, 0, TRUNK, flags, 0.0) };
+                    let lawn = if edge.is_some() { far_cells[c].is_sign_positive() } else { covered(p) };
+                    let mut flags = if known { made.flags[c] & COVERED } else if lawn { COVERED } else { 0 };
+                    let Some(Wet { level, by, over, foot: lands, face }) = waters.as_ref().map(|w| w.level(p, shaped)) else { return (was, here, top, 0, 0, TRUNK, flags, 0.0) };
                     let surface = floor + level.round() as i32;
                     if by.is_some() {
                         flags |= STREAM;
@@ -990,7 +1138,7 @@ impl Ground {
                     .map(|i| {
                         let c = j * n[0] + i;
                         let (x, y) = (lo[0] + i as i32 - foot[0], lo[1] + j as i32 - foot[1]);
-                        let at = |i: usize, j: usize| was[j * n[0] + i];
+                        let at = |i: usize, j: usize| if edge.is_some() { held(was[j * n[0] + i], far_cells[j * n[0] + i]) } else { was[j * n[0] + i] };
                         let rise = DVec2::new(at((i + 1).min(n[0] - 1), j) - at(i.saturating_sub(1), j), at(i, (j + 1).min(n[1] - 1)) - at(i, j.saturating_sub(1))) / 2.0;
                         let steep = rise.length() * (0.85 + 0.3 * wander(x, y, 30, seed));
                         // (the top of the soil as the ground's height gives it, which is what it is anywhere but on rock)
@@ -1026,7 +1174,7 @@ impl Ground {
             }
         }
         made.watered = waters.is_some();
-        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, waters, reeded: Vec::new() }));
+        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, far: far_cells, waters, reeded: Vec::new() }));
         let redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
         (made, redone)
     }
@@ -1094,7 +1242,7 @@ impl Ground {
 
     /// How many bytes the tables take, near enough.
     fn bytes(&self) -> usize {
-        self.high.len() * 36 + self.made.as_ref().map_or(0, |made| made.was.len() * 8 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14))
+        self.high.len() * 36 + self.made.as_ref().map_or(0, |made| made.was.len() * 8 + made.far.len() * 4 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14 + w.far.len() * 4))
     }
 
     /// The cells the table covers: the first each way, and one past the last.

@@ -972,6 +972,21 @@ brush:
   second it is grey rock in level beds with ledges: 52 and 68 degrees at
   1, 45 and 61 at 2, 36 and 53 at 3. The grass thins as the ground
   steepens. A new lawn starts at 2, and at 0 grass grows on any slope.
+- **Slope down to the ground at the edges**, ticked for a new lawn,
+  brings the ground down to the floor at the outline, so raised ground
+  meets the world on a bank and does not stand on a wall of soil.
+  **Edge slope** sets how steep the bank is, from 25% (one microbrick
+  down for four across) to 100% (45 degrees), and is 50% to begin with.
+  The bank reaches in as far as the ground is high divided by the slope:
+  32 microbricks under ground raised 16, at 50%. The brush and Randomize
+  shape the ground as before, and the bank is laid over what they make,
+  so a hill near the edge is brought down to meet it. A hollow cut by the
+  outline rises to the floor there, and its water stays a bank's width
+  in. At 50% the bank keeps its grass; at 100% it is bare soil where
+  **Cliffs** is 3. On a narrow strip the bank also limits how high the
+  middle can be: a new lawn is 40 across, which at 50% holds a hill 10
+  high. Untick it to keep the ground at its height to the edge, as every
+  lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
   sculpted afresh, in place of any touches it has: a table of rock with
   a pond on it and a waterfall over its side to a pond below, a river,
@@ -988,6 +1003,10 @@ brush:
   way it faces. **Foliage density**, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
+- Where the edge slopes, Randomize sets the pond on the table a bank's
+  width in from the outline, and lowers the table to fit on a small lawn.
+  A lawn needs an outline 36 microbricks across for a waterfall at 50%,
+  where 20 is enough with the edge unticked.
 - The view draws water see-through, so the basin shows under it.
 
 <img src="images/plant-landscape.png" width="420" alt="A lawn made a landscape by Randomize, with a waterfall, a river, trees and flowers"> <img src="images/plant-landscape-large.png" width="420" alt="A lawn 300 by 240 made a landscape: oaks, pines, birches and cherries round a table of rock with a fall">

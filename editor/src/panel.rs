@@ -1629,7 +1629,7 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
 /// (`brickloft_core::grass::Grass`); they were a plant's, kept in fields
 /// meant for other things, until the lawn became the Landscape form.
 fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::grass::{LEAST_HEIGHT, MOST_CLIFFS, MOST_WATER, USUAL_SIZE};
+    use brickloft_core::grass::{LEAST_HEIGHT, LEAST_SLOPE, MOST_CLIFFS, MOST_SLOPE, MOST_WATER, USUAL_SIZE};
     let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
     if let Some(n) = named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")) {
         // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
@@ -1648,6 +1648,11 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut g.reeds, 0..=10).text("Reeds round the water")));
     helped(ui, help("grass_levels"), |ui| ui.checkbox(&mut g.raised, "Raised ponds, with streams and waterfalls"));
     helped(ui, help("grass_cliffs"), |ui| ui.add(Slider::new(&mut g.cliffs, 0..=MOST_CLIFFS).text("Cliffs")));
+    // (the user's request of 2026-11-18: a landscape's edge sloped down to the ground, so that it does not hover; the slider only while it slopes, as it means nothing otherwise)
+    helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
+    if g.edge {
+        helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+    }
     brush(ui, &mut state.brush, &mut state.touched, s, largest);
     let g = &mut s.grass;
     // (see `brz::stuff_of`)

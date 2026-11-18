@@ -4113,6 +4113,8 @@ mod tests {
         // a lawn: a point added where it is clicked, and lifted, raises the ground there
         state.form = Menu::Landscape;
         state.preset();
+        // (with the ground keeping its height to the edge: a new lawn is a strip 40 across, and sloped down at its edges at one in two it holds no hill over 10 high, which the one below is; see `brickloft_core::grass::edged`)
+        state.spec.grass.edge = false;
         assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
         let flat = state.bounds.unwrap().1[2];
         // a touch of the brush where it is clicked: as wide as the brush is, at height 0, and raised as far as it is dragged up from the click

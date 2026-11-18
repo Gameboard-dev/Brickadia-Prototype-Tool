@@ -41,9 +41,11 @@
 //! smaller, up to [`TRIES`] times, each from the same seed and the number
 //! of the try, so that the same seed always ends at the same landscape.
 //! A patch too small or too narrow for any of them (under about 28 cells
-//! across, which is an outline of 20 and its reach of 4 to each side) is
-//! given the try that came nearest, and [`Landscape::fall`] says there
-//! is none.
+//! across, which is an outline of 20 and its reach of 4 to each side; or
+//! 44, an outline of 36, where the ground slopes down at the edge at one
+//! in two, since the fall must then stand a bank's width in from the
+//! outline) is given the try that came nearest, and [`Landscape::fall`]
+//! says there is none.
 
 use super::Ground;
 use crate::spec::{Spec, SHARP};
@@ -124,6 +126,13 @@ impl Patch {
     /// Whether the lawn covers a round place: its middle and eight places on its rim.
     fn holds(&self, p: DVec2, r: f64) -> bool {
         self.covers(p) && (0..8).all(|k| self.covers(p + DVec2::from_angle(TAU * k as f64 / 8.0) * r))
+    }
+
+    /// The widest round place about `p` that the lawn covers, in whole
+    /// cells ([`Patch::holds`]): how far `p` is from the outline, near
+    /// enough.
+    fn room(&self, p: DVec2) -> f64 {
+        (1..).map(f64::from).take_while(|r| self.holds(p, *r)).last().unwrap_or(0.0)
     }
 
     /// How far the patch reaches each way along `way` from its middle: the least and the most.
@@ -216,9 +225,11 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
         return none;
     }
     let water = flat.grass.water.max(1) as f64;
+    // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
+    let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(super::LEAST_SLOPE, super::MOST_SLOPE) as f64 } else { 0.0 };
     let mut best: Option<Landscape> = None;
     for tries in 0..TRIES {
-        let (touches, ponds) = laid_out(&patch, water, seed, tries, facing);
+        let (touches, ponds) = laid_out(&patch, water, bank, seed, tries, facing);
         // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
         let half = |v: f64| (v * 2.0).round() / 2.0;
         let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 }, half(touch.amount)))).collect();
@@ -236,7 +247,18 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
 }
 
 /// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
-fn laid_out(patch: &Patch, water: f64, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
+///
+/// `bank` is how many cells across the slope at the patch's edge takes
+/// for each cell of height ([`super::edged`]), or 0 where the ground keeps
+/// its height to the outline. The ground under that slope is brought
+/// down, so the upper pond is kept off it: its hollow and the table round
+/// it stand at their full height only a bank's width in from the outline.
+/// The fall is set no further uphill than leaves that room, and to the
+/// side where there is room; where there is none, on a patch too small
+/// for the table's height, the table is made lower to fit. Without this
+/// the slope at the edge took the upper pond's rim away on every try at a
+/// patch 80 by 60 and on most at one 180 by 120, and there was no fall.
+fn laid_out(patch: &Patch, water: f64, bank: f64, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
     let u = patch.cells.sqrt();
     // (the fall from numbers of its own, one run for each try; the rest from one run whatever the try, so that a second try moves the fall and leaves the hills)
     let mut fall = Numbers::new(seed, 1 + tries as u64);
@@ -259,20 +281,27 @@ fn laid_out(patch: &Patch, water: f64, seed: u64, tries: u32, facing: Option<i32
     let lower = (0.17 * u).clamp(9.0, 30.0) * shrink;
     let upper = (0.36 * table).clamp(5.5, 11.0);
     let band = (0.2 * table).max(2.0);
-    let tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
+    let mut tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
+    let tilt = (0.05 * u).clamp(3.0, 8.0);
+    // (how far in from the outline the upper pond's hollow must be for the table round it to stand at its full height: see above)
+    let clear = |tall: f64| upper + bank * (tall + tilt + super::KNEE);
     // along the way uphill, from the low end: the lower pond, a little flat, the table's edge, and the whole of the table, which has the upper pond on it by that edge
     let long = lower * 1.6 + 3.0 + 2.0 * table + 2.0;
-    let slack = (high - low - 4.0 - long).max(0.0);
+    let to_upper = 0.6 * lower + 3.0 + band + 1.5 + upper;
+    let slack = (high - low - 4.0 - long).max(0.0).min((high - low - 2.0 - lower - to_upper - clear(tall)).max(0.0));
     let foot = low + 2.0 + lower + slack * fall.between(0.3, 1.0);
     let edge = foot + 0.6 * lower + 3.0;
     let (at_table, at_upper) = (edge + table, edge + band + 1.5 + upper);
-    // (to one side or the other of the middle, where the table and both ponds are on the lawn: a few places are tried)
+    // (to one side or the other of the middle, where the table and both ponds are on the lawn, and the upper pond off the bank at the edge: a few places are tried)
     let room = ((right - left) / 2.0 - table.max(lower) - 3.0).max(0.0);
-    let aside = (0..8).map(|_| (left + right) / 2.0 + room * fall.between(-1.0, 1.0)).find(|aside| patch.holds(patch.middle + up * foot + across * *aside, lower * 0.8) && patch.holds(patch.middle + up * at_table + across * *aside, table)).unwrap_or((left + right) / 2.0);
+    let aside = (0..8).map(|_| (left + right) / 2.0 + room * fall.between(-1.0, 1.0)).find(|aside| patch.holds(patch.middle + up * foot + across * *aside, lower * 0.8) && patch.holds(patch.middle + up * at_table + across * *aside, table) && (bank == 0.0 || patch.holds(patch.middle + up * at_upper + across * *aside, clear(tall)))).unwrap_or((left + right) / 2.0);
     let on = |along: f64, aside: f64| patch.middle + up * along + across * aside;
     let (pool, tarn) = (on(foot, aside), on(at_upper, aside));
+    if bank > 0.0 {
+        tall = tall.min(((patch.room(tarn) - upper) / bank - tilt - super::KNEE).max(water + 6.0));
+    }
     // the tilt first, under everything: a broad hill beyond the high edge
-    touches.push(Touch { at: on(high + 0.2 * (high - low), (left + right) / 2.0), range: 1.2 * (high - low), amount: (0.05 * u).clamp(3.0, 8.0), sharp: false });
+    touches.push(Touch { at: on(high + 0.2 * (high - low), (left + right) / 2.0), range: 1.2 * (high - low), amount: tilt, sharp: false });
     touches.push(Touch { at: on(at_table, aside), range: table, amount: tall, sharp: true });
     touches.push(Touch { at: tarn, range: upper, amount: -(water + 3.0 + fall.between(0.0, 2.0)), sharp: false });
     // (deep for its width: water stands where the hollow is more than a cell under the level, and a shallow bowl is a wide ring of sand round a puddle)
