@@ -355,6 +355,7 @@ pub fn run_form(launch: launch::Launch) {
     let mut carried_at: Option<(u16, egui::Pos2)> = None;
     let mut dragging: Option<Handle> = None;
     let mut shown_handles: Vec<(Handle, DVec3)> = Vec::new();
+    let mut shown_eye = (Vec3::zero(), Vec3::zero());
     let mut first = true;
     let mut shown_scene = state.scene;
     // for each shape's mesh, which of the workspace's forms each of its
@@ -968,12 +969,23 @@ pub fn run_form(launch: launch::Launch) {
             }
         }
         let handles = if state.show_dots { state.handles() } else { Vec::new() };
-        if handles != shown_handles || first {
+        // (a placed brick's side dots are kept a few pixels across, so they are drawn again when the camera moves or turns)
+        let faced = handles.iter().any(|(h, _)| matches!(h, Handle::Face(_)));
+        if handles != shown_handles || first || (faced && (camera.position(), camera.view_direction()) != shown_eye) {
+            shown_eye = (camera.position(), camera.view_direction());
             let mut instances = Instances::default();
             let mut colours = Vec::new();
             for (handle, at) in &handles {
-                // (a placed brick's side dots smaller: on a brick 2 microbricks across, six dots of the usual size hid the brick under them)
-                let size = if matches!(handle, Handle::Face(_)) { 0.35 } else { 0.7 };
+                // A placed brick's side dots are smaller, and smaller again on a small face (see `State::face_dot`), but never
+                // under 3 points in radius, from how many pixels a cell spans where the dot is, so that one far off can still be grabbed.
+                let size = match handle {
+                    Handle::Face(side) => {
+                        let (from, to) = (camera.pixel_at_position(v(*at)), camera.pixel_at_position(v(*at) + camera.right_direction()));
+                        let cell = (to.x - from.x).hypot(to.y - from.y);
+                        state.face_dot(*side, 3.0 * frame.device_pixel_ratio as f64 / (cell as f64).max(1e-3)) as f32
+                    }
+                    _ => 0.7,
+                };
                 instances.transformations.push(Mat4::from_translation(v(*at)) * Mat4::from_scale(size));
                 colours.push(match handle {
                     Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => Srgba::new_opaque(250, 250, 250),

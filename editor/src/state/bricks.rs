@@ -39,6 +39,12 @@ use brickloft_core::bricks::{Brick, CATALOGUE};
 use brickloft_core::spec::{Form, Spec};
 use brickloft_core::DVec3;
 
+/// The radius of a placed brick's side dots, in cells, on a brick large
+/// enough to keep it: half that of the other dots, since on a brick 2
+/// microbricks across six dots of the usual size hid the brick under them.
+/// Smaller on a smaller face (see [`State::face_dot`]).
+pub const FACE_DOT: f64 = 0.35;
+
 /// A side of a brick being pulled by its dot: which brick and which
 /// side, the brick as it was when the pull began and that side's middle
 /// then, and the brick as the pull last left it.
@@ -619,6 +625,32 @@ impl State {
         sides
     }
 
+    /// How large the dot on side `side` of the brick picked is, as a radius
+    /// in cells: [`FACE_DOT`], or an eighth of the shorter side of the face
+    /// it is on where that is less, from a face 2.8 cells across down; but
+    /// not under `least`, which the view gives as a few pixels on the
+    /// screen (`lib.rs`), so that a dot far off can still be grabbed. A
+    /// press is on a dot where the dot is drawn, so the dot is grabbed at
+    /// the size it is seen.
+    ///
+    /// The user, 2026-11-18: "Shrink the dots further on small bricks." A
+    /// dot sits in the middle of its face, so on screen the dot of a face
+    /// turned towards the eye lies off the brick's middle by half the side
+    /// times the sine of the angle between the eye's ray and the face's
+    /// normal. Seen from 12 degrees above level, the dots of a 2 by 2 by 2
+    /// microbrick at 0.35 covered its middle, and a press there to drag it
+    /// resized it (in a hidden editor, its size along x went from 2 to 1).
+    /// An eighth of the side leaves the middle clear until the eye is
+    /// within about 15 degrees of looking straight at a face; a quarter, a
+    /// dot half the side across, covers it within 30. No size clears it
+    /// when the eye looks straight at a face: the dot is then on the middle.
+    pub fn face_dot(&self, side: usize, least: f64) -> f64 {
+        let Some(&n) = self.selection().last() else { return FACE_DOT };
+        let (axis, ext) = ((side / 2).min(2), self.spec.bricks[n].ext());
+        let across = ext[(axis + 1) % 3].min(ext[(axis + 2) % 3]);
+        (across as f64 / 8.0).max(least).min(FACE_DOT)
+    }
+
     /// Pull side `side` of the brick being resized to where the cursor's
     /// ray passes its axis, in the steps the game resizes its asset by, as
     /// far as there is room. The side opposite stays where it is.
@@ -1023,6 +1055,36 @@ mod tests {
         state.selected = vec![0];
         state.turn_bricks(2, false).unwrap();
         assert_eq!(state.spec.bricks[0].ext(), [1, 6, 1]);
+    }
+
+    /// A side dot is an eighth of the shorter side of its face, held to the
+    /// usual size on a large brick and to the least the view asks for on a
+    /// small one: 2 by 2 by 2, a quarter of a cell; 4 across and more, as
+    /// it was; a beam 1 by 1, an eighth on every face; a slab 1 thick, an
+    /// eighth on its edges and the usual size on its top and bottom.
+    #[test]
+    fn side_dots_are_smaller_on_smaller_faces() {
+        let micro = Brick::new(find("PB_DefaultMicroBrick").unwrap(), [0, 0, 0], [255; 4]);
+        let mut state = holding(vec![micro]);
+        state.selected = vec![0];
+        assert_eq!(state.spec.bricks[0].size, [2, 2, 2], "the microbrick a drop makes");
+        assert!((0..6).all(|side| state.face_dot(side, 0.0) == 0.25));
+        // the least the view asks for, and never over the usual size
+        assert_eq!((state.face_dot(0, 0.3), state.face_dot(0, 2.0)), (0.3, FACE_DOT));
+        let mut state = holding(vec![Brick { size: [4, 6, 20], ..micro }]);
+        state.selected = vec![0];
+        assert!((0..6).all(|side| state.face_dot(side, 0.0) == FACE_DOT));
+        // a beam 12 long and 1 by 1: an eighth of a cell on each face, its ends too
+        let mut state = holding(vec![Brick { size: [12, 1, 1], ..micro }]);
+        state.selected = vec![0];
+        assert!((0..6).all(|side| state.face_dot(side, 0.0) == 0.125));
+        // a slab 12 by 12 and 1 thick: its top and bottom keep the usual size, its edges an eighth
+        let mut state = holding(vec![Brick { size: [12, 12, 1], ..micro }]);
+        state.selected = vec![0];
+        assert_eq!((0..6).map(|side| state.face_dot(side, 0.0)).collect::<Vec<_>>(), [0.125, 0.125, 0.125, 0.125, FACE_DOT, FACE_DOT]);
+        // nothing picked: the usual size
+        state.selected.clear();
+        assert_eq!(state.face_dot(0, 0.0), FACE_DOT);
     }
 
     /// The rules of each asset: a basic brick has no sides to pull and does
