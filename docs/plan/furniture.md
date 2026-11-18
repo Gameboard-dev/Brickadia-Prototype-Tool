@@ -121,6 +121,22 @@ size.
 > fit) has a default in `special::round_for`: a post is a pole; a seat,
 > foot or top is the fixed brick of exactly its size.
 
+### Addendum, phase 7 (2026-11-18)
+
+- The 1x1 round brick stands on a narrower foot and the 1x1 round plate
+  carries a smaller disc on top, as the user showed in the game. Their
+  proportions are LDraw's 3062b and 6141 (`special::FOOT`, `NARROW`,
+  `BODY`, `LIP`); the plate is `Piece::RoundPlate`. LDraw's 2x2 round brick
+  and plate are plain cylinders, so `B_2x2_Round` and `B_2x2F_Round` are
+  `Piece::RoundWide`, drawn as a pole is.
+- `B_2x2F_Octo` joins the octagonal plates.
+- The square plate, round plate and thin lattice (`BP_SquarePlate`,
+  `BP_RoundPlate`, `BP_LatticeThin`) are in the placer's catalogue, resized
+  across both ways a stud at a time, never in thickness. The round plate is
+  drawn as a disc, and the lattice as a thin plate until its pattern of
+  bars is known.
+- The palette offers one pole, resized along all three axes.
+
 ### 1.1 Research summary
 
 #### What the game offers
@@ -1611,6 +1627,38 @@ $`0.45 S`$ for Cone and Dome, $`0.55 S`$ for Irregular.
 ---
 
 ## Part 7. Prefab paste and the missing-brick registry
+
+> **Done on 2026-11-18** (phase 7, branch `placer`), with the brick placer
+> the user asked for the same day. What was built differs from this design
+> in these ways.
+>
+> - A pasted prefab is a Bricks form (`Form::Bricks`), not `Form::Pasted`:
+>   the form the placer places single bricks in, so that a paste is edited
+>   brick by brick (question 4, settled by the placer). Its bricks are kept
+>   in the save and on the clipboard as one line of text
+>   (`brickloft_core::bricks::text`), not as a file in the imports folder.
+> - Bricks a unit off the grid are not dropped: each of the up to eight
+>   parities is a Bricks form of its own, a unit off the first, so that
+>   every brick keeps its place.
+> - Glass comes in as a colour with alpha (`glass::alpha_for`), which goes
+>   out as the same glass; metal, glow, translucent and hologram keep their
+>   material and intensity; what a brick stops and whether it is seen are
+>   kept.
+> - Box-shaped basic bricks (a brick or plate with studs on its side or one
+>   stud on top) are drawn as boxes of their size and written back as their
+>   own assets (question 2). The game's own brick and studded cube are not
+>   offered or drawn, at the user's choice: they are listed as missing.
+> - The list of missing names is `missing-bricks.txt` in the folder of
+>   this computer's settings (`places::device()`; question 1), in the
+>   format of 7.2. It is shown in the palette as the names left out of the
+>   last paste (question 3).
+> - Bricks on grids of their own are counted and not read. A prefab of the
+>   editor's own still pastes as its forms.
+>
+> Each of the user's prefabs in `New Examples` and `New Bricks` pastes and
+> copies back with every drawable brick the same in asset, size, turn,
+> place, colour, material and intensity (the example `bricks_picture paste`
+> checks it).
 
 ### 7.1 Research summary
 

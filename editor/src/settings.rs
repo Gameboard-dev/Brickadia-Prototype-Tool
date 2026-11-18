@@ -140,7 +140,7 @@ fn write(text: &str) -> Result<(), String> {
 /// readable). Apart from `read` so that a test can give it a folder of its
 /// own.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_from(path: &std::path::Path) -> Result<Option<String>, String> {
+pub(crate) fn read_from(path: &std::path::Path) -> Result<Option<String>, String> {
     use std::io::Read;
     let opened = match std::fs::File::open(path) {
         Ok(opened) => opened,
@@ -161,7 +161,7 @@ fn read_from(path: &std::path::Path) -> Result<Option<String>, String> {
 /// and not half of a new one. (`rename` replaces the file it is moved onto,
 /// on Windows as elsewhere: https://doc.rust-lang.org/std/fs/fn.rename.html)
 #[cfg(not(target_arch = "wasm32"))]
-fn write_to(path: &std::path::Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_to(path: &std::path::Path, text: &str) -> Result<(), String> {
     let folder = path.parent().ok_or("the settings file has no folder")?;
     std::fs::create_dir_all(folder).map_err(|e| format!("could not make {}: {e}", folder.display()))?;
     let fresh = path.with_extension("new");

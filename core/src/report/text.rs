@@ -129,6 +129,10 @@ pub fn spec_text(spec: &Spec) -> String {
     if let Some(glass) = &spec.glass {
         line("glass", fields::write(glass));
     }
+    // (a Bricks form's bricks, on one line: written only for one, as glass is)
+    if spec.form == Form::Bricks {
+        line("bricks", crate::bricks::text(&spec.bricks));
+    }
     s
 }
 
@@ -263,6 +267,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "maze" => spec.maze = fields::read(value, line)?,
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
             "import" => spec.import = fields::read(value, line)?,
+            "bricks" => spec.bricks = std::sync::Arc::new(crate::bricks::read(value).map_err(|why| ReadError::Bricks { line, why })?),
             "stones" => spec.stones = if value == "none" { None } else { Some(fields::read(value, line)?) },
             "glass" => spec.glass = if value == "none" { None } else { Some(fields::read(value, line)?) },
             _ => return Err(ReadError::UnknownKey { line, key: key.to_string() }),
@@ -379,7 +384,10 @@ mosaic = {values}
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
+                bricks: Default::default(),
             },
+            // a Bricks form, its bricks on one line
+            Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
             // a lawn, the one form with added points: the touches of its brush, sharp, flattening and lowering
             Spec { form: Form::Landscape, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), grass: crate::grass::Grass { raised: true, cliffs: 3, facing: 0, ..Default::default() }, pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
@@ -571,6 +579,8 @@ stones = 6.5,1.5,0.25,99
             stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
             // (a version-2 save has no glass, and a form with none writes no line for it)
             glass: None,
+            // (nor bricks, but for a Bricks form)
+            bricks: Default::default(),
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
         assert_eq!(spec_text(&spec), text);

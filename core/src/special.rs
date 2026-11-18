@@ -40,7 +40,7 @@
 //! |---|---|---|
 //! | [`Piece::Pole`] | `PB_DefaultPole` | any: x and y across (they may differ), z along |
 //! | [`Piece::Round`] | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | 5 or 10 across, 6 tall or a plate 2 |
-//! | [`Piece::Octo`] | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo` | cubes of 5 and 10, a plate 5 by 5 by 2 |
+//! | [`Piece::Octo`] | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo`, `B_2x2F_Octo` | cubes of 5 and 10, plates 5 by 5 and 10 by 10, 2 tall |
 //! | [`Piece::Elbow`] | `B_1x_Octo_90Deg`, `B_2x_Octo_90Deg` | cubes of 5 and 10 |
 //! | [`Piece::Tee`] | `B_1x_Octo_T`, `B_2x_Octo_T` | cubes of 5 and 10 |
 //! | [`Piece::Converter`] | `B_2x2F_Octo_Converter_Inv` | 10 by 10 by 2 |
@@ -64,6 +64,28 @@
 //! to go from the octagon at its foot to the full square at its top.
 //! Those four are the guesses here, and each is one entry of
 //! [`Profile::inside`] to change.
+//!
+//! The 1x1 round brick and plate are not plain cylinders. The user
+//! pointed out (2026-11-18), with pictures from the game, that "the 1x1
+//! Round brick has an indent at the bottom, and the 1x1f round has a lip
+//! at the top, like the LEGO equivalents". Their proportions are those of
+//! the LEGO parts as the LDraw parts library models them
+//! (https://library.ldraw.org, parts under CC BY 2.0), at a cell to 4 LDraw
+//! units (a stud is 20 units and 5 cells):
+//!
+//! - the brick, LDraw's 3062b (Brick 1 x 1 Round), stands on a band 16
+//!   units across and 5 of its 24 tall, under the full 20 across: [`FOOT`]
+//!   of its height and [`NARROW`] of its width;
+//! - the plate, LDraw's 6141 (Plate 1 x 1 Round, which 4073 now names),
+//!   carries a stud 12 units across, [`LIP`] of its width. The game's
+//!   plate holds the stud inside its box of 2 cells, so the disc is the
+//!   lower half of the box ([`BODY`]) and the stud the upper, as the
+//!   user's picture of it shows.
+//!
+//! The 2x2 round brick and plate are plain cylinders, a piece of their own
+//! ([`Piece::RoundWide`]): LDraw's 6143 (Brick 2 x 2 Round) runs the full
+//! width to its foot, and its 4032 (Plate 2 x 2 Round) is a plain disc,
+//! its four studs above its box.
 
 use crate::shapes::{compose, CellBrick, ORIENT};
 use std::sync::OnceLock;
@@ -88,9 +110,22 @@ pub enum Piece {
     RoundHalf,
     /// the resizable rounded microbrick that is a quarter of an ellipse across
     RoundCorner,
+    /// a fixed round plate: a disc with a smaller one on top of it
+    RoundPlate,
+    /// a fixed 2x2 round brick or plate: a plain cylinder
+    RoundWide,
 }
 
-pub const PIECES: [Piece; 8] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner];
+pub const PIECES: [Piece; 10] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner, Piece::RoundPlate, Piece::RoundWide];
+
+/// How much of a round brick's height its narrower foot is, and how much
+/// of its width; how much of a round plate's height is its disc, and how
+/// much of its width the lip on top of the disc is. (See the module's notes.)
+// (FOOT is on no point where `tables` samples a shape, (k + 1/2) / 9, where rounding could tell a shape from its mirror image; BODY is on one exactly, 4.5 / 9, which a mirror image meets at the same value)
+pub const FOOT: f64 = 5.0 / 24.0;
+pub const NARROW: f64 = 16.0 / 20.0;
+pub const BODY: f64 = 0.5;
+pub const LIP: f64 = 12.0 / 20.0;
 
 /// The shape a piece is, in its own frame. Two pieces may be one shape: a
 /// pole and a round brick are both a cylinder, and are drawn alike.
@@ -104,9 +139,13 @@ pub enum Profile {
     Converter,
     Half,
     Corner,
+    /// a cylinder on a narrower foot: a round brick
+    Footed,
+    /// a disc with a narrower disc on top: a round plate
+    Lipped,
 }
 
-pub const PROFILES: [Profile; 7] = [Profile::Cylinder, Profile::Octagon, Profile::Elbow, Profile::Tee, Profile::Converter, Profile::Half, Profile::Corner];
+pub const PROFILES: [Profile; 9] = [Profile::Cylinder, Profile::Octagon, Profile::Elbow, Profile::Tee, Profile::Converter, Profile::Half, Profile::Corner, Profile::Footed, Profile::Lipped];
 
 /// How far the diagonal flats of a regular octagon in a square from -1 to
 /// 1 each way are from its middle, as |x| + |y|: its corners are at
@@ -117,7 +156,9 @@ pub const OCTAGON: f64 = std::f64::consts::SQRT_2;
 impl Piece {
     pub fn profile(self) -> Profile {
         match self {
-            Piece::Pole | Piece::Round => Profile::Cylinder,
+            Piece::Pole | Piece::RoundWide => Profile::Cylinder,
+            Piece::Round => Profile::Footed,
+            Piece::RoundPlate => Profile::Lipped,
             Piece::Octo => Profile::Octagon,
             Piece::Elbow => Profile::Elbow,
             Piece::Tee => Profile::Tee,
@@ -138,6 +179,8 @@ impl Piece {
             Piece::Converter => "octagonal converter",
             Piece::RoundHalf => "rounded half",
             Piece::RoundCorner => "rounded corner",
+            Piece::RoundPlate => "round plate",
+            Piece::RoundWide => "2x2 round brick",
         }
     }
 }
@@ -169,6 +212,8 @@ impl Profile {
             Profile::Converter => a.abs() <= 1.0 && b.abs() <= 1.0 && a.abs() + b.abs() <= OCTAGON + (2.0 - OCTAGON) * z,
             Profile::Half => x * x + b * b <= 1.0,
             Profile::Corner => x * x + y * y <= 1.0,
+            Profile::Footed => a * a + b * b <= if z < FOOT { NARROW * NARROW } else { 1.0 },
+            Profile::Lipped => a * a + b * b <= if z < BODY { 1.0 } else { LIP * LIP },
         }
     }
 
@@ -179,6 +224,8 @@ impl Profile {
         match self {
             // a circle, half of one in a box half as deep, and a quarter in a box a quarter the size
             Profile::Cylinder | Profile::Half | Profile::Corner => std::f64::consts::FRAC_PI_4,
+            Profile::Footed => std::f64::consts::FRAC_PI_4 * (FOOT * NARROW * NARROW + 1.0 - FOOT),
+            Profile::Lipped => std::f64::consts::FRAC_PI_4 * (BODY + (1.0 - BODY) * LIP * LIP),
             // a mitred bend is the octagon all along its two arms: what the bend leaves out on one side of the mitre it puts in on the other
             Profile::Octagon | Profile::Elbow => 1.0 - cut / 2.0,
             // the corners cut shrink to nothing at its top as (1 - z) squared, whose mean is a third
@@ -227,15 +274,16 @@ const fn fixed(name: &'static str, piece: Piece, size: [i32; 3]) -> Asset {
 }
 
 /// Every brick of this module the editor writes, and reads back.
-pub const ASSETS: [Asset; 15] = [
+pub const ASSETS: [Asset; 16] = [
     Asset { name: "PB_DefaultPole", piece: Piece::Pole, size: None },
     fixed("B_1x1_Round", Piece::Round, [5, 5, 6]),
-    fixed("B_1x1F_Round", Piece::Round, [5, 5, 2]),
-    fixed("B_2x2_Round", Piece::Round, [10, 10, 6]),
-    fixed("B_2x2F_Round", Piece::Round, [10, 10, 2]),
+    fixed("B_1x1F_Round", Piece::RoundPlate, [5, 5, 2]),
+    fixed("B_2x2_Round", Piece::RoundWide, [10, 10, 6]),
+    fixed("B_2x2F_Round", Piece::RoundWide, [10, 10, 2]),
     fixed("B_1x_Octo", Piece::Octo, [5, 5, 5]),
     fixed("B_2x_Octo", Piece::Octo, [10, 10, 10]),
     fixed("B_1x1F_Octo", Piece::Octo, [5, 5, 2]),
+    fixed("B_2x2F_Octo", Piece::Octo, [10, 10, 2]),
     fixed("B_1x_Octo_90Deg", Piece::Elbow, [5, 5, 5]),
     fixed("B_2x_Octo_90Deg", Piece::Elbow, [10, 10, 10]),
     fixed("B_1x_Octo_T", Piece::Tee, [5, 5, 5]),
@@ -260,8 +308,11 @@ pub const ALONG: [u8; 3] = [3, 8, crate::shapes::UPRIGHT];
 /// seat, a foot or a top that is a round slab (`!post`) is the fixed round
 /// brick or plate where one is exactly its size, and a pole otherwise.
 pub fn round_for(ext: [i32; 3], post: bool) -> Piece {
-    let round = Special::new(Piece::Round, crate::shapes::UPRIGHT);
-    if !post && round.asset(ext).is_some() { Piece::Round } else { Piece::Pole }
+    let fits = |piece: Piece| Special::new(piece, crate::shapes::UPRIGHT).asset(ext).is_some();
+    match [Piece::Round, Piece::RoundPlate, Piece::RoundWide].into_iter().find(|p| !post && fits(*p)) {
+        Some(piece) => piece,
+        None => Piece::Pole,
+    }
 }
 
 /// The upright orientation that turns a rounded corner (or half) so that
@@ -412,6 +463,9 @@ impl Special {
             }
             Profile::Half => ellipse(0, 1, [0.0, 0.5], [1.0, 0.5]).max(slab(0, 0.0, 1.0)).max(slab(2, 0.0, 1.0)),
             Profile::Corner => ellipse(0, 1, [0.0, 0.0], [1.0, 1.0]).max(slab(0, 0.0, 1.0)).max(slab(1, 0.0, 1.0)).max(slab(2, 0.0, 1.0)),
+            // (two cylinders one on the other, the nearer of them)
+            Profile::Footed => ellipse(0, 1, [0.5, 0.5], [0.5 * NARROW, 0.5 * NARROW]).max(slab(2, 0.0, FOOT)).min(ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, FOOT, 1.0))),
+            Profile::Lipped => ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, 0.0, BODY)).min(ellipse(0, 1, [0.5, 0.5], [0.5 * LIP, 0.5 * LIP]).max(slab(2, BODY, 1.0))),
         }
     }
 
@@ -459,7 +513,7 @@ pub const LEVELS: usize = 3;
 /// half of one whose radius is the larger of twice its depth and its width.
 fn detail(profile: Profile, [x, y, _]: [i32; 3]) -> usize {
     let radius = match profile {
-        Profile::Cylinder => x.max(y),
+        Profile::Cylinder | Profile::Footed | Profile::Lipped => x.max(y),
         Profile::Half => (2 * x).max(y),
         Profile::Corner => 2 * x.max(y),
         _ => return 0,
@@ -505,9 +559,9 @@ struct Tables {
     /// each distinct shape: its profile, and the first orientation that gives it
     looks: Vec<(Profile, u8)>,
     /// by profile and orientation, which of `looks`
-    look: [[u8; 24]; 7],
+    look: [[u8; 24]; 9],
     /// by profile, orientation and axis, the orientation of the mirror image
-    mirror: [[[u8; 3]; 24]; 7],
+    mirror: [[[u8; 3]; 24]; 9],
 }
 
 /// The points a shape is told apart by: the middles of a grid of 9 each
@@ -525,8 +579,8 @@ fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
         let mut looks = Vec::new();
-        let mut look = [[0u8; 24]; 7];
-        let mut mirror = [[[0u8; 3]; 24]; 7];
+        let mut look = [[0u8; 24]; 9];
+        let mut mirror = [[[0u8; 3]; 24]; 9];
         for profile in PROFILES {
             let shapes: Vec<Vec<bool>> = (0..24u8).map(|o| samples(|t| profile.inside(local(o, t)))).collect();
             for o in 0..24 {
@@ -573,14 +627,14 @@ mod tests {
     #[test]
     fn each_asset_is_found_at_its_own_size_and_turned() {
         let up = |piece| Special::new(piece, UPRIGHT);
-        assert_eq!(up(Piece::Round).asset([10, 10, 2]).unwrap().name, "B_2x2F_Round");
+        assert_eq!(up(Piece::RoundWide).asset([10, 10, 2]).unwrap().name, "B_2x2F_Round");
         assert_eq!(up(Piece::Round).asset([5, 5, 6]).unwrap().name, "B_1x1_Round");
         assert!(up(Piece::Round).asset([6, 6, 2]).is_none() && up(Piece::Octo).asset([5, 5, 6]).is_none());
         assert_eq!(up(Piece::Octo).asset([5, 5, 2]).unwrap().name, "B_1x1F_Octo");
         assert_eq!(up(Piece::Pole).asset([3, 3, 40]).unwrap().name, "PB_DefaultPole");
         // a round plate on its side along x is 2 along x and 10 across
-        assert_eq!(Special::new(Piece::Round, ALONG[0]).asset([2, 10, 10]).unwrap().name, "B_2x2F_Round");
-        assert!(Special::new(Piece::Round, ALONG[0]).asset([10, 10, 2]).is_none());
+        assert_eq!(Special::new(Piece::RoundWide, ALONG[0]).asset([2, 10, 10]).unwrap().name, "B_2x2F_Round");
+        assert!(Special::new(Piece::RoundWide, ALONG[0]).asset([10, 10, 2]).is_none());
         // a pole along each axis has its own z along it
         for axis in 0..3 {
             let mut ext = [4, 4, 4];
@@ -604,6 +658,7 @@ mod tests {
             "B_1x_Octo" | "B_1x_Octo_90Deg" | "B_1x_Octo_T" => [5, 5, 5],
             "B_2x_Octo" | "B_2x_Octo_90Deg" | "B_2x_Octo_T" => [10, 10, 10],
             "B_1x1F_Octo" => [5, 5, 2],
+            "B_2x2F_Octo" => [10, 10, 2],
             "B_2x2F_Octo_Converter_Inv" => [10, 10, 2],
             _ => return None,
         })
@@ -683,22 +738,25 @@ mod tests {
         }
     }
 
-    /// Looks: one for every distinct shape in the world, the same for a
-    /// pole and a round brick at the same turn, and a pole's detail grows
-    /// with its size as the game's does.
+    /// Looks: one for every distinct shape in the world, a round brick's
+    /// and a round plate's not a pole's (the brick stands on a narrower
+    /// foot, the plate has a lip), and a pole's detail grows with its size
+    /// as the game's does.
     #[test]
     fn looks_tell_shapes_apart_and_share_them_where_alike() {
         let n = |profile: Profile| tables().looks.iter().filter(|l| l.0 == profile).count();
         // a cylinder or an octagonal rod lies along one of three axes; the
         // half and the corner have their curve one of four ways about one
         // of three; the elbow's two arms and the T's branch are on twelve
-        // pairs of faces; the converter has six faces to stand its octagon on
-        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12]);
-        assert_eq!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 6]));
+        // pairs of faces; the converter has six faces to stand its octagon
+        // on, and the round brick and plate six ways to stand
+        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6]);
+        assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 6]));
+        assert_ne!(Special::new(Piece::RoundPlate, UPRIGHT).look([5, 5, 2]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 2]));
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Pole, ALONG[0]).look([6, 5, 5]));
         let level = |ext| look_of(Special::new(Piece::Pole, UPRIGHT).look(ext).unwrap()).unwrap().2;
         assert_eq!([level([2, 2, 9]), level([4, 4, 9]), level([5, 5, 9]), level([40, 40, 2])], [0, 1, 2, 2]);
-        assert_eq!(looks().len(), crate::shapes::all_masks().len() + 60 * LEVELS);
+        assert_eq!(looks().len(), crate::shapes::all_masks().len() + 72 * LEVELS);
         assert_eq!(look(&CellBrick { mask: CUBE, special: Special::NONE, min: [0; 3], ext: [1; 3] }), CUBE as u16);
     }
 }

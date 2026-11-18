@@ -97,9 +97,20 @@ file, the entry is a server of type `http` with the URL above.
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
+| `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |
+| `list_bricks` | Lists a Bricks form's bricks by number: asset, orientation, low corner, size, colour, material. |
+| `place_brick` | Puts one brick into a Bricks form at a given place, size, turn and colour. |
+| `move_bricks` | Moves bricks of a Bricks form by whole microbricks. |
+| `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
+| `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
+| `delete_bricks` | Takes bricks out of a Bricks form. |
+
+The brick tools refuse a change whole, saying why, if it would overlap a
+brick on the form's grid or make a size the game has not got of an asset.
 
 The tools that only ask (`get_workspace`, `take_screenshot`,
-`measure_between`, `get_camera` and `list_meshes`) carry MCP's
+`measure_between`, `get_camera`, `list_meshes`, `list_brick_assets` and
+`list_bricks`) carry MCP's
 [`readOnlyHint`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
 annotation. The editor reads the same mark: it says over the view what
 Claude did with every other tool, and nothing for these.

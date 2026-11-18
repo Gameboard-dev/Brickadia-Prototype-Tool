@@ -14,19 +14,15 @@ use brickloft_core::orient::{Models, Solver};
 use brickloft_core::shapes::Kind;
 use brdb::{BString, Brick, BrickSize, BrickType, Collision, Color, Direction, Rotation, World};
 
-/// The game's brick asset for each shape.
-const fn asset(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Cube => "PB_DefaultMicroBrick",
-        Kind::Ramp => "PB_DefaultMicroWedge",
-        Kind::Tet => "PB_DefaultMicroWedgeTriangleCorner",
-        Kind::Cut => "PB_DefaultMicroWedgeOuterCorner",
-        Kind::Hip => "PB_DefaultMicroWedgeCorner",
-        Kind::Inner => "PB_DefaultMicroWedgeInnerCorner",
-        Kind::HalfOuter => "PB_DefaultMicroWedgeHalfOuterCorner",
-        Kind::HalfInner => "PB_DefaultMicroWedgeHalfInnerCorner",
-        Kind::HalfInnerInv => "PB_DefaultMicroWedgeHalfInnerCornerInverted",
-    }
+mod pasted;
+use pasted::placed_brick;
+pub use pasted::{bricks_of, foreign, seen, Pasted};
+
+/// The game's brick asset for each shape: the catalogue's (see
+/// `brickloft_core::bricks::CATALOGUE`), where every brick the editor
+/// draws is named once.
+fn asset(kind: Kind) -> &'static str {
+    brickloft_core::bricks::micro_asset(kind).name
 }
 
 /// What a brick with no colour of its own gets in a file, which has no
@@ -54,20 +50,32 @@ pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
     // (asked once of each form, not once of each brick: a plant is grown again to answer)
     let stuffs: Vec<Box<dyn Fn(&brickloft_core::shapes::CellBrick) -> Stuff>> = forms.iter().map(|f| stuff_of(&f.0)).collect();
     let stuff = |form: usize, cell: &brickloft_core::shapes::CellBrick| stuffs.get(form).map_or(Stuff::Solid, |of| of(cell));
-    let mut own: std::collections::BTreeMap<u32, Vec<&Painted>> = std::collections::BTreeMap::new();
-    for brick in bricks {
-        let (cell, colour, form, place) = brick;
-        match forms.get(*form).filter(|f| crate::state::on_own_grid(&f.0)) {
-            Some(form) => own.entry(form.0.on_grid).or_default().push(brick),
-            None => world.bricks.push(brick_for(&solver, cell, *colour, *place, stuff(*form, cell))?),
+    // each grid at an angle, with the spec of a form on it, for where it is
+    let mut own: std::collections::BTreeMap<u32, (Vec<Brick>, &brickloft_core::spec::Spec)> = std::collections::BTreeMap::new();
+    for (cell, colour, form, place) in bricks {
+        let placed = forms.get(*form).map(|f| &f.0);
+        // (a Bricks form's bricks are written from the form itself, below: each as the asset, size and turn it was given)
+        if placed.is_some_and(|spec| spec.form == brickloft_core::spec::Form::Bricks) {
+            continue;
+        }
+        let brick = brick_for(&solver, cell, *colour, *place, stuff(*form, cell))?;
+        match placed.filter(|spec| crate::state::on_own_grid(spec)) {
+            Some(spec) => own.entry(spec.on_grid).or_insert_with(|| (Vec::new(), spec)).0.push(brick),
+            None => world.bricks.push(brick),
+        }
+    }
+    for (spec, _, place) in forms.iter().filter(|f| f.0.form == brickloft_core::spec::Form::Bricks) {
+        let written = spec.bricks.iter().map(|b| placed_brick(b, *place));
+        if crate::state::on_own_grid(spec) {
+            own.entry(spec.on_grid).or_insert_with(|| (Vec::new(), spec)).0.extend(written);
+        } else {
+            world.bricks.extend(written);
         }
     }
     if !own.is_empty() {
         world.register_all_components();
     }
-    for bricks in own.into_values() {
-        let on_grid: Vec<Brick> = bricks.iter().map(|(cell, colour, form, place)| brick_for(&solver, cell, *colour, *place, stuff(*form, cell))).collect::<Result<_, _>>()?;
-        let spec = &forms[bricks[0].2].0;
+    for (on_grid, spec) in own.into_values() {
         let [x, y, z, w] = spec.grid.map(|v| v as f32);
         // where the grid is, in units, of which there are two to a cell
         let at = spec.grid_at.map(|v| (v * 2.0) as f32);
@@ -432,7 +440,8 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Placed>, String> {
     use brdb::{Brz, IntoReader};
     let file = Brz::read_slice(bytes).map_err(|e| format!("it is not a .brz file the editor can read ({e})"))?.into_reader();
     let data = file.global_data().map_err(|e| format!("its list of bricks cannot be read ({e})"))?;
-    let ours: Vec<&str> = brickloft_core::shapes::KINDS.map(asset).into_iter().chain(brickloft_core::special::ASSETS.iter().map(|a| a.name)).collect();
+    // (every brick the editor draws: a Bricks form may hold any of them)
+    let ours: Vec<&str> = brickloft_core::bricks::CATALOGUE.iter().map(|a| a.name).collect();
     let mut foreign: Vec<&str> = data.basic_brick_asset_names.iter().chain(&data.procedural_brick_asset_names).map(String::as_str).filter(|name| !ours.contains(name)).collect();
     if !foreign.is_empty() {
         let more = foreign.len().saturating_sub(6);
@@ -446,6 +455,34 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Placed>, String> {
         return Err("it was not copied from this editor. Its bricks are all microbricks, but it carries no forms, and bricks alone cannot be turned back into a form to edit.".into());
     }
     Ok(forms)
+}
+
+/// The forms in a .brz file's bytes: this editor's forms if it was copied
+/// from the editor, or else its bricks as Bricks forms, with what was left
+/// out (see [`foreign`]). The paste of a prefab made in the game.
+pub fn read_any(bytes: &[u8]) -> Result<(Vec<Placed>, Option<Pasted>), String> {
+    use brdb::{Brz, IntoReader};
+    let file = Brz::read_slice(bytes).map_err(|e| format!("it is not a .brz file the editor can read ({e})"))?.into_reader();
+    let ours = file.bundle_json().ok().and_then(|bundle| forms_in(&bundle.description).ok()).is_some_and(|forms| !forms.is_empty());
+    if ours {
+        return read(bytes).map(|forms| (forms, None));
+    }
+    let (forms, pasted) = foreign(bytes)?;
+    if forms.is_empty() {
+        return Err(pasted.message(0).replacen("Pasted 0 bricks.", "there is no brick in it the editor can draw.", 1));
+    }
+    Ok((forms, Some(pasted)))
+}
+
+/// [`read_any`], of a file on disk.
+pub fn read_any_file(path: &std::path::Path) -> Result<(Vec<Placed>, Option<Pasted>), String> {
+    let name = path.display();
+    let size = std::fs::metadata(path).map_err(|e| format!("{name} cannot be read: {e}"))?.len();
+    if size > MAX_FILE {
+        return Err(format!("{name} is {size} bytes, more than a paste will read"));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{name} cannot be read: {e}"))?;
+    read_any(&bytes).map_err(|e| format!("{name} cannot be pasted: {e}"))
 }
 
 /// The forms in a .brz file on disk, to paste.
@@ -778,11 +815,11 @@ mod tests {
         assert_eq!(read(&bytes).unwrap(), forms);
         // a file with any other brick in it is refused by name
         let mut other = World::new();
-        other.bricks.push(Brick { asset: BrickType::Procedural { asset: BString::str("PB_DefaultBrick"), size: BrickSize { x: 5, y: 5, z: 2 } }, ..Default::default() });
+        other.bricks.push(Brick { asset: BrickType::Procedural { asset: BString::str("PB_Spike"), size: BrickSize { x: 5, y: 5, z: 2 } }, ..Default::default() });
         other.bricks.push(Brick { asset: BrickType::str("B_4x4_Round"), ..Default::default() });
         other.meta.bundle.description = describe(&forms);
         let refused = read(&other.to_brz_vec().unwrap()).unwrap_err();
-        assert!(refused.contains("PB_DefaultBrick") && refused.contains("B_4x4_Round"), "{refused}");
+        assert!(refused.contains("PB_Spike") && refused.contains("B_4x4_Round"), "{refused}");
         // microbricks from somewhere else carry no forms
         let mut bare = prefab(&bricks, &[]).unwrap();
         bare.meta.bundle.description = "a build".into();

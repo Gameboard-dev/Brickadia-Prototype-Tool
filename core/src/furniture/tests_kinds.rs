@@ -449,7 +449,7 @@ fn a_bar_stool_is_a_round_seat_on_a_pole_or_legs() {
     assert!(below(&pedestal).is_disjoint(&below(&legs)));
     assert_eq!(legs.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole) && b.min[2] == 0).count(), 4, "four round legs");
     let backed = stool(1, true);
-    assert!(backed.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Round)).all(|b| high(b)[2] < 19) && backed.bricks.iter().any(|b| high(b)[2] == 19));
+    assert!(backed.bricks.iter().filter(|b| matches!(b.special.piece(), Some(Piece::Round | Piece::RoundPlate | Piece::RoundWide))).all(|b| high(b)[2] < 19) && backed.bricks.iter().any(|b| high(b)[2] == 19));
 }
 
 /// Where a piece is round it is the game's round brick: a coffee table's

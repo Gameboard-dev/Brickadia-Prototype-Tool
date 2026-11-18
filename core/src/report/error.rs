@@ -73,6 +73,9 @@ pub enum ReadError {
     /// which is the Landscape form, and the like. `now` says where it is,
     /// so that a tool that sends the old word is told what to send.
     Moved { line: usize, setting: &'static str, word: String, now: &'static str },
+    /// A Bricks form's `bricks` line that cannot be read: `why` says which
+    /// brick and what is wrong with it (see `crate::bricks::read`).
+    Bricks { line: usize, why: String },
 }
 
 impl ReadError {
@@ -90,7 +93,8 @@ impl ReadError {
             | ReadError::OutOfRange { line, .. }
             | ReadError::NotOneOf { line, .. }
             | ReadError::Mesh { line, .. }
-            | ReadError::Moved { line, .. } => Some(*line),
+            | ReadError::Moved { line, .. }
+            | ReadError::Bricks { line, .. } => Some(*line),
             ReadError::TooMany { .. } => None,
         }
     }
@@ -115,6 +119,7 @@ impl fmt::Display for ReadError {
         let place = |setting: &str, field: &str| if field.is_empty() || field == setting { setting.to_string() } else { format!("{setting}, its {field}") };
         match self {
             ReadError::NotKeyValue { text, .. } => write!(f, "expected `key = value`, not `{text}`"),
+            ReadError::Bricks { why, .. } => write!(f, "bricks: {why}"),
             ReadError::UnknownKey { key, .. } => write!(f, "unknown key `{key}`: no form has such a setting"),
             ReadError::UnknownWord { setting, field, word, words, .. } => {
                 let what = if field == setting { field.to_string() } else { format!("{field} in `{setting}`") };

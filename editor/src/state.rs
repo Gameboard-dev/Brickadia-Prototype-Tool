@@ -8,6 +8,9 @@ use brickloft_core::shapes::CellBrick;
 use brickloft_core::spec::{build, snap, Built, Form, Spec};
 use brickloft_core::DVec3;
 
+mod bricks;
+pub use bricks::BrickMode;
+
 /// A form as the menu has it.
 ///
 /// The menu's entries were places in a list of names, `usize` constants
@@ -42,12 +45,15 @@ pub enum Menu {
     Furniture,
     Maze,
     Imported,
+    /// Game bricks placed one at a time from the palette, or pasted from
+    /// the game (see `brickloft_core::bricks`)
+    Bricks,
 }
 
 impl Menu {
     /// The entries of the Form list, in its order. (Plant, then Furniture
     /// and the Maze after it, as they were asked for.)
-    pub const OFFERED: [Menu; 11] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze];
+    pub const OFFERED: [Menu; 12] = [Menu::Arch, Menu::Circle, Menu::Spline, Menu::Sphere, Menu::Revolve, Menu::Pyramid, Menu::Cube, Menu::Plant, Menu::Landscape, Menu::Furniture, Menu::Maze, Menu::Bricks];
 
     /// What the menu and the workspace's list call it.
     pub fn name(self) -> &'static str {
@@ -64,6 +70,7 @@ impl Menu {
             Menu::Furniture => "Furniture",
             Menu::Maze => "Maze",
             Menu::Imported => "Imported",
+            Menu::Bricks => "Bricks",
         }
     }
 
@@ -85,6 +92,7 @@ impl Menu {
             Form::Furniture => Menu::Furniture,
             Form::Maze => Menu::Maze,
             Form::Imported => Menu::Imported,
+            Form::Bricks => Menu::Bricks,
         }
     }
 
@@ -95,7 +103,7 @@ impl Menu {
     /// best-fit search to tune, and each has colours of its own parts.
     pub fn laid_out(self) -> bool {
         match self {
-            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
+            Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => true,
             Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => false,
         }
     }
@@ -105,7 +113,7 @@ impl Menu {
     pub fn curve(self) -> bool {
         match self {
             Menu::Arch | Menu::Circle | Menu::Spline => true,
-            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
+            Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => false,
         }
     }
 
@@ -114,7 +122,7 @@ impl Menu {
     pub fn one_radius(self) -> bool {
         match self {
             Menu::Circle | Menu::Sphere | Menu::Pyramid => true,
-            Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => false,
+            Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => false,
         }
     }
 }
@@ -314,7 +322,8 @@ pub fn usual_points(form: Menu, radius: f64) -> (Vec<DVec3>, Vec<f64>) {
     match form {
         Menu::Arch => (vec![cell(-8.0, 0.0, 0.0), cell(8.0, 0.0, 0.0)], Vec::new()),
         // on the floor (a mesh's point is its foot: see `brickloft_core::mesh::Stood::new`)
-        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Maze | Menu::Imported => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
+        // (a Bricks form's point is not read: its bricks are where they are)
+        Menu::Circle | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Maze | Menu::Imported | Menu::Bricks => (vec![cell(0.0, 0.0, 0.0)], Vec::new()),
         // standing on the floor
         Menu::Cube => (vec![cell(0.0, 0.0, radius.floor())], Vec::new()),
         // Standing on the floor too. Its point is its middle, as a
@@ -405,7 +414,7 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
                 spec.fill = true;
             }
         }
-        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {}
+        Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Bricks => {}
     }
 }
 
@@ -425,6 +434,8 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
         Menu::Maze => pattern(maze_palettes(maze_texture(spec))[0].clone()),
         // (a mesh's own, if it has any)
         Menu::Imported => crate::import::paint_of(spec),
+        // (each brick has its own colour, and the paint is not read)
+        Menu::Bricks => None,
         Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => texture_of(form, spec).and_then(|texture| pattern(palette(texture).to_vec())),
     }
 }
@@ -462,6 +473,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
     let newly = |of: fn(&Spec) -> Option<usize>| of(now).is_some() && was.map_or(true, |was| of(was) != of(now));
     match form {
         Menu::Plant | Menu::Landscape | Menu::Furniture => new_form.then(|| usual_paint(form, now)).flatten(),
+        Menu::Bricks => None,
         Menu::Maze => (new_form || was.is_some_and(|was| crate::paint::maze_texture(was) != crate::paint::maze_texture(now))).then(|| usual_paint(form, now)).flatten(),
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
@@ -598,6 +610,11 @@ pub enum Handle {
     /// One side of a cube, which it moves in or out: 0 and 1 are its low
     /// and its high side along x, 2 and 3 along y, 4 and 5 along z.
     Side(usize),
+    /// the bricks picked in a Bricks form, moved together (see `state::bricks`)
+    Bricks,
+    /// One side of the brick being resized in a Bricks form, numbered as a
+    /// cube's sides are: shown only where the game resizes the brick.
+    Face(usize),
 }
 
 /// A build under way on another thread: what it is of, when it began, which
@@ -785,6 +802,20 @@ pub struct State {
     /// [`SMOOTH_BLEND`]). The user asked for joining to be the usual and
     /// stacking the asked-for (2026-11-18).
     pub stack: bool,
+    /// The bricks picked in a Bricks form being edited, by their number in
+    /// it, the one last picked last (it is the one resized). Not part of
+    /// the form: undo and a save leave it out, as they leave out which form
+    /// is picked.
+    pub selected: Vec<usize>,
+    /// whether dragging a picked brick moves it or pulls a side of it
+    pub brick_mode: BrickMode,
+    /// the colour bricks from the palette are placed in, and the picked are painted
+    pub brick_colour: crate::paint::Rgba,
+    /// a side of a brick being pulled: which brick, the brick as it was, and the side's middle then
+    resize_from: Option<(usize, brickloft_core::bricks::Brick, DVec3)>,
+    /// Bricks the last paste left out, by name, and the number of each:
+    /// shown in the panel until another paste (see `missing`).
+    pub left_out: Vec<(String, usize)>,
     /// the blend of the form being edited, and whether it is taken away
     /// from the forms it joins, when the view was last told of them: a
     /// change of either builds nothing (see `refresh`)
@@ -1023,6 +1054,11 @@ impl State {
             busy: false,
             lift: false,
             stack: false,
+            selected: Vec::new(),
+            brick_mode: BrickMode::Move,
+            brick_colour: crate::paint::UNPAINTED,
+            resize_from: None,
+            left_out: Vec::new(),
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
             moving: false,
@@ -1109,8 +1145,16 @@ impl State {
         let picked = self.picked();
         // each picked form's number among the picked
         let numbers: Vec<Option<usize>> = picked.iter().scan(0, |next, p| Some(p.then(|| std::mem::replace(next, *next + 1)))).collect();
-        let bricks = self.painted().into_iter().filter_map(|(cell, colour, form, place)| numbers[form].map(|n| (cell, colour, n, place))).collect();
-        let forms = self.forms().into_iter().zip(&picked).filter(|(_, p)| **p).map(|(f, _)| f).collect();
+        let mut bricks: Vec<Painted> = self.painted().into_iter().filter_map(|(cell, colour, form, place)| numbers[form].map(|n| (cell, colour, n, place))).collect();
+        let mut forms: Vec<Placed> = self.forms().into_iter().zip(&picked).filter(|(_, p)| **p).map(|(f, _)| f).collect();
+        // Bricks picked in a Bricks form are copied alone, without the rest of their form, to be pasted as a form of their own.
+        let chosen = self.selection();
+        if !chosen.is_empty() {
+            let all = &self.spec.bricks;
+            forms[0].0.bricks = std::sync::Arc::new(chosen.iter().map(|&n| all[n]).collect());
+            let mut n = 0;
+            bricks.retain(|b| b.2 != 0 || { n += 1; chosen.contains(&(n - 1)) });
+        }
         (bricks, forms)
     }
 
@@ -1158,8 +1202,8 @@ impl State {
     pub fn resize(&mut self, cells: f64) -> bool {
         let round = match self.form {
             Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => true,
-            // (a curve through points, or a profile, has no one size: its points are its size)
-            Menu::Arch | Menu::Spline | Menu::Revolve => false,
+            // (a curve through points, or a profile, has no one size: its points are its size; placed bricks are resized one by one)
+            Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Bricks => false,
         };
         if round {
             self.spec.radius = (self.spec.radius + cells).clamp(0.5, HANDLE_LIMIT);
@@ -1177,8 +1221,17 @@ impl State {
     /// judges it. The way out is up or sideways and never down, so that a
     /// form dragged onto another comes to rest on top of it.
     fn clear_of_others(&self, by: [i32; 3]) -> Option<[i32; 3]> {
+        self.clear_of(by, |_| true)
+    }
+
+    /// [`State::clear_of_others`], of the others `counts` says count.
+    /// Without Ctrl a form moved into others is joined to them, but a
+    /// Bricks form joins nothing (the user, 2026-11-18): a form moved into
+    /// one stops on top of it or beside it as it would with Ctrl, and a
+    /// Bricks form moved stops so against every form.
+    fn clear_of(&self, by: [i32; 3], counts: impl Fn(&Item) -> bool) -> Option<[i32; 3]> {
         // only what shares its grid: grids pass through each other
-        let taken: Vec<Standing> = self.others.iter().filter(|o| self.in_my_way(&o.spec)).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
+        let taken: Vec<Standing> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && counts(o)).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
         let mine: Vec<[i32; 3]> = cells_of(&self.built.bricks).collect();
         way_out(&mine, self.place, &taken, by)
     }
@@ -1201,11 +1254,12 @@ impl State {
     /// already (as when a saved workspace is opened), and taking a new
     /// blend for that would move the forms of a join someone set up.
     fn join_where_touching(&mut self, lean: [i32; 3], moved: bool) {
-        if self.others.is_empty() {
+        // (placed bricks join nothing, and nothing joins them)
+        if self.others.is_empty() || self.is_bricks() {
             return;
         }
         let mine = Standing::new(&self.built.bricks, self.place);
-        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && mine.meets(cells_of(&o.built.bricks), o.place)).map(|o| o.spec.blend.is_some()).collect();
+        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && !State::is_placed(o) && mine.meets(cells_of(&o.built.bricks), o.place)).map(|o| o.spec.blend.is_some()).collect();
         let was = self.spec.blend;
         if met.is_empty() {
             self.spec.blend = None;
@@ -1747,6 +1801,10 @@ impl State {
         let forms: Vec<(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
         let colour_of = |form: usize, from: Option<usize>, brick: &CellBrick| {
             let (built, paint, bounds, _, spec) = forms[form];
+            // (each placed brick is its own colour, and in the order it was built: see `brickloft_core::bricks::cells`)
+            if spec.form == Form::Bricks {
+                return from.and_then(|n| spec.bricks.get(n)).map(|b| b.colour);
+            }
             let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
             let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
             // (a plant's blend or stripes run up it, from its foot, however it has been turned)
@@ -1833,6 +1891,8 @@ impl State {
             spec.tube = false;
         }
         self.form = Menu::of(spec.form);
+        // (the bricks picked were the last form's)
+        (self.selected, self.resize_from) = (Vec::new(), None);
         if let Form::Arch(kind) = spec.form {
             self.arch = ARCHES.iter().position(|a| a.1 == kind).unwrap_or(0);
         }
@@ -1916,12 +1976,35 @@ impl State {
     pub fn take_file(&mut self, path: &std::path::Path) {
         let kind = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         match kind.as_str() {
-            "brz" => match crate::brz::read_file(path) {
-                Ok(forms) => {
+            "brz" => match crate::brz::read_any_file(path) {
+                Ok((forms, None)) => {
                     self.record();
                     let count = forms.len();
                     self.paste(forms);
                     self.toast = Some((format!("Pasted {count} form{}", if count == 1 { "" } else { "s" }), None));
+                }
+                // A prefab made in the game: its bricks as Bricks forms, and
+                // what was left out named, shown in the panel and kept in
+                // the list of missing bricks (see `missing`).
+                Ok((forms, Some(pasted))) => {
+                    self.record();
+                    let count = forms.len();
+                    self.paste(forms);
+                    let mut said = pasted.message(count);
+                    self.left_out = pasted.left_out.clone();
+                    if !pasted.left_out.is_empty() {
+                        let names: Vec<String> = pasted.left_out.iter().map(|l| l.0.clone()).collect();
+                        #[cfg(not(target_arch = "wasm32"))]
+                        match crate::missing::add(&names) {
+                            Ok(()) => said.push_str(" Their names are kept in missing-bricks.txt."),
+                            Err(why) => said.push_str(&format!(" Their names could not be kept: {why}.")),
+                        }
+                    }
+                    if pasted.left_out.is_empty() && pasted.components == 0 && pasted.other_grids == 0 {
+                        self.toast = Some((said, None));
+                    } else {
+                        self.alert = Some(("Pasted, with bricks left out", said));
+                    }
                 }
                 Err(why) => self.alert = Some(("Cannot paste", why)),
             },
@@ -2260,7 +2343,7 @@ impl State {
         // up into a dome or a hollow shell.
         self.floor_gap = match self.form {
             Menu::Sphere | Menu::Revolve => 8.0,
-            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported => 0.0,
+            Menu::Arch | Menu::Circle | Menu::Spline | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Imported | Menu::Bricks => 0.0,
         };
         match self.form {
             // an arch stays in its upright plane, and so do the other curves drawn through points, and a profile
@@ -2293,6 +2376,7 @@ impl State {
             }
             Menu::Maze => self.usual_maze(),
             Menu::Imported => self.usual_import(),
+            Menu::Bricks => self.usual_bricks(),
         }
     }
 
@@ -2480,6 +2564,7 @@ impl State {
             Menu::Furniture => Form::Furniture,
             Menu::Maze => Form::Maze,
             Menu::Imported => Form::Imported,
+            Menu::Bricks => Form::Bricks,
         }
     }
 
@@ -2670,7 +2755,7 @@ impl State {
             Menu::Circle => Circle::axis_aligned(DVec3::ZERO, 1.0, self.spec.plane.min(2)).u,
             // along a mesh's longest side, which is the side its size is the length of
             Menu::Imported => self.spec.import.mesh.as_ref().map_or(DVec3::X, |mesh| DVec3::AXES[(0..3).max_by(|a, b| mesh.half[*a].total_cmp(&mesh.half[*b]).then(b.cmp(a))).unwrap_or(0)]),
-            Menu::Arch | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze => DVec3::X,
+            Menu::Arch | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Bricks => DVec3::X,
         }
     }
 
@@ -2678,6 +2763,18 @@ impl State {
     /// `back`, a quarter turn the other way.
     pub fn turn(&mut self, axis: usize, back: bool) {
         use brickloft_core::shapes::{compose, quarter};
+        // (placed bricks are turned themselves, the picked or else all of them: a turn of the form would make bricks the game has not got)
+        if self.is_bricks() {
+            let kept = self.selected.clone();
+            if self.selection().is_empty() {
+                self.selected = (0..self.spec.bricks.len()).collect();
+            }
+            if let Err(why) = self.turn_bricks(axis, back) {
+                self.toast = Some((why, None));
+            }
+            self.selected = kept;
+            return;
+        }
         for _ in 0..if back { 3 } else { 1 } {
             self.spec.turned = compose(self.spec.turned, quarter(axis));
         }
@@ -2816,7 +2913,8 @@ impl State {
     /// dragging works, since the form's points and sizes are kept that way.
     fn dots(&self) -> Vec<(Handle, DVec3)> {
         let p = &self.spec.points;
-        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().map(|(i, q)| (Handle::Point(i), *q)).collect();
+        // (a Bricks form's point is not read, and has no dot: its bricks are where they are)
+        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q)).collect();
         // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
         all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
@@ -2825,6 +2923,8 @@ impl State {
             // (a curve through points has no dot but its points)
             Menu::Arch if p.len() != 2 => {}
             Menu::Spline | Menu::Revolve => {}
+            // the sides of the brick being resized, those it may be resized along (see `brick_sides`)
+            Menu::Bricks => all.extend(self.brick_sides()),
             Menu::Arch => all.push((Handle::Rise, (p[0] + p[1]) / 2.0 + DVec3::Z * self.arch_rise())),
             Menu::Circle | Menu::Sphere | Menu::Pyramid => all.push((Handle::Radius, p[0] + self.radius_dir() * self.spec.radius)),
             // A mesh: one dot at the end of its longest side, for its size.
@@ -2952,10 +3052,11 @@ impl State {
         if self.others.iter().any(|o| o.spec.on_grid == on && !o.picked) {
             let mut units = (gone * 2.0).round() as i32;
             let goes = |o: &Item| o.spec.on_grid == on && o.picked;
-            // (into the forms in the way unless Ctrl stacks: then as far as none of them meets a form that stays)
-            if self.stack {
+            // (into the forms in the way unless Ctrl stacks: then as far as none of them meets a form that stays; and never into a Bricks form, nor a Bricks form into anything)
+            let stacks = self.stack || self.is_bricks();
+            if stacks || self.others.iter().any(|o| !goes(o) && State::is_placed(o) && self.in_my_way(&o.spec)) {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
-                let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none()).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
+                let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none() && (stacks || State::is_placed(o))).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
                 let moved: Vec<(&[CellBrick], [i32; 3])> = std::iter::once((&self.built.bricks[..], self.place, self.spec.blend)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built.bricks[..], o.place, o.spec.blend))).filter(|m| m.2.is_none()).map(|m| (m.0, m.1)).collect();
                 let meets = |units: i32| {
                     moved.iter().any(|(bricks, place)| {
@@ -2978,7 +3079,7 @@ impl State {
                 other.place[axis] = (other.place[axis] + units).clamp(-limit, limit);
             }
             // (joined to what it now overlaps, a whole microbrick at a time, as in `move_by`; stacked, joined to nothing)
-            if self.stack {
+            if stacks {
                 self.spec.blend = None;
             } else {
                 let mut lean = [0; 3];
@@ -3089,7 +3190,8 @@ impl State {
     /// it the drag has hold of. Into the forms in the way, and joined to
     /// them; or with Ctrl, onto them or beside them and not joined.
     fn move_by(&mut self, by: [i32; 3], held: DVec3) {
-        let Some(by) = (if self.stack { self.clear_of_others(by) } else { Some(by) }) else { return };
+        let stacks = self.stack || self.is_bricks();
+        let Some(by) = (if stacks { self.clear_of_others(by) } else { self.clear_of(by, State::is_placed) }) else { return };
         if by == [0; 3] {
             return;
         }
@@ -3101,7 +3203,7 @@ impl State {
         // microbrick at a time, to stay on the cells of the form it joins:
         // an odd unit short of the pointer here, and the rest when the
         // pointer has gone another unit.
-        if self.stack {
+        if stacks {
             self.spec.blend = None;
         } else {
             self.join_where_touching(by.map(|v| -v), true);
@@ -3160,7 +3262,7 @@ impl State {
         // form as fitted. Not a move of the whole form, which is the same
         // whichever way it faces.
         let turn = brickloft_core::spec::Turn::of(&self.spec.snapped());
-        let (origin, dir, view) = if turn.is_none() || handle == Handle::Move {
+        let (origin, dir, view) = if turn.is_none() || matches!(handle, Handle::Move | Handle::Bricks | Handle::Face(_)) {
             (origin, dir, view)
         } else {
             let standing = self.standing();
@@ -3193,6 +3295,11 @@ impl State {
 
     /// [`State::drag`], for the one dot alone.
     fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+        // (a side of a placed brick, along its axis, as a cube's side is)
+        if let Handle::Face(side) = handle {
+            self.resize_brick(side, origin, dir);
+            return;
+        }
         // A touch on grass's ground is dragged straight up and down, which
         // changes how far it raises or lowers the ground, or the height it
         // flattens to. Where it is and how far it reaches stay as they are.
@@ -3233,7 +3340,7 @@ impl State {
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
-        let held = if handle == Handle::Move { self.grab } else { self.dots().iter().find(|(h, _)| *h == handle).map(|h| h.1) };
+        let held = if matches!(handle, Handle::Move | Handle::Bricks) { self.grab } else { self.dots().iter().find(|(h, _)| *h == handle).map(|h| h.1) };
         let Some(at) = held else { return };
         // A side of a cube moves along the one axis it faces, to wherever
         // on that axis the cursor's ray comes nearest, as an arrow does. In
@@ -3277,7 +3384,7 @@ impl State {
             return;
         }
         let normal = match (handle, self.lock) {
-            (Handle::Point(_) | Handle::Move, Lock::Axis(a)) => DVec3::AXES[a],
+            (Handle::Point(_) | Handle::Move | Handle::Bricks, Lock::Axis(a)) => DVec3::AXES[a],
             _ => view,
         };
         // A plane seen nearly edge on is no good to drag in: the cursor's
@@ -3311,7 +3418,7 @@ impl State {
         let step = |v: f64| if self.fine_snap { snap(v) } else { v.floor() + 0.5 };
         // the form's own points are where they would be if it stood at the origin
         let standing = self.standing();
-        let (hit, at) = if handle == Handle::Move { (hit, at) } else { (hit - standing, at - standing) };
+        let (hit, at) = if matches!(handle, Handle::Move | Handle::Bricks) { (hit, at) } else { (hit - standing, at - standing) };
         match handle {
             Handle::Point(i) => {
                 let mut to = DVec3::new(step(hit.x), step(hit.y), step(hit.z));
@@ -3329,7 +3436,9 @@ impl State {
                 }
                 self.move_by(by, at);
             }
-            Handle::Slide(_) | Handle::Spin(_) | Handle::Side(_) => unreachable!("answered above"),
+            // the bricks picked, a whole cell at a time
+            Handle::Bricks => self.move_bricks(at, hit),
+            Handle::Slide(_) | Handle::Spin(_) | Handle::Side(_) | Handle::Face(_) => unreachable!("answered above"),
             // (a lawn's touch is answered above too; no other form has added points to drag)
             Handle::Pull(_) => {}
             Handle::Radius => match self.form {
@@ -3344,7 +3453,7 @@ impl State {
                     self.spec.radius = snap(out.abs()).clamp(1.0, HANDLE_LIMIT);
                 }
                 // (the forms with a radius dot of their own; the others have none, and this is never asked of them)
-                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture => {
+                Menu::Circle | Menu::Sphere | Menu::Pyramid | Menu::Maze | Menu::Arch | Menu::Spline | Menu::Revolve | Menu::Cube | Menu::Furniture | Menu::Bricks => {
                     let out = (hit - self.spec.points[0]).dot(self.radius_dir());
                     self.spec.radius = snap(out.abs()).clamp(0.5, HANDLE_LIMIT);
                 }
@@ -3363,7 +3472,7 @@ impl State {
                     self.spec.rise = Some(height.clamp(brickloft_core::grass::LEAST_HEIGHT, HANDLE_LIMIT));
                 }
                 // (an arch on its two feet; no other form has a rise dot)
-                Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported => {
+                Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube | Menu::Furniture | Menu::Imported | Menu::Bricks => {
                     let mid = (self.spec.points[0] + self.spec.points[1]) / 2.0;
                     self.spec.rise = Some(snap(hit.z - mid.z).clamp(0.5, HANDLE_LIMIT));
                 }
@@ -3533,7 +3642,7 @@ mod tests {
 
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
-        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze"]);
+        assert_eq!(Menu::OFFERED.map(Menu::name), ["Arch", "Circle", "Spline", "Sphere", "Revolve", "Pyramid", "Cube", "Plant", "Landscape", "Furniture", "Maze", "Bricks"]);
         // each entry's form is under that entry again
         let mut state = State::new();
         for menu in Menu::OFFERED.into_iter().chain([Menu::Imported]) {

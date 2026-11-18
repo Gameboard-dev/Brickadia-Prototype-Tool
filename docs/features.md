@@ -69,6 +69,7 @@ until you tick it.
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
 | **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
 | **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
+| **Bricks** | none: its bricks are where they were put | Single game bricks placed from the palette or pasted from the game, each moved, resized and turned on its own (see [Placing bricks](#placing-bricks)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
 ### The cube
@@ -278,14 +279,14 @@ an angle is copied as a grid of its own, frozen in place.
 | **Ctrl+C** | copies the form being edited, and any others marked `+`, as a Brickadia prefab (`brickloft-build.brz`) on the clipboard |
 | **Shift + click** another form | picks it as well as the one being edited (it is marked `+`), or lets it go |
 | **Ctrl+A** | marks every form |
-| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on; a `.glb`, `.obj` or `.ply` file copied in a file manager is opened as a new Imported form |
+| **Ctrl+V** | adds the forms of a copied prefab back to the workspace, as forms that can still be reshaped, on the grid being worked on; a prefab from the game comes in as Bricks forms; a `.glb`, `.obj` or `.ply` file copied in a file manager is opened as a new Imported form |
 | **Ctrl+D** | duplicates the form being edited, as **Duplicate** does, without using the clipboard |
 
 The prefab carries each form's bricks, colours, place and grid, and, in its
 description, the settings each form was made from. That is how a paste back
 into the editor gives forms and not a fixed lump of bricks. A `.brz` made
-elsewhere is refused with a message saying why: bricks alone cannot be
-turned back into a form.
+elsewhere is pasted as Bricks forms, its bricks to be edited one by one
+(see [Prefabs from the game](#prefabs-from-the-game)).
 
 A short notice at the top of the view confirms a copy or paste and fades.
 A failure shows a message that has to be closed (Enter or Escape will do).
@@ -315,6 +316,128 @@ settings that saves were before that (`.txt`) are not listed at all. A
 save may come from anyone, so a form in it is held to what Claude may
 send over MCP: at most 64 points, and for a lawn 240 touches of the brush.
 One with more is refused.
+
+## Placing bricks
+
+The **Bricks** form holds single game bricks, each where it was put. It is
+for building by hand, and for a prefab pasted from the game, which becomes
+one (see [Prefabs from the game](#prefabs-from-the-game)).
+
+A Bricks form joins nothing by a smooth union, and nothing joins it. Two
+bricks on one grid never overlap, whether they are in the same form or in
+two forms, because the game refuses a brick whose box overlaps another's.
+Bricks on different grids may overlap. A form dragged into a Bricks form
+stops on top of it or beside it, as Ctrl stops a form against any other.
+
+### The palette
+
+**Bricks to place**, under the **Form** list, shows every brick the editor
+can draw as an icon. Rest the pointer on one for its name, unless the
+tooltips are off. Drag an icon into the view to place that brick:
+
+- It lands against the face of the brick or form under the pointer, or on
+  the floor if there is nothing there, centred on the pointer across that
+  face and snapped to the microbrick grid.
+- If that spot is taken, it goes to the nearest free place out from the
+  face, then up, then to the sides.
+- It goes into the form being edited if that is a Bricks form on the grid
+  it lands on. Otherwise it goes into a Bricks form already on that grid,
+  or a new Bricks form is made there. Bricks dropped side by side are
+  therefore one form, and the workspace list does not grow by a form for
+  each brick.
+- It is placed at its game size if it is a basic brick, and at a small
+  size that shows its shape if it can be resized: 2 microbricks each way
+  for a microbrick shape, 2 across and 6 long for a pole, 2 stud widths
+  (10 microbricks) across for a plate.
+- It comes in the colour shown under **Colour** in the Bricks section,
+  plain at first, and it is the brick picked afterwards.
+
+| Bricks | Sizes |
+|---|---|
+| The nine microbrick shapes | any size from 1 to 4000 along each of their three axes, a wedge's slope included |
+| Pole | any length, and any size across each way, so a pole may be oval |
+| Rounded half and rounded corner microbricks | any size; the half is at least 2 across its flat side |
+| Round, octagonal and converter bricks | one size each (see [Poles, round and octagonal bricks](#poles-round-and-octagonal-bricks)) |
+| Square plate, round plate, thin lattice | across both ways, a stud (5 microbricks) at a time; never in thickness |
+| Tile and smooth tile | a stud across and a plate (2 microbricks) up at a time |
+| Box-shaped basic bricks: a 1x1 or 1x4 brick with studs on its side, a 1x2 or 2x2 plate with one stud | one size each, drawn as plain boxes |
+
+The game's own brick and studded cube are not offered: every pattern the
+editor makes is of microbricks, and studs are not wanted (the user,
+2026-11-18). A paste lists them with the bricks it leaves out.
+
+### Picking and changing bricks
+
+Click a brick of a Bricks form to pick it, and Shift + click to add bricks
+to those picked or let one go. The picked bricks are outlined in light
+blue. Clicking a brick of another Bricks form edits that form and picks
+the brick. Picking by dragging a rectangle is not offered yet.
+
+The Bricks section of the panel, in place of the texture and colour
+settings, has two modes:
+
+- **Move (M):** dragging a picked brick moves every picked brick, a whole
+  microbrick at a time. A brick in the way stops them: they come to rest
+  on top of it or beside it. **Bricks move** keeps them to a plane, as
+  **Dots move** does for a form's dots.
+- **Resize (R):** the brick picked last shows a light blue dot on each
+  side the game lets it be resized along, and none at all if it is a
+  basic brick of one size. Drag a dot to move that side, in the steps the
+  game resizes the brick by; the side opposite stays. A brick in the way
+  stops the side short of it.
+
+The section also shows how many bricks the form has and how many are
+picked, names the brick picked last and its size, and has the picked
+bricks' **Colour** and **Material** (plastic, metallic, glow, translucent,
+hologram; a colour with alpha under 255 is the game's glass, as everywhere
+in the editor). **Turn picked** turns them a quarter turn about X, Y or Z,
+together, about the middle of the box round them. **Delete picked** and
+**Duplicate picked** do what Delete and Ctrl+D do.
+
+| Key | What it does in a Bricks form |
+|---|---|
+| M, R | Move mode, Resize mode |
+| X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
+| Delete | delete the picked bricks; with none picked, the form |
+| Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
+| Ctrl+C | copy the picked bricks alone; with none picked, the form and any marked `+` |
+
+A turn into another brick on the grid is refused, with a note over the
+view. Each placement, move, resize, turn and deletion is one step to undo.
+The quarter-turn buttons lower in the panel turn the picked bricks, or all
+of the form's bricks if none is picked.
+
+A Bricks form is saved and copied with its bricks: each brick's asset,
+turn, place, size, colour, and its material where that is not plastic.
+Ctrl+V of a copied Bricks form gives it back as it was.
+
+### Prefabs from the game
+
+A prefab copied in the game, or any `.brz` file not made by this editor,
+is pasted with Ctrl+V or dropped on the window as Bricks forms on the
+world's grid, set down beside what is there:
+
+- Every brick the editor can draw comes in as it is, in its colour. Glass
+  comes in as a colour with alpha (its intensity read as that alpha), and
+  metal, glow and the rest keep their material and intensity. What each
+  brick stops, and whether it is seen, are kept too.
+- A brick that stands half a microbrick off the others' grid goes into a
+  Bricks form of its own, a unit off the first, so that every brick keeps
+  its place exactly. A prefab may therefore paste as several Bricks forms.
+- Copied back with Ctrl+C, the prefab is the same bricks as the one
+  pasted, moved as a whole, less what was left out. Each of the user's
+  example prefabs was pasted and copied back this way and compared brick
+  by brick.
+- Bricks the editor cannot draw are left out, and one message names them
+  with how many of each. Their names are shown in the palette under
+  **Left out of the last paste**, and every name ever left out is added to
+  `missing-bricks.txt` beside the settings file (see [The window](#the-window)),
+  in `%LOCALAPPDATA%\brickloft` on Windows or `~/.config/brickloft` on
+  macOS and Linux: one name to a line, sorted. If the file cannot be read
+  or written, the paste still happens and the message says so.
+- Lights and other components on a brick are not kept, and bricks on grids
+  of their own (a vehicle, a frozen grid) are not read; the message counts
+  both.
 
 ## Patterns
 
@@ -999,11 +1122,17 @@ names, and pasted back.
 |---|---|---|---|
 | Pole | `PB_DefaultPole` | any length, any size across | round legs; a pedestal's column; a lamp's stem; a round slab no fixed brick fits |
 | Round brick and plate | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | 5 or 10 across, 6 tall or a plate 2 tall | a round seat, foot or top of exactly that size |
+| Square plate, round plate, thin lattice | `BP_SquarePlate`, `BP_RoundPlate`, `BP_LatticeThin` | across both ways, a stud at a time; 2 thick, the lattice 1 | placed by hand and pasted; no piece lays them |
 | Octagonal bricks | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo`, the elbows `B_1x_Octo_90Deg` and `B_2x_Octo_90Deg`, the T pieces `B_1x_Octo_T` and `B_2x_Octo_T`, and `B_2x2F_Octo_Converter_Inv` | 5 or 10 each way, plates 2 tall | drawn and written; no piece lays them yet |
 | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | any | the corners of a bar stool's foot ring |
 
 The round and octagonal bricks other than the pole cannot be resized: the
-game makes them at one size each. The pole and the two rounded
+game makes them at one size each. A round brick stands on a narrower band
+at its foot, and a round plate has a smaller raised disc on its top, as in
+the game. The editor draws both so (2026-11-18), in the proportions of the
+LDraw library's parts for them (see [algorithm.md](algorithm.md)). The thin
+lattice is drawn as a thin plate for now: its pattern of bars is not known
+to the editor. The pole and the two rounded
 microbricks can be any size, and a pole may be wider one way than the
 other.
 
@@ -1389,7 +1518,11 @@ passes a megabyte.
 | Ctrl+C, Ctrl+V | copy, paste |
 | Ctrl+D | duplicate the form being edited |
 | Ctrl+Z, Ctrl+Y | undo, redo |
-| Delete | remove the form being edited |
+| Delete | remove the form being edited, or the bricks picked in a Bricks form |
+| Drag a brick from the palette into the view | place it (see [Placing bricks](#placing-bricks)) |
+| Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
+| M, R | a Bricks form's Move and Resize modes |
+| X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
 | Ctrl + scroll | resize a circle, sphere, pyramid, cube, plant, piece of furniture or model from a file |
 | Drop a `.glb`, `.obj` or `.ply` file on the window | build it (see [Meshes from files](#meshes-from-files)) |
 | Right-drag, middle-click | look around, face the cursor |
