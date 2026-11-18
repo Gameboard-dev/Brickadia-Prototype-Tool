@@ -37,7 +37,7 @@
 //! and needs `n >= 2` for every box to hold a single brick. A dome or segment
 //! is cut off flat at one of the cuts across z.
 
-use crate::shapes::{shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{shape_info, CellBrick, Kind, Special, CUBE};
 use crate::par::Threads;
 use glam::DVec3;
 
@@ -515,7 +515,7 @@ pub(crate) fn bricks_of(mut held: Vec<u8>, lines: [Vec<i32>; 3], max_ext: i32) -
                 if ext.iter().any(|e| *e > limit) {
                     return None; // one box is longer than a brick may be
                 }
-                bricks.push(CellBrick { mask, min: [lines[0][x], lines[1][y], lines[2][z]], ext });
+                bricks.push(CellBrick { special: Special::NONE, mask, min: [lines[0][x], lines[1][y], lines[2][z]], ext });
             }
         }
     }

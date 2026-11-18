@@ -28,6 +28,7 @@
 
 use crate::pattern::Numbers;
 use crate::shapes::{shape_info, CellBrick, CUBE};
+use crate::special::Special;
 use glam::DVec3;
 use std::sync::OnceLock;
 
@@ -348,7 +349,7 @@ impl Lay {
             for y in (lo[1]..hi[1]).step_by(step) {
                 for z in (lo[2]..hi[2]).step_by(step) {
                     let min = [x, y, z];
-                    self.bricks.push(CellBrick { mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
+                    self.bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
                     self.shades.push(shade);
                 }
             }
@@ -369,7 +370,7 @@ impl Lay {
         while at < hi[along] {
             let (mut min, mut ext) = (lo, [0, 1, 2].map(|k| hi[k] - lo[k]));
             (min[along], ext[along]) = (at, (hi[along] - at).min(step));
-            self.bricks.push(CellBrick { mask, min, ext });
+            self.bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             self.shades.push(shade);
             at += step;
         }
@@ -912,6 +913,10 @@ fn leaning(lay: &mut Lay, at: [i32; 3], thick: i32, lean: i32, deep: i32, tall: 
 /// For a sloped piece it is the furthest `p` is beyond any of the piece's
 /// faces, which is never more than the true distance and has its sign.
 pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
+    // (a pole, a round or octagonal brick: by its own shape, see `special::Special::distance`)
+    if b.is_special() {
+        return b.special.distance(b.min, b.ext, p.to_array());
+    }
     let (lo, ext) = (DVec3::new(b.min[0] as f64, b.min[1] as f64, b.min[2] as f64), DVec3::new(b.ext[0] as f64, b.ext[1] as f64, b.ext[2] as f64));
     let q = (p - lo - ext / 2.0).abs() - ext / 2.0;
     let mut d = q.max(DVec3::ZERO).length() + q.max_element().min(0.0);

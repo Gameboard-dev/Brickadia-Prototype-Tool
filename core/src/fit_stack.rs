@@ -39,7 +39,7 @@
 
 use crate::fit_planar::Piece;
 use crate::fit_volume::merge;
-use crate::shapes::{CellBrick, CUBE};
+use crate::shapes::{CellBrick, Special, CUBE};
 use std::collections::HashMap;
 
 type Point = (i32, i32);
@@ -649,7 +649,7 @@ pub fn pipe(pipe: &Pipe) -> Vec<CellBrick> {
             (min[ua], min[va], min[pipe.axis]) = (x, y, pipe.first + at);
             (ext[ua], ext[va], ext[pipe.axis]) = (pw, ph, run);
             if run <= limit {
-                bricks.push(CellBrick { mask, min, ext });
+                bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             }
             at += run;
         }
@@ -692,7 +692,7 @@ pub fn pipe(pipe: &Pipe) -> Vec<CellBrick> {
         let (mut min, mut ext) = ([0; 3], [0; 3]);
         (min[ua], min[va], min[pipe.axis]) = (b.min[0] + u0, b.min[1] + v0, b.min[2] + pipe.first);
         (ext[ua], ext[va], ext[pipe.axis]) = (b.ext[0], b.ext[1], b.ext[2]);
-        bricks.push(CellBrick { mask: CUBE, min, ext });
+        bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min, ext });
     }
     bricks
 }

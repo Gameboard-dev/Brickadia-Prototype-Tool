@@ -3529,6 +3529,7 @@ fn cells_of(bricks: &[CellBrick]) -> impl Iterator<Item = [i32; 3]> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use brickloft_core::shapes::Special;
 
     #[test]
     fn the_menu_is_in_its_order_and_every_form_of_the_core_has_its_entry() {
@@ -4497,7 +4498,7 @@ mod tests {
         state.load_spec(Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 30.0)], radius: 30.0, fill: true, ..Spec::default() });
         state.refresh(|| 0.0);
         let sphere = Standing::new(&state.built.bricks, state.place);
-        let cube = [CellBrick { mask: 0xff, min: [0, 0, 0], ext: [17, 17, 17] }];
+        let cube = [CellBrick { special: Special::NONE, mask: 0xff, min: [0, 0, 0], ext: [17, 17, 17] }];
         assert!(!sphere.meets(cells_of(&cube), [200, 0, 0]) && sphere.cells.get().is_none(), "the sphere's cells were listed for a cube nowhere near it");
         // touching its box is enough to look, and inside it they meet
         assert!(sphere.meets(cells_of(&cube), [0, 0, 40]) && sphere.cells.get().is_some());

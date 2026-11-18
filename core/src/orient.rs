@@ -96,6 +96,7 @@ mod tests {
         let solver = Solver::new(&models);
         for mask in all_masks() {
             let brick = CellBrick {
+                special: crate::shapes::Special::NONE,
                 mask,
                 min: [3, -2, 5],
                 ext: [2, 3, 4],
@@ -119,6 +120,7 @@ mod tests {
     fn upright_is_preferred() {
         let solver = Solver::new(&Models::default());
         let cube = CellBrick {
+            special: crate::shapes::Special::NONE,
             mask: 0xff,
             min: [0; 3],
             ext: [1, 2, 3],

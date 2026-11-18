@@ -18,7 +18,7 @@
 use super::parts::{share, Room};
 use super::{mask_of, Furniture, Kind};
 use crate::pattern::Numbers;
-use crate::shapes::{CellBrick, CUBE};
+use crate::shapes::{CellBrick, Special, CUBE};
 
 /// The colour numbers of a picture: its frame, the liner inside a
 /// moulded frame, its mount, and from [`FIRST`] on the picture's own,
@@ -104,7 +104,7 @@ pub(super) fn picture(r: &mut Room, kind: Kind) {
             if i == pw || at(i) != at(from) {
                 // (in lengths no longer than a brick may be)
                 for start in (from..i).step_by(r.lay.longest.max(1) as usize) {
-                    runs.push((CellBrick { mask: CUBE, min: [x.0 + start, back, z.0 + j], ext: [(i - start).min(r.lay.longest.max(1)), 1, 1] }, at(from)));
+                    runs.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x.0 + start, back, z.0 + j], ext: [(i - start).min(r.lay.longest.max(1)), 1, 1] }, at(from)));
                 }
                 from = i;
             }

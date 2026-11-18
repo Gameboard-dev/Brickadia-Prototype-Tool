@@ -738,7 +738,8 @@ impl Paint {
     pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Vec<(CellBrick, Option<Rgba>)> {
         let whole = || vec![(*brick, self.colour_along(brick, lo, hi, axis, back))];
         let even = (0..8u8).all(|c| (brick.mask >> c & 1) == (brick.mask >> (c ^ (1 << axis)) & 1));
-        if !matches!(self.mode, Mode::Blend | Mode::Stripes) || self.colours.len() < 2 || brick.ext[axis] < 2 || !even {
+        // (and never a pole, a round or octagonal brick or a rounded microbrick, which keeps its one colour: a fixed one cut shorter is no brick of the game's, and the user asked that they stay whole, 2026-11-18)
+        if !matches!(self.mode, Mode::Blend | Mode::Stripes) || self.colours.len() < 2 || brick.ext[axis] < 2 || !even || brick.is_special() {
             return whole();
         }
         let mut pieces: Vec<(CellBrick, Option<Rgba>)> = Vec::new();
@@ -773,9 +774,10 @@ mod tests {
     }
 
     use super::*;
+    use brickloft_core::shapes::Special;
 
     fn brick(z: i32) -> CellBrick {
-        CellBrick { mask: 0xff, min: [z * 7 % 5, 0, z], ext: [1, 1, 1] }
+        CellBrick { special: Special::NONE, mask: 0xff, min: [z * 7 % 5, 0, z], ext: [1, 1, 1] }
     }
 
     const RED: Rgba = [200, 0, 0, 255];
@@ -817,7 +819,7 @@ mod tests {
     #[test]
     fn a_brick_is_cut_where_a_blend_or_stripes_change_colour_along_it() {
         // a cube of 20 cells laid as one brick, blended up it through three colours
-        let cube = CellBrick { mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
+        let cube = CellBrick { special: Special::NONE, mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
         let three = Paint { colours: vec![RED, GREEN, BLUE], ..paint(Mode::Blend) };
         let pieces = three.cut_along(&cube, [0; 3], [20; 3], 2, false);
         // every colour of the three is there, in order from the foot, and the pieces fill the brick exactly
@@ -830,8 +832,11 @@ mod tests {
         assert_eq!(stripes.cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 7);
         // one colour, or a slope that runs along the way: left whole
         assert_eq!(paint(Mode::Solid).cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 1);
-        let ramp = CellBrick { mask: 0b0011_1111, ..cube };
+        let ramp = CellBrick { special: Special::NONE, mask: 0b0011_1111, ..cube };
         assert_eq!(three.cut_along(&ramp, [0; 3], [20; 3], 2, false).len(), 1);
+        // a pole up the blend is left whole, in the colour at its middle, as every brick that is not a corner mask is
+        let pole = CellBrick { special: Special::new(brickloft_core::special::Piece::Pole, brickloft_core::shapes::UPRIGHT), ..cube };
+        assert_eq!(three.cut_along(&pole, [0; 3], [20; 3], 2, false), vec![(pole, three.colour_along(&pole, [0; 3], [20; 3], 2, false))]);
     }
 
     #[test]
@@ -857,7 +862,7 @@ mod tests {
         assert_eq!((all[0], all[39]), (RED, [0, 0, 200, 0]));
         assert!(all.windows(2).all(|w| w[1][3] <= w[0][3]) && all.iter().any(|c| c[3] > 0 && c[3] < 255), "{all:?}");
         // one hue, solid to clear: the brick is cut wherever the alpha changes, and nowhere else
-        let cube = CellBrick { mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
+        let cube = CellBrick { special: Special::NONE, mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
         let clearing = Paint { colours: vec![BLUE, [0, 0, 200, 0]], ..paint(Mode::Blend) };
         let pieces = clearing.cut_along(&cube, [0; 3], [20; 3], 2, false);
         assert!(pieces.len() == STEPS as usize + 1 && pieces.iter().all(|p| p.1.unwrap()[..3] == BLUE[..3]), "{pieces:?}");

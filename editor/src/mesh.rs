@@ -108,6 +108,232 @@ pub fn shape_mesh(mask: u8) -> ShapeMesh {
     ShapeMesh { positions, normals, rim }
 }
 
+/// Triangles for a look number (see `brickloft_core::special::look`): a
+/// corner mask's shape, or a pole, round or octagonal brick's.
+pub fn look_mesh(look: u16) -> ShapeMesh {
+    match brickloft_core::special::look_of(look) {
+        Some((profile, orientation, level)) => special_mesh(profile, orientation, level),
+        None => shape_mesh(look as u8),
+    }
+}
+
+/// A face: its corners in order round its outside, and which way it looks.
+type Face = (Vec<DVec3>, DVec3);
+
+/// Triangles for a brick that is not a corner mask: `profile` turned by
+/// `orientation`, its curve drawn at `level` (see
+/// `brickloft_core::special::sides`), in a unit box.
+///
+/// Each shape is built as one or more convex parts: a prism of its section
+/// along its length, cut by flat planes where it must be (an elbow's two
+/// arms at their mitre, a converter's corners). The faces two parts share
+/// are inside and left out. Every face is cut into triangles from its
+/// middle, as a corner mask's are, and the material's line along an edge
+/// (`rim`) is kept where two faces meet at a crease, more than 30 degrees:
+/// so a pole has a line round each end and none down its side, which is
+/// 22.5 degrees a facet at its coarsest, and an octagon one down each of
+/// its eight edges, at 45. Faces of two parts in one plane (the side of a
+/// T, made of three parts) have none between them.
+pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, level: usize) -> ShapeMesh {
+    use brickloft_core::special::{sides, Profile, OCTAGON};
+    let n = sides(level);
+    // the octagon filling the unit square, its flats on the square's sides
+    let c = (2.0 - OCTAGON) / 2.0;
+    let octagon = vec![[c, 0.0], [1.0 - c, 0.0], [1.0, c], [1.0, 1.0 - c], [1.0 - c, 1.0], [c, 1.0], [0.0, 1.0 - c], [0.0, c]];
+    // a whole ellipse in the unit square, from the high y side round, as the game draws a pole's
+    let round: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [0.5 + 0.5 * a.sin(), 0.5 + 0.5 * a.cos()]).collect();
+    let parts: Vec<Vec<Face>> = match profile {
+        Profile::Cylinder => vec![prism(&round, 2)],
+        Profile::Octagon => vec![prism(&octagon, 2)],
+        // half an ellipse, flat on the low x side; a quarter, about the low x, low y edge
+        Profile::Half => vec![prism(&(0..=n / 2).map(|k| std::f64::consts::PI * k as f64 / (n / 2) as f64).map(|a| [a.sin(), 0.5 - 0.5 * a.cos()]).collect::<Vec<_>>(), 2)],
+        Profile::Corner => vec![prism(&std::iter::once([0.0, 0.0]).chain((0..=n / 4).map(|k| std::f64::consts::FRAC_PI_2 * k as f64 / (n / 4) as f64).map(|a| [a.cos(), a.sin()])).collect::<Vec<_>>(), 2)],
+        Profile::Converter => {
+            let mut part = prism(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], 2);
+            for (a, b) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                part = clip(part, DVec3::new(2.0 * a, 2.0 * b, -(2.0 - OCTAGON)), OCTAGON + a + b);
+            }
+            vec![part]
+        }
+        // the upright arm and the arm along y, each up to their mitre
+        Profile::Elbow => vec![clip(prism(&octagon, 2), DVec3::new(0.0, 1.0, 1.0), 1.0), clip(prism(&octagon, 1), DVec3::new(0.0, -1.0, -1.0), -1.0)],
+        // the run up z in two halves and the branch along y, each where it is the arm a point is most along
+        Profile::Tee => vec![
+            clip(clip(prism(&octagon, 2), DVec3::Z, 0.5), DVec3::new(0.0, 1.0, 1.0), 1.0),
+            clip(clip(prism(&octagon, 2), -DVec3::Z, -0.5), DVec3::new(0.0, 1.0, -1.0), 0.0),
+            clip(clip(prism(&octagon, 1), DVec3::new(0.0, -1.0, 1.0), 0.0), DVec3::new(0.0, -1.0, -1.0), -1.0),
+        ],
+    };
+    // (to the world: the piece's own frame turned as the brick is, about the box's middle)
+    let o = brickloft_core::shapes::ORIENT[orientation as usize % 24];
+    let turn = |u: DVec3| DVec3::from_array([0, 1, 2].map(|i| if o.neg >> i & 1 == 1 { 1.0 - u[o.perm[i] as usize] } else { u[o.perm[i] as usize] }));
+    let faces: Vec<Face> = parts.concat().into_iter().map(|(corners, normal)| (corners.into_iter().map(turn).collect(), turn(normal) - turn(DVec3::ZERO))).collect();
+    triangles(&joined(faces))
+}
+
+/// The faces of a prism of the convex outline `section` (in the unit
+/// square, either way round) from 0 to 1 along `along`; the section's two
+/// coordinates are the other two axes in order.
+fn prism(section: &[[f64; 2]], along: usize) -> Vec<Face> {
+    let (i, j) = ((along + 1) % 3, (along + 2) % 3);
+    let at = |p: [f64; 2], t: f64| {
+        let mut v = DVec3::ZERO;
+        (v[i], v[j], v[along]) = (p[0], p[1], t);
+        v
+    };
+    let mut faces = vec![section.iter().map(|p| at(*p, 0.0)).collect::<Vec<_>>(), section.iter().map(|p| at(*p, 1.0)).collect()];
+    for k in 0..section.len() {
+        let (p, q) = (section[k], section[(k + 1) % section.len()]);
+        faces.push(vec![at(p, 0.0), at(q, 0.0), at(q, 1.0), at(p, 1.0)]);
+    }
+    outward(faces)
+}
+
+/// Each face wound to look away from the middle of the convex part they
+/// are the faces of, with its normal.
+fn outward(faces: Vec<Vec<DVec3>>) -> Vec<Face> {
+    let corners: Vec<DVec3> = faces.iter().flatten().copied().collect();
+    let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
+    faces
+        .into_iter()
+        .filter(|f| f.len() >= 3)
+        .filter_map(|mut f| {
+            let normal = newell(&f);
+            if normal.length() < 1e-12 {
+                return None;
+            }
+            let mut normal = normal.normalize();
+            if normal.dot(f[0] - middle) < 0.0 {
+                f.reverse();
+                normal = -normal;
+            }
+            Some((f, normal))
+        })
+        .collect()
+}
+
+/// A polygon's normal by Newell's method: its direction from the winding,
+/// and its length twice the area.
+fn newell(f: &[DVec3]) -> DVec3 {
+    (0..f.len()).map(|k| f[k].cross(f[(k + 1) % f.len()])).sum()
+}
+
+/// A convex part cut by a plane, keeping where `normal . p <= offset`, the
+/// cut closed by a face of its own.
+fn clip(part: Vec<Face>, normal: DVec3, offset: f64) -> Vec<Face> {
+    const NEAR: f64 = 1e-9;
+    let side = |p: DVec3| normal.dot(p) - offset;
+    let mut faces: Vec<Vec<DVec3>> = Vec::new();
+    let mut cut: Vec<DVec3> = Vec::new();
+    for (corners, _) in part {
+        let mut kept = Vec::new();
+        for k in 0..corners.len() {
+            let (p, q) = (corners[k], corners[(k + 1) % corners.len()]);
+            let (a, b) = (side(p), side(q));
+            if a <= NEAR {
+                kept.push(p);
+                if a.abs() <= NEAR {
+                    cut.push(p);
+                }
+            }
+            if (a < -NEAR && b > NEAR) || (a > NEAR && b < -NEAR) {
+                let x = p + (q - p) * (a / (a - b));
+                kept.push(x);
+                cut.push(x);
+            }
+        }
+        kept.dedup_by(|a, b| a.distance(*b) < 1e-9);
+        if kept.len() >= 3 {
+            faces.push(kept);
+        }
+    }
+    // the face along the cut: its corners in order round their middle
+    let mut cap: Vec<DVec3> = Vec::new();
+    for p in cut {
+        if !cap.iter().any(|c| c.distance(p) < 1e-9) {
+            cap.push(p);
+        }
+    }
+    if cap.len() >= 3 {
+        let middle = cap.iter().sum::<DVec3>() / cap.len() as f64;
+        let u = (cap[0] - middle).normalize();
+        let v = normal.normalize().cross(u);
+        cap.sort_by(|a, b| ((*a - middle).dot(v).atan2((*a - middle).dot(u))).total_cmp(&(*b - middle).dot(v).atan2((*b - middle).dot(u))));
+        faces.push(cap);
+    }
+    outward(faces)
+}
+
+/// The faces of some parts as one surface: the faces two parts share
+/// taken out, and on every edge the corners of the faces beside it that
+/// lie along it put in, so that two faces meeting along an edge meet
+/// corner to corner (a corner in the middle of another face's edge would
+/// leave a crack the width of a rounding error).
+fn joined(faces: Vec<Face>) -> Vec<Face> {
+    let key = |p: DVec3| p.to_array().map(|v| (v * 1e6).round() as i64);
+    let set = |f: &[DVec3]| {
+        let mut keys: Vec<[i64; 3]> = f.iter().map(|p| key(*p)).collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    };
+    let sets: Vec<Vec<[i64; 3]>> = faces.iter().map(|f| set(&f.0)).collect();
+    let inside: Vec<bool> = (0..faces.len()).map(|a| (0..faces.len()).any(|b| a != b && sets[a] == sets[b] && faces[a].1.dot(faces[b].1) < -0.999)).collect();
+    let faces: Vec<Face> = faces.into_iter().zip(inside).filter(|(_, inside)| !inside).map(|(f, _)| f).collect();
+    let mut all: Vec<DVec3> = Vec::new();
+    for p in faces.iter().flat_map(|f| f.0.iter()) {
+        if !all.iter().any(|q| q.distance(*p) < 1e-9) {
+            all.push(*p);
+        }
+    }
+    faces
+        .into_iter()
+        .map(|(corners, normal)| {
+            let mut out = Vec::new();
+            for k in 0..corners.len() {
+                let (p, q) = (corners[k], corners[(k + 1) % corners.len()]);
+                out.push(p);
+                let along = q - p;
+                let mut between: Vec<(f64, DVec3)> = all.iter().filter_map(|c| {
+                    let t = (*c - p).dot(along) / along.length_squared();
+                    (t > 1e-9 && t < 1.0 - 1e-9 && (p + along * t).distance(*c) < 1e-9).then_some((t, *c))
+                }).collect();
+                between.sort_by(|a, b| a.0.total_cmp(&b.0));
+                out.extend(between.into_iter().map(|(_, c)| c));
+            }
+            (out, normal)
+        })
+        .collect()
+}
+
+/// Faces cut into triangles from their middles, each with a line along
+/// its outside edge where that edge is a crease (see [`special_mesh`]).
+fn triangles(faces: &[Face]) -> ShapeMesh {
+    let key = |p: DVec3| p.to_array().map(|v| (v * 1e6).round() as i64);
+    let edge = |p: DVec3, q: DVec3| if key(p) < key(q) { (key(p), key(q)) } else { (key(q), key(p)) };
+    let mut beside: std::collections::HashMap<([i64; 3], [i64; 3]), Vec<DVec3>> = std::collections::HashMap::new();
+    for (corners, normal) in faces {
+        for k in 0..corners.len() {
+            beside.entry(edge(corners[k], corners[(k + 1) % corners.len()])).or_default().push(*normal);
+        }
+    }
+    let crease = |p: DVec3, q: DVec3| beside.get(&edge(p, q)).is_none_or(|normals| normals.len() != 2 || normals[0].dot(normals[1]) < 30f64.to_radians().cos());
+    let (mut positions, mut normals, mut rim) = (Vec::new(), Vec::new(), Vec::new());
+    for (corners, normal) in faces {
+        let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
+        for k in 0..corners.len() {
+            let (p, q) = (corners[k], corners[(k + 1) % corners.len()]);
+            let line = if crease(p, q) { 0.0 } else { 1.0 };
+            for (v, r) in [(middle, 1.0), (p, line), (q, line)] {
+                positions.push([v.x as f32, v.y as f32, v.z as f32]);
+                normals.push([normal.x as f32, normal.y as f32, normal.z as f32]);
+                rim.push(r);
+            }
+        }
+    }
+    ShapeMesh { positions, normals, rim }
+}
+
 /// A thin ring of radius 1 about the z axis, as triangles: its corners,
 /// and three numbers into them for each triangle. `thick` is how thick the
 /// ring's own wire is.
@@ -170,6 +396,58 @@ mod tests {
             for (edge, faces) in rims {
                 assert_eq!(faces.len(), 2, "mask {mask:#x}: edge {edge:?} is the rim of {} faces", faces.len());
                 assert_ne!(faces[0], faces[1], "mask {mask:#x}: edge {edge:?} is not a crease");
+            }
+        }
+    }
+
+    /// The pole, round and octagonal bricks, in every look and at every
+    /// level of detail: closed (each edge of a triangle is an edge of
+    /// another going the other way), wound to look outwards, and holding
+    /// the volume of their section along their length; a pole has a line
+    /// round each end and none down its side, and an octagonal rod one down
+    /// each of its eight edges.
+    #[test]
+    fn every_special_shape_is_closed_outward_and_has_its_volume() {
+        use brickloft_core::special::{look_of, looks, sides, Profile, LOOKS_FROM};
+        let key = |p: [f32; 3]| p.map(|v| (v * 4096.0).round() as i32);
+        for look in looks().into_iter().filter(|l| *l >= LOOKS_FROM) {
+            let (profile, orientation, level) = look_of(look).unwrap();
+            let ShapeMesh { positions, normals, rim } = look_mesh(look);
+            let what = format!("{profile:?} at {orientation}, level {level}");
+            assert!(!positions.is_empty() && positions.len() % 3 == 0, "{what}");
+            let mut volume = 0.0;
+            let mut edges: std::collections::HashMap<([i32; 3], [i32; 3]), i32> = std::collections::HashMap::new();
+            for (t, n) in positions.chunks_exact(3).zip(normals.chunks_exact(3)) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|p| DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64));
+                volume += a.dot(b.cross(c)) / 6.0;
+                let facing = (b - a).cross(c - a);
+                // (a sliver from a face's middle to a short edge may be too small to have a direction worth testing)
+                if facing.length() > 1e-6 {
+                    assert!(facing.normalize().distance(DVec3::new(n[0][0] as f64, n[0][1] as f64, n[0][2] as f64)) < 1e-3, "{what}: a triangle faces inwards");
+                }
+                for (p, q) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((key(p), key(q))).or_default() += 1;
+                }
+            }
+            for ((p, q), count) in &edges {
+                assert_eq!(edges.get(&(*q, *p)), Some(count), "{what}: the edge {p:?} to {q:?} has no face on its other side");
+            }
+            // a curve of n sides holds sin(2π/n) / (2π/n) of the true curve's area
+            let n = sides(level) as f64;
+            let expected = match profile {
+                Profile::Cylinder | Profile::Half | Profile::Corner => profile.share() * (std::f64::consts::TAU / n).sin() / (std::f64::consts::TAU / n),
+                _ => profile.share(),
+            };
+            assert!((volume - expected).abs() < 1e-5, "{what}: volume {volume}, expected {expected}");
+            // lines: the triangles whose edge on the rim is drawn, and of them those that run up z
+            let lines_up = positions.chunks_exact(3).zip(rim.chunks_exact(3)).filter(|(t, r)| r[1] == 0.0 && (t[1][0] - t[2][0]).abs() < 1e-6 && (t[1][1] - t[2][1]).abs() < 1e-6).count();
+            if orientation == brickloft_core::shapes::UPRIGHT {
+                match profile {
+                    Profile::Cylinder => assert_eq!(lines_up, 0, "{what}: a line down the side of a pole"),
+                    // (each of its eight upright edges, from the face on either side)
+                    Profile::Octagon => assert_eq!(lines_up, 16, "{what}"),
+                    _ => {}
+                }
             }
         }
     }

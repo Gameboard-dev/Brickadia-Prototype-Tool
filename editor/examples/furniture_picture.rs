@@ -75,7 +75,7 @@ fn main() {
     for (built, stands, colours) in &all {
         for (brick, shade) in built.bricks.iter().zip(&built.shades) {
             canvas.brick = colours[brickloft_core::pattern::colour_of(*shade, colours.len())];
-            canvas.shape(brick.mask, *stands + DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+            canvas.shape(brickloft_core::special::look(brick), *stands + DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
         }
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));

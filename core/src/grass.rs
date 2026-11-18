@@ -41,7 +41,7 @@
 //! were laid from.
 
 use crate::par::Threads;
-use crate::shapes::{CellBrick, CUBE};
+use crate::shapes::{CellBrick, Special, CUBE};
 use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
 
 /// The parts a lawn has besides those every plant has
@@ -1315,8 +1315,8 @@ impl Rule<'_> {
             let mut bricks = Vec::new();
             for (long, shade) in runs {
                 let next = [at[0] + out[0], at[1] + out[1]];
-                bricks.push((CellBrick { mask: tip(out), min: [at[0], at[1], z], ext: [1, 1, long] }, shade));
-                bricks.push((CellBrick { mask: heel(out), min: [next[0], next[1], z], ext: [1, 1, long] }, shade));
+                bricks.push((CellBrick { special: Special::NONE, mask: tip(out), min: [at[0], at[1], z], ext: [1, 1, long] }, shade));
+                bricks.push((CellBrick { special: Special::NONE, mask: heel(out), min: [next[0], next[1], z], ext: [1, 1, long] }, shade));
                 (at, z) = (next, z + long);
             }
             stand.push(bricks);
@@ -1423,7 +1423,7 @@ impl Rule<'_> {
                 let under = (top - SKIN).min(lowest - 1);
                 let wet = g.flags[c] & WET != 0;
                 match g.at(x, y).map_or(0, |place| place.cliff) {
-                    0 => solid.push((CellBrick { mask: CUBE, min: [x, y, under], ext: [1, 1, top - under] }, g.skin[c])),
+                    0 => solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, top - under] }, g.skin[c])),
                     cliff => self.beds([x, y], under, top, cliff == 2, wet, &mut solid),
                 }
                 let reeded = g.flags[c] & REED != 0;
@@ -1438,7 +1438,7 @@ impl Rule<'_> {
                         if what == WATER {
                             water.push(([x, y], from, to));
                         } else {
-                            solid.push((CellBrick { mask: CUBE, min: [x, y, from], ext: [1, 1, to - from] }, what));
+                            solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, from], ext: [1, 1, to - from] }, what));
                         }
                     }
                 }
@@ -1493,11 +1493,11 @@ impl Rule<'_> {
                 (false, t) if t < 0.45 => CLIFF,
                 (false, _) => TRUNK,
             };
-            solid.push((CellBrick { mask: CUBE, min: [at[0], at[1], z], ext: [1, 1, end - z] }, shade));
+            solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [at[0], at[1], z], ext: [1, 1, end - z] }, shade));
             z = end;
         }
         if ledge < top {
-            solid.push((CellBrick { mask: CUBE, min: [at[0], at[1], ledge], ext: [1, 1, top - ledge] }, LEDGE));
+            solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [at[0], at[1], ledge], ext: [1, 1, top - ledge] }, LEDGE));
         }
     }
 
@@ -1612,7 +1612,7 @@ impl Rule<'_> {
                                 for z in top - tip_cells..lowest + deep as i32 {
                                     held[at * deep + (z - lowest) as usize] = TIP;
                                 }
-                                tips.push((CellBrick { mask: tip(towards), min: [over_cell[0], over_cell[1], top - tip_cells], ext: [1, 1, tip_cells] }, shade));
+                                tips.push((CellBrick { special: Special::NONE, mask: tip(towards), min: [over_cell[0], over_cell[1], top - tip_cells], ext: [1, 1, tip_cells] }, shade));
                             } else {
                                 for z in top - tip_cells..top {
                                     if let Some(n) = free(z, &held) {
@@ -1638,7 +1638,7 @@ impl Rule<'_> {
                     while to < deep && column[to] == shade && (to - k) < self.longest.max(1) as usize {
                         to += 1;
                     }
-                    bricks.push((CellBrick { mask: CUBE, min: [x, y, lowest + k as i32], ext: [1, 1, (to - k) as i32] }, shade));
+                    bricks.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, lowest + k as i32], ext: [1, 1, (to - k) as i32] }, shade));
                 }
                 k = to;
             }
@@ -1663,7 +1663,7 @@ impl Rule<'_> {
             let ways: Vec<[i32; 2]> = [[1, 0], [-1, 0], [0, 1], [0, -1]].into_iter().filter(|way| higher(*way)).collect();
             // (and not on a cliff: a rock's ledges are square, and a bank of sand on a face is no rock)
             if let ([way], Some(0)) = (&ways[..], g.at(x, y).map(|place| place.cliff)) {
-                slopes.push((CellBrick { mask: tip(*way), min: [x, y, top], ext: [1; 3] }, g.skin[c]));
+                slopes.push((CellBrick { special: Special::NONE, mask: tip(*way), min: [x, y, top], ext: [1; 3] }, g.skin[c]));
             }
         }
         bricks.extend(crate::pattern::joined(slopes, self.longest.max(1)));
@@ -1769,7 +1769,7 @@ fn pooled(water: &[Standing], longest: i32) -> Vec<(CellBrick, u8)> {
                         cells[i + n[0] * (y + n[1] * z)..i + ext[0] + n[0] * (y + n[1] * z)].fill(false);
                     }
                 }
-                bricks.push((CellBrick { mask: CUBE, min: [i as i32 + x.0, j as i32 + y.0, z.1 - (k + ext[2]) as i32], ext: ext.map(|e| e as i32) }, WATER));
+                bricks.push((CellBrick { special: Special::NONE, mask: CUBE, min: [i as i32 + x.0, j as i32 + y.0, z.1 - (k + ext[2]) as i32], ext: ext.map(|e| e as i32) }, WATER));
             }
         }
     }

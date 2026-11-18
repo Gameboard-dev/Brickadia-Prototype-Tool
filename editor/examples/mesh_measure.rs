@@ -156,7 +156,7 @@ fn main() {
                 None if brick.mask == 0xff => [214.0, 196.0, 150.0],
                 None => [242.0, 170.0, 60.0],
             };
-            canvas.shape(brick.mask, DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+            canvas.shape(brickloft_core::special::look(brick), DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
         }
         let file = std::io::BufWriter::new(std::fs::File::create(&args[at]).unwrap_or_else(|e| panic!("could not make {}: {e}", args[at])));
         let mut encoder = png::Encoder::new(file, SIDE as u32, SIDE as u32);

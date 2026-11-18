@@ -272,6 +272,13 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                     };
                     let holds = (owner[i] > 0).then(|| owner[i] as usize - 1);
                     let samples_of = |b: CellBrick| -> Result<u64, String> {
+                        // (a pole or a round brick fills its own shape in its box, see `special`)
+                        if b.is_special() {
+                            return Ok((0..K * K * K).fold(0u64, |bits, s| {
+                                let p = corner + sample(s);
+                                bits | (b.special.inside([0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64)) as u64) << s
+                            }));
+                        }
                         if b.mask == CUBE {
                             return Ok(u64::MAX);
                         }
@@ -303,10 +310,11 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                         let here: Vec<CellBrick> = holds.iter().chain(others).map(|&b| built.bricks[b]).collect();
                         let within = |p: DVec3| {
                             here.iter().any(|b| {
-                                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| {
-                                    let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-                                    crate::shapes::inside_shape(info, u[0], u[1], u[2])
-                                })
+                                let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+                                if b.is_special() {
+                                    return b.special.inside(u);
+                                }
+                                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, u[0], u[1], u[2]))
                             })
                         };
                         let open = !bricks;
@@ -587,14 +595,15 @@ pub fn report(spec: &Spec) -> Result<String, String> {
         built
             .bricks
             .iter()
-            .filter(|b| shape_info(b.mask).is_some_and(|s| s.kind == kind))
+            .filter(|b| !b.is_special() && shape_info(b.mask).is_some_and(|s| s.kind == kind))
             .count()
     };
+    let special = built.bricks.iter().filter(|b| b.is_special()).count();
     writeln!(w, "[fit]").unwrap();
     writeln!(w, "brick size = {}", built.grain).unwrap();
     writeln!(
         w,
-        "bricks = {} ({} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners)",
+        "bricks = {} ({} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners, {} poles, round and octagonal bricks)",
         built.bricks.len(),
         count(Kind::Cube),
         count(Kind::Ramp),
@@ -602,7 +611,8 @@ pub fn report(spec: &Spec) -> Result<String, String> {
         count(Kind::Cut),
         count(Kind::Hip),
         count(Kind::Inner),
-        count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv)
+        count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv),
+        special
     )
     .unwrap();
     writeln!(w, "form volume = {:.2}", built.solid).unwrap();

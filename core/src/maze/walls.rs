@@ -23,7 +23,7 @@ use crate::fit_planar::{fit_planar, Fit, Opts, Piece};
 use crate::par::Threads;
 use crate::pattern::Mosaic;
 use crate::sdf::Stroke;
-use crate::shapes::{CellBrick, CUBE};
+use crate::shapes::{CellBrick, Special, CUBE};
 use crate::tree::{Lay, Model, Tree};
 use glam::{DVec2, DVec3};
 use std::sync::Arc;
@@ -403,7 +403,7 @@ impl Walls {
                     while x < brick.min[0] + brick.ext[0] {
                         let run = (x..brick.min[0] + brick.ext[0]).take_while(|x| allowed(*x, y)).count() as i32;
                         if run > 0 {
-                            kept.push((CellBrick { mask: CUBE, min: [x, y, brick.min[2]], ext: [run, 1, brick.ext[2]] }, number));
+                            kept.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, brick.min[2]], ext: [run, 1, brick.ext[2]] }, number));
                         }
                         x += run.max(1);
                     }
@@ -490,7 +490,7 @@ impl Walls {
                 let mut at = 0;
                 while at < deep {
                     let run = (deep - at).min(max_ext.max(1));
-                    out.0.push(CellBrick { mask: prism(piece.mask), min: [piece.x, piece.y, from + at], ext: [piece.w, piece.h, run] });
+                    out.0.push(CellBrick { special: Special::NONE, mask: prism(piece.mask), min: [piece.x, piece.y, from + at], ext: [piece.w, piece.h, run] });
                     out.1.push(shade);
                     at += run;
                 }
@@ -615,7 +615,7 @@ impl Walls {
             while from < tall {
                 let first = shade(along, from, unjointed);
                 let run = (from..tall).take(limit).take_while(|z| shade(along, *z, unjointed) == first).count();
-                out.push((CellBrick { mask, min: [x, y, top + from as i32], ext: [w, h, run as i32] }, first));
+                out.push((CellBrick { special: Special::NONE, mask, min: [x, y, top + from as i32], ext: [w, h, run as i32] }, first));
                 from += run;
             }
         };

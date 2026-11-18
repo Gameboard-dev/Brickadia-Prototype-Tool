@@ -9,7 +9,7 @@
 #![allow(dead_code)]
 
 use brickloft_core::DVec3;
-use brickloft_editor::mesh::shape_mesh;
+use brickloft_editor::mesh::look_mesh;
 
 pub const BRICK: [f64; 3] = [242.0, 199.0, 68.0];
 const EDGE: [f64; 3] = [70.0, 52.0, 12.0];
@@ -139,11 +139,12 @@ impl Canvas {
 }
 
 impl Canvas {
-    /// Draw the shape with corner mask `mask` filling the box from `min`,
+    /// Draw the shape with look number `look` (a corner mask, or a pole's,
+    /// a round or an octagonal brick's: see `brickloft_core::special::look`) filling the box from `min`,
     /// `ext` along each side, lit from over the viewer's left shoulder.
-    pub fn shape(&mut self, mask: u8, min: DVec3, ext: DVec3) {
+    pub fn shape(&mut self, look: u16, min: DVec3, ext: DVec3) {
         let light = (self.towards - self.right * 0.6 + DVec3::Z * 0.5).normalize();
-        let mesh = shape_mesh(mask);
+        let mesh = look_mesh(look);
         let point = |i: usize| min + ext * DVec3::new(mesh.positions[i][0] as f64, mesh.positions[i][1] as f64, mesh.positions[i][2] as f64);
         // edge lines are drawn within 0.014 of a unit of a face's outline (see
         // `triangle`), which suits one shape filling the picture; in a picture

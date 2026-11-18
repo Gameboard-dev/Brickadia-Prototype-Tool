@@ -55,7 +55,8 @@ struct Batch {
 
 pub struct Bricks {
     context: Context,
-    shapes: BTreeMap<u8, Shape>,
+    /// by look number: a corner mask, or a pole's, a round or an octagonal brick's look (see `brickloft_core::special::look`)
+    shapes: BTreeMap<u16, Shape>,
     transformation: Mat4,
     /// what each of the 256 values of a colour's red, green or blue is as light, which is what the shader works in
     linear: [f32; 256],
@@ -80,28 +81,30 @@ impl Bricks {
     /// place of what it had for that tile; none takes the tile away.
     pub fn set_tile(&mut self, key: Key, bricks: &[Drawn]) {
         // Each brick with the others of its shape. Which list a shape's
-        // bricks are in is read from a table of the 256 masks there can
-        // be, and not looked up in a map for every brick.
-        let mut sorted: Vec<(u8, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
-        let mut list_of = [usize::MAX; 256];
+        // bricks are in is read from a table of the look numbers there can
+        // be (the 256 masks, and the round and octagonal bricks' after
+        // them), and not looked up in a map for every brick.
+        let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
+        let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
         for (b, [r, g, blue]) in bricks {
-            if list_of[b.mask as usize] == usize::MAX {
-                list_of[b.mask as usize] = sorted.len();
-                sorted.push((b.mask, Vec::new(), Vec::new(), Vec::new()));
+            let look = brickloft_core::special::look(b) as usize;
+            if list_of[look] == usize::MAX {
+                list_of[look] = sorted.len();
+                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
             }
-            let (_, at, size, colour) = &mut sorted[list_of[b.mask as usize]];
+            let (_, at, size, colour) = &mut sorted[list_of[look]];
             at.push(vec3(b.min[0] as f32, b.min[1] as f32, b.min[2] as f32));
             size.push(vec3(b.ext[0] as f32, b.ext[1] as f32, b.ext[2] as f32));
             colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], 1.0));
         }
         // (a shape the tile had bricks of and has none of now)
-        for (_, shape) in self.shapes.iter_mut().filter(|(mask, _)| list_of[**mask as usize] == usize::MAX) {
+        for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {
             shape.tiles.remove(&key);
         }
-        for (mask, at, size, colour) in sorted {
+        for (look, at, size, colour) in sorted {
             let context = &self.context;
-            let shape = self.shapes.entry(mask).or_insert_with(|| {
-                let mesh = crate::mesh::shape_mesh(mask);
+            let shape = self.shapes.entry(look).or_insert_with(|| {
+                let mesh = crate::mesh::look_mesh(look);
                 let positions: Vec<Vec3> = mesh.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect();
                 Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &mesh.rim), tiles: BTreeMap::new() }
             });
