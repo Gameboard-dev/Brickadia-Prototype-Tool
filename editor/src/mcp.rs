@@ -1517,9 +1517,11 @@ mod tests {
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "form": "cube", "points": [[0, 0, 8]], "radius": 8, "fill": true }, "place": [0, 0, 0] }), || 0.0).unwrap();
         let ball = json!({ "form": "sphere", "points": [[0, 0, 0]], "radius": 9, "fill": true });
-        // set half in the cube's corner and not joined, it is only two forms in one place
-        let apart = said(apply(&mut state, "add_form", &json!({ "settings": ball, "place": [9, 3, 15] }), || 0.0).unwrap());
-        assert_eq!(apart["forms"][0]["settings"]["blend"], "none");
+        // set half in the cube's corner, it is joined to it by a smooth union, as a form dragged into another is
+        let added = said(apply(&mut state, "add_form", &json!({ "settings": ball, "place": [9, 3, 15] }), || 0.0).unwrap());
+        assert_eq!(added["forms"][0]["settings"]["blend"], "2");
+        // and set apart, it is only two forms in one place, each its own bricks
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "blend": "none" } }), || 0.0).unwrap();
         state.refresh(|| 0.0);
         let own = state.built.bricks.len() + state.others[0].built.bricks.len();
         assert_eq!(state.painted().len(), own);

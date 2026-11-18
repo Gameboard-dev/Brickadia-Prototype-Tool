@@ -278,7 +278,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let panel = egui::Panel::left("settings").show_inside(ui, |ui| {
       egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Brickloft");
-        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Ctrl + drag a form moves it into another form and joins the two. Alt + click on a form adds a point there to pull it out of shape, and Alt + right-click takes one off; on a circle it moves within the circle's plane, or out of it with Ctrl held.");
+        ui.label("Drag the coloured dots to reshape the form. Drag the form itself, or one of its arrows, to move it. Dragged into another form, it goes in and the two are joined; Ctrl + drag sets it down on top of or beside it instead. Alt + click on a form adds a point there to pull it out of shape, and Alt + right-click takes one off; on a circle it moves within the circle's plane, or out of it with Ctrl held.");
         ui.label("View: right-drag looks around (right over backwards if you like), middle-click turns to face what the cursor is on, W A S D fly, Space or E rises, Q sinks, and Shift held flies faster.");
         ui.separator();
 
@@ -565,8 +565,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 ui.label("A point pulled out of the circle's plane is built of sloped pieces where it was pulled, and is less smooth there than one pulled within the plane, more so the steeper it climbs. To tilt the whole circle, drag one of its rings.");
             }
         }
-        // Only for a form that has been joined: Ctrl + drag is what joins
-        // one, and a slider for a blend with nothing to blend into would be
+        // Only for a form that has been joined: moving or reshaping it into
+        // another is what joins one, and a slider for a blend with nothing to blend into would be
         // one more control that does nothing.
         if let Some(blend) = &mut s.blend {
             helped(ui, help("blend"), |ui| ui.add(Slider::new(blend, 0.0..=brickloft_core::blend::MAX_BLEND).step_by(0.5).text("Blend")));

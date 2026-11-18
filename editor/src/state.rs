@@ -679,10 +679,13 @@ pub struct State {
     /// whether Ctrl is held during a drag: a point added to a circle then
     /// moves straight out of the circle's plane instead of within it
     pub lift: bool,
-    /// Whether Ctrl is held during a drag. A form moved then goes where
-    /// it is dragged, into other forms if that is where, and is not set
-    /// down clear of them: the two are to be one build.
-    pub merge: bool,
+    /// Whether Ctrl is held during a drag. A form moved then comes to rest
+    /// on top of or beside the forms in its way, and is not joined to them.
+    /// Without it a form goes where it is dragged, into other forms if that
+    /// is where, and is joined to them by a smooth union (see
+    /// [`SMOOTH_BLEND`]). The user asked for joining to be the usual and
+    /// stacking the asked-for (2026-11-18).
+    pub stack: bool,
     /// the blend of the form being edited, and whether it is taken away
     /// from the forms it joins, when the view was last told of them: a
     /// change of either builds nothing (see `refresh`)
@@ -851,6 +854,13 @@ const EDGE_ON: f64 = 0.3;
 /// How far from a dragged dot others go with it, in reaches of an added point.
 const FOLLOW_REACH: f64 = 3.0;
 
+/// The blend a form starts at when it is moved or grown into another, in
+/// microbricks along each (see `brickloft_core::blend`): a rounded join
+/// that can be seen, where 0 was a sharp crease that looked like two forms
+/// pushed together, and well under the 6 at most, which swallows a small
+/// form's detail into the fillet.
+pub const SMOOTH_BLEND: f64 = 2.0;
+
 /// How many changes can be undone. Each is a few hundred bytes.
 const HISTORY: usize = 200;
 
@@ -910,7 +920,7 @@ impl State {
             built_from: None,
             busy: false,
             lift: false,
-            merge: false,
+            stack: false,
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
             moving: false,
@@ -1073,34 +1083,37 @@ impl State {
         way_out(&mine, self.place, &taken, by)
     }
 
-    /// Move the other forms out of the way of the one being edited, where
-    /// reshaping it has grown it into them.
+    /// Join the form being edited to the forms on its grid that it now
+    /// overlaps, by a smooth union, or let it go of them if it overlaps
+    /// none. Called after it is moved, or rebuilt after being reshaped.
     ///
-    /// Each form it now touches goes to the nearest place, up or to a side,
-    /// that is clear of it and of every form already settled; the ones it
-    /// does not touch are settled first, so that a form pushed aside goes
-    /// round them and not into them.
-    fn push_others(&mut self) {
-        // (a form joined to others on purpose pushes none of them, and none of them is pushed out of it)
-        if self.others.is_empty() || self.joined() {
+    /// The other forms stay where they are. They were once pushed out of
+    /// the way, up or to a side, and the user found a workspace that
+    /// rearranged itself behind their back no help (2026-11-18). The game
+    /// refuses a brick whose box overlaps another's, so two forms that
+    /// overlap must be one build: joined. A join it already had keeps its
+    /// blend; a new one starts at [`SMOOTH_BLEND`]. `lean` is the way the
+    /// form was moving, for `settle_joins`; `moved` says whether it was
+    /// moved, or only rebuilt.
+    ///
+    /// Rebuilt in place, it is joined only where it overlaps a form not
+    /// joined already: one that is joined is part of a join with it
+    /// already (as when a saved workspace is opened), and taking a new
+    /// blend for that would move the forms of a join someone set up.
+    fn join_where_touching(&mut self, lean: [i32; 3], moved: bool) {
+        if self.others.is_empty() {
             return;
         }
-        let shares: Vec<bool> = self.others.iter().map(|o| o.spec.blend.is_none() && self.in_my_way(&o.spec)).collect();
-        let mut settled = vec![Standing::new(&self.built.bricks, self.place)];
-        // (most rebuilds touch nothing, and then there is nothing more to do)
-        if !self.others.iter().zip(&shares).any(|(o, shares)| *shares && settled[0].meets(cells_of(&o.built.bricks), o.place)) {
-            return;
+        let mine = Standing::new(&self.built.bricks, self.place);
+        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && mine.meets(cells_of(&o.built.bricks), o.place)).map(|o| o.spec.blend.is_some()).collect();
+        let was = self.spec.blend;
+        if met.is_empty() {
+            self.spec.blend = None;
+        } else if moved || met.iter().any(|joined| !joined) {
+            self.spec.blend = Some(was.unwrap_or(SMOOTH_BLEND));
+            self.settle_joins(lean);
         }
-        let touched: Vec<bool> = self.others.iter().zip(&shares).map(|(o, shares)| *shares && settled[0].meets(cells_of(&o.built.bricks), o.place)).collect();
-        for ((other, _), _) in self.others.iter().zip(&touched).zip(&shares).filter(|((_, t), shares)| !**t && **shares) {
-            settled.push(Standing::new(&other.built.bricks, other.place));
-        }
-        for (other, _) in self.others.iter_mut().zip(&touched).filter(|(_, t)| **t) {
-            let mine: Vec<[i32; 3]> = cells_of(&other.built.bricks).collect();
-            if let Some(by) = way_out(&mine, other.place, &settled, [0; 3]) {
-                other.place = [other.place[0] + by[0], other.place[1] + by[1], other.place[2] + by[2]];
-            }
-            settled.push(Standing::new(&other.built.bricks, other.place));
+        if self.spec.blend != was {
             self.scene += 1;
         }
     }
@@ -1584,7 +1597,7 @@ impl State {
 
     /// Every brick in the workspace, with its colour and its form.
     ///
-    /// Forms joined on purpose (see `merge`) overlap, and the game refuses
+    /// Forms joined (see `join_where_touching`) overlap, and the game refuses
     /// a brick whose box overlaps another's. They are made one build by
     /// `brickloft_core::blend::union`: fitted afresh where their surfaces
     /// meet, as a smooth union with the joined form's blend, and cut back
@@ -2261,7 +2274,7 @@ impl State {
                                 self.bounds = bounds_of(&built);
                                 self.built = built;
                                 self.problem = None;
-                                self.push_others();
+                                self.join_where_touching([0; 3], false);
                             }
                             Err(e) => self.problem = Some(e),
                         }
@@ -2345,7 +2358,7 @@ impl State {
                 self.bounds = bounds_of(&built);
                 self.built = built;
                 self.problem = None;
-                self.push_others();
+                self.join_where_touching([0; 3], false);
             }
             // keep showing the last good build under the message
             Err(e) => self.problem = Some(e),
@@ -2653,10 +2666,8 @@ impl State {
         if self.others.iter().any(|o| o.spec.on_grid == on && !o.picked) {
             let mut units = (gone * 2.0).round() as i32;
             let goes = |o: &Item| o.spec.on_grid == on && o.picked;
-            if self.merge {
-                // (joined with the blend it had if it was joined already, and a sharp crease if not)
-                self.spec.blend = Some(self.spec.blend.unwrap_or(0.0));
-            } else {
+            // (into the forms in the way unless Ctrl stacks: then as far as none of them meets a form that stays)
+            if self.stack {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
                 let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none()).map(|o| Standing::new(&o.built.bricks, o.place)).collect();
                 let moved: Vec<(&[CellBrick], [i32; 3])> = std::iter::once((&self.built.bricks[..], self.place, self.spec.blend)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built.bricks[..], o.place, o.spec.blend))).filter(|m| m.2.is_none()).map(|m| (m.0, m.1)).collect();
@@ -2680,11 +2691,13 @@ impl State {
             for other in self.others.iter_mut().filter(|o| goes(o)) {
                 other.place[axis] = (other.place[axis] + units).clamp(-limit, limit);
             }
-            // (a whole microbrick at a time once joined, as in `move_by`)
-            if self.merge {
+            // (joined to what it now overlaps, a whole microbrick at a time, as in `move_by`; stacked, joined to nothing)
+            if self.stack {
+                self.spec.blend = None;
+            } else {
                 let mut lean = [0; 3];
                 lean[axis] = -units;
-                self.settle_joins(lean);
+                self.join_where_touching(lean, true);
             }
             self.scene += 1;
             let mut held = held;
@@ -2786,24 +2799,26 @@ impl State {
         self.grab.is_some()
     }
 
-    /// Move the form being edited by so many units, short of any other form
-    /// in the way; `held` is the point of it the drag has hold of.
+    /// Move the form being edited by so many units; `held` is the point of
+    /// it the drag has hold of. Into the forms in the way, and joined to
+    /// them; or with Ctrl, onto them or beside them and not joined.
     fn move_by(&mut self, by: [i32; 3], held: DVec3) {
-        // not into another form: onto it or beside it, unless Ctrl says into it
-        let Some(by) = (if self.merge { Some(by) } else { self.clear_of_others(by) }) else { return };
+        let Some(by) = (if self.stack { self.clear_of_others(by) } else { Some(by) }) else { return };
         if by == [0; 3] {
             return;
         }
-        // (joined with the blend it had if it was joined already, and a sharp crease if not)
-        self.spec.blend = self.merge.then(|| self.spec.blend.unwrap_or(0.0));
         let limit = (HANDLE_LIMIT * 2.0) as i32;
         let from = self.place;
         self.place = [0, 1, 2].map(|k| (self.place[k] + by[k]).clamp(-limit, limit));
-        // A joined form goes a whole microbrick at a time, to stay on the
-        // cells of the form it joins: an odd unit short of the pointer
-        // here, and the rest when the pointer has gone another unit.
-        if self.merge {
-            self.settle_joins(by.map(|v| -v));
+        // Stacked, it is clear of them and joined to none. Otherwise joined
+        // to what it now overlaps; and a joined form goes a whole
+        // microbrick at a time, to stay on the cells of the form it joins:
+        // an odd unit short of the pointer here, and the rest when the
+        // pointer has gone another unit.
+        if self.stack {
+            self.spec.blend = None;
+        } else {
+            self.join_where_touching(by.map(|v| -v), true);
         }
         let by = [0, 1, 2].map(|k| self.place[k] - from[k]);
         self.scene += 1;
@@ -3384,7 +3399,7 @@ mod tests {
     }
 
     #[test]
-    fn reshaping_a_form_pushes_its_neighbour_away() {
+    fn reshaping_a_form_into_its_neighbour_joins_them_and_leaves_the_neighbour_where_it_was() {
         let mut state = State::new();
         state.form = Menu::Sphere;
         state.preset();
@@ -3397,16 +3412,17 @@ mod tests {
         state.add_form(ball.full_spec());
         state.refresh(|| 0.0);
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
-        assert!(!overlap(&state));
+        assert!(!overlap(&state) && !state.joined());
         let (was, bricks) = (state.others[0].place, state.others[0].built.bricks.clone());
-        // grown until it would swallow half of the other
+        // grown until it would swallow half of the other: the other stays put, whole, and the two are joined by a smooth union
         state.spec.radius = 12.5;
         assert!(state.refresh(|| 0.0));
-        assert!(!overlap(&state), "the two overlap");
-        let other = &state.others[0];
-        assert_ne!(other.place, was, "the other form did not move");
-        // moved whole: only where it stands has changed
-        assert_eq!(other.built.bricks, bricks);
+        assert!(overlap(&state) && state.spec.blend == Some(SMOOTH_BLEND));
+        assert_eq!((state.others[0].place, &state.others[0].built.bricks), (was, &bricks), "the other form moved or changed");
+        // shrunk clear of it again, the join is let go
+        state.spec.radius = 4.5;
+        assert!(state.refresh(|| 0.0));
+        assert!(!overlap(&state) && !state.joined());
     }
 
     #[test]
@@ -3886,7 +3902,7 @@ mod tests {
     }
 
     #[test]
-    fn a_form_moved_with_ctrl_goes_into_another_and_gives_up_the_room_they_share() {
+    fn a_form_moved_goes_into_another_and_gives_up_the_room_they_share_and_with_ctrl_stops_against_it() {
         let ball = |radius: f64| Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 0.0)], radius, ..Spec::default() };
         let mut state = State::new();
         state.load_spec(ball(8.0));
@@ -3897,15 +3913,16 @@ mod tests {
         let apart = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
         let boxes_meet = |all: &[Painted]| all.iter().enumerate().any(|(n, a)| all[n + 1..].iter().any(|b| a.2 != b.2 && (0..3).all(|k| 2 * a.0.min[k] + a.3[k] < 2 * (b.0.min[k] + b.0.ext[k]) + b.3[k] && 2 * b.0.min[k] + b.3[k] < 2 * (a.0.min[k] + a.0.ext[k]) + a.3[k])));
-        // without Ctrl it stops against the other
+        // with Ctrl it stops against the other
+        state.stack = true;
         state.move_by(apart, DVec3::ZERO);
         assert!(!overlap(&state) && !state.joined());
         let whole = state.painted().iter().filter(|b| b.2 == 0).count();
-        // with Ctrl it goes all the way in, most of the way to the other's middle
-        state.merge = true;
+        // without it, it goes all the way in, most of the way to the other's middle, and is joined by a smooth union
+        state.stack = false;
         let most = [0, 1, 2].map(|k| (state.others[0].place[k] - state.place[k]) * 2 / 3);
         state.move_by(most, DVec3::ZERO);
-        assert!(overlap(&state) && state.joined(), "it did not go in");
+        assert!(overlap(&state) && state.spec.blend == Some(SMOOTH_BLEND), "it did not go in");
         // no brick's box overlaps a brick of the other form, and the joined one has lost bricks but not all
         let all = state.painted();
         assert!(!boxes_meet(&all), "two forms' bricks share room");
@@ -3924,25 +3941,28 @@ mod tests {
         state.spec.radius = 9.0;
         state.refresh(|| 0.0);
         assert!(state.others[0].spec.blend.is_some() && Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place), "the joined form was pushed out");
-        // moved without Ctrl, it is set clear again
+        // moved with Ctrl, it is set clear again
         state.activate(0);
-        state.merge = false;
+        state.stack = true;
         state.move_by([2, 0, 0], DVec3::ZERO);
         assert!(!overlap(&state) && !state.joined());
         assert!(!boxes_meet(&state.painted()));
     }
 
-    /// A cube with a sphere moved into its corner with Ctrl held, the
-    /// sphere being edited, and the bricks of the two wherever they stand.
+    /// A cube with a sphere moved into its corner, the sphere being edited
+    /// and joined to it with a sharp crease, and the bricks of the two
+    /// wherever they stand.
     fn a_sphere_in_a_cube() -> State {
         let mut state = a_cube();
         state.add_form(Spec { form: Form::Sphere, points: vec![cell(0.0, 0.0, 0.0)], radius: 10.0, fill: true, ..Spec::default() });
         state.refresh(|| 0.0);
         state.record();
-        state.merge = true;
+        state.stack = false;
         let to = [0, 1, 2].map(|k| state.others[0].place[k] + [20, 8, 30][k] - state.place[k]);
         state.move_by(to, DVec3::ZERO);
-        state.merge = false;
+        // (a sharp crease, the least blend, which the tests of a join compare others with)
+        state.spec.blend = Some(0.0);
+        state.stack = true;
         state.record();
         state
     }
@@ -4032,7 +4052,7 @@ mod tests {
         let cube = state.others[0].place;
         let off = |state: &State| [0, 1, 2].map(|k| (state.place[k] - cube[k]).rem_euclid(2));
         // dragged with Ctrl to a place an odd unit off along x and z, it stops a unit short of the pointer on each
-        state.merge = true;
+        state.stack = false;
         let to = [0, 1, 2].map(|k| cube[k] + [21, 8, 31][k] - state.place[k]);
         state.move_by(to, DVec3::ZERO);
         assert_eq!((off(&state), [0, 1, 2].map(|k| state.place[k] - cube[k])), ([0; 3], [21 - to[0].signum(), 8, 31 - to[2].signum()]));
@@ -4043,7 +4063,7 @@ mod tests {
         assert_eq!(state.place, at);
         state.move_by([2, 0, -3], DVec3::ZERO);
         assert_eq!(state.place, [at[0] + 2, at[1], at[2] - 2]);
-        state.merge = false;
+        state.stack = true;
         // set half off by other means (a save from before, or Claude), it is settled when next looked at, and that is said
         state.place[1] += 1;
         state.toast = None;
@@ -4124,9 +4144,11 @@ mod tests {
         state.refresh(|| 0.0);
         // moved a third of the way into the other, off its lines by an odd unit each way
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0] * 2 / 3 + 1, towards[1] * 2 / 3 + 1, 11], DVec3::ZERO);
         assert!(state.joined());
+        // (a sharp crease: a rounded join is fitted afresh, and is cells and slopes, not blocks)
+        state.spec.blend = Some(0.0);
         let all = state.painted();
         let mine: Vec<&Painted> = all.iter().filter(|b| b.2 == 0).collect();
         // what is left of a cube with a corner taken out is a handful of blocks, and most of the cube
@@ -4336,8 +4358,9 @@ mod tests {
         pull(&mut state, 2, 3.0);
         let two = places(&state);
         assert_eq!((two[0][2] - after[0][2], two[1][2] - after[1][2], two[2]), (6, 6, after[2]));
-        // moved down again beside the one that stays, and across at it: it stops short of it
+        // moved down again beside the one that stays, and across at it with Ctrl held: it stops short of it
         state.others[0].picked = false;
+        state.stack = true;
         pull(&mut state, 2, -8.0);
         let towards = [0, 1].map(|k| state.others[1].place[k] - state.place[k]);
         let axis = if towards[0].abs() > towards[1].abs() { 0 } else { 1 };
@@ -4380,7 +4403,7 @@ mod tests {
         // the cube is moved, and the move taken back: the sphere's bricks are the very ones it had
         let bricks = state.others[0].built.bricks.as_ptr();
         let was = state.place;
-        state.merge = false;
+        state.stack = true;
         state.move_by([0, 0, 6], DVec3::ZERO);
         state.record();
         assert!(state.undo() && state.place == was);
@@ -4442,7 +4465,7 @@ mod tests {
         state.add_cube();
         state.refresh(|| 0.0);
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0] * 2 / 3, towards[1] * 2 / 3, 10], DVec3::ZERO);
         assert!(state.joined());
         let together = state.painted();
@@ -4679,7 +4702,7 @@ mod tests {
         state.usual_tree(brickloft_core::tree::Kind::Oak);
         state.refresh(|| 0.0);
         let towards = [0, 1, 2].map(|k| state.others[0].place[k] - state.place[k]);
-        state.merge = true;
+        state.stack = false;
         state.move_by([towards[0], towards[1], towards[2] + 4], DVec3::ZERO);
         println!("oak: {} bricks, joined {}", state.built.bricks.len(), state.joined());
         for n in 0..4 {
@@ -4774,16 +4797,16 @@ mod tests {
         let mut n = 0;
         time("move the cube a unit", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
         time("painted", Box::new(|| { std::hint::black_box(state.painted().len()); }));
-        time("push_others", Box::new(|| state.push_others()));
+        time("join_where_touching", Box::new(|| state.join_where_touching([0; 3], false)));
         // down among the blades, inside the lawn's box
-        state.merge = true;
+        state.stack = false;
         state.move_by([0, 0, -30], DVec3::ZERO);
-        state.merge = false;
+        state.stack = true;
         state.spec.blend = None;
         println!("cube at {:?}", state.place);
         let mut n = 0;
         time("move the cube a unit, among the blades", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
-        time("push_others, among the blades", Box::new(|| state.push_others()));
+        time("join_where_touching, among the blades", Box::new(|| state.join_where_touching([0; 3], false)));
         let mut n = 0;
         time("resize the cube and refresh", Box::new(|| { n += 1; state.spec.radius += if n % 2 == 0 { 1.0 } else { -1.0 }; state.refresh(|| 0.0); }));
         time("record a step to undo", Box::new(|| state.record()));
@@ -4791,7 +4814,7 @@ mod tests {
         state.refresh(|| 0.0);
         let mut n = 0;
         time("move the lawn a unit", Box::new(|| { n += 1; state.move_by([if n % 2 == 0 { 1 } else { -1 }, 0, 0], DVec3::ZERO); }));
-        time("push_others from the lawn", Box::new(|| state.push_others()));
+        time("join_where_touching from the lawn", Box::new(|| state.join_where_touching([0; 3], false)));
     }
 
     #[test]
@@ -5005,8 +5028,9 @@ mod tests {
         assert_eq!(state.place, moved);
         state.refresh(|| 0.0);
 
-        // dragged into the other form, it stops against it or comes to rest on it
+        // dragged into the other form with Ctrl held, it stops against it or comes to rest on it
         state.refresh(|| 0.0);
+        state.stack = true;
         let overlap = |state: &State| Standing::new(&state.others[0].built.bricks, state.others[0].place).meets(cells_of(&state.built.bricks), state.place);
         assert!(!overlap(&state));
         // where each begins and ends in units, and so how far apart their middles are

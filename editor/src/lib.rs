@@ -381,10 +381,10 @@ pub fn run_form(form: state::Menu, claude: bool) {
                 }
                 Event::MouseMotion { position, modifiers, handled, .. } if dragging.is_some() => {
                     state.lift = modifiers.ctrl || modifiers.command;
-                    // Ctrl and not Shift: a press with Shift on the form being
-                    // edited adds a point to pull it by, so a drag begun with
-                    // Shift held never moved the form at all.
-                    state.merge = modifiers.ctrl || modifiers.command;
+                    // Ctrl stacks a moved form on what is in its way, where
+                    // without it the form goes into it and is joined. (Ctrl
+                    // and not Shift: Shift picks forms.)
+                    state.stack = modifiers.ctrl || modifiers.command;
                     let (origin, dir) = (camera.position_at_pixel(*position), camera.view_direction_at_pixel(*position));
                     state.drag(dragging.unwrap(), d(origin), d(dir), d(camera.view_direction()));
                     *handled = true;

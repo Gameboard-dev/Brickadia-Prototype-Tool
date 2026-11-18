@@ -140,21 +140,24 @@ Several forms can be worked on together. The editor opens with one cube.
 - **Click a form** in the view, or its line in the list, to edit it.
 - **Drag a form by its bricks** to move it. It moves one unit at a time and
   stays the same bricks wherever it stands.
-- Forms on the same grid are kept clear of each other: one dragged into
-  another stops beside it or comes to rest on top of it, and one reshaped
-  until it reaches another pushes that one away.
-- **Ctrl + drag a form** to move it into another form on
-  its grid and join the two into one build (see [Joining forms](#joining-forms)).
+- A form dragged into another on its grid goes in, and the two are joined
+  into one build by a smooth union (see [Joining forms](#joining-forms)).
+  One reshaped until it reaches another is joined to it the same way. The
+  forms not being moved or reshaped always stay where they are.
+- **Ctrl + drag a form** to set it down on top of or beside the forms in
+  its way instead, not joined to them.
 - **Delete** removes the form being edited. **Ctrl+Z** and **Ctrl+Y** undo
   and redo.
 
 ### Joining forms
 
-The form being edited, dragged with **Ctrl** held, goes where it is
-dragged, into other forms if that is where, so a tower can be sunk into a
-wall or a dome set into a roof. The moved form is then joined to the others
-on its grid: the forms become one build, with no two bricks overlapping,
-which the game would refuse.
+The form being edited goes where it is dragged, into other forms if that
+is where, so a tower can be sunk into a wall or a dome set into a roof. The
+moved form is then joined to the others it overlaps on its grid: the forms
+become one build, with no two bricks overlapping, which the game would
+refuse. A new join starts with a **Blend** of 2, a rounded seam; a form
+reshaped into another is joined the same way. Moved clear of every other
+form, it is let go of the join.
 
 Where the two surfaces meet, the bricks are fitted afresh to the two forms
 as one solid, so the seam has no notch in it. Away from the seam each form
@@ -177,7 +180,7 @@ meet edge to edge as a sphere's do
 
 A joined form stands a whole number of microbricks from the form it joins,
 because the two can be fitted as one only if their bricks line up. A drag
-with Ctrl therefore moves a whole microbrick at a time, and a form joined
+into another form therefore moves a whole microbrick at a time, and a form joined
 half a microbrick off in any other way is moved by that half, with a note
 over the view. Forms built at one **Brick size** above 1 are lined up to
 whole bricks of that size, and are then joined in bricks of that size.
@@ -207,10 +210,10 @@ The walls of a hole are fitted a microbrick at a time, so a round hole is
 rougher inside than the same form is outside. A square one through a wall
 is blocks and nothing else.
 
-A joined form stays where it is when a form it sits in is reshaped, where
-an unjoined one would be pushed clear. Dragging it again without Ctrl sets
-it clear of the others. The join, its blend and whether it is cut out are
-part of the form, so undo, a save and a copy all keep them.
+A form stays where it is when a form it sits in is reshaped. Dragging it
+with **Ctrl** held sets it down on top of or beside the others, not joined.
+The join, its blend and whether it is cut out are part of the form, so
+undo, a save and a copy all keep them.
 
 Ctrl can also be pressed after the drag has begun.
 
@@ -222,7 +225,7 @@ is on a numbered grid, shown in the list.
 
 | Button | What it does |
 |---|---|
-| **Add to this grid** | a new cube on the same grid, in the plain colour: kept clear of the others on it, and turned and moved with them |
+| **Add to this grid** | a new cube on the same grid, in the plain colour: set down clear of the others on it, and turned and moved with them |
 | **New grid** | a new cube on a grid of its own |
 | **Duplicate** (or **Ctrl+D**) | a copy of the form being edited on its grid, in the same colours, set down beside it |
 
@@ -242,8 +245,8 @@ arrows stand at the middle of the forms they move: the form being edited and
 any on its grid picked with it (Shift + click).
 
 - **Drag an arrow** to move those forms along that axis, a unit at a time.
-  They stop short of the forms left behind, unless Ctrl is held to join
-  them. On a grid at an angle they move along the grid's own axis of that
+  They go into the forms left behind and are joined to them, unless Ctrl
+  is held: then they stop short of them. On a grid at an angle they move along the grid's own axis of that
   colour, which is not quite the way the arrow points.
 - With every form on the grid picked, or one form alone on it, the arrow
   moves the whole grid. A level grid moves a unit at a time; a grid at an
@@ -1098,7 +1101,8 @@ passes a megabyte.
 |---|---|
 | Click a form | edit it |
 | Drag a form by its bricks | move it within its grid |
-| Ctrl + drag a form | move it into another form and join the two |
+| Drag a form | move it, into another form if that is where, and join the two |
+| Ctrl + drag a form | move it onto or beside the forms in its way, not joined |
 | Drag a dot | reshape the form; on a cube, move one side |
 | Drag an arrow | move the form being edited and any picked with it |
 | Drag a ring | turn the whole grid |
