@@ -1,7 +1,7 @@
 //! Draw a lawn made a landscape by Randomize, with its plants, as a
 //! picture: the bricks the editor would show, without starting it.
 //!
-//!   cargo run --release -p brickloft-editor --example landscape_picture -- long wide seed foliage out.png [turn] [tilt] [zoom] [set] [facing]
+//!   cargo run --release -p brickloft-editor --example landscape_picture -- long wide seed foliage out.png [turn] [tilt] [zoom] [set] [facing] [slope] [x y z]
 //!
 //! `long` and `wide` are the lawn's sides in microbricks, `seed` which
 //! landscape, `foliage` how thickly it is planted (0 to 100). `turn` and
@@ -10,7 +10,13 @@
 //! lawn is in (0 Lawn to 4 Winter), which the plants' colours follow.
 //! `facing` is the way the fall faces, in degrees round from x; if it is
 //! not given it faces the picture's own view, as Randomize faces the
-//! editor's.
+//! editor's. `slope` is how steeply the ground slopes down at the lawn's
+//! edge, as the Edge slope slider has it (25 to 100), and 0 for no slope;
+//! 50 if not given, as a new lawn has. Given as two, `50/0`, the landscape
+//! is composed for the first and drawn with the second, as when the tick
+//! or the slider is changed after Randomize: the same touches either way. `x y z` is the place the picture
+//! is centred on, for a close view of one part of the lawn with `zoom`;
+//! the middle of the lawn's box if not given.
 //!
 //! It goes through the editor's own state (`State::randomize_lawn`), so
 //! what is drawn is what one press of the button makes: the lawn's bricks
@@ -33,32 +39,36 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |n: usize, usual: f64| args.get(n).and_then(|a| a.parse::<f64>().ok()).unwrap_or(usual);
     let (Some(to), true) = (args.get(4), args.len() >= 5) else {
-        eprintln!("usage: landscape_picture <long> <wide> <seed> <foliage> <picture.png> [turn] [tilt] [zoom] [set] [facing]");
+        eprintln!("usage: landscape_picture <long> <wide> <seed> <foliage> <picture.png> [turn] [tilt] [zoom] [set] [facing] [slope] [x y z]");
         std::process::exit(2);
     };
     let (long, wide, seed, foliage) = (number(0, 180.0), number(1, 120.0), number(2, 1.0) as u64, number(3, 50.0) as i32);
     let (turn, tilt, zoom, set) = (number(5, 35.0).to_radians(), number(6, 35.0).to_radians(), number(7, 1.0), number(8, 0.0) as usize);
     // (the picture looks back along `turn`, so its view's heading is half a turn round from it, which the fall faces unless told otherwise)
     let facing = (number(9, number(5, 35.0) + 180.0) / 5.0).round() as i32 * 5 % 360;
+    let slopes: Vec<i32> = args.get(10).map_or(vec![brickloft_core::grass::USUAL_SLOPE], |a| a.split('/').map(|n| n.parse().expect("a slope is a whole number")).collect());
+    let (slope, drawn) = (slopes[0], *slopes.last().unwrap());
     // a lawn with square corners, as one laid out in the editor by its four dots
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
     let corner = |x: f64, y: f64| DVec3::new(x + 0.5, y + 0.5, 0.5);
-    let lawn = Spec { form: Form::Landscape, points: vec![corner(-long / 2.0, -wide / 2.0), corner(long / 2.0, -wide / 2.0), corner(long / 2.0, wide / 2.0), corner(-long / 2.0, wide / 2.0)], closed: true, protrude: true, radius: 4.0, grass: Grass { seed: 1, cliffs: 2, reeds: 3, frozen: set == 4, facing, ..Grass::default() }, ..state.full_spec() };
+    let lawn = Spec { form: Form::Landscape, points: vec![corner(-long / 2.0, -wide / 2.0), corner(long / 2.0, -wide / 2.0), corner(long / 2.0, wide / 2.0), corner(-long / 2.0, wide / 2.0)], closed: true, protrude: true, radius: 4.0, grass: Grass { seed: 1, cliffs: 2, reeds: 3, frozen: set == 4, facing, edge: slope > 0, slope: slope.max(brickloft_core::grass::LEAST_SLOPE), ..Grass::default() }, ..state.full_spec() };
     state.load_spec(lawn);
     let sets = brickloft_editor::paint::palettes("grass");
     state.paint.colours = sets[set.min(sets.len() - 1)].to_vec();
     state.refresh(|| 0.0);
     let made = state.randomize_lawn(seed, foliage).unwrap_or_else(|why| panic!("no landscape: {why}"));
     state.build_owed_now();
+    (state.spec.grass.edge, state.spec.grass.slope) = (drawn > 0, drawn.max(brickloft_core::grass::LEAST_SLOPE));
     state.refresh(|| 0.0);
     let bricks = state.painted();
     // where each brick is in the workspace: its own cells, and where its form stands (in half cells)
     let at = |brick: &brickloft_core::shapes::CellBrick, place: [i32; 3]| DVec3::from_array([0, 1, 2].map(|k| brick.min[k] as f64 + place[k] as f64 / 2.0));
     let (lo, hi) = bricks.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), (brick, _, _, place)| (lo.min(at(brick, *place)), hi.max(at(brick, *place) + DVec3::from_array(brick.ext.map(|e| e as f64)))));
     let towards = DVec3::new(turn.cos() * tilt.cos(), turn.sin() * tilt.cos(), tilt.sin());
-    let mut canvas = Canvas::new(SIZE, 2, (lo + hi) / 2.0, zoom * SIZE as f64 / (hi - lo).length() / 1.02, towards);
+    let middle = if args.len() >= 14 { DVec3::new(number(11, 0.0), number(12, 0.0), number(13, 0.0)) } else { (lo + hi) / 2.0 };
+    let mut canvas = Canvas::new(SIZE, 2, middle, zoom * SIZE as f64 / (hi - lo).length() / 1.02, towards);
     // the water last and seen through, as the editor draws it (ice more solid), and any brick of a colour less than opaque with it
     let waters = state.waters();
     let water = |colour: &Option<brickloft_editor::paint::Rgba>, form: usize| brickloft_editor::state::seen_through(&waters, *colour, form);

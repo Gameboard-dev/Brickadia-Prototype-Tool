@@ -2980,6 +2980,99 @@ cliff and the height water falls onto it from, and `Ground::slope` gives
 the rise each way from the heights of the cells beside it. Making the
 table takes about a third of a lawn's build from nothing.
 
+##### The edge
+
+A lawn's ground once kept its height right up to its outline. Raised
+ground then ended in the skin of soil two cells thick, standing in the
+air over the floor, and a landscape looked as if it hovered. The user
+asked on 2026-11-18 whether its edges could be pinned to the ground with
+a slope. With **Slope down to the ground at the edges** ticked, which a
+new lawn is, the ground is held under a bank that rises from the outline
+at the slope $`k`$ set by **Edge slope** (0.25 to 1, and 0.5 to begin
+with):
+
+```math
+h' = \operatorname{sign}(h)\,\max\bigl(0,\ \operatorname{smin}(|h|,\ k\,d)\bigr),
+\qquad
+\operatorname{smin}(a, b) = \min(a, b) - \frac{\max(c - |a - b|,\ 0)^2}{4c}
+```
+
+Here $`h`$ is the height the touches make, $`d`$ is how far the cell's
+middle is inside the outline, and $`c = 2`$. The ground is brought down
+to $`k\,d`$ where it is higher than that, so the bank reaches in as far
+as the ground is high, $`h / k`$, and a higher landscape has a wider
+bank. Ground dug below the floor is held the same way from underneath,
+so a hollow cut by the outline rises to the floor there. Where $`|h|`$
+is at least $`c`$ below $`k\,d`$ the ground is left as the touches made
+it, to the bit, so a lawn with nothing raised or dug near its outline is
+the lawn it was. Unticked, every lawn is the bricks it was before the
+bank existed, which the test
+`the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds`
+holds five lawns to.
+
+The lower of the two heights is taken by the quadratic smooth minimum
+([Quilez](https://iquilezles.org/articles/smin/)), which bends from one
+to the other over $`c`$ of height, four cells across at one in two. So
+the bank runs into the ground above it with no crease: along a row
+through a slab raised 16, the slope changes by about 0.06 from one
+cell to the next, where the plain minimum changes it by the whole 0.5 at
+one cell. The smooth minimum's slope is a weighted mean of the two
+slopes it is between, so on level ground the bank is no steeper than
+$`k`$. Clamping at 0 keeps the smooth minimum, which dips below the lower
+of the two by up to $`c/4`$ where they meet, from going under the floor
+at the outline.
+
+Easing the height by a factor, $`h \cdot \operatorname{smoothstep}(d / w)`$
+with a width $`w`$ from the height there, was the other way. The bank's
+slope would then depend on how fast the ground rises inwards as well,
+and where it rises steeply, at a table near the outline, the product
+dips. That dip is a hollow at the table's foot, which the flood would
+fill with a pond. Taking the lower of two heights makes no hollow the
+ground did not have, because the distance from the outline has no low
+point inside it.
+
+The distance is worked out from the lawn's line, as whether a cell is
+covered is. Inside a closed outline it is the reach plus the distance to
+the line, and elsewhere the reach less that distance, which is 0 where
+the lawn stops covering. Both are at most the true distance to the edge,
+since a way out from inside crosses the line and then goes the reach
+further, and both change by at most a cell for a cell. The bank is
+therefore no steeper than $`k`$ anywhere, and where an outline turns in
+on itself it is a little gentler than it need be. The distances take as
+long as the cells' coverage, so they are worked out once for an outline
+and kept with the ground (`Made::far`): a touch changes heights and not
+where the outline is. Changing the tick or the slope builds the lawn
+again from nothing.
+
+Everything that reads the ground reads the held height: the soil, the
+cliffs, the flood that finds raised ponds and the streams' banks. The
+touches' own heights are kept beside it, since the next touch is
+applied to them. What follows from that:
+
+- **Soil.** The column under a cell goes down to one under the lowest
+  top beside it, so at the outline it reaches the floor, and the
+  sloped bricks that fill a step of one cell make the bank a ramp.
+- **Water.** A lawn's ponds stand $`w`$ below the floor, so water stands
+  only where the held ground is more than $`w + 1`$ down, which is
+  $`(w + 1) / k`$ or more from the outline: 8 cells at one in two with
+  the usual 3. The flood is of the held ground, so a raised hollow near
+  the outline spills over the bank and holds no more than its rim
+  allows, and the rule that a raised pond's banks never go down the far
+  side of its rim keeps its water off the bank. The test
+  `no_water_stands_on_the_bank_at_a_landscapes_edge` checks a pond dug
+  against the outline and eight landscapes from Randomize.
+- **Cliffs.** A bank is steep ground like any other, and is a cliff by
+  the same thresholds. At one in two it is under three quarters of the
+  first threshold at **Cliffs** 2 even where the steepness is made 1.15
+  times more, so it keeps all its grass; at **Cliffs** 3 it thins a
+  little. At one in one it is bare soil at **Cliffs** 3 and in patches
+  at 2. Nothing else keeps cliffs off a bank.
+- **Plants.** Randomize plants nowhere steeper than 0.45, so at one in
+  two it keeps off the steep part of a bank and plants its foot and its
+  knee; on a gentler bank it plants on it as on any slope. Blades stand
+  on the soil of their own cell, so they follow the bank, and grow on it
+  about as thickly as on level ground.
+
 ##### Cliffs
 
 <img src="images/plant-cliffs.png" width="640" alt="Three hills pushed up with the same brush to three heights: the lowest is grass thinning on its flanks, the middle one bare soil in two browns with a tuft or two, the tallest grey rock in level beds with ledges">
@@ -2994,8 +3087,9 @@ each way over the cells to each side
 s = \tfrac{1}{2}\sqrt{(h_{x+1} - h_{x-1})^2 + (h_{y+1} - h_{y-1})^2}
 ```
 
-The heights are the ground's as it was sculpted, before any stream is
-cut into it, so a stream's own banks are no cliff. The steepness is
+The heights are the ground's as it was sculpted and held under the bank
+at the edge, before any stream is cut into it, so a stream's own banks
+are no cliff. The steepness is
 multiplied by a number between 0.85 and 1.15 that changes slowly over
 the ground
 ([value noise](https://en.wikipedia.org/wiki/Value_noise) on squares of
@@ -3219,6 +3313,17 @@ face another way, then smaller. Facing a view, the tries turn by 0, +25,
 fall; with no view, by 2.4 radians a try. Each try uses the seed and the number of
 the try, so one seed always ends at one landscape. A patch under about
 28 cells across has no room, and is told so.
+
+Where the edge slopes, the bank would bring the table down near the
+outline and take the upper pond's rim with it. Without allowing for it,
+no try at a patch 80 by 60 had a fall, and most at 180 by 120 had none.
+So the upper pond is kept a bank's width in from the outline: its range
+plus $`(t + a + c) / k`$, with $`t`$ the table's height, $`a`$ the tilt's
+and $`c`$ the bend of the bank. The fall is set no further uphill than
+leaves that room, and to the side where there is room. Where there is
+none, the table is made lower to fit, though never under $`w + 6`$. At one
+in two a patch needs an outline 36 across for a fall, against 20 with
+the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of

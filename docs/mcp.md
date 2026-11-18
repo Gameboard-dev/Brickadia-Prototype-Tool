@@ -264,15 +264,20 @@ to build, so a call that changes one takes that long to answer.
 The form `landscape` is a lawn, which was the Plant form's grass until
 2026-11-18. It lies along its `points` as a hedge does, `closed` true
 filling its outline, with `radius` its reach to each side of the line and
-`rise` the length of its blades. `grass` holds its own settings in order:
+`rise` the length of its blades. Given one point and no `radius`, it is
+the lawn the editor starts, 144 by 96: a line 24 to each side of the
+point and a reach of 48, wide enough for a hill 20 high in its middle
+under the slope at its edge. `grass` holds its own settings in order:
 the seed, how thick the blades grow and how far they lean (0 to 100
 each), how far below the lawn water stands (0 to 40, 0 for none), how
 readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
 thickly reeds stand round the water (0 to 10), 1 or 0 for a frozen pond
 (ice, with collision), 1 or 0 for blades walked through (1 if not
-given), and then what `randomize_lawn` last made of it: how thickly it
-planted, which landscape, and the way its fall faces in degrees (-1 for
-none yet). On a landscape, and on no other form, `add_pull_point` is a
+given), what `randomize_lawn` last made of it (how thickly it planted,
+which landscape, and the way its fall faces in degrees, -1 for none
+yet), and 1 or 0 for ground that slopes down to the floor at its outline
+(1 if not given) with how steeply, as a grade of 25 to 100 (50, one down
+for two across). On a landscape, and on no other form, `add_pull_point` is a
 touch of the brush that shapes its ground: `at` is where, and `pulled_by`
 is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
 amount pushes down), 16 to flatten the ground to the height `amount`, and

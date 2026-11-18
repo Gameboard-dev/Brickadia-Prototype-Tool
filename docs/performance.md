@@ -356,6 +356,28 @@ busy with other builds, where the lawn of 24 touches took 24 ms on one
 thread and not 14, so they are an upper bound and the comparison between
 the two settings is what they show.
 
+The slope at a landscape's edge ([algorithm.md](algorithm.md), section
+7.10, The edge) costs a distance from the outline for each cell, worked
+out once for an outline and kept with the ground, and a few operations
+a cell to hold the height under the bank. A touch does not work the
+distances out again. Measured with the slope off and on in turn, each
+the least of eight builds, on a machine busy with another agent's
+builds (2026-11-18):
+
+| Lawn | From nothing, off | From nothing, on | A touch kept, off | A touch kept, on |
+|---|---|---|---|---|
+| 180 by 120, 24 touches, one thread | 23.7 ms | 24.8 ms | 5.8 ms | 5.6 ms |
+| 600 by 480, 24 touches, one thread | 212 ms | 222 ms | 6.9 ms | 6.6 ms |
+| 600 by 480, 24 touches, 16 threads | 65 ms | 69 ms | 7.5 ms | 7.7 ms |
+| The fall, 120 by 80, one thread | 38 ms | 45 ms | 8.0 ms | 6.0 ms |
+
+A build from nothing is about 5% slower, and a touch is as quick as it
+was: the differences between the touch columns are smaller than the
+noise between runs. The fall's lawn is not the same ground with the
+slope on, since the bank lowers the table where it meets the outline,
+so its water and stream differ too and the two builds are not of equal
+work.
+
 The bricks are fewer because a blade is one cell through, a column and a
 sloped tip, where a fitted one was nearly two cells through with sloped
 bricks round it.

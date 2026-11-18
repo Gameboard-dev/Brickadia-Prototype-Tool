@@ -275,9 +275,12 @@ impl Setting for Pot {
 /// and how far they lean (0 to 100), how far below it water stands, how
 /// readily steep ground is a cliff, whether it has raised ponds, how
 /// thickly reeds stand round its water (0 to 10), whether its water is
-/// ice, whether its blades are walked through, and what Randomize last
-/// made of it: how thickly it planted, the landscape's number, and the
-/// way its fall faces in degrees (-1 for none yet).
+/// ice, whether its blades are walked through, what Randomize last made
+/// of it (how thickly it planted, the landscape's number, and the way its
+/// fall faces in degrees, -1 for none yet), and whether its ground slopes
+/// down to the floor at its outline and how steeply, as a grade of 25 to
+/// 100. The last two were added on 2026-11-18, after the rest: a line
+/// written before them reads as sloping at the usual grade.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -296,7 +299,9 @@ impl Setting for Grass {
         v.flag("passable", &mut self.passable)?;
         v.whole("foliage", &mut self.foliage)?;
         v.seed("landscape", &mut self.landscape)?;
-        v.whole("facing", &mut self.facing)
+        v.whole("facing", &mut self.facing)?;
+        v.flag("edge", &mut self.edge)?;
+        v.whole("slope", &mut self.slope)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         Ok(self.clamped())
