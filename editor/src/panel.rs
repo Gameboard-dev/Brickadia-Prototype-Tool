@@ -588,8 +588,16 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 helped(ui, help("solid_pyramid"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a hollow tent)"));
             }
             // (no round tube: see `brickloft_core::spec::Form::Cube`)
+            // A glazed box is a hollow glass box whatever Solid says (the
+            // user's decision, 2026-11-18; see `brickloft_core::glass::cube`),
+            // so the tick is greyed and a line says why. It keeps its value
+            // for when the glass is taken off.
             Menu::Cube => {
-                helped(ui, help("solid_cube"), |ui| ui.checkbox(&mut s.fill, "Solid (untick for a hollow box or a frame)"));
+                let glazed = brickloft_core::glass::glazed(s);
+                helped(ui, help("solid_cube"), |ui| ui.add_enabled(!glazed, egui::Checkbox::new(&mut s.fill, "Solid (untick for a hollow box or a frame)")));
+                if glazed {
+                    told(ui.label("Glazed, a box is hollow whatever Solid says."), help("glass_box_hollow"));
+                }
             }
             // a tree is neither filled nor hollow, and has no wall; a maze is all wall; nor is furniture, whose boards have a thickness of their own
             // (a mesh's filling and its wall are with its other settings: see `import::panel`)
@@ -607,10 +615,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 hint(ui, help("tube_section"));
             });
         }
-        // (a pyramid's wall is measured straight up, and only a hollow one has any; nor has a solid cube, nor any tree)
+        // (a pyramid's wall is measured straight up, and only a hollow one has any; nor has a solid cube unless it is glazed, which makes it a hollow glass box, nor any tree)
         let wall = match state.form {
             Menu::Sphere | Menu::Revolve | Menu::Maze => Some("Wall thickness"),
-            Menu::Pyramid | Menu::Cube => (!s.fill).then_some("Wall thickness"),
+            Menu::Pyramid => (!s.fill).then_some("Wall thickness"),
+            Menu::Cube => (!s.fill || brickloft_core::glass::glazed(s)).then_some("Wall thickness"),
             Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier => Some("Thickness"),
             Menu::Plant | Menu::Furniture | Menu::Imported => None,
         };
@@ -1040,12 +1049,15 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
     let used = brickloft_core::glass::corners_used(s);
-    // (a box glazed as one window is at least 3 through, as a round window is deep: said where its sizes ask for less, since it is built so)
+    // (a box glazed as one window is at least 3 through, as a round window is deep, and so is each wall of a glass box: said where its sizes ask for less, since it is built so)
     let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(s);
+    // (whether the box is a glass box, which has a floor to make solid, or one window, which has none)
+    let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(s);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE};
         if held {
-            told(ui.label(format!("A window is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
+            let what = if boxed { "A glazed wall" } else { "A window" };
+            told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
         }
         // (a dome's panes are as tall as they are wide, so it has the width alone)
         helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
@@ -1093,6 +1105,10 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             ui.label("Poles are not built yet: the frame is laid as blocks.");
         }
         helped(ui, help("glass_clear"), |ui| ui.add(Slider::new(&mut glass.clear, 0..=100).suffix("%").text("Transparency")));
+        // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
+        if state.form == Menu::Cube {
+            helped(ui, help("glass_floor"), |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, "Solid floor")));
+        }
     }
     if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge && choice != glassy) {
         // (each style shows the settings it has a use for)
