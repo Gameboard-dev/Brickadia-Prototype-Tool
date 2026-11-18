@@ -42,6 +42,8 @@ Work done alongside the phases, at the user's request:
 | Added points only on the lawn's terrain; one Elevation brush | Done | 4bcbd0e |
 | The colour wheel no longer closes as it opens | Done | 5bcdb14 |
 | A blend or stripes shown on a form of any size | Done | 2324a07 |
+| A glazed box: a hollow glass box with a pane set into each face, and an optional solid floor | Done | 59dcb22 |
+| Back faces culled, tiles out of view skipped, glass seen through one face a brick | Done | 0c33918 |
 | The Glass texture: geodesic domes in cubes only, corners 3, 5, 6 or 8, greenhouses, window grids, round windows | Done | 1af9ea2; see [glass.md](glass.md) |
 | Glass Mode 2 (Poles): panes and bars on grids of their own | Planned, after phase 6 | |
 | Hedge as a texture on any form, in place of the Hedge plant | Planned, after phase 5 | d1e2bb6 |
