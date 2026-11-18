@@ -26,7 +26,7 @@ user has judged its pictures.
 | 4. Interface | Done | short tooltips shown over the whole line; a Tooltips switch remembered between runs; drop-downs in alphabetical order with Random and None first | cae9a4c |
 | 5. Fixes and organisation | Done | the Randomize timing test; mazes larger with hedges 10 thick and a stepping-stone footpath; trunks with no shelf at the foot or where the oak divides; small reeds round a lawn's water; the Landscape form (saves version 3); plant categories, the Potted move and bare pots; the Conic arch in place of Parabolic and Bézier as a Spline mode; a spline gains dots when stretched | 2355ea8 |
 | 6. Pole, round and octagonal bricks | Done | the pole, round and octagonal bricks and the rounded microbricks as bricks of their own (furniture.md Part 1): exporter, renderer, paste, counts; the coffee table on poles, round legs, tops and pedestals, the lamp's stem, the bar stool. Question 30 has a default | a73ad4c, 30dfb8a |
-| 7. Brick placer and prefab paste | In progress, branch `placer` | | |
+| 7. Brick placer and prefab paste | Done on branch `placer`, for the user to judge | the Bricks form, the palette, Move and Resize modes, turns, MCP tools; prefabs from the game pasted as Bricks forms and copied back unchanged, the missing-brick list; round bricks in LDraw's proportions; the square and round plates and thin lattice | 412f0e3 to the last commit on `placer` |
 | 8. New content, then aligned grids stage 1 | Not started | | |
 | 9. TRELLIS.2 and the PROMPT bar | Not started | | |
 | 10. Victorian mansion | Strategy agreed | the integration strategy for each part, the Staircase kind and the first house's parts (victorian-mansion.md §7) | 60d0d99, 7a1353a |

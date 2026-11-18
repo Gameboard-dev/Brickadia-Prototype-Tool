@@ -303,13 +303,82 @@ therefore sees its true shape.
 
 #### Drawing
 
-Each piece in each of the ways it can lie is one *look*, 60
+Each piece in each of the ways it can lie is one *look*, 72
 in all. A curve is drawn at 16, 24 or 32 sides to the whole circle by
 its radius, as the game draws a pole. The editor's mesh of a look is
 built from convex parts, each a prism of its section cut by flat planes.
 Faces two parts share are left out. A line is drawn along an edge where
 two faces meet at more than 30 degrees: round each end of a pole, but not
 down its sides.
+
+### Placed bricks
+
+The Bricks form is the one form with nothing to fit: it is a list of game
+bricks, each an asset, one of the 24 orientations, a size in its own frame
+and the low corner of its box in cells
+([core/src/bricks.rs](../core/src/bricks.rs)). Its build is those bricks,
+in that order, each drawn as the editor draws that asset. It is written to
+the game from the list itself, each brick as the asset, size and turn it
+holds. Finding a brick for each box, as fitted forms are written, would
+not do: a microbrick cube is the same box at all 24 turns, and a prefab
+pasted and copied back has to be the same bricks.
+
+#### The overlap rule
+
+Two bricks on one grid may not share room, because the game refuses a
+brick whose box overlaps another's. Each placement, move, resize and turn
+is tried on a copy of the bricks it changes, and kept only if none of them
+meets a box in its way. The boxes in the way are the form's other bricks
+and every brick of every other form on the same grid. Boxes meet when
+their extents overlap along all three axes; boxes that only touch do not
+meet. They are compared in game units, two to a cell, because two forms
+may stand an odd unit apart. Each other form is passed over by its bounding
+box first, so a large lawn beside the bricks costs one test until a brick
+comes near it. Bricks on different grids are never compared.
+
+A drag that would overlap is not refused but stopped: the bricks come to
+rest at the nearest free place out from the face they were dropped on, or
+up, or to a side, as a form stacked with Ctrl does. A turn is refused,
+since there is no nearer turn to stop at. MCP refuses any change that
+would overlap, and says why.
+
+#### Legal sizes
+
+Each asset has one of two size rules:
+
+- a fixed size, for a basic brick: it is never resized;
+- a least size and a step along each of its own three axes: any size from
+  the least, in whole steps, up to 4000 microbricks, the longest brick the
+  game takes. A step of 0 is an axis the brick is not resized along.
+
+| Asset | Least | Step |
+|---|---|---|
+| The nine microbrick shapes | 1, 1, 1 | 1, 1, 1 |
+| Pole | 1, 1, 1 | 1, 1, 1, its two widths apart |
+| Rounded half microbrick | 1, 2, 1 | 1, 1, 1 |
+| Rounded corner microbrick | 1, 1, 1 | 1, 1, 1 |
+| Square plate, round plate | 5, 5, 2 | 5, 5, 0 |
+| Thin lattice | 5, 5, 1 | 5, 5, 0 |
+| Tile, smooth tile | 5, 5, 2 | 5, 5, 2 |
+
+The microbrick shapes, the pole and the two rounded microbricks follow the
+game's own rules. A wedge's slope is resized like any other axis. The
+plates and the lattice are resized across both ways and never in
+thickness, as the user found in the game; their step of a stud is
+inferred, as are the tiles' steps. Resize mode offers a dot on each side
+of a brick whose own axis there has a step, so a basic brick shows none. A
+side is dragged in whole steps, and a size the rule refuses or an overlap
+stops it at the last size allowed.
+
+#### Bricks a unit apart
+
+The game places a brick by its middle, in units. On the editor's grid a
+brick's middle is at $`2\,\mathrm{min} + \mathrm{ext} - 1`$ units, so a
+brick whose middle has the other parity along an axis stands a unit off
+the grid. A pasted prefab may hold both kinds. Its bricks are gathered by
+parity, into one Bricks form for each of the at most eight ways, each
+form standing that unit off the first. Every brick then keeps its place
+exactly, and each form's bricks are on whole cells.
 
 ## 3. From a form to bricks: the pipeline
 
