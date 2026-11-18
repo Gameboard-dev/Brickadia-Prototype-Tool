@@ -448,6 +448,11 @@ small ledge where the arch springs from each pier, is an optional tick.
 The Pillars tick is greyed out on an arch that is uneven (tilted off
 level), with a line saying why.
 
+A glazed arch (the Glass texture's greenhouse) with pillars is a
+greenhouse with upright walls: the user wants the walls to come from these
+pillars (2026-11-18), so each pier, part of the arch's outline, is glazed
+with the same ribs and purlins as the arch above it, and not built solid.
+
 The editor's Arch panel gains a tick **Pillars to the ground**, and under it
 **Plinth** (a tick and a height slider) and **Column** (a drop-down: None for
 the plain pier, then the orders of part 1 in alphabetical order). The
