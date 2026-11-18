@@ -504,6 +504,36 @@ Answered on 2026-11-18, before phase 5 began:
   shortened as plants.md §6 proposes. The user can overrule any of these
   on the pictures.
 
+### Before phase 6: pole, round and octagonal bricks
+
+29. **The asset names and size rules.** The user put one of each new
+    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
+    (2026-11-18). Read from it:
+
+    | Kind | Assets | Size |
+    |---|---|---|
+    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
+    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
+    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
+    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
+
+    - No hexagonal brick is in the file. The user confirmed that the
+      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
+      is pole, round and octagonal bricks.
+    - The two rounded microbricks are procedural, so a leg or post of any
+      size can be rounded with them, where the fixed round bricks fit only
+      a seat or a foot (the research note above).
+    - Every brick in the file stands on the same floor (the microbricks,
+      1 cell tall, have their middles 1 game unit up), so each fixed
+      brick's height follows from the height of its middle: the round
+      bricks are 6 cells tall and their plates (F) 2; the 1× octagonal
+      pieces 5 and the 2× pieces 10; the octagonal plates 2. The widths
+      are taken from the names (1× is one stud, 5 cells; 2× two, 10 cells)
+      and the octagonal pieces read as cubes, as pipe pieces are. The
+      bricks phase confirms each against the game's own outline.
+30. **A basic brick or a procedural one:** where both fit exactly, should
+    the exporter prefer the basic brick?
+
 ### Before phase 7: new content
 
 16. **Pillars:**
@@ -568,36 +598,6 @@ Answered on 2026-11-18, before phase 5 began:
     - Should full-size box bricks show as plain boxes or be dropped?
     - Should the list be visible in the editor?
     - Can a pasted group be edited brick by brick?
-
-### Before phase 6: pole, round and octagonal bricks
-
-29. **The asset names and size rules.** The user put one of each new
-    brick in `Brickadia/New Bricks/Clipboard_2026-11-18_08-37-27.brz`
-    (2026-11-18). Read from it:
-
-    | Kind | Assets | Size |
-    |---|---|---|
-    | Round | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | fixed (basic bricks); F is the plate |
-    | Octagonal | `B_1x_Octo`, `B_1x_Octo_90Deg`, `B_1x_Octo_T`, `B_1x1F_Octo`, `B_2x_Octo`, `B_2x_Octo_90Deg`, `B_2x_Octo_T`, `B_2x2F_Octo_Converter_Inv` | fixed; straight, elbow and T pieces, as for pipes |
-    | Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | procedural, so resizable (seen at 1×2×1 and 1×1×1) |
-    | Pole | `PB_DefaultPole` | procedural, so resizable; not in this file but in `New Examples/Circular Window.brz`, at 4×4×1 |
-
-    - No hexagonal brick is in the file. The user confirmed that the
-      octagonal bricks are what "hexagonal" meant (2026-11-18), so phase 8
-      is pole, round and octagonal bricks.
-    - The two rounded microbricks are procedural, so a leg or post of any
-      size can be rounded with them, where the fixed round bricks fit only
-      a seat or a foot (the research note above).
-    - Every brick in the file stands on the same floor (the microbricks,
-      1 cell tall, have their middles 1 game unit up), so each fixed
-      brick's height follows from the height of its middle: the round
-      bricks are 6 cells tall and their plates (F) 2; the 1× octagonal
-      pieces 5 and the 2× pieces 10; the octagonal plates 2. The widths
-      are taken from the names (1× is one stud, 5 cells; 2× two, 10 cells)
-      and the octagonal pieces read as cubes, as pipe pieces are. The
-      bricks phase confirms each against the game's own outline.
-30. **A basic brick or a procedural one:** where both fit exactly, should
-    the exporter prefer the basic brick?
 
 ### Before phase 9: TRELLIS.2
 
