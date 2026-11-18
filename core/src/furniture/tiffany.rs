@@ -326,8 +326,9 @@ fn glass(glazing: Glazing, s: &Spot, whole: f64, piece: f64, size: i32, flowers:
             if du.abs() < body && dv > -band * 0.5 && dv < band * 0.4 {
                 return (id(0), g(5));
             }
-            for (pair, middle) in [(2, band * 0.18), (4, -band * 0.02)] {
-                let (a, b) = (span / 2.0, band * 0.11);
+            // two pairs of wings, each a lobe as long as half the dragonfly's share of the round and a fifth of the band deep
+            for (pair, middle) in [(2, band * 0.2), (4, -band * 0.12)] {
+                let (a, b) = (span / 2.0, (band * 0.2).max(1.0));
                 let off = du.abs() - a;
                 if (off / a).powi(2) + ((dv - middle) / b).powi(2) < 1.0 {
                     return (id(pair + (du > 0.0) as i64), g(7));
