@@ -313,15 +313,26 @@ Faces two parts share are left out. A line is drawn along an edge where
 two faces meet at more than 30 degrees: round each end of a pole, but not
 down its sides.
 
-The round bricks' ends carry the game's stud marks, drawn by the brick
-shader ([brick.frag](../editor/src/shaders/brick.frag)) as a pattern, with
-no picture file. Each vertex of an end's faces carries which mark it has
+The ends of the round bricks and plates, 1x1 and 2x2, carry the game's
+stud marks, drawn by the brick shader
+([brick.frag](../editor/src/shaders/brick.frag)) as a pattern, with no
+picture file. Each vertex of an end's faces carries which mark it has
 and where it lies across the end, in studs, in the piece's own frame; the
 shader takes the fraction of that for the place within one stud's square.
 A top's square is raised: its middle 40% is flat, and its four sides are
 lit as if sloping down towards the square's edge. An underside's middle
 40% is a dark inlet, edged by a thin bevel sloping in. Every other face
 carries no mark, and its pixels are drawn as before.
+
+The form being edited carries a vertex's mark and place in an attribute
+of its own. The other forms are drawn with three-d's instanced mesh,
+which takes no attribute of ours, so there the mark and the first place
+across ride in the second texture coordinate and the second place in the
+vertex colour's alpha (`ShapeMesh::packed` in
+[mesh.rs](../editor/src/mesh.rs)). A look with no marks keeps the mesh
+it had before marks existed. The edges of the squares are smoothed over
+a pixel, and a mark fades out where a stud is under four pixels across,
+gone at two.
 
 ### Placed bricks
 

@@ -227,8 +227,9 @@ impl Profile {
     /// How many of the game's studs its ends are across, for the marks
     /// the editor draws on them (see the editor's `mesh::special_mesh`);
     /// `None` for a piece with no stud marks. Only the round bricks and
-    /// plates have them: the user asked for them there alone (2026-11-18),
-    /// where the game shows them and a plain disc looks unfinished. Each
+    /// plates, 1x1 and 2x2, have them: the user asked for them there alone
+    /// (2026-11-18), where the game shows them and a plain disc looks
+    /// unfinished. Poles and microbricks have none. Each
     /// is made at one size across (5 or 10 cells, see the table above), so
     /// the count goes by the profile and not by the brick's size.
     pub fn studs(self) -> Option<u32> {
@@ -782,6 +783,9 @@ mod tests {
         // on, and the round brick and plate six ways to stand
         // (the 2x2 round brick, a cylinder, six too: its ends carry different stud marks)
         assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6, 6]);
+        // the 2x2 round brick and plate are not drawn as a pole of their size, which has no marks
+        assert_ne!(Special::new(Piece::RoundWide, UPRIGHT).look([10, 10, 6]), Special::new(Piece::Pole, UPRIGHT).look([10, 10, 6]));
+        assert_ne!(Special::new(Piece::RoundWide, UPRIGHT).look([10, 10, 2]), Special::new(Piece::Pole, UPRIGHT).look([10, 10, 2]));
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 6]));
         assert_ne!(Special::new(Piece::RoundPlate, UPRIGHT).look([5, 5, 2]), Special::new(Piece::Round, UPRIGHT).look([5, 5, 2]));
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Pole, ALONG[0]).look([6, 5, 5]));

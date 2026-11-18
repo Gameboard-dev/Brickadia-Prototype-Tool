@@ -37,9 +37,12 @@ void main()
     vec4 world = modelMatrix * vec4(brick_at + position * brick_size, 1.0);
     gl_Position = viewProjection * world;
     pos = world.xyz / world.w;
-    // (the mark carried as the other bricks' meshes carry it, so that one
-    // fragment shader reads both: which and how far along the end's first
-    // axis in uvs.y, how far along its second, halved, in col.a)
+    // (the mark carried as the other forms' meshes carry it, so that one
+    // fragment shader reads both: which, times 10, plus how far along the
+    // end's first axis in uvs.y, and how far along its second over
+    // MARKED_ACROSS, 2, in col.a; see mesh.rs, ShapeMesh::packed. The
+    // colour's own alpha is not wanted: these bricks are all solid, and
+    // the material draws every pixel opaque.)
     uvs = vec2(rim, decal.x * 10.0 + decal.y);
     col = vec4(brick_colour.rgb, decal.z * 0.5);
     instance_id = gl_InstanceID;

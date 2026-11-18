@@ -26,14 +26,55 @@ pub struct ShapeMesh {
     /// spare three-number attribute is the vertex colour, which is wanted
     /// for the brick's own colour.
     pub rim: Vec<f32>,
-    /// Per vertex, the game's stud mark the face shows, for the round
-    /// bricks' ends alone: which (0 none, 1 the raised stud of a top, 2 the
+    /// Per vertex, the game's stud mark the face shows, for the ends of
+    /// the round bricks and plates, 1x1 and 2x2, alone: which (0 none, 1 the raised stud of a top, 2 the
     /// inlet of an underside) and where the vertex is across the end, in
     /// studs from the end's low corner in the piece's own frame. The
     /// fragment shader tiles the mark once a stud from there
     /// (shaders/brick.frag). Zero for every other face, and so for every
     /// other brick, whose look is unchanged.
     pub decal: Vec<[f32; 3]>,
+}
+
+/// The widest end with stud marks, in studs: the 2x2 round brick's. A
+/// mark's second place across rides in a vertex colour's alpha, which
+/// runs from 0 to 1, so it is divided by this to fit (see `packed`).
+pub const MARKED_ACROSS: f32 = 2.0;
+
+impl ShapeMesh {
+    /// `rim` and the stud marks as the texture coordinates and vertex
+    /// alphas of three-d's own instanced mesh, which draws the solid
+    /// bricks of the forms not being edited (see lib.rs). That mesh takes
+    /// no attribute of our own, and these two are the only ones it hands
+    /// to the fragment shader as given: it turns normals and tangents with
+    /// each brick's matrix, and multiplies the vertex colour's red, green
+    /// and blue by the brick's colour. So a vertex carries, as the form
+    /// being edited carries in its own attribute (see shaders/brick.vert):
+    ///
+    /// - the first coordinate: `rim`, as always;
+    /// - the second: none, or the mark times 10 plus the first place
+    ///   across, in studs (10 to 12 on a top, 20 to 22 under it). three-d
+    ///   turns a second coordinate v into 1 - v as it loads it
+    ///   (`BaseMesh::new`, https://github.com/asny/three-d/blob/v0.19.0/src/renderer/geometry.rs),
+    ///   so it is given as 1 - v here and the shader reads v;
+    /// - the alpha, for a mesh with marks: the second place across over
+    ///   [`MARKED_ACROSS`], and opaque on a face with none. Rounded to a
+    ///   byte, a place is off by 1/255 of a stud at most, under a pixel on
+    ///   a stud 200 pixels wide; a vertex shared by two triangles is
+    ///   rounded alike in both, so the pattern bends that little but never
+    ///   breaks. (The form being edited has its own attribute, and no
+    ///   rounding.) The solid bricks' material draws every
+    ///   pixel opaque whatever this alpha is, and the seen-through bricks
+    ///   are drawn from meshes without it (see lib.rs).
+    ///
+    /// A mesh with no marks comes out exactly as it did before there were
+    /// any: `rim` and 0, and no vertex colours.
+    pub fn packed(&self) -> (Vec<[f32; 2]>, Option<Vec<u8>>) {
+        let marked = self.decal.iter().any(|d| d[0] != 0.0);
+        let uvs = self.rim.iter().zip(&self.decal).map(|(r, d)| [*r, if d[0] == 0.0 { 0.0 } else { 1.0 - (d[0] * 10.0 + d[1]) }]).collect();
+        let alpha = marked.then(|| self.decal.iter().map(|d| if d[0] == 0.0 { 255 } else { (d[2] / MARKED_ACROSS * 255.0).round().clamp(0.0, 255.0) as u8 }).collect());
+        (uvs, alpha)
+    }
 }
 
 /// Triangles for the shape with corner mask `mask`, in a unit box from
@@ -200,15 +241,10 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
             }
             u
         };
-        let back_way = |w: [f32; 3]| {
-            let mut u = [0.0f32; 3];
-            for i in 0..3 {
-                u[o.perm[i] as usize] = if o.neg >> i & 1 == 1 { -w[i] } else { w[i] };
-            }
-            u
-        };
+        // (a direction turned back: the difference of two points turned back, as `turn` makes the normals)
+        let low = back([0.0; 3])[2];
         for (t, corners) in mesh.positions.chunks_exact(3).enumerate() {
-            let up = back_way(mesh.normals[3 * t])[2];
+            let up = back(mesh.normals[3 * t])[2] - low;
             let own: Vec<[f32; 3]> = corners.iter().map(|c| back(*c)).collect();
             let kind = if up > 0.99 && own.iter().all(|u| u[2] > 0.999) { 1.0 } else if up < -0.99 && own.iter().all(|u| u[2] < 0.001) { 2.0 } else { continue };
             for (k, u) in own.iter().enumerate() {
@@ -502,7 +538,7 @@ mod tests {
             let lines_up = positions.chunks_exact(3).zip(rim.chunks_exact(3)).filter(|(t, r)| r[1] == 0.0 && (t[1][0] - t[2][0]).abs() < 1e-6 && (t[1][1] - t[2][1]).abs() < 1e-6).count();
             if orientation == brickloft_core::shapes::UPRIGHT {
                 match profile {
-                    Profile::Cylinder => assert_eq!(lines_up, 0, "{what}: a line down the side of a pole"),
+                    Profile::Cylinder | Profile::Wide => assert_eq!(lines_up, 0, "{what}: a line down the side of a pole"),
                     // (each of its eight upright edges, from the face on either side)
                     Profile::Octagon => assert_eq!(lines_up, 16, "{what}"),
                     _ => {}
@@ -515,39 +551,66 @@ mod tests {
 #[cfg(test)]
 mod marks {
     use super::*;
-    use brickloft_core::special::{look_of, looks, Piece, Special};
+    use brickloft_core::special::{look_of, looks, Piece, Special, LIP};
 
-    /// Stud marks are on the round bricks' ends alone: no microbrick, pole
-    /// or other piece carries one. A round brick upright has its top mark
-    /// on its top end and its underside mark under it; upside down or on
-    /// its side the marks go with its ends; the 2x2's ends are two studs
-    /// across.
+    /// Stud marks are on the ends of the round bricks and plates, 1x1 and
+    /// 2x2, alone: no microbrick, pole or other piece carries one, and the meshes three-d is given
+    /// for every other look are as they were before there were marks (the
+    /// rim and 0, and no vertex colours). A round brick upright has its top
+    /// mark on its top end and its underside mark under it; upside down or
+    /// on its side the marks go with its ends; a round plate's top mark is
+    /// on its lip; a 2x2's ends are two studs across.
     #[test]
     fn only_the_round_bricks_ends_carry_stud_marks_and_they_turn_with_them() {
         for look in looks() {
             let marked = look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
             let mesh = look_mesh(look);
             assert_eq!(mesh.decal.len(), mesh.positions.len());
+            let (uvs, alpha) = mesh.packed();
             if !marked {
                 assert!(mesh.decal.iter().all(|d| *d == [0.0; 3]), "look {look} has a mark");
+                assert!(alpha.is_none() && uvs.iter().zip(&mesh.rim).all(|(uv, rim)| *uv == [*rim, 0.0]), "look {look}: its mesh for three-d has changed");
+                continue;
+            }
+            assert!(look_of(look).unwrap().0.studs().unwrap() as f32 <= MARKED_ACROSS);
+            let alpha = alpha.expect("a marked look carries its marks in its vertex colour's alpha");
+            for ((uv, a), d) in uvs.iter().zip(&alpha).zip(&mesh.decal) {
+                // (as the shader reads them, after three-d's 1 - v)
+                let (code, across) = (1.0 - uv[1], *a as f32 / 255.0 * MARKED_ACROSS);
+                if d[0] == 0.0 {
+                    assert!(uv[1] == 0.0 && *a == 255, "look {look}: a face with no mark carries one");
+                } else {
+                    // (the shader's bands: 10 to 12 a top, 20 to 22 an underside)
+                    let band = code - 10.0 * (d[0] - 1.0);
+                    assert!((code - (10.0 * d[0] + d[1])).abs() < 1e-4 && (9.5..12.5).contains(&band) && (across - d[2]).abs() <= MARKED_ACROSS / 510.0 + 1e-6, "look {look}: {d:?} packed as {uv:?}, {a}");
+                }
             }
         }
-        // each marked triangle: its mark, the middle of its z, of its x, and how far across the end its corners reach
-        let ends = |piece: Piece, orientation: u8, ext: [i32; 3]| -> Vec<(f32, f32, f32, f32)> {
+        // each marked triangle: its mark, the middle of its z, of its x, and how far across the end its corners reach, least and most
+        let ends = |piece: Piece, orientation: u8, ext: [i32; 3]| -> Vec<(f32, f32, f32, f32, f32)> {
             let mesh = look_mesh(Special::new(piece, orientation).look(ext).unwrap());
-            mesh.positions.chunks_exact(3).zip(mesh.decal.chunks_exact(3)).filter(|(_, d)| d[0][0] > 0.0).map(|(t, d)| (d[0][0], t.iter().map(|p| p[2]).sum::<f32>() / 3.0, t.iter().map(|p| p[0]).sum::<f32>() / 3.0, d.iter().map(|v| v[1].max(v[2])).fold(0.0f32, f32::max))).collect()
+            mesh.positions.chunks_exact(3).zip(mesh.decal.chunks_exact(3)).filter(|(_, d)| d[0][0] > 0.0).map(|(t, d)| (d[0][0], t.iter().map(|p| p[2]).sum::<f32>() / 3.0, t.iter().map(|p| p[0]).sum::<f32>() / 3.0, d.iter().map(|v| v[1].min(v[2])).fold(f32::MAX, f32::min), d.iter().map(|v| v[1].max(v[2])).fold(0.0f32, f32::max))).collect()
         };
         let up = ends(Piece::Round, 16, [5, 5, 6]);
         assert!(up.iter().any(|e| e.0 == 1.0) && up.iter().any(|e| e.0 == 2.0));
-        assert!(up.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }) && up.iter().all(|e| e.3 <= 1.0001));
-        // upside down (Z- 0): the other way round, two studs across
+        assert!(up.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }) && up.iter().all(|e| e.4 <= 1.0001));
+        // the round plate: its top mark on the lip alone, and none on the ring round it
+        let plate = ends(Piece::RoundPlate, 16, [5, 5, 2]);
+        let lip = (0.5 - 0.5 * LIP as f32 - 1e-4, 0.5 + 0.5 * LIP as f32 + 1e-4);
+        assert!(plate.iter().any(|e| e.0 == 1.0) && plate.iter().any(|e| e.0 == 2.0));
+        assert!(plate.iter().filter(|e| e.0 == 1.0).all(|e| e.1 > 0.999 && e.3 >= lip.0 && e.4 <= lip.1));
+        // the 2x2 round plate and brick upright, then the brick upside down (Z- 0): its marks the other way round, two studs across
+        for height in [2, 6] {
+            let wide = ends(Piece::RoundWide, 16, [10, 10, height]);
+            assert!(wide.iter().any(|e| e.0 == 1.0) && wide.iter().any(|e| e.0 == 2.0) && wide.iter().all(|e| if e.0 == 1.0 { e.1 > 0.999 } else { e.1 < 0.001 }));
+        }
         let down = ends(Piece::RoundWide, 20, [10, 10, 6]);
         assert!(down.iter().any(|e| e.0 == 2.0) && down.iter().all(|e| if e.0 == 2.0 { e.1 > 0.999 } else { e.1 < 0.001 }));
-        assert!(down.iter().any(|e| e.3 > 1.5), "a 2x2 end is two studs across");
+        assert!(down.iter().any(|e| e.4 > 1.5), "a 2x2 end is two studs across");
         // on its side along x (X+ 270): its ends face along x
         let side = ends(Piece::RoundPlate, 3, [2, 5, 5]);
         assert!(!side.is_empty() && side.iter().all(|e| e.2 < 0.001 || e.2 > 0.999));
-        // a pole has none, though it is the 2x2's cylinder
-        assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty());
+        // a pole has none, though it is the 2x2's cylinder, upright or upside down
+        assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty() && ends(Piece::Pole, 20, [10, 10, 6]).is_empty());
     }
 }

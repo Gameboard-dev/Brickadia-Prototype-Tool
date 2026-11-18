@@ -175,21 +175,19 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // are and would be changed by an alpha carrying a mark)
     let shape_marked = |look: u16, marked: bool| {
         let shape = mesh::look_mesh(look);
+        // The first texture coordinate carries how near the rim of its
+        // face a vertex is. The second, and on a round brick the vertex
+        // colour's alpha, carry its stud marks (see `mesh::ShapeMesh::packed`).
+        // A look with no marks has 0 for the second and no vertex colours,
+        // as before there were marks, so its mesh and its shader are as they
+        // were. The vertex colour's red, green and blue are white: the
+        // brick's colour is the instance's, multiplied by them.
+        let (uvs, alpha) = shape.packed();
         CpuMesh {
             positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
             normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
-            // The first texture coordinate carries how near the rim of
-            // its face a vertex is. The second, and the vertex colour's
-            // alpha, carry a round brick's stud mark (see brick.vert, which
-            // packs it the same way): which mark, times 10, plus how far
-            // along the end's first axis, in studs; and how far along its
-            // second, halved. Every other face has 0 and an alpha of 1,
-            // and its colour is the instance's alone (white times it).
-            // The brick's colour is the instance's, so the vertex colour is
-            // free to carry it; a solid brick's instance alpha is 1, so
-            // the product keeps it.
-            uvs: Some(shape.rim.iter().zip(&shape.decal).map(|(r, d)| vec2(*r, if marked { d[0] * 10.0 + d[1] } else { 0.0 })).collect()),
-            colors: marked.then(|| shape.decal.iter().map(|d| Srgba::new(255, 255, 255, if d[0] == 0.0 { 255 } else { (d[2] * 0.5 * 255.0).round().clamp(0.0, 255.0) as u8 })).collect()),
+            uvs: Some(uvs.iter().map(|[rim, mark]| vec2(*rim, if marked { *mark } else { 0.0 })).collect()),
+            colors: alpha.filter(|_| marked).map(|alpha| alpha.into_iter().map(|a| Srgba::new(255, 255, 255, a)).collect()),
             ..Default::default()
         }
     };
