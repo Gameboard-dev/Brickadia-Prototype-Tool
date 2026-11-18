@@ -215,3 +215,35 @@ fn bricks_dragged_in_from_the_bar_one_after_another_each_move_when_dragged() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+/// A 2 by 2 by 2 microbrick dragged in from the bar and pressed in its
+/// middle is dragged and not resized, seen from 14 microbricks off and 12
+/// degrees above level, looking at its middle, which is then the middle
+/// of the window (the user, 2026-11-18: "Shrink the dots further on small
+/// bricks."). From there the dots on its sides, at the size they had,
+/// covered its middle, and the press took hold of one and pulled the
+/// brick's size along x from 2 to 1 (see `State::face_dot`).
+#[test]
+fn a_small_brick_pressed_in_its_middle_is_dragged_and_not_resized() {
+    let (mut editor, port) = started();
+    // the Microbrick's icon, first in the bar, onto the floor clear of the cube
+    drag(port, [611.0, 19.0], [900.0, 660.0]);
+    let listed: serde_json::Value = serde_json::from_str(&call(port, "list_bricks", serde_json::json!({"index": 0}))).unwrap();
+    let brick = &listed["bricks"][0];
+    assert_eq!(brick["size"], serde_json::json!([2, 2, 2]), "the brick dropped is not a 2 by 2 by 2 microbrick: {listed}");
+    let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+    let middle: Vec<f64> = forms["forms"][0]["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let (tilt, heading) = (12f64.to_radians(), 200f64.to_radians());
+    let eye = [middle[0] - 14.0 * tilt.cos() * heading.cos(), middle[1] - 14.0 * tilt.cos() * heading.sin(), middle[2] + 14.0 * tilt.sin()];
+    call(port, "move_camera", serde_json::json!({"path": [{"position": eye, "look_at": middle}]}));
+    drag(port, [640.0, 400.0], [680.0, 400.0]);
+    let after: serde_json::Value = serde_json::from_str(&call(port, "list_bricks", serde_json::json!({"index": 0}))).unwrap();
+    assert_eq!(after["bricks"][0]["size"], brick["size"], "a press in the middle of the brick resized it");
+    assert_ne!(after["bricks"][0]["low"], brick["low"], "a press in the middle of the brick did not drag it");
+    call(port, "quit", serde_json::json!({}));
+    let asked = Instant::now();
+    while editor.0.try_wait().unwrap().is_none() {
+        assert!(asked.elapsed() < Duration::from_secs(20), "the editor was told to quit and is still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

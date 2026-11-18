@@ -424,6 +424,11 @@ press lands decides (the user, 2026-11-18).
   the side short of it. Each resize starts from the brick's size as it
   is, so a resize along y keeps one made along x. With several bricks
   picked there are no dots, since a dot would resize one of them alone.
+  On a small brick the dots are smaller, their radius an eighth of the
+  shorter side of the face they sit on, so that a press in the middle of
+  a 2 by 2 by 2 microbrick drags it and does not take hold of a dot,
+  unless the brick is seen nearly face on. They stay at least a few
+  pixels across.
 - **An arrow:** the red, green and blue arrows stand at the picked
   bricks, and dragging one moves them all along its axis half a
   microbrick at a time, stopping short of a brick in the way. With none
@@ -1519,9 +1524,14 @@ The camera is flown.
 | Space or E, Q | rise, sink |
 | Shift held | fly faster |
 
-The rulers give the form's lengths in microbricks. **Floor below
-form** lowers the floor so a form can be looked at from underneath. The
-floor is see-through from below, and lowering it changes no bricks.
+The rulers give the form's lengths in microbricks. The floor lies under
+the lowest form in the workspace: under a form's lowest brick, or for a
+landscape at its own ground, the level its edge slopes down to, and not
+at the bed of a pond dug below that. Over such a pond the floor is left
+open, so its water shows.
+**Floor below form** lowers the floor so a form can be looked at from
+underneath. The floor is see-through from below, and lowering it changes
+no bricks.
 
 ## Screenshots
 
