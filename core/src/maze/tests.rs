@@ -455,36 +455,110 @@ fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
 
 /// A hedge maze's footpath (the user, 2026-11-18): stepping stones a cell
 /// thick in the layer the hedges stand in, on the floor if there is one,
-/// under no hedge, all one shape, with the way through set into it.
+/// apart from one another, clear of the hedges, and close enough along
+/// every corridor to walk from one to the next. The stones were laid edge
+/// to edge filling the corridors to the hedges' foot, which the user
+/// judged too close together and hugging the edges.
+///
+/// - Clear of the hedges: no cell of a stone's bricks within two cells of
+///   a cell any hedge brick stands over, along a row, a column or a
+///   diagonal.
+/// - Apart: between two stones at least one cell no brick of either holds,
+///   and no group of touching cells larger than one stone can be. Each
+///   stone's bricks share a number and a stone's neighbours mostly have
+///   others, so two stones that touched would show as two numbers side by
+///   side; with a number shared, as one group too large for a stone.
+/// - Walkable: every cell of the corridors, the hedges' footprint left
+///   out, is within seven cells of a stone (the margin and half a gap from
+///   each of two hedges, across the corner they make); and the stones are
+///   one group when those whose cells are within five of each other (four
+///   clear cells: the gap and the fitter's half cell either side) are
+///   joined, so the path runs on through the way in, every corridor and
+///   the room.
+/// - The way through, if marked, is its stones in the strip's colour, one
+///   trail from the way in to the room, and no strip besides.
 #[test]
-fn a_footpath_fills_the_corridors_at_the_hedges_foot_and_under_none() {
+fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_every_corridor() {
     use super::walls::PATH;
-    for (floor, solution, kind) in [(0, false, Kind::Theta), (2, true, Kind::Theta), (0, true, Kind::Grid)] {
-        let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, 5) };
+    for (floor, solution, kind, seed) in [(0, false, Kind::Theta, 5), (2, true, Kind::Theta, 5), (0, true, Kind::Grid, 5), (0, false, Kind::Theta, 8)] {
+        let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, seed) };
+        let name = format!("{kind:?} seed {seed} floor {floor}{}", if solution { " marked" } else { "" });
         let built = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(maze, 72.0) }).unwrap();
-        let cells = |keep: &dyn Fn(u8) -> bool| -> Vec<[i32; 3]> {
-            built.bricks.iter().zip(&built.shades).filter(|(_, s)| keep(**s)).flat_map(|(b, _)| (0..b.ext[0] * b.ext[1] * b.ext[2]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0] % b.ext[1], b.min[2] + k / (b.ext[0] * b.ext[1])])).collect()
-        };
-        let (path, strip, hedge) = (cells(&|s| s >= PATH), cells(&|s| s == SOLUTION), cells(&|s| s < PATH && s != SOLUTION && !(floor > 0 && s == FLOOR)));
-        let foot = hedge.iter().map(|c| c[2]).min().unwrap();
-        // in the hedges' bottom layer, which is on the floor, and a cell thick
-        assert!(path.len() > 3000 && foot == floor && path.iter().all(|c| c[2] == foot), "{kind:?} floor {floor}: {} path cells, hedges from {foot}", path.len());
-        // under no hedge: no cell of the path has a hedge's brick over it at any height
-        let over: HashSet<[i32; 2]> = hedge.iter().map(|c| [c[0], c[1]]).collect();
-        assert!(path.iter().all(|c| !over.contains(&[c[0], c[1]])), "{kind:?}: a path cell under a hedge");
-        // one shape, with the way through set into it level
-        assert!(strip.iter().all(|c| c[2] == foot) && (strip.is_empty() != solution));
-        let ground: HashSet<[i32; 2]> = path.iter().chain(&strip).map(|c| [c[0], c[1]]).collect();
-        let mut seen = HashSet::from([*ground.iter().next().unwrap()]);
-        let mut next: Vec<[i32; 2]> = seen.iter().copied().collect();
-        while let Some([x, y]) = next.pop() {
-            for at in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
-                if ground.contains(&at) && seen.insert(at) {
-                    next.push(at);
+        let stone = |s: u8| s >= PATH || (solution && s == SOLUTION);
+        let (stones, others): (Vec<_>, Vec<_>) = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= floor).partition(|(_, s)| stone(**s));
+        // one layer a cell thick on the floor, and no strip besides
+        assert!(stones.len() > 100 && stones.iter().all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
+        assert!(others.iter().all(|(_, s)| **s != SOLUTION), "{name}: a strip laid");
+        // clear of the hedges: no cell of a stone's bricks' boxes within two of the footprint
+        let foot: HashSet<[i32; 2]> = others.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        let near_foot = |[x, y]: [i32; 2], by: i32| (-by..=by).any(|dx| (-by..=by).any(|dy| foot.contains(&[x + dx, y + dy])));
+        let boxed: Vec<[i32; 2]> = stones.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        assert!(boxed.iter().all(|c| !near_foot(*c, 2)), "{name}: a stone within two cells of a hedge at {:?}", boxed.iter().find(|c| near_foot(**c, 2)));
+        // apart: the cells their bricks hold, each with its stone's number
+        let mut held: std::collections::HashMap<[i32; 2], u8> = std::collections::HashMap::new();
+        for (brick, shade) in &stones {
+            for c in boxes(&[**brick]) {
+                held.insert([c[0], c[1]], **shade);
+            }
+        }
+        let round = |[x, y]: [i32; 2]| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| [x + dx, y + dy]));
+        let touching = held.iter().find(|(c, s)| round(**c).any(|n| held.get(&n).is_some_and(|t| t != *s)));
+        assert!(touching.is_none(), "{name}: two stones touch at {touching:?}");
+        // (each group of touching cells, and the most a stone can be: within the points' least distance apart, and the fitter's cell, of its middle)
+        let mut group: std::collections::HashMap<[i32; 2], usize> = std::collections::HashMap::new();
+        let mut sizes: Vec<usize> = Vec::new();
+        for start in held.keys().copied().collect::<Vec<_>>() {
+            if group.contains_key(&start) {
+                continue;
+            }
+            let (mut next, n) = (vec![start], sizes.len());
+            group.insert(start, n);
+            sizes.push(0);
+            while let Some(c) = next.pop() {
+                sizes[n] += 1;
+                for m in round(c).filter(|m| held.contains_key(m)).collect::<Vec<_>>() {
+                    if group.insert(m, n).is_none() {
+                        next.push(m);
+                    }
                 }
             }
         }
-        assert_eq!(seen.len(), ground.len(), "{kind:?} floor {floor}: the path is in pieces");
+        let widest = std::f64::consts::PI * 7.2f64.powi(2);
+        assert!(sizes.iter().all(|s| (*s as f64) < widest), "{name}: a stone of {} cells", sizes.iter().max().unwrap());
+        // walkable: every corridor cell within seven of a stone
+        let layout = laid(&maze, 72.0, 10.0);
+        let lack = (-80..80).flat_map(|x| (-80..80).map(move |y| [x, y])).filter(|[x, y]| { let p = DVec2::new(*x as f64 + 0.5, *y as f64 + 0.5); layout.ground(p) < 0.0 && layout.wall(p) > 0.0 && !foot.contains(&[*x, *y]) }).find(|[x, y]| !(-7..=7).any(|dx: i32| (-7..=7).any(|dy: i32| dx * dx + dy * dy <= 49 && held.contains_key(&[x + dx, y + dy]))));
+        assert!(lack.is_none(), "{name}: no stone within seven cells of {lack:?}");
+        // and the stones one group, those within five cells of each other joined
+        let within = |cells: &dyn Fn(&[i32; 2]) -> bool| {
+            let l = 5;
+            let mut parent: Vec<usize> = (0..sizes.len()).collect();
+            fn root(parent: &mut Vec<usize>, mut n: usize) -> usize {
+                while parent[n] != n {
+                    parent[n] = parent[parent[n]];
+                    n = parent[n];
+                }
+                n
+            }
+            for (c, n) in group.iter().filter(|(c, _)| cells(c)) {
+                for (dx, dy) in (-l..=l).flat_map(|dx: i32| (-l..=l).map(move |dy: i32| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= l * l) {
+                    if let Some(m) = group.get(&[c[0] + dx, c[1] + dy]).filter(|_| cells(&[c[0] + dx, c[1] + dy])) {
+                        let (a, b) = (root(&mut parent, *n), root(&mut parent, *m));
+                        parent[a] = b;
+                    }
+                }
+            }
+            let roots: HashSet<usize> = group.iter().filter(|(c, _)| cells(c)).map(|(_, n)| root(&mut parent, *n)).collect();
+            roots.len()
+        };
+        let pieces = within(&|_| true);
+        assert_eq!(pieces, 1, "{name}: the stones are in {pieces} groups more than five cells apart");
+        // the way through: its stones one trail
+        if solution {
+            let marked = |c: &[i32; 2]| held.get(c) == Some(&SOLUTION);
+            let trail = within(&marked);
+            assert!(held.values().filter(|s| **s == SOLUTION).count() > 50 && trail == 1, "{name}: the way through's stones are in {trail} groups");
+        }
     }
     // a plain maze has none, whatever it is asked
     let plain = build(&spec(Maze { path: true, ..maze(Kind::Theta, 3, 5) }, 54.0)).unwrap();

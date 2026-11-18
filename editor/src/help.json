@@ -112,7 +112,7 @@
   "maze_rings": "How many rings, 2 to 40, counting the room. Changing it keeps the corridors' width and resizes the maze.",
   "maze_seed": "Which maze. Each whole number is a different one.",
   "maze_solution": "A strip along the ground from the way in to the room, in its own colour. Untick it before copying a maze to be solved.",
-  "maze_path": "A path of stepping stones filling the gaps between the hedges, at their foot.",
+  "maze_path": "Stepping stones along the corridors, apart from each other and from the hedges. With the way through marked, its stones take the strip's colour.",
   "maze_texture": "What the walls are made of: plain, hedge, or a pattern wrapped along them. It brings its own colours unless you have set yours.",
   "mirror": "Makes the form its own mirror image along an axis. The low side is kept and the high side copies it.",
   "natural_height": "The arch takes the height its shape gives it. Drag the top dot to set your own.",

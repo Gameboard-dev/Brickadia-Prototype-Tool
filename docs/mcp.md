@@ -499,10 +499,11 @@ through marked, and walls of brick in level courses:
 
 The ninth number of `maze` set to 1 makes the walls hedge, grown with the
 `tree` setting's fullness, bend and berries. The tenth, on a hedge maze,
-lays a footpath of stepping stones in the corridors between the hedges:
-one flat layer a microbrick thick in the layer the hedges stand in, on
-the floor if there is one, under no hedge, with the way through set into
-it level. A hedge maze comes in sixteen colours, the last eight for the
+lays a footpath of separate stepping stones along the corridors between
+the hedges: one flat layer a microbrick thick in the layer the hedges
+stand in, on the floor if there is one, kept off the hedges' foot. With
+the way through marked, its stones are in the way through's colour and
+no strip is laid. A hedge maze comes in sixteen colours, the last eight for the
 path's stones; given eight, the stones take the hedge's. A `mosaic` of `bricks`,
 `cobblestone`, `planks` or `medallions` is wrapped along every wall; a
 `rug` and `stones` are not laid on a maze. A maze added with no `colour`

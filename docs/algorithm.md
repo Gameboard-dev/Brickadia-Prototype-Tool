@@ -3905,18 +3905,40 @@ of each corridor and crosses from one ring to the next along a line
 towards the middle of the maze, through the middle of the outer of the
 two cells, which is inside the gap the two share.
 
-A hedge maze's footpath is a path of stepping stones laid by the same
-code as stones on any flat form (`pattern::lay_stones`), with no gap
-between them, over the corridors as its region: the ground inside the
-rim's outer face, outside every wall, and off the strip, which is set
-into the path level with it. The path is one layer a cell thick in the
-layer the hedges stand in, on the floor if there is one. The hedge is
-fitted first, and every cell any of its bricks stands over, at any
-height, is taken out of the region, so that no stone lies under a leaning
-tuft. The fitter follows that region's edge with sloped bricks that can
-still reach into such a cell, so a block that does is cut down to the
-cells it has clear, and a sloped one is left out. The corridors of a
-perfect maze all join, and so does the path.
+A hedge maze's footpath is a path of separate stepping stones laid by
+the same code as stones on any flat form (`pattern::lay_stones`), one
+layer a cell thick in the layer the hedges stand in, on the floor if
+there is one. The hedge is fitted first. Every cell any of its bricks
+stands over, at any height, is its footprint, and the stones' region is
+the ground inside the rim's outer face and outside every wall that is
+at least 3 cells from the footprint. The distance is found once for
+every corner of the grid, by a chamfer distance transform (two sweeps,
+a step along a row 1 and across a diagonal $`\sqrt 2`$), and between
+corners as the four make it. The stones' middles are about 9 cells
+apart, with a gap of 3 between stones, which gives stones of about 22
+cells, five across, and their edges 4.5 cells from the footprint. The
+corridors of the usual maze are 16 to 18 cells wide between footprints,
+so they take one stone across or two side by side. Until 2026-11-18 the
+stones were laid edge to edge over the whole corridor, to the hedges'
+foot; the user judged them too close together and hugging the edges. A
+brick that still reaches within two cells of the footprint, along a row,
+a column or a diagonal, is cut down to the cells it has clear if it is
+a block and left out if it is sloped.
+
+The way through, when it is marked, is the stones the strip crosses or
+comes within a gap of, in the strip's colour, and no strip is laid: a
+strip running on across the ground between the stones would read as a
+second path. A stone's bricks are known by the stone whose middle is
+nearest them. Taking only the stones the strip crossed left the trail of
+a grid maze in four pieces, where the strip ran down the gap between two
+stones side by side.
+
+A test holds the path to what the user asked for: no stone within two
+cells of the footprint; at least one clear cell between two stones; every
+cell of the corridors within seven cells of a stone; and the stones one
+group when those within five cells of each other are joined, so the path
+runs on through the way in, every corridor and the room. Its marked
+stones are one group by the same rule.
 
 A maze's bricks carry colour numbers, as a pattern's do. With plain
 walls there are three: the floor, the walls and the strip. With a

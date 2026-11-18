@@ -1050,7 +1050,7 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
 | **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
-| **Stepping-stone footpath** | Hedge mazes only. Fills the corridors between the hedges with stepping stones laid edge to edge: one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. It covers the room and the way in, and is one connected shape. It lies under no hedge: a cell with any of a hedge's bricks over it is left bare. The way through, if marked, is set into the path level with it. |
+| **Stepping-stone footpath** | Hedge mazes only. Lays separate stepping stones along the corridors between the hedges, about five microbricks across with gaps of three, one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. Between the stones is the floor, or nothing. They keep three microbricks or more from the hedges' foot and from under any leaning tuft, and run through every corridor, the room and the way in. With the way through marked, the stones along it are in the strip's colour and no strip is laid. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
