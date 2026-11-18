@@ -680,6 +680,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if state.spec.mosaic.is_some() && state.spec.grain == 0 {
             // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
             ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
+        } else if brickloft_core::glass::glazed(&state.spec) {
+            // (nor is glass, at any brick size: see `brickloft_core::glass`)
+            ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
         } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
             ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it, shrink it, or raise Simplify.");
         }
@@ -802,7 +805,10 @@ fn workspace(ui: &mut Ui, state: &mut State) {
 ///
 /// For a curve or a cube, which have a flat face to lay it on (a round
 /// tube too: see `brickloft_core::spec::pattern_flat_faces`; a cube is its
-/// largest face pushed through its shortest length).
+/// largest face pushed through its shortest length). And glass, which is
+/// not a pattern but a frame with panes in it, for the forms it is laid
+/// on: a sphere (whose list holds nothing else), an arch and a cube (see
+/// `brickloft_core::glass`).
 fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // A maze has the same list for what its walls are made of: the
     // patterns that can be wrapped along a wall (see
@@ -811,7 +817,8 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let walls = state.form == Menu::Maze;
     // (and an arch has it too: the same hedge, grown over the arch's own band)
     let arch = state.form == Menu::Arch;
-    if !(state.form.curve() || state.form == Menu::Cube || walls) {
+    let ball = state.form == Menu::Sphere;
+    if !(state.form.curve() || state.form == Menu::Cube || walls || ball) {
         return;
     }
     // A warm tint laid over whichever theme the panel is in, and the
@@ -827,26 +834,40 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // each, since a form has one pattern at most. 0 is none, 1
     // the stepping stones, and 2 onwards the styles of mosaic.
     let styles = &brickloft_core::pattern::STYLES;
-    // (the last on the list, past the styles, and for a maze or an arch alone)
+    // (past the styles, and for a maze or an arch alone)
     let hedge = styles.len() + 2;
+    // (the last, for the forms glass is laid on: see `brickloft_core::glass::suits`)
+    let glassy = styles.len() + 3;
+    let glazes = arch || state.form == Menu::Cube || ball;
     let named = |choice: usize| match choice {
         0 => "none",
         1 => "stepping stones",
         n if n == hedge => "hedge",
+        n if n == glassy => "glass",
         _ => styles[(choice - 2).min(styles.len() - 1)].name,
     };
-    // what of the list a form may have: a maze no stepping stones and no rug, and nothing else a hedge
-    let offered = |choice: usize| if walls { choice != 1 && named(choice) != "rug" } else { choice != hedge || arch };
+    // What of the list a form may have: a maze no stepping stones, no rug
+    // and no glass; a sphere none or glass; and nothing else a hedge, or
+    // glass but an arch or a cube.
+    let offered = |choice: usize| {
+        if walls {
+            choice != 1 && named(choice) != "rug" && choice != glassy
+        } else if ball {
+            choice == 0 || choice == glassy
+        } else {
+            (choice != hedge || arch) && (choice != glassy || glazes)
+        }
+    };
     // the sets of colours a choice comes in, which for a maze have the floor and the way through among them
     let sets = |choice: usize| if walls { crate::paint::maze_palettes(named(choice)) } else { crate::paint::palettes(named(choice)).iter().map(|set| set.to_vec()).collect() };
-    let before = if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
+    let before = if s.glass.is_some() && glazes { glassy } else if (walls && s.maze.hedge) || (arch && s.hedge) { hedge } else if s.stones.is_some() { 1 } else { s.mosaic.map_or(0, |laid| 2 + laid.style.min(styles.len() - 1)) };
     // (a maze given a rug or stones from outside has plain walls: see `brickloft_core::maze::walls::wrapped`)
     let before = if offered(before) { before } else { 0 };
     let mut choice = before;
     let about = if walls { help("maze_texture") } else { help("pattern") };
     helped(ui, about, |ui| {
         ComboBox::from_label(egui::RichText::new("Texture").strong().color(ink)).selected_text(named(choice)).show_ui(ui, |ui| {
-            for n in (0..styles.len() + 3).filter(|n| offered(*n)) {
+            for n in (0..styles.len() + 4).filter(|n| offered(*n)) {
                 ui.selectable_value(&mut choice, n, named(n));
             }
         })
@@ -872,6 +893,15 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // is. (The solid is thickened to that when it is built in any
         // case; the sliders are moved so that they say what is built.)
         s.hedge = choice == hedge;
+        // Glass, as it starts out. Its frame is the form's wall and its
+        // panes a sheet at the middle of it, so a wall no thicker than the
+        // pane leaves the frame flush with the glass: the slider is moved
+        // up to the least that stands the frame proud on both faces (4 on
+        // a curve, whose panes are 2 thick; 3 on a box's, which are 1).
+        s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
+        if s.glass.is_some() {
+            s.thick = s.thick.max(if state.form == Menu::Cube { 3.0 } else { 4.0 });
+        }
         if s.hedge {
             let (thick, deep) = brickloft_core::spec::hedge_size(s);
             (s.thick, s.depth) = (thick, deep as i32);
@@ -880,7 +910,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         s.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
         // (`then` and not `then_some`, which works its value out whether or not it is wanted: with the stepping stones chosen that was 1 - 2, and the editor stopped)
         // (cobbles start uneven: all alike, they are a grid of squares)
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
+        s.mosaic = (choice >= 2 && choice != hedge && choice != glassy).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
         // A pattern is its colours, and each has colours of its
         // own to start in (a rug's reds and golds, a floor of
         // planks' browns). They are brought in with the pattern
@@ -923,7 +953,28 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             another = Some(laid.seed);
         }
     }
-    if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge) {
+    if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
+        use brickloft_core::glass::{CURVED_FRAME, LEAST_FRAME, LEAST_PANE, MOST_FRAME, MOST_PANE};
+        helped(ui, help("glass_pane"), |ui| ui.add(Slider::new(&mut glass.pane, LEAST_PANE..=MOST_PANE).text("Pane size")));
+        helped(ui, help("glass_frame"), |ui| ui.add(Slider::new(&mut glass.frame, LEAST_FRAME..=MOST_FRAME).text("Frame width")));
+        // (said where it applies, since there the slider moves and the frame does not)
+        if !(state.form == Menu::Cube) && glass.frame < CURVED_FRAME {
+            ui.label(format!("A frame on a curved face is at least {CURVED_FRAME} wide."));
+        }
+        if ball {
+            let named = |corners: i32| if corners == 8 { "Octagons" } else { "Hexagons" };
+            helped(ui, help("glass_corners"), |ui| {
+                ComboBox::from_label("Panes").selected_text(named(glass.corners)).show_ui(ui, |ui| {
+                    // (in alphabetical order, as every list is to be)
+                    ui.selectable_value(&mut glass.corners, 6, named(6));
+                    ui.selectable_value(&mut glass.corners, 8, named(8));
+                })
+                .response
+            });
+        }
+        helped(ui, help("glass_clear"), |ui| ui.add(Slider::new(&mut glass.clear, 0..=100).suffix("%").text("Transparency")));
+    }
+    if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge && choice != glassy) {
         // (each style shows the settings it has a use for)
         let style = named(choice);
         let masonry = matches!(style, "bricks" | "cobblestone");

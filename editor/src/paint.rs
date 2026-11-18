@@ -134,6 +134,17 @@ pub fn palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[96, 82, 64], [204, 176, 130], [190, 160, 116], [214, 188, 144], [178, 148, 106], [208, 180, 136], [196, 166, 122], [220, 196, 152]],
             &[[40, 44, 52], [96, 108, 124], [84, 96, 112], [108, 120, 136], [74, 86, 100], [100, 112, 128], [90, 102, 118], [114, 126, 142]],
         ],
+        // Glass: the frame, then the panes. The first is the user's own
+        // greenhouse, a dark grey frame and a warm white glass; then white
+        // paint with a green tint to the glass, black iron, a Victorian
+        // conservatory's green, and bronze.
+        "glass" => &[
+            &[[61, 61, 64], [234, 224, 214]],
+            &[[236, 236, 232], [200, 224, 222]],
+            &[[28, 28, 30], [222, 232, 238]],
+            &[[44, 84, 58], [228, 234, 224]],
+            &[[132, 96, 54], [238, 228, 204]],
+        ],
         // A tree's colours are for its parts, in the order of
         // `brickloft_core::tree`'s numbers: the trunk, leaves, leaves in
         // shade, new growth, limbs, the top of a pine's boughs or the rib

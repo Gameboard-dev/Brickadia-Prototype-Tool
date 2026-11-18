@@ -142,6 +142,7 @@ The settings Claude can give:
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
+| `glass` | `[pane, frame, corners, transparency]` glazes a sphere, an arch or a cube with panes of the game's glass in a frame; `none` for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -342,13 +343,59 @@ depth of 2 or more.
 
 A rug wants a rectangle 100 microbricks or more across to show its detail.
 
+`glass` glazes a sphere, an arch or a cube: panes of the game's glass
+held in a frame, built as each kind of building is glazed (see
+[features.md](features.md#glass)). A sphere, whole or cut to a dome or a
+segment, becomes a geodesic dome. An arch becomes a greenhouse, with ribs
+along its curve and purlins along its depth. A cube becomes a window
+grid: on all six faces of a box with room inside it, or as one window
+through the shortest length of any other box. Every other form takes no
+notice of it, and on these three it takes the place of `mosaic`, `stones`
+and `hedge`.
+
+| Value | Meaning |
+|---|---|
+| `pane` | about how wide each pane is between the bars, 6 to 64 microbricks. The panes along a face, a band or round a dome are made alike, and as near this as a whole number of them allows. |
+| `frame` | how wide each bar is, 1 to 4 microbricks. On a sphere or an arch a bar is at least 2, because a bar one cell wide on a curve breaks into cells that touch only at their corners. |
+| `corners` | a sphere's panes: 6 for hexagons with twelve pentagons among them, a pentagon at the top; 8 for octagons with a small square where four meet and a triangle at eight places, an octagon at the top. Other forms ignore it. |
+| `transparency` | how see-through the glass is, 0 to 100. Each pane is written as the game's Glass material at an intensity of (100 - transparency) / 10, rounded: 80 is 2, the intensity of a greenhouse the user built by hand. Which way the intensity runs in the game has not been checked; one constant in the code (`glass::CLEARER_AT_HIGHER`) turns it round. |
+
+Left out, the values are 16, 2, 6 and 80. The frame is the form's whole
+wall, `thick` through, and the pane is a sheet at the middle of the wall:
+2 microbricks thick on a sphere or an arch, and 1 or 2 on a box, so that
+it is always at the middle. Give `thick` 4 on a sphere or an arch and 3 on
+a box for a frame that stands proud of the glass on both faces. A
+sphere's wall is a shell `thick` through even with `fill` true. A box
+with room inside it is one with `fill` false that is longer along every
+side than twice its `thick`.
+
+Glass is laid at single microbricks whatever `grain` and `budget` say,
+because its bars are one or two microbricks wide. A dome of radius 30 is
+about 7,000 bricks and one of radius 60 about 30,000, each built in about
+a tenth of a second. A sphere too small for a pane of 6 between its bars,
+a radius under about 7 with the usual settings, is plain glass with a bar
+only at a dome's rim. A filled or round-tube arch, and a cube with points
+added to it, are built plain.
+
+For example, this call adds a greenhouse 60 microbricks across and 120
+deep, with panes about 16 across:
+
+```json
+{
+  "name": "add_form",
+  "arguments": {
+    "settings": { "form": "arch round", "points": [[-29.5, 0.5, 0.5], [29.5, 0.5, 0.5]], "thick": 4, "depth": 120, "glass": [16, 2, 6, 80] }
+  }
+}
+```
+
 A pattern shows its colours only in the mode `pattern`. A form added with
 a pattern and no `colour` comes in that pattern's own colours, as it does
 from the panel, and so does a form given one by `update_form`. The
 colours a form takes on becoming another form or being given another
 texture are decided in one place for the panel and both tools
-(`state::own_paint`): a plant, furniture, a maze or a mesh in its own; a
-hedge, stones or a mosaic in the texture's; and a form that stops being
+(`state::own_paint`): a plant, furniture, a maze or a mesh in its own;
+glass, a hedge, stones or a mosaic in the texture's; and a form that stops being
 one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,

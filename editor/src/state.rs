@@ -381,10 +381,11 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
 }
 
 /// The texture a form that is not laid out is built in, as the name its
-/// colours go by: `hedge` (an arch's alone), `stepping stones`, a mosaic's
-/// style, or `None` for plain brick.
+/// colours go by: `glass` (a sphere's, an arch's or a box's), `hedge` (an
+/// arch's alone), `stepping stones`, a mosaic's style, or `None` for plain
+/// brick.
 fn texture_of(form: Menu, spec: &Spec) -> Option<&'static str> {
-    (spec.hedge && form == Menu::Arch).then_some("hedge").or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
+    brickloft_core::glass::glazed(spec).then_some("glass").or((spec.hedge && form == Menu::Arch).then_some("hedge")).or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
 }
 
 /// The colours a form takes on becoming what `now` is, from what it `was`
@@ -416,7 +417,7 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
         Menu::Arch | Menu::Circle | Menu::Spline | Menu::Bezier | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
-            if newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
+            if newly(|s| brickloft_core::glass::glazed(s).then_some(0)) || newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
                 usual_paint(form, now)
             } else if paint.mode != crate::paint::Mode::Pattern {
                 None

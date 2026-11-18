@@ -257,6 +257,10 @@ pub struct Spec {
     /// (see [`crate::pattern`]). `None` for none. If `stones` is set too,
     /// the stones are laid.
     pub mosaic: Option<crate::pattern::Mosaic>,
+    /// A sphere, an arch or a box glazed: panes of the game's glass in a
+    /// frame (see [`crate::glass`]). `None` for none. Other forms take no
+    /// notice of it, and it takes the place of `mosaic` and `stones`.
+    pub glass: Option<crate::glass::Glass>,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -320,6 +324,7 @@ impl Default for Spec {
             pull_reach: 8.0,
             stones: None,
             mosaic: None,
+            glass: None,
             blend: None,
             carve: false,
             hedge: false,
@@ -556,6 +561,10 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
     // (each form's rule is its `Sizing`, whose variants say why each form has the one it has)
     let sizing = spec.form.facts().sizing;
     if sizing == Sizing::Always1 {
+        return build_at(spec, 1, measured, threads);
+    }
+    // (glazed, at single microbricks whatever size is asked for: its bars are one or two microbricks wide, and coarser there is no bar; see `glass`)
+    if crate::glass::glazed(spec) {
         return build_at(spec, 1, measured, threads);
     }
     if spec.grain > 0 {
@@ -1057,9 +1066,13 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         Solid::Lathe { .. } if !measured => [false, true].into_iter().find_map(|short_sides| turned(&coarse, &solid, g, short_sides, threads)),
         _ => None,
     };
-    let mut built = match quick {
-        Some(bricks) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
-        None => fit(&coarse, &solid, path, g, threads),
+    // (a glazed form is laid out by `glass`, which tells its frame from its panes: `None` for any other)
+    let glazed = if grain == 1 && quick.is_none() { crate::glass::fit(&coarse, &solid, &path, threads) } else { None };
+    let is_glazed = glazed.is_some();
+    let mut built = match (glazed, quick) {
+        (Some(glazed), _) => glazed,
+        (None, Some(bricks)) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
+        (None, None) => fit(&coarse, &solid, path, g, threads),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
     if coarse.form == Form::Imported && built.bricks.is_empty() {
@@ -1077,7 +1090,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // (not a maze, which wraps its pattern along its own walls: left to
     // these, the outside of a grid maze was taken for the side of a box and
     // patterned over, in colour numbers the maze keeps for other things)
-    if grain == 1 && coarse.form != Form::Maze {
+    if grain == 1 && coarse.form != Form::Maze && !is_glazed {
         pattern_flat_faces(&coarse, &mut built, threads);
         pattern_side_faces(&coarse, &mut built, threads);
     }

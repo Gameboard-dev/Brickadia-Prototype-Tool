@@ -181,6 +181,24 @@ impl Stroke {
         }
     }
 
+    /// The nearest point of the path to `p`, as [`PolyDist::query`] gives
+    /// it, with the ends run on as `new` ran them. For whatever needs to
+    /// know how far along the band a place is, and not only how far from
+    /// it: the bars of an arch's glazing (see `glass`).
+    pub fn nearest(&self, p: DVec3) -> Hit {
+        self.pd.query(p)
+    }
+
+    /// The path's pieces, from end to end, with the ends run on.
+    pub fn pieces(&self) -> &[(DVec3, DVec3)] {
+        &self.pd.segs
+    }
+
+    /// Half the band's width.
+    pub fn half(&self) -> f64 {
+        self.half
+    }
+
     pub fn eval(&self, p: DVec3) -> f64 {
         let hit = self.pd.query(p);
         if hit.seg == usize::MAX {

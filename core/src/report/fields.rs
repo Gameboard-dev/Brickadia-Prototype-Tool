@@ -1,5 +1,5 @@
 //! The comma settings of a save (`tree`, `bloom`, `furniture`, `maze`,
-//! `mosaic`, `stones`, `import`), each listed once.
+//! `mosaic`, `stones`, `glass`, `import`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
 //! oak, the seventh of them, 80% full. Its writer and its reader were
@@ -29,6 +29,7 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
+use crate::glass::Glass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
@@ -79,7 +80,7 @@ pub(super) fn read<S: Setting>(value: &str, line: usize) -> Result<S, ReadError>
     let mut names = Names(Vec::new());
     let Ok(()) = start.clone().values(&mut names) else { unreachable!() };
     if parts.len() < S::LEAST || parts.len() > names.0.len() {
-        return Err(ReadError::WrongCount { line, setting: S::KEY, fields: names.0, least: S::LEAST, none: matches!(S::KEY, "mosaic" | "stones") });
+        return Err(ReadError::WrongCount { line, setting: S::KEY, fields: names.0, least: S::LEAST, none: matches!(S::KEY, "mosaic" | "stones" | "glass") });
     }
     start.values(&mut Read { parts: &parts, at: 0, line, setting: S::KEY })?;
     start.finish(line)
@@ -429,5 +430,27 @@ impl Setting for Stones {
             }
         }
         Ok(Stones { size: self.size.max(crate::pattern::LEAST_STONE), gap: self.gap.max(crate::pattern::LEAST_GAP), uneven: self.uneven.clamp(0.0, 1.0), ..self })
+    }
+}
+
+/// Glass: how wide its panes are, how wide its bars, how many corners a
+/// dome's panes have, and how see-through the glass is. Numbers only, so
+/// the first chooses nothing: what is left out is as glass starts out
+/// ([`Glass::USUAL`]), and `glass = 24` is panes 24 across in the usual frame.
+impl Setting for Glass {
+    const KEY: &'static str = "glass";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Glass, ReadError> {
+        Ok(Glass::USUAL)
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        v.whole("pane", &mut self.pane)?;
+        v.whole("frame", &mut self.frame)?;
+        v.whole("corners", &mut self.corners)?;
+        v.whole("transparency", &mut self.clear)
+    }
+    fn finish(self, _: usize) -> Result<Glass, ReadError> {
+        // (from a save, which may be anyone's: kept to what the sliders allow)
+        Ok(self.clamped())
     }
 }

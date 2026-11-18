@@ -42,7 +42,8 @@ fn main() {
         let overrides: Vec<String> = parts.map(|a| a.replacen('=', " = ", 1)).collect();
         let text = std::fs::read_to_string(from).unwrap_or_else(|e| panic!("could not read {from}: {e}"));
         let spec = parse_spec(&format!("{text}\n[spec]\n{}\n", overrides.join("\n"))).unwrap_or_else(|e| panic!("{from}: {e}"));
-        let paint = Paint { colours: vec![COLOURS[n % COLOURS.len()]], ..Paint::default() };
+        // (a glazed form in glass's own colours, frame and pane, so that its frame shows; see `glass` below)
+        let paint = if brickloft_core::glass::glazed(&spec) { Paint { mode: brickloft_editor::paint::Mode::Pattern, colours: brickloft_editor::paint::palette("glass").to_vec(), ..Paint::default() } } else { Paint { colours: vec![COLOURS[n % COLOURS.len()]], ..Paint::default() } };
         forms.push((spec, paint, [0, 1, 2].map(|k| (at[k] * 2.0).round() as i32)));
     }
     assert!(!forms.is_empty(), "no forms to draw");
@@ -61,7 +62,13 @@ fn main() {
     let show_zone = args.iter().any(|a| a == "zone");
     let own: Vec<&[brickloft_core::shapes::CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &o.built)).map(|b| b.bricks.as_slice()).collect();
     let mut changed = 0;
-    for brick in &all {
+    // A pane of a glazed form, drawn last and seen through as `form_picture`
+    // draws it. Told by its colour, the only mark of it a painted brick
+    // carries: the second of glass's colours, which no other form is given here.
+    let glass = brickloft_editor::paint::palette("glass")[1];
+    let pane = |b: &&brickloft_editor::state::Painted| b.1 == Some(glass);
+    for brick in all.iter().filter(|b| !pane(b)).chain(all.iter().filter(pane)) {
+        canvas.solid = if pane(&brick) { 0.5 } else { 1.0 };
         let colour = brick.1.unwrap_or(COLOURS[0]).map(f64::from);
         let fresh = !own[brick.2].contains(&brick.0);
         changed += fresh as usize;
