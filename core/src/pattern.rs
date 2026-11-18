@@ -46,7 +46,7 @@
 
 use crate::fit_planar::{fit_planar, Fit, Opts};
 use crate::par::Threads;
-use crate::shapes::CellBrick;
+use crate::shapes::{CellBrick, Special};
 use glam::DVec2;
 use std::collections::HashMap;
 
@@ -441,7 +441,7 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
                     let (mut min, mut ext) = ([0; 3], [0; 3]);
                     (min[ua], min[va], min[axis]) = (piece.x, piece.y, w0 + at);
                     (ext[ua], ext[va], ext[axis]) = (piece.w, piece.h, run);
-                    bricks.push(CellBrick { mask, min, ext });
+                    bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
                     shades.push((nth % 8) as u8);
                     at += run;
                 }
@@ -479,7 +479,7 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
                 let (mut min, mut ext) = ([0; 3], [0; 3]);
                 (min[ua], min[va], min[axis]) = (piece.x, piece.y, w0 + at);
                 (ext[ua], ext[va], ext[axis]) = (piece.w, piece.h, run);
-                bricks.push(CellBrick { mask, min, ext });
+                bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
                 shades.push((nth % 8) as u8);
                 at += run;
             }
@@ -1819,7 +1819,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
             let (mut min, mut ext) = ([0; 3], [0; 3]);
             (min[ua], min[va], min[axis]) = (x, y, w0 + at);
             (ext[ua], ext[va], ext[axis]) = (w, h, run);
-            bricks.push(CellBrick { mask, min, ext });
+            bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             shades.push(shade);
             at += run;
         }
@@ -1841,7 +1841,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
                 let (mut min, mut ext) = ([0; 3], [1; 3]);
                 (min[ua], min[va], min[axis]) = (x, y, w0 + low);
                 (ext[ua], ext[va]) = (wide, tall);
-                tops.push((CellBrick { mask, min, ext }, shade));
+                tops.push((CellBrick { special: Special::NONE, mask, min, ext }, shade));
             }
         }
     }
@@ -1909,7 +1909,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
             let (mut min, mut ext) = ([0; 3], [1; 3]);
             (min[ua], min[va], min[axis]) = (x, y, w0 + low);
             ext[axis] = 1;
-            tops.push((CellBrick { mask, min, ext }, colour));
+            tops.push((CellBrick { special: Special::NONE, mask, min, ext }, colour));
         }
     }
     if grooved || sunk {
@@ -1931,7 +1931,7 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
             let (mut min, mut ext) = ([0; 3], [1; 3]);
             (min[ua], min[va], min[axis]) = (x, y, w0 + low);
             ext[axis] = 1;
-            tops.push((CellBrick { mask, min, ext }, colour));
+            tops.push((CellBrick { special: Special::NONE, mask, min, ext }, colour));
         }
     }
     let limit = opts.max_ext.max(1);
@@ -2664,7 +2664,7 @@ mod tests {
         turned.iter_mut().for_each(|b| (b.min[0], b.min[2], b.ext[0], b.ext[2]) = (b.min[2], b.min[0], b.ext[2], b.ext[0]));
         assert_eq!(pieces(&turned[..0]).len(), 0);
         // a build that is not flat is one piece
-        let lump = [CellBrick { mask: 0x17, min: [0; 3], ext: [1; 3] }, CellBrick { mask: 0xff, min: [5, 5, 5], ext: [1; 3] }];
+        let lump = [CellBrick { special: Special::NONE, mask: 0x17, min: [0; 3], ext: [1; 3] }, CellBrick { special: Special::NONE, mask: 0xff, min: [5, 5, 5], ext: [1; 3] }];
         assert_eq!(pieces(&lump), [0, 0]);
     }
 }

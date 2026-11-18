@@ -643,6 +643,7 @@ mod tests {
         // shape's true surface, whatever its size
         for mask in all_masks() {
             let b = CellBrick {
+                special: crate::shapes::Special::NONE,
                 mask,
                 min: [3, -2, 5],
                 ext: [2, 3, 4],

@@ -74,7 +74,7 @@ fn main() {
         let fresh = !own[brick.2].contains(&brick.0);
         changed += fresh as usize;
         canvas.brick = if show_zone && fresh { colour.map(|c| c * 0.72) } else { colour };
-        canvas.shape(brick.0.mask, at(brick, false), DVec3::from_array(brick.0.ext.map(|v| v as f64)));
+        canvas.shape(brickloft_core::special::look(&brick.0), at(brick, false), DVec3::from_array(brick.0.ext.map(|v| v as f64)));
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));
     let mut encoder = png::Encoder::new(file, SIZE as u32, SIZE as u32);

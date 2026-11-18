@@ -13,7 +13,7 @@ use crate::fit_round::{fit_round_on, Round};
 use crate::fit_volume::{self, fit_volume};
 use crate::par::Threads;
 use crate::sdf::{Field, Fill, Region, Stroke};
-use crate::shapes::{CellBrick, CUBE, UPRIGHT};
+use crate::shapes::{CellBrick, Special, CUBE, UPRIGHT};
 use glam::{DVec2, DVec3};
 use std::f64::consts::PI;
 
@@ -515,7 +515,7 @@ impl Turn {
             ext[i] = b.ext[j];
             min[i] = if o.neg >> i & 1 == 1 { self.about[i] - (b.min[j] + b.ext[j] - self.about[j]) } else { self.about[i] + (b.min[j] - self.about[j]) };
         }
-        CellBrick { mask: crate::shapes::transform_mask(b.mask, self.orientation as usize), min, ext }
+        CellBrick { special: b.special.turned(self.orientation), mask: crate::shapes::transform_mask(b.mask, self.orientation as usize), min, ext }
     }
 }
 
@@ -768,6 +768,7 @@ pub fn symmetrise(bricks: &mut Vec<CellBrick>, distance: &dyn Fn(DVec3) -> f64) 
             let mut m = *b;
             m.min[k] = twice - b.min[k] - b.ext[k];
             m.mask = crate::shapes::mirror_mask(b.mask, k);
+            m.special = b.special.mirrored(k);
             m
         };
         // Is the form itself symmetric here? Asked at the middle of every
@@ -904,7 +905,7 @@ fn pattern_flat_faces(spec: &Spec, built: &mut Built, threads: Threads) {
                     None => {
                         let (mut min, mut ext) = (brick.min, brick.ext);
                         (min[ua], min[va], ext[ua], ext[va]) = (u, v, 1, 1);
-                        CellBrick { mask: CUBE, min, ext }
+                        CellBrick { special: Special::NONE, mask: CUBE, min, ext }
                     }
                 });
             }
@@ -996,7 +997,7 @@ fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut Built, thr
     for (z, d) in pieces(lo[2] + 1, hi[2] - 1) {
         for (y, h) in pieces(lo[1] + 1, hi[1] - 1) {
             for (x, w) in pieces(lo[0] + 1, hi[0] - 1) {
-                bricks.push(CellBrick { mask: CUBE, min: [x, y, z], ext: [w, h, d] });
+                bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [w, h, d] });
                 shades.push(0);
             }
         }
@@ -1026,7 +1027,7 @@ fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut Built, thr
                     // (a brick running over an edge another face has: what of it is this face's own, a cell at a time, joined again below)
                     for cell in cells.into_iter().filter(|cell| !taken.contains(cell)) {
                         this_face.push(cell);
-                        loose.push((CellBrick { mask: CUBE, min: cell, ext: [1; 3] }, colour));
+                        loose.push((CellBrick { special: Special::NONE, mask: CUBE, min: cell, ext: [1; 3] }, colour));
                     }
                 }
             }
@@ -1194,7 +1195,7 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
                     if !cells_of(from, span).any(|cell| claimed[at(cell).unwrap()]) {
                         continue;
                     }
-                    loose.extend(cells_of(from, span).filter(|cell| !claimed[at(*cell).unwrap()]).map(|cell| (CellBrick { mask: CUBE, min: cell, ext: [1; 3] }, *shade)));
+                    loose.extend(cells_of(from, span).filter(|cell| !claimed[at(*cell).unwrap()]).map(|cell| (CellBrick { special: Special::NONE, mask: CUBE, min: cell, ext: [1; 3] }, *shade)));
                     ext[k] -= 1;
                     if !far {
                         min[k] += 1;
@@ -1204,7 +1205,7 @@ fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Threads) {
             }
         }
         if !ext.contains(&0) {
-            bricks.push(CellBrick { mask: brick.mask, min, ext });
+            bricks.push(CellBrick { special: Special::NONE, mask: brick.mask, min, ext });
             shades.push(*shade);
         }
     }
@@ -1324,6 +1325,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             b.min[k] = twice as i32 - b.min[k] - b.ext[k];
             // each corner of the box changes ends along this axis
             b.mask = crate::shapes::mirror_mask(b.mask, k);
+            b.special = b.special.mirrored(k);
         }
         for p in &mut built.path {
             p[k] = twice - p[k];
@@ -2392,7 +2394,7 @@ fn fit_layer(
             let (mut min, mut ext) = ([0; 3], [0; 3]);
             (min[ua], min[va], min[axis]) = (piece.x, piece.y, w0 + at);
             (ext[ua], ext[va], ext[axis]) = (piece.w, piece.h, run);
-            bricks.push(CellBrick { mask, min, ext });
+            bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             at += run;
         }
     }
@@ -3727,7 +3729,7 @@ mod tests {
         // a ball of radius 6 about the origin, in eight like corners
         let ball = |p: DVec3| p.length() - 6.0;
         let whole: Vec<CellBrick> = (0..8)
-            .map(|c| CellBrick { mask: CUBE, min: [0, 1, 2].map(|k| if c >> k & 1 == 1 { 0 } else { -4 }), ext: [4; 3] })
+            .map(|c| CellBrick { special: Special::NONE, mask: CUBE, min: [0, 1, 2].map(|k| if c >> k & 1 == 1 { 0 } else { -4 }), ext: [4; 3] })
             .collect();
         // already symmetric: nothing to do
         let mut bricks = whole.clone();

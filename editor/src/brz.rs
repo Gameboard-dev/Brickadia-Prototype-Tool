@@ -297,22 +297,42 @@ fn glass_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core:
 /// alpha, except a glazed form's pane, which is glass whatever its colour:
 /// glass not seen through when its colour is opaque.
 fn brick_for(solver: &Solver, cell: &brickloft_core::shapes::CellBrick, colour: Option<crate::paint::Rgba>, place: [i32; 3], stuff: Stuff) -> Result<Brick, String> {
-    let placed = solver.place(cell).ok_or_else(|| format!("no brick fits the piece at {:?}", cell.min))?;
     // a brick's size in the file is its half-extent in game units, which
     // for a microbrick is its size in cells
-    let size = placed.size.map(|s| u16::try_from(s).ok().filter(|s| *s >= 1));
-    let [Some(x), Some(y), Some(z)] = size else {
-        return Err(format!("the piece at {:?} is too large for one brick", cell.min));
+    let sized = |size: [i32; 3]| match size.map(|s| u16::try_from(s).ok().filter(|s| *s >= 1)) {
+        [Some(x), Some(y), Some(z)] => Ok(BrickSize { x, y, z }),
+        _ => Err(format!("the piece at {:?} is too large for one brick", cell.min)),
+    };
+    // (where a brick's cells' middle is, in units: cell 0 spans -1 to 1)
+    let middle = [0, 1, 2].map(|i| 2 * cell.min[i] + cell.ext[i] - 1);
+    let (asset, orientation, pos) = match cell.special.piece() {
+        // A pole, a round or octagonal brick or a rounded microbrick: the
+        // asset is the one the piece is at this size (a fixed brick only
+        // at its own size, see `brickloft_core::special::ASSETS`), turned as
+        // the piece says, its size given in its own frame. A fixed brick
+        // carries no size in the file: the game knows it.
+        Some(piece) => {
+            let found = cell.special.asset(cell.ext).ok_or_else(|| format!("no {} of the game is {:?} microbricks, as the piece at {:?} is", piece.name(), cell.special.local_size(cell.ext), cell.min))?;
+            let asset = match found.size {
+                Some(_) => BrickType::str(found.name),
+                None => BrickType::Procedural { asset: BString::str(found.name), size: sized(cell.special.local_size(cell.ext))? },
+            };
+            (asset, cell.special.orientation(), middle)
+        }
+        None => {
+            let placed = solver.place(cell).ok_or_else(|| format!("no brick fits the piece at {:?}", cell.min))?;
+            (BrickType::Procedural { asset: BString::str(asset(placed.kind)), size: sized(placed.size)? }, placed.orientation, placed.pos)
+        }
     };
     let [r, g, b, alpha] = colour.unwrap_or(UNPAINTED);
     let see_through = alpha < crate::paint::OPAQUE;
     // the game numbers orientations as direction * 4 + rotation
-    let direction = [Direction::XPositive, Direction::XNegative, Direction::YPositive, Direction::YNegative, Direction::ZPositive, Direction::ZNegative][placed.orientation as usize / 4];
-    let rotation = [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270][placed.orientation as usize % 4];
+    let direction = [Direction::XPositive, Direction::XNegative, Direction::YPositive, Direction::YNegative, Direction::ZPositive, Direction::ZNegative][orientation as usize / 4];
+    let rotation = [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270][orientation as usize % 4];
     let brick = Brick {
-        asset: BrickType::Procedural { asset: BString::str(asset(placed.kind)), size: BrickSize { x, y, z } },
+        asset,
         // a brick's centre in units: its cells', and where its form stands
-        position: (placed.pos[0] + place[0], placed.pos[1] + place[1], placed.pos[2] + place[2]).into(),
+        position: (pos[0] + place[0], pos[1] + place[1], pos[2] + place[2]).into(),
         direction,
         rotation,
         color: Color::new(r, g, b),
@@ -402,21 +422,23 @@ fn place_on_clipboard(path: &std::path::Path) -> Result<(), String> {
 
 /// The forms in a .brz file's bytes, to add to the workspace.
 ///
-/// A file holding any brick that is not one of the microbricks is
-/// refused, naming them: the editor has no such bricks to show. One that
+/// A file holding any brick that is not one the editor writes (the
+/// microbricks, and the pole, round and octagonal bricks of
+/// `brickloft_core::special`) is refused, naming them: the editor has no
+/// such bricks to show. One that
 /// holds only microbricks but was not copied from this editor is refused
 /// too, since it carries no forms.
 pub fn read(bytes: &[u8]) -> Result<Vec<Placed>, String> {
     use brdb::{Brz, IntoReader};
     let file = Brz::read_slice(bytes).map_err(|e| format!("it is not a .brz file the editor can read ({e})"))?.into_reader();
     let data = file.global_data().map_err(|e| format!("its list of bricks cannot be read ({e})"))?;
-    let ours = brickloft_core::shapes::KINDS.map(asset);
+    let ours: Vec<&str> = brickloft_core::shapes::KINDS.map(asset).into_iter().chain(brickloft_core::special::ASSETS.iter().map(|a| a.name)).collect();
     let mut foreign: Vec<&str> = data.basic_brick_asset_names.iter().chain(&data.procedural_brick_asset_names).map(String::as_str).filter(|name| !ours.contains(name)).collect();
     if !foreign.is_empty() {
         let more = foreign.len().saturating_sub(6);
         foreign.truncate(6);
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        return Err(format!("it holds bricks this editor does not have: {}{more}. Only the microbricks this editor builds with can be shown.", foreign.join(", ")));
+        return Err(format!("it holds bricks this editor does not have: {}{more}. Only the bricks this editor builds with can be shown.", foreign.join(", ")));
     }
     let bundle = file.bundle_json().map_err(|e| format!("its description cannot be read ({e})"))?;
     let forms = forms_in(&bundle.description)?;
@@ -467,7 +489,7 @@ mod tests {
     use super::*;
     use brickloft_core::spec::Spec;
     use crate::paint::Paint;
-    use brickloft_core::shapes::{all_masks, CellBrick};
+    use brickloft_core::shapes::{all_masks, CellBrick, Special};
     use brdb::{BrFsReader, Brz, IntoReader};
 
     /// Glass: every pane brick of a glazed dome, greenhouse and box is the
@@ -514,7 +536,7 @@ mod tests {
         use brickloft_core::glass::intensity;
         use brickloft_core::shapes::CUBE;
         let alphas = [255u8, 254, 243, 242, 200, 128, crate::paint::PANE_ALPHA, 0];
-        let bricks: Vec<Painted> = alphas.iter().enumerate().map(|(n, alpha)| (CellBrick { mask: CUBE, min: [3 * n as i32, 0, 0], ext: [2, 2, 2] }, Some([200, 40, 30, *alpha]), 0, [0; 3])).collect();
+        let bricks: Vec<Painted> = alphas.iter().enumerate().map(|(n, alpha)| (CellBrick { special: Special::NONE, mask: CUBE, min: [3 * n as i32, 0, 0], ext: [2, 2, 2] }, Some([200, 40, 30, *alpha]), 0, [0; 3])).collect();
         let world = prefab(&bricks, &[(Spec::default(), Paint::default(), [0; 3])]).unwrap();
         let archive = Brz::read_slice(&world.to_brz_vec().unwrap()).unwrap().into_reader();
         let data = archive.read_global_data().unwrap();
@@ -726,7 +748,7 @@ mod tests {
             .enumerate()
             .map(|(i, mask)| {
                 let i = i as i32;
-                (CellBrick { mask, min: [i * 7, -3, i % 4], ext: [1 + i % 3, 2, 1 + i % 2] }, (i % 2 == 0).then_some([200, 10, i as u8, 255]), 0, [i % 3, 0, -(i % 2)])
+                (CellBrick { special: Special::NONE, mask, min: [i * 7, -3, i % 4], ext: [1 + i % 3, 2, 1 + i % 2] }, (i % 2 == 0).then_some([200, 10, i as u8, 255]), 0, [i % 3, 0, -(i % 2)])
             })
             .collect();
         let arch = Spec { points: vec![brickloft_core::DVec3::new(-7.5, 0.5, 0.5), brickloft_core::DVec3::new(8.5, 0.5, 0.5)], thick: 3.0, flip: [false, true, false], ..Spec::default() };
@@ -757,10 +779,10 @@ mod tests {
         // a file with any other brick in it is refused by name
         let mut other = World::new();
         other.bricks.push(Brick { asset: BrickType::Procedural { asset: BString::str("PB_DefaultBrick"), size: BrickSize { x: 5, y: 5, z: 2 } }, ..Default::default() });
-        other.bricks.push(Brick { asset: BrickType::str("B_1x1_Round"), ..Default::default() });
+        other.bricks.push(Brick { asset: BrickType::str("B_4x4_Round"), ..Default::default() });
         other.meta.bundle.description = describe(&forms);
         let refused = read(&other.to_brz_vec().unwrap()).unwrap_err();
-        assert!(refused.contains("PB_DefaultBrick") && refused.contains("B_1x1_Round"), "{refused}");
+        assert!(refused.contains("PB_DefaultBrick") && refused.contains("B_4x4_Round"), "{refused}");
         // microbricks from somewhere else carry no forms
         let mut bare = prefab(&bricks, &[]).unwrap();
         bare.meta.bundle.description = "a build".into();
@@ -809,7 +831,53 @@ mod tests {
         let (firm, _) = piece(Furniture::of(Piece::Potted), brickloft_core::shapes::UPRIGHT);
         assert!(firm.bricks.iter().all(|b| b.collision.player));
         }
-        let odd = (CellBrick { mask: 0b0000_1001, min: [0; 3], ext: [1; 3] }, None, 0, [0; 3]);
+        let odd = (CellBrick { special: Special::NONE, mask: 0b0000_1001, min: [0; 3], ext: [1; 3] }, None, 0, [0; 3]);
         assert!(prefab(&[odd], &[]).err().unwrap().contains("no brick fits"));
+    }
+
+    /// Every pole, round and octagonal brick, at its sizes and at turns
+    /// along each axis and upside down, is written as its asset, its size in
+    /// its own frame, the orientation it was laid at and the middle of its
+    /// box; a fixed brick's size is the game's own; and pasted back, the
+    /// prefab's forms come back as they went.
+    #[test]
+    fn every_special_brick_is_written_as_its_asset_size_and_turn() {
+        use brickloft_core::special::{Piece, ALONG, ASSETS};
+        let mut bricks: Vec<Painted> = Vec::new();
+        let mut wanted = Vec::new();
+        for (n, asset) in ASSETS.iter().enumerate() {
+            // (a fixed brick at its size; a resizable one at a size of its own each way)
+            let size = asset.size.unwrap_or([3, 4, 7]);
+            for (m, orientation) in ALONG.into_iter().chain([20, 13, 18]).enumerate() {
+                let special = Special::new(asset.piece, orientation);
+                // the world box: each world axis is as long as the local axis turned onto it
+                let perm = brickloft_core::shapes::ORIENT[orientation as usize].perm;
+                let ext = [0, 1, 2].map(|i| size[perm[i] as usize]);
+                let min = [n as i32 * 12, m as i32 * 12, (n % 3) as i32];
+                bricks.push((CellBrick { mask: brickloft_core::shapes::CUBE, special, min, ext }, None, 0, [1, 0, -1]));
+                wanted.push((asset.name, size, orientation, [0, 1, 2].map(|i| 2 * min[i] + ext[i] - 1 + [1, 0, -1][i])));
+            }
+        }
+        let arch = Spec { points: vec![brickloft_core::DVec3::new(-7.5, 0.5, 0.5), brickloft_core::DVec3::new(8.5, 0.5, 0.5)], thick: 3.0, ..Spec::default() };
+        let forms = vec![(arch, Paint::default(), [0; 3])];
+        let world = prefab(&bricks, &forms).unwrap();
+        for (brick, (name, size, orientation, at)) in world.bricks.iter().zip(&wanted) {
+            match &brick.asset {
+                BrickType::Procedural { asset, size: written } => {
+                    assert_eq!((asset.to_string().as_str(), [written.x, written.y, written.z].map(i32::from)), (*name, *size));
+                }
+                BrickType::Basic(asset) => {
+                    assert_eq!(asset.to_string(), *name);
+                    assert_eq!(brdb::assets::brick_sizes::brick_half_extent(name), Some(*size), "{name}: the game's half-extents");
+                }
+            }
+            assert_eq!(brdb::orientation_to_byte(brick.direction, brick.rotation), *orientation, "{name}");
+            assert_eq!([brick.position.x, brick.position.y, brick.position.z], *at, "{name}");
+        }
+        assert_eq!(world.bricks.len(), wanted.len());
+        assert_eq!(read(&world.to_brz_vec().unwrap()).unwrap(), forms);
+        // a fixed brick asked for at a size the game has none of is refused, not written wrong
+        let wrong = (CellBrick { mask: brickloft_core::shapes::CUBE, special: Special::new(Piece::Round, brickloft_core::shapes::UPRIGHT), min: [0; 3], ext: [6, 6, 2] }, None, 0, [0; 3]);
+        assert!(prefab(&[wrong], &[]).err().unwrap().contains("no round brick of the game is [6, 6, 2]"));
     }
 }

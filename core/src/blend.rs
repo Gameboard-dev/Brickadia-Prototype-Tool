@@ -135,7 +135,7 @@
 
 use crate::par::Threads;
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
-use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
 use crate::spec::{Built, Probe, Spec, MAX_CELLS};
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
@@ -865,7 +865,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
             let probe = Probe::new(m.spec, m.built.grain).ok()?;
             // (counted from where the first form stands, which the others are whole bricks from)
             let off = [0, 1, 2].map(|k| if size == 1 { (m.place[k] - parity[k]) / 2 } else { ((m.place[k] - parity[k]) / 2 - first[k]) / size });
-            let bricks: Vec<CellBrick> = m.built.bricks.iter().map(|b| CellBrick { mask: b.mask, min: b.min.map(|v| v / size), ext: b.ext.map(|v| v / size) }).collect();
+            let bricks: Vec<CellBrick> = m.built.bricks.iter().map(|b| CellBrick { special: b.special, mask: b.mask, min: b.min.map(|v| v / size), ext: b.ext.map(|v| v / size) }).collect();
             let (low, high) = crate::shapes::bounds(&bricks).unwrap_or(([0; 3], [0; 3]));
             let (low, high) = ([0, 1, 2].map(|k| low[k] + off[k]), [0, 1, 2].map(|k| high[k] + off[k]));
             let wide = reach(MAX_BLEND);
@@ -920,7 +920,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                     if let Some(a) = along {
                         (min[a], ext[a]) = (min[a] + s, 1);
                     }
-                    let slice = CellBrick { mask: b.mask, min, ext };
+                    let slice = CellBrick { special: Special::NONE, mask: b.mask, min, ext };
                     let inside = cells(&slice).filter(|c| zone.contains(c)).count();
                     if inside > 0 && inside < (ext[0] * ext[1] * ext[2]) as usize {
                         zone.extend(cells(&slice));
@@ -1075,7 +1075,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                 continue;
             }
             let (from, to) = ([0, 1, 2].map(|k| min[k].max(low[k])), [0, 1, 2].map(|k| max[k].min(high[k])));
-            for c in cells(&CellBrick { mask: CUBE, min: from, ext: [0, 1, 2].map(|k| to[k] - from[k]) }) {
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: from, ext: [0, 1, 2].map(|k| to[k] - from[k]) }) {
                 if mark[index(c)] == IN {
                     cover.insert(index(c), at);
                 }
@@ -1092,7 +1092,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
             continue;
         }
         shape[i] = 0;
-        let cell = CellBrick { mask: CUBE, min: cell_at(i), ext: [1; 3] };
+        let cell = CellBrick { special: Special::NONE, mask: CUBE, min: cell_at(i), ext: [1; 3] };
         // (to the first form in the order that has a block there, as in the cutting that follows: the form that gives way to nobody is then never cut where it is solid)
         // (and never to a form that is taken away, none of whose bricks are built)
         if let Some(home) = (0..parts.len()).find(|&p| solid.carve[p].is_none() && cover[p].get(&i).is_some_and(|at| parts[p].bricks[*at].mask == CUBE)) {
@@ -1124,7 +1124,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                 left.push(whole);
                 continue;
             }
-            let on_lattice = CellBrick { mask: b.mask, min, ext: b.ext };
+            let on_lattice = CellBrick { special: Special::NONE, mask: b.mask, min, ext: b.ext };
             let back_home = |c: &CellBrick| CellBrick { min: [0, 1, 2].map(|k| c.min[k] - part.off[k]), ..*c };
             if b.mask != CUBE {
                 // whole, or the slices of it the zone left, each run of them one brick
@@ -1139,7 +1139,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                             .map(|s| {
                                 let (mut min, mut ext) = (min, b.ext);
                                 (min[a], ext[a]) = (min[a] + s, 1);
-                                !cells(&CellBrick { mask: b.mask, min, ext }).any(gone)
+                                !cells(&CellBrick { special: Special::NONE, mask: b.mask, min, ext }).any(gone)
                             })
                             .collect();
                         let mut s = 0;
@@ -1169,13 +1169,13 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
                     if end > start {
                         let (mut min, mut ext) = (lo, [0, 1, 2].map(|j| hi[j] - lo[j]));
                         (min[k], ext[k]) = (start, end - start);
-                        left.push(Piece { brick: back_home(&CellBrick { mask: CUBE, min, ext }), ..whole });
+                        left.push(Piece { brick: back_home(&CellBrick { special: Special::NONE, mask: CUBE, min, ext }), ..whole });
                     }
                 }
                 (lo[k], hi[k]) = (from[k], to[k]);
             }
-            for c in cells(&CellBrick { mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }).filter(|c| !gone(*c)) {
-                left.push(Piece { brick: back_home(&CellBrick { mask: CUBE, min: c, ext: [1; 3] }), loose: true, ..whole });
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }).filter(|c| !gone(*c)) {
+                left.push(Piece { brick: back_home(&CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] }), loose: true, ..whole });
             }
         }
         left.extend(fresh);
@@ -1300,13 +1300,13 @@ fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) 
                     if end > start {
                         let (mut min, mut ext) = (low, [0, 1, 2].map(|j| high[j] - low[j]));
                         (min[k], ext[k]) = (start, end - start);
-                        left.push(Piece { brick: CellBrick { mask: CUBE, min, ext }, ..*piece });
+                        left.push(Piece { brick: CellBrick { special: Special::NONE, mask: CUBE, min, ext }, ..*piece });
                     }
                 }
                 (low[k], high[k]) = (from, to);
             }
-            for c in cells(&CellBrick { mask: CUBE, min: low, ext: [0, 1, 2].map(|k| high[k] - low[k]) }) {
-                let cell = CellBrick { mask: CUBE, min: c, ext: [1; 3] };
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: low, ext: [0, 1, 2].map(|k| high[k] - low[k]) }) {
+                let cell = CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] };
                 let room = in_units(&cell, me.place);
                 if !hits.iter().any(|hit| meet(hit, &room)) {
                     left.push(Piece { brick: cell, loose: true, ..*piece });
@@ -1323,6 +1323,9 @@ pub fn holds(brick: &CellBrick, p: DVec3) -> bool {
     let t = [0, 1, 2].map(|k| (p[k] - brick.min[k] as f64) / brick.ext[k] as f64);
     if t.iter().any(|v| !(0.0..=1.0).contains(v)) {
         return false;
+    }
+    if brick.is_special() {
+        return brick.special.inside(t);
     }
     shape_info(brick.mask).is_some_and(|info| crate::shapes::inside_shape(info, t[0], t[1], t[2]))
 }

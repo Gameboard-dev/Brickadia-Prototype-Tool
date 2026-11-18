@@ -162,16 +162,16 @@ impl Tiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brickloft_core::shapes::CUBE;
+    use brickloft_core::shapes::{Special, CUBE};
 
     fn brick(x: i32, y: i32, z: i32) -> Drawn {
-        (CellBrick { mask: CUBE, min: [x, y, z], ext: [1; 3] }, [10, 20, 30])
+        (CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [1; 3] }, [10, 20, 30])
     }
 
     /// A field of bricks, as many as earn it every tile it lies in: `across` tiles' width by `along` of the least size, from 40 cells below zero each way (so it lies in one tile more each way than that), each brick with a number of its own for a colour.
     fn field(across: i32, along: i32) -> Vec<Drawn> {
         let each = (EACH as i32 * 2).div_euclid(LEAST * LEAST) + 1;
-        (0..along * LEAST).flat_map(|y| (0..across * LEAST).flat_map(move |x| (0..each).map(move |z| (CellBrick { mask: CUBE, min: [x - 40, y - 40, z], ext: [1; 3] }, [(x & 255) as u8, (y & 255) as u8, z as u8])))).collect()
+        (0..along * LEAST).flat_map(|y| (0..across * LEAST).flat_map(move |x| (0..each).map(move |z| (CellBrick { special: Special::NONE, mask: CUBE, min: [x - 40, y - 40, z], ext: [1; 3] }, [(x & 255) as u8, (y & 255) as u8, z as u8])))).collect()
     }
 
     #[test]

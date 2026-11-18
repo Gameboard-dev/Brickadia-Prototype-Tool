@@ -30,6 +30,24 @@ impl Room<'_> {
         self.lay.block(lo, hi, shade);
     }
 
+    /// A round post along `axis`: see `Lay::pole`.
+    pub fn pole(&mut self, lo: [i32; 3], hi: [i32; 3], axis: usize, shade: u8) {
+        self.lay.pole(lo, hi, axis, shade);
+    }
+
+    /// A round slab lying flat, filling `lo..hi` if its two sizes across
+    /// are equal (`Lay::disc`). An oval or one wider than a brick may be
+    /// long is an octagon (see [`octagon`]): a leg set in under a round
+    /// top is kept inside a circle, and under a long oval it would not be.
+    pub fn disc(&mut self, lo: [i32; 3], hi: [i32; 3], shade: u8) {
+        let (w, d) = (hi[0] - lo[0], hi[1] - lo[1]);
+        if w == d && w <= self.lay.longest {
+            self.lay.disc(lo, hi, shade);
+        } else {
+            octagon(self, lo, hi, shade);
+        }
+    }
+
     /// A box that is a light in the game: the brick of it laid first
     /// carries the light, so one lamp is one light however its bulb is cut.
     pub fn lamp(&mut self, lo: [i32; 3], hi: [i32; 3]) {
@@ -158,6 +176,8 @@ pub(super) fn leg(r: &mut Room, at: [i32; 2], s: i32, z: (i32, i32), kind: Leg, 
                 at += high;
             }
         }
+        // (a pole as thick as the square leg it stands for, so a table keeps its proportions whichever leg it has)
+        Leg::Round => r.pole([x, y, z.0], [x + s, y + s, z.1], 2, shade),
         _ => r.block([x, y, z.0], [x + s, y + s, z.1], shade),
     }
 }

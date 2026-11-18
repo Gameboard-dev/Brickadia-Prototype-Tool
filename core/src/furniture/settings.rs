@@ -27,6 +27,8 @@ pub enum Leg {
     Trestle,
     /// one column on a base
     Pedestal,
+    /// a round leg: the game's pole, as thick as a square leg would be (the bricks phase, 2026-11-18)
+    Round,
 }
 
 /// What fills a chair's back between its posts.
@@ -151,14 +153,19 @@ impl Set {
         match f.kind {
             Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => {
                 if f.choice > 0 {
-                    set.leg = [Leg::Square, Leg::Tapered, Leg::Turned, Leg::Trestle, Leg::Pedestal][pick(f.choice).min(4)];
+                    set.leg = [Leg::Square, Leg::Tapered, Leg::Turned, Leg::Trestle, Leg::Pedestal, Leg::Round][pick(f.choice).min(5)];
+                }
+                // (a coffee table's legs are poles unless another leg is asked for: the user, when it came back, 2026-11-18)
+                if f.kind == Kind::Coffee && f.choice == 0 {
+                    set.leg = Leg::Round;
                 }
                 if f.second > 0 {
                     set.round = f.second == 2;
                 }
             }
-            Kind::Chair | Kind::Bench => {
-                if f.choice > 0 {
+            Kind::Chair | Kind::Bench | Kind::BarStool => {
+                // (a bar stool's choice is its base, which `seating::bar_stool` reads)
+                if f.choice > 0 && f.kind != Kind::BarStool {
                     set.back = [Back::Slats, Back::Ladder, Back::Panel, Back::Spindles][pick(f.choice).min(3)];
                 }
                 if f.second > 0 {
@@ -233,7 +240,7 @@ const fn tick(field: Field, label: &'static str) -> Setting {
 }
 
 const BY_SEED: &str = "Random";
-const LEGS: Setting = choice(Field::Choice, "Legs", &[BY_SEED, "Square", "Tapered", "Turned", "Trestle", "Pedestal"]);
+const LEGS: Setting = choice(Field::Choice, "Legs", &[BY_SEED, "Square", "Tapered", "Turned", "Trestle", "Pedestal", "Round"]);
 const TOP: Setting = choice(Field::Second, "Top", &[BY_SEED, "Rectangular", "Round"]);
 const BACKS: Setting = choice(Field::Choice, "Back", &[BY_SEED, "Slats", "Ladder", "Panel", "Spindles"]);
 const SEAT: Setting = choice(Field::Second, "Seat", &[BY_SEED, "Bare", "Cushion"]);
@@ -255,6 +262,7 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
         Kind::Desk => const { &[choice(Field::Choice, "Legs", &[BY_SEED, "Square", "Tapered", "Turned"]), number("Drawers", 6), tick(Field::Extra, "Drawers at both ends")] },
         Kind::Chair => const { &[BACKS, SEAT, tick(Field::Extra, "Arms")] },
         Kind::Bench => const { &[tick(Field::Extra, "A back"), BACKS, SEAT] },
+        Kind::BarStool => const { &[choice(Field::Choice, "Base", &[BY_SEED, "Pedestal", "Legs"]), SEAT, tick(Field::Extra, "A back")] },
         Kind::Sofa => const { &[number("Seats", 6), ARMS, UNDER] },
         Kind::Cupboard => const { &[number("Doors", 6), HANDLES, STANDS, tick(Field::Extra, "A drawer under the doors")] },
         Kind::Drawers => const { &[number("Drawers", 8), HANDLES, STANDS, tick(Field::Extra, "Two small drawers at the top")] },

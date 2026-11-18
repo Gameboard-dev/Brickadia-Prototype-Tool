@@ -12,7 +12,7 @@
 
 use crate::par::Threads;
 use crate::sdf::FAR_MARGIN;
-use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
 use glam::DVec3;
 use std::sync::OnceLock;
 
@@ -633,6 +633,7 @@ pub(crate) fn stretch_ramps(
                 ]
                 .map(|v| v as i32);
                 bricks.push(CellBrick {
+                    special: crate::shapes::Special::NONE,
                     mask: st.mask,
                     min,
                     ext,
@@ -682,13 +683,13 @@ pub(crate) fn merged(cells: &[[i32; 3]], max_ext: i32) -> Vec<CellBrick> {
     let Some(lo) = cells.first().map(|first| cells.iter().fold(*first, |lo, c| [0, 1, 2].map(|k| lo[k].min(c[k])))) else { return Vec::new() };
     let n = [0, 1, 2].map(|k| (cells.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
     if (n[0] * n[1] * n[2]) as i64 > crate::spec::MAX_CELLS {
-        return cells.iter().map(|c| CellBrick { mask: CUBE, min: *c, ext: [1; 3] }).collect();
+        return cells.iter().map(|c| CellBrick { special: Special::NONE, mask: CUBE, min: *c, ext: [1; 3] }).collect();
     }
     let mut grid = vec![0u8; n[0] * n[1] * n[2]];
     for c in cells {
         grid[(c[0] - lo[0]) as usize + n[0] * ((c[1] - lo[1]) as usize + n[1] * (c[2] - lo[2]) as usize)] = CUBE;
     }
-    merge(grid, n, max_ext.max(1) as usize).into_iter().map(|b| CellBrick { mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }).collect()
+    merge(grid, n, max_ext.max(1) as usize).into_iter().map(|b| CellBrick { special: Special::NONE, mask: CUBE, min: [b.min[0] + lo[0], b.min[1] + lo[1], b.min[2] + lo[2]], ext: b.ext }).collect()
 }
 
 /// Cubes merge greedily: grow a run along x, then that run along y, then the
@@ -757,6 +758,7 @@ pub(crate) fn merge(mut shape: Vec<u8>, n: [usize; 3], max_ext: usize) -> Vec<Ce
                     }
                 }
                 bricks.push(CellBrick {
+                    special: crate::shapes::Special::NONE,
                     mask,
                     min: at.map(|v| v as i32),
                     ext: ext.map(|v| v as i32),

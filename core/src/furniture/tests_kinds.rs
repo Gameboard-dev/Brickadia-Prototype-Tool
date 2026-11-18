@@ -133,6 +133,13 @@ fn pieces_of_one_seed_are_a_set() {
         let set = Set::of(seed);
         for kind in kinds() {
             let piece = Set::for_piece(&Furniture { seed, ..Furniture::of(kind) });
+            // (but a coffee table's legs, which are round whatever the seed: the user, 2026-11-18)
+            let piece = if kind == Kind::Coffee {
+                assert_eq!(piece.leg, settings::Leg::Round);
+                Set { leg: set.leg, ..piece }
+            } else {
+                piece
+            };
             assert_eq!((piece.leg, piece.heavy, piece.frame, piece.handle, piece.planks, piece.moulding), (set.leg, set.heavy, set.frame, set.handle, set.planks, set.moulding), "{kind:?}, seed {seed}");
         }
         // and the colours a piece starts in are the seed's too
@@ -167,7 +174,7 @@ fn every_setting_of_every_kind_changes_the_piece() {
                         Field::Second => f.second = value,
                         _ => f.extra = value == 1,
                     }
-                    seen.insert((n, made(&f, size).bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect::<Vec<_>>()));
+                    seen.insert((n, made(&f, size).bricks.iter().map(|b| (b.mask, b.special, b.min, b.ext)).collect::<Vec<_>>()));
                 }
             }
             // from some seed at least, every value but Random gives a piece of its own
@@ -225,7 +232,9 @@ fn a_build_of_each_kind_is_exact_turned_and_flipped_too() {
         if w * d * h < 30_000 {
             let probe = crate::spec::Probe::new(&spec, 1).unwrap();
             let (volume, wrong) = crate::report::measure(&probe, &built, crate::par::Threads::available()).unwrap();
-            assert!(wrong == 0.0 && (volume - built.solid).abs() < 2.0, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
+            // (a curved face is counted at four samples a cell across, so a pole two cells across is a disc of eight samples, which holds about 4% more than the circle)
+            let curved = built.bricks.iter().filter(|b| b.is_special()).map(CellBrick::volume).sum::<f64>();
+            assert!(wrong == 0.0 && (volume - built.solid).abs() < 2.0 + 0.06 * curved, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
         }
         let turned = build(&Spec { turned: 3, flip: [true, false, true], grain: 4, ..spec.clone() }).unwrap();
         assert_eq!((turned.bricks.len(), turned.error, turned.shades), (built.bricks.len(), 0.0, built.shades), "{what}");
@@ -412,4 +421,51 @@ fn a_coffee_table_has_a_pane_of_glass_in_a_wooden_frame() {
     }
     // too small for a pane, it is a plain top
     assert!(!made(&Furniture::of(Kind::Coffee), [6, 6, 5]).shades.contains(&GLASS));
+}
+
+/// The bar stool as docs/plan/furniture.md Part 3 has it, at its usual 10
+/// by 10 by 19: the seat's top at 19 and the seat the game's 2x2 round
+/// plate; the foot ring at two fifths of the height; the column a pole in
+/// the middle; every brick in the box. Its pedestal and its legs are
+/// plainly different below the seat, and with a back the seat is lower.
+#[test]
+fn a_bar_stool_is_a_round_seat_on_a_pole_or_legs() {
+    use crate::special::{Piece, ASSETS};
+    let asset = |b: &CellBrick| b.special.asset(b.ext).map(|a| a.name);
+    let stool = |choice: i32, extra: bool| made(&Furniture { choice, extra, second: 1, ..Furniture::of(Kind::BarStool) }, [10, 10, 19]);
+    let pedestal = stool(1, false);
+    assert!(pedestal.bricks.iter().all(|b| (0..3).all(|k| b.min[k] >= 0 && high(b)[k] <= [10, 10, 19][k])));
+    let seat = pedestal.bricks.iter().find(|b| high(b)[2] == 19).expect("a seat at the top");
+    assert_eq!((asset(seat), seat.min, seat.ext), (Some("B_2x2F_Round"), [0, 0, 17], [10, 10, 2]));
+    let column = pedestal.bricks.iter().find(|b| b.special.piece() == Some(Piece::Pole) && b.ext[2] > 5).expect("a column");
+    assert_eq!((column.min[0] * 2 + column.ext[0], column.min[1] * 2 + column.ext[1]), (10, 10), "the column is in the middle");
+    // the ring: four rounded corners and the bars between them, at 8 up (two fifths of 19, rounded)
+    let corners: Vec<&CellBrick> = pedestal.bricks.iter().filter(|b| b.special.piece() == Some(Piece::RoundCorner)).collect();
+    assert!(corners.len() == 4 && corners.iter().all(|b| b.min[2] == 8), "{corners:?}");
+    // every special brick is one the game has at its size
+    assert!(pedestal.bricks.iter().filter(|b| b.is_special()).all(|b| asset(b).is_some_and(|name| ASSETS.iter().any(|a| a.name == name))));
+    let legs = stool(2, false);
+    let below = |m: &Model| m.bricks.iter().filter(|b| high(b)[2] <= 17).map(|b| (b.special, b.min, b.ext)).collect::<HashSet<_>>();
+    assert!(below(&pedestal).is_disjoint(&below(&legs)));
+    assert_eq!(legs.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole) && b.min[2] == 0).count(), 4, "four round legs");
+    let backed = stool(1, true);
+    assert!(backed.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Round)).all(|b| high(b)[2] < 19) && backed.bricks.iter().any(|b| high(b)[2] == 19));
+}
+
+/// Where a piece is round it is the game's round brick: a coffee table's
+/// legs and any table's chosen as Round are poles as thick as its square
+/// legs would be, and a lamp's stem is a pole; a pedestal's column is too.
+#[test]
+fn round_parts_are_poles_and_square_ones_are_not() {
+    use crate::special::Piece;
+    let poles = |m: &Model| m.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole)).count();
+    let coffee = made(&Furniture::of(Kind::Coffee), [28, 16, 10]);
+    assert_eq!(coffee.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole) && b.min[2] == 0).count(), 4);
+    assert_eq!(poles(&made(&Furniture { choice: 1, ..Furniture::of(Kind::Coffee) }, [28, 16, 10])), 0, "square legs asked for");
+    let square = made(&Furniture { choice: 1, ..Furniture::of(Kind::Dining) }, [44, 24, 19]);
+    let round = made(&Furniture { choice: 6, ..Furniture::of(Kind::Dining) }, [44, 24, 19]);
+    let feet = |m: &Model| m.bricks.iter().filter(|b| b.min[2] == 0).map(|b| (b.min, b.ext)).collect::<Vec<_>>();
+    assert_eq!((feet(&square), poles(&square), poles(&round)), (feet(&round), 0, 4));
+    assert!(poles(&made(&Furniture { choice: 5, ..Furniture::of(Kind::Side) }, [12, 12, 14])) >= 1, "a pedestal's column");
+    assert!(poles(&made(&Furniture::of(Kind::Lamp), [9, 9, 15])) >= 1, "a lamp's stem");
 }

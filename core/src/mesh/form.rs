@@ -17,7 +17,7 @@ use super::stand::{Stand, PAD};
 use super::{Count, Mesh, MeshError};
 use crate::fit_volume::{drop_spikes, merge, patterns, K};
 use crate::par::Threads;
-use crate::shapes::{shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{shape_info, CellBrick, Kind, Special, CUBE};
 use glam::DVec3;
 use std::sync::Arc;
 
@@ -791,7 +791,7 @@ fn merge_coloured(mut shape: Vec<u8>, tones: Vec<u8>, n: [usize; 3], max_ext: us
                 if colour == ANY {
                     colour = deep(DVec3::from_array([0, 1, 2].map(|k| at[k] as f64 + ext[k] as f64 / 2.0)));
                 }
-                bricks.push(CellBrick { mask, min: at.map(|v| v as i32), ext: ext.map(|v| v as i32) });
+                bricks.push(CellBrick { special: Special::NONE, mask, min: at.map(|v| v as i32), ext: ext.map(|v| v as i32) });
                 shades.push(colour);
             }
         }

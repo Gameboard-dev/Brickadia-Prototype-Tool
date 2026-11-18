@@ -218,6 +218,99 @@ brick upright, and reorders the box's three sizes to match the turn. The
 game's assets are the same nine shapes in their unturned pose, so every one
 of the 125 poses can be reached.
 
+### Bricks that are not corner masks
+
+The pole, the round and octagonal bricks and the two rounded microbricks
+are not the hull of any corners of their box. No fitter lays them. A
+design that knows a part is round, such as a table leg or a stool's seat,
+asks for one by name ([core/src/special.rs](../core/src/special.rs)).
+
+#### How a brick carries one
+
+A brick (`CellBrick`) has a byte beside its
+mask, `special`. It is zero for every fitted brick. Otherwise it says
+which piece the brick is and which of the game's 24 orientations turns
+it, as `1 + piece * 24 + orientation`. The brick's mask is then the full
+cube and its box is the piece's box. The byte fills what was padding, so
+a brick is still 28 bytes.
+
+The first design kept these bricks in a second list beside each build's
+bricks. It was set aside because every pipeline that carries bricks would
+then carry two lists in step: colour, joins, the exporter, copy and paste,
+reports and the renderer. One that forgot the second list would drop the
+round bricks without a word. With one list they go wherever bricks go.
+Every list kept in step with the bricks (a form's colour numbers, a
+lamp's light) stays in step. Code that knows nothing of them sees a box,
+which is the brick's honest bound for overlaps and for the game's refusal
+of two boxes that share room. Code that cuts bricks builds the pieces as
+plain cubes, so a pole cut by a join becomes cubes and never a short
+piece that still calls itself a pole. Builds of corner-mask bricks are
+unchanged: six of them are pinned by a digest of every brick
+([core/tests/pinned.rs](../core/tests/pinned.rs)).
+
+#### The shapes
+
+Each piece is a shape in its own unit box:
+
+| Piece | Shape in its own frame |
+|---|---|
+| Pole, round brick | an ellipse across x and y, pushed along z |
+| Octagonal brick | a regular octagon with its flats on the box's sides, pushed along z |
+| Octagonal elbow | an arm out through the low z face and one through the high y face, meeting at a mitre |
+| Octagonal T | a run along z and a branch out through the high y face |
+| Converter | the octagon at its foot widening to the whole square at its top |
+| Rounded half | half an ellipse, flat on the low x face, reaching the high x face |
+| Rounded corner | a quarter of an ellipse about the low x, low y edge |
+
+The pole's and the rounded microbricks' shapes are the game's. The fixed
+bricks carry no size to tell their shape by, and the elbow's and T's
+arms, and which end of the converter is the octagon, are inferred from
+the user's prefab of them; each is one line of `Profile::inside` to
+change.
+
+#### Turning and mirroring
+
+A form turned by an orientation turns each
+piece's orientation with it (`shapes::compose`). Every piece has a plane
+of symmetry, so its mirror image is the same piece turned. The
+orientation that gives the mirror image is found once for each piece and
+axis, by comparing which of 729 points of the box are inside.
+
+#### Size and asset
+
+The size in the piece's own frame is the box's sizes
+permuted back by the orientation, as `Solver::place` does for a
+microbrick. A fixed brick is written only at its own size; `brdb`'s list
+of the game's half-extents gives the sizes, and a test checks them.
+
+#### Which brick when both fit
+
+For an upright round part whose size is
+exactly a fixed round brick's, `special::round_for` chooses. A post, leg
+or stem is a pole at any length, so that a post is one brick all along. A
+seat, foot or top is the fixed brick where one is exactly its size.
+
+#### Volume and distance
+
+A piece fills a fixed share of its box: π/4 for
+a cylinder, a half and a corner; $`2(\sqrt{2}-1)`$ for an octagonal rod
+and the elbow; $`1 - (2-\sqrt{2})^2/6`$ for the converter; the T's is
+summed once. Its distance function (`Special::distance`) has an exact
+sign and is never more than the true distance. A flat face's distance is
+exact. An ellipse's value is multiplied by its lesser radius. A shape of
+several parts takes the nearest part. A join or a measure of the piece
+therefore sees its true shape.
+
+#### Drawing
+
+Each piece in each of the ways it can lie is one *look*, 60
+in all. A curve is drawn at 16, 24 or 32 sides to the whole circle by
+its radius, as the game draws a pole. The editor's mesh of a look is
+built from convex parts, each a prism of its section cut by flat planes.
+Faces two parts share are left out. A line is drawn along an edge where
+two faces meet at more than 30 degrees: round each end of a pole, but not
+down its sides.
+
 ## 3. From a form to bricks: the pipeline
 
 Every form passes through the same stages, from the settings the player

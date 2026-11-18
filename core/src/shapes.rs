@@ -456,17 +456,36 @@ pub(crate) fn least_unshared(scores: &[(u32, u32)], plain: usize) -> usize {
 }
 
 /// A brick in cell space: `min` is its lowest cell, `ext` its size in cells.
+///
+/// `special` is none for every brick a fitter lays. Otherwise the brick
+/// is a pole, a round or octagonal brick or a rounded microbrick, turned
+/// as it says, filling the box; its mask is then [`CUBE`], so that code
+/// that knows nothing of such bricks sees the box they stand in (see
+/// [`crate::special`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CellBrick {
     pub mask: u8,
+    pub special: Special,
     pub min: [i32; 3],
     pub ext: [i32; 3],
 }
 
+pub use crate::special::Special;
+
 impl CellBrick {
     pub fn volume(&self) -> f64 {
         let v = (self.ext[0] * self.ext[1] * self.ext[2]) as f64;
+        if let Some(piece) = self.special.piece() {
+            return piece.profile().share() * v;
+        }
         shape_info(self.mask).map_or(0.0, |s| s.kind.volume() * v)
+    }
+
+    /// Whether it is a brick of its own kind that no cut may shorten: one
+    /// of `special`'s. (A pole is the same all along, but the user asked
+    /// that blends and joins leave these whole, 2026-11-18.)
+    pub fn is_special(&self) -> bool {
+        !self.special.is_none()
     }
 
     /// Every cell the brick's box covers, x fastest, then y, then z: the

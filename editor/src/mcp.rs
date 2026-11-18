@@ -702,6 +702,8 @@ fn workspace(state: &State) -> Value {
                 // (a glazed dome's windows may have fewer corners than its glass asks for, at its size)
                 "glass_corners_used": brickloft_core::glass::corners_used(spec),
                 "bricks": built.bricks.len(),
+                // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)
+                "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
                 "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
                 "not_built_because": problem,
             })

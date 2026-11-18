@@ -28,6 +28,7 @@
 
 use crate::pattern::Numbers;
 use crate::shapes::{shape_info, CellBrick, CUBE};
+use crate::special::{Piece, Special};
 use glam::DVec3;
 use std::sync::OnceLock;
 
@@ -61,6 +62,8 @@ pub enum Kind {
     Desk,
     Chair,
     Bench,
+    /// a round seat on a pole with a foot ring, or on four legs (the bricks phase, 2026-11-18; docs/plan/furniture.md Part 3)
+    BarStool,
     Sofa,
     /// a table lamp or, when tall, a standard lamp: its proportions follow its height (see `lights::standing`)
     Lamp,
@@ -81,7 +84,7 @@ pub enum Kind {
 /// Every kind offered as furniture, in the order of [`Kind`], with the
 /// name a save or another program calls it by. The plants in pots, which
 /// follow them in [`Kind`], are not: they are plants now.
-pub const KINDS: [(Kind, &str); 16] = [
+pub const KINDS: [(Kind, &str); 17] = [
     (Kind::Bookcase, "bookcase"),
     (Kind::Cupboard, "cupboard"),
     (Kind::Drawers, "drawers"),
@@ -91,6 +94,7 @@ pub const KINDS: [(Kind, &str); 16] = [
     (Kind::Desk, "desk"),
     (Kind::Chair, "chair"),
     (Kind::Bench, "bench"),
+    (Kind::BarStool, "barstool"),
     (Kind::Sofa, "sofa"),
     (Kind::Lamp, "lamp"),
     (Kind::Chandelier, "chandelier"),
@@ -105,7 +109,7 @@ pub const KINDS: [(Kind, &str); 16] = [
 pub const GROUPS: [(&str, &[(Kind, &str)]); 6] = [
     ("Storage", &[(Kind::Bookcase, "Bookcase"), (Kind::Cupboard, "Cupboard"), (Kind::Drawers, "Chest of drawers")]),
     ("Tables", &[(Kind::Dining, "Dining table"), (Kind::Coffee, "Coffee table"), (Kind::Side, "Side table"), (Kind::Desk, "Desk")]),
-    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::Sofa, "Sofa")]),
+    ("Seating", &[(Kind::Chair, "Chair"), (Kind::Bench, "Bench"), (Kind::BarStool, "Bar stool"), (Kind::Sofa, "Sofa")]),
     ("Lights", &[(Kind::Lamp, "Lamp"), (Kind::Chandelier, "Chandelier"), (Kind::Sconce, "Wall sconce")]),
     ("Beds", &[(Kind::Bed, "Bed")]),
     ("Pictures", &[(Kind::Painting, "Framed painting"), (Kind::Portrait, "Framed portrait")]),
@@ -277,6 +281,8 @@ impl Furniture {
             Kind::Desk => [36.0, 18.0, 19.0],
             Kind::Chair => [11.0, 11.0, 23.0],
             Kind::Bench => [34.0, 10.0, 11.0],
+            // (a seat 18 high, as a bar stool's 76 cm is to a chair's 46, and 10 across: the game's 2x2 round plate)
+            Kind::BarStool => [10.0, 10.0, 19.0],
             Kind::Sofa => [50.0, 21.0, 21.0],
             Kind::Lamp => [9.0, 9.0, 15.0],
             Kind::Chandelier => [21.0, 21.0, 17.0],
@@ -348,10 +354,52 @@ impl Lay {
             for y in (lo[1]..hi[1]).step_by(step) {
                 for z in (lo[2]..hi[2]).step_by(step) {
                     let min = [x, y, z];
-                    self.bricks.push(CellBrick { mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
+                    self.bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min, ext: [0, 1, 2].map(|k| (hi[k] - min[k]).min(self.longest.max(1))) });
                     self.shades.push(shade);
                 }
             }
+        }
+    }
+
+    /// A round post filling `lo..hi` along `axis`: the game's pole, as
+    /// many lengths of it as a brick may be long. A pole is the same all
+    /// along, so its lengths are one post. Too thick across for one brick,
+    /// it is the box (no caller asks for one: a round part that wide is a
+    /// slab, see [`Lay::disc`]).
+    fn pole(&mut self, lo: [i32; 3], hi: [i32; 3], axis: usize, shade: u8) {
+        if (0..3).any(|k| hi[k] <= lo[k]) {
+            return;
+        }
+        if (0..3).any(|k| k != axis && hi[k] - lo[k] > self.longest) {
+            return self.block(lo, hi, shade);
+        }
+        let special = Special::new(Piece::Pole, crate::special::ALONG[axis]);
+        let step = self.longest.max(1);
+        let mut at = lo[axis];
+        while at < hi[axis] {
+            let (mut min, mut ext) = (lo, [0, 1, 2].map(|k| hi[k] - lo[k]));
+            (min[axis], ext[axis]) = (at, (hi[axis] - at).min(step));
+            self.bricks.push(CellBrick { mask: CUBE, special, min, ext });
+            self.shades.push(shade);
+            at += step;
+        }
+    }
+
+    /// A round slab lying flat in `lo..hi`: a seat, a foot, a top. The
+    /// game's round brick or plate where one is exactly its size, and a
+    /// short pole otherwise (see `special::round_for`, which says which
+    /// when both would do).
+    fn disc(&mut self, lo: [i32; 3], hi: [i32; 3], shade: u8) {
+        let ext = [0, 1, 2].map(|k| hi[k] - lo[k]);
+        if ext.contains(&0) || ext.iter().any(|e| *e < 0) {
+            return;
+        }
+        match crate::special::round_for(ext, false) {
+            Piece::Round => {
+                self.bricks.push(CellBrick { mask: CUBE, special: Special::new(Piece::Round, crate::shapes::UPRIGHT), min: lo, ext });
+                self.shades.push(shade);
+            }
+            _ => self.pole(lo, hi, 2, shade),
         }
     }
 
@@ -369,7 +417,7 @@ impl Lay {
         while at < hi[along] {
             let (mut min, mut ext) = (lo, [0, 1, 2].map(|k| hi[k] - lo[k]));
             (min[along], ext[along]) = (at, (hi[along] - at).min(step));
-            self.bricks.push(CellBrick { mask, min, ext });
+            self.bricks.push(CellBrick { special: Special::NONE, mask, min, ext });
             self.shades.push(shade);
             at += step;
         }
@@ -912,6 +960,10 @@ fn leaning(lay: &mut Lay, at: [i32; 3], thick: i32, lean: i32, deep: i32, tall: 
 /// For a sloped piece it is the furthest `p` is beyond any of the piece's
 /// faces, which is never more than the true distance and has its sign.
 pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
+    // (a pole, a round or octagonal brick: by its own shape, see `special::Special::distance`)
+    if b.is_special() {
+        return b.special.distance(b.min, b.ext, p.to_array());
+    }
     let (lo, ext) = (DVec3::new(b.min[0] as f64, b.min[1] as f64, b.min[2] as f64), DVec3::new(b.ext[0] as f64, b.ext[1] as f64, b.ext[2] as f64));
     let q = (p - lo - ext / 2.0).abs() - ext / 2.0;
     let mut d = q.max(DVec3::ZERO).length() + q.max_element().min(0.0);
@@ -1006,6 +1058,7 @@ impl Model {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
                 Kind::Chair | Kind::Bench => seating::chair(&mut room, f.kind),
+                Kind::BarStool => seating::bar_stool(&mut room),
                 Kind::Sofa => seating::sofa(&mut room),
                 Kind::Lamp => lights::standing(&mut room),
                 Kind::Chandelier => lights::chandelier(&mut room),

@@ -67,7 +67,7 @@ fn main() {
             canvas.solid = water(colour, *form).map_or(1.0, |w| w[3] as f64 / 255.0);
             let [r, g, b, _] = colour.unwrap_or([200, 200, 200, 255]);
             canvas.brick = [r, g, b].map(f64::from);
-            canvas.shape(brick.mask, at(brick, *place), DVec3::from_array(brick.ext.map(|v| v as f64)));
+            canvas.shape(brickloft_core::special::look(brick), at(brick, *place), DVec3::from_array(brick.ext.map(|v| v as f64)));
         }
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));

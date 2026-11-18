@@ -2,7 +2,7 @@
 
 use super::{check_size, plane_axes, BuildError, Solid, Spec};
 use crate::sdf::{Field, Fill, Region};
-use crate::shapes::{CellBrick, CUBE};
+use crate::shapes::{CellBrick, Special, CUBE};
 use glam::{DVec2, DVec3};
 
 /// Where the six sides of a box about `middle` are: along each axis, its
@@ -121,7 +121,7 @@ pub(super) fn cube(spec: &Spec, middle: DVec3) -> Result<(Solid, Vec<DVec3>), Bu
         (hi[ua], hi[va], hi[axis]) = (max[0], max[1], w0 + depth + 1);
         let field = Field::Plate { fill: fill(0.0), axis, lo: w0 as f64, hi: (w0 + depth) as f64 };
         // (the kind of solid that comes with its bricks, as a pyramid's do)
-        return Ok((Solid::Pyramid { bricks: Some(vec![CellBrick { mask: CUBE, min: low, ext: [1; 3] }]), field, min: lo, max: hi }, outline(0.0)));
+        return Ok((Solid::Pyramid { bricks: Some(vec![CellBrick { special: Special::NONE, mask: CUBE, min: low, ext: [1; 3] }]), field, min: lo, max: hi }, outline(0.0)));
     }
     if closed {
         let wall = wall as i32;

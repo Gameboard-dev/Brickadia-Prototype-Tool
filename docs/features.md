@@ -958,8 +958,8 @@ three settings of its own under its own names.
 | Group | Kinds | Their own settings |
 |---|---|---|
 | Storage | bookcase, cupboard, chest of drawers | how many doors or drawers; knobs, bars or no handles; a plinth or feet; a drawer row. A low, long cupboard is a sideboard |
-| Tables | dining table, coffee table, side table, desk | square, tapered or turned legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers. A coffee table's top is a pane of glass in a wooden frame |
-| Seating | chair, bench, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
+| Tables | dining table, coffee table, side table, desk | square, tapered, turned or round legs, a trestle or a pedestal; a rectangular or round top; stretchers, a shelf or a drawer; a desk's drawers. A coffee table's top is a pane of glass in a wooden frame, and its legs are round unless another leg is chosen |
+| Seating | chair, bench, bar stool, sofa | a back of slats, a ladder, a panel or spindles; a cushion; arms; a bar stool's pedestal or four legs, and a low back; a sofa's seats (one is an armchair); square or rolled arms; legs or a skirt |
 | Lights | lamp, chandelier, wall sconce | a drum, cone or globe shade; two, four or eight lights on a chandelier; **Lights shine in the game**. A lamp 24 microbricks tall or more is a standard lamp, and a chandelier too small for arms a single shade on a rod |
 | Beds | bed | a panel, slatted or railed headboard; one or two pillows; a footboard |
 | Pictures | framed painting, framed portrait | the subject; what the sitter wears; a mount |
@@ -983,9 +983,48 @@ A few ticks change more than their name says. A bench given **A back**
 takes its height to the top of the back, with the seat a little under half
 way up. A desk without **Drawers at both ends** has drawers at one end and
 two legs at the other. Some seeds give a dining table stretchers whether
-or not they are ticked. A round table top has its corners cut at 45
-degrees, with the legs standing in under it. **Cornice and skirting**, with
+or not they are ticked. A round top on a table as wide as it is deep is a
+round slab, and on a longer table an octagon, its corners cut at 45
+degrees; the legs stand in under either. **Cornice and skirting**, with
 **Use ramps and corner pieces** unticked, are square bands.
+
+### Poles, round and octagonal bricks
+
+Where a part of a piece is round, it is laid as one of the game's round
+bricks. These bricks are drawn in
+the editor as they look in the game, written to the prefab under their own
+names, and pasted back.
+
+| Brick | In the game | Size | Used for |
+|---|---|---|---|
+| Pole | `PB_DefaultPole` | any length, any size across | round legs; a pedestal's column; a lamp's stem; a round slab no fixed brick fits |
+| Round brick and plate | `B_1x1_Round`, `B_1x1F_Round`, `B_2x2_Round`, `B_2x2F_Round` | 5 or 10 across, 6 tall or a plate 2 tall | a round seat, foot or top of exactly that size |
+| Octagonal bricks | `B_1x_Octo`, `B_2x_Octo`, `B_1x1F_Octo`, the elbows `B_1x_Octo_90Deg` and `B_2x_Octo_90Deg`, the T pieces `B_1x_Octo_T` and `B_2x_Octo_T`, and `B_2x2F_Octo_Converter_Inv` | 5 or 10 each way, plates 2 tall | drawn and written; no piece lays them yet |
+| Rounded microbricks | `PB_DefaultMicroRoundHalf`, `PB_DefaultMicroRoundCorner` | any | the corners of a bar stool's foot ring |
+
+The round and octagonal bricks other than the pole cannot be resized: the
+game makes them at one size each. The pole and the two rounded
+microbricks can be any size, and a pole may be wider one way than the
+other.
+
+They appear in these pieces:
+
+- **Coffee table:** its legs are poles, unless **Legs** chooses another leg.
+- **Dining, coffee and side tables:** **Legs** offers **Round**, poles as thick as a square leg would be. A pedestal's column is a pole, and under a table as wide as it is deep its foot is a round slab. A round top on a table as wide as it is deep is a round slab.
+- **Bar stool:** the seat is a round slab, a 2x2 round plate at the usual size of 10 across; a collar under it, the column and the foot are poles. The foot ring is four bars with a rounded microbrick at each corner.
+- **Lamp:** the stem is a pole, and the base and a jar on the stem are round slabs where they are as wide as they are deep.
+
+Where both a fixed round brick and a pole would make a part, the part
+says which. A post, leg or stem is always a pole, of any length, so that
+a post is the same brick all along. A seat, foot or top is the fixed
+round brick or plate where its size is exactly one of theirs, and a pole
+otherwise. This rule is a default, kept in one place in the code
+(`special::round_for`) until the question is settled.
+
+A blend or stripes leave each of these bricks whole, in the colour at its
+middle. A join treats one as the box it stands in: where another form
+cuts into that box, the brick is cut into microbricks. The brick count
+in the panel says how many there are.
 
 **Seed** picks every choice a setting leaves on **Random**: the legs,
 the back, the handles, how heavy the sections are, wood or a thin metal

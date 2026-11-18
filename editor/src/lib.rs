@@ -32,7 +32,6 @@ pub mod store;
 pub mod window;
 pub mod tiles;
 
-use brickloft_core::shapes::all_masks;
 
 /// Where the editor listens for Claude. Here and not in `mcp`, which the
 /// browser build has not, so that the panel, which it has, can show it;
@@ -162,9 +161,14 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // shapes, with a shader of its own (see `bricks`), and for a very
     // large form in tiles of ground of which only the changed are given
     // again (see `tiles`).
-    let masks = all_masks();
-    let shape_of = |mask: u8| {
-        let shape = mesh::shape_mesh(mask);
+    // Every look a brick may have: the corner masks, and after them the
+    // pole, round and octagonal bricks in each way they may lie and at
+    // each level of detail (see `brickloft_core::special::look`). A mesh
+    // with no bricks is not drawn (see where they are rendered), so the
+    // looks no form uses cost a few buffers made once.
+    let looks = brickloft_core::special::looks();
+    let shape_of = |look: u16| {
+        let shape = mesh::look_mesh(look);
         CpuMesh {
             positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
             normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
@@ -174,7 +178,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
             ..Default::default()
         }
     };
-    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = masks.iter().map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), material::BrickMaterial::default())).collect();
+    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), material::BrickMaterial::default())).collect();
     let mut own_tiles = tiles::Tiles::default();
     let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from
@@ -185,7 +189,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // as tinted glass, unlit, so the hole shows through its own form. The
     // meshes are a second set and not more instances of the first: a mesh
     // is drawn with one material, and glass is drawn after everything solid.
-    let mut ghost_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = masks.iter().map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
+    let mut ghost_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
     // The bricks seen through (`state::seen_through`): the water and ice of
     // ponds, so that the basin shows under them, and every brick whose
     // colour is less than opaque, a glazed form's panes among them. Sets
@@ -206,7 +210,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // water to the bed under it, as it always has, but a form whose colour
     // is all less than opaque would have nothing to click on if its bricks
     // let the click through as well.
-    let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..4).flat_map(|_| masks.iter()).map(|&mask| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(mask)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
+    let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..4).flat_map(|_| looks.iter()).map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
     // The seen-through bricks (water, ice, glass, and the ghosts of forms
     // taken away) show the faces that look towards the camera only. Both
     // sides were drawn, so a pane of glass was four faces deep through a
@@ -286,15 +290,15 @@ pub fn run_form(form: state::Menu, claude: bool) {
     // for each shape's mesh, which of the workspace's forms each of its
     // bricks belongs to, so that a click on a brick says which form was hit
     // (those of the other forms: every brick of the form being edited is its own)
-    let mut owners: Vec<Vec<usize>> = vec![Vec::new(); masks.len()];
+    let mut owners: Vec<Vec<usize>> = vec![Vec::new(); looks.len()];
     // and the same for the bricks drawn as glass
-    let mut ghost_owners: Vec<Vec<usize>> = vec![Vec::new(); masks.len()];
+    let mut ghost_owners: Vec<Vec<usize>> = vec![Vec::new(); looks.len()];
     // and for those seen through by their colour's alpha, the other forms' and then the edited one's (`water_meshes`)
-    let mut seen_owners: Vec<Vec<usize>> = vec![Vec::new(); 2 * masks.len()];
+    let mut seen_owners: Vec<Vec<usize>> = vec![Vec::new(); 2 * looks.len()];
     // where in `water_meshes` those seen through by their alpha begin
-    let seen_at = 2 * masks.len();
-    // which mask is which place in a set
-    let place_of: std::collections::HashMap<u8, usize> = masks.iter().enumerate().map(|(n, &mask)| (mask, n)).collect();
+    let seen_at = 2 * looks.len();
+    // which look is which place in a set
+    let place_of: std::collections::HashMap<u16, usize> = looks.iter().enumerate().map(|(n, &look)| (look, n)).collect();
     // whether the shadows are of bricks that have since changed, and when they were last cast
     let (mut shadow_due, mut shadow_at) = (false, f64::NEG_INFINITY);
 
@@ -629,13 +633,13 @@ pub fn run_form(form: state::Menu, claude: bool) {
             // stand an odd unit, half a cell, off the cells)
             let on_lattice = |b: &brickloft_core::shapes::CellBrick, place: [i32; 3]| Mat4::from_translation(vec3(b.min[0] as f32 + place[0] as f32 / 2.0, b.min[1] as f32 + place[1] as f32 / 2.0, b.min[2] as f32 + place[2] as f32 / 2.0)) * Mat4::from_nonuniform_scale(b.ext[0] as f32, b.ext[1] as f32, b.ext[2] as f32);
             // (each brick is put with the others of its shape in one pass over them all)
-            let by_shape = || -> Vec<(Instances, Vec<Srgba>, Vec<usize>)> { (0..masks.len()).map(|_| (Instances::default(), Vec::new(), Vec::new())).collect() };
+            let by_shape = || -> Vec<(Instances, Vec<Srgba>, Vec<usize>)> { (0..looks.len()).map(|_| (Instances::default(), Vec::new(), Vec::new())).collect() };
             // (made again only when there are any, or were: most workspaces have no form that is taken away)
             let ghosts = state.ghosts();
             if !ghosts.is_empty() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
                 let mut sorted = by_shape();
                 for (b, form, place) in &ghosts {
-                    let Some((instances, colours, owner)) = place_of.get(&b.mask).map(|&n| &mut sorted[n]) else { continue };
+                    let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(b)).map(|&n| &mut sorted[n]) else { continue };
                     instances.transformations.push(match grids.get(*form).copied().flatten() {
                         Some(turn) => turn * on_lattice(b, *place),
                         None => on_lattice(b, *place),
@@ -682,7 +686,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
                         if own && water.is_none() {
                             continue;
                         }
-                        let Some(n) = place_of.get(&b.mask).copied() else { continue };
+                        let Some(n) = place_of.get(&brickloft_core::special::look(b)).copied() else { continue };
                         let place = if own { [0, 1, 2].map(|k| place[k] - state.place[k]) } else { *place };
                         // turned with its form's grid, if that is at an angle
                         let at = match grids.get(*form).copied().flatten().filter(|_| !own) {
@@ -708,15 +712,15 @@ pub fn run_form(form: state::Menu, claude: bool) {
                             solid[n].2.push(*form);
                         }
                     }
-                    for (object, (mut instances, colours, _)) in water_meshes[set * masks.len()..(set + 1) * masks.len()].iter_mut().zip(wet) {
+                    for (object, (mut instances, colours, _)) in water_meshes[set * looks.len()..(set + 1) * looks.len()].iter_mut().zip(wet) {
                         // (a shape with no water before and none now is left alone)
                         if !colours.is_empty() || object.geometry.instance_count() > 0 {
                             instances.colors = Some(colours);
                             object.geometry.set_instances(&instances);
                         }
                     }
-                    let these = seen_at + set * masks.len()..seen_at + (set + 1) * masks.len();
-                    for ((object, (mut instances, colours, owner)), owned) in water_meshes[these].iter_mut().zip(clear).zip(&mut seen_owners[set * masks.len()..(set + 1) * masks.len()]) {
+                    let these = seen_at + set * looks.len()..seen_at + (set + 1) * looks.len();
+                    for ((object, (mut instances, colours, owner)), owned) in water_meshes[these].iter_mut().zip(clear).zip(&mut seen_owners[set * looks.len()..(set + 1) * looks.len()]) {
                         if !colours.is_empty() || object.geometry.instance_count() > 0 {
                             instances.colors = Some(colours);
                             object.geometry.set_instances(&instances);
@@ -747,7 +751,7 @@ pub fn run_form(form: state::Menu, claude: bool) {
             own_bricks.geometry.set_transformation(own_way);
             // (the edited form's water and its bricks seen through by their alpha: the second set of each)
             let (water, seen) = water_meshes.split_at_mut(seen_at);
-            for object in water[masks.len()..].iter_mut().chain(&mut seen[masks.len()..]) {
+            for object in water[looks.len()..].iter_mut().chain(&mut seen[looks.len()..]) {
                 object.geometry.set_transformation(own_way);
             }
             shadow_due = true;

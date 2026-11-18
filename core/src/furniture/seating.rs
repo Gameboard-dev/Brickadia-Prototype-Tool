@@ -161,3 +161,121 @@ pub(super) fn sofa(r: &mut Room) {
         }
     }
 }
+
+/// A bar stool: a round seat high up, on a pole with a foot at the floor
+/// and a ring to rest the feet on, or on four round legs with rails
+/// between them; with a back if it has one. The seat faces the low y side.
+///
+/// Laid as docs/plan/furniture.md Part 3 sets out, in the game's round
+/// bricks (the bricks phase, 2026-11-18): the seat is a round slab as wide
+/// as the box (at the usual 10 across and 2 thick, exactly the game's 2x2
+/// round plate), a collar under it, the column a pole, the foot a round
+/// slab four fifths as wide. The foot ring is a square of bars a cell thick
+/// with its four corners the game's rounded microbrick, joined to the
+/// column by four spokes: a round ring a cell thick and eight across is
+/// no brick of the game's, and stepped out of cells it would be a square
+/// with notches. The plan's cross foot and curved back rail are left for
+/// later.
+pub(super) fn bar_stool(r: &mut Room) {
+    use crate::special::{upright_towards, Piece, Special};
+    let ((w, d, h), lo, hi, set) = (r.size(), r.lo, r.hi, r.set);
+    if w < 3 || d < 3 || h < 5 {
+        return r.block(lo, hi, WOOD);
+    }
+    // the seat's diameter, and its square in the middle of the box
+    let across = w.min(d);
+    let (sx, sy) = (centred(lo[0], hi[0], across), centred(lo[1], hi[1], across));
+    let backed = r.f.extra && h >= 12 && across >= 5;
+    // (with a back, the seat at about three quarters of the height, which is a bar stool's seat under a back a third as tall again)
+    let top = if backed { lo[2] + share(h, 0.72, 4, h - 3) } else { hi[2] };
+    let cushion = match r.f.second { 1 => false, 2 => true, _ => set.cushion } && across >= 5;
+    let seat_top = top - cushion as i32;
+    let thick = 2.min(seat_top - lo[2] - 2).max(1);
+    let under = seat_top - thick;
+    r.disc([sx.0, sy.0, under], [sx.1, sy.1, seat_top], WOOD);
+    if cushion {
+        let (cx, cy) = (centred(lo[0], hi[0], across - 2), centred(lo[1], hi[1], across - 2));
+        r.disc([cx.0, cy.0, seat_top], [cx.1, cy.1, top], FABRIC);
+    }
+    // (a pedestal most often, as most bar stools stand: a seed in three has legs)
+    let pedestal = match r.f.choice { 1 => true, 2 => false, _ => set.more < 0.65 };
+    // the foot ring, or the rails, at two fifths of the height: where a foot rests with the knee bent
+    let rest = lo[2] + share(h, 0.4, 1, h - 3);
+    if pedestal {
+        // (a pedestal is metal: a column with a gas lift in it, on a cast foot)
+        let frame = METAL;
+        let foot = (h / 12).max(1);
+        let (fx, fy) = (centred(lo[0], hi[0], share(across, 0.8, 3, across)), centred(lo[1], hi[1], share(across, 0.8, 3, across)));
+        r.disc([fx.0, fy.0, lo[2]], [fx.1, fy.1, lo[2] + foot], frame);
+        let c = share(across, 0.15, 1, across);
+        let (cx, cy) = (centred(lo[0], hi[0], c), centred(lo[1], hi[1], c));
+        // the collar where the seat turns, under it
+        let collar = (h >= 12 && under - 1 > rest + 1) as i32;
+        if collar > 0 {
+            let (kx, ky) = (centred(lo[0], hi[0], (across + 3) / 4 + 1), centred(lo[1], hi[1], (across + 3) / 4 + 1));
+            r.disc([kx.0, ky.0, under - 1], [kx.1, ky.1, under], frame);
+        }
+        r.pole([cx.0, cy.0, lo[2] + foot], [cx.1, cy.1, under - collar], 2, frame);
+        // the ring: a cell inside the foot's width, with room for spokes to reach it
+        let (gx, gy) = (centred(lo[0], hi[0], share(across, 0.8, 3, across)), centred(lo[1], hi[1], share(across, 0.8, 3, across)));
+        if rest > lo[2] + foot && gx.0 + 1 < cx.0 && gy.0 + 1 < cy.0 {
+            let z = (rest, rest + 1);
+            r.block([gx.0 + 1, gy.0, z.0], [gx.1 - 1, gy.0 + 1, z.1], frame);
+            r.block([gx.0 + 1, gy.1 - 1, z.0], [gx.1 - 1, gy.1, z.1], frame);
+            r.block([gx.0, gy.0 + 1, z.0], [gx.0 + 1, gy.1 - 1, z.1], frame);
+            r.block([gx.1 - 1, gy.0 + 1, z.0], [gx.1, gy.1 - 1, z.1], frame);
+            for (x, high_x) in [(gx.0, true), (gx.1 - 1, false)] {
+                for (y, high_y) in [(gy.0, true), (gy.1 - 1, false)] {
+                    // (solid towards the ring's inside, rounded on its outside)
+                    let special = Special::new(Piece::RoundCorner, upright_towards(Piece::RoundCorner, [high_x, high_y]));
+                    r.lay.bricks.push(crate::shapes::CellBrick { mask: crate::shapes::CUBE, special, min: [x, y, z.0], ext: [1, 1, 1] });
+                    r.lay.shades.push(frame);
+                }
+            }
+            // spokes from the column out to the ring along x and y
+            r.block([gx.0 + 1, cy.0, z.0], [cx.0, cy.1, z.1], frame);
+            r.block([cx.1, cy.0, z.0], [gx.1 - 1, cy.1, z.1], frame);
+            r.block([cx.0, gy.0 + 1, z.0], [cx.1, cy.0, z.1], frame);
+            r.block([cx.0, cy.1, z.0], [cx.1, gy.1 - 1, z.1], frame);
+        }
+        if backed {
+            // a flat bar up from the seat's back edge, and a rail across its top
+            let rail = 2.min(hi[2] - top - 1).max(1);
+            let bar = centred(lo[0], hi[0], (across / 4).max(1));
+            // (from the seat itself, outside a cushion, which stops a cell short of its edge)
+            r.block([bar.0, sy.1 - 1, seat_top], [bar.1, sy.1, hi[2] - rail], frame);
+            let wide = centred(lo[0], hi[0], (across / 2).max(bar.1 - bar.0));
+            r.block([wide.0, sy.1 - 1, hi[2] - rail], [wide.1, sy.1, hi[2]], frame);
+        }
+        return;
+    }
+    // Four round legs, set in from the seat's square far enough that each
+    // leg's outer corner is inside the seat's circle: a corner in by 0.15 of
+    // the diameter each way is 0.99 of the radius from the middle.
+    let frame = set.frame;
+    let s = ((across as f64 / 7.0).round() as i32).clamp(1, (across / 4).max(1));
+    let inset = ((across as f64 * 0.15).ceil() as i32).min((across - 2 * s) / 2).max(0);
+    let (x, y) = ((sx.0 + inset, sx.1 - inset), (sy.0 + inset, sy.1 - inset));
+    for lx in [x.0, x.1 - s] {
+        for ly in [y.0, y.1 - s] {
+            // (the back legs go on up as the back's posts)
+            let up = if backed && ly == y.1 - s { hi[2] } else { under };
+            r.pole([lx, ly, lo[2]], [lx + s, ly + s, under], 2, frame);
+            if up > top {
+                r.pole([lx, ly, top], [lx + s, ly + s, up], 2, frame);
+            }
+        }
+    }
+    if rest + 1 < under && x.1 - x.0 > 2 * s && y.1 - y.0 > 2 * s {
+        for ax in [x.0, x.1 - s] {
+            r.block([ax, y.0 + s, rest], [ax + s, y.1 - s, rest + 1], frame);
+        }
+        for ay in [y.0, y.1 - s] {
+            r.block([x.0 + s, ay, rest], [x.1 - s, ay + s, rest + 1], frame);
+        }
+    }
+    if backed && x.1 - x.0 > 2 * s {
+        let rail = 2.min(hi[2] - top - 1).max(1);
+        r.block([x.0 + s, y.1 - s, hi[2] - rail], [x.1 - s, y.1, hi[2]], frame);
+    }
+}

@@ -61,7 +61,7 @@ use crate::fit_round::rest_of_box;
 use crate::fit_stack::{grow, Plan};
 use crate::fit_volume::merge;
 use crate::par::Threads;
-use crate::shapes::{corners, inside_shape, shape_info, CellBrick, CUBE};
+use crate::shapes::{corners, inside_shape, shape_info, CellBrick, Special, CUBE};
 use glam::DVec2;
 use std::collections::HashMap;
 
@@ -522,7 +522,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
                 if let Some(mask) = half.filter(|_| cells(piece).all(|[x, y, z]| index(x, y, z).is_some_and(|i| grid[i] == 2))) {
                     cells(piece).for_each(|[x, y, z]| grid[index(x, y, z).unwrap()] = 1);
                     if mask != 0 {
-                        bricks.push(CellBrick { mask, ..*piece });
+                        bricks.push(CellBrick { special: Special::NONE, mask, ..*piece });
                     }
                     continue;
                 }
@@ -544,7 +544,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
                     // nothing else can take a box so marked.
                     cells(piece).for_each(|[x, y, z]| grid[index(x, y, z).unwrap()] = if half.is_some() { 2 } else { 1 });
                     if *half != Some(0) {
-                        bricks.push(CellBrick { mask: half.unwrap_or(piece.mask), ..*piece });
+                        bricks.push(CellBrick { special: Special::NONE, mask: half.unwrap_or(piece.mask), ..*piece });
                     }
                 } else if piece.mask & 15 == piece.mask >> 4 && band.high - band.low > 1 {
                     let shape = shape_info(piece.mask)?;
@@ -589,7 +589,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
         }
     }
     for b in merge(grid, size, limit as usize) {
-        bricks.push(CellBrick { mask: CUBE, min: [b.min[0] + origin[0], b.min[1] + origin[1], b.min[2] + origin[2]], ext: b.ext });
+        bricks.push(CellBrick { special: Special::NONE, mask: CUBE, min: [b.min[0] + origin[0], b.min[1] + origin[1], b.min[2] + origin[2]], ext: b.ext });
     }
     (!bricks.is_empty()).then_some(bricks)
 }
@@ -696,7 +696,7 @@ fn upright(pieces: &mut Vec<CellBrick>, [x, y, w, h]: [i32; 4], below: u8, above
         if run > limit {
             return None;
         }
-        pieces.push(CellBrick { mask, min: [x, y, at], ext: [w, h, run] });
+        pieces.push(CellBrick { special: Special::NONE, mask, min: [x, y, at], ext: [w, h, run] });
         at += run;
     }
     Some(())

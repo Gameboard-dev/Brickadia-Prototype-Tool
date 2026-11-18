@@ -121,7 +121,7 @@ fn main() {
     for (n, brick, colour) in &pieces {
         canvas.solid = solid(*n, *colour);
         canvas.brick = [colour[0], colour[1], colour[2]].map(f64::from);
-        canvas.shape(brick.mask, DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
+        canvas.shape(brickloft_core::special::look(brick), DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
     }
     let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap_or_else(|e| panic!("could not make {to}: {e}")));
     let mut encoder = png::Encoder::new(file, SIZE as u32, SIZE as u32);

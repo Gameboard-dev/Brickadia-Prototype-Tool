@@ -49,7 +49,7 @@ fn picture(mask: u8) -> Vec<u8> {
     let towards = from((0..24).max_by(|a, b| showing(from(*a)).total_cmp(&showing(from(*b)))).unwrap());
     // the box's corners are 0.87 from its middle; leave a margin
     let mut canvas = Canvas::new(SIZE, FINE, DVec3::splat(0.5), SIZE as f64 / 2.0 / 0.95, towards);
-    canvas.shape(mask, DVec3::ZERO, DVec3::ONE);
+    canvas.shape(mask as u16, DVec3::ZERO, DVec3::ONE);
     let corner = |c: u8| DVec3::new((c & 1) as f64, (c >> 1 & 1) as f64, (c >> 2 & 1) as f64);
     for c in 0..8u8 {
         for k in 0..3 {

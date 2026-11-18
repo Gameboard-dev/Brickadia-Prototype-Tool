@@ -9,7 +9,7 @@
 use super::stand::clock;
 use crate::fit_volume::{patterns, K};
 use crate::par::Threads;
-use crate::shapes::{inside_sampled, shape_info, CellBrick, Kind, CUBE};
+use crate::shapes::{inside_sampled, shape_info, CellBrick, Kind, Special, CUBE};
 use glam::DVec3;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -260,7 +260,7 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
             shape[cells(i)] = 0;
         }
         saved += c.saved as i64;
-        bricks.push(CellBrick { mask: c.mask, min: [c.start % n[0], c.start / n[0] % n[1], c.start / (n[0] * n[1])].map(|v| v as i32), ext: ext.map(|v| v as i32) });
+        bricks.push(CellBrick { special: Special::NONE, mask: c.mask, min: [c.start % n[0], c.start / n[0] % n[1], c.start / (n[0] * n[1])].map(|v| v as i32), ext: ext.map(|v| v as i32) });
     }
     // ramps side by side along their own axis are one longer ramp
     let axis_of = |b: &CellBrick| shape_info(b.mask).map_or(3, |s| if s.kind == Kind::Ramp { s.axis as usize } else { 3 });

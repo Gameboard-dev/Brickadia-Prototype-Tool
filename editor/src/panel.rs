@@ -784,8 +784,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
 
         ui.separator();
         let built = &state.built;
-        let count = |kind: Kind| built.bricks.iter().filter(|b| shape_info(b.mask).is_some_and(|s| s.kind == kind)).count();
-        ui.label(format!("{} bricks: {} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners", built.bricks.len(), count(Kind::Cube), count(Kind::Ramp), count(Kind::Tet), count(Kind::Cut), count(Kind::Hip), count(Kind::Inner), count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv)));
+        let count = |kind: Kind| built.bricks.iter().filter(|b| !b.is_special() && shape_info(b.mask).is_some_and(|s| s.kind == kind)).count();
+        // (the pole, round and octagonal bricks named only where a form has some: most have none, and a line of noughts says nothing)
+        let special = built.bricks.iter().filter(|b| b.is_special()).count();
+        let round = if special > 0 { format!(", {special} poles, round and octagonal bricks") } else { String::new() };
+        ui.label(format!("{} bricks: {} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners{round}", built.bricks.len(), count(Kind::Cube), count(Kind::Ramp), count(Kind::Tet), count(Kind::Cut), count(Kind::Hip), count(Kind::Inner), count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv)));
         if built.grain > 1 {
             ui.label(format!("Brick size {} microbricks", built.grain));
         }
