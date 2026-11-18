@@ -963,7 +963,11 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::maze::{Kind, KINDS, LEAST_PASSAGE, MOST_DIVISIONS, MOST_FLOOR, MOST_GROW, RINGS};
     let s = &mut state.spec;
     s.maze = s.maze.clamped();
-    let titled = |kind: Kind| ["Theta (rings)", "Grid (squares)"][kind as usize];
+    // (a `match` and not a list indexed by the kind's number, so that a kind added to the core does not build until it has a name)
+    let titled = |kind: Kind| match kind {
+        Kind::Theta => "Theta (rings)",
+        Kind::Grid => "Grid (squares)",
+    };
     helped(ui, help("maze_kind"), |ui| {
         ComboBox::from_label("Kind").selected_text(titled(s.maze.kind)).show_ui(ui, |ui| {
             for (kind, _) in KINDS {
@@ -1028,17 +1032,53 @@ fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     });
 }
 
+/// What a kind of plant is called in the panel's list.
+///
+/// A `match` on the kind and not a list in the order of
+/// `brickloft_core::tree::Kind`, which it was: a kind put anywhere but at
+/// the end of that enum moved every later name onto the wrong plant, and
+/// nothing said so. Now a kind added there does not build until it has a
+/// name here.
+fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
+    use brickloft_core::tree::Kind;
+    match kind {
+        Kind::Pine => "Pine tree",
+        Kind::Palm => "Palm tree",
+        Kind::Oak => "Oak tree",
+        Kind::Beech => "Beech tree",
+        Kind::Boxwood => "Boxwood bush",
+        Kind::Hedge => "Hedge",
+        Kind::Peony => "Peony",
+        Kind::Sunflower => "Sunflower",
+        Kind::Tulip => "Tulip",
+        Kind::Hydrangea => "Hydrangea",
+        Kind::Petunia => "Petunias",
+        Kind::Reeds => "Reeds",
+        Kind::Grass => "Grass",
+        Kind::Birch => "Birch tree",
+        Kind::Willow => "Willow tree",
+        Kind::DatePalm => "Date palm",
+        Kind::ScotsPine => "Scots pine",
+        Kind::Cypress => "Cypress",
+        Kind::Yucca => "Yucca",
+        Kind::Daisy => "Daisies",
+        Kind::Daffodil => "Daffodils",
+        Kind::Bed => "Bed of mixed flowers",
+        Kind::Cherry => "Cherry blossom tree",
+        Kind::Flower => "Single flower",
+    }
+}
+
 /// The controls of a tree: its kind, its size, the three settings each
 /// kind has under its own names, and which tree of the kind it is.
 fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::tree::{Kind, Tree, KINDS, LEAST_HEIGHT, LEAST_SPREAD};
-    let titled = |kind: Kind| ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Grass", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower"][kind as usize];
     let before = state.spec.tree.kind;
     let mut kind = before;
     helped(ui, help("tree_kind"), |ui| {
-        ComboBox::from_label("Kind").selected_text(titled(kind)).show_ui(ui, |ui| {
+        ComboBox::from_label("Kind").selected_text(plant_title(kind)).show_ui(ui, |ui| {
             for (k, _) in KINDS {
-                ui.selectable_value(&mut kind, k, titled(k));
+                ui.selectable_value(&mut kind, k, plant_title(k));
             }
         })
         .response
@@ -1050,7 +1090,11 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     if kind == Kind::Flower {
         // which flower, before its colours: a flower still in the colours the last one starts in takes those this one starts in
         use brickloft_core::tree::FLOWERS;
-        let titled = |flower: brickloft_core::tree::Flower| ["Rose", "Water lily", "Gerbera"][flower as usize];
+        let titled = |flower: brickloft_core::tree::Flower| match flower {
+            brickloft_core::tree::Flower::Rose => "Rose",
+            brickloft_core::tree::Flower::WaterLily => "Water lily",
+            brickloft_core::tree::Flower::Gerbera => "Gerbera",
+        };
         let was = state.spec.tree.bloom.flower;
         let mut flower = was;
         helped(ui, help("bloom_flower"), |ui| {
@@ -1109,7 +1153,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Daisy | Kind::Daffodil => "Half the flower's width",
         Kind::Bed => "How far the bed reaches",
         Kind::Tulip => "Half the cup's width",
-        _ => "Spread",
+        Kind::Pine | Kind::Oak | Kind::Beech | Kind::Boxwood | Kind::Hydrangea | Kind::Petunia | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cypress | Kind::Yucca | Kind::Cherry => "Spread",
     };
     helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, LEAST_SPREAD..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
     if kind == Kind::Grass {
@@ -1625,6 +1669,48 @@ mod tests {
                 assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{kinds}");
             }
         }
+    }
+
+    #[test]
+    fn a_pieces_settings_are_explained_for_the_kind_it_is() {
+        use brickloft_core::furniture::{settings, Field, KINDS};
+        // Each setting a kind has, and its seed, which every kind has, has a
+        // line of its own in the explanation for it. (The coffee table had
+        // no seed line, and its seed explained every kind's.)
+        for (kind, name) in KINDS {
+            let mut about = vec![("furniture_seed", help("furniture_seed"))];
+            for setting in settings(kind) {
+                let key = match setting.field {
+                    Field::Count => "furniture_count",
+                    Field::Choice => "furniture_choice",
+                    Field::Second => "furniture_second",
+                    Field::Extra => "furniture_extra",
+                    // (one sentence for every kind that has them)
+                    Field::Shine | Field::Cover => continue,
+                };
+                about.push((key, help(key)));
+            }
+            for (key, text) in about {
+                let said = for_name(text, name);
+                assert!(said != text && !said.contains('\n'), "{key} has no line for {name}: {said:?}");
+            }
+        }
+        // and every name in those lines is a kind
+        for key in ["furniture_seed", "furniture_count", "furniture_choice", "furniture_second", "furniture_extra"] {
+            for line in help(key).lines() {
+                let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
+                assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{key}: {kinds}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_plant_maze_and_flower_has_the_name_it_had() {
+        // (the names were lists in the order of the core's enums: the same names, now by kind)
+        use brickloft_core::tree::KINDS;
+        let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
+        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Grass", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower"]);
+        assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
     }
 
     #[test]

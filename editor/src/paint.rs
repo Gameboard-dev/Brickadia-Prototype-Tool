@@ -618,6 +618,24 @@ mod tests {
     }
 
     #[test]
+    fn every_set_of_colours_chosen_by_name_has_a_name_and_every_name_a_set() {
+        // The names are kept apart from the colours (`tree_palette_names`,
+        // `furniture_palette_names`), each list in the other's order: a set
+        // added to one and not the other shifts the names onto other sets.
+        for (_, kind) in brickloft_core::tree::KINDS {
+            assert_eq!(palettes(kind).len(), tree_palette_names(kind).len(), "{kind}");
+        }
+        use brickloft_core::furniture::{Furniture, KINDS};
+        let mut keys: Vec<&str> = KINDS.iter().flat_map(|(kind, _)| (0..6).flat_map(move |choice| (0..8).map(move |seed| Furniture { choice, seed, ..Furniture::of(*kind) }.colours()))).collect();
+        keys.sort();
+        keys.dedup();
+        assert!(keys.len() >= 7, "{keys:?}");
+        for key in keys {
+            assert_eq!(palettes(key).len(), furniture_palette_names(key).len(), "{key}");
+        }
+    }
+
+    #[test]
     fn game_and_solid() {
         assert_eq!(Paint { colours: Vec::new(), ..paint(Mode::Solid) }.colour(&brick(4), [0; 3], [1, 1, 20]), None);
         assert_eq!(paint(Mode::Solid).colour(&brick(4), [0; 3], [1, 1, 20]), Some(RED));
