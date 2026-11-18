@@ -57,3 +57,42 @@ fn corner_mask_builds_are_as_they_were() {
 
 // (bricks, digest) of each, as the commit before the round bricks built them
 const PINNED: [(usize, u64); 6] = [(1053, 2723702276574839288), (26, 18408398925394973458), (83, 11961348745855500945), (18, 1996745310549247550), (2128, 3466493067801179085), (646, 10221556485803106111)];
+
+/// Every plant kind there was before phase 8 brought the cacti, the
+/// succulents, the fungi, the small flowers and the climbing vine, each at
+/// a size under its usual one (so that the test is quick) and two seeds:
+/// none of that work was to change a plant there already was. The sizes
+/// are at least 24 cells tall, above where a flower is built small.
+const PLANTS: [&str; 27] = ["pine", "palm", "oak", "beech", "boxwood", "hedge", "peony", "sunflower", "tulip", "hydrangea", "petunia", "reeds", "birch", "willow", "datepalm", "scotspine", "cypress", "yucca", "daisy", "daffodil", "bed", "cherry", "flower", "potted", "basket", "windowbox", "trellis"];
+
+fn plant(word: &str, seed: u64) -> String {
+    let (height, spread) = match word {
+        "pine" | "beech" | "birch" | "scotspine" | "cypress" => (56.0, 16.0),
+        "palm" | "datepalm" => (48.0, 18.0),
+        "oak" | "willow" | "cherry" => (44.0, 24.0),
+        "sunflower" => (36.0, 7.0),
+        "potted" | "basket" => (30.0, 9.0),
+        "trellis" => (40.0, 5.0),
+        "windowbox" => (24.0, 6.0),
+        _ => (26.0, 8.0),
+    };
+    format!("form = tree\ntree = {word},{seed}\npoints = 0.5,0.5,0\nradius = {spread}\nrise = {height}")
+}
+
+#[test]
+#[ignore = "prints the plants' digests, to pin them anew"]
+fn print_the_plant_digests() {
+    let all: Vec<String> = PLANTS.iter().flat_map(|w| [1, 7].map(|s| format!("{:?}", digest(&plant(w, s))))).collect();
+    println!("[{}]", all.join(", "));
+}
+
+#[test]
+fn every_plant_kind_before_phase_8_is_as_it_was() {
+    for (n, word) in PLANTS.iter().enumerate() {
+        for (k, seed) in [1, 7].into_iter().enumerate() {
+            assert_eq!(digest(&plant(word, seed)), PLANT_DIGESTS[2 * n + k], "{word}, seed {seed}");
+        }
+    }
+}
+// (bricks, digest) of each plant at seed 1 and seed 7, as edd7c4d built them
+const PLANT_DIGESTS: [(usize, u64); 54] = [(7452, 3645618517088874029), (7341, 12662870482876215802), (3042, 2572669869837592376), (2944, 1470961614862610989), (1018, 9562858230988160715), (1043, 16625997952243770424), (544, 820629719824225213), (545, 9842393822335074266), (768, 14947892330960461877), (715, 7733009740461894653), (881, 16784261228039240853), (851, 10745990680084725435), (2039, 4146315254291155703), (2136, 5883808151596956932), (1837, 14082100352718455822), (1653, 14391005349119595377), (6399, 14453563857797336286), (6714, 11717480717790676799), (900, 14850455941843284173), (888, 16820229604693815869), (1910, 8058204437209500639), (1856, 16611338196063963055), (1670, 16069538248397976437), (1567, 14942866298950857990), (2395, 5583565291302297432), (2172, 4771125483913625910), (1360, 16933170760812028433), (1431, 5631569172931439539), (4151, 16234859204816273278), (4085, 13944560248271686293), (539, 6589605083244771061), (500, 17094719603055144052), (6820, 14170195525649317816), (6812, 4959641508789864558), (2021, 1133777923692039728), (2071, 17240514919470538977), (3424, 5774756001042089327), (3211, 3200351981018484770), (2538, 12869989686626586440), (2525, 11711356006283006651), (2365, 13198439011043055798), (2229, 13042595604655737183), (2116, 10863016270373093395), (2121, 13968924941849982295), (699, 17260028293757065941), (706, 14074214165141182680), (637, 14070124412268146608), (703, 5564550464858956763), (638, 5318737736294223693), (614, 8537515284003225118), (410, 3041372727684533924), (337, 10282231716110877819), (304, 14681895751020152014), (297, 868700268762820272)];
