@@ -329,6 +329,29 @@ fn a_bracket_is_flat_against_its_host() {
     assert!(all.keys().filter(|c| c[1] == most).count() > 20);
 }
 
+/// Each fungus starts at about its real size beside a player, who stands
+/// 25 microbricks tall (the user, 2026-11-18, finding them far too
+/// large): no taller than a player's shin, its cap under nine microbricks
+/// across, and still a mushroom and not a lump: built at that size it is
+/// some dozens of bricks, as tall as asked, with its cap in another colour
+/// from its stem.
+#[test]
+fn a_fungus_starts_at_its_real_size_beside_a_player() {
+    const PLAYER: f64 = 25.0;
+    for kind in Category::Fungi.kinds() {
+        let (height, spread) = Tree::usual_size(kind);
+        assert!((Tree::least_height(kind)..=PLAYER * 0.4).contains(&height), "{kind:?} starts {height} tall");
+        assert!(spread >= Tree::least_spread(kind) && spread * 2.0 <= 9.0, "{kind:?} starts {spread} to a side");
+        for seed in 1..4 {
+            let built = grow(Tree { seed, ..Tree::of(kind) }, height, spread);
+            let all = cells(&built);
+            let tall = all.keys().map(|c| c[2]).max().unwrap() + 1;
+            let colours: HashSet<u8> = all.values().copied().collect();
+            assert!(all.len() >= 20 && (tall as f64 - height).abs() <= 2.0 && colours.len() >= 2, "{kind:?} seed {seed}: {} cells, {tall} tall, {} colours", all.len(), colours.len());
+        }
+    }
+}
+
 /// A fairy ring's members stand on a circle.
 #[test]
 fn a_ring_is_a_ring() {
