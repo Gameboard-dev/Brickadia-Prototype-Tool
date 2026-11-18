@@ -49,14 +49,18 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
         })
         .response
     });
+    // (the names alone: what each does is in the tooltip, a point to each)
     let fitter_name = |fitter: Fitter| match fitter {
-        Fitter::Smoothed => "Smoothed (ramps and corners in its faces)",
-        Fitter::Blocks => "Blocks (cubes only)",
-        Fitter::Regions => "Regions (flat faces found whole)",
+        Fitter::Smoothed => "Smoothed",
+        Fitter::Blocks => "Blocks",
+        Fitter::Regions => "Regions",
     };
     helped(ui, help("import_fitter"), |ui| {
-        ComboBox::from_label("Bricks").selected_text(fitter_name(s.import.fitter)).show_ui(ui, |ui| {
-            for (fitter, _) in FITTERS {
+        ComboBox::from_label("Generation Type").selected_text(fitter_name(s.import.fitter)).show_ui(ui, |ui| {
+            // (in alphabetical order, as every list is to be: see docs/plan/README.md, "Interface")
+            let mut listed = FITTERS;
+            listed.sort_by_key(|(_, name)| *name);
+            for (fitter, _) in listed {
                 ui.selectable_value(&mut s.import.fitter, fitter, fitter_name(fitter));
             }
         })
