@@ -83,6 +83,44 @@ size.
 
 ## Part 1. Bricks that are not corner masks
 
+> **Done on 2026-11-18** (the bricks phase, branch `bricks`). What was
+> built differs from this design in five ways.
+>
+> - A `CellBrick` carries a byte `special` beside its mask, in place of
+>   the separate `specials` list
+>   ([core/src/special.rs](../../core/src/special.rs) says why: no
+>   pipeline can drop them by forgetting a second list). Its mask is then
+>   the full cube.
+> - The catalogue is the bricks the user placed: the pole, four round
+>   bricks, eight octagonal pieces and two rounded microbricks. The cone, the 4x4 round brick, `BP_RoundPlate` and
+>   `PB_RoundedCap` are not in it. There is no `confirmed` flag and no
+>   **Round bricks** tick: the user confirmed the names.
+> - A brick stores its piece and which of the 24 orientations turns it,
+>   in place of a profile and an axis: the octagonal elbow and T can lie
+>   24 ways. Its look is worked out from the orientation.
+> - No fallback is needed. A pole is any size, so every round part is a
+>   pole where no fixed brick fits it. A round top or foot that is
+>   oval, or wider than a brick may be long, is still the octagon of
+>   `parts::octagon`.
+> - A join treats each as its box, cut into cubes where another form
+>   reaches into the box. Their distance function is their true shape
+>   (`Special::distance`), so a join's fillet follows the round surface.
+>
+> The exporter writes each piece's asset, size and orientation;
+> the editor draws each, with its curve at the game's number of sides,
+> and so do the picture examples; blends and stripes leave them whole;
+> paste reads them back; the panel, the report and MCP's `get_workspace`
+> (`round_bricks`) count them. The coffee table's legs are poles, dining,
+> coffee and side tables offer **Round** legs, a pedestal's column is a pole and its
+> foot a round slab, and a lamp's stem is a pole. The bar stool of Part
+> 3 is built in its first form: a pedestal or four round legs, a seat, a
+> foot ring and a low back. Part 3's cross foot, curved back rail and
+> gas-lift sleeve, and its table work (bases, leaves, tilt-top, cabriole,
+> turned legs by lathe), wait for phase 7. No piece lays the octagonal
+> bricks yet. Question 30 (a basic brick or a procedural one where both
+> fit) has a default in `special::round_for`: a post is a pole; a seat,
+> foot or top is the fixed brick of exactly its size.
+
 ### 1.1 Research summary
 
 #### What the game offers
