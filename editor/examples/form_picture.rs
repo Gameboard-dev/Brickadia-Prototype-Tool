@@ -120,6 +120,8 @@ fn main() {
     pieces.sort_by_key(|(n, _, colour)| solid(*n, *colour) < 1.0);
     for (n, brick, colour) in &pieces {
         canvas.solid = solid(*n, *colour);
+        // (seen-through faces turned away are not drawn, as the editor draws them)
+        canvas.cull = canvas.solid < 1.0;
         canvas.brick = [colour[0], colour[1], colour[2]].map(f64::from);
         canvas.shape(brickloft_core::special::look(brick), DVec3::from_array(brick.min.map(|v| v as f64)), DVec3::from_array(brick.ext.map(|v| v as f64)));
     }
