@@ -29,7 +29,7 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
-use crate::glass::{Glass, BARS};
+use crate::glass::{Glass, BARS, KINDS, SUBJECTS};
 use crate::grass::Grass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
@@ -601,7 +601,11 @@ impl Setting for Stones {
 /// Glass: how wide and how tall its panes are, how wide its posts and its
 /// rails, how many corners a dome's panes have at most, how its frame is
 /// built (`blocks` or `poles`), and whether a glass box has a solid floor
-/// (1 or 0). How see-through the panes are is the alpha of their colour,
+/// (1 or 0); then the stained kind's: the kind (`plain` or `stained`),
+/// the subject, the piece size, the lead's width, how many colours, the
+/// border's width and the seed. A save made before stained glass ends at
+/// the floor, and its glass is plain, as it was built (the user,
+/// 2026-11-19). How see-through the panes are is the alpha of their colour,
 /// kept with the colours (the user, 2026-11-18). A save made while it was
 /// a sixth value here is refused: that value is read as the frame, which
 /// no number is, and the format is unreleased, so no rule is kept for it. Numbers only, so the first chooses nothing: what is left out
@@ -622,7 +626,15 @@ impl Setting for Glass {
         v.whole("rail", &mut self.rail)?;
         v.whole("corners", &mut self.corners)?;
         v.word("frame", &mut self.bars, &BARS)?;
-        v.flag("floor", &mut self.floor)
+        v.flag("floor", &mut self.floor)?;
+        // (the stained kind's, added after the rest so that a save made before it reads as plain glass, as it was built)
+        v.word("kind", &mut self.kind, &KINDS)?;
+        v.word("subject", &mut self.subject, &SUBJECTS)?;
+        v.whole("piece", &mut self.piece)?;
+        v.whole("lead", &mut self.lead)?;
+        v.whole("colours", &mut self.colours)?;
+        v.whole("border", &mut self.border)?;
+        v.seed("seed", &mut self.seed)
     }
     fn finish(self, line: usize) -> Result<Glass, ReadError> {
         let offered = crate::glass::CORNERS;

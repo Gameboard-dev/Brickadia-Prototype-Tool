@@ -516,7 +516,7 @@ fn glazing_is_the_same_every_time_and_on_any_number_of_threads() {
 /// Glass changes nothing on a form that does not take it.
 #[test]
 fn glass_on_another_form_changes_nothing() {
-    let band = Spec { form: Form::Spline, points: vec![DVec3::new(-10.5, 0.5, 0.5), DVec3::new(0.5, 6.5, 0.5), DVec3::new(10.5, 0.5, 0.5)], thick: 3.0, ..Spec::default() };
+    let band = Spec { form: Form::Revolve, points: vec![DVec3::new(0.5, 0.5, 0.5), DVec3::new(6.5, 0.5, 6.5), DVec3::new(3.5, 0.5, 12.5)], thick: 3.0, ..Spec::default() };
     let plain = build_with(&band, true, Threads::ONE).unwrap();
     let glassy = build_with(&Spec { glass: Some(Glass::USUAL), ..band }, true, Threads::ONE).unwrap();
     assert_eq!((plain.bricks, plain.shades), (glassy.bricks, glassy.shades));
@@ -525,12 +525,14 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Landscape, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8)), "{text}");
+        let kind = if glass.stained() { "stained" } else { "plain" };
+        let subject = SUBJECTS.iter().find(|w| w.0 == glass.subject).unwrap().1;
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -538,7 +540,7 @@ fn glass_is_saved_and_read_back() {
     assert_eq!(parse_spec("glass = none").unwrap().glass, None);
     // left out, a value is as glass starts out; past its range, it is held to it
     assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }));
+    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }));
     assert_eq!(parse_spec("glass = 16,16,2,2,9,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
     assert_eq!(parse_spec("glass = 16,16,2,2,6,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::USUAL }));
     // corners of 4 and 7, which the slider no longer offers, are refused, and the message says what may be
