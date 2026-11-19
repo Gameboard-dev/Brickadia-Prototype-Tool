@@ -42,8 +42,18 @@ use brickloft_core::DVec3;
 /// The radius of a placed brick's side dots, in cells, on a brick large
 /// enough to keep it: half that of the other dots, since on a brick 2
 /// microbricks across six dots of the usual size hid the brick under them.
-/// Smaller on a smaller face (see [`State::face_dot`]).
+/// Smaller on a smaller face and larger on a larger one (see
+/// [`State::face_dot`]); this is its size where nothing is picked.
 pub const FACE_DOT: f64 = 0.35;
+
+/// The largest a placed brick's side dot grows, as a radius in cells: on a
+/// face 12 cells across or more. The user, 2026-11-19: "as the brick gets
+/// larger, the blue control points for resize should also get larger,
+/// relative to the brick size ... up to a maximum size". At an eighth of the
+/// face a dot on a brick 40 across was 5 cells in radius and hid the face;
+/// 1.5 is twice the other forms' dots (0.7), easy to find on a large brick
+/// seen from afar, and on a 12-cell face still leaves its middle clear.
+pub const MOST_FACE_DOT: f64 = 1.5;
 
 /// A side of a brick being pulled by its dot: which brick and which
 /// side, the brick as it was when the pull began and that side's middle
@@ -628,8 +638,8 @@ impl State {
     }
 
     /// How large the dot on side `side` of the brick picked is, as a radius
-    /// in cells: [`FACE_DOT`], or an eighth of the shorter side of the face
-    /// it is on where that is less, from a face 2.8 cells across down; but
+    /// in cells: an eighth of the shorter side of the face it is on, so
+    /// that it grows and shrinks with the brick, up to [`MOST_FACE_DOT`]; but
     /// not under `least`, which the view gives as a few pixels on the
     /// screen (`lib.rs`), so that a dot far off can still be grabbed. A
     /// press is on a dot where the dot is drawn, so the dot is grabbed at
@@ -650,7 +660,7 @@ impl State {
         let Some(&n) = self.selection().last() else { return FACE_DOT };
         let (axis, ext) = ((side / 2).min(2), self.spec.bricks[n].ext());
         let across = ext[(axis + 1) % 3].min(ext[(axis + 2) % 3]);
-        (across as f64 / 8.0).max(least).min(FACE_DOT)
+        (across as f64 / 8.0).max(least).min(MOST_FACE_DOT)
     }
 
     /// Pull side `side` of the brick being resized to where the cursor's
@@ -1065,25 +1075,30 @@ mod tests {
     /// it was; a beam 1 by 1, an eighth on every face; a slab 1 thick, an
     /// eighth on its edges and the usual size on its top and bottom.
     #[test]
-    fn side_dots_are_smaller_on_smaller_faces() {
+    fn side_dots_follow_the_size_of_their_faces() {
         let micro = Brick::new(find("PB_DefaultMicroBrick").unwrap(), [0, 0, 0], [255; 4]);
         let mut state = holding(vec![micro]);
         state.selected = vec![0];
         assert_eq!(state.spec.bricks[0].size, [2, 2, 2], "the microbrick a drop makes");
         assert!((0..6).all(|side| state.face_dot(side, 0.0) == 0.25));
-        // the least the view asks for, and never over the usual size
-        assert_eq!((state.face_dot(0, 0.3), state.face_dot(0, 2.0)), (0.3, FACE_DOT));
+        // the least the view asks for, and never over the most
+        assert_eq!((state.face_dot(0, 0.3), state.face_dot(0, 2.0)), (0.3, MOST_FACE_DOT));
+        // larger on a larger brick: an eighth of each face's shorter side
         let mut state = holding(vec![Brick { size: [4, 6, 20], ..micro }]);
         state.selected = vec![0];
-        assert!((0..6).all(|side| state.face_dot(side, 0.0) == FACE_DOT));
+        assert_eq!((0..6).map(|side| state.face_dot(side, 0.0)).collect::<Vec<_>>(), [0.75, 0.75, 0.5, 0.5, 0.5, 0.5]);
         // a beam 12 long and 1 by 1: an eighth of a cell on each face, its ends too
         let mut state = holding(vec![Brick { size: [12, 1, 1], ..micro }]);
         state.selected = vec![0];
         assert!((0..6).all(|side| state.face_dot(side, 0.0) == 0.125));
-        // a slab 12 by 12 and 1 thick: its top and bottom keep the usual size, its edges an eighth
+        // a slab 12 by 12 and 1 thick: its top and bottom at the most, its edges an eighth
         let mut state = holding(vec![Brick { size: [12, 12, 1], ..micro }]);
         state.selected = vec![0];
-        assert_eq!((0..6).map(|side| state.face_dot(side, 0.0)).collect::<Vec<_>>(), [0.125, 0.125, 0.125, 0.125, FACE_DOT, FACE_DOT]);
+        assert_eq!((0..6).map(|side| state.face_dot(side, 0.0)).collect::<Vec<_>>(), [0.125, 0.125, 0.125, 0.125, MOST_FACE_DOT, MOST_FACE_DOT]);
+        // a brick 40 across: no larger than the most
+        let mut state = holding(vec![Brick { size: [40, 40, 40], ..micro }]);
+        state.selected = vec![0];
+        assert!((0..6).all(|side| state.face_dot(side, 0.0) == MOST_FACE_DOT));
         // nothing picked: the usual size
         state.selected.clear();
         assert_eq!(state.face_dot(0, 0.0), FACE_DOT);

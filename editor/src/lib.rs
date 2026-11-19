@@ -994,7 +994,7 @@ pub fn run_form(launch: launch::Launch) {
             let mut instances = Instances::default();
             let mut colours = Vec::new();
             for (handle, at) in &handles {
-                // A placed brick's side dots are smaller, and smaller again on a small face (see `State::face_dot`), but never
+                // A placed brick's side dots follow the size of their face, up to a most (see `State::face_dot`), but never
                 // under 3 points in radius, from how many pixels a cell spans where the dot is, so that one far off can still be grabbed.
                 let size = match handle {
                     Handle::Face(side) => {
