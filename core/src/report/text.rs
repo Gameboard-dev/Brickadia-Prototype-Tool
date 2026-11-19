@@ -470,7 +470,16 @@ tree = pine,1,60,15,50,1,100,50,1,1").unwrap().tree;
         let short = parse_spec("form = furniture
 furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         assert_eq!(short, crate::furniture::Furniture { seed: 7, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) });
-        assert!(parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,modern").is_err() && parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,1,2,3,1,1,9").is_err() && parse_spec("furniture = stool").is_err());
+        // a bench saved before the cushion width and bevel were added (fifteen values) has the usual width and flat cushions; one with them has its own
+        let before = parse_spec("form = furniture
+furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1").unwrap().furniture;
+        assert_eq!((before.span, before.bevel, before.second, before.extra), (crate::furniture::USUAL_SPAN, false, 2, true));
+        let after = parse_spec("form = furniture
+furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,12,1").unwrap().furniture;
+        assert_eq!((after.span, after.bevel), (12, true));
+        // (a width out of range is brought into it)
+        assert_eq!(parse_spec("furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,1,0").unwrap().furniture.span, crate::furniture::LEAST_SPAN);
+        assert!(parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,modern").is_err() && parse_spec("furniture = chair,1,2,0,11,34,3,1,1,85,1,2,3,1,1,9,1,9").is_err() && parse_spec("furniture = stool").is_err());
         assert!(!parse_spec("form = arch round").unwrap().hedge && parse_spec("hedge = true").unwrap().hedge && parse_spec("hedge = 1").is_err());
         // the words of earlier versions are no form: a torus (a circle built as a tube), a plant (a tree), an arch with no type
         for old in ["form = torus", "form = plant", "form = arch", "form = tree\ntree = rose"] {
@@ -576,7 +585,7 @@ tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55
 bloom = gerbera,35,250,1,0
 pot = 3,-1,4,2,5,4,45
 grass = 31,72,18,6,2,1,7,1,0,44,5,135,0,80
-furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0
+furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0,20,1
 maze = grid,11,9,3,9876543210987654321,200,2,1,0,0
 import = 0123456789abcdef.glb,x,blocks,9,21,14
 stones = 6.5,1.5,0.25,99
@@ -617,7 +626,7 @@ stones = 6.5,1.5,0.25,99
             mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, uneven: [40, 30] }),
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, climb: tree::Climb::Wall },
             grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80 },
-            furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false },
+            furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false, span: 20, bevel: true },
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false, path: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
             stones: Some(pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),

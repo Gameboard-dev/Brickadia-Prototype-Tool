@@ -243,7 +243,7 @@ The settings Claude can give:
 | `pot` | `[shape, plant, height, lattice, slats, climber, cover]` says how a plant in a pot is made: a `tree` of the kind `potted`, `basket`, `windowbox` or `trellis` (see below) |
 | `trunk` | `0` to `100`: how tall a trunk a `yucca` or an `aloe` stands on, branching into rosettes (a Joshua tree, a quiver tree); 0 for a rosette on the ground |
 | `vine` | what a `vine` climbs: `wall` or `post` |
-| `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
+| `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine, span, bevel]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
@@ -416,7 +416,7 @@ Its `pot` setting holds what the furniture's own values held:
 plant is about 1,300 bricks and builds in about 90 ms; a window box of
 four plants takes about 1.2 s.
 
-`furniture` names the kind first. Five values follow the bookcase's ten:
+`furniture` names the kind first. Seven values follow the bookcase's ten:
 
 | Value | Meaning |
 |---|---|
@@ -425,6 +425,8 @@ four plants takes about 1.2 s.
 | `second` | a second choice, 0 for the seed's: a table's top (1 rectangular, 2 round), a seat (1 bare, 2 cushion), what a sofa stands on (1 legs, 2 a skirt), what a cupboard stands on (1 a plinth, 2 feet), a bed's pillows (1 or 2), a four-poster's posts (1 turned, 2 reeded, 3 plain), a Tiffany lamp's glass (1 geometric, 2 dragonfly, 3 wisteria) |
 | `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's or a bar stool's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount, a four-poster's curtains, a staircase's balusters, hand rail and newels |
 | `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing: one to a lamp, up to three in a Tiffany lamp, and in a chandelier 8, 16 or 24 by its size, spread evenly over its flames |
+| `span` | a width of the kind's parts in microbricks, 4 to 120, 32 if not given: a bench's cushions. As many whole cushions as fit lie along the seat, a seam of one microbrick between each two, the leftover shared between the ends; so the usual bench (34 long) has one and a bench twice as long two. Wider than the seat, one cushion the seat's length |
+| `bevel` | 1 or 0: a bench's cushions bevelled round their top edge with ramps and corner pieces, or flat. Where `wedges` is false it is set to 0, and `order_set_because` says why |
 
 The kinds are `bookcase`, `cupboard`, `drawers`, `dining`, `coffee`,
 `side`, `desk`, `chair`, `bench`, `barstool`, `sofa`, `lamp`, `chandelier`, `sconce`, `bed`,
@@ -436,7 +438,7 @@ A chandelier's glass is the game's glass, which a player walks through,
 and a Tiffany lamp's glass is glass by its colours' alpha. A staircase
 climbs its box's height, less 12 for its rail if it has one, and a
 spiral's turn follows from that rise and its riser. A
-bookcase takes no notice of the five values after its ten. The other
+bookcase takes no notice of the seven values after its ten. The other
 kinds take no notice of the bookcase's values but `seed`. A style word, which
 furniture once had in the eleventh place, is refused.
 
@@ -568,7 +570,8 @@ top of its capital, left out for the order's own.
 A pillar too thin for its order is set to the simpler order it is built
 as (Ionic and Corinthian need 12 across, a cushion 8, and anything under 6
 is a pier), and the workspace says why in `order_set_because`. An arch's
-column is set the same way.
+column is set the same way, and so is a bench's `bevel`, which is set to 0
+where `wedges` is false.
 
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the

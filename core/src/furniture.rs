@@ -227,7 +227,31 @@ pub struct Furniture {
     pub extra: bool,
     /// Whether its lights shine in the game, or only glow.
     pub shine: bool,
+    /// A width of the kind's own parts, in cells: a bench's cushions, laid
+    /// as many of this width as its seat has room for (see
+    /// `seating::cushions`). Its own field and not a meaning given to
+    /// `count`, which is "as many as" and 0 for the size's choice, where
+    /// this is a size and is never 0; and not `shine`'s, which every lamp
+    /// reads. Added to saves after `shine` (version 3, 2026-11-19); a line
+    /// without it keeps [`USUAL_SPAN`].
+    pub span: i32,
+    /// Whether the kind's soft parts have their top edge bevelled with
+    /// the game's ramps and corner pieces: a bench's cushions. After
+    /// `span` in a save; a line without it is flat.
+    pub bevel: bool,
 }
+
+/// A bench cushion's usual width: the seat of a bench of the usual 34
+/// cells, a cell in from each end, is 32, so the usual bench keeps its one
+/// cushion across the whole seat as before, and twice and three times as
+/// long a bench has two and three (each 32, with a seam of one cell, and
+/// as long again less that cell: see `seating::cushions`).
+pub const USUAL_SPAN: i32 = 32;
+/// The narrowest and widest a cushion may be asked to be. Under 4 a
+/// bevelled cushion would be all bevel; past 120 it is wider than any
+/// bench the editor's dots drag out at a usual size.
+pub const LEAST_SPAN: i32 = 4;
+pub const MOST_SPAN: i32 = 120;
 
 /// The most bricks the box of a piece may come to when cut to the longest brick allowed (see `Model::new`).
 pub const MOST_PIECES: i64 = 400_000;
@@ -246,7 +270,7 @@ impl Furniture {
         let books = if kind == Kind::Trellis { 60 } else { 85 };
         // (a staircase starts straight, the shape it is most often, and not as its seed picks)
         let choice = (kind == Kind::Staircase) as i32;
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true }
+        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true, span: USUAL_SPAN, bevel: false }
     }
 
     /// Whether it is a plant in a pot: a container with something growing in it.
@@ -356,9 +380,26 @@ impl Furniture {
             choice: self.choice.clamp(0, MOST_COUNT),
             // (a plant in a pot may have none: see `pots::BARE`)
             second: self.second.clamp(if self.planted() { BARE } else { 0 }, MOST_COUNT),
+            span: self.span.clamp(LEAST_SPAN, MOST_SPAN),
             ..self
         }
     }
+}
+
+/// A setting of `f` that cannot be built as chosen made what is built, and
+/// why, as `pillar::settle` does for an order (the user's rule, 2026-11-19:
+/// a fallback sets the control to what was built and says why); `None`
+/// where it is built as chosen. So far one: a bench's bevelled cushions are
+/// flat where sloped pieces are turned off (`slopes`, the form's **Use ramps
+/// and corner pieces**), since the bevel is ramps and corner pieces. A
+/// bench with no cushions keeps its tick, since nothing of it is built
+/// otherwise than asked.
+pub fn settle(f: &mut Furniture, slopes: bool) -> Option<String> {
+    if f.kind == Kind::Bench && f.bevel && !slopes && Set::for_piece(f).cushion {
+        f.bevel = false;
+        return Some("Bevelled cushions are ramps and corner pieces, which this form has turned off (Use ramps and corner pieces), so its cushions are flat.".to_string());
+    }
+    None
 }
 
 impl Default for Furniture {
