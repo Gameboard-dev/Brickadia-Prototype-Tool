@@ -1379,7 +1379,6 @@ fn order_title(order: brickloft_core::pillar::Order) -> &'static str {
         Order::Doric => "Doric",
         Order::Ionic => "Ionic",
         Order::Corinthian => "Corinthian",
-        Order::Solomonic => "Solomonic (twisted)",
         Order::Clustered => "Clustered pier",
         Order::Cushion => "Cushion (Romanesque)",
     }
@@ -1388,10 +1387,10 @@ fn order_title(order: brickloft_core::pillar::Order) -> &'static str {
 /// The Pillar form's settings: its order, its height, the settings of
 /// that order, and a colonnade's count and spacing (see
 /// `brickloft_core::pillar`). A setting an order does not read is not
-/// shown: a square Solomonic column is not a thing, and a tick that did
+/// shown: a square clustered pier is not a thing, and a tick that did
 /// nothing would say it was.
 fn pillar(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::pillar::{note, Order, Pillar, MOST_COUNT, ORDERS, SPACING, TURNS};
+    use brickloft_core::pillar::{note, Order, Pillar, MOST_COUNT, ORDERS, SPACING};
     let s = &mut state.spec;
     s.pillar = s.pillar.clamped();
     let titled = order_title;
@@ -1424,9 +1423,6 @@ fn pillar(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     if order == Order::Corinthian {
         helped(ui, help("pillar_composite"), |ui| ui.checkbox(&mut s.pillar.composite, "Composite (Ionic scrolls over the leaves)"));
-    }
-    if order == Order::Solomonic {
-        helped(ui, help("pillar_turns"), |ui| ui.add(Slider::new(&mut s.pillar.turns, TURNS.0..=TURNS.1).text("Turns of the twist")));
     }
     if order == Order::Clustered {
         helped(ui, help("pillar_shafts"), |ui| {

@@ -22,15 +22,21 @@ All lengths are in cells (microbricks). $`D`$ is a column's lower diameter.
 **Done** in phase 8 (branch `pillars`, `core/src/pillar.rs`; features.md,
 Pillars; algorithm.md §7.16). What changed from this blueprint:
 
-- Eight orders, as the user chose when phase 8 began: Papyrus dropped,
+- The orders the user chose when phase 8 began: Papyrus dropped,
   Composite a setting on Corinthian (Ionic-sized scrolls on the
   diagonals over an echinus, distinct from Corinthian by 15% at 24
   across as well as 48), a colonnade (a count and a spacing in
   diameters) and an entablature running across the row (open questions
   1.7.1 to 1.7.4).
-- A fluted shaft is not fitted cell by cell against its smooth taper
-  (step 4): that gave short bricks of every length. Its plan is pushed
-  straight up, its taper in steps of half a cell. An untapered round
+- The Solomonic order was built and then dropped at the user's ruling
+  (2026-11-18): it "looks structurally unstable and not aesthetically
+  pleasing in voxel form". Seven orders are built.
+- A fluted shaft does not taper (step 4). Fitted cell by cell against its
+  smooth taper it was short bricks of every length; in steps of half a
+  cell its flutes broke into bands that did not line up, and the user
+  asked for "one vertical segment". Its plan is pushed straight up, and
+  it narrows to the capital's neck in a short hollow (an apophyge) above
+  the flutes. An untapered round
   shaft is a disc pushed up by `fit_planar`, since `fit_lathe` held its
   radius half a cell off.
 - Each slab is measured as it is laid, not the whole afterwards (step

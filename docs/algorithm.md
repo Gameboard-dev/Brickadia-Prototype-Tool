@@ -5769,26 +5769,31 @@ laid by the method that suits its shape.
 | an untapered round shaft | its disc pushed straight up, by `fit_planar` | `fit_lathe` holds a radius to whole cells beyond the least, half a cell about a cell's middle: a ring half a cell off all the way up, a tenth of a shaft 24 across |
 | a box: a plinth, an abacus, a pilaster's shaft, a pedestal's die | its bricks exactly | |
 | a fluted shaft, a clustered pier's shaft | its plan pushed straight up, fitted cell by cell | each column of cells is then one shape all the way up and joined into one upright brick; `fit_planar` follows one continuous outline and pays for every turn back, and a fluted outline came out an octagon with no flutes |
-| a capital's leaves, scrolls and cushion, a twisted shaft, mouldings swept round a square | cell by cell, by `fit_volume` | |
+| a capital's leaves, scrolls and cushion, mouldings swept round a square | cell by cell, by `fit_volume` | |
 
-A fluted shaft's taper is made in steps of half a cell in radius, each
-step its plan at that radius. Fitted cell by cell against the smooth
+A fluted shaft does not taper. Fitted cell by cell against its smooth
 taper, the flutes' sides changed from ramps to cubes at a different height
 in every column of cells, and the shaft was short bricks of every length,
-which read as rough stone and not as flutes; the taper is a cell or two
-in all at brick scale, and shows as a ring where the radius steps in.
+which read as rough stone and not as flutes. Laid in steps of half a cell
+in radius instead, the shaft was bands stacked up it, and the user found
+their flutes out of line from one band to the next: "It should just be
+one vertical segment" (2026-11-18). So the fluted part is one plan pushed
+straight up, each flute one upright run of bricks from bottom to top. The
+narrowing to the neck the capital starts from is all in the plain band
+above the flutes, a sixteenth of a diameter tall: a hollow curve in, as
+the classical apophyge is, so the capitals are as they were. A plain
+shaft still tapers, laid by `fit_lathe`, which has no flutes to break.
 
 **Proportions.** Heights are in lower diameters: Tuscan 7 and Greek Doric
 7 (Vitruvius IV.7.2 and IV.1.8), Roman Doric 8, Ionic 9 and Corinthian 10
-(Vignola). The Solomonic column has the Corinthian's; the pier and the
-cushion column 6 and the clustered pier 8 are this design's. A base is
+(Vignola). The pier and the cushion column 6 and the clustered pier 8 are this design's. A base is
 half a diameter tall, a Tuscan or Doric capital half, an Ionic one tall
 enough for its scrolls to hang under the abacus, and a Corinthian one a
 whole diameter (IV.1.11). Where base and capital would leave the shaft
 less than a third of the height, both are cut down in proportion. A
 pedestal is a third of the column and an entablature a quarter (Vignola).
-The shaft narrows by a quarter (Tuscan) or a sixth from a third of the
-way up; the swell of entasis is less than a cell at any size there is
+A plain shaft narrows by a quarter (Tuscan) or a sixth from a third of
+the way up; the swell of entasis is less than a cell at any size there is
 and is left out.
 
 **Flutes.** A Doric flute is the arc on its breadth that Vitruvius
@@ -5809,9 +5814,7 @@ leaning out from 24; a small scroll on a stalk under each corner of the
 abacus, whose sides are hollowed from 32, with a boss on each from 40.
 Composite has Ionic-sized scrolls on the diagonals over an echinus. The
 cushion is a box cut by a sphere centred on its top face that reaches
-the shaft's circle at its foot. The Solomonic shaft is a disc whose
-centre turns about the axis, a single-start twist rising from a plain
-drum a sixth of the shaft tall.
+the shaft's circle at its foot.
 
 **A colonnade** is one pillar laid once and copied along X by its pitch,
 a whole number of cells (even for an even count, so that every axis is
@@ -5828,8 +5831,10 @@ by cell is held to the mirror images its solid has (`spec::symmetrise`):
 capital a cell different on one side.
 
 **Detail by size.** Under 6 across every order is a pier; Ionic and
-Corinthian need 12 and are Tuscan below it; a Solomonic twist 10, a
-clustered pier 12, a cushion 8.
+Corinthian need 12 and are Tuscan below it; a clustered pier 12, a
+cushion 8. The Solomonic (twisted) column was built and taken out: the
+user found it "looks structurally unstable and not aesthetically
+pleasing in voxel form" (2026-11-18).
 
 ## 8. Changing a form: mirror, turning, grids
 

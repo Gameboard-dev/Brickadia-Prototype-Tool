@@ -95,8 +95,7 @@ fn each_order_stands_its_height_with_its_parts_in_proportion() {
 /// under a quarter turn and in both diagonals, eighth of a cell for eighth
 /// of a cell (the same cells joined into bricks another way are the same
 /// form); Ionic, whose scrolls face front and back, is its own mirror
-/// image front to back and side to side. The Solomonic twist turns one
-/// way and is no mirror image of itself. A square Corinthian pilaster and
+/// image front to back and side to side. A square Corinthian pilaster and
 /// a Composite capital are held to their mirror images only (see below). Each pillar stands about the
 /// middle of cell 0, so a quarter turn takes the eighth `(x, y)` to
 /// `(1 - y, x)`.
@@ -106,7 +105,7 @@ fn a_pillar_is_as_symmetric_as_its_order() {
     let diagonal = |c: [i32; 3]| [c[1], c[0], c[2]];
     let across_x = |c: [i32; 3]| [1 - c[0], c[1], c[2]];
     let across_y = |c: [i32; 3]| [c[0], 1 - c[1], c[2]];
-    for pillar in every_pillar().into_iter().filter(|p| p.order != Order::Solomonic) {
+    for pillar in every_pillar() {
         for d in [12.0, 24.0] {
             let have = filled(&built(pillar, d).bricks);
             let carried = |turn: &dyn Fn([i32; 3]) -> [i32; 3]| have.iter().all(|c| have.contains(&turn(*c)));
@@ -319,7 +318,7 @@ fn a_thin_pillar_is_built_as_what_it_can_be() {
 fn a_pillar_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
     for pillar in every_pillar() {
-        for p in [pillar, Pillar { pedestal: true, entablature: true, count: 5, spacing: 3.5, turns: 6, fluted: false, ..pillar }] {
+        for p in [pillar, Pillar { pedestal: true, entablature: true, count: 5, spacing: 3.5, fluted: false, ..pillar }] {
             let spec = Spec { pillar: p, ..spec(p.order, 24.0) };
             assert_eq!(parse_spec(&spec_text(&spec)).unwrap().pillar, p);
         }

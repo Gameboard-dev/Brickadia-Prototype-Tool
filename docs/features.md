@@ -138,7 +138,7 @@ Some work still holds the window with no bar:
 | **Landscape** | three dots along its line, or the corners of its outline | A lawn: blade length, reach, how thick and how leaning the blades are, water, reeds, raised ponds, cliffs, the ground shaped with a brush, and Randomize, which makes it a landscape with plants (see [Landscape](#landscape)). |
 | **Furniture** | its middle, and a dot on each of its six sides | Kind: a bookcase, cupboards, tables, seating, lights, a bed and pictures. Width, depth and height in whole microbricks; a style and a seed; and a few settings of each kind's own (see [Furniture](#furniture)). |
 | **Maze** | the middle of its floor, a dot on its rim and one at the top of its walls | Kind: theta (rings) or grid (squares). Rings, ring gap, how the rings are divided, wall thickness and height, where the way in is, a floor, the way through marked, a seed; walls plain, patterned or hedge, and a hedge maze's footpath of stepping stones (see [Mazes](#mazes)). |
-| **Pillar** | the middle of its foot, a dot for its radius at its foot and one at the top of its capital | Order: pier, Tuscan, Doric, Ionic, Corinthian, Solomonic, clustered pier or cushion. Its own height or one set, a pilaster, flutes, a base, Composite, a pedestal, an entablature, and a row of them (see [Pillars](#pillars)). |
+| **Pillar** | the middle of its foot, a dot for its radius at its foot and one at the top of its capital | Order: pier, Tuscan, Doric, Ionic, Corinthian, clustered pier or cushion. Its own height or one set, a pilaster, flutes, a base, Composite, a pedestal, an entablature, and a row of them (see [Pillars](#pillars)). |
 | **Bricks** | none: its bricks are where they were put | Not in the **Form** list. Single game bricks dropped from the palette or pasted from the game, each moved, resized and turned on its own. The first brick dropped on a grid makes one (see [Placing bricks](#placing-bricks)). |
 | **Imported** | its foot, and a dot at the end of its longest side | A mesh from a `.glb`, `.obj` or `.ply` file. Size, which way is up in the file, smoothed or in blocks, filled or a shell, loose pieces dropped, and its own colours (see [Meshes from files](#meshes-from-files)). |
 
@@ -1481,11 +1481,10 @@ its sets of colours). How it is laid out is in
 | Order | What it is |
 |---|---|
 | **Pier** | A plain post, round or square, with a chamfered foot and cap. |
-| **Tuscan** | A plain shaft narrowed by a quarter at the top, on a plinth and a torus, under a round echinus and a square abacus. 7 diameters tall. |
+| **Tuscan** | A plain shaft narrowed by a quarter towards the top, on a plinth and a torus, under a round echinus and a square abacus. 7 diameters tall. |
 | **Doric** | Greek Doric: no base, a fluted shaft with sharp edges between its flutes, rings under a flaring echinus, a square abacus. 7 diameters tall, or 8 on a **Base** (Roman Doric). |
 | **Ionic** | A fluted shaft on an Attic base (two tori with a hollow between), under two scrolls whose spirals face front and back. 9 diameters tall. |
 | **Corinthian** | A fluted shaft on an Attic base, under a capital as tall as the column is thick: a bell with two rows of eight leaves, a small scroll under each corner of the abacus, and an abacus with hollow sides. 10 diameters tall. **Composite** puts Ionic scrolls on the corners over the leaves. |
-| **Solomonic** | A shaft twisted like a corkscrew from a plain drum, under a Corinthian capital. **Turns of the twist**, 1 to 8. |
 | **Clustered pier** | Gothic: four or eight slender shafts round a core, untapered, with base and capital following their plan. |
 | **Cushion** | Romanesque: a plain shaft under a cube rounded off underneath to meet it, each face a half disc. |
 
@@ -1494,14 +1493,14 @@ its sets of colours). How it is laid out is in
 | **Radius** | Half the column's lower diameter. A pillar starts 24 across. |
 | **Its order's own height**, **Column height** | The column's height from the foot of its base to the top of its capital: its order's own number of diameters, or a height of your own. The dot at the top of the capital sets it too. |
 | **Square (a pilaster)** | A square shaft with flat faces and the capital and base swept round a square: pier, Tuscan, Doric, Ionic and Corinthian. |
-| **Fluted** | Flutes down a Doric, Ionic or Corinthian shaft. |
+| **Fluted** | Flutes down a Doric, Ionic or Corinthian shaft, each running straight from the bottom of the shaft to the top. A fluted shaft does not narrow along its flutes: at brick scale the narrowing could only be steps, which broke the flutes into bands that did not line up. It narrows in a short hollow curve above them, under the capital. |
 | **Pedestal** | A pedestal under the column, a third of its height. |
 | **Entablature** | A beam over the column a quarter of its height: architrave, frieze and cornice. Ionic and Corinthian architraves have three steps (fasciae), a Doric frieze has triglyphs, and from 32 across the cornice has dentils. Over a row of pillars it is one beam across them all. |
 | **Pillars in a row**, **Spacing (diameters)** | A colonnade: up to 16 pillars along X, the row's middle at the form's point, the clear space between neighbours in lower diameters. 2.25 is the spacing Vitruvius thought best. |
 
 Detail grows with size. Under 6 across every order is a pier. Ionic and
-Corinthian capitals need 12, and below that are built as Tuscan; a twist
-needs 10 and a clustered pier 12. Flutes start at 16: up to 31 across a
+Corinthian capitals need 12, and below that are built as Tuscan; a
+clustered pier needs 12. Flutes start at 16: up to 31 across a
 shaft has fewer, wider flutes, as many as keep them 4 microbricks apart,
 and from 32 the full 20 (Doric) or 24. A line in the panel says when a
 pillar is built as something simpler than its order.

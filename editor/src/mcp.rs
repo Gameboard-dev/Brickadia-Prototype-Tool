@@ -1794,11 +1794,11 @@ mod tests {
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "pillar" } }), || 0.0).unwrap());
         assert_eq!((state.spec.form, state.spec.pillar, state.spec.radius), (brickloft_core::spec::Form::Pillar, Pillar::default(), crate::state::USUAL_PILLAR_RADIUS));
-        assert_eq!(added["forms"][0]["settings"]["pillar"], "tuscan,0,1,0,0,0,0,3,4,1,2.25");
+        assert_eq!(added["forms"][0]["settings"]["pillar"], "tuscan,0,1,0,0,0,0,4,1,2.25");
         assert_eq!((state.paint.mode, &state.paint.colours), (Mode::Pattern, &crate::paint::palette("pillar")));
-        let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "pillar": ["ionic", 0, 1, 0, 0, 1, 1, 3, 4, 3, 2] } }), || 0.0).unwrap());
+        let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "pillar": ["ionic", 0, 1, 0, 0, 1, 1, 4, 3, 2] } }), || 0.0).unwrap());
         assert_eq!(state.forms()[0].0.pillar, Pillar { order: Order::Ionic, pedestal: true, entablature: true, count: 3, spacing: 2.0, ..Pillar::default() });
-        assert_eq!(changed["forms"][0]["settings"]["pillar"], "ionic,0,1,0,0,1,1,3,4,3,2");
+        assert_eq!(changed["forms"][0]["settings"]["pillar"], "ionic,0,1,0,0,1,1,4,3,2");
         assert!(changed["forms"][0]["bricks"].as_u64().unwrap() > 1000);
         for bad in [json!({ "pillar": "papyrus" }), json!({ "pillar": "ionic,0,thick" }), json!({ "legs": "0,1,2,papyrus" })] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": bad }), || 0.0).is_err(), "{bad} was accepted");

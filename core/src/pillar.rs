@@ -47,9 +47,12 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
-/// Which pillar. The user chose these eight when phase 8 began
-/// (2026-11-18): Papyrus was dropped, and Composite is a setting on
-/// Corinthian ([`Pillar::composite`]), not an order of its own.
+/// Which pillar. The user chose eight when phase 8 began (2026-11-18):
+/// Papyrus was dropped, and Composite is a setting on Corinthian
+/// ([`Pillar::composite`]), not an order of its own. The Solomonic
+/// (twisted) column was then dropped on seeing it, as it "looks
+/// structurally unstable and not aesthetically pleasing in voxel form"
+/// (the user, 2026-11-18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Order {
     /// A plain post, round or square, with a chamfered cap and foot: under
@@ -63,8 +66,6 @@ pub enum Order {
     Ionic,
     /// A capital as tall as the column is thick, a bell of acanthus leaves.
     Corinthian,
-    /// A shaft twisted like a corkscrew, under a Corinthian capital.
-    Solomonic,
     /// Gothic: shafts clustered round a core, not tapered.
     Clustered,
     /// Romanesque: a cube rounded off to the shaft below.
@@ -72,13 +73,12 @@ pub enum Order {
 }
 
 /// Each order and its word in a save, in the order of the enum.
-pub const ORDERS: [(Order, &str); 8] = [
+pub const ORDERS: [(Order, &str); 7] = [
     (Order::Pier, "pier"),
     (Order::Tuscan, "tuscan"),
     (Order::Doric, "doric"),
     (Order::Ionic, "ionic"),
     (Order::Corinthian, "corinthian"),
-    (Order::Solomonic, "solomonic"),
     (Order::Clustered, "clustered"),
     (Order::Cushion, "cushion"),
 ];
@@ -106,8 +106,6 @@ pub struct Pillar {
     /// An entablature a quarter of the column's height: architrave, frieze
     /// and cornice, running across the tops of a colonnade.
     pub entablature: bool,
-    /// Solomonic: whole turns of the twist up the shaft.
-    pub turns: i32,
     /// Clustered: shafts round the core, 4 or 8 (8 from 24 across).
     pub shafts: i32,
     /// How many pillars stand in a row along x: a colonnade.
@@ -121,14 +119,12 @@ pub struct Pillar {
 
 impl Default for Pillar {
     fn default() -> Self {
-        Pillar { order: Order::Tuscan, square: false, fluted: true, base: false, composite: false, pedestal: false, entablature: false, turns: 3, shafts: 4, count: 1, spacing: 2.25 }
+        Pillar { order: Order::Tuscan, square: false, fluted: true, base: false, composite: false, pedestal: false, entablature: false, shafts: 4, count: 1, spacing: 2.25 }
     }
 }
 
 /// The most pillars in a row.
 pub const MOST_COUNT: i32 = 16;
-/// The least and most whole turns of a Solomonic twist.
-pub const TURNS: (i32, i32) = (1, 8);
 /// The least and most spacing of a colonnade, in diameters: from Vitruvius's
 /// pycnostyle (1.5) down to half, where neighbouring bases nearly touch, up
 /// to an araeostyle wider than any he names.
@@ -138,7 +134,6 @@ impl Pillar {
     /// Each value within what it may be.
     pub fn clamped(self) -> Pillar {
         Pillar {
-            turns: self.turns.clamp(TURNS.0, TURNS.1),
             shafts: if self.shafts >= 8 { 8 } else { 4 },
             count: self.count.clamp(1, MOST_COUNT),
             spacing: if self.spacing.is_finite() { self.spacing.clamp(SPACING.0, SPACING.1) } else { 2.25 },
@@ -166,8 +161,7 @@ pub const DETAIL: u8 = 5;
 /// base to the top of its capital. Tuscan 7 (Vitruvius IV.7.2), Greek
 /// Doric 7 (IV.1.8), Roman Doric 8 (Vignola), Ionic 9 and Corinthian 10
 /// (Vignola), as the Cyclopedia of Carpentry and Building quotes them.
-/// Solomonic columns stand under Corinthian capitals and are given the
-/// Corinthian's. The pier, the cushion column and the clustered pier have
+/// The pier, the cushion column and the clustered pier have
 /// no canon; these are this design's: a pier and a Romanesque column are
 /// squat (6), a Gothic pier taller (8).
 pub fn natural_height(order: Order, base: bool) -> f64 {
@@ -176,7 +170,7 @@ pub fn natural_height(order: Order, base: bool) -> f64 {
         Order::Tuscan => 7.0,
         Order::Doric => if base { 8.0 } else { 7.0 },
         Order::Ionic => 9.0,
-        Order::Corinthian | Order::Solomonic => 10.0,
+        Order::Corinthian => 10.0,
         Order::Clustered => 8.0,
     }
 }
@@ -184,8 +178,8 @@ pub fn natural_height(order: Order, base: bool) -> f64 {
 /// What an order is built as at a lower diameter of `d` cells: itself
 /// where it is thick enough, or the next simpler thing (architecture.md
 /// §1.5). Under 6 everything is a pier. An Ionic or Corinthian capital
-/// needs 12 to hold one turn of a scroll or a row of leaves, a Solomonic
-/// twist 10 to stand out 1.5 cells, a clustered pier 12 for shafts 3
+/// needs 12 to hold one turn of a scroll or a row of leaves, a clustered
+/// pier 12 for shafts 3
 /// thick, and a cushion 8 for its rounded corners to show.
 pub fn built_as(order: Order, d: f64) -> Order {
     if d < 6.0 {
@@ -193,7 +187,6 @@ pub fn built_as(order: Order, d: f64) -> Order {
     }
     match order {
         Order::Ionic | Order::Corinthian if d < 12.0 => Order::Tuscan,
-        Order::Solomonic if d < 10.0 => Order::Tuscan,
         Order::Clustered if d < 12.0 => Order::Pier,
         Order::Cushion if d < 8.0 => Order::Tuscan,
         other => other,
@@ -207,7 +200,6 @@ pub fn note(pillar: &Pillar, d: f64) -> Option<String> {
     let name = |o: Order| ORDERS[o as usize].1;
     let least = match pillar.order {
         Order::Ionic | Order::Corinthian | Order::Clustered => 12,
-        Order::Solomonic => 10,
         Order::Cushion => 8,
         _ => 6,
     };
@@ -766,7 +758,8 @@ impl Column {
         let r0 = d / 2.0;
         // Vitruvius narrows a Tuscan shaft by a quarter at the top (IV.7.2)
         // and others by a sixth (III.3.12); a pilaster, a pier, a Gothic or
-        // Romanesque shaft and a twisted one keep their width.
+        // Romanesque shaft keep their width. The capital starts from that
+        // narrower neck. A fluted shaft does not narrow (see `fluted`).
         let taper = match order {
             _ if square => 0.0,
             Order::Tuscan => 0.25,
@@ -802,7 +795,7 @@ impl Column {
             Order::Doric => 0.6 * self.d,
             Order::Ionic => 0.55 * self.d,
             // its diagonal twice the lower diameter (Vitruvius IV.1.11)
-            Order::Corinthian | Order::Solomonic => self.d / std::f64::consts::SQRT_2,
+            Order::Corinthian => self.d / std::f64::consts::SQRT_2,
             Order::Cushion => 1.15 * self.r0 + 1.0,
             Order::Clustered => self.r0 + self.chamfer + 1.0,
         }
@@ -841,7 +834,7 @@ impl Column {
             // tall enough for the scrolls to hang below the abacus
             Order::Ionic => ((d / 12.0).round().max(1.0) + 2.0 * Self::volute_radius(d)).ceil().max((0.55 * d).round()) as i32,
             // as tall as the column is thick (Vitruvius IV.1.11)
-            Order::Corinthian | Order::Solomonic => d.round().max(4.0) as i32,
+            Order::Corinthian => d.round().max(4.0) as i32,
             Order::Tuscan | Order::Doric | Order::Cushion | Order::Clustered => (d / 2.0).round().max(2.0) as i32,
         };
         let room = 2 * h / 3;
@@ -918,29 +911,7 @@ impl Column {
             return;
         }
         let (d, r0, h) = (self.d, self.r0, (z1 - z0) as f64);
-        let at = DVec3::new(axis.x, axis.y, z0 as f64);
         match self.order {
-            Order::Solomonic => {
-                // A single-start twist: a disc of radius R - a whose centre
-                // turns about the axis at the distance a, from a plain drum
-                // a sixth of the shaft tall (architecture.md §1.3, step 5).
-                let a = (0.12 * d).max(1.5);
-                let drum = h / 6.0;
-                let turns = self.pillar.turns as f64;
-                let rate = TAU * turns / (h - drum).max(1.0);
-                // (the turning centre adds `a * rate` to the gradient along z: divided out, so the distance is never more than it is)
-                let held = 1.0 / (1.0 + (a * rate).powi(2)).sqrt();
-                let solid: Solid3 = Arc::new(move |p: DVec3| {
-                    let q = p - at;
-                    if q.z < drum {
-                        return q.truncate().length() - r0;
-                    }
-                    let angle = rate * (q.z - drum);
-                    (q.truncate().distance(DVec2::new(angle.cos(), angle.sin()) * a) - (r0 - a)) * held
-                });
-                slabs.push(shaped(z0, z1, axis, r0, SHAFT, solid, None));
-            }
-            // (pushed straight up and fitted cell by cell: `fit_planar` laid its lobes a little differently on each side, and the pier was not its own mirror image)
             Order::Clustered => slabs.push(Slab::new(z0, z1, axis, r0, SHAFT, upright(self.cluster(axis, 0.0)))),
             _ => {
                 let n = flutes(self.order, d, self.pillar.fluted);
@@ -973,63 +944,58 @@ impl Column {
         }
     }
 
-    /// A round shaft less `n` flutes. A Doric flute is "the segment formed
-    /// by the circumference and the side of the square" on its breadth
-    /// (Vitruvius IV.3.9): an arc a fifth of its breadth deep, flutes
-    /// meeting in sharp edges. An Ionic or Corinthian flute is a half
-    /// circle with a fillet a quarter of the spacing between neighbours
-    /// (III.5.14). Each is a disc in plan, centred on the surface or behind
-    /// it; the flutes stop short of each end of the shaft by a sixteenth of
-    /// a diameter.
+    /// A round shaft less `n` flutes, straight up. A
+    /// Doric flute is "the segment formed by the circumference and the
+    /// side of the square" on its breadth (Vitruvius IV.3.9): an arc a
+    /// fifth of its breadth deep, flutes meeting in sharp edges. An Ionic
+    /// or Corinthian flute is a half circle with a fillet a quarter of the
+    /// spacing between neighbours (III.5.14). Each is a disc in plan centred
+    /// on the surface or behind it; the flutes stop short of each end of the
+    /// shaft by a sixteenth of a diameter, which is left plain.
     ///
-    /// The shaft is laid as plans pushed straight up (`fit_planar`), its
-    /// taper as steps of half a cell in radius, each step the plan at its
-    /// own radius (see [`upright`]). Fitted cell by cell against the smooth taper, as
-    /// architecture.md §1.3 first proposed, the flutes' sides were ramps
-    /// and cubes changing over at a different height in every column of
-    /// cells, as the taper crossed each: a shaft of short bricks of every
-    /// length, which read as rough stone and not as flutes. Pushed up, a
-    /// flute is one long upright brick from step to step, and the taper
-    /// (a cell or two in all, at brick scale) shows as a ring where the
-    /// radius steps in.
+    /// The fluted part is one plan pushed straight up (see [`upright`]),
+    /// so that every flute is one upright run of bricks from the bottom of
+    /// the shaft to the top, and does not taper. It was laid in steps of
+    /// half a cell in radius to follow the taper, and the user found the
+    /// steps' flutes out of line from one to the next: "It should just be
+    /// one vertical segment" (2026-11-18). The narrowing to the neck the
+    /// capital starts from is then all in the plain band at the top, a
+    /// hollow curve in as the classical apophyge is, which the capital the
+    /// user approved sits on unchanged.
     fn fluted(&self, axis: DVec2, z0: i32, z1: i32, n: usize, slabs: &mut Vec<Slab>) {
-        let (r0, r1, h) = (self.r0, self.r1, z1 - z0);
+        let (r, neck, h) = (self.r0, self.r1, z1 - z0);
         let doric = self.order == Order::Doric;
         let end = ((self.d / 16.0).round().max(1.0) as i32).min(h / 4);
-        let third = (h as f64 / 3.0).round() as i32;
-        let steps = ((r0 - r1) / 0.5).ceil().max(1.0) as i32;
-        let mut cuts = vec![z0, z0 + end, z0 + third.max(end)];
-        cuts.extend((1..steps).map(|k| z0 + third + (h - third) * k / steps));
-        cuts.extend([z1 - end, z1]);
-        cuts.sort_unstable();
-        cuts.dedup();
         let step = TAU / n as f64;
-        for pair in cuts.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let t = ((a + b) as f64 / 2.0 - z0 as f64) / h as f64;
-            let r = if t < 1.0 / 3.0 { r0 } else { r0 + (r1 - r0) * (t - 1.0 / 3.0) * 1.5 };
-            let plain = a < z0 + end || b > z1 - end;
-            let plan: Solid2 = Arc::new(move |p: DVec2| {
-                let plan = p - axis;
-                let shaft = plan.length() - r;
-                if plain {
-                    return shaft;
-                }
-                // the flute nearest, in the place's own angle
-                let k = (plan.y.atan2(plan.x) / step).round();
-                let toward = DVec2::from_angle(k * step);
-                let breadth = TAU * r / n as f64;
-                let flute = if doric {
-                    // the circle through the ends of a chord `breadth` long whose arc is the side of a square on it
-                    let depth = breadth / std::f64::consts::SQRT_2 - breadth / 2.0;
-                    let radius = (breadth * breadth / 4.0 + depth * depth) / (2.0 * depth);
-                    plan.distance(toward * (r - depth + radius)) - radius
-                } else {
-                    plan.distance(toward * r) - 0.375 * breadth
-                };
-                shaft.max(-flute)
-            });
-            slabs.push(Slab::new(a, b, axis, r0, SHAFT, upright(plan)));
+        let disc: Solid2 = Arc::new(move |p: DVec2| p.distance(axis) - r);
+        let fluted: Solid2 = Arc::new(move |p: DVec2| {
+            let plan = p - axis;
+            let shaft = plan.length() - r;
+            // the flute nearest, in the place's own angle
+            let k = (plan.y.atan2(plan.x) / step).round();
+            let toward = DVec2::from_angle(k * step);
+            let breadth = TAU * r / n as f64;
+            let flute = if doric {
+                // the circle through the ends of a chord `breadth` long whose arc is the side of a square on it
+                let depth = breadth / std::f64::consts::SQRT_2 - breadth / 2.0;
+                let radius = (breadth * breadth / 4.0 + depth * depth) / (2.0 * depth);
+                plan.distance(toward * (r - depth + radius)) - radius
+            } else {
+                plan.distance(toward * r) - 0.375 * breadth
+            };
+            shaft.max(-flute)
+        });
+        if end > 0 {
+            slabs.push(Slab::new(z0, z0 + end, axis, r, SHAFT, Shape::Prism { plan: disc.clone() }));
+        }
+        slabs.push(Slab::new(z0 + end, z1 - end, axis, r, SHAFT, upright(fluted)));
+        if end > 0 && neck < r - 0.25 {
+            // (a quarter hollow, upright at the shaft and level at the neck)
+            slabs.push(turned(z1 - end, z1, axis, SHAFT, false, |s| {
+                s.curve(end as f64, |u| neck + (r - neck) * (1.0 - (1.0 - (1.0 - u).powi(2)).sqrt()));
+            }));
+        } else if end > 0 {
+            slabs.push(Slab::new(z1 - end, z1, axis, r, SHAFT, Shape::Prism { plan: disc }));
         }
     }
 
@@ -1108,22 +1074,23 @@ impl Column {
                 slabs.push(block(lower, z1, axis, self.abacus_half(), CAPITAL));
             }
             Order::Doric => {
-                // annulets and a flaring echinus under an abacus four tenths of the capital
+                // annulets and a flaring echinus under an abacus four tenths of the capital, from the shaft's neck
+                let neck = r1;
                 let abacus = (0.4 * h as f64).round().max(1.0) as i32;
                 let lower = z1 - abacus;
                 let rings = ((d / 12.0) as i32).clamp(1, 3);
                 let ringed = (2 * rings - 1).min((lower - z0) / 3);
-                let top = (lattice_half(axis, self.abacus_half()) - 0.5).max(r1);
+                let top = (lattice_half(axis, self.abacus_half()) - 0.5).max(neck);
                 slabs.push(turned(z0, lower, axis, CAPITAL, square, |s| {
                     for k in 0..ringed {
-                        s.flat(1.0, if k % 2 == 0 { r1 + 1.0 } else { r1 });
+                        s.flat(1.0, if k % 2 == 0 { neck + 1.0 } else { neck });
                     }
-                    s.curve((lower - z0 - ringed) as f64, |u| r1 + (top - r1) * (u * PI / 2.0).sin());
+                    s.curve((lower - z0 - ringed) as f64, |u| neck + (top - neck) * (u * PI / 2.0).sin());
                 }));
                 slabs.push(block(lower, z1, axis, self.abacus_half(), CAPITAL));
             }
             Order::Ionic => slabs.push(self.ionic(axis, z0, z1)),
-            Order::Corinthian | Order::Solomonic => {
+            Order::Corinthian => {
                 let abacus = (h as f64 / 7.0).round().max(1.0) as i32;
                 slabs.push(self.corinthian(axis, z0, z1 - abacus));
                 slabs.push(self.corinthian_abacus(axis, z1 - abacus, z1));
