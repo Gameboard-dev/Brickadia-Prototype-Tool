@@ -786,11 +786,11 @@ pub fn run_form(launch: launch::Launch) {
         state.settle_failure();
         if rebuilt || first || shown_gap != state.floor_gap || shown_scene != state.scene {
             shown_gap = state.floor_gap;
-            // the floor sits under the lowest brick of any form, or a lawn's own ground, less the gap asked for, and is open over a pond dug below it (see `floor`)
+            // the floor sits under the lowest brick of any form, less the gap asked for (see `floor`)
             let edited = state.full_spec();
-            let forms: Vec<floor::Placed> = state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).chain([(&edited, state.place, state.bounds, &state.built.bricks[..])]).collect();
+            let forms: Vec<floor::Placed> = state.others.iter().map(|i| (&i.spec, i.place, i.bounds)).chain([(&edited, state.place, state.bounds)]).collect();
             let at = floor::drawn(&forms, state.floor_gap);
-            ground.geometry = Mesh::new(&context, &floor::mesh(&forms, at));
+            ground.geometry = Mesh::new(&context, &floor::mesh());
             ground.set_transformation(Mat4::from_translation(vec3(0.0, 0.0, at - 0.02)));
         }
         if rebuilt || first || shown_scene != state.scene {

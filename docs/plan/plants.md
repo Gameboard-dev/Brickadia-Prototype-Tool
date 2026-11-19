@@ -609,7 +609,10 @@ nine as designed. What differs from the design below:
 - The porcini's net was built as colour (Worley's pattern) and taken out
   (2026-11-19): it could not be seen even on a large porcini.
 - The tick for walking through reads "Mushrooms can be walked through"
-  for fungi, and makes a mushroom passable stem and all.
+  for fungi, and makes a mushroom passable stem and all. Changed on
+  2026-11-19 at the user's word ("Mushroom stems remain collidable"): it
+  reads "Mushroom caps can be walked through", and the stem, ring and
+  volva stay solid.
 - The chanterelle's false gills do not fork.
 - Fungi are not planted by the Landscape's Randomize (question 3.7.2 is
   still open).

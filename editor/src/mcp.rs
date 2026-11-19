@@ -1160,12 +1160,20 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
+            } else if let Some(ground) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
+                // (a landscape's ground in its new climate's colours, as the panel does it)
+                *paint = ground;
             } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
                 // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
                 *paint = own;
             }
             if let Some(to) = arguments.get("place") {
                 *place = placed(to)?;
+            }
+            // (a landscape's plants follow its Leaves tick, as they do in the panel: see `State::soften_plants`)
+            let (lawn, soft) = (*place, spec.grass.soft);
+            if spec.form == brickloft_core::spec::Form::Landscape && was.grass.soft != soft {
+                crate::state::State::soften(&mut forms, lawn, soft);
             }
             state.open(forms);
         }
@@ -1262,10 +1270,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 None | Some(Value::Null) => lawn.grass.landscape + 1,
                 Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
             };
-            let density = match arguments.get("foliage") {
-                None | Some(Value::Null) => lawn.grass.foliage as i64,
-                Some(given) => given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?,
+            // (one density given is every group's, as a lawn saved with one has it: see `land::Density`)
+            let given = match arguments.get("foliage") {
+                None | Some(Value::Null) => None,
+                Some(given) => Some(given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?),
             };
+            let density = given.unwrap_or(lawn.grass.foliage as i64);
             let facing = match arguments.get("facing") {
                 None | Some(Value::Null) => None,
                 Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
@@ -1275,6 +1285,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if let Some(facing) = facing {
                 state.spec.grass.facing = facing;
+            }
+            if let Some(all) = given {
+                let g = &mut state.spec.grass;
+                (g.bushes, g.flowers, g.fungi) = (all as i32, all as i32, all as i32);
             }
             let made = state.randomize_lawn(seed, density as i32)?;
             // (every plant is built before the workspace is told: Claude is given brick counts and boxes, which a plant still waiting has none of)
@@ -1525,6 +1539,45 @@ mod tests {
         }
     }
 
+    /// The user, 2026-11-19: "The grass is the same colour on every
+    /// climate. For example, climate desert should be sand. Tropical should
+    /// have darker grass." A landscape's ground follows its climate at once,
+    /// and back again; colours the user chose stay as they are; each
+    /// climate's ground differs from the others' and from the plants it
+    /// grows; and a lawn saved before climates opens in its own colours.
+    #[test]
+    fn a_landscapes_ground_takes_its_climates_colours() {
+        use brickloft_core::grass::land::{Climate, CLIMATES};
+        let sets = crate::paint::palettes("grass");
+        let mut state = State::new();
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap();
+        assert_eq!(state.paint.colours, sets[0]);
+        let line = |state: &State| state.forms()[0].0.grass;
+        for (climate, word) in CLIMATES.iter().copied().chain([(Climate::Temperate, "temperate")]) {
+            let mut grass = line(&state);
+            grass.climate = climate;
+            let text = brickloft_core::report::spec_text(&brickloft_core::spec::Spec { grass, ..state.forms()[0].0.clone() });
+            let value = text.lines().find_map(|line| line.strip_prefix("grass = ")).unwrap().to_string();
+            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
+            assert_eq!(state.paint.colours, sets[crate::paint::grass_set_of(climate)], "{word}");
+        }
+        // colours of the user's own, or another of grass's sets, are kept
+        for chosen in [sets[4].clone(), (0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>()] {
+            let paint = crate::paint::Paint { colours: chosen, ..state.paint.clone() };
+            assert!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).is_none());
+        }
+        // each climate's greens unlike another's, and unlike the leaves of the plants it grows (the second colour of each kind's first set)
+        let far = |a: [u8; 4], b: [u8; 4]| (0..3).map(|k| (a[k] as f64 - b[k] as f64).powi(2)).sum::<f64>().sqrt();
+        for (climate, kinds) in [(Climate::Mediterranean, &["cypress", "datepalm", "yucca", "agave", "pricklypear"][..]), (Climate::Desert, &["saguaro", "barrel", "pricklypear", "organpipe", "agave", "yucca", "aloe", "candelabra"][..]), (Climate::Tropical, &["palm", "datepalm", "aloe"][..])] {
+            let ground = &sets[crate::paint::grass_set_of(climate)];
+            assert!(far(ground[1], sets[0][1]) > 40.0, "{climate:?} is the lawn's green");
+            for kind in kinds {
+                let leaf = crate::paint::palettes(kind)[0][1];
+                assert!((1..=3).all(|k| far(ground[k], leaf) > 25.0), "a {kind} lost in the {climate:?} ground: {:?} on {:?}", leaf, &ground[1..4]);
+            }
+        }
+    }
+
     #[test]
     fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
         let mut state = State::new();
@@ -1537,10 +1590,11 @@ mod tests {
         let made = &said["landscape"];
         let plants = made["plants"].as_array().unwrap();
         assert!(made["seed"] == 7 && made["waterfall_height"].as_i64().is_some_and(|tall| tall >= 6) && made["ponds"].as_u64().is_some_and(|ponds| ponds >= 2) && plants.len() >= 4, "{made}");
-        assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 9.0)));
+        assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 6.0)));
         // every plant is in the workspace told, built: the lawn first, then a form for each
         let forms = said["forms"].as_array().unwrap();
-        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
+        // (a troop of fungi may be a few dozen bricks)
+        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 10)).count();
         // (its raised ponds on: the sixth of its own settings)
         let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
         assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
@@ -1843,7 +1897,7 @@ mod tests {
         let arch = state.forms().iter().position(|f| f.0.legs.is_some()).unwrap();
         apply(&mut state, "select_form", &json!({ "index": arch }), || 0.0).unwrap();
         state.refresh(|| 0.0);
-        let floor = crate::floor::legs_ground(&state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).collect::<Vec<_>>(), state.floor_gap);
+        let floor = crate::floor::legs_ground(&state.others.iter().map(|i| (&i.spec, i.place, i.bounds)).collect::<Vec<_>>(), state.floor_gap);
         assert_eq!(lowest(&state) as f64, floor, "the legs did not follow the floor down");
         assert!(floor < 0.0);
         // uneven: kept, told back, and built without legs

@@ -2678,7 +2678,7 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
     // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
     let lay = if grass {
         let lawn = spec.grass.clamped();
-        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot) }
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| lawn.protrude as f64 / 100.0) }
     } else {
         Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
     };
@@ -2752,22 +2752,6 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
     Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
-/// The floor a lawn lies on, as a cell's floor: the level its ground's
-/// heights are measured from, which its sloped edge comes down to and
-/// raised ground without the slope stands on. `None` for a spec that is
-/// no patch of grass.
-///
-/// For the editor, which draws its floor here under a lawn and not under
-/// its lowest brick (the user, 2026-11-18: "the edges of the Landscape are
-/// not flush with the lowest 'ground' level"). A pond is dug below this
-/// level, and its bed was the lowest brick. The ground's own `stand` is
-/// worked out the same way, from the first point snapped to the game's
-/// units, so the two agree without the ground being made.
-pub fn lawn_floor(spec: &Spec) -> Option<i32> {
-    (spec.form == Form::Landscape).then_some(())?;
-    Some(snap(spec.points.first()?.z).floor() as i32)
-}
-
 /// How high the ground of a patch of grass is at a place, over the floor
 /// it lies on: for whoever flattens it to the height it has somewhere.
 pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
@@ -2781,7 +2765,9 @@ pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
 fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64, most: i64) -> Result<(), BuildError> {
     let reach = (spread + height / 2.0) as i64 + 8;
     let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8], most)
+    // (a floating island's underside hangs as far again under it as its share of the narrower width says)
+    let hangs = lay.island.map_or(0, |share| (share * ((run.1 - run.0).truncate().min_element() + 2.0 * spread)) as i64);
+    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8 + hangs], most)
 }
 
 /// Whether a box of `sides` cells may be built under a limit of `most`

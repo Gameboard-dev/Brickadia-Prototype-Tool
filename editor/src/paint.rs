@@ -435,6 +435,31 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             // autumn: tawny and russet with some green left, and the reeds' heads dark; winter: frosted blades, pale sand and stones, the pond ice, and snow on the ledges
             &[[96, 72, 46], [176, 140, 62], [150, 96, 44], [134, 150, 72], [84, 58, 36], [72, 112, 150], [204, 184, 140], [128, 122, 114], [70, 52, 34], [122, 118, 112], [94, 90, 86], [148, 144, 136], [152, 134, 98], [236, 244, 248]],
             &[[120, 104, 88], [214, 226, 222], [168, 186, 180], [240, 246, 248], [150, 130, 96], [206, 228, 240], [226, 222, 208], [176, 178, 182], [94, 82, 70], [138, 142, 150], [106, 110, 120], [168, 172, 180], [244, 248, 250], [250, 252, 255]],
+            // The climates' own grounds (the user, 2026-11-19: "The grass is
+            // the same colour on every climate ... desert should be sand.
+            // Tropical should have darker grass."), each chosen against the
+            // plants that climate grows (`paint` sets of the kinds in
+            // `brickloft_core::grass::land::Climate`), so that none of them
+            // is lost in its ground:
+            // - Mediterranean: an olive, sun-yellowed green over a pale
+            //   brown soil, and limestone. Its yucca's leaves are a cooler
+            //   green (78, 128, 76), its agave's a grey-blue (112, 146,
+            //   150) and its cypress near black-green (38, 84, 54), all
+            //   bluer or darker than this yellow-olive (138, 146, 72).
+            // - Desert: sand, the blades as wind-blown sand in three tones
+            //   over sand-toned soil, and red-brown sandstone. Every cactus
+            //   is a green (saguaro 78, 122, 72; barrel 82, 124, 74; prickly
+            //   pear 104, 142, 74), which stands clear of tan (214, 184,
+            //   128) in hue as well as in lightness.
+            // - Tropical: a deep, dark green (28, 92, 32) over dark soil, a
+            //   teal pond and dark wet rock with moss on its ledges. Its
+            //   palms' fronds are lighter (58, 126, 56 to 112, 162, 64) and
+            //   stand above it; its aloe a pale grey-green (104, 146, 94).
+            //   Its lightest blade is held darker than the palms' darkest
+            //   frond, which a brighter tropical green was the same as.
+            &[[140, 108, 72], [138, 146, 72], [110, 118, 56], [170, 170, 96], [100, 80, 56], [60, 120, 170], [222, 204, 160], [150, 144, 132], [118, 90, 60], [184, 178, 164], [152, 146, 134], [208, 202, 188], [176, 170, 130], [236, 244, 248]],
+            &[[196, 160, 108], [214, 184, 128], [190, 156, 100], [230, 206, 150], [150, 118, 78], [70, 130, 170], [232, 212, 160], [160, 140, 110], [170, 128, 84], [176, 120, 80], [150, 96, 62], [198, 146, 100], [210, 170, 120], [240, 244, 244]],
+            &[[70, 50, 34], [28, 92, 32], [18, 70, 26], [34, 108, 30], [60, 46, 34], [40, 140, 160], [226, 210, 160], [110, 106, 98], [56, 40, 28], [104, 102, 96], [78, 78, 74], [130, 128, 120], [92, 120, 70], [236, 244, 248]],
         ],
         // hydrangeas: blue; pink; white; blue running to pink, as on middling ground
         "hydrangea" => &[
@@ -704,7 +729,7 @@ pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
         "hedge" => &["Box with red berries", "Dark yew", "Golden privet"],
         "peony" => &["Pink", "Deep red", "White", "Coral", "Blush"],
         "hydrangea" => &["Blue", "Pink", "White", "Blue to pink"],
-        "grass" => &["Lawn", "Meadow", "Dry", "Autumn", "Winter"],
+        "grass" => &["Lawn", "Meadow", "Dry", "Autumn", "Winter", "Mediterranean", "Desert", "Tropical"],
         "birch" => &["Summer", "Autumn gold", "Spring"],
         "willow" => &["Summer", "Spring gold", "Autumn"],
         "datepalm" => &["Date palm", "Dusty"],
@@ -774,6 +799,35 @@ pub fn furniture_paint(f: &brickloft_core::furniture::Furniture) -> Vec<Rgba> {
         _ => 0,
     };
     sets.swap_remove(picked)
+}
+
+/// Which of grass's sets of colours ([`palettes`]) a landscape's ground is
+/// in for its climate: the Lawn for the temperate, and each other climate's
+/// own.
+pub fn grass_set_of(climate: brickloft_core::grass::land::Climate) -> usize {
+    use brickloft_core::grass::land::Climate;
+    match climate {
+        Climate::Temperate => 0,
+        Climate::Mediterranean => 5,
+        Climate::Desert => 6,
+        Climate::Tropical => 7,
+    }
+}
+
+/// A landscape's colours when its climate goes from `was` to `now`: the new
+/// climate's ground, if its colours are still the ground of the climate it
+/// had; `None`, to keep them, if not.
+///
+/// Only then, because anything else is a choice the user made: one of
+/// grass's other sets (Autumn, Winter, which also freezes the pond), or
+/// colours of their own. Recolouring those on a change of climate would
+/// throw the choice away, where keeping them costs only a ground that does
+/// not follow the climate until the user picks the climate's set or changes
+/// the climate back. A lawn saved before there were climates is temperate
+/// and keeps the colours it was saved with.
+pub fn climate_colours(paint: &Paint, was: brickloft_core::grass::land::Climate, now: brickloft_core::grass::land::Climate) -> Option<Paint> {
+    let sets = palettes("grass");
+    (was != now && paint.mode == Mode::Pattern && paint.colours == sets[grass_set_of(was)]).then(|| Paint { colours: sets[grass_set_of(now)].clone(), ..paint.clone() })
 }
 
 /// The colours a mosaic of a style starts in.

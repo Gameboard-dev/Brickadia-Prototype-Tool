@@ -1618,6 +1618,40 @@ impl State {
         vec![MADE, (hash >> 32) as f64, (hash & 0xffff_ffff) as f64]
     }
 
+    /// Give every plant Randomize set on the lawn being edited, and that has
+    /// not been changed since, leaves walked through or not as the lawn's
+    /// **Leaves can be walked through in the game** says
+    /// (`brickloft_core::grass::Grass::soft`), each still marked as made,
+    /// so that the next Randomize still takes it away. A plant the user has
+    /// changed is the user's, and keeps its own tick. Returns how many were
+    /// changed. Nothing is built again: the tick changes what the game's
+    /// file says of a brick, not where any is.
+    pub fn soften_plants(&mut self) -> usize {
+        let (lawn, soft) = (self.place, self.spec.grass.soft);
+        let mut forms: Vec<(Spec, Paint, [i32; 3])> = self.others.iter().map(|other| (other.spec.clone(), other.paint.clone(), other.place)).collect();
+        let changed = State::soften(&mut forms, lawn, soft);
+        for (other, (spec, _, _)) in self.others.iter_mut().zip(forms) {
+            other.spec = spec;
+        }
+        if changed > 0 {
+            self.scene += 1;
+        }
+        changed
+    }
+
+    /// [`State::soften_plants`] over a list of forms as MCP has them: the
+    /// plants made for the lawn standing at `lawn` are given leaves walked
+    /// through if `soft`, and marked again.
+    pub fn soften(forms: &mut [(Spec, Paint, [i32; 3])], lawn: [i32; 3], soft: bool) -> usize {
+        let mut changed = 0;
+        for (spec, paint, place) in forms.iter_mut().filter(|(spec, paint, place)| spec.tube != soft && State::is_made(spec, paint, *place, lawn)) {
+            spec.tube = soft;
+            spec.weights = State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]));
+            changed += 1;
+        }
+        changed
+    }
+
     /// Whether a form is a plant Randomize set down that has not been changed since (see [`State::mark_of`]).
     fn is_made(spec: &Spec, paint: &Paint, place: [i32; 3], lawn: [i32; 3]) -> bool {
         spec.form == Form::Tree && spec.weights.first() == Some(&MADE) && spec.weights == State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]))
@@ -1723,22 +1757,31 @@ impl State {
         let ground = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())).ok_or("the lawn has no ground")?;
         let season = crate::paint::palettes("grass").iter().position(|colours| self.paint.mode == crate::paint::Mode::Pattern && self.paint.colours == *colours).unwrap_or(0);
         let mut plants = Vec::new();
-        for planted in land::planting(&ground, seed, density) {
-            // (no flowers under snow)
-            let flower = !matches!(planted.kind, brickloft_core::tree::Kind::Pine | brickloft_core::tree::Kind::ScotsPine | brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Birch | brickloft_core::tree::Kind::Willow | brickloft_core::tree::Kind::Cherry | brickloft_core::tree::Kind::Boxwood | brickloft_core::tree::Kind::Hydrangea);
-            if season == 4 && flower {
+        self.spec.grass.foliage = density.clamp(0, 100);
+        let climate = self.spec.grass.climate;
+        for planted in land::planting(&ground, seed, land::Density::of(&self.spec.grass), climate) {
+            // (no flowers or fungi under snow)
+            use brickloft_core::tree::Category;
+            if season == 4 && matches!(planted.kind.plant().category, Category::Flower | Category::Fungi) {
                 continue;
             }
             let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
+            // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech and a willow as full of leaf as they come, see `plant_form`)
+            if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow) {
+                spec.tree.fullness = planted.fullness;
+            }
+            (spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.count, planted.bend, planted.trunk);
             // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
             (spec.grid, spec.grid_at, spec.on_grid, spec.blend) = (self.spec.grid, self.spec.grid_at, self.spec.on_grid, Some(0.0));
-            let from_lawn = [2 * planted.cell[0], 2 * planted.cell[1], 2 * (planted.top - 1)];
+            // (its leaves walked through or not as the landscape says, see `Grass::soft`)
+            spec.tube = self.spec.grass.soft;
+            let from_lawn = [2 * planted.cell[0], 2 * planted.cell[1], 2 * (planted.top - 1 + planted.lift)];
             let place = [0, 1, 2].map(|k| lawn[k] + from_lawn[k]);
             spec.weights = State::mark_of(&spec, &paint, from_lawn);
             plants.push((planted.kind, place, planted.height, planted.spread));
             self.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
         }
-        (self.spec.grass.foliage, self.spec.grass.landscape) = (density.clamp(0, 100), seed);
+        self.spec.grass.landscape = seed;
         self.scene += 1;
         // (for Cancel while its plants are built: see `cancel`)
         self.randomized = Some(self.snapshot());
@@ -2985,7 +3028,7 @@ impl State {
     /// MCP's lawn has neither unless asked: see `mcp_tools.json`.
     pub fn usual_landscape(&mut self) {
         let s = &mut self.spec;
-        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, ..Default::default() };
+        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, rough: brickloft_core::grass::USUAL_ROUGH, river: brickloft_core::grass::RIVER.2, pond: brickloft_core::grass::RIVER.2, ..Default::default() };
         usual_sizes(Menu::Landscape, s, |_| false);
         // (the range a lawn's touch saved without one is given: what every form starts with)
         s.pull_reach = Spec::default().pull_reach;
@@ -3062,9 +3105,9 @@ impl State {
     /// them then (see `floor::legs_ground`).
     pub fn legs_ground(&self, skip: Option<usize>) -> f64 {
         let edited = self.spec.clone();
-        let mut forms: Vec<crate::floor::Placed> = self.others.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, item)| (&item.spec, item.place, item.bounds, &item.built.bricks[..])).collect();
+        let mut forms: Vec<crate::floor::Placed> = self.others.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, item)| (&item.spec, item.place, item.bounds)).collect();
         if skip.is_some() {
-            forms.push((&edited, self.place, self.bounds, &self.built.bricks[..]));
+            forms.push((&edited, self.place, self.bounds));
         }
         crate::floor::legs_ground(&forms, self.floor_gap)
     }
@@ -6019,7 +6062,10 @@ mod tests {
         assert_eq!((hi[0] - lo[0], hi[1] - lo[1], state.spec.grass.edge, state.spec.grass.slope), (145, 97, true, USUAL_SLOPE), "a new lawn from {lo:?} to {hi:?}");
         // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
         let middle = state.spec.points[1];
-        let hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
+        // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
+        let mut hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
+        assert_eq!(hill.grass.rough, brickloft_core::grass::USUAL_ROUGH);
+        hill.grass.rough = 0;
         let ground = brickloft_core::spec::lawn_ground(&hill).unwrap();
         let (lo, hi) = ground.cells();
         let mut cells = 0;
@@ -6055,6 +6101,27 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("{} plants were never built", state.owed());
+    }
+
+    #[test]
+    fn the_landscapes_leaves_tick_is_every_plant_it_sets() {
+        // (the user, 2026-11-19: one tick on the landscape for every plant it places, on to begin with)
+        let mut state = a_lawn();
+        assert!(state.spec.grass.soft);
+        state.randomize_lawn(3, 60).unwrap();
+        assert!(state.others.len() >= 8 && state.others.iter().all(|o| o.spec.tube), "a plant with solid leaves");
+        // a plant the user changes is the user's, and keeps its own tick
+        state.others[0].spec.tree.fullness += 1;
+        state.spec.grass.soft = false;
+        let changed = state.soften_plants();
+        assert_eq!(changed, state.others.len() - 1);
+        assert!(state.others[0].spec.tube && state.others[1..].iter().all(|o| !o.spec.tube));
+        // and the rest are still Randomize's: the next press takes them away and sets solid ones in their place
+        let lawn = state.place;
+        assert!(state.others[1..].iter().all(|o| State::is_made(&o.spec, &o.paint, o.place, lawn)));
+        let kept = state.others[0].spec.clone();
+        state.randomize_lawn(4, 60).unwrap();
+        assert!(state.others.iter().any(|o| o.spec == kept) && state.others.iter().filter(|o| o.spec != kept).all(|o| !o.spec.tube && State::is_made(&o.spec, &o.paint, o.place, lawn)));
     }
 
     #[test]
@@ -6097,10 +6164,16 @@ mod tests {
         // alike; before that it was a fixed 1,500 ms, which failed the same
         // way (2026-11-18).
         assert!(took < grown * 4, "the press took {took:?}, and its plants {grown:?} after it");
-        assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > 50 && o.bounds.is_some()));
+        // (a troop of fungi is a few dozen bricks, any other plant more)
+        let fungus = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Fungi;
+        assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else { 50 } && o.bounds.is_some()));
         let ground = brickloft_core::spec::lawn_ground(&Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, ..state.full_spec() }).unwrap();
         for other in &state.others {
             let (x, y, z) = ((other.place[0] - state.place[0]) / 2, (other.place[1] - state.place[1]) / 2, (other.place[2] - state.place[2]) / 2);
+            // (but a bracket fungus, which is up a tree's trunk: see `land::planting`)
+            if other.spec.tree.kind == brickloft_core::tree::Kind::Bracket {
+                continue;
+            }
             let place = ground.at(x, y).unwrap();
             assert!(place.covered && place.water.is_none() && place.cliff == 0 && z == place.top - 1, "a plant at {x}, {y}, {z} on {place:?}");
         }
@@ -6144,6 +6217,8 @@ mod tests {
         // (and it knows how it was made: its foliage, which landscape, and the way its fall faces, saved with it)
         assert_eq!((opened.spec.grass.foliage, opened.spec.grass.landscape, opened.spec.grass.facing), (60, 4, facing));
         opened.build_owed_now();
+        // (no plants: every group's density at 0, the trees' given with the press)
+        (opened.spec.grass.bushes, opened.spec.grass.flowers, opened.spec.grass.fungi) = (0, 0, 0);
         let last = opened.randomize_lawn(5, 0).unwrap();
         assert_eq!((last.replaced, last.plants.len(), opened.others.len()), (next.plants.len(), 0, 3));
         // not for a form that is no lawn, nor a lawn turned on its side

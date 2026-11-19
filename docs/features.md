@@ -186,8 +186,8 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 **Pillars to the ground** stands an arch on a pier under each foot. The
 piers always reach the floor the view draws, so they have no length to
 set: raise the arch and they grow. The floor they reach is the one under
-the other forms (a landscape's own ground, or the lowest brick of any
-other form, less **Floor below form**), or the world's 0 where there is
+the other forms (the lowest brick of any other form, a landscape's
+being the foot of its edge, less **Floor below form**), or the world's 0 where there is
 no other form. An arch whose feet are at different heights leans, and so
 does one on a grid tilted off level; for either the tick is greyed, with
 a line saying why. A form moved under an arch on legs, or taken away,
@@ -1112,8 +1112,10 @@ another. Each cap follows its mushroom's height. The dot sets how widely
 a troop spreads, and a troop too many for it spreads wider on its own, so
 How many works without the dot being moved. Each mushroom has its own
 stage, from a button to an old open cap, near its troop's, which the seed
-chooses. **Mushrooms can be walked through** writes them, stems and all,
-with collision off in the game. Each starts at about its
+chooses. **Mushroom caps can be walked through** writes their caps and
+gills with collision off in the game; their stems, rings and volvas stay
+solid, as a tree's trunk does (the user, 2026-11-19), and so does a
+bracket's stump. Each starts at about its
 real size beside a player, who is 25 microbricks tall, so a microbrick is
 about 7 cm: 6 to 8 microbricks tall, ankle to shin, with a cap 3 to 7
 across. That is about life size for a bracket, twice life for a fly
@@ -1231,9 +1233,13 @@ brush:
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
-  its margin. Set the water to 0 for a dry hollow. A patch with a pond
-  reaches below the floor it was laid on by the pond's depth, so raise it
-  or set it on ground that deep.
+  its margin. Set the water to 0 for a dry hollow. A hollow dug below the
+  lawn's level takes the landscape's edge down with it: the edge comes down
+  to the deepest bed, so that the lowest brick, which the game sets a build
+  on, is the edge's foot and nothing hangs above the ground. With the
+  edge sloped, the slope goes on past the outline as a skirt of grass
+  down to that depth; without it, the soil at the outline is a wall down
+  to it.
 - **Raised ponds, with streams and waterfalls** lets a hollow on raised
   ground hold water of its own. Raise a hill, lower a hollow into its
   top, and dig another hollow beside the hill: the hollow on the
@@ -1252,6 +1258,24 @@ brush:
   second it is grey rock in level beds with ledges: 52 and 68 degrees at
   1, 45 and 61 at 2, 36 and 53 at 3. The grass thins as the ground
   steepens. A new lawn starts at 2, and at 0 grass grows on any slope.
+- **Floating island** makes the landscape an island in the air: in place
+  of the slope at its edge, a rocky underside of lumps, ridges and one to
+  three hanging tips, interlocking where they meet, craggy all over, with
+  a band of soil under the grass and rock in level beds of three greys
+  below. The seed shapes it. **Protrusion**, 10% to 150%, sets how far it
+  hangs, as a share of the island's narrower width (50% to begin with).
+  The top is the lawn's own with no slope at its edge, and it floats on
+  purpose: its edge is not brought down to its lowest brick. The rock is
+  laid in beds that join into slabs, not a brick for each microbrick.
+- **Roughness**, 0 to 100%, makes raised and dug ground rough. Smooth, a
+  hill's flank steps down a microbrick at a time in an even staircase.
+  Rough, the flank is broken into terraces with steps of one to four
+  microbricks and treads of uneven widths, with lumps and dips on them,
+  all changing round the hill; the higher the setting, the more. Level
+  ground stays level, and cliffs stand where the brush made the ground
+  steep, as they do when smooth. It goes by the lawn's seed, so the same
+  seed is the same ground. A new lawn starts at 40%; one saved before the
+  setting opens at 0%, as it was.
 - **Slope down to the ground at the edges**, ticked for a new lawn,
   brings the ground down to the floor at the outline, so raised ground
   meets the world on a bank and does not stand on a wall of soil.
@@ -1271,19 +1295,52 @@ brush:
 - **Randomize** makes the lawn a landscape in one press. Its ground is
   sculpted afresh, in place of any touches it has: a table of rock with
   a pond on it and a waterfall over its side to a pond below, a river,
-  hills, mounds and two to six ponds as the patch has room for. Trees,
-  bushes and flowers are set where each belongs, as forms of their own
-  that you can pick, move, change or delete. **Foliage density** sets
-  how many, up to 40. Press again for another landscape: the last one's
+  hills, mounds and two to six ponds as the patch has room for. Plants
+  are set where each belongs, as forms of their own that you can pick,
+  move, change or delete. **Climate** chooses which: Temperate (broadleaf
+  trees and pines, boxwood and hydrangea, garden flowers, and fungi in the
+  shade of the trees they live with, with brackets on large trunks),
+  Mediterranean (cypress and date palm, yucca, agave, prickly pear),
+  Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
+  (coconut and date palms). The ground takes the climate's colours as
+  soon as it is chosen: sand over sand-toned soil and red sandstone in the
+  desert, a dry olive green and pale limestone by the Mediterranean, a
+  deep dark green in the tropics, and the Lawn colours in the temperate.
+  Only a ground in its old climate's colours changes; another of grass's
+  sets (Autumn, Winter) or colours of your own are kept, and a lawn saved
+  before there were climates opens as it was. Each climate's ground is
+  chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
+  clumps and short rows, flowers in drifts, each mostly of one kind with
+  the kinds that grow beside it among them. Each plant has its own seed,
+  size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
+  and **Fungi** set how thickly each group grows; a lawn saved with one
+  Foliage density gives it to all four. Up to 80 plants. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
   it all back. The plants appear one by one as they are built. **Another**
   beside the seed still changes the blades alone.
 - The waterfall faces the view: the first press takes the way the camera
   looks, to the nearest 5 degrees, and every later press keeps it, so
   another landscape is composed for the same view. The toast says which
-  way it faces. **Foliage density**, which landscape was made last and the
+  way it faces. The densities and climate, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
+- **River width** and **Pond size**, 50% to 300%, make the rivers and
+  streams wider and the ponds larger, 100% being the sizes they always
+  had. River width widens the streams that run from raised ponds at once,
+  and Randomize's river (its hollows wider and further apart, so they
+  still join into one water) at the next press. Pond size enlarges the
+  ponds Randomize digs: the waterfall's lower pond, the tarns on their
+  hills and the meres in the low ground, each wider and as deep as
+  before. The pond on the waterfall's table stays as it was, so that the
+  fall still has its lip. A new lawn starts at 150% each; one saved before
+  the settings opens at 100%.
+- **Leaves can be walked through in the game**, ticked for a new lawn,
+  is one tick for every plant Randomize sets on the landscape, apart from
+  each Plant form's own: their leaves, needles, petals and mushroom caps
+  are written with collision off, and their trunks, stems (a mushroom's
+  too) and stumps solid.
+  Changing it changes the plants Randomize set that you have not changed
+  since; a plant you have changed keeps its own tick.
 - Where the edge slopes, Randomize sets the pond on the table a bank's
   width in from the outline, and lowers the table to fit on a small lawn.
   A lawn needs an outline 36 microbricks across for a waterfall at 50%,
@@ -1308,7 +1365,8 @@ replaced.)
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** colours ticks it and any other set
 unticks it; grass also has an **Autumn** set. Each of grass's sets has
-fourteen colours: the soil, three greens, the bed of a pond, water, sand
+fourteen colours (and the Mediterranean, Desert and Tropical sets are the
+climates' grounds): the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
 ledges on the rock (snow in Winter) and the white water under a fall.
 
@@ -1861,10 +1919,9 @@ The camera is flown.
 | Shift held | fly faster |
 
 The rulers give the form's lengths in microbricks. The floor lies under
-the lowest form in the workspace: under a form's lowest brick, or for a
-landscape at its own ground, the level its edge slopes down to, and not
-at the bed of a pond dug below that. Over such a pond the floor is left
-open, so its water shows.
+the lowest brick of any form in the workspace. A landscape's lowest brick
+is the foot of its edge, which comes down as deep as its deepest pond, so
+the floor is where the game's ground would be under it.
 **Floor below form** lowers the floor so a form can be looked at from
 underneath. The floor is see-through from below, and lowering it changes
 no bricks.

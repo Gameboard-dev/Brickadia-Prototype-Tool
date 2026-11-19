@@ -287,12 +287,24 @@ impl Setting for Pot {
 /// fall faces in degrees, -1 for none yet), and whether its ground slopes
 /// down to the floor at its outline and how steeply, as a grade of 25 to
 /// 100. The last two were added on 2026-11-18, after the rest: a line
-/// written before them reads as sloping at the usual grade.
+/// written before them reads as sloping at the usual grade. Then how rough
+/// its ground is, 0 to 100 (2026-11-19), which a line written before it
+/// reads as 0, the smooth ground it had. Then how wide its rivers and
+/// streams are and how large Randomize's ponds, as percentages of what
+/// they were before there were settings (2026-11-19), 100 for a line
+/// written before them. Then whether the plants Randomize sets on it have
+/// leaves to walk through, on for a line written before it. Then its
+/// climate, by word, and how thickly it plants bushes, flowers and fungi:
+/// a line written before them is temperate and plants each group as
+/// thickly as its one density, which is now the trees'. Then whether it is
+/// a floating island, and how far its underside hangs as a percentage of
+/// its narrower width: no island for a line written before them.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
     fn start(_: &str, _: usize) -> Result<Grass, ReadError> {
-        Ok(Grass::default())
+        // (the three densities added after Foliage density as not given, so that `finish` can give them its value)
+        Ok(Grass { bushes: -1, flowers: -1, fungi: -1, ..Grass::default() })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         v.seed("seed", &mut self.seed)?;
@@ -308,10 +320,22 @@ impl Setting for Grass {
         v.seed("landscape", &mut self.landscape)?;
         v.whole("facing", &mut self.facing)?;
         v.flag("edge", &mut self.edge)?;
-        v.whole("slope", &mut self.slope)
+        v.whole("slope", &mut self.slope)?;
+        v.whole("rough", &mut self.rough)?;
+        v.whole("river", &mut self.river)?;
+        v.whole("pond", &mut self.pond)?;
+        v.flag("soft", &mut self.soft)?;
+        v.word("climate", &mut self.climate, &crate::grass::land::CLIMATES)?;
+        v.whole("bushes", &mut self.bushes)?;
+        v.whole("flowers", &mut self.flowers)?;
+        v.whole("fungi", &mut self.fungi)?;
+        v.flag("island", &mut self.island)?;
+        v.whole("protrude", &mut self.protrude)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
-        Ok(self.clamped())
+        // (a line written with one density for all its plants gives it to each group)
+        let given = |d: i32| if d < 0 { self.foliage } else { d };
+        Ok(Grass { bushes: given(self.bushes), flowers: given(self.flowers), fungi: given(self.fungi), ..self }.clamped())
     }
 }
 

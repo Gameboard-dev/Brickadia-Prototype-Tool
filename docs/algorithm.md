@@ -3106,6 +3106,97 @@ applied to them. What follows from that:
   on the soil of their own cell, so they follow the bank, and grow on it
   about as thickly as on level ground.
 
+##### The foot of the edge
+
+In the game a build rests on its lowest brick, which on a landscape with
+a pond was the pond's bed, below the level the edge slopes down to. The
+edge then hung above the ground by the pond's depth (the user,
+2026-11-19). So the edge comes down to the deepest ground: $`D`$, the
+depth under the lawn's level of the lowest the touches make any covered
+cell, in whole cells (`grass::deepest`). With the slope, the bank goes
+on past the outline as a skirt, $`h = \max(k\,d,\ -D)`$ for $`d < 0`$,
+covered out to where it reaches $`-D`$; without it, the soil of every
+cell at the outline is a wall down to $`-D`$. Nothing anywhere goes
+under that foot: a column reaching down to a lower neighbour, a rock's
+bed and a stream's bed are all held at it. The test
+`the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge` checks that the
+lowest brick is the foot and that every cell at the outline reaches it,
+on the lawns of the tests and five from Randomize, with the slope and
+without.
+
+The bank goes outside the outline and not inside, and the lawn is not
+lifted. Each of the three stands the lawn $`D`$ over the ground with a
+bank $`D/k`$ wide. Inside, the bank takes the lawn: a pond dug 12 deep at
+one in two took 24 cells off every side, ate into ponds near the
+outline and took the table from under Randomize's fall on most seeds.
+Lifting the lawn moves its surface, the plants on it and the forms
+beside it up by the depth of whatever was dug last. Outside, the lawn is
+the lawn it was, cell for cell, and the skirt round it grows. The
+skirt's cells have no water, sand or reeds, and their grass grows as on
+any slope. Digging deeper than the deepest so far changes the skirt
+all round, so that touch lays the whole lawn again where another lays
+the tiles it reaches.
+
+##### A floating island
+
+With **Floating island** ticked, the lawn has no slope at its edge and no
+foot: under its soil is rock down to an underside (`grass::underside`),
+how deep under the lawn's level at each cell being the deepest of a bowl,
+$`0.45\,D\,t^{0.7}`$ for $`t`$ the cell's distance inside the outline as a
+share of the greatest, and of several half-ellipsoids,
+$`d\sqrt{1 - r^2}`$: one to three narrow tips as deep as $`D`$ or nearly,
+half way in or more, and four to twelve lumps a quarter to a half of the
+width across and a third to two thirds of $`D`$ deep, two in five of them
+drawn out into ridges two or three times as long. $`D`$ is **Protrusion**
+times the island's narrower width. Where two overlap the deeper shows, so
+they interlock; noise on squares 5 and 11 across makes the faces craggy;
+and there are two cells of rock at least under the outline. All of it is
+from the seed and the outline, worked out once for an outline and kept.
+Each cell's rock goes down to that depth and at least four cells under
+its soil's top, in steps of two cells, and is laid as a band of soil and
+then rock in level beds three cells thick, each bed's grey by its height
+and the square of 16 cells it is in. Beds at the same heights join across
+cells into slabs (`pattern::joined`), so the rock is some tens of cells
+to a brick.
+
+##### Rough ground
+
+A brush's hill is a raised cosine, so its flank rises evenly and each
+cell of height is a step of nearly the same width all the way down: the
+"ugly 1x1x1 microbrick diagonal staircase" the user did not want
+(2026-11-19). **Roughness** $`r`$ (0 to 1) changes the touches' height
+$`h`$ at a place $`p`$ before anything else reads it
+(`grass::roughened`):
+
+```math
+h' = h + r\,m(h)\,\bigl(T(h, p) - h + a(h)\,\ell(p)\bigr)
+```
+
+$`T`$ is a terrace: the height is cut into steps $`s(p)`$ tall, 1.5 to 4
+cells, starting at a level $`o(p)`$, and each step is level for a share
+$`w(p)`$ of it (0.2 to 0.75) and rises over the rest on a smoothstep. The
+three change slowly over the ground (value noise on squares 23, 13 and 37
+cells across), so the terraces' edges wander round the hill and their
+steps and treads differ. $`\ell`$ is lumps and dips, noise on squares 9
+and 4 across, and $`a(h) = \min(0.4 + 0.08|h|, 1.5)`$ makes them larger on
+higher ground. $`m(h)`$ is 0 within half a cell of the lawn's level and 1
+from three cells up or down, eased between, so level ground is untouched
+and the shore of a pond stays where the water was found.
+
+A terrace is a function of the height, so ground that rose still rises:
+only the lumps make a hollow, and at a cell and a half at most they are
+far short of the four cells under its rim a raised pond needs. Octaves of
+noise over the whole lawn were the other way, and were not taken: they
+roughen ground the user left level, and give every hill the same grain.
+Each place's number comes from its place and the seed alone, so a touch
+works it out only for the cells it reaches, and kept with the touches'
+heights (`Made::rough`) it costs a touch nothing more. Everything reads
+the rough height (the soil, the water, the flood, the skirt's depth)
+except the cliffs, which go by the smooth one: the risers of a rough hill
+are steeper than its flank, and read as cliffs they made a band of bare
+soil round every hill. The bank at the edge is laid over the rough
+ground as over the smooth, so it is no steeper than its slope.
+
 ##### Cliffs
 
 <img src="images/plant-cliffs.png" width="640" alt="Three hills pushed up with the same brush to three heights: the lowest is grass thinning on its flanks, the middle one bare soil in two browns with a tuft or two, the tallest grey rock in level beds with ledges">
@@ -3281,7 +3372,10 @@ cells deep, out of sight. The channel is cut 2.8 under the water over a
 width of two cells, with banks that rise over the next cell and a half
 or more, and water lies within 1.7 of the stream's middle: three cells
 across. It was six, which the soil needed when it was balls on the 2.4
-grid and a narrower channel closed over.
+grid and a narrower channel closed over. **River width** multiplies the
+1.7, and the bed's flat middle and the reach of the stream's sand widen
+by as much (the user asked for wider streams, 2026-11-19); a new lawn
+starts at 150%, a stream five cells across.
 
 <img src="images/plant-waterfall.png" width="420" alt="A pond on a table of raised ground, a notch in the table's edge, a sheet of water down a grey rock face in level beds, and a pond at its foot"> <img src="images/plant-waterfall-side.png" width="420" alt="The same fall from the side: the water stands against the rock face from the lip to the foot">
 
@@ -3324,9 +3418,9 @@ order:
 |---|---|
 | A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
 | The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | hollows 9 in range every 5 cells along a winding line from the lower pond to the low edge |
+| A river | hollows $`9r`$ in range every $`5r`$ cells along a winding line from the lower pond to the low edge, $`r`$ being **River width** (1 at 100%) |
 | A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the low hollows by $`q`$, and a hill's hollow by $`q`$ up to 1.6, dug deeper by as much as its rim then stands lower on the hill, $`(1 - \cos(\pi f))/2`$ of the hill's height for a hollow $`f`$ of its range across; all are as deep below the lawn as before |
 | Mounds | one for every 6,000 cells, from 1 to 7 |
 
 Each hill, pond and mound is set at the place, of twelve tried, that is
@@ -3360,18 +3454,57 @@ the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. A tree within seven cells of
-water is a willow. On ground over half the lawn's greatest height it is
-a pine, a Scots pine or a birch. Elsewhere it is a birch or a cherry, an
-oak where the tree is 60 tall or more, and a beech from 85, because an
-oak or a beech smaller than that is a trunk with a few tufts of leaf. A
-tree is 0.3 to 0.5 of $`u`$ tall, between 40 and 130. Two trees stand at
-least 0.8 of their two spreads apart, so crowns overlap by a fifth at
-most. Bushes and flowers stand just outside a tree's crown, a third to a
-half and a sixth to a quarter of a middling tree's height. **Foliage
-density** at 100 tries a tree for every 1,400 cells. There are never
-more than 40 plants, nor more than 260,000 bricks as reckoned from each
-kind's usual count.
+the edge or within ten of falling water. Each **Climate** grows its own
+kinds and no others (the user, 2026-11-19):
+
+| Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |
+|---|---|---|---|---|
+| Temperate | birch, cherry, oak, beech; pine, Scots pine, birch; willow | boxwood, hydrangea | tulip, daffodil, daisy, peony, sunflower, petunia, bed | fly agaric, porcini, chanterelle, bracket |
+| Mediterranean | cypress, date palm; cypress; date palm | agave, yucca, prickly pear, boxwood | sunflower, daisy, petunia | none |
+| Desert | saguaro, Joshua tree (a yucca on a trunk), candelabra; saguaro, Joshua tree; Joshua tree | organ pipe, prickly pear, agave, yucca | barrel, aloe | none |
+| Tropical | coconut palm, date palm; coconut palm; coconut palm | hydrangea, aloe | petunia, sunflower | none |
+
+The Hedge plant is left out, since it is to become a texture, and so are
+the potted plants, the vine and the single flower head, which belong to
+a garden. "By water" is within seven cells of water and no more than three
+above it; "high ground" is over half the lawn's greatest height. An oak
+grows only where the tree is 60 tall or more and a beech from 85, a birch
+in its place below that, because an oak or a beech smaller than that is a
+trunk with a few tufts of leaf. A tree is 0.3 to 0.5 of $`u`$ tall,
+between 40 and 130 (a Joshua tree 30 to 60, a saguaro or candelabra to
+110). Two trees stand at least 0.8 of their two spreads apart, so crowns
+overlap by a fifth at most.
+
+Like grows by like. Seven tries in ten for a tree are beside a tree
+already there, 1.7 to 2.2 of its spread off, and take its kind nine times
+in ten where that kind grows there: groves. Otherwise a tree's kind is
+that of the square 80 cells across it stands in, three times in four,
+and any the fourth. Bushes stand in clumps of two to five and the
+boxwood and hydrangea in short rows of three to six one time in two,
+just outside a tree's crown; flowers in drifts of three to eight a
+little further out. A clump or drift takes the kind of the nearest of
+its group within 14 cells, or of its square 45 across, and one member in
+four is of the kind that grows with it (tulip and daffodil, daisy and
+peony, petunia and a bed, boxwood and hydrangea, sunflower and daisy;
+agave and yucca, barrel and prickly pear, and so on). A clump of one is
+taken up again. Fungi grow in troops of three to ten under the trees they
+live with, a third to three quarters of the way out under the crown:
+fly agaric under birch and pine, porcini under oak and beech,
+chanterelle under beech and pine. A bracket grows on the trunk of an
+oak, beech or willow 60 tall or more, four to twelve cells up, against
+the trunk's side, a cell off the wood by its kind's girth.
+
+Every plant's own numbers are drawn about its kind's: its seed, its
+height and spread, its fullness and bend fifteen either way and its
+count a quarter of its range either way; a yucca in the desert grows on
+a trunk, a Joshua tree. Bushes are a third to a half and flowers a sixth
+to a quarter of a middling tree's height. **Trees**, **Bushes**,
+**Flowers** and **Fungi** each set how thickly their group grows: at 100,
+a tree tried for every 1,400 cells, about as many bushes, half as many
+again flowers and two troops under each tree that has any. A lawn saved
+with one **Foliage density** gives it to all four. There are never more
+than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
+nor more than 260,000 bricks as reckoned from each kind's usual count.
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a
@@ -5955,8 +6088,8 @@ only make as steps. Both are refused, and the panel says why.
 
 **The ground.** `Legs::ground` is a height in the form's own cells, which
 the core takes as it is. The editor keeps it at the floor the view draws
-under the other forms: a landscape's own ground, or the lowest brick of
-any other form, less the floor's gap; or the world's 0 where there is no
+under the other forms: the lowest brick of any other form (a
+landscape's being the foot of its edge), less the floor's gap; or the world's 0 where there is no
 other form. The arch's own bricks are left out, or its feet would hold
 the floor at their own height and the legs would have no length; so are
 other arches on legs, each of which would otherwise hold the floor where

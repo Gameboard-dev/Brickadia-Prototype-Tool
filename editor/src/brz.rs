@@ -226,10 +226,14 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
         // A brick is of one part all through (see `tree::Model::colour`),
         // so none is half wood and half leaf.
         match (kind, plant.shade(middle)) {
-            // A mushroom walked through is walked through whole, stem and
-            // all (the user, 2026-11-19, whose tick for it says
-            // "Mushrooms can be walked through"); a bracket's stump stays solid.
-            (Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle, _) if soft => Stuff::Blade,
+            // A mushroom walked through is its cap, gills, warts and wool;
+            // its stem stays solid, ring and volva too, as a tree's trunk
+            // does (the user, 2026-11-19: "Mushroom stems remain
+            // collidable", where until then a mushroom was walked through
+            // whole). A bracket's stump is its trunk, and solid as ever.
+            // A chanterelle's stem is its pale part, running up into the
+            // funnel (see `tree::fungus::chanterelle`).
+            (Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle, tree::STAR) | (Kind::Chanterelle, tree::LEAF_LIGHT) => Stuff::Solid,
             (_, tree::TRUNK | tree::LIMB) => Stuff::Solid,
             // A dressed pine's decorations, by the part and not the colour. They are solid whether or not its needles are walked through: a bauble is a thing to bump into.
             (Kind::Pine, tree::STAR | tree::EXTRA | tree::BAUBLE_GOLD | tree::BAUBLE_PALE | tree::TINSEL) => Stuff::Metal,
@@ -736,6 +740,20 @@ mod tests {
         let read: Vec<Brick> = back.brick_chunk_index(1).unwrap().into_iter().flat_map(|chunk| back.brick_chunk_soa(1, chunk.index).unwrap().iter_bricks(chunk.index, data.clone()).map(|b| b.unwrap()).collect::<Vec<_>>()).collect();
         assert_eq!(read.iter().filter(|b| b.material == brdb::assets::materials::GLASS && b.collision.player && b.material_intensity == 3).count(), ice.len(), "the ice as the file has it");
 
+        // A troop of mushrooms walked through: caps and gills stop nothing of the player's, and every brick of stem (its trunk, or a chanterelle's pale part), ring and volva does; solid all through unless asked
+        for kind in [Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle] {
+            let troop = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 5.0, rise: Some(8.0), tree: Tree { count: 5, ..Tree::of(kind) }, ..Spec::default() };
+            let grown = build(&troop).unwrap();
+            let bricks: Vec<Painted> = grown.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
+            assert!(prefab(&bricks, &[(troop.clone(), Paint::default(), [0; 3])]).unwrap().bricks.iter().all(|b| b.collision.player), "{kind:?} not solid unticked");
+            let soft = prefab(&bricks, &[(Spec { tube: true, ..troop.clone() }, Paint::default(), [0; 3])]).unwrap();
+            let stem = |shade: u8| matches!(shade, TRUNK | brickloft_core::tree::STAR) || (kind == Kind::Chanterelle && shade == LEAF_LIGHT);
+            let stems = grown.shades.iter().filter(|s| stem(**s)).count();
+            assert!(stems > 0 && grown.shades.iter().any(|s| *s == LEAF), "{kind:?}: {stems} bricks of stem");
+            for (brick, shade) in soft.bricks.iter().zip(&grown.shades) {
+                assert_eq!(brick.collision.player, stem(*shade), "{kind:?}: a brick of colour {shade}");
+            }
+        }
         // A tree whose greenery is walked through: every brick of leaf stops nothing of the player's and every brick of trunk and limb does; solid all through unless asked.
         let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, rise: Some(56.0), tree: Tree::of(Kind::Oak), ..Spec::default() };
         let grown = build(&oak).unwrap();

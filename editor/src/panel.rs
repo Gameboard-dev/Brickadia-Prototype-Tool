@@ -1751,7 +1751,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         ui.label("The dot sets how widely they spread; a troop too many for it spreads wider.");
     }
     if fungus {
-        helped(ui, help("mushrooms_passable"), |ui| ui.checkbox(&mut s.tube, "Mushrooms can be walked through"));
+        helped(ui, help("mushrooms_passable"), |ui| ui.checkbox(&mut s.tube, "Mushroom caps can be walked through"));
     } else {
         helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
     }
@@ -2118,10 +2118,19 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut g.reeds, 0..=10).text("Reeds round the water")));
     helped(ui, help("grass_levels"), |ui| ui.checkbox(&mut g.raised, "Raised ponds, with streams and waterfalls"));
     helped(ui, help("grass_cliffs"), |ui| ui.add(Slider::new(&mut g.cliffs, 0..=MOST_CLIFFS).text("Cliffs")));
+    // (the user, 2026-11-19: a mound was an even staircase; rough, its flanks are terraces and lumps, see `brickloft_core::grass::roughened`)
+    helped(ui, help("grass_rough"), |ui| ui.add(Slider::new(&mut g.rough, 0..=100).suffix("%").text("Roughness")));
     // (the user's request of 2026-11-18: a landscape's edge sloped down to the ground, so that it does not hover; the slider only while it slopes, as it means nothing otherwise)
-    helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
-    if g.edge {
-        helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+    // (the user, 2026-11-19: a floating island, its underside of rock in place of the slope at its edge, and floating on purpose)
+    helped(ui, help("grass_island"), |ui| ui.checkbox(&mut g.island, "Floating island"));
+    if g.island {
+        let (least, most, _) = brickloft_core::grass::PROTRUDE;
+        helped(ui, help("grass_protrude"), |ui| ui.add(Slider::new(&mut g.protrude, least..=most).suffix("%").text("Protrusion")));
+    } else {
+        helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
+        if g.edge {
+            helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+        }
     }
     brush(ui, &mut state.brush, &mut state.touched, s, largest);
     let g = &mut s.grass;
@@ -2141,7 +2150,40 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // on meaning other blades on the same ground. Each press is the next
     // landscape, so pressing again is how to see another. How thickly it
     // plants and which landscape it made are saved with the lawn.
-    helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut state.spec.grass.foliage, 0..=100).suffix("%").text("Foliage density")));
+    // What it plants (the user, 2026-11-19): a climate, each with its own
+    // kinds, and how thickly each group grows, in place of one Foliage
+    // density, which a lawn saved with one gives all four.
+    let was = state.spec.grass.climate;
+    let mut climate = was;
+    helped(ui, help("grass_climate"), |ui| {
+        ComboBox::from_label("Climate").selected_text(climate.title()).show_ui(ui, |ui| {
+            for (each, _) in brickloft_core::grass::land::CLIMATES {
+                ui.selectable_value(&mut climate, each, each.title());
+            }
+        })
+    });
+    if climate != was {
+        // (its ground in the climate's colours at once, unless the user chose others: see `paint::climate_colours`)
+        if let Some(paint) = crate::paint::climate_colours(&state.paint, was, climate) {
+            state.paint = paint;
+        }
+        state.spec.grass.climate = climate;
+        state.scene += 1;
+    }
+    let g = &mut state.spec.grass;
+    helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut g.foliage, 0..=100).suffix("%").text("Trees")));
+    helped(ui, help("grass_bushes"), |ui| ui.add(Slider::new(&mut g.bushes, 0..=100).suffix("%").text("Bushes")));
+    helped(ui, help("grass_flowers"), |ui| ui.add(Slider::new(&mut g.flowers, 0..=100).suffix("%").text("Flowers")));
+    helped(ui, help("grass_fungi"), |ui| ui.add(Slider::new(&mut g.fungi, 0..=100).suffix("%").text("Fungi")));
+    // (the user, 2026-11-19: wider rivers and larger ponds. River width widens the streams of raised ponds at once, and Randomize's river when it next makes one)
+    let g = &mut state.spec.grass;
+    let (least, most, _) = brickloft_core::grass::RIVER;
+    helped(ui, help("grass_river"), |ui| ui.add(Slider::new(&mut g.river, least..=most).suffix("%").text("River width")));
+    helped(ui, help("grass_pond"), |ui| ui.add(Slider::new(&mut g.pond, least..=most).suffix("%").text("Pond size")));
+    // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
+    if helped(ui, help("grass_soft"), |ui| ui.checkbox(&mut g.soft, "Leaves can be walked through in the game")).changed() {
+        state.soften_plants();
+    }
     let mut pressed = false;
     ui.horizontal(|ui| {
         pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();
