@@ -61,6 +61,7 @@ Work done alongside the phases, at the user's request:
 | A landscape's own **Leaves can be walked through in the game** tick, on by default, set on every plant its Randomize places and followed by those not changed since (the user, 2026-11-19) | Done, on `land9` | |
 | Planting reworked: a Climate (Temperate, Mediterranean, Desert, Tropical), each with its own kinds; trees in groves, bushes in clumps and rows, flowers in drifts with their companions; fungi under the trees they live with and brackets on large trunks; a density per group; each plant's own numbers drawn within its kind's (the user, 2026-11-19) | Done, on `land9` | |
 | A Floating island mode: a rocky underside of lumps, ridges and hanging tips in place of the edge's slope, a Protrusion slider, rock in joined beds (the user, 2026-11-19) | Done, on `land9` | |
+| The ground in each climate's colours, at once when the Climate changes: sand for the desert, olive for the Mediterranean, dark green for the tropics, chosen against each climate's plants; a ground of the user's own colours kept (the user, 2026-11-19) | Done, on `land9` | |
 | A progress bar for every operation that may be slow (large builds, meshes, Randomize, paste, export, GIF), shown after about a quarter of a second, with Cancel where a job can stop safely, and progress readable over MCP (the user, 2026-11-18) | Done | 4b43979, 8835434, 12b914c |
 | Stained glass as a mode of the Glass texture, in place of the furniture window | Planned: mosaic in phase 7, subjects from prompts in phase 9 | see [glass.md](glass.md) |
 

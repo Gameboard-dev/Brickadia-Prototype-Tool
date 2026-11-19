@@ -340,7 +340,8 @@ and streams are and how large `randomize_lawn` digs its ponds, as
 percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
 starts); and 1 or 0 for the plants `randomize_lawn` sets having leaves
 to walk through (1 if not given); then its climate (`temperate`,
-`mediterranean`, `desert` or `tropical`) and how thickly it plants
+`mediterranean`, `desert` or `tropical`; a lawn in its old climate's colours
+takes the new one's ground at once) and how thickly it plants
 bushes, flowers and fungi (0 to 100, the foliage value, which is the
 trees', if not given); then 1 or 0 for a floating island (0 if not given)
 and how far its rocky underside hangs, 10 to 150 per cent of its

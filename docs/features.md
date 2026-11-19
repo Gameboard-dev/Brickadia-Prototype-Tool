@@ -1300,7 +1300,14 @@ brush:
   shade of the trees they live with, with brackets on large trunks),
   Mediterranean (cypress and date palm, yucca, agave, prickly pear),
   Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
-  (coconut and date palms). Like grows by like: trees in groves, bushes in
+  (coconut and date palms). The ground takes the climate's colours as
+  soon as it is chosen: sand over sand-toned soil and red sandstone in the
+  desert, a dry olive green and pale limestone by the Mediterranean, a
+  deep dark green in the tropics, and the Lawn colours in the temperate.
+  Only a ground in its old climate's colours changes; another of grass's
+  sets (Autumn, Winter) or colours of your own are kept, and a lawn saved
+  before there were climates opens as it was. Each climate's ground is
+  chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
   the kinds that grow beside it among them. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
@@ -1355,7 +1362,8 @@ replaced.)
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** colours ticks it and any other set
 unticks it; grass also has an **Autumn** set. Each of grass's sets has
-fourteen colours: the soil, three greens, the bed of a pond, water, sand
+fourteen colours (and the Mediterranean, Desert and Tropical sets are the
+climates' grounds): the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
 ledges on the rock (snow in Winter) and the white water under a fall.
 

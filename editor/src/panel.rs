@@ -2153,8 +2153,8 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // What it plants (the user, 2026-11-19): a climate, each with its own
     // kinds, and how thickly each group grows, in place of one Foliage
     // density, which a lawn saved with one gives all four.
-    let g = &mut state.spec.grass;
-    let mut climate = g.climate;
+    let was = state.spec.grass.climate;
+    let mut climate = was;
     helped(ui, help("grass_climate"), |ui| {
         ComboBox::from_label("Climate").selected_text(climate.title()).show_ui(ui, |ui| {
             for (each, _) in brickloft_core::grass::land::CLIMATES {
@@ -2162,7 +2162,15 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
             }
         })
     });
-    g.climate = climate;
+    if climate != was {
+        // (its ground in the climate's colours at once, unless the user chose others: see `paint::climate_colours`)
+        if let Some(paint) = crate::paint::climate_colours(&state.paint, was, climate) {
+            state.paint = paint;
+        }
+        state.spec.grass.climate = climate;
+        state.scene += 1;
+    }
+    let g = &mut state.spec.grass;
     helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut g.foliage, 0..=100).suffix("%").text("Trees")));
     helped(ui, help("grass_bushes"), |ui| ui.add(Slider::new(&mut g.bushes, 0..=100).suffix("%").text("Bushes")));
     helped(ui, help("grass_flowers"), |ui| ui.add(Slider::new(&mut g.flowers, 0..=100).suffix("%").text("Flowers")));

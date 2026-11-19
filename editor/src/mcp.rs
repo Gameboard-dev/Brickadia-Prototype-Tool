@@ -1160,6 +1160,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
+            } else if let Some(ground) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
+                // (a landscape's ground in its new climate's colours, as the panel does it)
+                *paint = ground;
             } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
                 // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
                 *paint = own;
@@ -1533,6 +1536,45 @@ mod tests {
             assert!(refused.contains("Potted category") && refused.contains("tree = potted"), "{kind}: {refused}");
             apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": kind } }), || 0.0).unwrap_or_else(|e| panic!("{kind}: {e}"));
             assert!(state.problem.is_none() && !state.built.bricks.is_empty(), "{kind}");
+        }
+    }
+
+    /// The user, 2026-11-19: "The grass is the same colour on every
+    /// climate. For example, climate desert should be sand. Tropical should
+    /// have darker grass." A landscape's ground follows its climate at once,
+    /// and back again; colours the user chose stay as they are; each
+    /// climate's ground differs from the others' and from the plants it
+    /// grows; and a lawn saved before climates opens in its own colours.
+    #[test]
+    fn a_landscapes_ground_takes_its_climates_colours() {
+        use brickloft_core::grass::land::{Climate, CLIMATES};
+        let sets = crate::paint::palettes("grass");
+        let mut state = State::new();
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap();
+        assert_eq!(state.paint.colours, sets[0]);
+        let line = |state: &State| state.forms()[0].0.grass;
+        for (climate, word) in CLIMATES.iter().copied().chain([(Climate::Temperate, "temperate")]) {
+            let mut grass = line(&state);
+            grass.climate = climate;
+            let text = brickloft_core::report::spec_text(&brickloft_core::spec::Spec { grass, ..state.forms()[0].0.clone() });
+            let value = text.lines().find_map(|line| line.strip_prefix("grass = ")).unwrap().to_string();
+            apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
+            assert_eq!(state.paint.colours, sets[crate::paint::grass_set_of(climate)], "{word}");
+        }
+        // colours of the user's own, or another of grass's sets, are kept
+        for chosen in [sets[4].clone(), (0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>()] {
+            let paint = crate::paint::Paint { colours: chosen, ..state.paint.clone() };
+            assert!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).is_none());
+        }
+        // each climate's greens unlike another's, and unlike the leaves of the plants it grows (the second colour of each kind's first set)
+        let far = |a: [u8; 4], b: [u8; 4]| (0..3).map(|k| (a[k] as f64 - b[k] as f64).powi(2)).sum::<f64>().sqrt();
+        for (climate, kinds) in [(Climate::Mediterranean, &["cypress", "datepalm", "yucca", "agave", "pricklypear"][..]), (Climate::Desert, &["saguaro", "barrel", "pricklypear", "organpipe", "agave", "yucca", "aloe", "candelabra"][..]), (Climate::Tropical, &["palm", "datepalm", "aloe"][..])] {
+            let ground = &sets[crate::paint::grass_set_of(climate)];
+            assert!(far(ground[1], sets[0][1]) > 40.0, "{climate:?} is the lawn's green");
+            for kind in kinds {
+                let leaf = crate::paint::palettes(kind)[0][1];
+                assert!((1..=3).all(|k| far(ground[k], leaf) > 25.0), "a {kind} lost in the {climate:?} ground: {:?} on {:?}", leaf, &ground[1..4]);
+            }
         }
     }
 

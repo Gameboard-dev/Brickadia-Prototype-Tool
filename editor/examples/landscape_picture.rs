@@ -67,6 +67,8 @@ fn main() {
     }
     state.load_spec(lawn);
     let sets = brickloft_editor::paint::palettes("grass");
+    // (a climate other than the temperate in its own ground's colours, as the panel puts it, unless a set is given)
+    let set = if set == 0 { brickloft_editor::paint::grass_set_of(state.spec.grass.climate) } else { set };
     state.paint.colours = sets[set.min(sets.len() - 1)].to_vec();
     state.refresh(|| 0.0);
     let made = state.randomize_lawn(seed, foliage).unwrap_or_else(|why| panic!("no landscape: {why}"));
