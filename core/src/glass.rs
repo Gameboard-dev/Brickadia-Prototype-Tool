@@ -79,7 +79,7 @@ use crate::sdf::{Fill, Region, Stroke};
 use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
-pub use stained::{Kind, Subject, KINDS, PICTURE_FROM, SUBJECTS};
+pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 /// How a form is glazed: the settings a form carries for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +149,12 @@ pub struct Glass {
     pub border: i32,
     /// Which pattern of pieces or which picture: Another moves it on.
     pub seed: u64,
+    /// How coloured pieces are laid out, random or in stripes (see
+    /// [`Pattern`]). Where Any is asked, the form's own: stripes on a band,
+    /// random pieces elsewhere (see [`pattern_used`]).
+    pub pattern: Pattern,
+    /// Which way stripes run (see [`Direction`]).
+    pub direction: Direction,
 }
 
 /// How a glazed form's frame is built.
@@ -241,7 +247,7 @@ impl Glass {
     /// two pieces (see [`stained::Picture::lead`]); six colours; and a border
     /// of 2, a narrow band that leaves the most of a small face to its
     /// picture.
-    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, bars: Bars::Blocks, floor: false, kind: Kind::Plain, subject: Subject::Any, piece: 8, lead: 1, colours: 6, border: 2, seed: 1 };
+    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, bars: Bars::Blocks, floor: false, kind: Kind::Plain, subject: Subject::Any, piece: 8, lead: 1, colours: 6, border: 2, seed: 1, pattern: Pattern::Random, direction: Direction::Along };
 
     /// Each setting brought within what it may be.
     pub fn clamped(self) -> Glass {
@@ -583,6 +589,34 @@ pub fn picture_fits(spec: &Spec) -> bool {
     glazed(spec) && across(spec, None).is_some_and(|a| a >= PICTURE_FROM)
 }
 
+/// Whether a glazed form is a band: an arch or a spline built as a band
+/// and not filled, a greenhouse or a curved wall, whose glass curves along
+/// its length.
+pub fn band(spec: &Spec) -> bool {
+    matches!(spec.form, Form::Arch(_) | Form::Spline | Form::Bezier) && !spec.fill && !spec.tube && !spec.hedged()
+}
+
+/// How a stained form's coloured pieces are laid out: as asked, or where
+/// Any is asked the form's own, stripes along a band's curve (the user,
+/// 2026-11-19: greenhouses and bands "start as Geometric, Striped, Along")
+/// and random pieces elsewhere, a dome's among them ("It looks good for
+/// spheres, particularly").
+pub fn pattern_used(spec: &Spec) -> Pattern {
+    match spec.glass {
+        Some(glass) if glass.subject != Subject::Any => glass.pattern,
+        _ if band(spec) => Pattern::Striped,
+        _ => Pattern::Random,
+    }
+}
+
+/// How a stained form starts when Stained Glass is chosen in the panel: a
+/// band in stripes along its curve, any other form as stained glass starts
+/// (Any, which on a dome is random pieces).
+pub fn stained_start(spec: &Spec, glass: Glass) -> Glass {
+    let glass = Glass { kind: Kind::Stained, ..glass };
+    if band(spec) { Glass { subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Along, ..glass } } else { glass }
+}
+
 /// What a stained form is built in, for the panel and MCP to say: the
 /// subject the seed chose where Any is asked, coloured pieces where the
 /// form has no face for a picture. `None` for a form not glazed or not
@@ -610,6 +644,11 @@ pub fn settle(spec: &mut Spec) -> Option<String> {
         spec.glass = None;
         let why = if spec.tube { "a round tube has no band or outline to glaze" } else { "its points do not lie in one plane along the grid, so it has no flat band or outline to glaze" };
         return Some(format!("A spline takes glass only lying flat: {why}. It is built without glass, and its Texture is set to none."));
+    }
+    // Diagonal stripes on a curve: Along, with a note (the user, 2026-11-19, decided against diagonal stripes on a curved form)
+    if glass.stained() && band(spec) && pattern_used(spec) == Pattern::Striped && glass.direction == Direction::Diagonal {
+        spec.glass = Some(Glass { direction: Direction::Along, ..glass });
+        return Some("Diagonal stripes are for a flat window: on a curve they would cross every ramp of its gentle slopes. This band is striped along its curve: Direction is set to Along.".to_string());
     }
     if !glass.stained() || !stained::PICTURES.contains(&glass.subject) {
         return None;
@@ -1092,12 +1131,21 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
             let (w, h) = (n[a], n[b]);
             let opening = (len[a] - 2 * edge).min(len[b] - 2 * edge);
             let subject = subject_for(glass, Some(opening));
-            if !stained::PICTURES.contains(&subject) {
+            let stripes = stripes_of(spec).filter(|_| subject == Subject::Geometric);
+            if !stained::PICTURES.contains(&subject) && stripes.is_none() {
                 return None;
             }
-            let inside = (0..w * h).map(|i| { let (u, v) = ((i % w) as i32, (i / w) as i32); u >= edge && v >= edge && u < len[a] - edge && v < len[b] - edge }).collect();
+            let inside: Vec<bool> = (0..w * h).map(|i| { let (u, v) = ((i % w) as i32, (i / w) as i32); u >= edge && v >= edge && u < len[a] - edge && v < len[b] - edge }).collect();
             let seed = stained::mix(glass.seed, (2 * k + side) as u64);
-            let picture = stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square }, seed, glass.piece, glass.border);
+            let picture = match stripes {
+                // (stripes across the face, counted from its middle across and its bottom up, as a window's are; each face its own order of colours)
+                Some(direction) => {
+                    let pitch = (glass.piece + glass.lead) as f64;
+                    let keys: Vec<Option<u64>> = (0..w * h).map(|i| inside[i].then(|| stained::stripe(DVec2::new((i % w) as f64 + 0.5 - w as f64 / 2.0, (i / w) as f64 + 0.5 - edge as f64), direction, pitch, seed) as u64)).collect();
+                    stained::Picture::of(w, h, &keys, |k| stained::stripe_colour(seed, k as i64, glass.colours))
+                }
+                None => stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square }, seed, glass.piece, glass.border),
+            };
             let lead = picture.lead(glass.lead);
             Some((picture, lead))
         })
@@ -1228,6 +1276,8 @@ fn plain(pane: bool) -> u8 {
 /// it would be in plain glass, frame or glass, before any colour is chosen.
 fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
     let stained = glass.stained();
+    // (stained: stripes along the curve, stripes across it, or random pieces; see `pattern_used`)
+    let striped = (stained && pattern_used(spec) == Pattern::Striped).then_some(glass.direction);
     let laid_as = if stained { glass.as_pieces(stained::ALONG_CURVE) } else { glass };
     let rail = laid_as.rail.max(CURVED_FRAME) as f64;
     let half_pane = (CURVED_PANE / 2.0).min(stroke.half());
@@ -1240,7 +1290,17 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
     }
     let length = along.last().copied().unwrap_or(0.0);
     // the purlins' middles; one bar the whole length where no pane fits between the feet
-    let purlins = if length >= 2.0 * rail + 1.0 { middles(length, rail, laid_as.height as f64) } else { Vec::new() };
+    let purlins = if length < 2.0 * rail + 1.0 {
+        Vec::new()
+    } else {
+        match striped {
+            // (stripes along the curve: no lead across it but at the feet)
+            Some(Direction::Along | Direction::Diagonal) => vec![rail / 2.0, length - rail / 2.0],
+            // (stripes across the curve: lead a piece apart round it)
+            Some(Direction::Across) => middles(length, rail, glass.piece as f64),
+            None => middles(length, rail, laid_as.height as f64),
+        }
+    };
     // how far along the band a place is, `None` off its ends
     let at = |p: DVec3| {
         let hit = stroke.nearest(p);
@@ -1252,7 +1312,11 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
         }
         at(p).map_or(f64::INFINITY, |s| from_nearest(&purlins, s) - rail / 2.0)
     };
-    let ribs = bars(flat.depth, laid_as.post, laid_as.width, laid_as.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width, laid_as.least()));
+    let ribs = match striped {
+        // (stripes across the curve: lead along the depth only at its two ends)
+        Some(Direction::Across) => (0..flat.depth.max(0)).map(|w| w < laid_as.post || w >= flat.depth - laid_as.post).collect(),
+        _ => bars(flat.depth, laid_as.post, laid_as.width, laid_as.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width, laid_as.least())),
+    };
     // (the arch's whole outline: its band, run on down its piers, and the rectangles that square it above them; see `spec::legs`)
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y));
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
@@ -1267,7 +1331,13 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
         if ribs[w] {
             return rib.map(|c| (c, FRAME));
         }
-        inner.map(|(c, pane)| (c, if pane { stained::piece_colour(glass.seed, purlin << 20 | between_ribs[w], glass.colours) } else { FRAME }))
+        // (a piece's colour: by its place between the purlins and the ribs, or a stripe's by its place along whichever runs across it)
+        let colour = match striped {
+            Some(Direction::Across) => stained::stripe_colour(glass.seed, *purlin as i64, glass.colours),
+            Some(_) => stained::stripe_colour(glass.seed, between_ribs[w] as i64, glass.colours),
+            None => stained::piece_colour(glass.seed, purlin << 20 | between_ribs[w], glass.colours),
+        };
+        inner.map(|(c, pane)| (c, if pane { colour } else { FRAME }))
     })
 }
 
@@ -1383,7 +1453,7 @@ fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, 
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, flat, subject, stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
+            stained_roles(glass, flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
@@ -1396,6 +1466,12 @@ fn quarry(p: DVec3, middle: f64, bottom: f64, pitch: f64) -> u64 {
     let column = ((p.x - middle) / pitch + 0.5).floor() as i64 + 4096;
     let row = ((p.y - bottom) / pitch).floor() as i64 + 4096;
     (column as u64) << 32 | row as u64
+}
+
+/// The direction a stained form's stripes run, where it is striped.
+fn stripes_of(spec: &Spec) -> Option<Direction> {
+    let glass = spec.glass.filter(Glass::stained)?;
+    (pattern_used(spec) == Pattern::Striped).then_some(glass.direction)
 }
 
 /// A quarry's key (its column counted from the middle, and its row, each
@@ -1440,13 +1516,24 @@ fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, 
 /// each of its pieces. A picture is drawn by [`stained::paint`]; coloured
 /// pieces are the patches of one `key` (from a cell's middle), each
 /// coloured `colour` of its key.
-fn stained_roles(glass: Glass, flat: Flat, subject: Subject, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> Vec<u8> {
+///
+/// Striped (`stripes`, its direction), the pieces are stripes a piece and a
+/// lead apart, counted from the middle of the outline's box across and from
+/// its bottom up (see [`stained::stripe`]), each its colour of the seed's
+/// order, and `key` and `colour` are not asked.
+fn stained_roles(glass: Glass, flat: Flat, subject: Subject, stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> Vec<u8> {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     let picture = if stained::PICTURES.contains(&subject) {
         stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside, outline }, glass.seed, glass.piece, glass.border)
+    } else if let Some(direction) = stripes {
+        // (from the middle of the box across, and from its bottom, inside the cell of room `spec::planar` leaves)
+        let origin = DVec2::new((flat.min[0] + flat.max[0]) as f64 / 2.0, (flat.min[1] + 1) as f64);
+        let pitch = (glass.piece + glass.lead) as f64;
+        let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| { let m = middle(i); stained::stripe(DVec2::new(m.x, m.y) - origin, direction, pitch, glass.seed) as u64 })).collect();
+        stained::Picture::of(nu, nv, &keys, |k| stained::stripe_colour(glass.seed, k as i64, glass.colours))
     } else {
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| key(middle(i)))).collect();
         stained::Picture::of(nu, nv, &keys, colour)
@@ -1601,7 +1688,7 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat, f
             // (each ring in two colours in turn round it, and the boss and the rings in colours counted on from one the seed chooses, so that no two next to each other are alike while there are three colours or more)
             let first = stained::mix(glass.seed, 0x705e);
             let colour = |k: u64| 1 + ((first + ((k >> 32) << 1 | (k & 1))) % glass.colours as u64) as u8;
-            stained_roles(glass, flat, subject, stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
+            stained_roles(glass, flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
@@ -1641,7 +1728,7 @@ fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat: Flat, face
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, flat, subject, stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
+            stained_roles(glass, flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
@@ -1757,7 +1844,7 @@ fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
         }
     }
     if glass.stained() {
-        colour_panes(&mut laid, glass);
+        colour_panes(&mut laid, glass, pattern_used(spec) == Pattern::Striped);
     }
     Some(laid)
 }
@@ -1770,20 +1857,29 @@ fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
 /// at least [`CURVED_FRAME`] wide, so no two panes are joined face to face.
 /// One flood over the glass cells, so a dome of ten thousand bricks takes
 /// a few milliseconds more.
-fn colour_panes(laid: &mut Laid, glass: Glass) {
+///
+/// `striped`, the panes are coloured in rings by height: each pane by the
+/// height of its middle, in bands a pane and a bar tall, each band its
+/// colour of the seed's order (see [`stained::stripe_colour`]). Whole panes
+/// coloured, so the dome's frame and panes are its plain ones still. Its
+/// Direction is not read: on a dome stripes are rings, as the bands of a
+/// geodesic dome's courses run.
+fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
     let n = laid.n;
     let strides = [1, n[0], n[0] * n[1]];
     let mut done = vec![false; laid.shape.len()];
     let mut stack = Vec::new();
+    let pitch = (glass.width + glass.post.max(CURVED_FRAME)) as f64;
     for start in 0..laid.shape.len() {
         if done[start] || laid.part[start] != PANE || laid.shape[start] == 0 {
             continue;
         }
-        let colour = stained::piece_colour(glass.seed, start as u64, glass.colours);
+        // (the pane's cells first, to colour it by the height of its middle where striped)
+        let mut pane = Vec::new();
         done[start] = true;
         stack.push(start);
         while let Some(i) = stack.pop() {
-            laid.part[i] = colour;
+            pane.push(i);
             let at = [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
             for k in 0..3 {
                 for (ok, j) in [(at[k] > 0, i.wrapping_sub(strides[k])), (at[k] + 1 < n[k], i + strides[k])] {
@@ -1793,6 +1889,15 @@ fn colour_panes(laid: &mut Laid, glass: Glass) {
                     }
                 }
             }
+        }
+        let colour = if striped {
+            let height = pane.iter().map(|i| (i / (n[0] * n[1])) as f64 + 0.5).sum::<f64>() / pane.len() as f64;
+            stained::stripe_colour(glass.seed, (height / pitch).floor() as i64, glass.colours)
+        } else {
+            stained::piece_colour(glass.seed, start as u64, glass.colours)
+        };
+        for i in pane {
+            laid.part[i] = colour;
         }
     }
 }

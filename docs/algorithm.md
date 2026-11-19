@@ -6131,7 +6131,7 @@ What the map holds depends on the face.
 |---|---|
 | a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | the Floral picture, a rose window, or for Any the rose or coloured pieces as the seed chooses |
 | a smaller flat face, or Geometric asked | coloured pieces: a round window's rings and spokes about a boss, each ring in two colours in turn; a box's square quarries; a grid of quarries in an arched window or an outline, coloured as their own mirror image |
-| a band: a greenhouse's roof, a spline's | pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
+| a band: a greenhouse's roof, a spline's | stripes along the curve (ribs a piece apart along the depth, lead across the curve only at the feet) or across it (purlins a piece apart round the curve, ribs only at the two ends); or random pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
 | a sphere or a dome | the plain geodesic panes, each one colour |
 
 **Why 24.** At 24 across a rose has four to six petals of 4 or 5 cells
@@ -6141,6 +6141,37 @@ a petal would be a cell or two. The old plan's tiers were one colour a pane unde
 across and a subject from about 24; here every face under 24 is coloured
 pieces, which at 12 and under is a few pieces each of one colour, the
 first tier. A round window of radius 12 is just large enough.
+
+**Stripes.** Under Geometric, the pieces may be stripes. On a flat face
+each cell's stripe is counted from the middle of the face across and from
+its bottom up, `piece + lead` apart measured across the stripes
+(`stained::stripe`): upright stripes by the first, level ones by the
+second, diagonal ones by their sum over the square root of two, at a
+slant the seed chooses. The stripes are pieces of the map like any
+others, so the lead runs between them by the same rule, and a lead of 1
+parts two diagonal stripes as it parts any two pieces. On a band the
+stripes are laid with the band's own bars: along the curve, the ribs a
+piece apart along the depth are the lead, and across the curve only the
+feet; across it, purlins a piece apart round the curve, and ribs only at
+the two ends. Stripes across a greenhouse's curve are then its plain
+glass with panes a piece tall and wider than the depth, brick for brick,
+and the test `a_greenhouse_striped_across_is_the_plain_one_brick_for_brick`
+holds it so. A diagonal stripe on a band would cross the run of every
+ramp on the curve's gentle slopes; the user decided against it
+(2026-11-19), and a band asked for one is striped along its curve, with a
+note. On a dome the panes are coloured by the height of their middles, in
+bands a pane and a bar tall: rings of whole panes, so the dome is its
+plain frame and panes still.
+
+The stripes' colours (`stained::stripe_colour`) are taken in runs as long
+as the set: each run is every colour once, shuffled from the seed and the
+run's number, and where a run would begin with the colour the last ended
+on, its first two are swapped. So every colour is used, no two
+neighbouring stripes are alike, and with three colours or more there is
+no period (with two, the only such order is the two in turn). Any stripe's
+colour is worked out from its number alone, a shuffle of at most eight,
+so a stripe is the same colour wherever it is asked for, with no table
+of stripes kept.
 
 **Why bands and domes have no picture.** A band's surface curves along
 its length. A picture there has edges at every angle across the curve,

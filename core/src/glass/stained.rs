@@ -82,6 +82,111 @@ pub const SUBJECTS: [(Subject, &str); 3] = [(Subject::Any, "any"), (Subject::Flo
 /// The subjects that are pictures, drawn on a face large enough for one.
 pub const PICTURES: [Subject; 1] = [Subject::Floral];
 
+/// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
+/// asked for stripes beside the random pieces, as a choice under Geometric
+/// and not a subject of its own (2026-11-19: "We should still maintain the
+/// random variant as well. It looks good for spheres, particularly").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pattern {
+    /// Pieces each of a colour drawn from the seed: a round window's rings
+    /// and spokes, a box's square quarries, a grid of quarries in a window,
+    /// long pieces along a curve, a dome's panes.
+    Random,
+    /// Stripes of colour with lead between them, running as [`Direction`]
+    /// says, a piece wide, their colours in an order drawn from the seed
+    /// (see [`stripe_colour`]). On a dome, its panes in rings by height. The
+    /// user asked for it on seeing the stained greenhouse: "the
+    /// 'greenhouse-stained' would look better striped (in either of two
+    /// directions) than random".
+    Striped,
+}
+
+/// The save words of the patterns.
+pub const PATTERNS: [(Pattern, &str); 2] = [(Pattern::Random, "random"), (Pattern::Striped, "striped")];
+
+/// Which way stripes run.
+///
+/// On a band (a greenhouse's roof, a spline's) the two the user asked for
+/// are the band's own: along its curve, each stripe a band of one colour
+/// following the curve as a rib does, or across it, each stripe running
+/// straight along the depth with the colour changing round the curve. On a
+/// flat window there is no curve to follow, and the two are upright and
+/// level, the two directions a window's own frame runs (its jambs and its
+/// sill), so a stripe never meets the frame at a slant and leaves a sliver:
+/// Along is upright and Across level, upright stripes being the lancet's
+/// usual direction. Diagonal, which the user asked for after (2026-11-19:
+/// "Could stripes also work diagonally as well?"), is at 45 degrees, on a
+/// flat window alone: the user decided against it on a curve (2026-11-19),
+/// where a stripe at a slant would cross the run of every ramp on the
+/// curve's gentle slopes, and a band asked for it is striped Along (see
+/// `glass::settle`). Whether it slants to the left or the right is the
+/// seed's, since neither reads better and Another then shows the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Along,
+    Across,
+    Diagonal,
+}
+
+/// The save words of the directions.
+pub const DIRECTIONS: [(Direction, &str); 3] = [(Direction::Along, "along"), (Direction::Across, "across"), (Direction::Diagonal, "diagonal")];
+
+/// The slant of diagonal stripes, 1 or -1, from the seed (see [`Direction`]).
+pub fn slant(seed: u64) -> f64 {
+    if mix(seed, 0x51a7) % 2 == 0 { 1.0 } else { -1.0 }
+}
+
+/// The colour of stripe `k` (any whole number, so that stripes may be
+/// counted out from a middle both ways), one of the first `colours` of the
+/// stained set (the user, 2026-11-19: "when we add more colours, the
+/// stripes use them in a non-repeating sequence").
+///
+/// The stripes are taken in runs as long as the set, and each run is every
+/// colour once, in an order shuffled from the seed and the run's number:
+/// so every colour is used in every run, more colours give more variety,
+/// and since each run is shuffled afresh there is no fixed cycle to see.
+/// Where a run would begin with the colour the last ended on, its first two
+/// are swapped, so no two stripes side by side are alike. With two colours
+/// the only such order is the two in turn; with three or more it has no
+/// period. A shuffle of at most eight, a few dozen operations a stripe, is
+/// cheaper than keeping a table of every stripe's colour, and the same
+/// stripe always comes out the same wherever it is asked for.
+pub fn stripe_colour(seed: u64, k: i64, colours: i32) -> u8 {
+    let n = colours.clamp(LEAST_COLOURS, MOST_COLOURS) as i64;
+    if n == 2 {
+        return 1 + ((k + (mix(seed, 0x2c01) % 2) as i64).rem_euclid(2)) as u8;
+    }
+    // (a run's own shuffle, before its first two are swapped)
+    let shuffled = |run: i64| {
+        let mut order: Vec<u8> = (0..n as u8).collect();
+        for i in (1..n as usize).rev() {
+            let j = (mix(seed ^ 0x5717_1ed0, (run as u64).wrapping_mul(16) + i as u64) % (i as u64 + 1)) as usize;
+            order.swap(i, j);
+        }
+        order
+    };
+    let run = k.div_euclid(n);
+    let mut order = shuffled(run);
+    // (the last of the run before is its shuffle's own last, which the swap of a first two never moves when there are three or more)
+    if order[0] == shuffled(run - 1)[n as usize - 1] {
+        order.swap(0, 1);
+    }
+    1 + order[k.rem_euclid(n) as usize]
+}
+
+/// Which stripe a place in a flat window is in: `at` measured from the
+/// middle of the window's width and from its bottom, the stripes `pitch`
+/// apart measured across them, the upright ones counted out from the
+/// middle so that a window is striped as its own mirror image.
+pub fn stripe(at: DVec2, direction: Direction, pitch: f64, seed: u64) -> i64 {
+    match direction {
+        Direction::Along => (at.x / pitch + 0.5).floor() as i64,
+        Direction::Across => (at.y / pitch).floor() as i64,
+        // (across a line at 45 degrees, the distance is the sum over the square root of two)
+        Direction::Diagonal => ((at.x + slant(seed) * at.y) / (pitch * std::f64::consts::SQRT_2)).floor() as i64,
+    }
+}
+
 /// How many microbricks across, in its shorter direction, a face must be
 /// to carry a picture. At 24 a rose has four to six petals of 4 or 5 cells
 /// each round a gold middle of 6, about the least that still reads as a
@@ -592,6 +697,33 @@ mod tests {
                     assert!(leaded * 5 <= inside * 2, "{subject:?}: {leaded} of {inside} cells are lead");
                 }
             }
+        }
+    }
+
+    /// Stripes never put one colour on two neighbouring stripes, use every
+    /// colour of the set once there are as many stripes as colours, and,
+    /// with three colours or more, repeat with no period (the user,
+    /// 2026-11-19: "a non-repeating sequence"); another seed is another
+    /// order.
+    #[test]
+    fn stripes_use_every_colour_in_no_fixed_order() {
+        for colours in LEAST_COLOURS..=MOST_COLOURS {
+            for seed in 1..6u64 {
+                let order: Vec<u8> = (-40..200).map(|k| stripe_colour(seed, k, colours)).collect();
+                assert!(order.windows(2).all(|w| w[0] != w[1]), "{colours} colours, seed {seed}: two stripes alike side by side: {order:?}");
+                assert!(order.iter().all(|c| (1..=colours as u8).contains(c)));
+                for start in [0, 40, 77] {
+                    let seen: std::collections::HashSet<u8> = order[start..start + 2 * colours as usize].iter().copied().collect();
+                    assert_eq!(seen.len(), colours as usize, "{colours} colours, seed {seed}: not every colour in {} stripes", 2 * colours);
+                }
+                if colours >= 3 {
+                    for period in 1..=3 * colours as usize {
+                        assert!((0..order.len() - period).any(|k| order[k] != order[k + period]), "{colours} colours, seed {seed}: the stripes repeat every {period}");
+                    }
+                }
+            }
+            let orders: std::collections::HashSet<Vec<u8>> = (1..6u64).map(|seed| (0..24).map(|k| stripe_colour(seed, k, colours)).collect()).collect();
+            assert!(orders.len() > 1, "{colours} colours: every seed the same order");
         }
     }
 

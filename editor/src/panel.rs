@@ -1104,6 +1104,9 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         let subject_used = brickloft_core::glass::subject_used(&state.spec);
         let pictures = brickloft_core::glass::takes_pictures(&state.spec);
         let pictures_room = brickloft_core::glass::picture_fits(&state.spec);
+        // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
+        let band = brickloft_core::glass::band(&state.spec);
+        let pattern_used = brickloft_core::glass::pattern_used(&state.spec);
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
     // One pattern in place of solid brick, or none: see
@@ -1253,7 +1256,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(s);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
-        use brickloft_core::glass::{Bars, Kind, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
+        use brickloft_core::glass::{Bars, Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
         if held {
             let what = if boxed { "A glazed wall" } else { "A window" };
             told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
@@ -1270,6 +1273,12 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             })
             .response
         });
+        // Chosen now, a band starts striped along its curve (the user,
+        // 2026-11-19: greenhouses and bands "start as Geometric, Striped,
+        // Along"); see `brickloft_core::glass::stained_start`.
+        if glass.stained() && glass_was.is_some_and(|g| !g.stained()) && band {
+            (glass.subject, glass.pattern, glass.direction) = (Subject::Geometric, Pattern::Striped, Direction::Along);
+        }
         let stained = glass.stained();
         // The plain kind's panes and bars; a stained dome keeps them, since
         // it is the plain dome's frame and panes with each pane coloured.
@@ -1318,8 +1327,47 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     };
                 }
             } else {
-                let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces, laid along the curve so that it stays smooth." };
+                let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces: a picture would cut across the curve." };
                 told(ui.label(what), help("glass_subject"));
+            }
+            // How coloured pieces are laid out, under Geometric (the user,
+            // 2026-11-19): random, or in stripes. Shown as what is built;
+            // chosen while Any is asked, it makes the subject Geometric, as
+            // otherwise the choice would change nothing.
+            if subject_used == Some(Subject::Geometric) {
+                let named = |pattern: Pattern| if pattern == Pattern::Striped { "Striped" } else { "Random" };
+                let mut pattern = pattern_used;
+                helped(ui, help("glass_pattern"), |ui| {
+                    ComboBox::from_label("Pattern").selected_text(named(pattern)).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut pattern, Pattern::Random, named(Pattern::Random));
+                        ui.selectable_value(&mut pattern, Pattern::Striped, named(Pattern::Striped));
+                    })
+                    .response
+                });
+                if pattern != pattern_used {
+                    (glass.subject, glass.pattern) = (Subject::Geometric, pattern);
+                }
+                // Which way the stripes run: along or across a band's curve,
+                // or upright, level or diagonal on a flat window. A dome's
+                // stripes are rings by height, and have no direction; and a
+                // curve has no diagonal (the user, 2026-11-19).
+                if pattern == Pattern::Striped && !ball {
+                    let named = |direction: Direction| match (direction, band) {
+                        (Direction::Along, true) => "Along the curve",
+                        (Direction::Across, true) => "Across the curve",
+                        (Direction::Along, false) => "Upright",
+                        (Direction::Across, false) => "Level",
+                        (Direction::Diagonal, _) => "Diagonal",
+                    };
+                    helped(ui, help("glass_direction"), |ui| {
+                        ComboBox::from_label("Direction").selected_text(named(glass.direction)).show_ui(ui, |ui| {
+                            for direction in [Direction::Along, Direction::Across, Direction::Diagonal].into_iter().filter(|d| !band || *d != Direction::Diagonal) {
+                                ui.selectable_value(&mut glass.direction, direction, named(direction));
+                            }
+                        })
+                        .response
+                    });
+                }
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
             if !ball {

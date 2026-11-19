@@ -646,9 +646,11 @@ is the space between two rails.
 | `colours` | how many of the stained colours coloured pieces are drawn from, 2 to 8 (a picture colours each part by what it is) |
 | `border` | how wide a picture's border of pieces is, 0 to 8 |
 | `seed` | which pattern of pieces or which picture, any whole number |
+| `pattern` | how `geometric` pieces are laid out: `random` or `striped` (stripes a `piece` wide, their colours in an order from the seed that uses every colour and never puts one on two stripes side by side; a dome's in rings by height). Where `subject` is `any`, a greenhouse or a band is striped and any other form random; the workspace tells it as `glass_pattern_used` |
+| `direction` | which way stripes run: `along` or `across` a band's curve; on a flat window `along` upright, `across` level, or `diagonal` at 45 degrees. A band asked for `diagonal` is striped `along`, and `glass_set_because` says why |
 
 Left out, the values are 16, 16, 2, 2, 6, `blocks`, 0, `plain`, `any`, 8,
-1, 6, 2 and 1, so a save or a call made before stained glass is plain
+1, 6, 2, 1, `random` and `along`, so a save or a call made before stained glass is plain
 glass.
 
 Stained glass shows a picture on a flat face at least 24 microbricks

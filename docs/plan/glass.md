@@ -563,8 +563,9 @@ canvases."
 |---|---|
 | a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's filled outline, a box's face | a picture: Floral, the rose window |
 | a smaller flat face | coloured pieces: a round window's rings and spokes, a box's square quarries, a grid of quarries in an arched window or an outline |
-| a greenhouse, a spline's band, a ring | coloured pieces along the curve |
-| a sphere, a dome | the plain panes, each one colour |
+| a greenhouse, a spline's band | stripes along the curve to start, or across it, or random pieces along the curve |
+| a ring | coloured pieces, random or striped |
+| a sphere, a dome | the plain panes, each one colour: random to start, or in rings by height |
 
 **The threshold, 24.** At 24 across a rose has four to six petals of 4
 or 5 cells round a gold middle; at 12 a petal would be a cell or two. The old plan's tiers (one
@@ -602,6 +603,28 @@ parts are cut on a square grid as quarries are. Each face draws its own
 picture from a seed of its own, so a box shows six; a face too small for
 one keeps its quarries.
 
+### Stripes
+
+The user asked for stripes on seeing the stained greenhouse ("the
+'greenhouse-stained' would look better striped (in either of two
+directions) than random"), then for diagonal stripes and for the colours
+to come "in a non-repeating sequence", and last for stripes to be a
+choice under Geometric beside the random pieces, which "look good for
+spheres, particularly". So Geometric has a Pattern, Random or Striped,
+and stripes a Direction: along or across a band's curve; upright, level
+or diagonal on a flat window, upright and level being the two ways a
+window's own frame runs, so that a stripe never meets the jambs or the
+sill at a slant. Diagonal stripes on a curve were tried in the plan and
+not built: the user decided against them (2026-11-19), and a band asked
+for them is striped Along, with a note under the fallback rule. A dome's
+stripes are rings of whole panes by height, which changes nothing of its
+frame or panes. Each stripe is a piece wide, the lead runs between
+stripes, and their colours run through the whole set in an order drawn
+from the seed with no two neighbours alike and no period (with three
+colours or more). A greenhouse or a spline's band starts Geometric,
+Striped, Along when Stained Glass is chosen in the panel; MCP and a save
+take the values given, Random where the pattern is left out.
+
 ### The settings
 
 Chosen to be few, each with a reason in the code (`glass::Glass`):
@@ -614,6 +637,8 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
 | Border | 0 to 8, 2 | a band of pieces round a picture, as a medieval window has; narrow by default to leave a small face to its picture |
 | Seed, Another | | another pattern or picture, and the next set of colours |
+| Pattern | Random, Striped; Striped on a band, Random elsewhere | under Geometric: the user asked for stripes (2026-11-19: "the 'greenhouse-stained' would look better striped") and to keep random pieces beside them ("It looks good for spheres, particularly") |
+| Direction | Along, Across, Diagonal; Along | which way stripes run: along or across a band's curve, upright, level or diagonal on a flat window. Diagonal is for flat windows alone (the user, 2026-11-19) |
 
 The panel shows each only where it changes something: no Subject on a
 form with no flat face, Colours for coloured pieces and Border for a
@@ -677,6 +702,10 @@ pinned size); nothing else of plain glass changed.
 | `a_picture_where_none_can_be_drawn_falls_back_and_says_why` | a picture asked for on a small window, a dome, a greenhouse or a ring not set to Geometric, or not said; a note where nothing fell back; a spline out of its plane or a tube glazed |
 | `an_older_save_opens_as_plain_glass` | a save made before stained glass read as anything but plain glass; a stained setting read from the wrong place |
 | `a_flat_spline_is_glazed` | a spline's band or outline not glazed, or the outline's pane off the middle |
+| `stripes_use_every_colour_in_no_fixed_order` (stained) | two neighbouring stripes of one colour, a colour of the set unused in twice its count of stripes, an order with a period up to three times the set (with three colours or more), or one order for every seed |
+| `a_greenhouse_striped_across_is_the_plain_one_brick_for_brick` | stripes across a greenhouse's curve changing any brick of the plain greenhouse with its bars in the same places |
+| `diagonal_stripes_on_a_curve_fall_back_to_along` | diagonal stripes kept on a greenhouse or a band, or no note; a flat window's diagonal stripes changed; Any not striped on a band or not random on a dome |
+| `neighbouring_stripes_are_never_one_colour` | a striped round window, upright, level or diagonal, that does not use every colour of the set |
 | `a_stained_domes_panes_are_each_one_colour` | a stained dome in fewer than four colours, or given a picture |
 | `no_two_pieces_meet_without_lead` (stained) | two pieces side by side without lead at any lead width, for every subject; more than two fifths of a picture lead at a width of 1 |
 

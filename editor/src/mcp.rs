@@ -934,6 +934,8 @@ fn workspace(state: &State) -> Value {
                 "glass_corners_used": brickloft_core::glass::corners_used(spec),
                 // (what a stained form is drawn in: the picture the seed chose for Any, or coloured pieces where it has no face for one)
                 "glass_subject_used": brickloft_core::glass::subject_used(spec).and_then(|used| brickloft_core::glass::SUBJECTS.iter().find(|s| s.0 == used)).map(|s| s.1),
+                // (and how its coloured pieces are laid out, random or striped: a band's own stripes where Any is asked)
+                "glass_pattern_used": (brickloft_core::glass::subject_used(spec) == Some(brickloft_core::glass::Subject::Geometric)).then(|| brickloft_core::glass::pattern_used(spec)).and_then(|used| brickloft_core::glass::PATTERNS.iter().find(|p| p.0 == used)).map(|p| p.1),
                 "bricks": built.bricks.len(),
                 // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)
                 "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
@@ -2006,7 +2008,7 @@ mod tests {
         // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8] } }), || 0.0).unwrap());
         assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, ..Glass::USUAL }));
-        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0,plain,any,8,1,6,2,1"), Mode::Pattern, crate::paint::palette("glass")));
+        assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0,plain,any,8,1,6,2,1,random,along"), Mode::Pattern, crate::paint::palette("glass")));
         // a dome of radius 20 is too small for octagons, and the windows it has are told back
         assert_eq!(added["forms"][0]["glass_corners_used"].as_i64(), Some(6));
         // its panes are as clear as their colour's alpha, told back as #rrggbbaa, and drawn seen through in their colour
@@ -2031,7 +2033,7 @@ mod tests {
         assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::USUAL }));
         // a glass box's solid floor, the seventh value, 1 or 0
         let floored = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 1] } }), || 0.0).unwrap());
-        assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::USUAL }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1")));
+        assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::USUAL }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1,random,along")));
         // taken off, it is the plain dome in the plain colour
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "none" } }), || 0.0).unwrap();
         assert_eq!((state.forms()[0].0.glass, state.forms()[0].1.mode), (None, Mode::Solid));
@@ -2067,6 +2069,12 @@ mod tests {
         let pictured = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "floral"] } }), || 0.0).unwrap());
         assert_eq!((pictured["forms"][0]["glass_subject_used"].as_str(), pictured["forms"][0]["glass_set_because"].is_null()), (Some("floral"), true));
         assert!(state.built.shades.iter().collect::<std::collections::HashSet<_>>().len() >= 5);
+        // a greenhouse in stripes across its curve, and asked for diagonal stripes, along it, with the reason told back
+        let green = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch round", "points": [[-20.5, 0.5, 0.5], [20.5, 0.5, 0.5]], "thick": 4, "depth": 40, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "geometric", 8, 1, 6, 2, 1, "striped", "across"] } }), || 0.0).unwrap());
+        assert_eq!((green["forms"][0]["glass_pattern_used"].as_str(), green["forms"][0]["glass_set_because"].is_null()), (Some("striped"), true));
+        let slanted = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "geometric", 8, 1, 6, 2, 1, "striped", "diagonal"] } }), || 0.0).unwrap());
+        assert!(slanted["forms"][0]["glass_set_because"].as_str().is_some_and(|why| why.contains("Along")), "{}", slanted["forms"][0]);
+        assert_eq!(state.spec.glass.map(|g| g.direction), Some(brickloft_core::glass::Direction::Along));
         // plain again, in plain glass's colours
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "plain"] } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours, crate::paint::palette("glass"));

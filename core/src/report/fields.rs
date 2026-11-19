@@ -29,7 +29,7 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
-use crate::glass::{Glass, BARS, KINDS, SUBJECTS};
+use crate::glass::{Glass, BARS, DIRECTIONS, KINDS, PATTERNS, SUBJECTS};
 use crate::grass::Grass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
@@ -603,7 +603,8 @@ impl Setting for Stones {
 /// built (`blocks` or `poles`), and whether a glass box has a solid floor
 /// (1 or 0); then the stained kind's: the kind (`plain` or `stained`),
 /// the subject, the piece size, the lead's width, how many colours, the
-/// border's width and the seed. A save made before stained glass ends at
+/// border's width, the seed, the pattern (`random` or `striped`) and the
+/// stripes' direction (`along`, `across` or `diagonal`). A save made before stained glass ends at
 /// the floor, and its glass is plain, as it was built (the user,
 /// 2026-11-19). How see-through the panes are is the alpha of their colour,
 /// kept with the colours (the user, 2026-11-18). A save made while it was
@@ -634,7 +635,9 @@ impl Setting for Glass {
         v.whole("lead", &mut self.lead)?;
         v.whole("colours", &mut self.colours)?;
         v.whole("border", &mut self.border)?;
-        v.seed("seed", &mut self.seed)
+        v.seed("seed", &mut self.seed)?;
+        v.word("pattern", &mut self.pattern, &PATTERNS)?;
+        v.word("direction", &mut self.direction, &DIRECTIONS)
     }
     fn finish(self, line: usize) -> Result<Glass, ReadError> {
         let offered = crate::glass::CORNERS;

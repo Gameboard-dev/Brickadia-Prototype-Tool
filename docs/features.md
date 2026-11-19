@@ -907,7 +907,7 @@ the colours are your own. How stained glass is laid is in
 | a round window too small for a picture | rings and spokes about a boss, each ring's pieces in two colours in turn |
 | a box's face too small for a picture | square quarries in a lead grid |
 | an arched window or an outline too small for a picture | a grid of quarries, coloured as their own mirror image |
-| a greenhouse, a spline's band | pieces three times as long round the curve as along the depth, so that the colour changes come mostly where the surface is straight and the curve stays smooth |
+| a greenhouse, a spline's band | stripes along the curve to start; or across it; or random pieces three times as long round the curve as along the depth, so that the colour changes come mostly where the surface is straight and the curve stays smooth |
 | a ring | its one or more rings of pieces, in two colours in turn |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
@@ -921,9 +921,11 @@ box each face has a picture of its own.
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
 | **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** or **Geometric** (coloured pieces). Shown only on a form with a flat face for a picture. |
+| **Pattern** | under Geometric: **Random** or **Striped** (see below) |
+| **Direction** | for stripes: **Along the curve** or **Across the curve** on a band; **Upright**, **Level** or **Diagonal** on a flat window. A dome's stripes are rings, with no direction. |
 | **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
-| **Colours** | how many glasses of the set coloured pieces are drawn from, 2 to 8; the first four are blue, red, green and gold. Shown for coloured pieces, since a picture colours each part by what it is. |
+| **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for coloured pieces, since a picture colours each part by what it is. |
 | **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
 
@@ -932,6 +934,23 @@ On a sphere or a dome the plain kind's **Pane width**, **Post width**,
 is no Subject, Piece size, Lead width or Border: the panel says that each
 pane is one colour. Everywhere else stained glass hides the plain kind's
 pane and bar sliders, which would change nothing.
+
+**Geometric** has a **Pattern**: **Random**, each piece its own colour
+from the seed, or **Striped**, stripes a piece wide with lead between
+them. The stripes use every colour of the set, in an order drawn from the
+seed that never puts one colour on two stripes side by side and has no
+fixed cycle to see; **Another** gives another order, and more colours
+more variety. **Direction** says which way they run: on a greenhouse or
+a spline's band, **Along the curve** (each stripe follows the curve, as a
+rib does) or **Across the curve**; on a flat window **Upright**,
+**Level** or **Diagonal** at 45 degrees, slanting left or right by the
+seed. Diagonal stripes are for flat windows alone: a band asked for them
+is striped along its curve, the Direction set to Along, and a line says
+why. On a dome, stripes are rings of whole panes by height, so its frame
+and panes are its plain ones still. A greenhouse or a band starts
+Geometric, Striped, Along when Stained Glass is chosen; a dome starts
+random, and Any picks a band's stripes and any other form's random
+pieces.
 
 A picture asked for where none can be drawn is built as coloured pieces,
 the **Subject** is set to **Geometric**, and a line under it says what

@@ -525,13 +525,15 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
         let kind = if glass.stained() { "stained" } else { "plain" };
         let subject = SUBJECTS.iter().find(|w| w.0 == glass.subject).unwrap().1;
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{}
+        let pattern = PATTERNS.iter().find(|w| w.0 == glass.pattern).unwrap().1;
+        let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction}
 ", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
@@ -806,7 +808,22 @@ fn offered() -> Vec<(&'static str, Spec, Vec<Subject>)> {
         ("arched window", arched(), pictures.clone()),
         ("spline band", spline_band(), vec![Subject::Geometric]),
         ("spline window", spline_window(), pictures),
+        // stripes, every way they run on each kind of face
+        ("greenhouse striped along", striped(greenhouse(), Direction::Along), vec![Subject::Geometric]),
+        ("greenhouse striped across", striped(greenhouse(), Direction::Across), vec![Subject::Geometric]),
+        ("spline band striped across", striped(spline_band(), Direction::Across), vec![Subject::Geometric]),
+        ("round window striped upright", striped(rose(), Direction::Along), vec![Subject::Geometric]),
+        ("round window striped diagonally", striped(rose(), Direction::Diagonal), vec![Subject::Geometric]),
+        ("arched window striped level", striped(arched(), Direction::Across), vec![Subject::Geometric]),
+        ("glass room striped diagonally", striped(room(), Direction::Diagonal), vec![Subject::Geometric]),
+        ("dome in rings", striped(dome(6), Direction::Along), vec![Subject::Geometric]),
     ]
+}
+
+/// The same form with its glass's pieces in stripes running `direction`.
+fn striped(spec: Spec, direction: Direction) -> Spec {
+    let glass = spec.glass.unwrap_or(Glass::USUAL);
+    Spec { glass: Some(Glass { pattern: Pattern::Striped, direction, ..glass }), ..spec }
 }
 
 /// Stained glass keeps the plain form's outline and shapes (the user,
@@ -1017,6 +1034,9 @@ fn an_older_save_opens_as_plain_glass() {
     }
     let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,floral,10,2,5,3,99").unwrap().glass.unwrap();
     assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Floral, 10, 2, 5, 3, 99));
+    let striped = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,striped,across").unwrap().glass.unwrap();
+    assert_eq!((striped.subject, striped.pattern, striped.direction), (Subject::Geometric, Pattern::Striped, Direction::Across));
+    assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,plaid").is_err());
     assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,coloured").is_err() && parse_spec("glass = 16,16,2,2,6,blocks,0,stained,saint").is_err());
 }
 
@@ -1183,4 +1203,57 @@ fn a_stained_greenhouse_is_the_plain_one_brick_for_brick() {
         assert_eq!(a, b, "half {half}, thick {thick}: {missing} of the plain greenhouse's {} bricks are not in the stained one", a.len());
         assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
     }
+}
+
+/// Stripes across a greenhouse's curve leave its bricks as a plain one's
+/// with its bars in the same places: lead a piece apart round the curve,
+/// and along the depth only at its two ends, is plain glass with panes a
+/// piece tall and wider than the depth, brick for brick; only the colours
+/// differ, and each stripe is one colour, never the colour of the next.
+#[test]
+fn a_greenhouse_striped_across_is_the_plain_one_brick_for_brick() {
+    let spec = greenhouse();
+    let plain = glazed(Spec { glass: Some(Glass { width: MOST_PANE, height: 8, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
+    let coloured = glazed(striped(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec }, Direction::Across));
+    let sorted = |built: &Built| {
+        let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(sorted(&plain), sorted(&coloured));
+    assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+}
+
+/// Diagonal stripes are for a flat window: asked for on a band, they are
+/// set to Along with a note (the user, 2026-11-19); on a flat window they
+/// stay. And a band asked for Any is striped along its curve, a dome in
+/// random pieces.
+#[test]
+fn diagonal_stripes_on_a_curve_fall_back_to_along() {
+    for spec in [greenhouse(), spline_band()] {
+        let mut asked = striped(stained(spec, Subject::Geometric), Direction::Diagonal);
+        let note = settle(&mut asked).expect("a note");
+        assert!(note.contains("Along") && note.contains("curve"), "{note}");
+        assert_eq!(asked.glass.map(|g| g.direction), Some(Direction::Along));
+        assert_eq!(settle(&mut asked.clone()), None);
+    }
+    let mut flat = striped(stained(rose(), Subject::Geometric), Direction::Diagonal);
+    assert_eq!(settle(&mut flat), None);
+    assert_eq!(flat.glass.map(|g| g.direction), Some(Direction::Diagonal));
+    assert_eq!(pattern_used(&stained(greenhouse(), Subject::Any)), Pattern::Striped);
+    assert_eq!(pattern_used(&stained(dome(6), Subject::Any)), Pattern::Random);
+    assert_eq!(pattern_used(&stained(rose(), Subject::Any)), Pattern::Random);
+}
+
+/// Striped, each stripe is one colour and the next another: on a flat
+/// window, walking across the stripes meets a new colour at each lead line,
+/// never the colour just left.
+#[test]
+fn neighbouring_stripes_are_never_one_colour() {
+    for direction in [Direction::Along, Direction::Across, Direction::Diagonal] {
+        let built = glazed(striped(stained(Spec { radius: 30.0, ..rose() }, Subject::Geometric), direction));
+        let colours: HashSet<u8> = built.shades.iter().filter(|s| **s != FRAME).copied().collect();
+        assert_eq!(colours.len(), Glass::USUAL.colours as usize, "{direction:?}: {colours:?}");
+    }
+    // (the order itself is tested in `stained::tests::stripes_use_every_colour_in_no_fixed_order`)
 }
