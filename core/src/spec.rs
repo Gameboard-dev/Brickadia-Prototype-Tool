@@ -2749,22 +2749,6 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
     Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
-/// The floor a lawn lies on, as a cell's floor: the level its ground's
-/// heights are measured from, which its sloped edge comes down to and
-/// raised ground without the slope stands on. `None` for a spec that is
-/// no patch of grass.
-///
-/// For the editor, which draws its floor here under a lawn and not under
-/// its lowest brick (the user, 2026-11-18: "the edges of the Landscape are
-/// not flush with the lowest 'ground' level"). A pond is dug below this
-/// level, and its bed was the lowest brick. The ground's own `stand` is
-/// worked out the same way, from the first point snapped to the game's
-/// units, so the two agree without the ground being made.
-pub fn lawn_floor(spec: &Spec) -> Option<i32> {
-    (spec.form == Form::Landscape).then_some(())?;
-    Some(snap(spec.points.first()?.z).floor() as i32)
-}
-
 /// How high the ground of a patch of grass is at a place, over the floor
 /// it lies on: for whoever flattens it to the height it has somewhere.
 pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {

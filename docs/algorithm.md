@@ -3106,6 +3106,37 @@ applied to them. What follows from that:
   on the soil of their own cell, so they follow the bank, and grow on it
   about as thickly as on level ground.
 
+##### The foot of the edge
+
+In the game a build rests on its lowest brick, which on a landscape with
+a pond was the pond's bed, below the level the edge slopes down to. The
+edge then hung above the ground by the pond's depth (the user,
+2026-11-19). So the edge comes down to the deepest ground: $`D`$, the
+depth under the lawn's level of the lowest the touches make any covered
+cell, in whole cells (`grass::deepest`). With the slope, the bank goes
+on past the outline as a skirt, $`h = \max(k\,d,\ -D)`$ for $`d < 0`$,
+covered out to where it reaches $`-D`$; without it, the soil of every
+cell at the outline is a wall down to $`-D`$. Nothing anywhere goes
+under that foot: a column reaching down to a lower neighbour, a rock's
+bed and a stream's bed are all held at it. The test
+`the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge` checks that the
+lowest brick is the foot and that every cell at the outline reaches it,
+on the lawns of the tests and five from Randomize, with the slope and
+without.
+
+The bank goes outside the outline and not inside, and the lawn is not
+lifted. Each of the three stands the lawn $`D`$ over the ground with a
+bank $`D/k`$ wide. Inside, the bank takes the lawn: a pond dug 12 deep at
+one in two took 24 cells off every side, ate into ponds near the
+outline and took the table from under Randomize's fall on most seeds.
+Lifting the lawn moves its surface, the plants on it and the forms
+beside it up by the depth of whatever was dug last. Outside, the lawn is
+the lawn it was, cell for cell, and the skirt round it grows. The
+skirt's cells have no water, sand or reeds, and their grass grows as on
+any slope. Digging deeper than the deepest so far changes the skirt
+all round, so that touch lays the whole lawn again where another lays
+the tiles it reaches.
+
 ##### Cliffs
 
 <img src="images/plant-cliffs.png" width="640" alt="Three hills pushed up with the same brush to three heights: the lowest is grass thinning on its flanks, the middle one bare soil in two browns with a tuft or two, the tallest grey rock in level beds with ledges">
@@ -5955,8 +5986,8 @@ only make as steps. Both are refused, and the panel says why.
 
 **The ground.** `Legs::ground` is a height in the form's own cells, which
 the core takes as it is. The editor keeps it at the floor the view draws
-under the other forms: a landscape's own ground, or the lowest brick of
-any other form, less the floor's gap; or the world's 0 where there is no
+under the other forms: the lowest brick of any other form (a
+landscape's being the foot of its edge), less the floor's gap; or the world's 0 where there is no
 other form. The arch's own bricks are left out, or its feet would hold
 the floor at their own height and the legs would have no length; so are
 other arches on legs, each of which would otherwise hold the floor where

@@ -176,10 +176,11 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     assert!(bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER, SAND, BED]).is_empty() || bricks_of(&build(&dig(-2.0)).unwrap(), &[WATER]).is_empty());
     assert!(bricks_of(&build(&dig(8.0)).unwrap(), &[WATER]).is_empty());
     assert!(bricks_of(&build(&with(dig(-10.0), |g| g.water = 0)).unwrap(), &[WATER]).is_empty());
-    // Digging the pond leaves the lawn far from it blade for blade as it was. (From its own level up: a patch with a pond in it is cut off at the pond's depth and not at its own level, so the underside of its soil, most of a cell, is built all over it where a flat lawn's is cut away.)
+    // Digging the pond leaves the lawn far from it blade for blade as it was. (From its own level up: a patch with a pond in it is cut off at the pond's depth and not at its own level, so the underside of its soil, most of a cell, is built all over it where a flat lawn's is cut away.
+    // And short of its outline: past it the pond's depth is a skirt of ground down to the lawn's new foot, see `deepest`, with grass of its own leaning in.)
     let flat = build(&lawn).unwrap();
     // (as the cells it fills: the bricks are joined up a little differently, the fit having begun from another corner)
-    let far = |built: &crate::spec::Built| { let mut cells = std::collections::BTreeSet::new(); for b in built.bricks.iter().filter(|b| b.min[0] > 28 && b.min[2] >= 2 && b.mask == CUBE) { for x in 0..b.ext[0] { for y in 0..b.ext[1] { for z in 0..b.ext[2] { cells.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]); } } } } cells };
+    let far = |built: &crate::spec::Built| { let mut cells = std::collections::BTreeSet::new(); for b in built.bricks.iter().filter(|b| b.min[0] > 24 && b.min[0] + b.ext[0] <= 34 && b.min[1] >= -24 && b.min[1] + b.ext[1] <= 24 && b.min[2] >= 2 && b.mask == CUBE) { for x in 0..b.ext[0] { for y in 0..b.ext[1] { for z in 0..b.ext[2] { cells.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]); } } } } cells };
     let (was, now) = (far(&flat), far(&pond));
     assert!(was.len() > 300 && was.symmetric_difference(&now).count() * 50 < was.len(), "{} of {} cells differ", was.symmetric_difference(&now).count(), was.len());
 }
@@ -703,7 +704,7 @@ fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
 #[ignore = "prints, checks nothing"]
 fn prints_of_every_lawn() {
     for (name, spec) in every_lawn() {
-        println!("PRINT {name}: {:#x}", print_of(&build(&spec).unwrap()));
+        println!("PRINT {name}: {:#x}, the edge's slope off {:#x}", print_of(&build(&spec).unwrap()), print_of(&build(&with(spec.clone(), |g| g.edge = false)).unwrap()));
     }
 }
 
@@ -845,14 +846,19 @@ fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
 /// here: their streams are narrower than they were and each pond has its
 /// own level.
 ///
-/// And with the edge's slope off, which a new lawn has on (2026-11-18):
-/// with it off, a lawn is the bricks it was before there was one, to the
-/// bit. The same lawns with the slope on are held to their bricks by
+/// And with the edge's slope off, which a new lawn has on (2026-11-18).
+/// The numbers were taken again on 2026-11-19, when the soil at the
+/// outline came to reach down to the lawn's lowest brick (see
+/// `deepest`): every lawn here has a hollow dug below its level, so each
+/// has a wall at its outline down to that depth where it had a skin two
+/// cells thick. Inside the outline nothing moved (see
+/// `a_hollow_dug_below_the_waters_level_is_a_pond`). The same lawns with
+/// the slope on are held to their bricks by
 /// `the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in`.
 #[test]
 fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() {
     // (all five have reeds, and their numbers were taken again when the reeds became small blades, 2026-11-18: lawns without reeds are as they were)
-    let were = [("sculpted", 0x9dd45cc06fbb2af6u64), ("rough", 0x1db70ba700fe7adf), ("two hollows", 0xf3411e520106463a), ("tall", 0xc2c1fa38a910cb71), ("closed", 0xf33804bb22196ade)];
+    let were = [("sculpted", 0x1e5f8cedfb11b1c8u64), ("rough", 0xcca43e548a588044), ("two hollows", 0x2ced693ecc34c1f5), ("tall", 0xfb6e65707d691935), ("closed", 0xf52e274ccc872f7a)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = false);
@@ -866,10 +872,12 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 /// in (2026-11-18). Taken then, not checked against anything older: they
 /// hold the slope to what it was when the user judged its pictures, so
 /// that a change to it is seen and its numbers are taken again on purpose.
+/// Taken again on 2026-11-19, when the slope came to go on past the
+/// outline down to the lawn's lowest brick, a skirt round it (see
+/// `deepest`): every lawn here has a hollow dug below its level.
 #[test]
 fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
-    // ("two hollows" and "closed" are the bricks they were with the slope off: nothing is raised or dug within a bank's width of their outlines)
-    let were = [("sculpted", 0x9276416f6408bb64u64), ("two levels", 0xc0662b050087dc2c), ("rough", 0x7c2674a13ad24f25), ("two hollows", 0xf3411e520106463a), ("tall", 0x6e4b42d3602df29b), ("large, two levels", 0x2e62fd13ac3f067a), ("closed", 0xf33804bb22196ade), ("a fall", 0x8e2c42a7fd852ef), ("steep hills", 0x1302ab1d011621f0)];
+    let were = [("sculpted", 0x4275b062a6b35eedu64), ("two levels", 0xa94c53eaca0e1883), ("rough", 0x4851795f406bfcc1), ("two hollows", 0xf1266d5692be22a1), ("tall", 0x5f2357e9b7a33c8d), ("large, two levels", 0x85bd3ea4fae45ff6), ("closed", 0x22324365ceb92ec8), ("a fall", 0x15a7010801993c58), ("steep hills", 0x4720607df369c96)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
@@ -1122,13 +1130,14 @@ fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
     }
     let steep = crate::spec::lawn_ground(&with(spec.clone(), |g| (g.cliffs, g.slope) = (3, MOST_SLOPE))).unwrap();
     assert!(cells.iter().filter(|&&(x, y)| steep.at(x, y).unwrap().cliff == 1).count() > 200);
-    // Built: the soil at the outline reaches down to the floor (without
-    // the slope it is a skin two cells thick sixteen cells up, which is
-    // what looked to be hovering), and grass grows on the bank about as
-    // thickly as on the top.
+    // Built: the soil at the outline reaches down to the floor, and grass
+    // grows on the bank about as thickly as on the top. (Without the slope
+    // it was a skin two cells thick sixteen cells up, which is what looked
+    // to be hovering; since 2026-11-19 it is a wall down to the floor,
+    // the lawn's lowest brick, see `deepest`.)
     let (built, flat) = (build(&spec).unwrap(), build(&with(spec.clone(), |g| g.edge = false)).unwrap());
     let soil_at_floor = |built: &crate::spec::Built, x: i32, y: i32| built.bricks.iter().zip(&built.shades).any(|(b, s)| *s == TRUNK && b.min[2] <= 0 && b.min[2] + b.ext[2] > 0 && (b.min[0]..b.min[0] + b.ext[0]).contains(&x) && (b.min[1]..b.min[1] + b.ext[1]).contains(&y));
-    assert!(rim.iter().all(|&(x, y)| soil_at_floor(&built, x, y)) && !rim.iter().any(|&(x, y)| soil_at_floor(&flat, x, y)));
+    assert!(rim.iter().all(|&(x, y)| soil_at_floor(&built, x, y)) && rim.iter().all(|&(x, y)| soil_at_floor(&flat, x, y)));
     let mut blades = [(0usize, 0usize); 2];
     for &(x, y) in cells.iter().filter(|&&(x, y)| covered(&on, x, y)) {
         let place = on.at(x, y).unwrap();
@@ -1168,6 +1177,67 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
             for (x, y) in wet(&spec) {
                 let (far, raw) = far_and_raw(&spec, x, y);
                 assert!(far >= nearest(spec.grass.water) && !(raw > 0.0 && edged(raw, far, slope) < raw), "{long} by {wide}, seed {seed}: water at {x}, {y}, {far} inside the outline on ground {raw} high");
+            }
+        }
+    }
+}
+
+/// The user, 2026-11-19: "When landscape is pushed down, the lowest point
+/// is what the landscape 'sits' on ... the 'edges' of the landscape are
+/// still floating about the ground." A build rests on its lowest brick in
+/// the game, so the edge must come down to it: on every lawn here, built,
+/// the lowest brick of all is the foot of the edge, and the soil of every
+/// cell at the outline reaches down to it. Lawns from Randomize, and by
+/// hand a pond dug deep, a stream from a raised pond, a fall, raised ponds
+/// on a hill, with the slope on and off.
+#[test]
+fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
+    let mut lawns: Vec<(String, Spec)> = every_lawn();
+    lawns.push(("a pond dug deep".into(), Spec { pulls: vec![touch(10.0, 0.0, 18.0, -22.0, 0.0)], ..slab(0.0) }));
+    lawns.push(("a pond dug at the outline".into(), Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }));
+    lawns.push(("a stream".into(), with(two_hollows(), |g| g.raised = true)));
+    for (long, wide, seed) in [(80.0, 60.0, 1u64), (80.0, 60.0, 2), (180.0, 120.0, 1), (180.0, 120.0, 3), (180.0, 120.0, 5)] {
+        let lawn = land::settings(&plain(long, wide));
+        lawns.push((format!("Randomize {long} by {wide}, seed {seed}"), Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }));
+    }
+    for (name, spec) in lawns {
+        for edge in [true, false] {
+            let spec = with(spec.clone(), |g| g.edge = edge).snapped();
+            let ground = crate::spec::lawn_ground(&spec).unwrap();
+            let built = build(&spec).unwrap();
+            let lowest = built.bricks.iter().map(|b| b.min[2]).min().unwrap();
+            let foot = ground.foot().unwrap();
+            assert_eq!(lowest, foot, "{name}, edge {edge}: the lowest brick is at {lowest}, the edge's foot at {foot}");
+            // (dug ground below the lawn's level takes the foot down with it)
+            let (lo, hi) = ground.cells();
+            let deepest = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| ground.at(x, y)).filter(|p| p.covered).map(|p| p.height).fold(0.0, f64::min);
+            assert!(foot as f64 <= spec.points[0].z.floor() + deepest, "{name}, edge {edge}: the foot at {foot} over ground {deepest} deep");
+            let covered = |x: i32, y: i32| ground.at(x, y).is_some_and(|p| p.covered);
+            let mut lowest_of: std::collections::HashMap<(i32, i32), i32> = std::collections::HashMap::new();
+            for b in &built.bricks {
+                for x in b.min[0]..b.min[0] + b.ext[0] {
+                    for y in b.min[1]..b.min[1] + b.ext[1] {
+                        let low = lowest_of.entry((x, y)).or_insert(i32::MAX);
+                        *low = (*low).min(b.min[2]);
+                    }
+                }
+            }
+            let outline: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| !covered(x + dx, y + dy))).collect();
+            assert!(outline.len() > 100 && outline.iter().all(|at| lowest_of.get(at) == Some(&foot)), "{name}, edge {edge}: a cell at the outline does not reach the foot");
+            // where the edge slopes, the skirt past the outline: no water on it, and no steeper than the slope
+            if edge {
+                let slope = spec.grass.slope as f64 / 100.0;
+                for &(x, y) in &outline {
+                    assert!(ground.at(x, y).unwrap().water.is_none(), "{name}: water at the foot of the skirt at {x}, {y}");
+                }
+                let skirt: Vec<(i32, i32)> = (lo[1]..hi[1] - 1).flat_map(|y| (lo[0]..hi[0] - 1).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && far_and_raw(&spec, x, y).0 < 0.0).collect();
+                for &(x, y) in &skirt {
+                    // (from one cell of the skirt to the next: a stream may cut its channel into the lawn's side of the outline)
+                    let h = |x: i32, y: i32| ground.at(x, y).filter(|p| p.covered && far_and_raw(&spec, x, y).0 < 0.0).map(|p| p.height);
+                    let here = h(x, y).unwrap();
+                    assert!([(1, 0), (0, 1)].iter().filter_map(|(dx, dy)| h(x + dx, y + dy)).all(|there| (there - here).abs() <= slope + 1e-4), "{name}: the skirt steeper than its slope at {x}, {y}: {:?}", [(0, 0), (1, 0), (0, 1)].map(|(dx, dy)| (h(x + dx, y + dy), far_and_raw(&spec, x + dx, y + dy).0)));
+                }
+                assert!(foot == spec.points[0].z.floor() as i32 || skirt.len() > 100, "{name}: no skirt");
             }
         }
     }

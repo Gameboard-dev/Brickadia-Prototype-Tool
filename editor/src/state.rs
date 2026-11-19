@@ -3062,9 +3062,9 @@ impl State {
     /// them then (see `floor::legs_ground`).
     pub fn legs_ground(&self, skip: Option<usize>) -> f64 {
         let edited = self.spec.clone();
-        let mut forms: Vec<crate::floor::Placed> = self.others.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, item)| (&item.spec, item.place, item.bounds, &item.built.bricks[..])).collect();
+        let mut forms: Vec<crate::floor::Placed> = self.others.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, item)| (&item.spec, item.place, item.bounds)).collect();
         if skip.is_some() {
-            forms.push((&edited, self.place, self.bounds, &self.built.bricks[..]));
+            forms.push((&edited, self.place, self.bounds));
         }
         crate::floor::legs_ground(&forms, self.floor_gap)
     }

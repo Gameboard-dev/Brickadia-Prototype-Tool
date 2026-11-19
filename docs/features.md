@@ -186,8 +186,8 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 **Pillars to the ground** stands an arch on a pier under each foot. The
 piers always reach the floor the view draws, so they have no length to
 set: raise the arch and they grow. The floor they reach is the one under
-the other forms (a landscape's own ground, or the lowest brick of any
-other form, less **Floor below form**), or the world's 0 where there is
+the other forms (the lowest brick of any other form, a landscape's
+being the foot of its edge, less **Floor below form**), or the world's 0 where there is
 no other form. An arch whose feet are at different heights leans, and so
 does one on a grid tilted off level; for either the tick is greyed, with
 a line saying why. A form moved under an arch on legs, or taken away,
@@ -1231,9 +1231,13 @@ brush:
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
-  its margin. Set the water to 0 for a dry hollow. A patch with a pond
-  reaches below the floor it was laid on by the pond's depth, so raise it
-  or set it on ground that deep.
+  its margin. Set the water to 0 for a dry hollow. A hollow dug below the
+  lawn's level takes the landscape's edge down with it: the edge comes down
+  to the deepest bed, so that the lowest brick, which the game sets a build
+  on, is the edge's foot and nothing hangs above the ground. With the
+  edge sloped, the slope goes on past the outline as a skirt of grass
+  down to that depth; without it, the soil at the outline is a wall down
+  to it.
 - **Raised ponds, with streams and waterfalls** lets a hollow on raised
   ground hold water of its own. Raise a hill, lower a hollow into its
   top, and dig another hollow beside the hill: the hollow on the
@@ -1833,10 +1837,9 @@ The camera is flown.
 | Shift held | fly faster |
 
 The rulers give the form's lengths in microbricks. The floor lies under
-the lowest form in the workspace: under a form's lowest brick, or for a
-landscape at its own ground, the level its edge slopes down to, and not
-at the bed of a pond dug below that. Over such a pond the floor is left
-open, so its water shows.
+the lowest brick of any form in the workspace. A landscape's lowest brick
+is the foot of its edge, which comes down as deep as its deepest pond, so
+the floor is where the game's ground would be under it.
 **Floor below form** lowers the floor so a form can be looked at from
 underneath. The floor is see-through from below, and lowering it changes
 no bricks.

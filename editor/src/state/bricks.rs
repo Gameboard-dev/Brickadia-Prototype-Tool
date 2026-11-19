@@ -365,9 +365,9 @@ impl State {
     /// lowest brick of any form, less the gap asked for. A brick dropped
     /// where the ray meets no brick lands on it.
     pub fn floor(&self) -> f64 {
-        // (as the view draws it, an arch's legs and a lawn's ground among what holds it: see `floor::drawn`)
+        // (as the view draws it, an arch's legs among what holds it: see `floor::drawn`)
         let edited = self.full_spec();
-        let forms: Vec<crate::floor::Placed> = self.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).chain([(&edited, self.place, self.bounds, &self.built.bricks[..])]).collect();
+        let forms: Vec<crate::floor::Placed> = self.others.iter().map(|i| (&i.spec, i.place, i.bounds)).chain([(&edited, self.place, self.bounds)]).collect();
         crate::floor::drawn(&forms, self.floor_gap) as f64
     }
 

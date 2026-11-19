@@ -1843,7 +1843,7 @@ mod tests {
         let arch = state.forms().iter().position(|f| f.0.legs.is_some()).unwrap();
         apply(&mut state, "select_form", &json!({ "index": arch }), || 0.0).unwrap();
         state.refresh(|| 0.0);
-        let floor = crate::floor::legs_ground(&state.others.iter().map(|i| (&i.spec, i.place, i.bounds, &i.built.bricks[..])).collect::<Vec<_>>(), state.floor_gap);
+        let floor = crate::floor::legs_ground(&state.others.iter().map(|i| (&i.spec, i.place, i.bounds)).collect::<Vec<_>>(), state.floor_gap);
         assert_eq!(lowest(&state) as f64, floor, "the legs did not follow the floor down");
         assert!(floor < 0.0);
         // uneven: kept, told back, and built without legs
