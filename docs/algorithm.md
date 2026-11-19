@@ -6115,8 +6115,15 @@ has a cell of the other piece on its high side, and is lead. So no two
 pieces meet without lead between them (the test `lead_runs_round_every_colour`),
 and a picture's curves can be leaded at 1. The face's own edge has no
 lead of its own here: it is the frame round it, which plain glass has
-too. A ramp is stretched over a gentle slope (section 7.1) only over
-cells of one part, so that a ramp never runs one colour over the lead.
+too. Ramps are stretched over gentle slopes (section 7.1) shape first,
+exactly as plain glass stretches them, and each stretched ramp is then
+one colour, its middle cell's. A colour's or a lead's edge on a gentle
+slope therefore comes at the end of a ramp's run and not at a cell, and
+where a ramp crosses a lead line, two colours touch there: on the usual
+stained greenhouse, 44 of some 20,400 faces between cells of glass. The
+alternative, stretching a ramp only over cells of one colour, cut the
+plain form's long ramps into one-cell steps, which changes the form's
+shape; the user's rule is that a texture must not.
 
 What the map holds depends on the face.
 

@@ -121,7 +121,7 @@ pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 
     }
     let mut bricks = Vec::new();
     if opts.wedges && opts.stretch {
-        let (stretched, saved) = part(0.6, 0.92, Stage::Fitting, || stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads, None));
+        let (stretched, saved) = part(0.6, 0.92, Stage::Fitting, || stretch_ramps(&mut shape, &sampled, n, max_ext, opts.threads));
         bricks = stretched;
         error -= saved;
     }
@@ -437,19 +437,12 @@ fn stretches() -> &'static [Stretch] {
 /// Only ramps, and only stretched one way. Stretched corner pieces, and
 /// ramps at slopes like 2 in 3, would follow a curved surface more closely
 /// still, and are not done.
-///
-/// `apart`, where given, is a part for each cell (stained glass's lead and
-/// its colours, see `glass`), and a ramp is stretched only over cells of
-/// one part, and joined only to a ramp of its own part: a ramp over two
-/// colours of glass would be one brick of one colour, running a colour over
-/// the lead between them.
 pub(crate) fn stretch_ramps(
     shape: &mut [u8],
     sampled: &[(usize, u64)],
     n: [usize; 3],
     max_ext: usize,
     threads: Threads,
-    apart: Option<&[u8]>,
 ) -> (Vec<CellBrick>, u64) {
     let strides = [1, n[0], n[0] * n[1]];
     // each unit shape's samples, by mask
@@ -628,7 +621,6 @@ pub(crate) fn stretch_ramps(
         let live: Vec<&Cand> = cands[i..end]
             .iter()
             .filter(|c| cells(c).all(|k| !taken.contains(&k)))
-            .filter(|c| apart.is_none_or(|part| { let mut all = cells(c); let first = all.next().map(|k| part[k]); all.all(|k| Some(part[k]) == first) }))
             .collect();
         wanted.clear();
         for c in &live {
@@ -673,11 +665,9 @@ pub(crate) fn stretch_ramps(
     for b in bricks {
         let a = axis_of(&b);
         if let Some(last) = joined.last_mut() {
-            let at = |b: &CellBrick| b.min[0] as usize + n[0] * (b.min[1] as usize + n[1] * b.min[2] as usize);
             let mut same = last.mask == b.mask
                 && last.min[a] + last.ext[a] == b.min[a]
-                && (last.ext[a] + b.ext[a]) as usize <= max_ext
-                && apart.is_none_or(|part| part[at(last)] == part[at(&b)]);
+                && (last.ext[a] + b.ext[a]) as usize <= max_ext;
             for k in (0..3).filter(|k| *k != a) {
                 same &= last.min[k] == b.min[k] && last.ext[k] == b.ext[k];
             }

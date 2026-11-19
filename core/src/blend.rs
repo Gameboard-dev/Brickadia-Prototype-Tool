@@ -1082,7 +1082,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
         // to 13% less than these ramps alone, and by more than that less
         // than the bricks above alone.
         // (a stretched ramp never enters a cell the solid does not reach, and so never leaves the zone)
-        sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads, None).0);
+        sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads).0);
     }
     // Which brick of each form covers each cell of the zone.
     let mut cover: Vec<HashMap<usize, usize>> = vec![HashMap::new(); parts.len()];

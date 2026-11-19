@@ -482,7 +482,7 @@ const CELL_REACH: f64 = 0.87;
 /// and `solid` and `path` are what `spec::solid` made of it.
 pub(crate) fn fit(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Threads) -> Option<Built> {
     let laid = lay(spec, solid, threads)?;
-    let mut built = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads, spec.glass.is_some_and(|g| g.stained()));
+    let mut built = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads);
     built.path = path.to_vec();
     Some(built)
 }
@@ -861,18 +861,23 @@ impl Laid {
     /// first would cost as much to find. Plain glass, frame then pane, is
     /// joined exactly as it was before there were more parts.
     ///
-    /// A stained form (`apart`) has its ramps stretched only over cells of
-    /// one part (see `fit_volume::stretch_ramps`), so that a ramp never runs
-    /// a colour of glass over its lead. Plain glass is stretched as it always
-    /// was, a ramp taking its middle cell's part.
-    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads, apart: bool) -> Built {
+    /// Shape first: a stained form's ramps are stretched exactly as plain
+    /// glass's are, whatever their colours, and each stretched ramp is then
+    /// one colour, its middle cell's (the user, 2026-11-19: "textures
+    /// shouldn't significantly alter form topology or shape"). Stretched
+    /// only over cells of one colour, as they first were, a long ramp on a
+    /// gentle slope broke into one-cell steps wherever a colour or a lead
+    /// line crossed its run. The price is that on a gentle slope a colour's
+    /// or a lead's edge comes at the end of a ramp's run and not at a cell
+    /// (see `lead_runs_round_every_colour`).
+    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads) -> Built {
         let n = self.n;
         let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
         let mut shades = Vec::new();
         if sloped {
             wrong += drop_spikes(&mut self.shape, &self.sampled, n);
-            let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads, apart.then_some(self.part.as_slice()));
+            let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads);
             wrong -= saved as i64;
             for brick in stretched {
                 let middle = [0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2);

@@ -602,7 +602,7 @@ fn how_long_glazing_takes() {
 fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
     let spec = spec.snapped();
     let glass = spec.glass.unwrap().clamped();
-    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE, false);
+    let built = sphere(&spec, glass, Threads::ONE).unwrap().finish(false, 80, Threads::ONE);
     let dome = Dome::new(&spec, glass).unwrap();
     let mut held: HashMap<[i32; 3], &crate::shapes::CellBrick> = HashMap::new();
     for b in &built.bricks {
@@ -854,23 +854,41 @@ fn stained_glass_keeps_the_plain_forms_outline_and_shapes() {
 
 /// Lead runs round every colour, as in real stained glass: no two cells of
 /// glass side by side are of different colours, on every offered form and
-/// subject; and a stained form has several colours of glass.
+/// subject, but where one of them is a ramp stretched over a gentle slope;
+/// and a stained form has glass of two colours at the least, and a picture
+/// of four.
+///
+/// Shape first, a ramp stretched as plain glass stretches it is one colour,
+/// its middle cell's, so on a gentle slope a lead line it crosses loses its
+/// cells there and two colours touch. That is the price of keeping the
+/// plain form's ramps (see `Laid::finish`); the lead is not thickened to
+/// hide it. Run with `--nocapture`, the test says how often it happens.
 #[test]
 fn lead_runs_round_every_colour() {
     for (name, spec, subjects) in offered() {
         for subject in subjects {
             let built = glazed(stained(spec.clone(), subject));
             let at = parts(&built);
+            // (the cells of the ramps stretched over a slope, each of which takes one colour over its whole run: shape first)
+            let stretched: HashSet<[i32; 3]> = built.bricks.iter().filter(|b| crate::shapes::shape_info(b.mask).is_some_and(|i| i.kind == crate::shapes::Kind::Ramp && (0..3).any(|k| k != i.axis as usize && b.ext[k] > 1))).flat_map(|b| b.cells()).collect();
             let mut colours = HashSet::new();
+            let (mut faces, mut touching) = (0, 0);
             for (c, &shade) in at.iter().filter(|(_, s)| **s != FRAME) {
                 colours.insert(shade);
                 for k in 0..3 {
                     let mut n = *c;
                     n[k] += 1;
-                    if let Some(&other) = at.get(&n) {
-                        assert!(other == FRAME || other == shade, "{name}, {subject:?}: glass of colours {shade} and {other} meet at {c:?} with no lead between");
+                    if let Some(&other) = at.get(&n).filter(|o| **o != FRAME) {
+                        faces += 1;
+                        if other != shade {
+                            touching += 1;
+                            assert!(stretched.contains(c) || stretched.contains(&n), "{name}, {subject:?}: glass of colours {shade} and {other} meet at {c:?} with no lead between, and neither is a stretched ramp");
+                        }
                     }
                 }
+            }
+            if touching > 0 {
+                println!("{name}, {subject:?}: {touching} of {faces} faces between two cells of glass are of two colours, each at a stretched ramp");
             }
             // (a picture in several; coloured pieces in two at the least, as a narrow ring's one band of pieces is, in two colours in turn)
             let least = if subject == Subject::Geometric { 2 } else { 4 };
@@ -1084,5 +1102,85 @@ fn no_glass_lies_outside_a_glazed_arch() {
                 }
             }
         }
+    }
+}
+
+/// Shape first (the user, 2026-11-19: "textures shouldn't significantly
+/// alter form topology or shape"): a stained form's finished bricks,
+/// stretched ramps and all, are the plain form's wherever the two kinds
+/// give the same cells the same part, frame or glass. A brick of either
+/// kind whose cells are all of one part in both kinds is the same brick in
+/// the other kind: the same shape, and for a sloped brick the same place
+/// and size across its slope, so a ramp stretched over three cells of a
+/// gentle slope in plain glass is that ramp in stained glass too. Only the
+/// colour may differ, and a ramp's length along its own prism (where ramps
+/// side by side are joined into one) and how cubes are joined, neither of
+/// which changes the form. Stretching a ramp only over cells of one colour,
+/// as was done first, broke a long ramp on a gentle slope into one-cell
+/// steps wherever a colour or a lead line crossed its run, and this test
+/// failed on that.
+///
+/// Where the parts differ, frame in one and glass in the other, the bricks
+/// differ by design: the frame is the wall's whole depth and the glass a
+/// sheet at its middle. A ramp over such a cell and its neighbours may
+/// then be stretched otherwise, and is not compared.
+#[test]
+fn a_stained_forms_ramps_are_the_plain_forms() {
+    // (each cell's part, frame or glass, and its brick's shape: the mask, and for a sloped brick its place and size along every axis but a ramp's prism; and the cells of its brick across its slope there)
+    let shapes = |built: &Built| {
+        let mut at = HashMap::new();
+        for (b, &part) in built.bricks.iter().zip(&built.shades) {
+            let prism = crate::shapes::shape_info(b.mask).filter(|i| i.kind == crate::shapes::Kind::Ramp).map(|i| i.axis as usize);
+            let across: Vec<(i32, i32)> = if b.mask == CUBE { Vec::new() } else { (0..3).filter(|k| Some(*k) != prism).map(|k| (b.min[k], b.ext[k])).collect() };
+            let cells: Vec<[i32; 3]> = b.cells().collect();
+            for c in &cells {
+                // (the brick's cells across its slope at this cell: a ramp's in the cell's own slice of its prism)
+                let slice: Vec<[i32; 3]> = cells.iter().filter(|d| prism.is_none_or(|k| d[k] == c[k])).copied().collect();
+                at.insert(*c, (part == FRAME, b.mask, across.clone(), slice));
+            }
+        }
+        at
+    };
+    for (name, spec, subjects) in offered() {
+        let plain = shapes(&glazed(spec.clone()));
+        for subject in subjects {
+            let coloured = shapes(&glazed(stained(spec.clone(), subject)));
+            // (whether a cell is of one part in both kinds)
+            let alike = |c: &[i32; 3]| plain.get(c).zip(coloured.get(c)).is_some_and(|(a, b)| a.0 == b.0);
+            let mut sloped = 0;
+            for (c, was) in &plain {
+                let Some(now) = coloured.get(c) else { continue };
+                if was.3.iter().chain(&now.3).all(alike) {
+                    assert_eq!((now.0, now.1, &now.2), (was.0, was.1, &was.2), "{name}, {subject:?}: the cell {c:?} is shaped otherwise in stained glass");
+                    sloped += (was.1 != CUBE) as usize;
+                }
+            }
+            assert!(sloped > 0 || matches!(spec.form, Form::Sphere | Form::Cube), "{name}, {subject:?}: no sloped cell compared");
+        }
+    }
+}
+
+/// Shape first, exactly: a stained greenhouse whose lead lies where a plain
+/// one's bars do (pieces 8 wide and 24 long round the curve, lead 2,
+/// against panes 8 by 24 and bars 2) is the plain greenhouse brick for
+/// brick, the same places, sizes and shapes in the same order; only the
+/// colours differ. It failed while a stained form's ramps were stretched
+/// only over cells of one colour: there a long ramp crossing a colour's
+/// edge was cut into one-cell steps.
+#[test]
+fn a_stained_greenhouse_is_the_plain_one_brick_for_brick() {
+    for (half, thick) in [(20.5, 4.0), (30.5, 6.0)] {
+        let spec = Spec { points: vec![DVec3::new(-half, 0.5, 0.5), DVec3::new(half, 0.5, 0.5)], thick, ..greenhouse() };
+        let plain = glazed(Spec { glass: Some(Glass { width: 8, height: 8 * stained::ALONG_CURVE, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
+        let coloured = glazed(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec });
+        let sorted = |built: &Built| {
+            let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
+            all.sort();
+            all
+        };
+        let (a, b) = (sorted(&plain), sorted(&coloured));
+        let missing = a.iter().filter(|x| b.binary_search(x).is_err()).count();
+        assert_eq!(a, b, "half {half}, thick {thick}: {missing} of the plain greenhouse's {} bricks are not in the stained one", a.len());
+        assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
     }
 }

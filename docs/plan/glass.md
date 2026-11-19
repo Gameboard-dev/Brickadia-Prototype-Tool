@@ -536,8 +536,17 @@ code before any colour is chosen; a colour only chooses between the two
 shapes a cell already has. So a stained form is the plain form except
 where a cell is lead in one and glass in the other, and a window's
 outline, its sloped cells, is the plain window's in every slice of its
-depth. A ramp stretched over a gentle slope is stretched only over cells
-of one part, so no ramp runs a colour over its lead. Where the glazed
+depth. Ramps are stretched over gentle slopes exactly as plain glass
+stretches them, shape first, and each stretched ramp is then one colour,
+its middle cell's. They were first stretched only over cells of one
+colour, which cut a long ramp into one-cell steps wherever a colour or a
+lead line crossed its run, and the coordinator found that against the
+user's rule. The price of shape first is that on a gentle slope a lead
+line crossed by a ramp loses its cells there and two colours touch: on
+the usual stained greenhouse (radius 20, 60 deep, pieces 8) 44 of some
+20,400 faces between two cells of glass, a fifth of a percent, all at
+the crown where the slope is gentlest. The lead is not thickened to hide
+it. Where the glazed
 surface itself curves, on a greenhouse's roof or a spline's band, pieces
 are three times as long round the curve as along the depth, so colour
 changes come mostly where the surface is straight, and the lead between
@@ -660,7 +669,9 @@ pinned size); nothing else of plain glass changed.
 | `plain_glass_is_unchanged` | plain glass's bricks changed on any glazed form, against the build of commit 3e7042d; the arched window pinned again on purpose with the fix below |
 | `no_glass_lies_outside_a_glazed_arch` | glass outside a window's opening or a greenhouse's band, or any cell more than a cell past the plain arch's own cells, on every arch type at three sizes and three thicknesses, with and without legs and fill, plain and stained (seen to fail before the fix below) |
 | `stained_glass_keeps_the_plain_forms_outline_and_shapes` | a stained cell shaped otherwise than the plain one of the same part, a cell built in one kind alone that is not frame there, a window's outline changed in any slice, a stained dome not the plain dome cell for cell; on every offered form and subject (seen to fail with a round window's rim taken off) |
-| `lead_runs_round_every_colour` | two colours of glass side by side with no lead between, on every offered form and subject, or a form of one colour (seen to fail with ramps stretched across the lead) |
+| `lead_runs_round_every_colour` | two colours of glass side by side with no lead between, but at a ramp stretched over a gentle slope (shape first), on every offered form and subject, or a form of one colour |
+| `a_stained_forms_ramps_are_the_plain_forms` | a cell whose brick, across its slope, is shaped otherwise in stained glass than in plain where both kinds give its brick's cells the same parts, on every offered form and subject |
+| `a_stained_greenhouse_is_the_plain_one_brick_for_brick` | a stained greenhouse whose lead lies where a plain one's bars do differing from it in any brick (seen to fail with ramps stretched only over one colour) |
 | `a_stained_box_is_glazed_in_square_quarries` | a patch of glass on a box's face that is not a rectangle, or one more than 2 longer one way than the other |
 | `a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth` | colour changes round a greenhouse's curve as often as along its depth (seen to fail with pieces as long as they are wide) |
 | `a_picture_where_none_can_be_drawn_falls_back_and_says_why` | a picture asked for on a small window, a dome, a greenhouse or a ring not set to Geometric, or not said; a note where nothing fell back; a spline out of its plane or a tube glazed |
