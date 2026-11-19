@@ -603,6 +603,23 @@ parts are cut on a square grid as quarries are. Each face draws its own
 picture from a seed of its own, so a box shows six; a face too small for
 one keeps its quarries.
 
+### What real windows measure, and the rose and pieces after them
+
+Six photographed church windows (two rose windows, four lancets) were
+measured by program for reference only, and nothing of them is kept here
+(2026-11-19). Their glass is 37% clear or pale, 29% gold and amber, 19%
+light blue, 5% red, 4% deep blue, 3% violet and under 2% green, five to
+nine colour families each. Lead is 24% to 41% of a window, and a piece's
+run of glass is 2.5 to 7 times a lead's (4.5 the middle). A rose window's
+lead runs all the way round at about a quarter and a half of its radius,
+and its pattern grows finer outward: 6, 8 and 24 round one, 4, 8 and 16
+round the other. Random pieces now take the colours in those shares, and
+the rose is laid out so: a blue boss in a gold middle, petals on clear
+glass to a half of the radius, a second ring of petals on clear glass,
+and an outer band of medallions three to a petal. A first pass, for the
+user to judge; real lead is heavier than the usual lead of 1 against
+pieces of 8, which was kept.
+
 ### Stripes
 
 The user asked for stripes on seeing the stained greenhouse ("the
@@ -707,7 +724,7 @@ pinned size); nothing else of plain glass changed.
 | `diagonal_stripes_on_a_curve_fall_back_to_along` | diagonal stripes kept on a greenhouse or a band, or no note; a flat window's diagonal stripes changed; Any not striped on a band or not random on a dome |
 | `neighbouring_stripes_are_never_one_colour` | a striped round window, upright, level or diagonal, that does not use every colour of the set |
 | `a_stained_domes_panes_are_each_one_colour` | a stained dome in fewer than four colours, or given a picture |
-| `no_two_pieces_meet_without_lead` (stained) | two pieces side by side without lead at any lead width, for every subject; more than two fifths of a picture lead at a width of 1 |
+| `no_two_pieces_meet_without_lead` (stained) | two pieces side by side without lead at any lead width, for every subject; more lead at a width of 1 than the heaviest church window measured, 41% |
 
 ### The Tiffany lamp
 

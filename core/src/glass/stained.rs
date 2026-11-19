@@ -250,10 +250,35 @@ pub fn mix(seed: u64, key: u64) -> u64 {
     x ^ (x >> 31)
 }
 
+/// How much of a church window's glass each colour of the stained set is,
+/// in thousandths, by colour number ([`BLUE`] first): measured by program
+/// on six photographed church windows (two rose windows and four lancets,
+/// 2026-11-19), each pixel of glass put in a colour family by its hue and
+/// how grey it is, and the shares averaged. Clear and pale glass is the
+/// most, 37%; then gold and amber 29% and light blue 19%; red 5%, deep blue
+/// 4% and violet 3%; greens under 2%, held here to 2% so that a set of every
+/// colour still shows them now and then. Drawn evenly, the six colours
+/// of the usual set gave a window a sixth of each, a toy's colours, where
+/// a church window is mostly clear and gold glass with blue and a little
+/// red.
+const CHURCH_SHARES: [u32; 8] = [193, 49, 20, 294, 369, 30, 42, 20];
+
 /// The colour of a coloured piece whose place is `key`: one of the first
-/// `colours` of the stained set.
+/// `colours` of the stained set, each as often as it is in a church
+/// window's glass ([`CHURCH_SHARES`]), shared out among the colours there
+/// are. Stripes, which the user asked to use every colour, take them evenly
+/// instead ([`stripe_colour`]).
 pub fn piece_colour(seed: u64, key: u64, colours: i32) -> u8 {
-    1 + (mix(seed, key) % colours.clamp(1, MOST_COLOURS) as u64) as u8
+    let n = colours.clamp(1, MOST_COLOURS) as usize;
+    let total: u32 = CHURCH_SHARES[..n].iter().sum();
+    let mut at = (mix(seed, key) % total as u64) as u32;
+    for (k, share) in CHURCH_SHARES[..n].iter().enumerate() {
+        if at < *share {
+            return 1 + k as u8;
+        }
+        at -= share;
+    }
+    n as u8
 }
 
 /// The shape of a face's outline, which decides where a picture's parts go
@@ -461,39 +486,65 @@ impl Choices {
 }
 
 /// A rose window's flower about `(0, cy)` of radius `r`, or `None` outside
-/// it: a gold middle, a ring of petals and a second ring between them, on a
-/// ground of its own and inside a green wreath. Measured from straight up,
-/// so the flower is its own mirror image left to right.
+/// it. Measured from straight up, so the flower is its own mirror image
+/// left to right.
 ///
-/// The seed chooses 4, 6, 8 or 12 petals, of those that leave a petal at
-/// least 6 cells across half way out (`cells` is the flower's radius in
-/// cells): narrower, a petal is a strip of lead with a cell of glass in it.
+/// Laid out as a real rose window is divided. Measured by program on two
+/// photographed rose windows (2026-11-19), the lead runs all the way round
+/// at about a quarter and a half of the radius, and its pattern round the
+/// window grows finer outward: 6 then 8 then 24 about one, 4 then 8 then 16
+/// about the other. And most of a church window's glass is clear or pale
+/// (see [`CHURCH_SHARES`]). So the flower is a blue boss in a gold middle
+/// to a quarter of the radius; a ring of petals out to a half, on clear
+/// glass; a second ring of petals between them out to 0.84, on clear glass
+/// again; and outside that a band of medallions three to a petal, the
+/// finest division, alternately ruby and gold on deep blue. The first rose
+/// had a coloured ground and a green wreath, and read as a flower on a
+/// plate more than as a window.
+///
+/// The seed chooses 4, 6 or 8 petals, of those that leave a petal at least
+/// 6 cells across half way out (`cells` is the flower's radius in cells):
+/// narrower, a petal is a strip of lead with a cell of glass in it. Twelve,
+/// once offered, is in neither window measured.
 fn rose(p: DVec2, cy: f64, r: f64, cells: f64, c: &Choices) -> Option<u8> {
     let d = (p - DVec2::new(0.0, cy)) / r;
     let at = d.length();
     if at > 1.0 {
         return None;
     }
-    let fits: Vec<f64> = [4.0, 6.0, 8.0, 12.0].into_iter().filter(|n| std::f64::consts::PI * cells * 0.55 / n >= 6.0).collect();
+    let fits: Vec<f64> = [4.0, 6.0, 8.0].into_iter().filter(|n| std::f64::consts::PI * cells * 0.55 / n >= 6.0).collect();
     let petals = if fits.is_empty() { 4.0 } else { fits[c.one(1, fits.len() as u64) as usize] };
     let angle = d.x.atan2(d.y);
-    let (petal, second, ground) = [(RUBY, VIOLET, BLUE), (VIOLET, RUBY, DEEP), (RUBY, GOLD, DEEP), (BLUE, RUBY, DEEP)][c.one(2, 4) as usize];
-    Some(if at < 0.26 {
+    let (petal, second) = [(RUBY, BLUE), (BLUE, RUBY), (BLUE, GOLD), (RUBY, VIOLET)][c.one(2, 4) as usize];
+    // (the medallions: three to a petal where a medallion is still 4 cells round, as few as one to a petal on a small window)
+    let band = [3.0, 2.0, 1.0].into_iter().find(|k| std::f64::consts::TAU * 0.92 * cells / (k * petals) >= 4.0).unwrap_or(1.0) * petals;
+    Some(if at < 0.09 && cells * 0.09 >= 1.5 {
+        BLUE
+    } else if at < 0.25 {
         GOLD
-    } else if at < 0.26 + 0.5 * (petals * angle / 2.0).cos().abs() {
-        petal
-    } else if at < 0.36 + 0.5 * (petals * angle / 2.0).sin().abs() && at < 0.84 {
-        second
-    } else if at > 0.88 {
-        EMERALD
+    } else if at < 0.5 {
+        if at < 0.25 + 0.27 * (petals * angle / 2.0).cos().abs().sqrt() { petal } else { PALE }
+    } else if at < 0.84 {
+        if at < 0.42 + 0.4 * (petals * angle / 2.0).sin().abs().sqrt() { second } else { PALE }
+    } else if at < 0.88 {
+        DEEP
     } else {
-        ground
+        // (a medallion in each of `band` sectors, round about the middle of the band)
+        let sector = std::f64::consts::TAU / band;
+        let k = ((angle + std::f64::consts::PI) / sector).floor();
+        let middle = -std::f64::consts::PI + (k + 0.5) * sector;
+        let centre = DVec2::new(middle.sin(), middle.cos()) * 0.94;
+        if (d - centre).length() < (0.94 * sector * 0.32).max(0.055_f64) {
+            if (k as i64).rem_euclid(2) == 0 { RUBY } else { GOLD }
+        } else {
+            DEEP
+        }
     })
 }
 
 /// The Floral subject: a rose window (see [`rose`]) at the middle of a
 /// face, or at the head of a tall one with its stem and leaves below, on a
-/// ground of the other blue.
+/// ground of deep blue or blue.
 fn floral(p: DVec2, place: &Place, outline: Outline, c: &Choices) -> u8 {
     let tall = outline != Outline::Round && place.tall > 2.2;
     let (cy, r) = if tall { (place.tall - 1.0, 0.92) } else { (place.tall / 2.0, (place.tall / 2.0).min(1.0) * 0.96) };
@@ -694,7 +745,8 @@ mod tests {
                 let inside = canvas.inside.iter().filter(|v| **v).count();
                 let leaded = lead.iter().filter(|v| **v).count();
                 if width == 1 {
-                    assert!(leaded * 5 <= inside * 2, "{subject:?}: {leaded} of {inside} cells are lead");
+                    // (no more lead than the heaviest of six church windows measured, 41% of the window; the lightest was 24%)
+                    assert!(leaded * 100 <= inside * 42, "{subject:?}: {leaded} of {inside} cells are lead");
                 }
             }
         }
