@@ -1,6 +1,8 @@
-//! Glass: a form glazed as panes of the game's glass held in a frame.
+//! Glass: a form glazed as panes of the game's glass held in a frame,
+//! plain, or stained in pieces of many colours with lead round each (see
+//! [`stained`]).
 //!
-//! Four forms take it, each in the way its own kind of building is
+//! Five forms take it, each in the way its own kind of building is
 //! glazed:
 //!
 //! - a sphere, a dome or a segment of one is a geodesic dome: a frame of
@@ -16,7 +18,9 @@
 //!   stands on a floor of frame. A box too thin to hold two walls with a
 //!   gap between them is one window through its shortest length;
 //! - a circle is a round window: a rim, rings, spokes between them and a
-//!   boss at the middle, after the user's own round window.
+//!   boss at the middle, after the user's own round window;
+//! - a spline lying flat in one plane is glazed as an arch is: its band a
+//!   greenhouse, and its filled outline a window of that outline.
 //!
 //! In every form the frame is the form's whole wall, and the pane is a
 //! thinner sheet at the middle of the wall, so the frame stands proud of

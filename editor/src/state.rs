@@ -3615,6 +3615,13 @@ impl State {
             let (width, order) = self.order_and_width();
             // (a note of glass's is kept with what it was said for: see `glass_note`)
             let glassy = (full.glass != glass).then(|| self.glass_key());
+            // Its glass taken off (a spline that cannot be glazed), the form
+            // goes back to the plain colour, as one whose texture is taken
+            // off in the panel does, unless the colours are the player's own.
+            let glass_colours = ["glass", "stained glass"].iter().any(|t| crate::paint::palettes(t).iter().any(|set| self.paint.colours == *set));
+            if glass.is_some() && full.glass.is_none() && self.paint.mode == crate::paint::Mode::Pattern && glass_colours {
+                self.paint = crate::paint::Paint::default();
+            }
             self.fallback = Some((note, width, order, glassy));
         }
     }

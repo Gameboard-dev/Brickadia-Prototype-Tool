@@ -2044,8 +2044,9 @@ mod tests {
     /// Stained glass over MCP: a round window given stained glass comes in
     /// stained glass's colours and tells the subject it drew; a picture
     /// asked for on a window too small for one is set to geometric, with the
-    /// reason told back, which goes once the window is made larger; and
-    /// plain glass again brings plain glass's colours.
+    /// reason told back, which goes once the window is made larger; plain
+    /// glass again brings plain glass's colours; and a spline that cannot be
+    /// glazed has its glass taken off, says why, and is in the plain colour.
     #[test]
     fn stained_glass_is_told_back_with_its_fallback() {
         use brickloft_core::glass::{Kind, Subject};
@@ -2069,6 +2070,10 @@ mod tests {
         // plain again, in plain glass's colours
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "plain"] } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours, crate::paint::palette("glass"));
+        // a spline out of its plane cannot be glazed: its glass is taken off, it is said why, and it is in the plain colour
+        let tilted = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "spline", "points": [[-20.5, 0.5, 0.5], [0.5, 4.5, 0.5], [20.5, 0.5, 9.5]], "thick": 3, "depth": 10, "glass": [16] } }), || 0.0).unwrap());
+        assert!(tilted["forms"][0]["glass_set_because"].as_str().is_some_and(|why| why.contains("one plane")), "{}", tilted["forms"][0]);
+        assert_eq!((state.spec.glass, state.paint.mode), (None, Mode::Solid));
     }
 
     #[test]

@@ -30,8 +30,9 @@ pub use legs::{refused as legs_refused, Legs, LEAST_COLUMN, MOST_PLINTH};
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
 /// `pillar::settle` and `legs::settle`), or a bench's bevelled cushions
-/// flat where ramps are turned off (`furniture::settle`); `None` where
-/// nothing changed.
+/// flat where ramps are turned off (`furniture::settle`), or a stained
+/// form's picture where none can be drawn, or a spline's glass where it
+/// cannot be glazed (`glass::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
 /// never shows an order its bricks are not.
 pub fn settle_orders(spec: &mut Spec) -> Option<String> {
