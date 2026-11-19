@@ -251,15 +251,18 @@ pub(super) fn four_poster(r: &mut Room) {
             }
         }
     }
-    // The valance: cloth round the tester's frame, a tenth of the height deep, scalloped into swags from 24 cells of bay (a canopy's always).
+    // The valance: cloth round the tester's frame, a tenth of the height
+    // deep, scalloped into swags a curtain panel long (`CURTAIN`), so that a
+    // longer bed has more swags and not longer ones (the user, 2026-11-19).
+    // (It was one swag for every 24 cells, and a plain band under 24 cells
+    // of bay, which stretched with the bed.)
     if !small && design != Design::Elizabethan {
         let deep = (h / 10).max(2);
         let front = if design == Design::HalfTester { hi[1] - (d / 3).max(s + 2) } else { lo[1] };
-        let scallop = design == Design::Canopy || w - 2 * s >= 24;
         let hem = |c: &mut Cells, at: [i32; 2], along: usize, long: i32| {
-            let n = ((long as f64 / 24.0).round() as i32).max(1);
+            let n = ((long as f64 / CURTAIN as f64).round() as i32).max(1);
             for k in 0..long {
-                let down = if scallop { swag(k, long, n, deep) } else { deep };
+                let down = swag(k, long, n, deep);
                 let mut p = [at[0], at[1], 0];
                 p[along] += k;
                 for z in under - down..under {
@@ -268,7 +271,7 @@ pub(super) fn four_poster(r: &mut Room) {
                 // a tassel at each join of two swags: the cell or two nearest it, so that a side is its own mirror image
                 let each = long as f64 / n as f64;
                 let t = ((k as f64 + 0.5) / each).fract();
-                let joint = scallop && n > 1 && k > 0 && k < long - 1 && (t * each <= 0.5 + 1e-9 || (1.0 - t) * each <= 0.5 + 1e-9);
+                let joint = n > 1 && k > 0 && k < long - 1 && (t * each <= 0.5 + 1e-9 || (1.0 - t) * each <= 0.5 + 1e-9);
                 if joint {
                     c.put([p[0], p[1], under - down - 1], ACCENT);
                     c.put([p[0], p[1], under - down - 2], ACCENT);
@@ -291,45 +294,70 @@ pub(super) fn four_poster(r: &mut Room) {
         _ if curtains && !small => c.fill([hx0, hi[1] - 1, bed_top], [hx1, hi[1], hem_z], FABRIC),
         _ => {}
     }
-    // The curtains, tied back at each post.
+    // The curtains: panels side by side along each side, each its own
+    // width (about `CURTAIN`, by `panels`), hanging from the tester the
+    // whole of that width, gathered by its own tie to a quarter of it, and
+    // flaring below to four fifths at the floor, pleated from its own
+    // edges. A longer bed has more panels and not wider ones (the user,
+    // 2026-11-19: "it should split into multiple repeating curtains
+    // sections rather than just stretching"). They were one curtain from
+    // each post, a quarter of the side wide above its tie and a half at the
+    // floor, which a long bed stretched into a sheet.
     if curtains && !small {
         let tie = lo[2] + share(h, 0.45, 2, h - 4);
         let thick = 2.min(s);
-        let hang = |c: &mut Cells, plane: (usize, i32), from: i32, step: i32, bay: i32, top: i32| {
-            // across the bay from the post, a quarter of it above the tie and flaring to a half at the floor
-            let (above, below) = ((bay / 4).max(1), (bay / 2).max(2));
-            for z in lo[2]..top {
-                let wide = if z >= tie { above } else { above + ((below - above) as f64 * (tie - z) as f64 / (tie - lo[2]).max(1) as f64).round() as i32 };
-                for k in 0..wide {
-                    // pleats four cells long: two standing out the full depth, two set back
-                    let back = thick == 2 && k % 4 >= 2;
-                    for depth in back as i32..thick {
-                        let mut p = [0, 0, z];
-                        p[plane.0] = plane.1 + if plane.1 == lo[plane.0] { depth } else { -depth };
-                        p[1 - plane.0] = from + step * k;
-                        c.put(p, if z == tie { ACCENT } else { FABRIC });
+        let hang = |c: &mut Cells, plane: (usize, i32), from: i32, long: i32, top: i32| {
+            let mut at = from;
+            for wide in panels(long) {
+                let waist = (wide / 4).max(1) as f64;
+                for z in lo[2]..top {
+                    // (full a little below the tester, as cloth gathered at a point falls: the square root of the way up from the tie)
+                    let across = if z >= tie { waist + (wide as f64 - waist) * ((z - tie) as f64 / (top - 1 - tie).max(1) as f64).sqrt() } else { waist + (0.8 * wide as f64 - waist).max(0.0) * (tie - z) as f64 / (tie - lo[2]).max(1) as f64 };
+                    // (as wide as that, to the cell that keeps it in the middle of the panel)
+                    let mut n = (across.round() as i32).clamp(1, wide);
+                    if (wide - n) % 2 != 0 {
+                        n += if n < wide { 1 } else { -1 };
+                    }
+                    let off = (wide - n) / 2;
+                    for k in off..off + n {
+                        // pleats four cells long from the panel's own edges, two standing out the full depth and two set back, so each panel is its own mirror image
+                        let back = thick == 2 && k.min(wide - 1 - k) % 4 >= 2;
+                        for depth in back as i32..thick {
+                            let mut p = [0, 0, z];
+                            p[plane.0] = plane.1 + if plane.1 == lo[plane.0] { depth } else { -depth };
+                            p[1 - plane.0] = at + k;
+                            c.put(p, if z == tie { ACCENT } else { FABRIC });
+                        }
                     }
                 }
+                at += wide;
             }
         };
+        // (a half tester's under its canopy alone, at the head)
         let (y0, y1) = (if design == Design::HalfTester { hi[1] - (d / 3).max(s + 2) } else { lo[1] + foot }, hi[1] - s);
-        let side = y1 - y0;
         for x in [lo[0], hi[0] - 1] {
-            if design == Design::HalfTester {
-                // from the canopy, gathered back to the head
-                hang(&mut c, (0, x), y1 - 1, -1, 2 * side, hem_z);
-            } else {
-                hang(&mut c, (0, x), y0, 1, side, hem_z);
-                hang(&mut c, (0, x), y1 - 1, -1, side, hem_z);
-            }
+            hang(&mut c, (0, x), y0, y1 - y0, hem_z);
         }
         if design != Design::HalfTester {
             let (x0, x1) = (lo[0] + if design == Design::Elizabethan { 2 * s } else { s }, hi[0] - if design == Design::Elizabethan { 2 * s } else { s });
-            hang(&mut c, (1, lo[1]), x0, 1, x1 - x0, hem_z);
-            hang(&mut c, (1, lo[1]), x1 - 1, -1, x1 - x0, hem_z);
+            hang(&mut c, (1, lo[1]), x0, x1 - x0, hem_z);
         }
     }
     c.lay(r);
+}
+
+/// How wide a curtain panel is, about, in cells: half a metre at furniture
+/// scale, where Georgian bed curtains were made up of widths of cloth
+/// about that wide and hung several to a side. A valance's swags are as
+/// long.
+pub(super) const CURTAIN: i32 = 12;
+
+/// The panels a side `long` cells long is hung with: as many as leave
+/// each nearest [`CURTAIN`] wide, the length shared among them as evenly as
+/// whole cells allow. From 12 cells of side each is 8 to 17 wide.
+pub(super) fn panels(long: i32) -> Vec<i32> {
+    let n = ((long as f64 / CURTAIN as f64).round() as i32).max(1);
+    super::shared(long.max(1), n, false)
 }
 
 /// The Elizabethan headboard: a panelled board from `z.0` to `z.1` across

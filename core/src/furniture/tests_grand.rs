@@ -172,6 +172,48 @@ fn a_four_poster_has_its_design_and_its_curtains_if_ticked() {
     }
 }
 
+/// A four-poster made wider has more pillows, and made longer more
+/// curtain panels, each of them about as wide as before (the user,
+/// 2026-11-19: "the number of cushions should increase, and it should split
+/// into multiple repeating curtains sections rather than just stretching").
+#[test]
+fn a_wider_four_poster_has_more_pillows_and_a_longer_one_more_curtains() {
+    // the pillows: the bed's two-cell-tall cushions of the second cloth on the mattress
+    let pillows = |m: &Model, h: i32| m.bricks.iter().zip(&m.shades).filter(|(b, s)| **s == ACCENT && b.ext[2] == 2 && b.min[2] < h / 2).count();
+    // the panels along the low x side: runs of tie (the second cloth) at the tie's height in its two cells of depth
+    let panels_along = |m: &Model, [_, d, h]: [i32; 3]| {
+        let all = cells(m);
+        let tie = parts::share(h, 0.45, 2, h - 4);
+        let tied = |y: i32| (0..2).any(|x| all.get(&[x, y, tie]) == Some(&ACCENT));
+        (0..d).filter(|y| tied(*y) && !tied(y - 1)).count()
+    };
+    for design in [1, 2, 4] {
+        let mut last = (0, 0);
+        for scale in [1.0, 1.5, 2.0] {
+            let size = [(36.0 * scale) as i32, (54.0 * scale) as i32, 56];
+            let m = made(&Furniture { extra: true, second: 3, ..of(Kind::FourPoster, design) }, size);
+            let now = (pillows(&m, 56), panels_along(&m, size));
+            assert!(now.0 > last.0 && now.1 > last.1, "design {design} at {size:?}: {now:?} pillows and panels, after {last:?}");
+            last = now;
+        }
+    }
+    // the panels of a side and their widths: a count that grows with the side, each 8 to 17 wide from 12 cells of side
+    let mut last = 0;
+    for long in 12..400 {
+        let p = four_poster::panels(long);
+        assert_eq!(p.iter().sum::<i32>(), long);
+        assert!(p.iter().all(|w| (8..=17).contains(w)), "{long}: {p:?}");
+        assert!(p.len() >= last);
+        last = p.len();
+    }
+    assert!(four_poster::panels(48).len() == 4 && four_poster::panels(96).len() == 8);
+    // pillows by the width of a bed's head: one to a pillow's width and a cell, and the plain bed's usual two
+    assert_eq!([10, 24, 26, 40, 56, 100].map(bed::pillows), [1, 1, 2, 3, 4, 7]);
+    let plain = made(&Furniture::of(Kind::Bed), [30, 52, 24]);
+    assert_eq!(pillows(&plain, 24), 2);
+    assert_eq!(pillows(&made(&Furniture::of(Kind::Bed), [60, 52, 24]), 24), 4);
+}
+
 #[test]
 fn a_tiffany_shade_is_pieces_of_glass_in_foil_with_a_light_inside() {
     for form in 1..=3 {

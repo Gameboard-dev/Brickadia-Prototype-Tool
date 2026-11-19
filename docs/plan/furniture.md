@@ -1299,6 +1299,18 @@ material.
 > - Not built: chamfers, gadroons, the double valance, the fringe, carved
 >   figures, the half tester's brackets, and curtains drawn closed
 >   (question 1 is still open).
+>
+> **Changed on 2026-11-19** (branch `furniture9`), at the user's request
+> that an extended bed have more pillows and "multiple repeating curtains
+> sections rather than just stretching". The curtains are panels about 12
+> cells wide (`four_poster::panels`: as many as leave each nearest 12, so
+> 8 to 17 wide from a side of 12), each gathered by its own tie to a
+> quarter of its width and flaring to four fifths at the floor, pleated
+> from its own edges. The valance's swags are a panel long, and always
+> scalloped (they were one to 24 cells, and a plain band under 24). The
+> pillows are as many as fit at 12 cells and a gap of one
+> (`bed::pillows`), the room shared among them: two at the usual size,
+> three at one and a half times as wide, four at twice.
 
 ### 5.1 Research summary
 

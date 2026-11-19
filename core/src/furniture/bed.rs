@@ -51,11 +51,11 @@ pub(super) fn bed(r: &mut Room) {
     let turned = share(covered, 0.15, 1, 4);
     r.block([mx.0, my.0, top], [mx.1, my.0 + covered - turned, top + 1], FABRIC);
     r.block([mx.0, my.0 + covered - turned, top], [mx.1, my.0 + covered, top + 1], ACCENT);
-    // pillows at the head: one, or two side by side where it is wide enough for two sleepers
+    // pillows at the head: one or two if asked for, or as many as its width holds
     let n = match r.f.second {
         1 => 1,
         2 => 2,
-        _ => 1 + (w >= 26) as i32,
+        _ => pillows(mx.1 - mx.0 - 2),
     }
     .min(((mx.1 - mx.0 - 1) / 4).max(1));
     let deep = share(my.1 - my.0, 0.14, 2, 7).min(my.1 - my.0 - covered - 1);
@@ -67,4 +67,25 @@ pub(super) fn bed(r: &mut Room) {
             at += each + 1;
         }
     }
+}
+
+/// The least a pillow is across, in cells: 48 cm at furniture scale, a
+/// little under a real pillow's 50 to 66 at one and a half times life, so
+/// that the usual bed (30 wide) keeps its two.
+pub(super) const PILLOW: i32 = 12;
+
+/// How many pillows a bed's head `room` cells across has as its width has
+/// them: as many of [`PILLOW`] as fit with a cell between each two (the
+/// user, 2026-11-19: "When the four-poster bed is extended, the number of
+/// cushions should increase"). The plain bed's **Pillows** at "As its
+/// width has it" and every four-poster go by it.
+///
+/// Counted at a fixed width, but then laid sharing the room among them
+/// (`shared`, as before), and not at that width with the leftover at the
+/// ends as a bench's cushions are: pillows reach across the head of a
+/// made bed, and a row of them short of its sides by a cell or two looks
+/// like a mistake. Each is then from 12 cells to under 25. Two was once
+/// from 26 cells wide; it is now from 29, and a bed of 26 to 28 has one.
+pub(super) fn pillows(room: i32) -> i32 {
+    ((room + 1) / (PILLOW + 1)).max(1)
 }
