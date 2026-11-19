@@ -43,7 +43,7 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
 // Why a form could not be built, as an enum that automatic brick size can
 // tell apart without reading words.
 mod error;
-pub use error::BuildError;
+pub use error::{grouped, BuildError};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Form {
@@ -359,6 +359,18 @@ pub struct Spec {
     /// thousand bricks. Two specs that share the list compare equal at
     /// once (`Arc`'s `PartialEq` checks the pointer first for `Eq` types).
     pub bricks: std::sync::Arc<Vec<crate::bricks::Brick>>,
+    /// The most cells the form may span at the brick size it is built at;
+    /// more is refused as [`BuildError::TooLarge`]. [`USUAL_MOST_CELLS`]
+    /// unless whoever builds it says otherwise: the editor's setting "Most
+    /// cells in one form", kept on the computer and never in a save.
+    ///
+    /// Carried on the form and not kept in a `static`, so that two builds
+    /// at once, or two tests, may each have their own, and so that a
+    /// build's answer depends on nothing but what it was given. It is no
+    /// part of the save text (`report::spec_text` writes a list of its
+    /// own), so a form read from a save has the usual limit until the
+    /// editor gives it the computer's (the editor's `state::fitted`).
+    pub most_cells: i64,
 }
 
 impl Default for Spec {
@@ -406,6 +418,7 @@ impl Default for Spec {
             grain: 1,
             budget: 2500,
             max_ext: 80,
+            most_cells: USUAL_MOST_CELLS,
         }
     }
 }
@@ -443,15 +456,26 @@ pub struct Built {
 /// and every table sized by a length finite, where no bound at all would
 /// leave each such table to its own guard. It is not what keeps a large
 /// form from using too much memory or time: that is the count of cells
-/// ([`MAX_CELLS`], checked per form at the brick size it is built at) and
+/// ([`Spec::most_cells`], checked per form at the brick size it is built at) and
 /// the brick budget, so a form inside this span may still be refused as
 /// too many cells, with a message that says so. A plant 2000 tall builds,
 /// in coarser bricks (see `Sizing::FinestAllowed`).
 pub const MAX_SPAN: f64 = 25_000.0;
 
-/// Most cells a build may span. The volume fitter keeps a byte per cell, so
-/// this bounds its memory at 32 MB, which a browser tab allows comfortably.
-pub const MAX_CELLS: i64 = 32_000_000;
+/// The most cells a build may span unless it is told otherwise
+/// ([`Spec::most_cells`]). The volume fitter keeps a byte per cell, so
+/// this bounds its memory at 32 MB, which a browser tab allows comfortably;
+/// a whole build of that many cells, measured, held about 90 MB at its
+/// height (an oak 400 tall, 2026-11-19).
+///
+/// The editor lets the user raise it ("Most cells in one form", the user,
+/// 2026-11-19: "so the user can just enter anything and accept the
+/// consequences"). Memory is then about 3 bytes a cell at the most, so a
+/// limit of a billion may ask for some 3 GB. Past this limit that memory
+/// is asked of the system before the build begins (`check_size`), so a
+/// computer that has not that much says so ([`BuildError::OutOfMemory`])
+/// and the program is not stopped part of the way through.
+pub const USUAL_MOST_CELLS: i64 = 32_000_000;
 
 /// The most points a form may have. Checked where a form is read
 /// (`report::parse_spec`), so that a save opened from a file or the
@@ -686,7 +710,8 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
             // (the last size's refusal, if every size is refused, is the one to tell)
             for &grain in &GRAINS[..GRAINS.len() - 1] {
                 match build_at(spec, grain, measured, threads) {
-                    Err(BuildError::TooLarge { .. }) => {}
+                    // (nor more memory than the computer gives, where the limit has been raised past it: larger bricks are fewer cells)
+                    Err(BuildError::TooLarge { .. } | BuildError::OutOfMemory { .. }) => {}
                     other => return other,
                 }
             }
@@ -1590,6 +1615,8 @@ pub struct Probe {
     mirror: [Option<f64>; 3],
     /// see `Spec::turned`
     turn: Turn,
+    /// the most cells the form may be measured over: its [`Spec::most_cells`] (see `report::measure`)
+    pub(crate) most_cells: i64,
 }
 
 impl Probe {
@@ -1601,7 +1628,7 @@ impl Probe {
             (Form::Arch(_), Solid::Flat { axis, .. }) => legs::stance(&coarse, &path, *axis).map(|stance| legs::parts(&stance)),
             _ => None,
         };
-        Ok(Probe { solid, legs, grain: grain.max(1) as f64, mirror: mirrors(&coarse), turn: Turn::of(&spec.snapped()) })
+        Ok(Probe { solid, legs, grain: grain.max(1) as f64, mirror: mirrors(&coarse), turn: Turn::of(&spec.snapped()), most_cells: spec.most_cells })
     }
 
     /// Signed distance from the form's surface at `p`, in cells: negative inside.
@@ -1645,7 +1672,7 @@ impl Probe {
 
     /// A probe of a form at hand, for measuring bricks fitted to it at brick size 1.
     fn of(solid: Solid) -> Probe {
-        Probe { solid, legs: None, grain: 1.0, mirror: [None; 3], turn: Turn { orientation: UPRIGHT, about: [0; 3] } }
+        Probe { solid, legs: None, grain: 1.0, mirror: [None; 3], turn: Turn { orientation: UPRIGHT, about: [0; 3] }, most_cells: USUAL_MOST_CELLS }
     }
 }
 
@@ -1712,7 +1739,7 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let (mut min, mut max) = (center - radii, center + radii);
             min.z = min.z.max(lo);
             max.z = max.z.min(hi);
-            let (solid, path) = volume(field.clone(), min, max, Vec::new())?;
+            let (solid, path) = volume(field.clone(), min, max, Vec::new(), spec.most_cells)?;
             let Solid::Volume { min, max, .. } = solid else {
                 unreachable!()
             };
@@ -1757,7 +1784,7 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
                 }
                 None => field,
             };
-            let (solid, path) = volume(field.clone(), lo, hi, Vec::new())?;
+            let (solid, path) = volume(field.clone(), lo, hi, Vec::new(), spec.most_cells)?;
             let Solid::Volume { min, max, .. } = solid else { unreachable!() };
             Ok((Solid::Pyramid { bricks: fit_pyramid(&pyramid), field, min, max }, path))
         }
@@ -1768,17 +1795,17 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             // (a rug is not wrapped along walls, and a hedge takes no pattern: see `maze::walls`)
             let walls = crate::maze::walls::Walls::new(&spec.maze, need()?[0], spec.radius, spec.thick, spec.rise, &spec.tree, spec.mosaic.is_some())?;
             let (lo, hi) = walls.bounds();
-            check_size(&[(hi.x - lo.x) as i64, (hi.y - lo.y) as i64, (hi.z - lo.z) as i64])?;
+            check_size(&[(hi.x - lo.x) as i64, (hi.y - lo.y) as i64, (hi.z - lo.z) as i64], spec.most_cells)?;
             Ok((Solid::Maze(Box::new(walls)), Vec::new()))
         }
         Form::Pillar => {
             let foot = need()?[0];
-            let lay = crate::pillar::Lay { max_ext: spec.max_ext, wedges: spec.wedges, threads };
+            let lay = crate::pillar::Lay { max_ext: spec.max_ext, wedges: spec.wedges, threads, most_cells: spec.most_cells };
             Ok((Solid::Pillar(Box::new(crate::pillar::Model::new(&spec.pillar, foot, spec.radius, spec.rise, lay)?)), Vec::new()))
         }
         // (nothing is fitted to placed bricks, and they join nothing: see `try_build`)
         Form::Bricks => Err("placed bricks are not a solid to fit".into()),
-        Form::Imported => Ok((Solid::Mesh(Box::new(crate::mesh::Stood::new(&spec.import, need()?[0], spec.radius, (!spec.fill).then_some(spec.thick))?)), Vec::new())),
+        Form::Imported => Ok((Solid::Mesh(Box::new(crate::mesh::Stood::new(&spec.import, need()?[0], spec.radius, (!spec.fill).then_some(spec.thick), spec.most_cells)?)), Vec::new())),
         Form::Tree => {
             let foot = need()?[0];
             let (usual, _) = crate::tree::Tree::usual_size(spec.tree.kind);
@@ -1809,17 +1836,17 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
             // (a plant with no line takes no more room for one)
             let (long, wide) = if lay.run.is_empty() { (reach, reach) } else { ((run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach) };
-            check_size(&[long, wide, height as i64 + 8])?;
+            check_size(&[long, wide, height as i64 + 8], spec.most_cells)?;
             let tree = std::sync::Arc::new(crate::tree::Model::laid(&spec.tree, foot, height, spread, &lay));
             let (lo, hi) = tree.bounds();
-            volume(Field::Tree(tree), lo, hi, path)
+            volume(Field::Tree(tree), lo, hi, path, spec.most_cells)
         }
         // A lawn is laid out and not fitted (see `crate::grass`): it comes with its bricks, as furniture does.
         Form::Landscape => {
             let foot = need()?[0];
             let (height, spread) = (spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius);
             let (lay, path) = tree_lay(spec, foot)?;
-            lawn_room(&lay, height, spread)?;
+            lawn_room(&lay, height, spread, spec.most_cells)?;
             Ok((Solid::Grass(crate::grass::Model::new(&spec.grass, foot, height, spread, &lay, spec.max_ext, threads)), path))
         }
         Form::Revolve => {
@@ -1851,7 +1878,7 @@ fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildErro
             let max = DVec3::new(axis.x + far, axis.y + far, z1 + half);
             // the curve drawn in the editor: the profile, back in space
             let shown = catmull_rom(p, false)?;
-            let (solid, path) = volume(Field::Revolve { axis, region: region.clone() }, min, max, shown)?;
+            let (solid, path) = volume(Field::Revolve { axis, region: region.clone() }, min, max, shown, spec.most_cells)?;
             let Solid::Volume { field, min, max } = solid else { unreachable!() };
             Ok((Solid::Lathe { profile: region, axis, far, low: z0 - half, high: z1 + half, field, min, max }, path))
         }
@@ -2018,7 +2045,7 @@ fn curve(
             lo.z = lo.z.min(ground);
         }
     }
-    volume(field, lo, hi, path)
+    volume(field, lo, hi, path, spec.most_cells)
 }
 
 /// How thick and how deep a form built as hedge is: what it was asked to
@@ -2075,7 +2102,7 @@ fn hedge_over(spec: &Spec, path: Vec<DVec3>, closed: bool, normal: Option<DVec3>
     let over = crate::tree::Over { solid: std::sync::Arc::new(move |p: DVec3| field.eval(p + stand)), lo: lo - stand, hi: hi - stand, half: least };
     let hedge = std::sync::Arc::new(crate::tree::Model::over(&spec.tree, foot, &over));
     let (grown_lo, grown_hi) = hedge.bounds();
-    volume(Field::Tree(hedge), grown_lo, grown_hi, path)
+    volume(Field::Tree(hedge), grown_lo, grown_hi, path, spec.most_cells)
 }
 
 /// Whether a flat band along `path` has to be moved half a cell to land on
@@ -2219,7 +2246,7 @@ fn planar(
         [lo.x.floor() as i32, lo.y.floor() as i32],
         [hi.x.ceil() as i32, hi.y.ceil() as i32],
     );
-    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64])?;
+    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64], spec.most_cells)?;
     // pushed through the grid, centred on the cell the curve is in
     let w0 = path[0][axis].floor() as i32 - (spec.depth - 1) / 2;
     Ok((
@@ -2324,7 +2351,7 @@ fn stacked(
         [lo.x.floor() as i32, lo.y.floor() as i32],
         [hi.x.ceil() as i32, hi.y.ceil() as i32],
     );
-    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64, depth as i64])?;
+    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64, depth as i64], spec.most_cells)?;
 
     // the round tube itself, along the same shifted centre line
     let centre_line: Vec<DVec3> = flat
@@ -2376,10 +2403,11 @@ fn volume(
     lo: DVec3,
     hi: DVec3,
     path: Vec<DVec3>,
+    most: i64,
 ) -> Result<(Solid, Vec<DVec3>), BuildError> {
     let min = (lo - 1.0).floor().to_array().map(|v| v as i32);
     let max = (hi + 1.0).ceil().to_array().map(|v| v as i32);
-    check_size(&[0, 1, 2].map(|i| (max[i] - min[i]) as i64))?;
+    check_size(&[0, 1, 2].map(|i| (max[i] - min[i]) as i64), most)?;
     Ok((Solid::Volume { field, min, max }, path))
 }
 
@@ -2409,7 +2437,7 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
         // (nor a lawn: it is these bricks)
         Solid::Grass(lawn) => Built { bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone() },
         Solid::Maze(walls) => {
-            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.wedges, spec.max_ext, threads);
+            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.wedges, spec.max_ext, spec.most_cells, threads);
             Built { bricks, solid, error, path, grain: 1, unmeasured: false, shades }
         }
         Solid::Mesh(stood) => {
@@ -2429,7 +2457,7 @@ fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads: Threads) -
             let fit = crate::progress::part(0.0, if colours { 0.88 } else { 1.0 }, crate::progress::Stage::Fitting, || fit_volume(&|p| field.eval(p), *min, *max, &opts));
             // a tree's bricks each have the colour of the part they are of
             let (bricks, shades) = match field {
-                Field::Tree(tree) => crate::progress::part(0.88, 1.0, crate::progress::Stage::Colouring, || tree.colour(fit.bricks, spec.max_ext, threads)),
+                Field::Tree(tree) => crate::progress::part(0.88, 1.0, crate::progress::Stage::Colouring, || tree.colour(fit.bricks, spec.max_ext, spec.most_cells, threads)),
                 _ => (fit.bricks, Vec::new()),
             };
             Built {
@@ -2717,7 +2745,7 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
     // cell it covers, and the reach a lawn may ask for (`MAX_SPAN`) is a
     // ground of billions of them, which Randomize asked for before any
     // build could refuse it)
-    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius).ok()?;
+    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius, spec.most_cells).ok()?;
     Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
@@ -2747,19 +2775,45 @@ pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
 /// Whether a lawn along `lay`, its blades `height` long and reaching
 /// `spread` to each side of its line, is within the cells a build may
 /// have: refused as too large if not.
-fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64) -> Result<(), BuildError> {
+fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64, most: i64) -> Result<(), BuildError> {
     let reach = (spread + height / 2.0) as i64 + 8;
     let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8])
+    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8], most)
 }
 
-fn check_size(sides: &[i64]) -> Result<(), BuildError> {
-    let cells: i64 = sides.iter().map(|s| (*s).max(1)).product();
-    if sides.iter().any(|s| !(0..=100_000).contains(s)) || cells > MAX_CELLS {
-        return Err(BuildError::TooLarge { cells, most: MAX_CELLS });
+/// Whether a box of `sides` cells may be built under a limit of `most`
+/// cells ([`Spec::most_cells`]).
+///
+/// Past the usual limit, the memory the fitters will want for so many
+/// cells (three bytes a cell: the volume fitter's byte, and glass's two
+/// more) is asked of the computer first and given straight back. A limit
+/// the user has raised as far as they like then meets a computer without
+/// the memory here, in a moment, as [`BuildError::OutOfMemory`], and not
+/// as an allocation that fails part of the way through the build, which
+/// stops the program (<https://doc.rust-lang.org/std/alloc/fn.handle_alloc_error.html>).
+/// It is not asked within the usual limit, which every computer the
+/// editor runs on has (some 100 MB), so a usual build costs nothing more.
+/// Asking and giving back is a reservation the system makes without
+/// touching the memory, microseconds even for gigabytes; it is a probe
+/// and not a promise, since other programs may take the memory between.
+pub(crate) fn check_size(sides: &[i64], most: i64) -> Result<(), BuildError> {
+    let cells: i64 = sides.iter().map(|s| (*s).max(1)).fold(1i64, |a, b| a.saturating_mul(b));
+    if sides.iter().any(|s| !(0..=100_000).contains(s)) || cells > most {
+        return Err(BuildError::TooLarge { cells, most });
+    }
+    if cells > USUAL_MOST_CELLS {
+        let bytes = (cells as u64).saturating_mul(BYTES_A_CELL);
+        let mut probe: Vec<u8> = Vec::new();
+        if usize::try_from(bytes).map_or(true, |bytes| probe.try_reserve_exact(bytes).is_err()) {
+            return Err(BuildError::OutOfMemory { cells, bytes });
+        }
     }
     Ok(())
 }
+
+/// What a build holds for each cell of its box at the most: the volume
+/// fitter's shape byte, and glass's two more (see `glass::Laid`).
+const BYTES_A_CELL: u64 = 3;
 
 #[cfg(test)]
 mod tests {
@@ -3179,6 +3233,44 @@ mod tests {
         // a floor two deep has no sides to speak of: every brick runs through it
         let floor = laid(2);
         assert!(floor.bricks.iter().all(|b| b.min[2] == floor.bricks[0].min[2] && b.ext[2] == 2));
+    }
+
+    #[test]
+    fn the_most_cells_a_form_may_span_is_its_own_and_not_the_programs() {
+        // A box 400 by 400 by 250, 40 million cells: over the usual limit,
+        // and within a raised one. A box is laid out and not fitted cell by
+        // cell, so it is quick at either.
+        let block = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 125.0)], radius: 200.0, stretch: DVec3::new(1.0, 1.0, 0.625), fill: true, grain: 1, ..Spec::default() };
+        let refused = try_build(&block, false, Threads::available());
+        assert!(matches!(refused, Err(BuildError::TooLarge { most: USUAL_MOST_CELLS, cells }) if cells > USUAL_MOST_CELLS), "{refused:?}");
+        let raised = Spec { most_cells: 50_000_000, ..block.clone() };
+        assert!(try_build(&raised, false, Threads::available()).is_ok_and(|b| !b.bricks.is_empty()));
+        // and a small limit refuses what the usual one allows, saying the numbers
+        let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, rise: Some(60.0), grain: 1, tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
+        assert!(try_build(&oak, false, Threads::available()).is_ok());
+        let small = try_build(&Spec { most_cells: 20_000, ..oak.clone() }, false, Threads::available());
+        assert!(matches!(small, Err(BuildError::TooLarge { most: 20_000, .. })), "{small:?}");
+        assert!(String::from(small.unwrap_err()).contains("the most allowed is 20,000"));
+        // a plant at an automatic size goes to larger bricks under it, as it does under the usual one
+        let coarser = try_build(&Spec { most_cells: 20_000, grain: 0, ..oak.clone() }, false, Threads::available()).unwrap();
+        assert!(coarser.grain > 1, "{}", coarser.grain);
+        // The limit is the computer's and not the form's: a save is the same whatever it is.
+        assert_eq!(crate::report::spec_text(&Spec { most_cells: 7, ..oak.clone() }), crate::report::spec_text(&oak));
+        assert_eq!(crate::report::parse_spec(&crate::report::spec_text(&raised)).unwrap().most_cells, USUAL_MOST_CELLS);
+    }
+
+    #[test]
+    fn a_limit_past_what_the_computer_has_is_refused_as_out_of_memory_and_does_not_stop_the_program() {
+        // A million million cells, three bytes each, is more than any
+        // computer's address space (2^47 bytes on today's 64-bit systems), so
+        // this fails everywhere, however the system counts its memory.
+        let asked = check_size(&[100_000, 100_000, 100_000], i64::MAX);
+        assert!(matches!(asked, Err(BuildError::OutOfMemory { cells: 1_000_000_000_000_000, .. })), "{asked:?}");
+        assert!(String::from(asked.unwrap_err()).contains("1,000,000,000,000,000 cells"));
+        // within the usual limit nothing is asked of the computer
+        assert_eq!(check_size(&[300, 300, 300], USUAL_MOST_CELLS), Ok(()));
+        assert_eq!(grouped(41_000_000), "41,000,000");
+        assert_eq!((grouped(0), grouped(999), grouped(1000), grouped(-12_345)), ("0".into(), "999".into(), "1,000".into(), "-12,345".into()));
     }
 
     #[test]

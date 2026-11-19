@@ -1003,11 +1003,71 @@ agent's builds ran on the same machine, so each is good to a fifth or so.
 | Stopping a GIF recording | the two pictures at most still queued | a few hundredths of a second | no |
 
 Sizes of up to 25,000 microbricks do not make a build open-ended. The
-fitters are held to `MAX_CELLS`, 32 million cells (see
-[core/src/spec.rs](../core/src/spec.rs)), and a form larger than that at
-its finest brick size is built in larger bricks or refused. The slowest
-builds are therefore the forms near that limit, as the oak 6 times its
-size is.
+fitters are held to a count of cells, `Spec::most_cells`, 32 million
+unless the editor's **Most cells in one form** is set otherwise (see
+[core/src/spec.rs](../core/src/spec.rs), `USUAL_MOST_CELLS`), and a form
+larger than that at its finest brick size is built in larger bricks or
+refused. The slowest builds are therefore the forms near that limit, as
+the oak 6 times its size is. The limit is carried on each form's spec and
+not kept in a `static`, so two builds at once, or two tests, may each have
+their own. Past the usual limit, the memory for so many cells, 3 bytes a
+cell, is asked of the system and given straight back before the build
+begins (`spec::check_size`), so a limit set past what the computer has is
+refused at once as out of memory and does not stop the program part of the
+way through.
+
+The measuring of a build is held to the same limit, 4 bytes a cell. The
+report's analysis (16 bytes a cell and more, 4 million cells) and its
+survey of faces (4 bytes a cell, 16 million) keep limits of their own:
+only a report asks for them, and a form too large for them is still built.
+
+### An oak 400 tall
+
+The user reported on 2026-11-19 that the bar stuck, and then the window
+stopped answering, with the oak's **Height** set to 350 to 400 (spread 62,
+the usual). Built on its own, the oak takes about a second and moves its
+bar all the way. Three seeds at each height, release:
+
+| Height | Time | Bricks | Memory at most | Longest the bar stood still |
+|---|---|---|---|---|
+| 350 | 1.0 to 1.4 s | 186,653 to 224,722 | 73 to 80 MB | 0.35 s, in the fitting |
+| 400 | 1.2 to 1.4 s | 226,912 to 249,004 | 86 to 89 MB | 0.34 s, in the fitting |
+
+Growing the tree (the bar's first 5%) took 0.2 to 0.37 s of it. Cancel
+stopped it in under a second at each point tried, a tenth, half and
+four fifths of the way (the test `a_tall_oak_builds_in_seconds_with_its_bar_moving_and_stops_when_asked`
+in [core/src/progress.rs](../core/src/progress.rs)).
+
+The window stood still because of the editor's own work at each frame.
+The user's editor was a debug build,
+whose own code is not optimised (only the fitting crate and the
+dependencies are; see `[profile.dev]` in `Cargo.toml`). Dragging the
+**Height** slider from 110 to 400 in a hidden debug editor, frame by
+frame:
+
+| | Before | After |
+|---|---|---|
+| A frame with nothing changing, 250,000 bricks on screen | 180 ms | 16 ms, as the display paces it |
+| The panel's count of bricks by shape, each time the panel is laid out | 80 ms, twice in some frames | once a build |
+| The frame a finished build is put on screen | 0.5 to 1.25 s | 0.1 to 1.1 s |
+| The whole drag, 110 to 400 and let go | 16.2 s | 8.7 s |
+| The editor's memory at most | | 267 MB |
+
+The panel counted the bricks by shape at every frame, ten times over the
+bricks, once for each shape (`State::brick_tally` counts them once a
+build now). With a progress bar on screen the window draws at every
+frame, so at five frames a second the bar stood still between them and
+the Cancel button was slow to answer. A release build drew every frame
+in time before and after, and puts a finished oak on screen in 50 ms or
+so.
+
+What is left in a debug build is the frame that puts each finished build
+on screen: colouring every brick, sorting them into the tiles the card
+draws, the shadows, some 0.1 s for each 25,000 bricks. It happens once a
+build, and while a slider is dragged a build finishes every second or
+so. Compiling the editor's own code at `opt-level = 1` in debug builds
+would take it to release's times, and takes an edit's rebuild of the
+editor from about 7 s to 21 s, so it has not been done.
 
 A pasted prefab of forms took 1.6 seconds because each form was built
 twice: once as it was set down, to find where it stands, and again at the

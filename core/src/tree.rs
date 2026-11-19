@@ -1265,7 +1265,7 @@ impl Model {
     /// a box of one colour is kept, and the cells of the others are joined
     /// up again colour by colour. Sloped bricks are one cell thick across
     /// their slope and take the colour at their middle.
-    pub fn colour(&self, bricks: Vec<CellBrick>, max_ext: i32, threads: crate::par::Threads) -> (Vec<CellBrick>, Vec<u8>) {
+    pub fn colour(&self, bricks: Vec<CellBrick>, max_ext: i32, most_cells: i64, threads: crate::par::Threads) -> (Vec<CellBrick>, Vec<u8>) {
         let (mut out, mut shades) = (Vec::with_capacity(bricks.len()), Vec::with_capacity(bricks.len()));
         let mut loose: [Vec<[i32; 3]>; 8] = Default::default();
         let middle = |c: [i32; 3], e: [i32; 3]| DVec3::new(c[0] as f64 + e[0] as f64 / 2.0, c[1] as f64 + e[1] as f64 / 2.0, c[2] as f64 + e[2] as f64 / 2.0);
@@ -1292,7 +1292,7 @@ impl Model {
             }
         }
         for (shade, cells) in loose.iter().enumerate().filter(|(_, cells)| !cells.is_empty()) {
-            for b in fit_volume::merged(cells, max_ext) {
+            for b in fit_volume::merged(cells, max_ext, most_cells) {
                 out.push(b);
                 shades.push(shade as u8);
             }
@@ -3727,7 +3727,7 @@ mod tests {
             let fit = fit_volume::fit_volume(&field, min, max, &fit_volume::Opts::default());
             let fitted = start.elapsed();
             let start = Instant::now();
-            let (bricks, _) = model.colour(fit.bricks, 80, Threads::ONE);
+            let (bricks, _) = model.colour(fit.bricks, 80, crate::spec::USUAL_MOST_CELLS, Threads::ONE);
             let coloured = start.elapsed();
             let (kept, calls) = (kept.into_inner().unwrap(), calls.into_inner());
             let again = (0..3).map(|_| { let at = Instant::now(); let sum: f64 = kept.iter().map(|p| model.eval(*p).min(1.0)).sum(); std::hint::black_box(sum); at.elapsed() }).min().unwrap();

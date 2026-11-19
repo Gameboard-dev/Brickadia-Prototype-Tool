@@ -341,8 +341,15 @@ pub fn paint_of(spec: &Spec) -> Option<crate::paint::Paint> {
 /// back. One, since the places that build twice build the same form twice
 /// in a row.
 pub fn built(spec: &Spec) -> Result<Built, String> {
+    try_built(spec).map_err(String::from)
+}
+
+/// [`built`], with why it failed as a [`brickloft_core::spec::BuildError`]
+/// and not as words: for the popup over the view, which advises by which
+/// failure it was (see `state::Failure`).
+pub fn try_built(spec: &Spec) -> Result<Built, brickloft_core::spec::BuildError> {
     if spec.form != Form::Imported {
-        return brickloft_core::spec::build(spec);
+        return brickloft_core::spec::try_build(spec, true, brickloft_core::par::Threads::available());
     }
     static LAST: Mutex<Option<(Spec, u64, Built)>> = Mutex::new(None);
     // (where it stands among other forms changes none of its bricks)
@@ -353,7 +360,7 @@ pub fn built(spec: &Spec) -> Result<Built, String> {
     if let Some((_, _, found)) = last.as_ref().filter(|(of, mesh, _)| *of == key && *mesh == id) {
         return Ok(found.clone());
     }
-    let fresh = brickloft_core::spec::build(spec)?;
+    let fresh = brickloft_core::spec::try_build(spec, true, brickloft_core::par::Threads::available())?;
     *last = Some((key, id, fresh.clone()));
     Ok(fresh)
 }

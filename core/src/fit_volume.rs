@@ -687,12 +687,12 @@ pub(crate) fn stretch_ramps(
 /// in a grid over their own box, merged, and moved back. A form patched
 /// where points were added, a lifted tube's whole cells and a plant's cells
 /// of one colour are each such a heap. A heap whose box is more than
-/// [`crate::spec::MAX_CELLS`] is left as unit cubes, as the grid would
-/// then be more memory than a build may take.
-pub(crate) fn merged(cells: &[[i32; 3]], max_ext: i32) -> Vec<CellBrick> {
+/// `most` cells (the build's [`crate::spec::Spec::most_cells`]) is left as
+/// unit cubes, as the grid would then be more memory than a build may take.
+pub(crate) fn merged(cells: &[[i32; 3]], max_ext: i32, most: i64) -> Vec<CellBrick> {
     let Some(lo) = cells.first().map(|first| cells.iter().fold(*first, |lo, c| [0, 1, 2].map(|k| lo[k].min(c[k])))) else { return Vec::new() };
     let n = [0, 1, 2].map(|k| (cells.iter().map(|c| c[k]).max().unwrap() + 1 - lo[k]) as usize);
-    if (n[0] * n[1] * n[2]) as i64 > crate::spec::MAX_CELLS {
+    if (n[0] * n[1] * n[2]) as i64 > most {
         return cells.iter().map(|c| CellBrick { special: Special::NONE, mask: CUBE, min: *c, ext: [1; 3] }).collect();
     }
     let mut grid = vec![0u8; n[0] * n[1] * n[2]];

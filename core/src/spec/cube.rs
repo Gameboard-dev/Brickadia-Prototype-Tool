@@ -106,7 +106,7 @@ pub(super) fn cube(spec: &Spec, middle: DVec3) -> Result<(Solid, Vec<DVec3>), Bu
     };
     let fill = |inset: f64| Fill::new(corners(inset).map(|(x, y)| DVec2::new(x, y)).to_vec());
     let (min, max) = ([u.0 as i32 - 1, v.0 as i32 - 1], [u.1 as i32 + 1, v.1 as i32 + 1]);
-    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64, depth as i64])?;
+    check_size(&[(max[0] - min[0]) as i64, (max[1] - min[1]) as i64, depth as i64], spec.most_cells)?;
     // One cell is laid out here. The outline fitter, asked for sloped
     // pieces, loses a square cell that stands alone: it takes the cell's
     // four sides for two slopes facing each other, which want the same

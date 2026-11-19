@@ -5920,8 +5920,10 @@ threads. It is 10,652 bricks, against the plain dome's 2,248, because the
 sheet of glass at an angle to the grid is laid a cell at a time and its
 cubes join into bricks only along the grid. Glazing keeps three bytes for each
 cell of the form's box (its shape, its part, and its shape again once the
-parts are split), and a form whose box is more than 32 million cells, the
-bound of the cell-by-cell fitter, is built plain. Every place is decided
+parts are split), and a form whose box is more than its limit of cells
+(`Spec::most_cells`, 32 million unless the editor's **Most cells in one
+form** says otherwise), the bound of the cell-by-cell fitter, is built
+plain. Every place is decided
 by the form's own distances at the middle of its cell, so a glazed form
 is the same bricks on any number of threads and on any machine.
 

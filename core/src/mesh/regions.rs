@@ -855,7 +855,7 @@ mod tests {
 
     /// A mesh stood on the floor `size` long, to be built by `fitter`.
     fn stood(mesh: &Arc<Mesh>, size: f64, fitter: Fitter) -> Stood {
-        Stood::new(&Import { mesh: Some(mesh.clone()), fitter, ..Import::default() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, None).unwrap()
+        Stood::new(&Import { mesh: Some(mesh.clone()), fitter, ..Import::default() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, None, crate::spec::USUAL_MOST_CELLS).unwrap()
     }
 
     fn built(mesh: &Arc<Mesh>, size: f64, fitter: Fitter, threads: Threads) -> (Stood, Laid) {

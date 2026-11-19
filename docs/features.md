@@ -40,6 +40,8 @@ on Windows, or in `$XDG_CONFIG_HOME/brickloft` (usually
 setting, such as `tooltips = off`. If the file cannot be read, the tooltips
 are on; if it cannot be written, the switch still holds until the editor
 closes. The browser page keeps the same choice in the page's own storage.
+**Most cells in one form** is kept the same way, as `most_cells = 32000000`
+(see [Fit and brick count](#fit-and-brick-count)).
 
 Every drop-down list is in alphabetical order, with **Random** and
 **None** first where a list has them. Lists of sizes and counts (**Brick
@@ -1765,10 +1767,30 @@ an alpha (see [mcp.md](mcp.md)).
 | **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
 | **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
 | **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), from 20 to 25,000 microbricks, 1000 by default. Lower it for a finer slider. The dots drag as far, up to 12,500 from the middle. 25,000 is the largest any form may be across; a fixed ceiling keeps every length well inside the game's whole-number positions and every table sized by a length finite. A form within it may still be refused as too many cells: an oak 2000 tall builds in coarser bricks, and one 20,000 tall is refused. |
+| **Most cells in one form** | the most cells one form may take up at its brick size, 32,000,000 by default. Type any number, or drag. A form over it is refused, and a plant at an automatic brick size is built in larger bricks. Each cell can take 3 bytes while the form is built, so a higher limit can use a lot of memory and time: 32,000,000 cells held about 90 MB. A limit past what the computer will give is refused before the build begins, with the memory it would need. The setting is kept on this computer, in the same file as **Tooltips**, and never in a save. |
 | **Use ramps and corner pieces** | off builds with cubes alone. |
 
 The panel shows the brick count by kind, the brick size chosen, the
 **discrepancy** and how long the fit took.
+
+### When a form cannot be built
+
+A form that cannot be built keeps its last bricks on screen. The panel
+says why in red, under **Reset this form** and again under the brick
+count, and a window over the view says what failed, why, and what to do.
+For a form over **Most cells in one form** it gives the numbers, for
+example "At its brick size, the oak would need 247,482,752 cells; the
+most allowed in one form is 32,000,000.", and has a button that goes to
+the setting.
+
+The window is shown once the change has settled: not while a slider or a
+dot is being dragged, and not while the change is still being built. It
+is not shown again for the same failure, and is shown again when the
+failure changes. A build stopped with **Cancel** is not a failure and
+shows nothing. Before 2026-11-19 the red text alone said so, at the
+bottom of a long panel, and was missed (the user: "A popup should at
+least be shown rather than hiding an error in red text at the bottom of
+the UI").
 
 ## The camera
 

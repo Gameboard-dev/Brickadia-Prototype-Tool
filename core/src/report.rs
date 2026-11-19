@@ -80,8 +80,13 @@ pub fn analyse_probe(probe: &Probe, built: &Built) -> Result<Analysis, String> {
     scan(probe, built, true, None, Threads::available())
 }
 
-/// Most cells [`measure`] will look at: 4 bytes each.
-const MAX_MEASURE_CELLS: usize = 32_000_000;
+/// Most cells [`measure`] will look at, 4 bytes each, is the form's own
+/// limit ([`crate::spec::Spec::most_cells`], carried on its `Probe`): it
+/// was a constant of its own, 32,000,000, the same as the build's. A
+/// limit raised past it built a sphere that could not then be measured,
+/// which fell back to fitting it cell by cell (see `spec::build_at`). The
+/// analysis a report keeps, [`MAX_ANALYSIS_CELLS`], is held apart: it is
+/// 16 bytes a cell and more, and only a report asks for it, never a build.
 
 /// How well bricks fit a form, as the form's volume and the volume where the
 /// two disagree, without the cell-by-cell record [`analyse_probe`] keeps.
@@ -166,7 +171,7 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
     let (min, max) = (low.map(|v| v - pad), high.map(|v| v + pad));
     let dims = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
     let count = dims[0] * dims[1] * dims[2];
-    let limit = if keep { MAX_ANALYSIS_CELLS } else { MAX_MEASURE_CELLS };
+    let limit = if keep { MAX_ANALYSIS_CELLS } else { probe.most_cells.max(0) as usize };
     if count > limit {
         return Err(format!("the build spans {count} cells, too many to analyse cell by cell (the limit is {limit})"));
     }

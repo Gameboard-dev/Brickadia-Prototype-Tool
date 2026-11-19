@@ -31,7 +31,10 @@ pub const STEP_DEGREES: f64 = 30.0;
 /// Upper edges of the bands the outside is sorted into, in degrees.
 pub const BANDS: [f64; 5] = [10.0, 20.0, 30.0, 45.0, 180.0];
 
-/// Most cells a survey will index (4 bytes each).
+/// Most cells a survey will index (4 bytes each). A limit of its own and
+/// not the build's ([`crate::spec::Spec::most_cells`]): only a report asks
+/// for a survey, never a build, so a form too large for one is still
+/// built and drawn, and its report says why it has no survey.
 const MAX_CELLS: usize = 16_000_000;
 
 /// One face of one brick, as far as it is exposed.

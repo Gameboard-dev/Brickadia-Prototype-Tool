@@ -417,6 +417,8 @@ mosaic = {values}
                 pillar: crate::pillar::Pillar::default(),
                 legs: Some(crate::spec::Legs { ground: -3.5, impost: true, plinth: 4, column: Some(crate::pillar::Order::Ionic) }),
                 bricks: Default::default(),
+                // (not saved: a setting of the computer, not of the form; see the test below)
+                most_cells: crate::spec::USUAL_MOST_CELLS,
             },
             // a pillar, every setting off its default
             Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
@@ -623,6 +625,8 @@ stones = 6.5,1.5,0.25,99
             glass: None,
             // (nor bricks, but for a Bricks form)
             bricks: Default::default(),
+            // (and no limit of cells, which is the computer's: see `Spec::most_cells`)
+            most_cells: crate::spec::USUAL_MOST_CELLS,
             // (nor a pillar's settings, but for a pillar, nor legs)
             pillar: crate::pillar::Pillar::default(),
             legs: None,
