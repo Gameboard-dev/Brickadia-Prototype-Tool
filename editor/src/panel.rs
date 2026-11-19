@@ -1103,6 +1103,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         let glass_note = state.glass_note().map(str::to_string);
         let subject_used = brickloft_core::glass::subject_used(&state.spec);
         let pictures = brickloft_core::glass::takes_pictures(&state.spec);
+        let pictures_room = brickloft_core::glass::picture_fits(&state.spec);
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
     // One pattern in place of solid brick, or none: see
@@ -1298,9 +1299,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 let named = |subject: Subject| match subject {
                     Subject::Any => "Any (from the seed)",
                     Subject::Floral => "Floral",
-                    Subject::Figure => "Figure",
                     Subject::Geometric => "Geometric",
-                    Subject::Landscape => "Landscape",
                 };
                 helped(ui, help("glass_subject"), |ui| {
                     ComboBox::from_label("Subject").selected_text(named(glass.subject)).show_ui(ui, |ui| {
@@ -1313,9 +1312,9 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 });
                 // (what Any drew, or that the face is too small for a picture yet: not a fallback, since nothing in particular was asked for)
                 if glass.subject == Subject::Any {
-                    match subject_used.filter(|used| PICTURES.contains(used)) {
-                        Some(used) => ui.label(format!("The seed chose {}.", named(used))),
-                        None => ui.label(format!("Coloured pieces: a picture needs a face {PICTURE_FROM} across.")),
+                    match subject_used {
+                        Some(used) if pictures_room => ui.label(format!("The seed chose {}.", named(used))),
+                        _ => ui.label(format!("Coloured pieces: a picture needs a face {PICTURE_FROM} across.")),
                     };
                 }
             } else {

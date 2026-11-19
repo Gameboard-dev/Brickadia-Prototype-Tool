@@ -6122,16 +6122,15 @@ What the map holds depends on the face.
 
 | The face | The map |
 |---|---|
-| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | a picture of the subject: Floral, Figure or Landscape, or one the seed chooses for Any |
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | the Floral picture, a rose window, or for Any the rose or coloured pieces as the seed chooses |
 | a smaller flat face, or Geometric asked | coloured pieces: a round window's rings and spokes about a boss, each ring in two colours in turn; a box's square quarries; a grid of quarries in an arched window or an outline, coloured as their own mirror image |
 | a band: a greenhouse's roof, a spline's | pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
 | a sphere or a dome | the plain geodesic panes, each one colour |
 
-**Why 24.** At 24 across, a round window's figure has a head about 4
-cells across in a halo of 7, and a rose has four to six petals of 4 or 5
-cells. A lead of 1 takes its share of every piece, and that is about the
-least at which the parts still read as what they are. At 12 a head would
-be one cell. The old plan's tiers were one colour a pane under about 12
+**Why 24.** At 24 across a rose has four to six petals of 4 or 5 cells
+round a gold middle of 6. A lead of 1 takes its share of every piece, and
+that is about the least at which the parts still read as a flower. At 12
+a petal would be a cell or two. The old plan's tiers were one colour a pane under about 12
 across and a subject from about 24; here every face under 24 is coloured
 pieces, which at 12 and under is a few pieces each of one colour, the
 first tier. A round window of radius 12 is just large enough.
@@ -6149,20 +6148,18 @@ measures this. A dome's panes are already pieces, and the user asked for
 them coloured and otherwise unchanged ("the exact same algorithm as the
 glass but would be coloured", 2026-11-19).
 
-**Pictures.** Each subject is drawn by rule from the seed, in units of
+**The picture.** The rose is drawn by rule from the seed, in units of
 half the face's width so that it keeps its proportions on any face. Each
 part is drawn in the colour of what it is, from the stained set (a blue,
 a red, a green, a gold, a pale glass, a violet, a deep blue and a leaf
-green), so a sky is blue on every seed. Floral is a rose window: a gold
-middle, a ring of petals and a second ring between them, a green wreath,
-and in a tall window the flower at the head over a stem with leaves; the
-seed chooses 4, 6, 8 or 12 petals, of those that leave a petal at least 6
-cells across. Figure is a figure with a halo in a robe and mantle,
-holding a book, on green ground, under an arched gold canopy on two
-shafts where the face is tall enough, after a medieval lancet; in a round
-window it is a roundel's figure without the canopy. Landscape is far and
-near hills under a day or night sky with the sun or the moon, a round
-tree on one side and a tower with a pointed roof on the other.
+green): a gold middle, a ring of petals and a second ring between them,
+a green wreath, and in a tall window the flower at the head over a stem
+with leaves. The seed chooses 4, 6, 8 or 12 petals, of those that leave a
+petal at least 6 cells across. A Figure and a Landscape were drawn as
+well and taken out at the user's request (2026-11-19): the figure was
+"too simple and doesn't look right on a round window", and the landscape
+"too simple, and inconsistent with real life stained glass depictions in
+churches, cathedrals".
 
 A patch of one or two cells, where an edge drawn by rule passes between
 cells, is joined to the part round it, since it would be a blot of lead.

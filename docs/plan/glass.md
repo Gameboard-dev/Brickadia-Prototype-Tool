@@ -552,34 +552,36 @@ canvases."
 
 | The face | Stained glass |
 |---|---|
-| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's filled outline, a box's face | a picture: Floral, Figure or Landscape |
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's filled outline, a box's face | a picture: Floral, the rose window |
 | a smaller flat face | coloured pieces: a round window's rings and spokes, a box's square quarries, a grid of quarries in an arched window or an outline |
 | a greenhouse, a spline's band, a ring | coloured pieces along the curve |
 | a sphere, a dome | the plain panes, each one colour |
 
-**The threshold, 24.** At 24 across a round window's figure has a head
-about 4 cells across in a halo of 7, and a rose four to six petals of 4
-or 5 cells; at 12 a head would be one cell. The old plan's tiers (one
+**The threshold, 24.** At 24 across a rose has four to six petals of 4
+or 5 cells round a gold middle; at 12 a petal would be a cell or two. The old plan's tiers (one
 colour a pane under about 12, a subject from about 24) are kept in
 effect: under 24 is coloured pieces, which at 12 and under is a few
 pieces each of one colour. A round window of radius 12 is just large
 enough for a picture.
 
-**The pictures** are drawn by rule in Rust from the seed, each part in
-the colour of what it is: **Floral**, a rose window (a gold middle, a
-ring of petals and a second between them, a green wreath; in a tall
-window the flower at the head over its stem and leaves); **Figure**, a
-figure with a halo in a robe and mantle under an arched canopy on two
-shafts, after a medieval lancet (in a round window a roundel's figure
-without the canopy); **Landscape**, far and near hills, a day or night
-sky with the sun or the moon, a tree and a tower with a pointed roof.
-**Any**, the usual, lets the seed choose. Large parts (a sky, a ground)
+**The picture** is drawn by rule in Rust from the seed, each part in the
+colour of what it is: **Floral**, a rose window (a gold middle, a ring
+of petals and a second between them, a green wreath; in a tall window
+the flower at the head over its stem and leaves). **Any**, the usual,
+lets the seed choose between the rose and coloured pieces. Large parts
 are cut into pieces of about the piece size: on a box's face on a square
 grid, in a round window in rings cut round, elsewhere about scattered
 points. No image model and no picture files yet: those come later
 (pictures from files, then the prompt bar of phase 9), and come in
 through the same `Picture`, their colours reduced to the stained set and
 each patch of one colour a piece (`Picture::of`).
+
+A Figure (a haloed figure under a canopy) and a Landscape (hills, sky, a
+tree and a tower) were built first and taken out after the user saw
+them (2026-11-19): the figure was "too simple and doesn't look right on
+a round window", and the landscape "too simple, and inconsistent with
+real life stained glass depictions in churches, cathedrals". The user
+kept the rose and coloured pieces.
 
 **Square forms get square windows.** A box's faces are glazed in square
 quarries in a lead grid: plain glass's bars with panes the piece's size
@@ -597,7 +599,7 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 
 | Setting | Range, start | Why |
 |---|---|---|
-| Subject | Any, Floral, Figure, Geometric, Landscape; Any | the three families the user named, coloured pieces, and the seed's choice |
+| Subject | Any, Floral, Geometric; Any | the rose the user kept, coloured pieces, and the seed's choice |
 | Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
 | Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |

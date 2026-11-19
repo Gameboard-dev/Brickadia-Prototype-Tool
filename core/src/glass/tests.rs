@@ -525,7 +525,7 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Landscape, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
@@ -792,7 +792,7 @@ fn laid(spec: &Spec) -> Laid {
 /// Every form stained glass is offered on, at a size that takes a picture
 /// where it can, and the subjects to try on each.
 fn offered() -> Vec<(&'static str, Spec, Vec<Subject>)> {
-    let pictures = vec![Subject::Geometric, Subject::Floral, Subject::Figure, Subject::Landscape];
+    let pictures = vec![Subject::Geometric, Subject::Floral];
     vec![
         ("dome", dome(6), vec![Subject::Geometric]),
         ("octagon sphere", ball(8), vec![Subject::Geometric]),
@@ -961,7 +961,7 @@ fn a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth() {
 #[test]
 fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
     let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Floral);
-    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Figure), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Landscape), "curve"), ("ring", stained(Spec { fill: false, thick: 6.0, ..rose() }, Subject::Floral), "ring")] {
+    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve"), ("ring", stained(Spec { fill: false, thick: 6.0, ..rose() }, Subject::Floral), "ring")] {
         let mut settled = spec.clone();
         let note = settle(&mut settled).unwrap_or_else(|| panic!("{name}: nothing said"));
         assert!(note.contains(says) && note.contains("Geometric"), "{name}: {note}");
@@ -970,13 +970,13 @@ fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
         assert_eq!(settle(&mut settled.clone()), None, "{name}");
         assert_eq!(subject_used(&settled), Some(Subject::Geometric), "{name}");
     }
-    for (name, spec) in [("round window", stained(rose(), Subject::Floral)), ("arched window", stained(arched(), Subject::Figure)), ("small round window, any", stained(Spec { radius: 8.0, ..rose() }, Subject::Any)), ("plain", Spec { radius: 8.0, ..rose() })] {
+    for (name, spec) in [("round window", stained(rose(), Subject::Floral)), ("arched window", stained(arched(), Subject::Floral)), ("small round window, any", stained(Spec { radius: 8.0, ..rose() }, Subject::Any)), ("plain", Spec { radius: 8.0, ..rose() })] {
         let mut settled = spec.clone();
         assert_eq!(settle(&mut settled), None, "{name}");
         assert_eq!(settled.glass, spec.glass, "{name}");
     }
     // a round window of radius 12 is just large enough for a picture
-    assert_eq!(subject_used(&stained(Spec { radius: 12.0, ..rose() }, Subject::Landscape)), Some(Subject::Landscape));
+    assert_eq!(subject_used(&stained(Spec { radius: 12.0, ..rose() }, Subject::Floral)), Some(Subject::Floral));
     // a spline out of its plane, or a round tube, cannot be glazed
     let mut tilted = spline_band();
     tilted.points[2].y += 3.0;
@@ -997,8 +997,8 @@ fn an_older_save_opens_as_plain_glass() {
         let glass = parse_spec(old).unwrap().glass.unwrap();
         assert_eq!((glass.kind, glass.subject, glass.piece, glass.lead, glass.colours, glass.border, glass.seed), (Kind::Plain, Subject::Any, 8, 1, 6, 2, 1), "{old}");
     }
-    let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,figure,10,2,5,3,99").unwrap().glass.unwrap();
-    assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Figure, 10, 2, 5, 3, 99));
+    let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,floral,10,2,5,3,99").unwrap().glass.unwrap();
+    assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Floral, 10, 2, 5, 3, 99));
     assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,coloured").is_err() && parse_spec("glass = 16,16,2,2,6,blocks,0,stained,saint").is_err());
 }
 
@@ -1015,7 +1015,7 @@ fn a_flat_spline_is_glazed() {
     let window = glazed(spline_window());
     let at = parts(&window);
     assert!(at.iter().filter(|(_, s)| **s == PANE).all(|(c, _)| c[1] == 0), "the outline's pane is off the middle of its depth");
-    assert_eq!(subject_used(&stained(spline_window(), Subject::Any)).map(|s| stained::PICTURES.contains(&s)), Some(true));
+    assert_eq!(subject_used(&stained(spline_window(), Subject::Floral)), Some(Subject::Floral));
 }
 
 /// A stained dome is the plain dome's frame and panes with each pane one

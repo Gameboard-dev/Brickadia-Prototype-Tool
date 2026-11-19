@@ -911,19 +911,16 @@ the colours are your own. How stained glass is laid is in
 | a ring | its one or more rings of pieces, in two colours in turn |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
-A picture is one of three subjects, drawn from the seed: **Floral**, a
-rose window, with in a tall window the flower at the head over a stem
-and leaves; **Figure**, a figure with a halo under an arched canopy, as
-a medieval lancet has; and **Landscape**, hills under a day or night sky
-with the sun or the moon, a tree and a tower. Each part is drawn in the
-colour of what it is, its large parts are cut into pieces of about the
+The picture is **Floral**, a rose window drawn from the seed, with in a
+tall window the flower at the head over a stem and leaves. Each part is
+drawn in the colour of what it is, its large parts are cut into pieces of about the
 **Piece size**, and lead runs along every edge between two pieces. On a
 box each face has a picture of its own.
 
 | Setting | What it does |
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
-| **Subject** | **Any** (the usual: a picture the seed chooses, or coloured pieces where there is no room for one; the line under it names the one chosen), **Floral**, **Figure**, **Geometric** (coloured pieces) or **Landscape**. Shown only on a form with a flat face for a picture. |
+| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** or **Geometric** (coloured pieces). Shown only on a form with a flat face for a picture. |
 | **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
 | **Colours** | how many glasses of the set coloured pieces are drawn from, 2 to 8; the first four are blue, red, green and gold. Shown for coloured pieces, since a picture colours each part by what it is. |

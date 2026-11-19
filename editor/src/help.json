@@ -72,7 +72,7 @@
   "glass_post": "How wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes.",
   "glass_rail": "How wide each bar across is, 1 to 4 microbricks: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim.",
   "glass_seed": "Which pattern of pieces or which picture. Another draws the next one and moves the colours on to the next set.",
-  "glass_subject": "What stained glass shows: Floral (a rose window), Figure (a figure with a halo under a canopy), Landscape (hills, sky, a tree and a tower), Geometric (coloured pieces), or Any, which the seed chooses. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
+  "glass_subject": "What stained glass shows: Floral (a rose window), Geometric (coloured pieces), or Any, which the seed chooses. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
   "glass_width": "About how wide each pane is between two posts, 6 to 64 microbricks. The panes are made alike and as near this as a whole number of them allows.",
   "glass_window_depth": "A round window, a box glazed as one window and each wall of a glass box are at least 3 microbricks deep, so that the pane, 1 thick at the middle, sits inside the frame on both faces.",
   "go_to_folder": "Opens this folder of saves in your file manager.",

@@ -514,14 +514,15 @@ fn face(spec: &Spec, solid: &Solid) -> Option<Subject> {
 /// The subject a stained form is drawn in, from what is asked and how many
 /// microbricks across its face is (`None` where it has no flat face to
 /// carry a picture): a picture asked for on a face large enough for one,
-/// or one the seed chooses where Any is asked; and coloured pieces anywhere
-/// else. [`settle`] sets a picture asked for where none can be to
-/// Geometric before the form is built, and says why.
+/// or the rose or coloured pieces, as the seed chooses, where Any is
+/// asked; and coloured pieces anywhere else. [`settle`] sets a picture
+/// asked for where none can be to Geometric before the form is built, and
+/// says why.
 fn subject_for(glass: Glass, across: Option<i32>) -> Subject {
     let room = across.is_some_and(|a| a >= PICTURE_FROM);
     match glass.subject {
         _ if !room => Subject::Geometric,
-        Subject::Any => stained::PICTURES[(stained::mix(glass.seed, 0x5b1e) % stained::PICTURES.len() as u64) as usize],
+        Subject::Any => [Subject::Floral, Subject::Geometric][(stained::mix(glass.seed, 0x5b1e) % 2) as usize],
         asked => asked,
     }
 }
@@ -573,6 +574,13 @@ fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
 /// coloured pieces alone.
 pub fn takes_pictures(spec: &Spec) -> bool {
     glazed(spec) && across(spec, None).is_some()
+}
+
+/// Whether a glazed form's face is large enough for a picture now, at
+/// least [`PICTURE_FROM`] across: for the panel to say what Any chose, or
+/// that a picture needs a larger face.
+pub fn picture_fits(spec: &Spec) -> bool {
+    glazed(spec) && across(spec, None).is_some_and(|a| a >= PICTURE_FROM)
 }
 
 /// What a stained form is built in, for the panel and MCP to say: the

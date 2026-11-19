@@ -2064,8 +2064,8 @@ mod tests {
         assert!(grown["forms"][0]["glass_set_because"].is_null(), "{}", grown["forms"][0]);
         assert_eq!(grown["forms"][0]["glass_subject_used"].as_str(), Some("geometric"));
         // asked again for a picture, the larger window draws it
-        let pictured = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "landscape"] } }), || 0.0).unwrap());
-        assert_eq!((pictured["forms"][0]["glass_subject_used"].as_str(), pictured["forms"][0]["glass_set_because"].is_null()), (Some("landscape"), true));
+        let pictured = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained", "floral"] } }), || 0.0).unwrap());
+        assert_eq!((pictured["forms"][0]["glass_subject_used"].as_str(), pictured["forms"][0]["glass_set_because"].is_null()), (Some("floral"), true));
         assert!(state.built.shades.iter().collect::<std::collections::HashSet<_>>().len() >= 5);
         // plain again, in plain glass's colours
         apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 0, "plain"] } }), || 0.0).unwrap();

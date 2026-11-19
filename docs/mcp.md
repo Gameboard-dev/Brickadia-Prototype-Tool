@@ -640,7 +640,7 @@ is the space between two rails.
 | `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 | `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
 | `kind` | `plain` (the usual: everything above) or `stained`: pieces of many colours with lead round each piece, in the plain form's frame and outline, cell for cell (see below) |
-| `subject` | stained glass's: `any` (the usual: a picture the seed chooses where there is room, coloured pieces where not), `floral` (a rose window), `figure` (a figure with a halo under an arched canopy), `landscape` (hills, sky, the sun or the moon, a tree and a tower) or `geometric` (coloured pieces) |
+| `subject` | stained glass's: `any` (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, coloured pieces where not), `floral` (a rose window) or `geometric` (coloured pieces) |
 | `piece` | about how large a piece of stained glass is, 4 to 32 microbricks: a box's square quarries, a round window's rings and spokes, the pieces a picture's large parts are cut into; three times as long round a curve |
 | `lead` | how wide the lead round each piece is, 1 to 3; across a greenhouse's curve at least 2 |
 | `colours` | how many of the stained colours coloured pieces are drawn from, 2 to 8 (a picture colours each part by what it is) |

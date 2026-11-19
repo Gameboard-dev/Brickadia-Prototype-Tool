@@ -54,12 +54,18 @@ pub enum Kind {
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "stained")];
 
 /// What a stained face shows.
+///
+/// A Figure and a Landscape were drawn as well, and taken out at the user's
+/// request (2026-11-19): the figure was "too simple and doesn't look right
+/// on a round window", and the landscape "too simple, and inconsistent
+/// with real life stained glass depictions in churches, cathedrals".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
-    /// One of the pictures, chosen by the seed, where the face can carry
-    /// one; coloured pieces where it cannot. No fallback is said for it,
-    /// since nothing in particular was asked for, and the panel names the
-    /// subject the seed chose (see [`used`]).
+    /// Chosen by the seed among those the face can show (see
+    /// `glass::subject_for`): the rose or coloured pieces on a face with
+    /// room for a picture, and pieces anywhere else. No fallback is said
+    /// for it, since nothing in particular was asked for, and the panel
+    /// names the one chosen.
     Any,
     /// Coloured pieces in a pattern of lead: rings and spokes in a round
     /// window, square quarries on a box, long pieces along a curve.
@@ -67,24 +73,20 @@ pub enum Subject {
     /// A rose window: a flower of petals about a gold middle; in a tall
     /// window the flower at the head and its stem and leaves below.
     Floral,
-    /// A figure with a halo under an arched canopy, in the manner of a
-    /// medieval lancet.
-    Figure,
-    /// Hills under the sky, the sun or the moon, a tree and a tower.
-    Landscape,
 }
 
-/// The save words of the subjects, in the panel's order.
-pub const SUBJECTS: [(Subject, &str); 5] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Figure, "figure"), (Subject::Geometric, "geometric"), (Subject::Landscape, "landscape")];
+/// The save words of the subjects, in the panel's order: Any first, the
+/// rest alphabetical.
+pub const SUBJECTS: [(Subject, &str); 3] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric")];
 
-/// The subjects that are pictures, which [`Subject::Any`] chooses among.
-pub const PICTURES: [Subject; 3] = [Subject::Floral, Subject::Figure, Subject::Landscape];
+/// The subjects that are pictures, drawn on a face large enough for one.
+pub const PICTURES: [Subject; 1] = [Subject::Floral];
 
 /// How many microbricks across, in its shorter direction, a face must be
-/// to carry a picture. At 24 a round window's figure has a head 4 cells
-/// across inside a halo of 7, and a rose six petals of 4 or 5 cells each,
-/// about the least that still reads as what it is once a lead of 1 has
-/// taken its share; at 12 a head would be one cell. The old plan's tiers
+/// to carry a picture. At 24 a rose has four to six petals of 4 or 5 cells
+/// each round a gold middle of 6, about the least that still reads as a
+/// flower once a lead of 1 has taken its share; at 12 a petal would be a
+/// cell or two. The old plan's tiers
 /// were one colour a pane under about 12 and a subject from about 24; here
 /// everything under 24 is coloured pieces, which at 12 and under is a few
 /// panes each one colour, the first tier. A round window of radius 12 is
@@ -341,7 +343,7 @@ impl Place {
 }
 
 /// The choices the seed makes for a picture, so that Another gives another
-/// rose, another saint or another valley.
+/// rose.
 struct Choices {
     seed: u64,
 }
@@ -350,10 +352,6 @@ impl Choices {
     /// One of `n`, for the choice named `what`.
     fn one(&self, what: u64, n: u64) -> u64 {
         mix(self.seed, what) % n
-    }
-    /// A number from 0 to 1, for the choice named `what`.
-    fn share(&self, what: u64) -> f64 {
-        (mix(self.seed, what) >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
@@ -424,122 +422,6 @@ fn floral(p: DVec2, place: &Place, outline: Outline, c: &Choices) -> u8 {
     ground
 }
 
-/// The Figure subject: a figure with a halo in a robe and mantle, holding
-/// a book, standing on green ground, under an arched gold canopy on two
-/// shafts where the face is tall enough, after a medieval lancet. Its own
-/// mirror image left to right.
-///
-/// In a round window the figure is a roundel's, without the canopy, which
-/// the circle would cut to slivers, and as tall as the window allows.
-fn figure(p: DVec2, place: &Place, outline: Outline, c: &Choices) -> u8 {
-    let ground = 0.22;
-    let backdrop = if c.one(3, 2) == 0 { RUBY } else { BLUE };
-    let (robe, mantle) = [(EMERALD, if backdrop == RUBY { BLUE } else { RUBY }), (VIOLET, GOLD), (if backdrop == BLUE { RUBY } else { BLUE }, EMERALD)][c.one(4, 3) as usize];
-    let canopied = place.tall >= 2.0 && outline != Outline::Round;
-    let canopy = if canopied { place.tall - (place.tall * 0.16).clamp(0.35, 0.7) } else { place.tall };
-    if canopied {
-        // the canopy over the figure, with a pointed arch cut into it, and a shaft at each side
-        let x = p.x.abs();
-        let arch = canopy + 0.3 * (1.0 - (x / 0.72).powf(1.5)).max(0.0);
-        if p.y > canopy && !(x < 0.72 && p.y < arch) {
-            return GOLD;
-        }
-        if x > 0.84 && p.y > ground {
-            return GOLD;
-        }
-    }
-    if p.y < ground {
-        return EMERALD;
-    }
-    // the figure, 2.6 units from its feet to the top of its halo, made smaller to fit under the canopy
-    let s = ((canopy - ground) * 0.97 / 2.6).min(if canopied { 0.84 } else { 1.0 } / 0.6).max(0.1);
-    let f = DVec2::new(p.x / s, (p.y - ground) / s);
-    let head = DVec2::new(0.0, 2.15);
-    if (f - head).length() < 0.2 {
-        return PALE;
-    }
-    if (f - head).length() < 0.38 {
-        return GOLD;
-    }
-    if f.y < 1.95 {
-        // the robe, wide at the hem and narrowing to the shoulders, then to the neck
-        let half = if f.y < 1.75 { 0.62 - 0.27 * f.y / 1.75 } else { 0.35 - 1.2 * (f.y - 1.75) };
-        if f.x.abs() < half {
-            if f.y < 0.12 {
-                return GOLD;
-            }
-            if (1.15..1.4).contains(&f.y) && f.x.abs() < 0.16 {
-                return GOLD;
-            }
-            if f.x.abs() > half - 0.14 {
-                return mantle;
-            }
-            return robe;
-        }
-    }
-    backdrop
-}
-
-/// The Landscape subject: a sky by day or night with the sun or the moon,
-/// far hills, near hills and a foreground, a round tree on one side and a
-/// tower with a pointed roof on the other, and clouds by day.
-fn landscape(p: DVec2, place: &Place, c: &Choices) -> u8 {
-    let night = c.one(5, 3) == 0;
-    let flip = if c.one(6, 2) == 0 { 1.0 } else { -1.0 };
-    let phase = c.share(7) * std::f64::consts::TAU;
-    let t = place.tall;
-    let far = t * 0.5 + 0.12 * (2.3 * p.x + phase).sin() + 0.06 * (5.1 * p.x + 2.0 * phase).sin();
-    let near = t * 0.32 + 0.1 * (1.7 * p.x - phase).sin();
-    let front = t * 0.12 + 0.05 * (3.3 * p.x + phase).sin();
-    // the tower, on the far hills on one side
-    let tx = -0.5 * flip;
-    let foot = t * 0.5 + 0.12 * (2.3 * tx + phase).sin() + 0.06 * (5.1 * tx + 2.0 * phase).sin() - 0.1;
-    let top = foot + (t * 0.3).clamp(0.35, 0.8);
-    let dx = (p.x - tx).abs();
-    if p.y >= near && dx < 0.13 && p.y > foot && p.y < top {
-        // (a slit of a window, and battlements under the roof)
-        if dx < 0.03 && p.y > foot + (top - foot) * 0.45 && p.y < foot + (top - foot) * 0.7 {
-            return DEEP;
-        }
-        return PALE;
-    }
-    if p.y >= top && p.y < top + 0.32 && dx < 0.17 * (1.0 - (p.y - top) / 0.32) {
-        return RUBY;
-    }
-    // the tree, on the near hills on the other side
-    let rx = 0.55 * flip;
-    let ground = t * 0.32 + 0.1 * (1.7 * rx - phase).sin();
-    let crown = DVec2::new(rx, ground + 0.42);
-    if (p - crown).length() < 0.24 {
-        return LEAF;
-    }
-    if (p.x - rx).abs() < 0.05 && p.y < crown.y && p.y >= near - 0.02 {
-        return DEEP;
-    }
-    if p.y < front {
-        return LEAF;
-    }
-    if p.y < near {
-        return EMERALD;
-    }
-    if p.y < far {
-        return if night { BLUE } else { VIOLET };
-    }
-    // the sky, its light and its clouds
-    let light = DVec2::new(0.45 * flip, t * 0.82);
-    if (p - light).length() < (t * 0.1).clamp(0.14, 0.24) {
-        return if night { PALE } else { GOLD };
-    }
-    if !night {
-        let cloud = DVec2::new(-0.35 * flip, t * 0.74);
-        let q = (p - cloud) / DVec2::new(0.32, 0.08);
-        if q.length() < 1.0 {
-            return PALE;
-        }
-    }
-    if night { DEEP } else { BLUE }
-}
-
 /// A picture of `subject` on `canvas`, from `seed`: its parts drawn by
 /// rule, any speck of fewer than three cells joined to the part round it,
 /// a border `border` cells wide round it cut into pieces, and every part
@@ -547,8 +429,8 @@ fn landscape(p: DVec2, place: &Place, c: &Choices) -> u8 {
 /// since glass comes in sheets of a limited size and a wide sky in one
 /// piece is a pane and not stained glass.
 ///
-/// A subject that is not a picture is drawn as Landscape; the caller asks
-/// for a picture only of [`PICTURES`].
+/// The one picture is Floral; the caller asks for a picture only of
+/// [`PICTURES`].
 pub fn paint(subject: Subject, canvas: &Canvas, seed: u64, piece: i32, border: i32) -> Picture {
     let (w, h) = (canvas.w, canvas.h);
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
@@ -556,11 +438,8 @@ pub fn paint(subject: Subject, canvas: &Canvas, seed: u64, piece: i32, border: i
     let mut part = vec![0u8; w * h];
     for i in (0..w * h).filter(|&i| canvas.inside[i]) {
         let p = place.at(i % w, i / w);
-        part[i] = match subject {
-            Subject::Floral => floral(p, &place, canvas.outline, &c),
-            Subject::Figure => figure(p, &place, canvas.outline, &c),
-            _ => landscape(p, &place, &c),
-        };
+        let _ = subject;
+        part[i] = floral(p, &place, canvas.outline, &c);
     }
     // (specks: a patch of one or two cells, where an edge drawn by rule passes between cells, is lead and nothing else)
     let key: Vec<Option<u64>> = (0..w * h).map(|i| canvas.inside[i].then_some(part[i] as u64)).collect();
