@@ -273,13 +273,14 @@ fn a_plant_stands_in_its_pot_and_keeps_out_of_it_and_a_trellis_shows_through_its
         let f = Furniture { second: n as i32 + 1, choice: n as i32 % 4 + 1, ..Furniture::of(Kind::Potted) };
         let model = made(&f, [26, 26, 46]);
         let (pot, grown): (Vec<_>, Vec<_>) = model.bricks.iter().zip(&model.shades).partition(|(_, shade)| **shade <= SOIL);
-        // a pot of a few bricks, every one a box or a sloped piece laid by rule, with soil on top; and a plant of hundreds, small enough to stay a pot plant
+        // a pot of a few bricks, every one a box or a sloped piece laid by rule, with soil on top; and a plant of dozens or hundreds, small enough to stay a pot plant
+        // (dozens since 2026-11-19: a plant is sized to its pot, which is narrower than the box, and a clump grown with fewer flowers where smaller no longer fits)
         assert!((4..40).contains(&pot.len()) && pot.iter().any(|(_, s)| **s == SOIL), "{name}: a pot of {} bricks", pot.len());
-        assert!((150..4000).contains(&grown.len()), "{name}: a plant of {} bricks", grown.len());
-        // the plant is above the floor of the pot's soil, and reaches well up the box; it has green in it, and is not all one colour
+        assert!((30..4000).contains(&grown.len()), "{name}: a plant of {} bricks", grown.len());
+        // the plant is above the floor of the pot's soil, and stands up out of it (petunias, a mound three times as wide as it is high, the least: a hand above the soil of a pot six tenths of the box's width); it has green in it, and is not all one colour
         let soil = pot.iter().filter(|(_, s)| **s == SOIL).map(|(b, _)| b.min[2]).min().unwrap();
         let (low, top) = (grown.iter().map(|(b, _)| b.min[2]).min().unwrap(), grown.iter().map(|(b, _)| high(b)[2]).max().unwrap());
-        assert!(top >= soil + 8 && low <= soil + 2, "{name} ({plant:?}): from {low} to {top}, soil at {soil}");
+        assert!(top >= soil + if plant == crate::tree::Kind::Petunia { 4 } else { 8 } && low <= soil + 2, "{name} ({plant:?}): from {low} to {top}, soil at {soil}");
         let colours: HashSet<u8> = grown.iter().map(|(_, s)| **s).collect();
         assert!(colours.len() >= 2 && colours.iter().all(|s| *s >= STEM) && (colours.contains(&LEAF) || colours.contains(&LEAF_DARK)), "{name}: {colours:?}");
         // the same plant from the same seed, and another from another

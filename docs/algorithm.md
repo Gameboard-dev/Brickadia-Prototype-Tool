@@ -3905,15 +3905,15 @@ length, so the value is still never more than the distance. Each pad bears
 one to three more on its upper rim, turned 20 to 50 degrees from it and
 facing a new way, none overlapping another, all within the plant's box.
 
-**Rosettes** (agave, aloe, echeveria, and the yucca as before) set leaf
+**Rosettes** (agave, aloe, and the yucca as before) set leaf
 $`k`$ a golden angle round from the last, at an angle from upright that
 grows with its age. An agave's leaf is three ribs, the middle one lower,
 so it is broad and channelled, with teeth along its edges and a dark
 spine at its tip; a yucca's blade is two thin ribs, so the two are no
 longer one plant in bricks. An aloe's leaves are flecked white by a rule
-of colour on its leaves (value noise). An echeveria's are spoons, turned
-flattened balls with a point, round a heart, with small rosettes round it
-as fullness rises.
+of colour on its leaves (value noise). The echeveria, whose leaves were
+spoons of turned flattened balls, was taken out on 2026-11-19: at its
+size they were a few cells long and did not read as leaves.
 
 **Trunk** stands a yucca or an aloe on a trunk a third of its height or
 more, forking one to four times by how high Trunk is. A quiver tree forks
@@ -4831,7 +4831,22 @@ discrepancy.
 
 The plant keeps its own proportions. It is grown at the height the box
 has room for above the soil, with its spread in the proportion its kind
-starts at, and grown again smaller if that is wider than the box.
+starts at, and grown again smaller until its flowers are within the
+container's footprint (the pot, the basket's bowl, or its own length of a
+window box's trough) and the whole of it within 2 cells past that. A
+plant with no flowers, a box ball or a palm, is sized by all of it. Once
+is not always enough, because a stem's least thickness and a plant's
+least height of 12 do not shrink with it; and where growing smaller no
+longer brings it nearer (a clump's flowers stand a head apart however
+small they are), it is grown with fewer, as many as its share of the room
+has place for. What still reaches past is cut off 2 cells past the
+footprint, so a leaf may hang over the rim and a flower may not stand
+beside the pot. Until 2026-11-19 the plant had the piece's whole box,
+which is wider than the pot (a pot is six tenths of the box, a trough
+seven tenths of its depth), and tulips and daffodils stood out past their
+pots. Built as the small flowers are (section 7.10) was tried and not
+kept: in a pot their two-cell heads on one-cell stems were sticks with a
+dot on each.
 Stretched to fill the box instead, a tulip in a wide pot had a cup as
 wide as the pot. The plant gives way to the pot: its distance function is
 cut by the box of every brick of the pot, so no brick of the plant shares
@@ -4839,8 +4854,8 @@ room with one of the pot's.
 
 <img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
 
-A potted plant is about 1,300 bricks at its usual size and takes
-about 90 ms (a window box of four plants takes about 1.2 s), where a table takes a few thousandths of a millisecond. A
+A potted plant is 200 to 600 bricks at its usual size and takes
+about 30 ms (a window box of four plants about 0.3 s), where a table takes a few thousandths of a millisecond. A
 plant is grown no taller than 120 microbricks however tall the box is.
 
 #### A trellis

@@ -504,19 +504,23 @@ fn a_new_kinds_settings_survive_a_save() {
     assert!(parse_spec("tree = chanterelle\nfungus = heap").is_err() && parse_spec("tree = vine\nvine = fence").is_err());
 }
 
-/// The five kinds the user took out (2026-11-19) are gone from the lists,
-/// and a save that names one still opens, as the kept kind nearest it,
-/// with the rest of its settings, and is written back by that kind's word.
+/// The six kinds the user took out (2026-11-19), five fungi and the
+/// echeveria, are gone from the lists, and a save that names one still
+/// opens, as the kept kind nearest it, with the rest of its settings (a
+/// count held to what the kept kind may have), and is written back by
+/// that kind's word.
 #[test]
 fn a_save_naming_a_kind_taken_out_opens_as_the_nearest_kept_one() {
     use crate::report::{parse_spec, spec_text};
     for (kind, word) in RETIRED {
         assert!(!KINDS.iter().any(|k| k.1 == word), "{word} is still offered");
         let spec = parse_spec(&format!("form = tree\ntree = {word},7,30,4,20\nfungus = ring\npoints = 0.5,0.5,0\nrise = 8\nradius = 3")).unwrap();
-        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4, bend: 20, ..Tree::of(kind) }, "{word}");
+        let (least, most) = Tree::count_range(kind);
+        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4.clamp(least, most), bend: 20, ..Tree::of(kind) }, "{word}");
         assert!(spec_text(&spec).contains(&format!("tree = {},7,", kind.plant().word)));
         assert!(!build(&spec).unwrap().bricks.is_empty());
     }
-    assert_eq!(RETIRED.map(|r| r.0), [Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Chanterelle]);
+    assert_eq!(RETIRED.map(|r| r.0), [Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Chanterelle, Kind::Aloe]);
+    assert_eq!(Category::Succulent.kinds().collect::<Vec<_>>(), [Kind::Yucca, Kind::Saguaro, Kind::OrganPipe, Kind::Barrel, Kind::Candelabra, Kind::PricklyPear, Kind::Agave, Kind::Aloe]);
     assert_eq!(Category::Fungi.kinds().collect::<Vec<_>>(), [Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle, Kind::Bracket]);
 }

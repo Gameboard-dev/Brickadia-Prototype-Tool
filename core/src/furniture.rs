@@ -51,8 +51,13 @@ mod trellis;
 pub use lights::MOST_LIGHTS;
 pub use tiffany::{glazing, Glazing, BRONZE as TIFFANY_BRONZE, FOIL as TIFFANY_FOIL, GLASS_AT as TIFFANY_GLASS};
 pub use pictures::{subject, SUBJECTS};
-pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS, POT};
+pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, OVERHANG, PLANTS, POT, RIM, STEM};
 pub use trellis::CLIMBERS;
+// (what a seed picks for a plant in a pot, which the Plant form's panel shows beside Random: see `tree::Pot::picked`)
+pub(crate) use pots::{seed_plant, seed_pot};
+#[cfg(test)]
+pub(crate) use pots::PAST;
+pub(crate) use trellis::{seed_climber, seed_lattice};
 pub use settings::{settings, Field, Set, Setting};
 
 /// The kinds of furniture there are.

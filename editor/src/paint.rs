@@ -367,11 +367,6 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[110, 100, 80], [134, 140, 96], [108, 112, 76], [168, 168, 120], [140, 120, 80], [230, 226, 206], [232, 230, 214], [236, 96, 60]],
             &[[90, 84, 70], [50, 80, 58], [34, 60, 44], [70, 104, 76], [120, 110, 80], [236, 238, 230], [236, 238, 230], [230, 220, 200]],
         ],
-        // an echeveria: blue-green with pink tips; hens and chicks, green with red tips
-        "echeveria" => &[
-            &[[110, 100, 80], [128, 164, 160], [206, 120, 140], [160, 192, 184], [200, 150, 90], [220, 226, 220], [210, 200, 190], [240, 150, 90]],
-            &[[110, 100, 80], [104, 146, 84], [170, 52, 60], [136, 172, 104], [200, 150, 90], [210, 220, 200], [200, 190, 170], [230, 190, 80]],
-        ],
         // The fungi: stem, cap, scales or the cap's middle, a lit or pale
         // part, ink or spores, warts, gills or pores, the ring and volva.
         // A fly agaric: red with white warts; the orange one
@@ -710,7 +705,6 @@ pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
         "pricklypear" => &["Prickly pear", "Purple pads"],
         "agave" => &["Blue agave", "Yellow-edged"],
         "aloe" => &["Aloe vera", "Coral aloe", "Zebra haworthia"],
-        "echeveria" => &["Blue echeveria", "Hens and chicks"],
         "flyagaric" => &["Fly agaric", "Orange"],
         "porcini" => &["Porcini", "Dark bay"],
         "chanterelle" => &["Chanterelle", "Pale"],
