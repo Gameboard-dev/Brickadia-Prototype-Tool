@@ -908,7 +908,7 @@ fn workspace(state: &State) -> Value {
             let problem = if index == 0 {
                 state.problem.clone()
             } else if built.bricks.is_empty() {
-                crate::import::built(spec).err()
+                crate::import::built(&crate::state::fitted(state.most_cells, spec)).err()
             } else {
                 None
             };
@@ -940,7 +940,8 @@ fn workspace(state: &State) -> Value {
             })
         })
         .collect();
-    json!({ "forms": listed })
+    // (a setting of this computer and not of any form: see `State::most_cells`)
+    json!({ "forms": listed, "most_cells_in_one_form": state.most_cells })
 }
 
 /// A brick's colour from `#rrggbb` or `#rrggbbaa` (an alpha under ff is the game's glass).
@@ -967,6 +968,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
     // seconds to build, all of them with the editor held and the window
     // not drawn while a call waits for it.
     let waited = name != "update_form" || arguments.get("wait").and_then(Value::as_bool).unwrap_or(true);
+    // (each change is built here as the editor builds it, held to this computer's "Most cells in one form": see `state::fitted`)
+    let most = state.most_cells;
     let index = |forms: &[Placed]| -> Result<usize, String> {
         let index = arguments.get("index").and_then(Value::as_u64).ok_or("index is the form's place in the list get_workspace gives")? as usize;
         if index < forms.len() { Ok(index) } else { Err(format!("there is no form {index}: the workspace has {}", forms.len())) }
@@ -1131,7 +1134,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                     spec.weights = weights;
                 }
             }
-            crate::import::built(&spec)?;
+            crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
             state.record();
@@ -1151,7 +1154,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             *spec = changed(spec, settings)?;
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
-                crate::import::built(spec)?;
+                crate::import::built(&crate::state::fitted(most, spec))?;
             }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
@@ -1177,7 +1180,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let spec = &mut forms[at].0;
             let count = spec.points.len();
             *spec.points.get_mut(which).ok_or(format!("the form has {count} points, numbered from 0"))? = DVec3::from_array(to);
-            crate::import::built(spec)?;
+            crate::import::built(&crate::state::fitted(most, spec))?;
             state.open(forms);
         }
         "add_pull_point" => {
@@ -1193,7 +1196,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if let Some(reach) = arguments.get("reach").filter(|r| !r.is_null()) {
                 spec.pull_reach = reach.as_f64().filter(|r| (1.0..=brickloft_core::spec::MAX_SPAN).contains(r)).ok_or("reach is a number of microbricks, 1 or more")?;
             }
-            brickloft_core::spec::build(spec)?;
+            brickloft_core::spec::build(&crate::state::fitted(most, spec))?;
             state.open(forms);
         }
         "move_pull_point" | "remove_pull_point" => {
@@ -1210,7 +1213,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             } else {
                 spec.pulls[which].1 = DVec3::from_array(three(arguments.get("pulled_by"), "pulled_by", brickloft_core::spec::MAX_SPAN)?);
             }
-            brickloft_core::spec::build(spec)?;
+            brickloft_core::spec::build(&crate::state::fitted(most, spec))?;
             state.open(forms);
         }
         "line_up_arch" => {

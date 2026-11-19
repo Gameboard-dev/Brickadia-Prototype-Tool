@@ -172,6 +172,7 @@
   "show_parts": "What is drawn over the bricks: rulers, the rings that turn the grid, the arrows that move forms, and the dots that reshape them. A hidden part cannot be taken hold of.",
   "simplify": "How much closer a ramp must bring a flat outline to be worth a brick, in microbricks of area. Higher is fewer, longer bricks.",
   "sliders_go_up_to": "How far every size slider reaches, 20 to 25,000 microbricks; 1000 to start. Lower it for finer sliders.",
+  "most_cells": "The most cells one form may take up at its brick size; 32,000,000 to start, and any number you type. A form over it is refused, or a plant is built in larger bricks. Each cell can take 3 bytes, so a higher limit can use a lot of memory and time. Kept on this computer.",
   "snap_after_every_drag": "Runs Snap to best fit nearby after each drag.",
   "snap_best_fit": "Tries each dot and size up to a microbrick either way and keeps the closest fit.",
   "snap_half_microbricks": "Dots snap to half microbricks, which are single game units. Unticked, to whole ones.",

@@ -338,7 +338,12 @@ pub fn run_form(launch: launch::Launch) {
     // (a quick form's build is waited for no longer than a slow one's is noticed: see `State::refresh_behind`)
     state.patience_ms = state::SLOW_BUILD_MS;
     // (and the tooltip switch, for the same reason: see `settings`; anything but "off" is on, so a damaged line leaves the tooltips showing)
-    state.tooltips = settings::load().get("tooltips") != Some("off");
+    let kept = settings::load();
+    state.tooltips = kept.get("tooltips") != Some("off");
+    // (and the most cells a form may span: a number, or the usual one if it is none)
+    if let Some(most) = kept.get("most_cells").and_then(|n| n.parse::<i64>().ok()).filter(|n| *n > 0) {
+        state.most_cells = most;
+    }
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
     let mut leg: Option<(Vec3, Vec3, f64)> = None;
@@ -777,6 +782,8 @@ pub fn run_form(launch: launch::Launch) {
         // (and a join put together behind the window is drawn once it has come: see `State::pieces`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_join() || rebuilt;
+        // (a build that failed is said over the view, once its change has settled: see `State::settle_failure`)
+        state.settle_failure();
         if rebuilt || first || shown_gap != state.floor_gap || shown_scene != state.scene {
             shown_gap = state.floor_gap;
             // the floor sits under the lowest brick of any form, or a lawn's own ground, less the gap asked for, and is open over a pond dug below it (see `floor`)

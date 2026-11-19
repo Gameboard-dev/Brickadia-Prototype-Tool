@@ -266,6 +266,8 @@ pub struct Lay {
     pub max_ext: i32,
     pub wedges: bool,
     pub threads: Threads,
+    /// the most cells a slab's box may span ([`crate::spec::Spec::most_cells`])
+    pub most_cells: i64,
 }
 
 /// A solid given as a distance function, shared between threads.
@@ -702,15 +704,12 @@ pub struct Model {
     hi: DVec3,
 }
 
-/// The most cells a slab's box may span, as any form's (`spec::MAX_CELLS`):
+/// The most cells a slab's box may span, as any form's (`Spec::most_cells`):
 /// a slab is fitted in its own box, cell by cell where it is not laid out,
 /// with a byte for each.
-fn check_cells(lo: DVec3, hi: DVec3) -> Result<(), String> {
+fn check_cells(lo: DVec3, hi: DVec3, most: i64) -> Result<(), crate::spec::BuildError> {
     let n = (hi - lo).max(DVec3::ZERO);
-    if n.x * n.y * n.z > crate::spec::MAX_CELLS as f64 {
-        return Err("the pillar is too large to build: make it smaller".into());
-    }
-    Ok(())
+    crate::spec::check_size(&[n.x.ceil() as i64, n.y.ceil() as i64, n.z.ceil() as i64], most)
 }
 
 impl Model {
@@ -720,7 +719,7 @@ impl Model {
     /// the bottom of its base to the top of its capital (`None` for the
     /// order's own). A pedestal is added below and an entablature above,
     /// so the foot stays the foot of the whole.
-    pub fn new(pillar: &Pillar, foot: DVec3, radius: f64, rise: Option<f64>, lay: Lay) -> Result<Model, String> {
+    pub fn new(pillar: &Pillar, foot: DVec3, radius: f64, rise: Option<f64>, lay: Lay) -> Result<Model, crate::spec::BuildError> {
         let pillar = pillar.clamped();
         let d = 2.0 * radius.max(0.5);
         let h = rise.unwrap_or(natural_height(pillar.order, pillar.base) * d).round().max(3.0) as i32;
@@ -754,7 +753,7 @@ impl Model {
         }
         // (each slab is fitted in its own box, which is what takes memory: see `check_cells`)
         for slab in repeated.iter().chain(&once) {
-            check_cells(DVec3::new(slab.lo[0] as f64, slab.lo[1] as f64, slab.z0 as f64), DVec3::new(slab.hi[0] as f64, slab.hi[1] as f64, slab.z1 as f64))?;
+            check_cells(DVec3::new(slab.lo[0] as f64, slab.lo[1] as f64, slab.z0 as f64), DVec3::new(slab.hi[0] as f64, slab.hi[1] as f64, slab.z1 as f64), lay.most_cells)?;
         }
         Ok(Model::laid(repeated, once, pitch, count, x0, lay))
     }

@@ -202,7 +202,7 @@ impl Stood {
     /// below it, upwards): a mesh drawn in whole units, at a size equal to
     /// its longest side, then has every one of its flat faces on the
     /// lattice, wherever it is dragged.
-    pub fn new(import: &Import, foot: DVec3, radius: f64, shell: Option<f64>) -> Result<Stood, MeshError> {
+    pub fn new(import: &Import, foot: DVec3, radius: f64, shell: Option<f64>, most_cells: i64) -> Result<Stood, MeshError> {
         let Some(mesh) = import.mesh.clone() else {
             return Err(if import.name.is_empty() { MeshError::NoFile } else { MeshError::Missing { name: import.name.clone() } });
         };
@@ -210,8 +210,8 @@ impl Stood {
         let low = [0, 1, 2].map(|k| if k == 2 { foot.z.floor() as i32 } else { (foot[k] - mesh.half[k] * size).round() as i32 } - PAD as i32);
         let stood = Stood { mesh, size, low, fitter: import.fitter, loose: import.loose, colours: import.colours.max(0) as usize, shell };
         let cells: u64 = stood.stand().cells().iter().map(|v| *v as u64).product();
-        if cells > crate::spec::MAX_CELLS as u64 {
-            return Err(MeshError::TooMany { what: Count::Cells, found: cells, most: crate::spec::MAX_CELLS as u64 });
+        if cells > most_cells.max(0) as u64 {
+            return Err(MeshError::TooMany { what: Count::Cells, found: cells, most: most_cells.max(0) as u64 });
         }
         Ok(stood)
     }
@@ -814,7 +814,7 @@ mod tests {
     fn stood(mesh: Mesh, radius: f64, import: Import, shell: Option<f64>) -> Stood {
         // (on the floor: its box from 0 upwards, and about cell 0 across)
         let _ = radius;
-        Stood::new(&Import { mesh: Some(Arc::new(mesh)), ..import }, DVec3::new(0.5, 0.5, 0.5), radius, shell).unwrap()
+        Stood::new(&Import { mesh: Some(Arc::new(mesh)), ..import }, DVec3::new(0.5, 0.5, 0.5), radius, shell, crate::spec::USUAL_MOST_CELLS).unwrap()
     }
 
     fn no_two_share_a_cell(bricks: &[CellBrick]) {
@@ -858,14 +858,14 @@ mod tests {
 
     #[test]
     fn a_form_with_no_mesh_or_one_too_large_is_refused_by_name() {
-        assert_eq!(Stood::new(&Import::default(), DVec3::ZERO, 20.0, None).err(), Some(MeshError::NoFile));
+        assert_eq!(Stood::new(&Import::default(), DVec3::ZERO, 20.0, None, crate::spec::USUAL_MOST_CELLS).err(), Some(MeshError::NoFile));
         // made larger, it stands where it stood
-        let ball = |radius| Stood::new(&Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() }, DVec3::new(3.5, 3.5, 7.5), radius, None).unwrap().bounds();
+        let ball = |radius| Stood::new(&Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() }, DVec3::new(3.5, 3.5, 7.5), radius, None, crate::spec::USUAL_MOST_CELLS).unwrap().bounds();
         assert_eq!((ball(10.0).0[2], ball(30.0).0[2], ball(30.0).1[2] - ball(10.0).1[2]), (7 - PAD as i32, 7 - PAD as i32, 40));
         let named = Import { name: "0123456789abcdef.glb".into(), ..Import::default() };
-        assert_eq!(Stood::new(&named, DVec3::ZERO, 20.0, None).err(), Some(MeshError::Missing { name: named.name.clone() }));
+        assert_eq!(Stood::new(&named, DVec3::ZERO, 20.0, None, crate::spec::USUAL_MOST_CELLS).err(), Some(MeshError::Missing { name: named.name.clone() }));
         let ball = Import { mesh: Some(Arc::new(made::sphere(8))), ..Import::default() };
-        assert!(matches!(Stood::new(&ball, DVec3::ZERO, 400.0, None), Err(MeshError::TooMany { what: Count::Cells, .. })));
+        assert!(matches!(Stood::new(&ball, DVec3::ZERO, 400.0, None, crate::spec::USUAL_MOST_CELLS), Err(MeshError::TooMany { what: Count::Cells, .. })));
     }
 
     #[test]
@@ -873,7 +873,7 @@ mod tests {
         // at the size its faces are on the lattice, wherever its foot is asked to be
         for centre in [DVec3::new(0.5, 0.5, 0.5), DVec3::new(10.3, -7.8, 40.6)] {
             let import = Import { mesh: Some(Arc::new(made::house())), ..Import::default() };
-            let stood = Stood::new(&import, centre, 28.0, None).unwrap();
+            let stood = Stood::new(&import, centre, 28.0, None, crate::spec::USUAL_MOST_CELLS).unwrap();
             let one = stood.built(true, 80, 0.0, Threads::ONE);
             let many = stood.built(true, 80, 0.0, Threads::forced(5));
             assert_eq!((&one.bricks, &one.shades), (&many.bricks, &many.shades));

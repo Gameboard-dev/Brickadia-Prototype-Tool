@@ -376,7 +376,7 @@ const CELL_REACH: f64 = 0.87;
 /// `None` where the form is not one that is glazed, or is one in a shape
 /// glass is not laid on (a filled or round arch, a round tube, a box with
 /// points added), which is then built plain. So is a form whose box is
-/// more than [`crate::spec::MAX_CELLS`] cells: glass keeps three bytes for
+/// more than [`Spec::most_cells`] cells: glass keeps three bytes for
 /// every cell of the box, as `fit_volume` keeps one, and is held to the
 /// same bound.
 ///
@@ -589,10 +589,10 @@ struct Laid {
 }
 
 impl Laid {
-    /// `None` for a box of more than [`crate::spec::MAX_CELLS`] cells.
-    fn new(min: [i32; 3], n: [usize; 3]) -> Option<Laid> {
+    /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
+    fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= crate::spec::MAX_CELLS).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], pane: vec![false; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -808,7 +808,7 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
         let (bar, pane) = if k == 2 { (glass.rail, glass.height) } else { (glass.post, glass.width) };
         if rooms { framed(len[k], wall, bar, pane) } else { barred(len[k], bar, pane) }
     });
-    let mut laid = Laid::new(min, n)?;
+    let mut laid = Laid::new(min, n, spec.most_cells)?;
     for z in 0..n[2] {
         for y in 0..n[1] {
             for x in 0..n[0] {
@@ -856,14 +856,14 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
 /// An arch and a circle are the same outline in every slice along their
 /// axis, so the outline's cells are decided once each, and a form a
 /// hundred deep costs no more to lay than one slice of it.
-fn pushed<const WAYS: usize>(axis: usize, flat: Flat, ways: impl Fn(&Cell) -> [Option<(Choice, bool)>; WAYS], which: impl Fn(usize) -> usize) -> Option<Laid> {
+fn pushed<const WAYS: usize>(axis: usize, flat: Flat, most: i64, ways: impl Fn(&Cell) -> [Option<(Choice, bool)>; WAYS], which: impl Fn(usize) -> usize) -> Option<Laid> {
     let (ua, va) = plane_axes(axis);
     let (nu, nv) = ((flat.max[0] - flat.min[0]).max(0) as usize, (flat.max[1] - flat.min[1]).max(0) as usize);
     let mut low = [0; 3];
     let mut n = [0; 3];
     (low[ua], low[va], low[axis]) = (flat.min[0], flat.min[1], flat.w0);
     (n[ua], n[va], n[axis]) = (nu, nv, flat.depth.max(0) as usize);
-    let mut laid = Laid::new(low, n)?;
+    let mut laid = Laid::new(low, n, most)?;
     let outline: Vec<[Option<(Choice, bool)>; WAYS]> = (0..nu * nv).map(|i| ways(&Cell::over(DVec2::new((flat.min[0] + (i % nu) as i32) as f64, (flat.min[1] + (i / nu) as i32) as f64), axis))).collect();
     for z in 0..n[2] {
         for y in 0..n[1] {
@@ -924,7 +924,7 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y));
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
     let faces = faces(spec);
-    pushed(axis, flat, |cell| [cell.against(&wall, faces).map(|c| (c, false)), cell.told(&wall, &sheet, &bar, faces)], |w| if ribs[w] { 0 } else { 1 })
+    pushed(axis, flat, spec.most_cells, |cell| [cell.against(&wall, faces).map(|c| (c, false)), cell.told(&wall, &sheet, &bar, faces)], |w| if ribs[w] { 0 } else { 1 })
 }
 
 /// How the bars of an arched window's head are laid: down from its
@@ -1023,7 +1023,7 @@ fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, 
     let from = (depth - thick) / 2;
     let faces = faces(spec);
     let _ = spec;
-    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar, faces), cell.told(&wall, &wall, &bar, faces)], |w| (from..from + thick).contains(&(w as i32)) as usize)
+    pushed(axis, flat, spec.most_cells, |cell| [cell.told(&wall, &nothing, &bar, faces), cell.told(&wall, &wall, &bar, faces)], |w| (from..from + thick).contains(&(w as i32)) as usize)
 }
 
 /// A circle glazed as a round window, after the user's own: a rim round
@@ -1133,7 +1133,7 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat) -
     let from = (depth - thick) / 2;
     let faces = faces(spec);
     // (in a slice that stands proud of the pane, a cell off the bars is empty)
-    pushed(axis, flat, |cell| [cell.told(&wall, &nothing, &bar, faces), cell.told(&wall, &wall, &bar, faces)], |w| (from..from + thick).contains(&(w as i32)) as usize)
+    pushed(axis, flat, spec.most_cells, |cell| [cell.told(&wall, &nothing, &bar, faces), cell.told(&wall, &wall, &bar, faces)], |w| (from..from + thick).contains(&(w as i32)) as usize)
 }
 
 /// A dome's solids: its wall, its sheet of glass and its bars, as
@@ -1220,7 +1220,7 @@ fn sphere(spec: &Spec, glass: Glass, threads: Threads) -> Option<Laid> {
     }
     let n = [0, 1, 2].map(|k| (high[k] - low[k]).max(0) as usize);
     // (made first: a box too large to keep is refused before any of it is fitted)
-    let mut laid = Laid::new(low, n)?;
+    let mut laid = Laid::new(low, n, spec.most_cells)?;
     let (full, sheet) = (|p: DVec3| dome.full(p), |p: DVec3| dome.sheet(p));
     // A layer at a time on as many threads as are worth it: each cell
     // depends on nothing but itself, and the layers come back in order.

@@ -30,8 +30,14 @@ pub enum BuildError {
     NotANumber,
     /// Something further across than [`crate::spec::MAX_SPAN`].
     TooFar { most: f64 },
-    /// More cells than may be built ([`crate::spec::MAX_CELLS`]).
+    /// More cells than may be built ([`crate::spec::Spec::most_cells`]).
     TooLarge { cells: i64, most: i64 },
+    /// Within the most cells allowed, but more memory than the computer
+    /// would give: `bytes` for `cells` cells. Asked before the work
+    /// begins, where the limit has been raised past the usual one (see
+    /// `spec::check_size`), so that a limit set high says so and does not
+    /// stop the program when it runs out part of the way through.
+    OutOfMemory { cells: i64, bytes: u64 },
     /// More hedge than may be built: `long` microbricks of it, `thick`
     /// thick and `deep` deep (a maze's walls are as deep as they are tall).
     TooMuchHedge { maze: bool, long: f64, thick: f64, deep: f64, most: f64 },
@@ -50,7 +56,8 @@ impl fmt::Display for BuildError {
             BuildError::NotPositive => write!(f, "thickness, depth and radius must all be positive"),
             BuildError::NotANumber => write!(f, "a point is not a number"),
             BuildError::TooFar { most } => write!(f, "the form is too large to build: nothing may be more than {most} microbricks across; bring its points closer together"),
-            BuildError::TooLarge { cells, most } => write!(f, "the form is too large to build: it spans {cells} cells and the limit is {most}; make it smaller"),
+            BuildError::TooLarge { cells, most } => write!(f, "the form is too large to build: it would need {} cells at its brick size, and the most allowed is {}; make it smaller, or its bricks larger", grouped(*cells), grouped(*most)),
+            BuildError::OutOfMemory { cells, bytes } => write!(f, "the computer could not give the {} MB that the form's {} cells need; make it smaller, or its bricks larger", grouped(bytes.div_ceil(1_000_000) as i64), grouped(*cells)),
             BuildError::TooMuchHedge { maze: true, long, thick, deep, most } => write!(f, "the maze is too much hedge to build: {long:.0} microbricks of wall, {thick} thick and {deep} tall, is {:.0} cubic microbricks of hedge, and the limit is {most}; give it fewer rings, or make it smaller, or its walls thinner or lower", long * thick * deep),
             BuildError::TooMuchHedge { maze: false, long, thick, deep, most } => write!(f, "the form is too much hedge to build: {long:.0} microbricks of it, {thick} thick and {deep} deep, is {:.0} cubic microbricks of hedge, and the limit is {most}; make it smaller, thinner or less deep", long * thick * deep),
             BuildError::NeedsPoints { needs, has } => write!(f, "this form needs {needs} point{}, and has {has}", if *needs == 1 { "" } else { "s" }),
@@ -61,6 +68,24 @@ impl fmt::Display for BuildError {
 }
 
 impl std::error::Error for BuildError {}
+
+/// A whole number with its thousands marked, "41,000,000": a count of
+/// cells is eight digits or more, and unmarked it has to be counted off by
+/// eye to be read (the user's example, 2026-11-19, wrote it so).
+pub fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if n < 0 {
+        out.push('-');
+    }
+    for (k, c) in digits.chars().enumerate() {
+        if k > 0 && (digits.len() - k) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
 
 impl From<BuildError> for String {
     fn from(e: BuildError) -> String {

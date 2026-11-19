@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -880,6 +880,9 @@ macOS and Linux and holds no file paths.
   program has it, the box unticks itself and the panel says why. A hidden
   editor that cannot have its port stops, saying why on its standard
   error.
+- Claude can read **Most cells in one form** (`get_workspace`) but not
+  set it: it is a setting of the player's computer, as **Tooltips** is,
+  and no tool changes those.
 - Claude cannot yet read a point cloud or copy the workspace to the
   clipboard. Both are planned (see [future-work.md](future-work.md)).
 - The live tests so far were made with a script acting as the client. The

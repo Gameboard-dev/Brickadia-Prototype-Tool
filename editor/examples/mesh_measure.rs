@@ -99,7 +99,7 @@ fn main() {
     eprintln!("{} triangles, {} open edges", mesh.triangles(), mesh.open_edges);
     let megabytes = mesh.bytes() as f64 / 1e6;
     let import = Import { mesh: Some(mesh), fitter, loose: setting("loose").unwrap_or(0.0) as i32, colours: setting("colours").unwrap_or(0.0) as i32, ..Import::default() };
-    let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell")).unwrap_or_else(|e| panic!("{e}"));
+    let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}"));
     let price = setting("simplify").unwrap_or(0.0);
     let start = std::time::Instant::now();
     let single = stood.built(true, 80, price, Threads::ONE);
@@ -109,7 +109,7 @@ fn main() {
     let many = ms(start);
     assert_eq!((&single.bricks, &single.shades), (&laid.bricks, &laid.shades), "the bricks differ with the number of threads");
     let m = match &given {
-        Some(given) => Stood::new(&Import { mesh: Some(given.clone()), ..import.clone() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell")).unwrap_or_else(|e| panic!("{e}")).measured(&laid, all),
+        Some(given) => Stood::new(&Import { mesh: Some(given.clone()), ..import.clone() }, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}")).measured(&laid, all),
         None => stood.measured(&laid, all),
     };
     println!(

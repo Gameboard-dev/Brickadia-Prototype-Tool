@@ -136,7 +136,7 @@
 use crate::par::Threads;
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
 use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
-use crate::spec::{Built, Probe, Spec, MAX_CELLS};
+use crate::spec::{Built, Probe, Spec};
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
 
@@ -953,7 +953,9 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     // fitter's own, and they work on a block.
     let origin = low.map(|v| v - 1);
     let n = [0, 1, 2].map(|k| (high[k] - low[k] + 2) as usize);
-    if (n[0] * n[1] * n[2]) as i64 > MAX_CELLS {
+    // (held to the strictest limit of the forms joined: the editor gives each the same, and a join is no larger a build than its forms)
+    let most = cluster.iter().map(|&m| members[m].spec.most_cells).min().unwrap_or(crate::spec::USUAL_MOST_CELLS);
+    if (n[0] * n[1] * n[2]) as i64 > most {
         return;
     }
     let index = |c: [i32; 3]| (c[0] - origin[0]) as usize + n[0] * ((c[1] - origin[1]) as usize + n[1] * (c[2] - origin[2]) as usize);

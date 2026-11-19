@@ -159,6 +159,8 @@ pub(super) struct Stance {
     pub feet: [Foot; 2],
     /// the column's order and diameter, where there is one
     pub column: Option<(Order, f64)>,
+    /// the most cells a block of a leg may be merged in ([`Spec::most_cells`])
+    pub most_cells: i64,
 }
 
 impl Stance {
@@ -238,7 +240,7 @@ pub(super) fn stance(spec: &Spec, path: &[DVec3], axis: usize) -> Option<Stance>
     let tallest = feet.iter().filter(|f| f.standing).map(|f| f.spring - impost.0 as f64 - ground - plinth as f64).fold(f64::INFINITY, f64::min);
     let column = legs.column.filter(|_| d >= LEAST_COLUMN && !spec.fill && tallest >= 3.0).map(|order| (order, d));
     let w0 = path[0][axis].floor() as i32 - (spec.depth - 1) / 2;
-    Some(Stance { axis, half, w0, depth: spec.depth, ground, plinth, impost, feet, column })
+    Some(Stance { axis, half, w0, depth: spec.depth, ground, plinth, impost, feet, column, most_cells: spec.most_cells })
 }
 
 /// The cells of a box, `lo..hi` in (across, up, through) of a flat arch
@@ -262,7 +264,7 @@ fn block(stance: &Stance, u: (i32, i32), v: (i32, i32), w: (i32, i32), skip: imp
             }
         }
     }
-    crate::fit_volume::merged(&cells, max_ext)
+    crate::fit_volume::merged(&cells, max_ext, stance.most_cells)
 }
 
 /// The parts of the legs that are not in the arch's outline, added to its
@@ -312,7 +314,7 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
         }
         if let Some((order, d)) = stance.column {
             let axis = column_axis(stance, foot);
-            let lay = Lay { max_ext, wedges: spec.wedges, threads };
+            let lay = Lay { max_ext, wedges: spec.wedges, threads, most_cells: spec.most_cells };
             if let Some(column) = Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay) {
                 add(column.bricks, None, built);
             }

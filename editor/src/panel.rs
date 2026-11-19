@@ -2,7 +2,6 @@
 
 use crate::paint::{Mode, MODES};
 use crate::state::{Cut, Lock, Menu, State, ARCHES, SPLINES};
-use brickloft_core::shapes::{shape_info, Kind};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
 
@@ -335,6 +334,58 @@ fn job_bar(ui: &mut Ui, state: &mut State) {
     }
 }
 
+/// "Most cells in one form", under "Sliders go up to": the most cells a
+/// form may span at its brick size, which the user may set to anything
+/// (the user, 2026-11-19: "so the user can just enter anything and accept
+/// the consequences"). A box to type in and drag, and not a slider, whose
+/// ends would be a limit of their own. Kept on this computer (see
+/// `settings`) once it is set: when a number typed is entered, or a drag
+/// of it ends, and not at each step of the drag.
+fn most_cells(ui: &mut Ui, state: &mut State) {
+    let before = state.most_cells;
+    let response = helped(ui, help("most_cells"), |ui| {
+        ui.label("Most cells in one form");
+        // (from 1000, below which a form is a few bricks; to the most an `i64` holds, where the computer's memory stops it first: see `brickloft_core::spec::check_size`;
+        // shown with its thousands marked, and read back with or without them)
+        ui.add(egui::DragValue::new(&mut state.most_cells).range(1000..=i64::MAX).speed(10_000.0).custom_formatter(|n, _| brickloft_core::spec::grouped(n as i64)).custom_parser(|text| text.replace([',', '_', ' '], "").parse::<f64>().ok()))
+    });
+    if std::mem::take(&mut state.show_most_cells) {
+        response.scroll_to_me(Some(egui::Align::Center));
+        response.request_focus();
+    }
+    ui.label(egui::RichText::new("Large values can take a lot of memory and time: about 3 bytes a cell.").weak());
+    if (response.changed() && !response.dragged()) || response.drag_stopped() || (before != state.most_cells && response.lost_focus()) {
+        if let Err(e) = crate::settings::remember("most_cells", &state.most_cells.to_string()) {
+            eprintln!("brickloft editor: \"Most cells in one form\" holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+        }
+    }
+}
+
+/// The popup for a build that failed (see `State::settle_failure`): what
+/// failed, why with its numbers, and what to do, with a button to the
+/// setting where raising the limit is the fix.
+fn failure(ui: &mut Ui, state: &mut State) {
+    let Some(failure) = state.failure.clone() else { return };
+    egui::Window::new(failure.title.as_str()).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
+        ui.set_max_width(440.0);
+        ui.label(failure.why.as_str());
+        ui.add_space(4.0);
+        ui.label(failure.what_to_do.as_str());
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            // Enter or Escape does as well as OK
+            let keyed = ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));
+            if ui.button("OK").clicked() || keyed {
+                state.failure = None;
+            }
+            if failure.settings && ui.button("Go to Most cells in one form").clicked() {
+                state.failure = None;
+                state.show_most_cells = true;
+            }
+        });
+    });
+}
+
 /// Draw the panel.
 pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let mut asked = Asked::default();
@@ -351,6 +402,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             }
         });
     }
+    failure(ui, state);
     // A saved form about to be deleted. A file once deleted is not brought
     // back by Ctrl+Z, so it is asked about first. Enter says yes and Escape
     // says no, as the two buttons do.
@@ -482,6 +534,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 // (to what the core builds, 25,000, which the user chose as the ceiling in place of none, 2026-11-18; it starts at 1000, `state::USUAL_MAX_SIZE`)
                 ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
             });
+            most_cells(ui, state);
             helped(ui, help("longest_brick"), |ui| {
                 ui.label("Longest brick");
                 ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
@@ -861,12 +914,9 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
 
         ui.separator();
+        // (counted once a build, not once a frame: see `State::brick_tally`)
+        ui.label(state.brick_tally().to_string());
         let built = &state.built;
-        let count = |kind: Kind| built.bricks.iter().filter(|b| !b.is_special() && shape_info(b.mask).is_some_and(|s| s.kind == kind)).count();
-        // (the pole, round and octagonal bricks named only where a form has some: most have none, and a line of noughts says nothing)
-        let special = built.bricks.iter().filter(|b| b.is_special()).count();
-        let round = if special > 0 { format!(", {special} poles, round and octagonal bricks") } else { String::new() };
-        ui.label(format!("{} bricks: {} cubes, {} ramps, {} tetrahedra, {} cut cubes, {} hips, {} inner corners, {} half corners{round}", built.bricks.len(), count(Kind::Cube), count(Kind::Ramp), count(Kind::Tet), count(Kind::Cut), count(Kind::Hip), count(Kind::Inner), count(Kind::HalfOuter) + count(Kind::HalfInner) + count(Kind::HalfInnerInv)));
         if built.grain > 1 {
             ui.label(format!("Brick size {} microbricks", built.grain));
         }
