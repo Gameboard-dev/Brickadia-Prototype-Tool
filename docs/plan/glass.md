@@ -638,11 +638,25 @@ taken off in the same way. Any never falls back, since it asks for
 nothing in particular; the panel names the subject the seed chose, and
 MCP tells it as `glass_subject_used`.
 
+### Glass on top of an arched window, fixed
+
+The user saw "thin glass pieces ... placed outside the arch, on top" on
+the Glass texture for arches (2026-11-19). It was a fault of plain glass
+as well, from before stained glass, and it was only on filled arches,
+the arched windows: a cell whose middle lay just past the band's outer
+face was outside every bar, since the band was measured by its distance
+from the curve, which is positive on both sides of it, and so the cell
+was glass, fitted as a thin sloped piece over the frame. Greenhouses were
+not touched. Now everything outside the opening is frame. The plain
+arched window's pinned bricks changed on purpose (102 to 76 at the
+pinned size); nothing else of plain glass changed.
+
 ### The tests
 
 | Test | What it would catch |
 |---|---|
-| `plain_glass_is_unchanged` | plain glass's bricks changed on any glazed form, against the build of commit 3e7042d |
+| `plain_glass_is_unchanged` | plain glass's bricks changed on any glazed form, against the build of commit 3e7042d; the arched window pinned again on purpose with the fix below |
+| `no_glass_lies_outside_a_glazed_arch` | glass outside a window's opening or a greenhouse's band, or any cell more than a cell past the plain arch's own cells, on every arch type at three sizes and three thicknesses, with and without legs and fill, plain and stained (seen to fail before the fix below) |
 | `stained_glass_keeps_the_plain_forms_outline_and_shapes` | a stained cell shaped otherwise than the plain one of the same part, a cell built in one kind alone that is not frame there, a window's outline changed in any slice, a stained dome not the plain dome cell for cell; on every offered form and subject (seen to fail with a round window's rim taken off) |
 | `lead_runs_round_every_colour` | two colours of glass side by side with no lead between, on every offered form and subject, or a form of one colour (seen to fail with ramps stretched across the lead) |
 | `a_stained_box_is_glazed_in_square_quarries` | a patch of glass on a box's face that is not a rectangle, or one more than 2 longer one way than the other |

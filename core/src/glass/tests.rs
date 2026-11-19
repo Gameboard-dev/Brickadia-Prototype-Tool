@@ -735,6 +735,11 @@ fn arched() -> Spec {
 /// 3e7042d, on every glazed form: domes of hexagons and octagons, a whole
 /// sphere, a greenhouse, a glass room, a box glazed as one window, a round
 /// window, a glass cube and an arched window.
+///
+/// The arched window was pinned again on purpose when its stray glass was
+/// fixed: cells just past its band's outer face, which no bar covered, had
+/// been glass, thin sloped pieces on top of the frame. The rest are those
+/// of commit 3e7042d still.
 #[test]
 fn plain_glass_is_unchanged() {
     let pinned = [
@@ -746,7 +751,8 @@ fn plain_glass_is_unchanged() {
         ("window", 23, 0x7035bac94245e246),
         ("round window", 215, 0x5ad80393c73f269),
         ("glass cube", 18, 0x10fc79cb093247f),
-        ("arched window", 102, 0x642da89a90eada60),
+        // (re-pinned on purpose, 2026-11-19: plain glass had thin sloped pieces of glass on top of an arched window's band, and they are frame now; see `no_glass_lies_outside_a_glazed_arch`)
+        ("arched window", 76, 0x3403c0c9f264d8d7),
     ];
     let mut got = Vec::new();
     for (name, spec) in [("dome", dome(6)), ("octagon dome", dome(8)), ("sphere", ball(5)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose()), ("glass cube", glass_cube()), ("arched window", arched())] {
@@ -1023,4 +1029,60 @@ fn a_stained_domes_panes_are_each_one_colour() {
     let colours: HashSet<u8> = built.shades.iter().filter(|s| **s != FRAME).copied().collect();
     assert!(colours.len() >= 4, "{colours:?}");
     assert_eq!(subject_used(&stained(dome(6), Subject::Any)), Some(Subject::Geometric));
+}
+
+/// No glass and no lead lies outside a glazed arch (the user, 2026-11-19:
+/// "Some thin glass pieces are placed outside the arch, on top"). Every
+/// arch type, three sizes, bands 2, 4 and 6 thick, with and without legs
+/// and filled or not, plain and stained: every cell of the glazed arch is
+/// one of the plain arch's own cells (its band and, filled, what the band
+/// encloses) or beside one, where two fitters may differ by a cell on a
+/// sloped face; and every cell of glass lies inside the glass's own part
+/// of the arch, by its middle: a window's opening, or a greenhouse's band
+/// (on whose curved faces a sloped cell's middle may lie a little out).
+/// Before the fix a window's cells just past the band's outer face, which
+/// no bar covered, were glass, a thin sloped piece on top of the frame.
+#[test]
+fn no_glass_lies_outside_a_glazed_arch() {
+    let kinds = [ArchType::Round, ArchType::Pointed, ArchType::Triangular, ArchType::Elliptical, ArchType::Catenary, ArchType::Conic];
+    let glasses = [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, ..Glass::USUAL }];
+    for kind in kinds {
+        for (half, rise) in [(20.5, None), (30.5, Some(12.0)), (12.5, Some(30.0))] {
+            for thick in [2.0, 4.0, 6.0] {
+                for (fill, legs) in [(false, false), (false, true), (true, true), (true, false)] {
+                    let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-half, 0.5, 30.5), DVec3::new(half, 0.5, 30.5)], rise, thick, depth: 12, fill, grain: 1, legs: legs.then(|| crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: None, ..Spec::default() };
+                    // the plain arch's own cells: its band, and what a filled one encloses
+                    let mut own = HashSet::new();
+                    for plain in [build_with(&spec, true, Threads::ONE).unwrap(), build_with(&Spec { fill: false, ..spec.clone() }, true, Threads::ONE).unwrap()] {
+                        own.extend(plain.bricks.iter().flat_map(|b| b.cells()));
+                    }
+                    for glass in glasses {
+                        let glazed_spec = Spec { glass: Some(glass), ..spec.clone() };
+                        let name = format!("{kind:?} {half} wide, rise {rise:?}, {thick} thick, filled {fill}, legs {legs}, {:?} {:?}", glass.kind, glass.subject);
+                        let glazed = build_with(&glazed_spec, true, Threads::ONE).unwrap();
+                        let snapped = Spec { depth: depth(&glazed_spec), ..glazed_spec.snapped() };
+                        let solid = crate::spec::solid_of(&snapped).unwrap();
+                        // (how far outside the glass's own part a place in the arch's plane is: a window's opening, inside its band, or a greenhouse's band, on whose own curved faces a sloped cell's middle may lie up to half a cell's diagonal out)
+                        let outside = |c: [i32; 3]| {
+                            let p = DVec2::new(c[0] as f64 + 0.5, c[2] as f64 + 0.5);
+                            match &solid {
+                                Solid::Flat { region: Region::Both(_, fill), .. } => fill.eval(p),
+                                Solid::Flat { region, .. } => region.eval(p) - CELL_REACH,
+                                _ => f64::NEG_INFINITY,
+                            }
+                        };
+                        for (b, &part) in glazed.bricks.iter().zip(&glazed.shades) {
+                            for c in b.cells() {
+                                let near = (-1..=1).any(|dx| (-1..=1).any(|dz| own.contains(&[c[0] + dx, c[1], c[2] + dz])));
+                                assert!(near, "{name}: a cell of part {part} at {c:?} is outside the arch");
+                                if part != FRAME {
+                                    assert!(outside(c) < 0.0, "{name}: glass at {c:?} lies {:.2} outside the arch's glass", outside(c));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

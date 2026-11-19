@@ -1327,6 +1327,14 @@ fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, 
         let at = DVec2::new(p.x, p.y);
         // the band, the sill and the bars of the lower part
         let mut nearest = stroke.eval(p).min(at.y - (bottom + rail));
+        // Everything outside the opening is frame: the band's outer half,
+        // and the cells past its outer face that the outline's sloped
+        // pieces are fitted in. Measured by the band alone, a cell whose
+        // middle lay just past the band's outer face was outside every bar,
+        // and so glass: thin sloped pieces of glass lay on top of the frame
+        // all round the arch (the user, 2026-11-19: "Some thin glass pieces
+        // are placed outside the arch, on top").
+        nearest = nearest.min(-fill.eval(at));
         if at.y < spring || layout == Head::Cathedral {
             nearest = nearest.min(from_nearest(&posts, at.x) - post / 2.0);
         }
