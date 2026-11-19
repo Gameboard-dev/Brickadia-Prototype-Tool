@@ -51,7 +51,7 @@ mod trellis;
 pub use lights::MOST_LIGHTS;
 pub use tiffany::{glazing, Glazing, BRONZE as TIFFANY_BRONZE, FOIL as TIFFANY_FOIL, GLASS_AT as TIFFANY_GLASS};
 pub use pictures::{subject, SUBJECTS};
-pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS};
+pub use pots::{BARE, FLOWER, FLOWER_TOO, LEAF, LEAF_DARK, PLANTS, POT};
 pub use trellis::CLIMBERS;
 pub use settings::{settings, Field, Set, Setting};
 

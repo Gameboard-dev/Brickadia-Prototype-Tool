@@ -396,7 +396,10 @@ were kinds of furniture until 2026-11-18, and `furniture = potted` (or
 `basket`, `windowbox`, `trellis`) is refused with where they went. Each
 fills a box standing on its one point: `radius` is half its depth,
 `stretch` `[w, 1, 1]` makes it `w` times as wide as deep, and `rise` is its
-height. It builds the same bricks it did as furniture in the same box.
+height. It builds the same bricks it did as furniture in the same box,
+but for a hanging basket in a box wider than deep, whose bowl is now as
+wide each way as its box (an oval) where it was as wide as the narrower
+side (2026-11-19).
 Its `pot` setting holds what the furniture's own values held:
 
 | Value | Meaning |

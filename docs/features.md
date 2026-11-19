@@ -1126,8 +1126,12 @@ The Potted category holds the plants in pots: a **Potted plant**, a
 climber, and the **Climbing vine** (above), which is grown as a plant is
 and has a plant's settings. The four in pots were kinds of furniture
 until 2026-11-18, and they build the same bricks they did. Each fills a box, as it did as furniture, set
-by **Width** and its depth and height, and these settings of its own take
-the place of the three a plant has:
+by its **Height**, **Width** and **Depth** (a hanging basket's are
+**Width, side to side** and **Width, front to back**: its bowl is as wide
+each way as its box, round in a square box and oval in a long one). In
+the view a dot along x sets the width alone and a dot along y the depth
+alone, the box staying on its point. These settings of its own take the
+place of the three a plant has:
 
 | Setting | Which kinds | What it does |
 |---|---|---|

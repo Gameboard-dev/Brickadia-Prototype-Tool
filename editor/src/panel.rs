@@ -1876,22 +1876,25 @@ fn kind_in(last: &[brickloft_core::tree::Kind], category: brickloft_core::tree::
 /// there; the plant may now be None, for a bare pot.
 fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::furniture::{CLIMBERS, PLANTS};
-    use brickloft_core::tree::{Kind, Tree, BARE, MOST_POT_HEIGHT, MOST_SLATS};
+    use brickloft_core::tree::{Kind, BARE, MOST_POT_HEIGHT, MOST_SLATS};
     let s = &mut state.spec;
     let kind = s.tree.kind;
-    let mut height = s.rise.unwrap_or(Tree::usual_size(kind).0);
-    if helped(ui, help("tree_height"), |ui| ui.add(Slider::new(&mut height, Tree::least_height(kind)..=largest.max(Tree::least_height(kind))).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Height"))).changed() {
-        s.rise = Some(height);
-    }
-    // (its depth is the form's radius, as a hedge's thickness is, and its width a stretch of it)
+    // (its height is the slider `tree` draws above this, which every plant
+    // has: a second one here, also called Height and setting the same
+    // thing, was shown twice for every plant in a pot until 2026-11-19)
+    // (its depth is the form's radius, as a hedge's thickness is, and its
+    // width a stretch of it; a hanging basket's are its two widths, its bowl
+    // as wide each way as its box, so they are called so)
+    let basket = kind == Kind::Basket;
+    let (across, front) = if basket { ("Width, side to side", "Width, front to back") } else { ("Width", "Depth") };
     let mut deep = 2.0 * s.radius;
-    if helped(ui, help("pot_depth"), |ui| ui.add(Slider::new(&mut deep, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Depth"))).changed() {
+    if helped(ui, help("pot_depth"), |ui| ui.add(Slider::new(&mut deep, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text(front))).changed() {
         let wide = 2.0 * s.radius * s.stretch.x;
         s.radius = (deep / 2.0).max(1.0);
         s.stretch.x = wide / (2.0 * s.radius);
     }
     let mut wide = (2.0 * s.radius * s.stretch.x).round();
-    if helped(ui, help("pot_width"), |ui| ui.add(Slider::new(&mut wide, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Width"))).changed() {
+    if helped(ui, help("pot_width"), |ui| ui.add(Slider::new(&mut wide, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text(across))).changed() {
         s.stretch.x = wide / (2.0 * s.radius);
     }
     let p = &mut s.tree.pot;
