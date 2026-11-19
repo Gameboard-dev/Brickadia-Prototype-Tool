@@ -2118,6 +2118,8 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut g.reeds, 0..=10).text("Reeds round the water")));
     helped(ui, help("grass_levels"), |ui| ui.checkbox(&mut g.raised, "Raised ponds, with streams and waterfalls"));
     helped(ui, help("grass_cliffs"), |ui| ui.add(Slider::new(&mut g.cliffs, 0..=MOST_CLIFFS).text("Cliffs")));
+    // (the user, 2026-11-19: a mound was an even staircase; rough, its flanks are terraces and lumps, see `brickloft_core::grass::roughened`)
+    helped(ui, help("grass_rough"), |ui| ui.add(Slider::new(&mut g.rough, 0..=100).suffix("%").text("Roughness")));
     // (the user's request of 2026-11-18: a landscape's edge sloped down to the ground, so that it does not hover; the slider only while it slopes, as it means nothing otherwise)
     helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
     if g.edge {

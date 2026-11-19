@@ -1256,6 +1256,15 @@ brush:
   second it is grey rock in level beds with ledges: 52 and 68 degrees at
   1, 45 and 61 at 2, 36 and 53 at 3. The grass thins as the ground
   steepens. A new lawn starts at 2, and at 0 grass grows on any slope.
+- **Roughness**, 0 to 100%, makes raised and dug ground rough. Smooth, a
+  hill's flank steps down a microbrick at a time in an even staircase.
+  Rough, the flank is broken into terraces with steps of one to four
+  microbricks and treads of uneven widths, with lumps and dips on them,
+  all changing round the hill; the higher the setting, the more. Level
+  ground stays level, and cliffs stand where the brush made the ground
+  steep, as they do when smooth. It goes by the lawn's seed, so the same
+  seed is the same ground. A new lawn starts at 40%; one saved before the
+  setting opens at 0%, as it was.
 - **Slope down to the ground at the edges**, ticked for a new lawn,
   brings the ground down to the floor at the outline, so raised ground
   meets the world on a bank and does not stand on a wall of soil.

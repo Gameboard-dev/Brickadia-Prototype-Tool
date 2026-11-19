@@ -287,7 +287,9 @@ impl Setting for Pot {
 /// fall faces in degrees, -1 for none yet), and whether its ground slopes
 /// down to the floor at its outline and how steeply, as a grade of 25 to
 /// 100. The last two were added on 2026-11-18, after the rest: a line
-/// written before them reads as sloping at the usual grade.
+/// written before them reads as sloping at the usual grade. Then how rough
+/// its ground is, 0 to 100 (2026-11-19), which a line written before it
+/// reads as 0, the smooth ground it had.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -308,7 +310,8 @@ impl Setting for Grass {
         v.seed("landscape", &mut self.landscape)?;
         v.whole("facing", &mut self.facing)?;
         v.flag("edge", &mut self.edge)?;
-        v.whole("slope", &mut self.slope)
+        v.whole("slope", &mut self.slope)?;
+        v.whole("rough", &mut self.rough)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         Ok(self.clamped())

@@ -93,6 +93,14 @@ pub const LEAST_SLOPE: i32 = 25;
 /// See [`USUAL_SLOPE`].
 pub const MOST_SLOPE: i32 = 100;
 
+/// How rough a new lawn's ground is ([`Grass::rough`]): a little over a
+/// third of the way to rugged, where a hill's flanks step in terraces of
+/// one to four cells with lumps on them and its outline is still the
+/// brush's. Rugged, a hill is ledges and knobs, which is a crag and not a
+/// usual hill; and anything under a quarter still reads as the even
+/// staircase the user did not want (2026-11-19).
+pub const USUAL_ROUGH: i32 = 40;
+
 /// How far in height the slope at a landscape's edge eases into the
 /// ground it meets, in cells (see [`edged`]). The bend is this divided by
 /// the slope across: four cells at one in two. Under a cell it would be a
@@ -185,11 +193,15 @@ pub struct Grass {
     /// How steep that slope is, as a grade: cells down for every hundred
     /// across, [`LEAST_SLOPE`] to [`MOST_SLOPE`].
     pub slope: i32,
+    /// How rough raised and dug ground is, 0 for smooth to 100 for rugged
+    /// (see [`roughened`]). 0 for a lawn saved before there was a setting,
+    /// which is the ground it was; [`USUAL_ROUGH`] for a new one.
+    pub rough: i32,
 }
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0 }
     }
 }
 
@@ -197,7 +209,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), ..self }
     }
 }
 
@@ -726,6 +738,67 @@ fn wander(x: i32, y: i32, which: i32, seed: u32) -> f64 {
     low + (high - low) * v
 }
 
+/// A number from 0 to 1 that changes slowly from place to place, for any
+/// place and not only a cell's: [`wander`]'s value noise, on squares
+/// `side` across, for the places of a flood's grid as well as of cells.
+fn noise(p: DVec2, side: f64, which: i32, seed: u32) -> f64 {
+    let q = p / side;
+    let (i, j) = (q.x.floor(), q.y.floor());
+    let ease = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (ease(q.x - i), ease(q.y - j));
+    let at = |a: i32, b: i32| hash(i as i32 + a, j as i32 + b, which, seed);
+    let (low, high) = (at(0, 0) + (at(1, 0) - at(0, 0)) * u, at(0, 1) + (at(1, 1) - at(0, 1)) * u);
+    low + (high - low) * v
+}
+
+/// The height `h` the touches make at `p`, made rough by `rough` (0 to 1):
+/// the user, 2026-11-19, "when mounds are pulled up or down, it results in
+/// an ugly 1x1x1 microbrick diagonal staircase, which isn't rough and
+/// varied like real terrain."
+///
+/// A brush's hill is a raised cosine, so its flank rises evenly and a
+/// whole cell of height is a step of the same width all the way down: a
+/// staircase. Here the flank is broken into terraces whose risers are 1.5
+/// to 4 cells tall and whose treads are a fifth to three quarters of each
+/// step, both changing slowly over the ground (value noise, on squares 13
+/// to 37 cells across), with the levels themselves lifted by noise so that
+/// a terrace's edge wanders round the hill instead of following one
+/// height. On that go lumps and dips of two sizes, 9 and 4 cells across,
+/// up to a cell and a half high on a large hill and less on a small one.
+/// How much of each is taken goes by `rough`; and none of it on ground
+/// within half a cell of the lawn's level, rising to all of it three cells
+/// up or down, so a level lawn stays level and the ground round a pond's
+/// water stays where the water was found.
+///
+/// Terraces as a function of the height, and not noise added to it, since
+/// that leaves the ground rising wherever it rose: a hollow that would
+/// hold water is only made by the lumps, which are too small to hold a
+/// raised pond (it needs a hollow more than four cells deep below its rim
+/// with the usual water). Octaves of noise over the whole lawn were the
+/// other way, and were not taken: they make rough ground where the user
+/// left it level, and give every hill the same texture.
+///
+/// One place's number from its place and the seed alone, so a touch of
+/// the brush works it out for the cells it reaches and no others, and the
+/// same lawn is the same ground on any machine.
+pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
+    let relief = ((h.abs() - 0.5) / 2.5).clamp(0.0, 1.0);
+    if rough <= 0.0 || relief <= 0.0 {
+        return h;
+    }
+    let relief = relief * relief * (3.0 - 2.0 * relief);
+    let step = 1.5 + 2.5 * noise(p, 23.0, 50, seed);
+    let tread = 0.2 + 0.55 * noise(p, 13.0, 51, seed);
+    let lift = step * noise(p, 37.0, 52, seed);
+    let t = (h - lift) / step;
+    let k = t.floor();
+    let rise = ((t - k - tread) / (1.0 - tread)).clamp(0.0, 1.0);
+    let terraced = (k + rise * rise * (3.0 - 2.0 * rise)) * step + lift;
+    let lumps = 2.0 * (noise(p, 9.0, 53, seed) - 0.5) + (noise(p, 4.0, 54, seed) - 0.5);
+    let size = (0.4 + 0.08 * h.abs()).min(1.5);
+    h + rough * relief * (terraced - h + size * lumps)
+}
+
 /// The height `h` of the ground at a place `far` inside a landscape's
 /// outline, held under the slope at its edge: no further from the floor
 /// than `slope * far`, eased into the ground it meets.
@@ -875,13 +948,14 @@ struct Site {
     levels: u8,
     cliffs: u8,
     edge: Option<u64>,
+    rough: u64,
     seed: u32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), seed }
+        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), seed }
     }
 }
 
@@ -892,6 +966,8 @@ struct Made {
     touches: Vec<Sculpt>,
     /// how high the sculpted ground is at each cell, before any stream is cut into it, and before it is held under the slope at the edge
     was: Vec<f64>,
+    /// the same made rough ([`roughened`]): kept, so that a touch works it out only where it reaches
+    rough: Vec<f64>,
     /// How far each cell of `was` is inside the outline ([`inside`]).
     /// Worked out once for an outline and kept with it, since a touch
     /// changes heights and not where the outline is: as many as there are
@@ -1028,8 +1104,10 @@ impl Ground {
         let edge = lay.edge;
         let far = |p: DVec3| inside(&run, spread, lay.closed, p) as f32;
         let held = |h: f64, far: f32| edge.map_or(h, |slope| edged(h, far as f64, slope));
-        let sculpted = |p: DVec3| ground(&lay.mounds, p);
         let seed = seed_of(grass);
+        // (the touches' height made rough, see `roughened`: everything but the cliffs reads the rough ground)
+        let bumpy = |h: f64, p: DVec3| roughened(h, p.truncate(), lay.rough, seed);
+        let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p);
         let site = Site::of(base, spread, lay, seed);
         let (low, high) = run.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
         // The core of the table: one cell more each way than the lawn
@@ -1055,6 +1133,7 @@ impl Ground {
         let touches_were = was_made.as_mut().map(|m| std::mem::take(&mut m.touches));
         let change = touches_were.as_ref().map_or_else(|| Change::whole(&lay.mounds), |were| Change::between(were, &lay.mounds));
         let mut was = was_made.as_mut().map_or_else(|| vec![0.0; core_cells], |m| std::mem::take(&mut m.was));
+        let mut rough = was_made.as_mut().map_or_else(|| vec![0.0; core_cells], |m| std::mem::take(&mut m.rough));
         let core_first = DVec2::new(core_lo[0] as f64 + 0.5 - stand.x, core_lo[1] as f64 + 0.5 - stand.y);
         let core_touched = change.marks(core_n, core_first, 1.0);
         // The touches' own heights first, where a touch that differs
@@ -1064,14 +1143,21 @@ impl Ground {
         // is. Sixteen rows of a whole lawn were worth a thread; of a few
         // cells a row, as many more as make up those cells.)
         let least = |wide: usize, whole: usize| if wide == whole { 16 } else { (16 * 180 / wide.max(1)).max(16) };
-        let heights: Vec<Vec<f64>> = threads.map(core_touched.hi[1] - core_touched.lo[1], least(core_touched.hi[0] - core_touched.lo[0], core_n[0]), |row| {
+        let heights: Vec<Vec<(f64, f64)>> = threads.map(core_touched.hi[1] - core_touched.lo[1], least(core_touched.hi[0] - core_touched.lo[0], core_n[0]), |row| {
             let j = core_touched.lo[1] + row;
-            (core_touched.lo[0]..core_touched.hi[0]).filter(|i| core_touched.marked[j * core_n[0] + i]).map(|i| change.height(was[j * core_n[0] + i], DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0))).collect()
+            (core_touched.lo[0]..core_touched.hi[0])
+                .filter(|i| core_touched.marked[j * core_n[0] + i])
+                .map(|i| {
+                    let p = DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0);
+                    let h = change.height(was[j * core_n[0] + i], p);
+                    (h, bumpy(h, p))
+                })
+                .collect()
         });
         for (row, heights) in heights.into_iter().enumerate() {
             let j = core_touched.lo[1] + row;
-            for (i, h) in (core_touched.lo[0]..core_touched.hi[0]).filter(|i| core_touched.marked[j * core_n[0] + i]).zip(heights) {
-                was[j * core_n[0] + i] = h;
+            for (i, (h, r)) in (core_touched.lo[0]..core_touched.hi[0]).filter(|i| core_touched.marked[j * core_n[0] + i]).zip(heights) {
+                (was[j * core_n[0] + i], rough[j * core_n[0] + i]) = (h, r);
             }
         }
         // (Each core cell's distance inside the outline: kept if it was,
@@ -1084,7 +1170,7 @@ impl Ground {
         let far_core: Vec<f32> = if far_kept.len() == core_cells { far_kept } else { threads.map(core_n[1], 16, |j| (0..core_n[0]).map(|i| far(DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0))).collect::<Vec<f32>>()).concat() };
         // How far under the lawn's level its deepest ground is, and so
         // where its lowest brick is: the foot of its edge (see `deepest`).
-        let deep = deepest(&was, &far_core);
+        let deep = deepest(&rough, &far_core);
         let floor = stand.z as i32;
         // Where the edge slopes, it slopes on down past the outline to
         // that depth: a skirt of ground round the lawn, `ring` cells wide
@@ -1114,6 +1200,11 @@ impl Ground {
         // the streams' channels has it: the touches' own, held under the
         // slope at the edge; and on the skirt, the skirt.
         let shaped = |i: usize, j: usize| {
+            let far = far_of(i, j);
+            skirt(far).map_or_else(|| held(core_of(i, j).map_or(0.0, |c| rough[c]), far), |(h, _)| h)
+        };
+        // (and as the touches made it, before it was made rough: what the cliffs go by, see below)
+        let smooth = |i: usize, j: usize| {
             let far = far_of(i, j);
             skirt(far).map_or_else(|| held(core_of(i, j).map_or(0.0, |c| was[c]), far), |(h, _)| h)
         };
@@ -1155,13 +1246,9 @@ impl Ground {
             // more water than the bank allows: see `Waters`, which needs
             // nothing else to keep water off a bank. The skirt is outside
             // the outline, where the flood never goes.)
-            let banked: Vec<f64>;
-            let high = if edge.is_some() {
-                banked = lifted.iter().zip(&far_at).map(|(h, far)| held(*h, *far)).collect();
-                &banked
-            } else {
-                &lifted
-            };
+            // (made rough as the cells are, each sample at its own place)
+            let banked: Vec<f64> = lifted.iter().enumerate().map(|(c, h)| { let h = bumpy(*h, at(c)); if edge.is_some() { held(h, far_at[c]) } else { h } }).collect();
+            let high = &banked;
             let mut waters = Waters::found(lower, &inside, high, &|p: DVec3| held(sculpted(p), if edge.is_some() { far(p) } else { 0.0 }), low, step, nx, ny, seed);
             (waters.inside, waters.lifted, waters.far) = (inside, lifted, far_at);
             waters
@@ -1251,7 +1338,10 @@ impl Ground {
         // differs, see `Change::marks`, so a cell outside it has no cell
         // beside it whose height changed.) By the ground as it was sculpted and not
         // as the streams cut it, or every stream would run between cliffs
-        // of its own banks. The steepness is the rise each way over the
+        // of its own banks; and before it was made rough, so that cliffs
+        // stand where the touches made the ground steep, as they did, and
+        // the risers of a rough hill's terraces do not make every hill a
+        // band of bare soil. The steepness is the rise each way over the
         // cells to each side
         // (https://en.wikipedia.org/wiki/Finite_difference#Basic_types),
         // made more or less by up to a quarter by a number that changes
@@ -1265,7 +1355,7 @@ impl Ground {
                     .map(|i| {
                         let c = j * n[0] + i;
                         let (x, y) = (lo[0] + i as i32 - foot[0], lo[1] + j as i32 - foot[1]);
-                        let rise = DVec2::new(shaped((i + 1).min(n[0] - 1), j) - shaped(i.saturating_sub(1), j), shaped(i, (j + 1).min(n[1] - 1)) - shaped(i, j.saturating_sub(1))) / 2.0;
+                        let rise = DVec2::new(smooth((i + 1).min(n[0] - 1), j) - smooth(i.saturating_sub(1), j), smooth(i, (j + 1).min(n[1] - 1)) - smooth(i, j.saturating_sub(1))) / 2.0;
                         let steep = rise.length() * (0.85 + 0.3 * wander(x, y, 30, seed));
                         // (the top of the soil as the ground's height gives it, which is what it is anywhere but on rock)
                         let top = floor + (made.high[c] + SOIL_OVER).round() as i32;
@@ -1301,7 +1391,7 @@ impl Ground {
         }
         made.watered = waters.is_some();
         made.foot = floor - deep as i32;
-        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, far: far_core, far_ring, ring, waters, reeded: Vec::new() }));
+        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring, waters, reeded: Vec::new() }));
         let redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
         (made, redone)
     }
@@ -1369,7 +1459,7 @@ impl Ground {
 
     /// How many bytes the tables take, near enough.
     fn bytes(&self) -> usize {
-        self.high.len() * 36 + self.made.as_ref().map_or(0, |made| made.was.len() * 8 + made.far.len() * 4 + made.far_ring.len() * 4 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14 + w.far.len() * 4))
+        self.high.len() * 36 + self.made.as_ref().map_or(0, |made| made.was.len() * 16 + made.far.len() * 4 + made.far_ring.len() * 4 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14 + w.far.len() * 4))
     }
 
     /// The lowest a brick of the lawn is, as a cell's floor: the foot of

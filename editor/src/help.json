@@ -84,6 +84,7 @@
   "grass_reeds": "How thickly reeds stand round a pond, 0 to 10.",
   "grass_seed": "Which lawn: other blades and stones on the same ground. Each whole number is a different one.",
   "grass_sharp": "The touch keeps its full height out to a steep edge, for a table, a pit or a terrace. It applies to touches still to be made.",
+  "grass_rough": "How rough raised and dug ground is: 0% is smooth slopes, higher breaks them into terraces of uneven steps with lumps and dips. Level ground stays level.",
   "grass_slope": "How steep the bank at the edge is: 50% is 1 down for 2 across, 100% is 45 degrees.",
   "grass_thick": "How thickly the blades grow, 0 to 100%.",
   "grass_water": "How far below the lawn water stands in a hollow, 0 to 40 microbricks. 0 is no water.",

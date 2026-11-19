@@ -2985,7 +2985,7 @@ impl State {
     /// MCP's lawn has neither unless asked: see `mcp_tools.json`.
     pub fn usual_landscape(&mut self) {
         let s = &mut self.spec;
-        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, ..Default::default() };
+        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, rough: brickloft_core::grass::USUAL_ROUGH, ..Default::default() };
         usual_sizes(Menu::Landscape, s, |_| false);
         // (the range a lawn's touch saved without one is given: what every form starts with)
         s.pull_reach = Spec::default().pull_reach;
@@ -6014,7 +6014,10 @@ mod tests {
         assert_eq!((hi[0] - lo[0], hi[1] - lo[1], state.spec.grass.edge, state.spec.grass.slope), (145, 97, true, USUAL_SLOPE), "a new lawn from {lo:?} to {hi:?}");
         // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
         let middle = state.spec.points[1];
-        let hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
+        // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
+        let mut hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
+        assert_eq!(hill.grass.rough, brickloft_core::grass::USUAL_ROUGH);
+        hill.grass.rough = 0;
         let ground = brickloft_core::spec::lawn_ground(&hill).unwrap();
         let (lo, hi) = ground.cells();
         let mut cells = 0;

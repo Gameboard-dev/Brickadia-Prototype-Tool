@@ -475,6 +475,8 @@ fn every_lawn() -> Vec<(String, Spec)> {
     all.push(("closed".into(), Spec { grass: Grass { reeds: 4, ..Grass::default() }, pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }));
     // (and with cliffs: a fall, and hills steep enough for soil and for rock with ponds on and among them)
     all.push(("a fall".into(), fall()));
+    // (and rough ground, raised and dug, with raised ponds: see `roughened`)
+    all.push(("rugged".into(), with(sculpted(), |g| (g.rough, g.raised, g.cliffs) = (80, true, 2))));
     all.push(("steep hills".into(), Spec { grass: Grass { raised: true, reeds: 5, seed: 9, cliffs: 3, ..Grass::default() }, pulls: vec![touch(-28.0, 0.0, 26.0, 30.0, 0.0), touch(-28.0, 0.0, 9.0, -9.0, 0.0), touch(25.0, 2.0, 24.0, 16.0, 0.0), touch(25.0, -20.0, 14.0, -12.0, SHARP), touch(-2.0, 22.0, 12.0, 6.0, SHARP + FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }));
     all
 }
@@ -1241,4 +1243,88 @@ fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
             }
         }
     }
+}
+
+/// A mound 14 high pushed up with the brush on a lawn 120 by 80, rough as `rough` says.
+fn mound(rough: i32) -> Spec {
+    with(Spec { pulls: vec![touch(0.0, 0.0, 26.0, 14.0, 0.0)], ..slab(0.0) }, |g| (g.rough, g.cliffs) = (rough, 0))
+}
+
+/// The tops of the soil along a row through the mound's middle, from its
+/// middle out, and round a ring 12 from its middle.
+fn profile(spec: &Spec) -> (Vec<i32>, Vec<i32>) {
+    let g = crate::spec::lawn_ground(&spec.clone().snapped()).unwrap();
+    let along = (0..26).map(|x| g.at(x, 0).unwrap().top).collect();
+    let ring = (0..96).map(|k| { let a = TAU * k as f64 / 96.0; g.at((12.0 * a.cos()).floor() as i32, (12.0 * a.sin()).floor() as i32).unwrap().top }).collect();
+    (along, ring)
+}
+
+/// The user, 2026-11-19: a mound pulled up was "an ugly 1x1x1 microbrick
+/// diagonal staircase, which isn't rough and varied like real terrain."
+/// Smooth, the mound's flank steps down a cell at a time with every step
+/// of a width that changes slowly, and is the same all round. Rough, its
+/// steps are of many heights and widths, with level terraces among them,
+/// and it differs round the hill; the more so the rougher. Level ground
+/// is left level, the same seed is the same ground and another seed
+/// other ground, and the mound is still the mound: as high, as wide.
+#[test]
+fn rough_ground_is_terraced_and_varied_and_level_ground_stays_level() {
+    let (smooth, round) = profile(&mound(0));
+    // (a step is a change of the top from one cell to the next; its height, and how many cells it is from the step before)
+    let steps = |tops: &[i32]| tops.windows(2).enumerate().filter(|(_, w)| w[0] != w[1]).map(|(i, w)| (i, (w[0] - w[1]).abs())).collect::<Vec<(usize, i32)>>();
+    let heights = |tops: &[i32]| steps(tops).iter().map(|s| s.1).collect::<std::collections::BTreeSet<i32>>();
+    let widths = |tops: &[i32]| steps(tops).windows(2).map(|w| w[1].0 - w[0].0).collect::<Vec<usize>>();
+    let spread = |tops: &[i32]| *round_of(tops).iter().max().unwrap() - *round_of(tops).iter().min().unwrap();
+    fn round_of(tops: &[i32]) -> Vec<i32> { tops.to_vec() }
+    // smooth: steps of one cell only, and the ring all at one or two heights
+    assert!(heights(&smooth).iter().all(|h| *h == 1), "smooth steps {:?}", steps(&smooth));
+    assert!(spread(&round) <= 1, "smooth, round the ring {round:?}");
+    for (rough, least) in [(40, 2), (100, 4)] {
+        let (along, ring) = profile(&mound(rough));
+        // steps two cells tall or more, and treads three cells wide or more, among the steps of one
+        assert!(heights(&along).iter().any(|h| *h >= 2) && widths(&along).iter().any(|w| *w >= 3), "rough {rough}: steps {:?}", steps(&along));
+        // the ring is no longer one height: the terraces' edges and the lumps wander round the hill
+        assert!(spread(&ring) >= least, "rough {rough}: round the ring {ring:?}");
+        // still the mound: its top within a few cells of the smooth one's, and level ground beyond it level
+        assert!((along[0] - smooth[0]).abs() <= 4 && along[25] == smooth[25], "rough {rough}: {along:?} against {smooth:?}");
+    }
+    // level ground is untouched at any roughness: no touches at all is the same bricks rough or smooth
+    let level = slab(0.0);
+    assert_eq!(print_of(&build(&with(level.clone(), |g| g.rough = 100)).unwrap()), print_of(&build(&level).unwrap()));
+    // the same seed the same ground, another seed other ground
+    assert_eq!(profile(&mound(60)), profile(&mound(60)));
+    assert_ne!(profile(&with(mound(60), |g| g.seed = 2)).1, profile(&mound(60)).1);
+}
+
+/// Rough ground keeps what smooth ground keeps: the bank at the edge no
+/// steeper than its slope; no water on the bank; no raised pond made on a
+/// rough hill that held none smooth; cliffs where the touches made the
+/// ground steep and nowhere else; and a stroke of the brush still lays
+/// only the tiles it reaches.
+#[test]
+fn rough_ground_keeps_the_bank_the_water_and_the_cliffs() {
+    let slope = USUAL_SLOPE as f64 / 100.0;
+    let spec = with(slab(16.0), |g| g.rough = 100).snapped();
+    let g = crate::spec::lawn_ground(&spec).unwrap();
+    let (lo, hi) = g.cells();
+    // (on the bank, where it holds the ground under it: up to 24 cells in, 12 high, well under the lowest the rough top of the slab comes to; the top itself is rough)
+    let height = |x: i32, y: i32| g.at(x, y).filter(|p| p.covered && far_and_raw(&spec, x, y).0 < 24.0).map(|p| p.height);
+    let steepest = (lo[1]..hi[1] - 1).flat_map(|y| (lo[0]..hi[0] - 1).map(move |x| (x, y))).filter_map(|(x, y)| Some((height(x + 1, y)? - height(x, y)?).abs().max((height(x, y + 1)? - height(x, y)?).abs()))).fold(0.0, f64::max);
+    assert!(steepest <= slope + 1e-4, "the bank rises {steepest} for a cell along");
+    // a rough hill with raised ponds on: dry, as it is smooth
+    for rough in [0, 100] {
+        let hill = with(mound(rough), |g| (g.raised, g.cliffs) = (true, 2)).snapped();
+        let g = crate::spec::lawn_ground(&hill).unwrap();
+        let (lo, hi) = g.cells();
+        let cells: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).collect();
+        assert!(cells.iter().all(|&(x, y)| g.at(x, y).unwrap().water.is_none()), "rough {rough}: water on the hill");
+        // (the mound rises at most 0.85 for a cell, under the first threshold at Cliffs 2: no cliff, smooth or rough)
+        assert!(cells.iter().all(|&(x, y)| g.at(x, y).unwrap().cliff == 0), "rough {rough}: a cliff on the mound");
+    }
+    // the pond dug in the "no water on the bank" test, rough: still no water within a bank's width of the outline
+    let pond = with(Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }, |g| g.rough = 100).snapped();
+    let g = crate::spec::lawn_ground(&pond).unwrap();
+    let (lo, hi) = g.cells();
+    let wet: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()).collect();
+    assert!(wet.len() > 80 && wet.iter().all(|&(x, y)| far_and_raw(&pond, x, y).0 >= (3.0 + 1.0) / slope - 1.0), "{} wet cells, some on the bank", wet.len());
 }

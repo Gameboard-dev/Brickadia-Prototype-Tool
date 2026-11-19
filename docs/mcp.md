@@ -334,7 +334,11 @@ given), what `randomize_lawn` last made of it (how thickly it planted,
 which landscape, and the way its fall faces in degrees, -1 for none
 yet), and 1 or 0 for ground that slopes down to the floor at its outline
 (1 if not given) with how steeply, as a grade of 25 to 100 (50, one down
-for two across). On a landscape, and on no other form, `add_pull_point` is a
+for two across); then how rough raised and dug ground is, 0 to 100 (0 if
+not given, 40 for a lawn the editor starts). Ground dug below the lawn's
+level takes the edge down with it, a skirt past the outline (or, with the
+slope off, a wall at it) down to the deepest bed, so that the lawn's
+lowest brick is the edge's foot. On a landscape, and on no other form, `add_pull_point` is a
 touch of the brush that shapes its ground: `at` is where, and `pulled_by`
 is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
 amount pushes down), 16 to flatten the ground to the height `amount`, and

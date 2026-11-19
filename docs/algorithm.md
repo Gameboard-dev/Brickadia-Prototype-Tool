@@ -3137,6 +3137,44 @@ any slope. Digging deeper than the deepest so far changes the skirt
 all round, so that touch lays the whole lawn again where another lays
 the tiles it reaches.
 
+##### Rough ground
+
+A brush's hill is a raised cosine, so its flank rises evenly and each
+cell of height is a step of nearly the same width all the way down: the
+"ugly 1x1x1 microbrick diagonal staircase" the user did not want
+(2026-11-19). **Roughness** $`r`$ (0 to 1) changes the touches' height
+$`h`$ at a place $`p`$ before anything else reads it
+(`grass::roughened`):
+
+```math
+h' = h + r\,m(h)\,\bigl(T(h, p) - h + a(h)\,\ell(p)\bigr)
+```
+
+$`T`$ is a terrace: the height is cut into steps $`s(p)`$ tall, 1.5 to 4
+cells, starting at a level $`o(p)`$, and each step is level for a share
+$`w(p)`$ of it (0.2 to 0.75) and rises over the rest on a smoothstep. The
+three change slowly over the ground (value noise on squares 23, 13 and 37
+cells across), so the terraces' edges wander round the hill and their
+steps and treads differ. $`\ell`$ is lumps and dips, noise on squares 9
+and 4 across, and $`a(h) = \min(0.4 + 0.08|h|, 1.5)`$ makes them larger on
+higher ground. $`m(h)`$ is 0 within half a cell of the lawn's level and 1
+from three cells up or down, eased between, so level ground is untouched
+and the shore of a pond stays where the water was found.
+
+A terrace is a function of the height, so ground that rose still rises:
+only the lumps make a hollow, and at a cell and a half at most they are
+far short of the four cells under its rim a raised pond needs. Octaves of
+noise over the whole lawn were the other way, and were not taken: they
+roughen ground the user left level, and give every hill the same grain.
+Each place's number comes from its place and the seed alone, so a touch
+works it out only for the cells it reaches, and kept with the touches'
+heights (`Made::rough`) it costs a touch nothing more. Everything reads
+the rough height (the soil, the water, the flood, the skirt's depth)
+except the cliffs, which go by the smooth one: the risers of a rough hill
+are steeper than its flank, and read as cliffs they made a band of bare
+soil round every hill. The bank at the edge is laid over the rough
+ground as over the smooth, so it is no steeper than its slope.
+
 ##### Cliffs
 
 <img src="images/plant-cliffs.png" width="640" alt="Three hills pushed up with the same brush to three heights: the lowest is grass thinning on its flanks, the middle one bare soil in two browns with a tuft or two, the tallest grey rock in level beds with ledges">
