@@ -1284,17 +1284,26 @@ brush:
 - **Randomize** makes the lawn a landscape in one press. Its ground is
   sculpted afresh, in place of any touches it has: a table of rock with
   a pond on it and a waterfall over its side to a pond below, a river,
-  hills, mounds and two to six ponds as the patch has room for. Trees,
-  bushes and flowers are set where each belongs, as forms of their own
-  that you can pick, move, change or delete. **Foliage density** sets
-  how many, up to 40. Press again for another landscape: the last one's
+  hills, mounds and two to six ponds as the patch has room for. Plants
+  are set where each belongs, as forms of their own that you can pick,
+  move, change or delete. **Climate** chooses which: Temperate (broadleaf
+  trees and pines, boxwood and hydrangea, garden flowers, and fungi in the
+  shade of the trees they live with, with brackets on large trunks),
+  Mediterranean (cypress and date palm, yucca, agave, prickly pear),
+  Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
+  (coconut and date palms). Like grows by like: trees in groves, bushes in
+  clumps and short rows, flowers in drifts, each mostly of one kind with
+  the kinds that grow beside it among them. Each plant has its own seed,
+  size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
+  and **Fungi** set how thickly each group grows; a lawn saved with one
+  Foliage density gives it to all four. Up to 80 plants. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
   it all back. The plants appear one by one as they are built. **Another**
   beside the seed still changes the blades alone.
 - The waterfall faces the view: the first press takes the way the camera
   looks, to the nearest 5 degrees, and every later press keeps it, so
   another landscape is composed for the same view. The toast says which
-  way it faces. **Foliage density**, which landscape was made last and the
+  way it faces. The densities and climate, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
 - **River width** and **Pond size**, 50% to 300%, make the rivers and

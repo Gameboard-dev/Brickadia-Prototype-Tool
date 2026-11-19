@@ -339,7 +339,10 @@ not given, 40 for a lawn the editor starts); then how wide its rivers
 and streams are and how large `randomize_lawn` digs its ponds, as
 percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
 starts); and 1 or 0 for the plants `randomize_lawn` sets having leaves
-to walk through (1 if not given). Ground dug below the lawn's
+to walk through (1 if not given); then its climate (`temperate`,
+`mediterranean`, `desert` or `tropical`) and how thickly it plants
+bushes, flowers and fungi (0 to 100, the foliage value, which is the
+trees', if not given). Ground dug below the lawn's
 level takes the edge down with it, a skirt past the outline (or, with the
 slope off, a wall at it) down to the deepest bed, so that the lawn's
 lowest brick is the edge's foot. On a landscape, and on no other form, `add_pull_point` is a
@@ -351,7 +354,7 @@ hollow deeper than the water stands is a pond. A lawn takes 240 touches.
 Raised ponds each stand at their own height, with a stream from each down
 to the nearest water that stands lower and a waterfall wherever that
 stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
-`seed`, a `foliage` of 0 to 100 and a `facing` in degrees if wanted, makes
+`seed`, a `foliage` of 0 to 100 (every group's density, if given) and a `facing` in degrees if wanted, makes
 the lawn a landscape and returns the workspace with `landscape`: the seed,
 the touches and ponds, `waterfall_height`, `facing`, and each plant's
 kind, place, height and spread. The fall faces `facing`, or the way the

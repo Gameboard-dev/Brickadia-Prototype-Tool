@@ -940,7 +940,7 @@ fn landscapes_to_look_at() {
             let made = land::compose(&lawn, seed, None);
             let spec = Spec { pulls: made.pulls.clone(), ..lawn };
             let ground = crate::spec::lawn_ground(&spec).unwrap();
-            let plants = land::planting(&ground, seed, 60);
+            let plants = land::planting(&ground, seed, land::Density::all(60), land::Climate::Temperate);
             println!("LAND {name} {seed}: {} touches, {} ponds, fall {:?}, try {}, {} plants", made.pulls.len(), made.ponds, made.fall, made.tries, plants.len());
             std::fs::write(std::path::Path::new(&out).join(format!("{name}-{seed}.txt")), format!("[spec]
 {}", crate::report::spec_text(&spec))).unwrap();
@@ -1028,21 +1028,23 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
         let lawn = land::settings(&plain(180.0, 120.0));
         let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
         let ground = crate::spec::lawn_ground(&spec).unwrap();
-        let plants = land::planting(&ground, seed, 100);
-        let tree = |kind: Kind| matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::Cherry | Kind::Pine | Kind::ScotsPine);
+        let plants = land::planting(&ground, seed, land::Density::all(100), land::Climate::Temperate);
+        let tree = |kind: Kind| kind.plant().category == crate::tree::Category::Tree;
         let trees: Vec<&land::Planted> = plants.iter().filter(|p| tree(p.kind)).collect();
         let kinds: std::collections::HashSet<u8> = plants.iter().map(|p| p.kind as u8).collect();
         assert!(plants.len() <= land::MOST_PLANTS && trees.len() >= 4 && plants.len() >= trees.len() + 4 && kinds.len() >= 5, "seed {seed}: {} plants, {} of them trees, of {} kinds", plants.len(), trees.len(), kinds.len());
         let highest = { let (lo, hi) = ground.cells(); (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| ground.at(x, y)).filter(|p| p.covered).map(|p| p.height).fold(1.0, f64::max) };
-        for plant in &plants {
+        // (a bracket is up a trunk, not on the ground: see `the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees`)
+        for plant in plants.iter().filter(|p| p.lift == 0) {
             let place = ground.at(plant.cell[0], plant.cell[1]).unwrap();
             // on dry ground the lawn covers, that is no cliff and not steep, at the height of the soil there
             assert!(place.covered && place.water.is_none() && place.cliff == 0 && plant.top == place.top, "seed {seed}: {plant:?} stands on {place:?}");
             assert!(ground.slope(plant.cell[0], plant.cell[1]).unwrap().length() <= 0.45, "seed {seed}: {plant:?} on a slope");
             // no falling water within ten cells
             assert!((-9..=9).all(|dy| (-9..=9).all(|dx: i32| dx * dx + dy * dy > 81 || !ground.at(plant.cell[0] + dx, plant.cell[1] + dy).is_some_and(|p| p.falls_from.zip(p.water).is_some_and(|(from, level)| from - level >= 2)))), "seed {seed}: {plant:?} by a fall");
-            // a size of its own, in range: a tree 40 to 130 tall, a bush or a flower under half that
-            assert!(if tree(plant.kind) { (40.0..=130.0).contains(&plant.height) } else { (9.0..=40.0).contains(&plant.height) } && plant.spread >= 2.0, "seed {seed}: {plant:?}");
+            // a size of its own, in range: a tree 40 to 130 tall, a bush or a flower under half that, a fungus its own few cells
+            let fungus = plant.kind.plant().category == crate::tree::Category::Fungi;
+            assert!(if tree(plant.kind) { (40.0..=130.0).contains(&plant.height) } else if fungus { (6.0..=14.0).contains(&plant.height) } else { (9.0..=40.0).contains(&plant.height) } && plant.spread >= 2.0, "seed {seed}: {plant:?}");
             // pines on the high ground, and no willow far from water
             if matches!(plant.kind, Kind::Pine | Kind::ScotsPine) {
                 assert!(place.height > 0.5 * highest, "seed {seed}: {plant:?} at {} of {highest}", place.height);
@@ -1052,16 +1054,17 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
             }
         }
         // trunks apart: no two trees nearer than four fifths of their two spreads, so crowns overlap by a fifth at the most; and no two plants in one place
-        for (n, a) in plants.iter().enumerate() {
-            for b in &plants[n + 1..] {
+        let grounded: Vec<&land::Planted> = plants.iter().filter(|p| p.lift == 0).collect();
+        for (n, a) in grounded.iter().enumerate() {
+            for b in &grounded[n + 1..] {
                 let far = DVec2::new((a.cell[0] - b.cell[0]) as f64, (a.cell[1] - b.cell[1]) as f64).length();
                 assert!(far >= if tree(a.kind) && tree(b.kind) { 0.8 * (a.spread + b.spread) - 1.5 } else { 3.0 }, "seed {seed}: {a:?} and {b:?} are {far} apart");
             }
         }
         // each with a seed of its own; the same again from the same seed; fewer when thinner, and none at none
         assert!(plants.iter().map(|p| p.seed).collect::<std::collections::HashSet<_>>().len() == plants.len());
-        assert_eq!(land::planting(&ground, seed, 100), plants);
-        assert!(land::planting(&ground, seed, 25).len() < plants.len() && land::planting(&ground, seed, 0).is_empty());
+        assert_eq!(land::planting(&ground, seed, land::Density::all(100), land::Climate::Temperate), plants);
+        assert!(land::planting(&ground, seed, land::Density::all(25), land::Climate::Temperate).len() < plants.len() && land::planting(&ground, seed, land::Density::all(0), land::Climate::Temperate).is_empty());
     }
 }
 
@@ -1362,4 +1365,127 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
     // a line written before the settings reads as 100 each, the lawn it was
     let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50").unwrap();
     assert_eq!((read.grass.river, read.grass.pond, read.grass.rough), (100, 100, 0));
+}
+
+/// The plants of four landscapes, one in each climate, each planted at `density` in every group.
+fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)> {
+    land::CLIMATES
+        .iter()
+        .map(|&(climate, _)| {
+            let lawn = land::settings(&plain(180.0, 120.0));
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+            let ground = crate::spec::lawn_ground(&spec).unwrap();
+            (climate, land::planting(&ground, seed, land::Density::all(density), climate))
+        })
+        .collect()
+}
+
+/// The user, 2026-11-19: a Climate whose landscapes plant only its own
+/// kinds; fungi in the shade of the trees they live with (fly agaric under
+/// birch and pine, porcini under oak and beech, chanterelle under beech and
+/// pine) and brackets only on the trunks of larger trees; a density for
+/// each group; and every plant's own settings drawn within its kind's.
+#[test]
+fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
+    use crate::tree::{Category, Kind};
+    use Kind::*;
+    let own: [(land::Climate, &[Kind]); 4] = [
+        (land::Climate::Temperate, &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket]),
+        (land::Climate::Mediterranean, &[Cypress, DatePalm, Agave, Yucca, PricklyPear, Boxwood, Sunflower, Daisy, Petunia]),
+        (land::Climate::Desert, &[Saguaro, Yucca, Candelabra, OrganPipe, PricklyPear, Agave, Barrel, Aloe]),
+        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia, Sunflower]),
+    ];
+    let (mut fungi, mut brackets) = (0, 0);
+    for seed in 1..=4u64 {
+        for (climate, plants) in climates(seed, 100) {
+            let kinds = own.iter().find(|(c, _)| *c == climate).unwrap().1;
+            assert!(plants.iter().all(|p| kinds.contains(&p.kind)), "{climate:?}, seed {seed}: {:?}", plants.iter().map(|p| p.kind).filter(|k| !kinds.contains(k)).collect::<Vec<_>>());
+            let several: std::collections::HashSet<u8> = plants.iter().map(|p| p.kind as u8).collect();
+            assert!(plants.len() >= 12 && several.len() >= 3, "{climate:?}, seed {seed}: {} plants of {} kinds", plants.len(), several.len());
+            // a Joshua tree in the desert: a yucca of a tree's size on a trunk
+            if climate == land::Climate::Desert {
+                assert!(plants.iter().filter(|p| p.kind == Yucca && p.height >= 30.0).all(|p| p.trunk > 0));
+            }
+            let trees: Vec<&land::Planted> = plants.iter().filter(|p| p.kind.plant().category == Category::Tree).collect();
+            let at = |p: &land::Planted| DVec2::new(p.cell[0] as f64 + 0.5, p.cell[1] as f64 + 0.5);
+            for f in plants.iter().filter(|p| p.kind.plant().category == Category::Fungi) {
+                fungi += 1;
+                if f.kind == Bracket {
+                    // up the trunk of an oak, a beech or a willow 60 or taller, against its side
+                    brackets += 1;
+                    assert!(f.lift > 0 && trees.iter().any(|t| matches!(t.kind, Oak | Beech | Willow) && t.height >= 60.0 && (at(t) - at(f)).length() <= 0.06 * t.height + f.spread + 2.5), "seed {seed}: {f:?} on no large trunk");
+                } else {
+                    // under the crown of a tree it lives with
+                    let host = |t: &&&land::Planted| match f.kind {
+                        FlyAgaric => matches!(t.kind, Birch | Pine | ScotsPine),
+                        Porcini => matches!(t.kind, Oak | Beech),
+                        _ => matches!(t.kind, Beech | Pine | ScotsPine),
+                    };
+                    assert!(trees.iter().filter(host).any(|t| (at(t) - at(f)).length() <= 0.8 * t.spread), "seed {seed}: {f:?} under no tree it lives with");
+                }
+            }
+            // each plant's own fullness, count and bend, not all its kind's starting ones
+            assert!(plants.iter().any(|p| (p.fullness, p.count, p.bend) != p.kind.plant().start), "{climate:?}, seed {seed}: every plant as its kind starts");
+        }
+    }
+    assert!(fungi >= 6 && brackets >= 1, "{fungi} fungi, {brackets} brackets over four temperate landscapes");
+    // a group at 0 is none of it
+    let lawn = land::settings(&plain(180.0, 120.0));
+    let spec = Spec { pulls: land::compose(&lawn, 2, None).pulls, ..lawn }.snapped();
+    let ground = crate::spec::lawn_ground(&spec).unwrap();
+    let of = |d: land::Density| land::planting(&ground, 2, d, land::Climate::Temperate);
+    let count = |plants: &[land::Planted], category: Category| plants.iter().filter(|p| p.kind.plant().category == category).count();
+    let all = of(land::Density::all(100));
+    let full = land::Density::all(100);
+    for (category, density) in [(Category::Tree, land::Density { trees: 0, ..full }), (Category::Bush, land::Density { bushes: 0, ..full }), (Category::Flower, land::Density { flowers: 0, ..full }), (Category::Fungi, land::Density { fungi: 0, ..full })] {
+        assert!(count(&all, category) > 0 && count(&of(density), category) == 0, "{category:?}");
+    }
+}
+
+/// The user, 2026-11-19: "mushrooms, hedges, flowers (etc) often appear
+/// next to similar types. Compatible types appear together." Over four
+/// temperate landscapes, most bushes and flowers have for their nearest
+/// neighbour among the small plants one of their own kind or of a kind
+/// that grows with it; and trees stand in groves, half of them or more with
+/// a tree of their own kind the nearest.
+#[test]
+fn plants_grow_in_drifts_clumps_and_groves_of_their_kind() {
+    use crate::tree::{Category, Kind};
+    let together = |a: Kind, b: Kind| a == b || [(Kind::Tulip, Kind::Daffodil), (Kind::Daisy, Kind::Peony), (Kind::Petunia, Kind::Bed), (Kind::Boxwood, Kind::Hydrangea), (Kind::Sunflower, Kind::Daisy)].iter().any(|&(x, y)| (a, b) == (x, y) || (a, b) == (y, x));
+    let (mut alike, mut all, mut groves, mut trees) = (0, 0, 0, 0);
+    for seed in 1..=4u64 {
+        let (_, plants) = climates(seed, 100).remove(0);
+        let at = |p: &land::Planted| DVec2::new(p.cell[0] as f64, p.cell[1] as f64);
+        let nearest = |n: usize, among: &[&land::Planted]| (0..among.len()).filter(|m| *m != n).min_by(|a, b| (at(among[*a]) - at(among[n])).length().total_cmp(&(at(among[*b]) - at(among[n])).length()));
+        let small: Vec<&land::Planted> = plants.iter().filter(|p| matches!(p.kind.plant().category, Category::Bush | Category::Flower)).collect();
+        for n in 0..small.len() {
+            if let Some(m) = nearest(n, &small) {
+                all += 1;
+                alike += together(small[n].kind, small[m].kind) as usize;
+            }
+        }
+        // (the trees of a large lawn, 300 by 240, which has room for groves: a lawn 180 by 120 has four or five trees of 60 cells and more, each a grove's width from the next)
+        let lawn = land::settings(&plain(300.0, 240.0));
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+        let large = land::planting(&crate::spec::lawn_ground(&spec).unwrap(), seed, land::Density::all(100), land::Climate::Temperate);
+        let tall: Vec<&land::Planted> = large.iter().filter(|p| p.kind.plant().category == Category::Tree).collect();
+        for n in 0..tall.len() {
+            if let Some(m) = nearest(n, &tall) {
+                trees += 1;
+                groves += (tall[m].kind == tall[n].kind) as usize;
+            }
+        }
+    }
+    assert!(all >= 40 && alike * 10 >= all * 7, "{alike} of {all} small plants beside their own kind or a companion");
+    assert!(trees >= 24 && groves * 2 >= trees, "{groves} of {trees} trees nearest one of their own kind");
+}
+
+/// A lawn saved with one Foliage density gives it to all four groups, in the temperate climate; a lawn saved with all four keeps each.
+#[test]
+fn one_density_saved_is_every_groups() {
+    let old = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,35,0,-1,1,50").unwrap().grass;
+    assert_eq!((old.foliage, old.bushes, old.flowers, old.fungi, old.climate), (35, 35, 35, 35, land::Climate::Temperate));
+    let new = Grass { foliage: 10, bushes: 20, flowers: 30, fungi: 40, climate: land::Climate::Desert, ..Grass::default() };
+    let spec = Spec { grass: new, ..plain(40.0, 40.0) };
+    assert_eq!(crate::report::parse_spec(&crate::report::spec_text(&spec)).unwrap().grass, new);
 }

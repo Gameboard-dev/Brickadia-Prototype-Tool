@@ -2143,7 +2143,23 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // on meaning other blades on the same ground. Each press is the next
     // landscape, so pressing again is how to see another. How thickly it
     // plants and which landscape it made are saved with the lawn.
-    helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut state.spec.grass.foliage, 0..=100).suffix("%").text("Foliage density")));
+    // What it plants (the user, 2026-11-19): a climate, each with its own
+    // kinds, and how thickly each group grows, in place of one Foliage
+    // density, which a lawn saved with one gives all four.
+    let g = &mut state.spec.grass;
+    let mut climate = g.climate;
+    helped(ui, help("grass_climate"), |ui| {
+        ComboBox::from_label("Climate").selected_text(climate.title()).show_ui(ui, |ui| {
+            for (each, _) in brickloft_core::grass::land::CLIMATES {
+                ui.selectable_value(&mut climate, each, each.title());
+            }
+        })
+    });
+    g.climate = climate;
+    helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut g.foliage, 0..=100).suffix("%").text("Trees")));
+    helped(ui, help("grass_bushes"), |ui| ui.add(Slider::new(&mut g.bushes, 0..=100).suffix("%").text("Bushes")));
+    helped(ui, help("grass_flowers"), |ui| ui.add(Slider::new(&mut g.flowers, 0..=100).suffix("%").text("Flowers")));
+    helped(ui, help("grass_fungi"), |ui| ui.add(Slider::new(&mut g.fungi, 0..=100).suffix("%").text("Fungi")));
     // (the user, 2026-11-19: wider rivers and larger ponds. River width widens the streams of raised ponds at once, and Randomize's river when it next makes one)
     let g = &mut state.spec.grass;
     let (least, most, _) = brickloft_core::grass::RIVER;

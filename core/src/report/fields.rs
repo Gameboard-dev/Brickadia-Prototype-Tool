@@ -293,12 +293,16 @@ impl Setting for Pot {
 /// streams are and how large Randomize's ponds, as percentages of what
 /// they were before there were settings (2026-11-19), 100 for a line
 /// written before them. Then whether the plants Randomize sets on it have
-/// leaves to walk through, on for a line written before it.
+/// leaves to walk through, on for a line written before it. Then its
+/// climate, by word, and how thickly it plants bushes, flowers and fungi:
+/// a line written before them is temperate and plants each group as
+/// thickly as its one density, which is now the trees'.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
     fn start(_: &str, _: usize) -> Result<Grass, ReadError> {
-        Ok(Grass::default())
+        // (the three densities added after Foliage density as not given, so that `finish` can give them its value)
+        Ok(Grass { bushes: -1, flowers: -1, fungi: -1, ..Grass::default() })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         v.seed("seed", &mut self.seed)?;
@@ -318,10 +322,16 @@ impl Setting for Grass {
         v.whole("rough", &mut self.rough)?;
         v.whole("river", &mut self.river)?;
         v.whole("pond", &mut self.pond)?;
-        v.flag("soft", &mut self.soft)
+        v.flag("soft", &mut self.soft)?;
+        v.word("climate", &mut self.climate, &crate::grass::land::CLIMATES)?;
+        v.whole("bushes", &mut self.bushes)?;
+        v.whole("flowers", &mut self.flowers)?;
+        v.whole("fungi", &mut self.fungi)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
-        Ok(self.clamped())
+        // (a line written with one density for all its plants gives it to each group)
+        let given = |d: i32| if d < 0 { self.foliage } else { d };
+        Ok(Grass { bushes: given(self.bushes), flowers: given(self.flowers), fungi: given(self.fungi), ..self }.clamped())
     }
 }
 

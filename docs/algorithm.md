@@ -3432,18 +3432,57 @@ the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. A tree within seven cells of
-water is a willow. On ground over half the lawn's greatest height it is
-a pine, a Scots pine or a birch. Elsewhere it is a birch or a cherry, an
-oak where the tree is 60 tall or more, and a beech from 85, because an
-oak or a beech smaller than that is a trunk with a few tufts of leaf. A
-tree is 0.3 to 0.5 of $`u`$ tall, between 40 and 130. Two trees stand at
-least 0.8 of their two spreads apart, so crowns overlap by a fifth at
-most. Bushes and flowers stand just outside a tree's crown, a third to a
-half and a sixth to a quarter of a middling tree's height. **Foliage
-density** at 100 tries a tree for every 1,400 cells. There are never
-more than 40 plants, nor more than 260,000 bricks as reckoned from each
-kind's usual count.
+the edge or within ten of falling water. Each **Climate** grows its own
+kinds and no others (the user, 2026-11-19):
+
+| Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |
+|---|---|---|---|---|
+| Temperate | birch, cherry, oak, beech; pine, Scots pine, birch; willow | boxwood, hydrangea | tulip, daffodil, daisy, peony, sunflower, petunia, bed | fly agaric, porcini, chanterelle, bracket |
+| Mediterranean | cypress, date palm; cypress; date palm | agave, yucca, prickly pear, boxwood | sunflower, daisy, petunia | none |
+| Desert | saguaro, Joshua tree (a yucca on a trunk), candelabra; saguaro, Joshua tree; Joshua tree | organ pipe, prickly pear, agave, yucca | barrel, aloe | none |
+| Tropical | coconut palm, date palm; coconut palm; coconut palm | hydrangea, aloe | petunia, sunflower | none |
+
+The Hedge plant is left out, since it is to become a texture, and so are
+the potted plants, the vine and the single flower head, which belong to
+a garden. "By water" is within seven cells of water and no more than three
+above it; "high ground" is over half the lawn's greatest height. An oak
+grows only where the tree is 60 tall or more and a beech from 85, a birch
+in its place below that, because an oak or a beech smaller than that is a
+trunk with a few tufts of leaf. A tree is 0.3 to 0.5 of $`u`$ tall,
+between 40 and 130 (a Joshua tree 30 to 60, a saguaro or candelabra to
+110). Two trees stand at least 0.8 of their two spreads apart, so crowns
+overlap by a fifth at most.
+
+Like grows by like. Seven tries in ten for a tree are beside a tree
+already there, 1.7 to 2.2 of its spread off, and take its kind nine times
+in ten where that kind grows there: groves. Otherwise a tree's kind is
+that of the square 80 cells across it stands in, three times in four,
+and any the fourth. Bushes stand in clumps of two to five and the
+boxwood and hydrangea in short rows of three to six one time in two,
+just outside a tree's crown; flowers in drifts of three to eight a
+little further out. A clump or drift takes the kind of the nearest of
+its group within 14 cells, or of its square 45 across, and one member in
+four is of the kind that grows with it (tulip and daffodil, daisy and
+peony, petunia and a bed, boxwood and hydrangea, sunflower and daisy;
+agave and yucca, barrel and prickly pear, and so on). A clump of one is
+taken up again. Fungi grow in troops of three to ten under the trees they
+live with, a third to three quarters of the way out under the crown:
+fly agaric under birch and pine, porcini under oak and beech,
+chanterelle under beech and pine. A bracket grows on the trunk of an
+oak, beech or willow 60 tall or more, four to twelve cells up, against
+the trunk's side, a cell off the wood by its kind's girth.
+
+Every plant's own numbers are drawn about its kind's: its seed, its
+height and spread, its fullness and bend fifteen either way and its
+count a quarter of its range either way; a yucca in the desert grows on
+a trunk, a Joshua tree. Bushes are a third to a half and flowers a sixth
+to a quarter of a middling tree's height. **Trees**, **Bushes**,
+**Flowers** and **Fungi** each set how thickly their group grows: at 100,
+a tree tried for every 1,400 cells, about as many bushes, half as many
+again flowers and two troops under each tree that has any. A lawn saved
+with one **Foliage density** gives it to all four. There are never more
+than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
+nor more than 260,000 bricks as reckoned from each kind's usual count.
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a

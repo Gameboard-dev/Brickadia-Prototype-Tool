@@ -19,7 +19,9 @@
 //! the middle of the lawn's box if not given.
 //!
 //! Words `key=value` among them set the lawn's own settings before
-//! Randomize: `rough=60`, `river=250`, `pond=250` (see `settings`).
+//! Randomize: `rough=60`, `river=250`, `pond=250`, `climate=desert`,
+//! `bushes=80`, `flowers=80`, `fungi=80` (see `settings`). `foliage` is
+//! the trees' density; the others are 50 unless given.
 //!
 //! It goes through the editor's own state (`State::randomize_lawn`), so
 //! what is drawn is what one press of the button makes: the lawn's bricks
@@ -94,6 +96,10 @@ fn main() {
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().expect("could not start the picture");
     writer.write_image_data(&canvas.pixels()).expect("could not write the picture");
+    // (where each fungus stands, in cells, to centre a close view on with `x y z`)
+    for (kind, place, _, _) in made.plants.iter().filter(|plant| plant.0.plant().category == brickloft_core::tree::Category::Fungi) {
+        println!("{} at {:?}", brickloft_core::tree::KINDS[*kind as usize].1, place.map(|u| u as f64 / 2.0));
+    }
     let names = brickloft_core::tree::KINDS;
     let kinds: Vec<&str> = made.plants.iter().map(|plant| names[plant.0 as usize].1).collect();
     println!("landscape {seed} on {long} by {wide}: {} touches, {} ponds, fall {:?} (try {}), {} plants [{}], {} bricks in all", made.touches, made.ponds, made.fall, made.tries, made.plants.len(), kinds.join(" "), bricks.len());
@@ -109,6 +115,10 @@ fn settings(grass: &mut Grass, word: &str) {
         "rough" => grass.rough = number(),
         "river" => grass.river = number(),
         "pond" => grass.pond = number(),
-        _ => panic!("no setting {key}: rough, river or pond"),
+        "bushes" => grass.bushes = number(),
+        "flowers" => grass.flowers = number(),
+        "fungi" => grass.fungi = number(),
+        "climate" => grass.climate = brickloft_core::grass::land::CLIMATES.iter().find(|c| c.1 == value).unwrap_or_else(|| panic!("no climate {value}")).0,
+        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi or climate"),
     }
 }

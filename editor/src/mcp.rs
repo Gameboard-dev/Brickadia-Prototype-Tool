@@ -1267,10 +1267,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 None | Some(Value::Null) => lawn.grass.landscape + 1,
                 Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
             };
-            let density = match arguments.get("foliage") {
-                None | Some(Value::Null) => lawn.grass.foliage as i64,
-                Some(given) => given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?,
+            // (one density given is every group's, as a lawn saved with one has it: see `land::Density`)
+            let given = match arguments.get("foliage") {
+                None | Some(Value::Null) => None,
+                Some(given) => Some(given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?),
             };
+            let density = given.unwrap_or(lawn.grass.foliage as i64);
             let facing = match arguments.get("facing") {
                 None | Some(Value::Null) => None,
                 Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
@@ -1280,6 +1282,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if let Some(facing) = facing {
                 state.spec.grass.facing = facing;
+            }
+            if let Some(all) = given {
+                let g = &mut state.spec.grass;
+                (g.bushes, g.flowers, g.fungi) = (all as i32, all as i32, all as i32);
             }
             let made = state.randomize_lawn(seed, density as i32)?;
             // (every plant is built before the workspace is told: Claude is given brick counts and boxes, which a plant still waiting has none of)
@@ -1542,10 +1548,11 @@ mod tests {
         let made = &said["landscape"];
         let plants = made["plants"].as_array().unwrap();
         assert!(made["seed"] == 7 && made["waterfall_height"].as_i64().is_some_and(|tall| tall >= 6) && made["ponds"].as_u64().is_some_and(|ponds| ponds >= 2) && plants.len() >= 4, "{made}");
-        assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 9.0)));
+        assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 6.0)));
         // every plant is in the workspace told, built: the lawn first, then a form for each
         let forms = said["forms"].as_array().unwrap();
-        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 50)).count();
+        // (a troop of fungi may be a few dozen bricks)
+        let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 10)).count();
         // (its raised ponds on: the sixth of its own settings)
         let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
         assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());

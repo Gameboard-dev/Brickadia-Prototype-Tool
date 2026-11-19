@@ -188,8 +188,16 @@ pub struct Grass {
     pub frozen: bool,
     /// whether its blades are written to be walked through in the game
     pub passable: bool,
-    /// Randomize: how thickly it plants, 0 to 100
+    /// Randomize: how thickly it plants trees, 0 to 100 (its Foliage density
+    /// until 2026-11-19, which planted all; a lawn saved then gives it to
+    /// the other three groups as well)
     pub foliage: i32,
+    /// Randomize: how thickly it plants bushes, flowers and fungi, 0 to 100
+    pub bushes: i32,
+    pub flowers: i32,
+    pub fungi: i32,
+    /// Randomize: which plants it grows (see [`land::Climate`])
+    pub climate: land::Climate,
     /// Randomize: which landscape it made last, 0 for none yet
     pub landscape: u64,
     /// Randomize: which way its fall faces, in degrees round from the x
@@ -227,7 +235,7 @@ pub struct Grass {
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate }
     }
 }
 
@@ -235,7 +243,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
     }
 }
 
