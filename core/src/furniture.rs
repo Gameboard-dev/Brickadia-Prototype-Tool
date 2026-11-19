@@ -1060,10 +1060,54 @@ pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
                 d = d.max(slope((i, bit(i)), (axis, 1 - bit(axis))));
             }
         }
-        // (no other piece is laid here)
-        _ => {}
+        // The other pieces (laid by the Tiffany lamp's shade, which takes the
+        // piece nearest each cell's corners: `tiffany::smooth`) are each the
+        // hull of its corners, so the furthest of the planes that bound it
+        // is a distance never more than the true one, exact inside. Not the
+        // inner corner, which is no hull and is not laid here.
+        crate::shapes::Kind::Inner => {}
+        _ => {
+            for (n, k) in hull_planes(b.mask) {
+                let m = DVec3::from_array(*n) / ext;
+                d = d.max((m.dot(p - lo) - k) / m.length());
+            }
+        }
     }
     d
+}
+
+/// The planes that bound the hull of the corners `mask` keeps, in the unit
+/// box: each an outward normal `n` and `k`, the hull lying where
+/// `n . u <= k`. Found once for each of the 256 masks from every three of
+/// its corners whose plane has all the others on one side.
+fn hull_planes(mask: u8) -> &'static [([f64; 3], f64)] {
+    static TABLE: OnceLock<Vec<Vec<([f64; 3], f64)>>> = OnceLock::new();
+    &TABLE.get_or_init(|| {
+        (0..=255u8)
+            .map(|m| {
+                let corners: Vec<DVec3> = (0..8u8).filter(|c| m >> c & 1 == 1).map(|c| DVec3::new((c & 1) as f64, (c >> 1 & 1) as f64, (c >> 2) as f64)).collect();
+                let mut planes: Vec<([f64; 3], f64)> = Vec::new();
+                for a in 0..corners.len() {
+                    for b in a + 1..corners.len() {
+                        for c in b + 1..corners.len() {
+                            let n = (corners[b] - corners[a]).cross(corners[c] - corners[a]);
+                            if n.length_squared() < 1e-12 {
+                                continue;
+                            }
+                            let k = n.dot(corners[a]);
+                            let (low, high) = corners.iter().map(|q| n.dot(*q) - k).fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
+                            let (n, k) = if high <= 1e-9 { (n, k) } else if low >= -1e-9 { (-n, -k) } else { continue };
+                            let (n, k) = (n / n.length(), k / n.length());
+                            if !planes.iter().any(|(q, j)| (DVec3::from_array(*q) - n).length() < 1e-9 && (j - k).abs() < 1e-9) {
+                                planes.push((n.to_array(), k));
+                            }
+                        }
+                    }
+                }
+                planes
+            })
+            .collect()
+    })[mask as usize]
 }
 
 /// How far out from a brick the index looks: a place further than this

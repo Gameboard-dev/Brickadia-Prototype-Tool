@@ -1406,9 +1406,22 @@ A **Tiffany lamp** has a shade of glass pieces, each edged in metal foil,
 on a bronze base with a bulb inside. The shade is a cone, a dome, or a
 dome whose lower edge droops in lobes. The glass is rows of pieces, a
 band of dragonflies round its lower part, or wisteria hanging from leaves.
-The glass colours are see-through, and are written as the game's glass;
-a lamp starts in its glass's set of colours. Whether the bulb lights a
-room through the glass in the game has not been tried.
+The shade's curve is laid in ramps and corner pieces that follow the cone
+or dome, so its outline is smooth rather than stepped (with **Use ramps
+and corner pieces** unticked it is cubes). Its rim is a bronze band whose
+corners are the game's rounded microbricks; the stem and the finial over
+the crown are poles, and the foot is round slabs, each narrower than the
+one under it. The glass is bright stained glass of many hues, each set its
+own (ruby, cobalt, emerald and amber; greens to amber with a red band;
+blues and teal under amber dragonflies; leaf greens and sky under
+lavender wisteria), in pieces about two fifths of the shade across (5 to 9
+microbricks), each edged by one microbrick of foil on two sides and none
+beside the bronze. The glass colours start at an alpha of 102, the game's
+glass at intensity 6, which the editor draws about two fifths solid, so
+the bulb and the far side show through; they are written as the game's
+glass, and a lamp starts in its glass's set of colours. Whether the bulb
+lights a room through the glass in the game has not been tried. A shade
+built of grids at other angles (pass 2) is not done yet.
 
 A **staircase** climbs its box: straight along its depth, a dog-leg of two
 flights side by side with a half landing, an L of two flights with a

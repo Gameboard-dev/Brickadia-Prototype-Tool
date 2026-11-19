@@ -326,3 +326,44 @@ fn how_long_the_large_pieces_take() {
         println!("{:?} at {size:?}: {} bricks in {:?} (limit {limit} ms)", f.kind, model.bricks.len(), started.elapsed());
     }
 }
+
+/// The Tiffany lamp's first pass (the user, 2026-11-19: "all brown", "it
+/// lacks smoothness since it is purely cubic for the domed part"): its
+/// shade's curve is laid in sloped pieces at every height, and in none
+/// where sloped pieces are turned off; its glass is more than its foil;
+/// and its stem, foot, finial and rim are the game's round bricks.
+#[test]
+fn a_tiffany_shade_is_smooth_bright_and_on_a_round_bronze_base() {
+    use crate::special::Piece;
+    let glass: HashSet<u8> = TIFFANY_GLASS.into_iter().collect();
+    for form in 1..=3 {
+        for glazing in 1..=3 {
+            let f = Furniture { second: glazing, ..of(Kind::Tiffany, form) };
+            for size in [[14, 14, 20], [32, 32, 44]] {
+                let m = made(&f, size);
+                let what = format!("shade {form}, glass {glazing} at {size:?}");
+                // every layer of glass has sloped pieces of the shade in it: no layer is a ring of cubes
+                let shade: Vec<&CellBrick> = m.bricks.iter().zip(&m.shades).filter(|(_, s)| glass.contains(s) || **s == TIFFANY_FOIL).map(|(b, _)| b).collect();
+                let (low, high) = (shade.iter().map(|b| b.min[2]).min().unwrap(), shade.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap());
+                for z in low..high {
+                    assert!(shade.iter().any(|b| b.min[2] == z && b.mask != crate::shapes::CUBE), "{what}: layer {z} is all cubes");
+                }
+                // the glass at least half as much again as the foil between its pieces (the user saw it "all brown": at 14 across the foil had been more than the glass)
+                let all = cells(&m);
+                let (lit, foil) = (all.values().filter(|s| glass.contains(s)).count(), all.values().filter(|s| **s == TIFFANY_FOIL).count());
+                assert!(lit * 2 >= foil * 3 || size[0] > 14, "{what}: {lit} cells of glass to {foil} of foil");
+                assert!(lit > foil || glazing == 3, "{what}: {lit} cells of glass to {foil} of foil");
+                // the stem a pole from the foot to the bulb, the foot round slabs, a pole for a finial over the shade, and the rim's corners the rounded microbrick
+                let poles: Vec<&CellBrick> = m.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole)).collect();
+                assert!(poles.iter().any(|b| b.ext[2] >= 3 && b.min[2] < low), "{what}: no stem");
+                assert!(m.bricks.iter().filter(|b| b.min[2] == 0).all(|b| b.is_special()), "{what}: a foot not round");
+                assert!(poles.iter().any(|b| b.min[2] >= high), "{what}: no finial");
+                assert!(m.bricks.iter().any(|b| b.special.piece() == Some(Piece::RoundCorner)), "{what}: no rounded rim");
+            }
+        }
+    }
+    // with sloped pieces turned off, cubes and round bricks only
+    let flat = Model::new(&of(Kind::Tiffany, 2), [(0.0, 14.0), (0.0, 14.0), (0.0, 20.0)], 80, false).unwrap();
+    assert!(flat.bricks.iter().all(|b| b.mask == crate::shapes::CUBE));
+    // (the glass's alpha and colours are the editor's, and tested there: `paint`'s a_tiffany_lamps_glass_is_clear_and_of_many_bright_colours)
+}

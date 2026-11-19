@@ -163,6 +163,10 @@ pub(super) struct Cells {
     hi: [i32; 3],
     /// round posts, laid as the game's poles: low corner, high corner, axis, colour
     poles: Vec<([i32; 3], [i32; 3], usize, u8)>,
+    /// round slabs lying flat, laid as `Room::disc` lays them: low corner, high corner, colour
+    discs: Vec<([i32; 3], [i32; 3], u8)>,
+    /// single cells laid as a sloped piece or a special brick and not joined into boxes: where, the corner mask, the special brick (or none), colour
+    shaped: Vec<([i32; 3], u8, crate::special::Special, u8)>,
     /// lights: low corner, high corner, and whether it carries a light in the game
     lights: Vec<([i32; 3], [i32; 3], bool)>,
     /// boxes where nothing is drawn: what is laid there apart (a bed inside its posts)
@@ -174,7 +178,7 @@ pub(super) struct Cells {
 impl Cells {
     /// Cells for a piece filling `lo..hi`: nothing is drawn outside it.
     pub fn new(lo: [i32; 3], hi: [i32; 3]) -> Cells {
-        Cells { map: HashMap::default(), lo, hi, poles: Vec::new(), lights: Vec::new(), forbidden: Vec::new(), over: false }
+        Cells { map: HashMap::default(), lo, hi, poles: Vec::new(), discs: Vec::new(), shaped: Vec::new(), lights: Vec::new(), forbidden: Vec::new(), over: false }
     }
 
     fn inside(&self, p: [i32; 3]) -> bool {
@@ -245,6 +249,28 @@ impl Cells {
             self.poles.push((lo, hi, axis, colour));
         } else {
             self.fill(lo, hi, colour);
+        }
+    }
+
+    /// A round slab lying flat in `lo..hi` (see `Room::disc`: the game's
+    /// round brick or plate where one is its size, a short pole
+    /// otherwise): if it is free, and else what of it is free in cells.
+    pub fn disc(&mut self, lo: [i32; 3], hi: [i32; 3], colour: u8) {
+        if self.keep(lo, hi) {
+            self.discs.push((lo, hi, colour));
+        } else {
+            self.fill(lo, hi, colour);
+        }
+    }
+
+    /// The cell at `p` as one brick of its own: the sloped piece `mask`
+    /// says (`shapes`), or the special brick `special` filling the cell,
+    /// unless the cell is outside the box or drawn already. Kept out of
+    /// the join into boxes, which knows only cubes; laid in runs where the
+    /// same piece follows along x or y and is the same all along it.
+    pub fn shaped(&mut self, p: [i32; 3], mask: u8, special: crate::special::Special, colour: u8) {
+        if self.keep(p, [p[0] + 1, p[1] + 1, p[2] + 1]) {
+            self.shaped.push((p, mask, special, colour));
         }
     }
 
@@ -368,6 +394,60 @@ impl Cells {
         }
         for (lo, hi, axis, colour) in self.poles {
             r.pole(lo, hi, axis, colour);
+        }
+        for (lo, hi, colour) in self.discs {
+            r.disc(lo, hi, colour);
+        }
+        // The single shaped cells, a sloped piece joined to the next along x
+        // (or else y) where that cell is the same piece in the same colour
+        // and the piece is the same all along that axis: a ring of a cone's
+        // ramps is then a few long ramps where it runs straight, and not a
+        // brick to every cell (`Lay::piece` cuts it at the longest a brick
+        // may be).
+        let longest = r.lay.longest.max(1);
+        let along_ok = |mask: u8, k: usize| {
+            let bit = 1u8 << k;
+            (0..8u8).filter(|c| c & bit == 0).all(|c| (mask >> c & 1) == (mask >> (c | bit) & 1))
+        };
+        let mut shaped = self.shaped;
+        shaped.sort_unstable_by_key(|(p, ..)| (p[2], p[1], p[0]));
+        let at: HashMap<u64, usize, BuildHasherDefault<Packed>> = shaped.iter().enumerate().map(|(n, (p, ..))| (key(*p), n)).collect();
+        let mut used = vec![false; shaped.len()];
+        for n in 0..shaped.len() {
+            if used[n] {
+                continue;
+            }
+            let (p, mask, special, colour) = shaped[n];
+            used[n] = true;
+            if !special.is_none() {
+                r.lay.bricks.push(crate::shapes::CellBrick { mask: crate::shapes::CUBE, special, min: p, ext: [1, 1, 1] });
+                r.lay.shades.push(colour);
+                continue;
+            }
+            let mut hi = [p[0] + 1, p[1] + 1, p[2] + 1];
+            let mut along = 0;
+            for k in [0, 1] {
+                if !along_ok(mask, k) {
+                    continue;
+                }
+                let mut q = p;
+                q[k] += 1;
+                while q[k] - p[k] < longest {
+                    match at.get(&key(q)) {
+                        Some(&m) if !used[m] && shaped[m].1 == mask && shaped[m].2.is_none() && shaped[m].3 == colour => {
+                            used[m] = true;
+                            q[k] += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                if q[k] - p[k] > 1 {
+                    hi[k] = q[k];
+                    along = k;
+                    break;
+                }
+            }
+            r.lay.piece(mask, p, hi, colour, along);
         }
         for (lo, hi, lit) in self.lights {
             if lit {
