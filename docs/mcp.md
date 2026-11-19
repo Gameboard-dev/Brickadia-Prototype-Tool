@@ -342,7 +342,9 @@ starts); and 1 or 0 for the plants `randomize_lawn` sets having leaves
 to walk through (1 if not given); then its climate (`temperate`,
 `mediterranean`, `desert` or `tropical`) and how thickly it plants
 bushes, flowers and fungi (0 to 100, the foliage value, which is the
-trees', if not given). Ground dug below the lawn's
+trees', if not given); then 1 or 0 for a floating island (0 if not given)
+and how far its rocky underside hangs, 10 to 150 per cent of its
+narrower width (50 if not given). Ground dug below the lawn's
 level takes the edge down with it, a skirt past the outline (or, with the
 slope off, a wall at it) down to the deepest bed, so that the lawn's
 lowest brick is the edge's foot. On a landscape, and on no other form, `add_pull_point` is a

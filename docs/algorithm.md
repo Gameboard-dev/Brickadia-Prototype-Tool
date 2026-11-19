@@ -3137,6 +3137,28 @@ any slope. Digging deeper than the deepest so far changes the skirt
 all round, so that touch lays the whole lawn again where another lays
 the tiles it reaches.
 
+##### A floating island
+
+With **Floating island** ticked, the lawn has no slope at its edge and no
+foot: under its soil is rock down to an underside (`grass::underside`),
+how deep under the lawn's level at each cell being the deepest of a bowl,
+$`0.45\,D\,t^{0.7}`$ for $`t`$ the cell's distance inside the outline as a
+share of the greatest, and of several half-ellipsoids,
+$`d\sqrt{1 - r^2}`$: one to three narrow tips as deep as $`D`$ or nearly,
+half way in or more, and four to twelve lumps a quarter to a half of the
+width across and a third to two thirds of $`D`$ deep, two in five of them
+drawn out into ridges two or three times as long. $`D`$ is **Protrusion**
+times the island's narrower width. Where two overlap the deeper shows, so
+they interlock; noise on squares 5 and 11 across makes the faces craggy;
+and there are two cells of rock at least under the outline. All of it is
+from the seed and the outline, worked out once for an outline and kept.
+Each cell's rock goes down to that depth and at least four cells under
+its soil's top, in steps of two cells, and is laid as a band of soil and
+then rock in level beds three cells thick, each bed's grey by its height
+and the square of 16 cells it is in. Beds at the same heights join across
+cells into slabs (`pattern::joined`), so the rock is some tens of cells
+to a brick.
+
 ##### Rough ground
 
 A brush's hill is a raised cosine, so its flank rises evenly and each

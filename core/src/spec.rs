@@ -2675,7 +2675,7 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
     // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
     let lay = if grass {
         let lawn = spec.grass.clamped();
-        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn) }
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| lawn.protrude as f64 / 100.0) }
     } else {
         Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
     };
@@ -2762,7 +2762,9 @@ pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
 fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64, most: i64) -> Result<(), BuildError> {
     let reach = (spread + height / 2.0) as i64 + 8;
     let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8], most)
+    // (a floating island's underside hangs as far again under it as its share of the narrower width says)
+    let hangs = lay.island.map_or(0, |share| (share * ((run.1 - run.0).truncate().min_element() + 2.0 * spread)) as i64);
+    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8 + hangs], most)
 }
 
 /// Whether a box of `sides` cells may be built under a limit of `most`

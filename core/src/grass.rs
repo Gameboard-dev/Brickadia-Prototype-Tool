@@ -114,6 +114,13 @@ pub const USUAL_ROUGH: i32 = 40;
 /// fall's lower pond takes the low side of the lawn.
 pub const RIVER: (i32, i32, i32) = (50, 300, 150);
 
+/// The least and most of [`Grass::protrude`], and what it starts at: a
+/// tenth of the island's narrower width, a lip of rock under it, to one
+/// and a half times it, a spire; half, an island about as deep under its
+/// middle as a hill is wide, which is the shape of the floating islands
+/// of illustration (a cone or a bowl under a level top).
+pub const PROTRUDE: (i32, i32, i32) = (10, 150, 50);
+
 /// How far in height the slope at a landscape's edge eases into the
 /// ground it meets, in cells (see [`edged`]). The bend is this divided by
 /// the slope across: four cells at one in two. Under a cell it would be a
@@ -198,6 +205,13 @@ pub struct Grass {
     pub fungi: i32,
     /// Randomize: which plants it grows (see [`land::Climate`])
     pub climate: land::Climate,
+    /// Whether it is a floating island: under its ground, in place of the
+    /// slope at its edge, a rocky underside of lumps and ridges hanging to
+    /// a craggy point or several (see [`underside`]). The user, 2026-11-19.
+    pub island: bool,
+    /// How far a floating island's underside hangs down, as a percentage
+    /// of the island's narrower width: [`PROTRUDE`]'s least to its most.
+    pub protrude: i32,
     /// Randomize: which landscape it made last, 0 for none yet
     pub landscape: u64,
     /// Randomize: which way its fall faces, in degrees round from the x
@@ -235,7 +249,7 @@ pub struct Grass {
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate, island: false, protrude: PROTRUDE.2 }
     }
 }
 
@@ -243,7 +257,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), protrude: self.protrude.clamp(PROTRUDE.0, PROTRUDE.1), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
     }
 }
 
@@ -841,6 +855,88 @@ pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
     h + rough * relief * (terraced - h + size * lumps)
 }
 
+/// How far under a floating island's level its underside hangs at each
+/// cell of a table `n` cells each way, the first at `first` from the foot,
+/// whose distances inside the outline are `far`: `protrude` times the
+/// island's narrower width at its deepest. The user, 2026-11-19: "a large
+/// rocky bottom of interlocking spheres, ridges, etc., with the protrusion
+/// adjustable".
+///
+/// The underside is the deepest of several shapes at each place, each
+/// from the seed:
+///
+/// - a bowl under the whole island, going down from the outline with the
+///   distance inside it ($`0.45\,D\,t^{0.7}`$ for $`t`$ the distance as a
+///   share of the greatest), so the rim is a lip and the middle hangs;
+/// - lumps, half-spheres flattened or drawn out into ridges two or three
+///   times as long as they are wide, a quarter to a half of the width
+///   across and a third to two thirds of the depth $`D`$ down, set
+///   anywhere a fifth of the way in or more;
+/// - one to three tips, narrow and as deep as $`D`$ or nearly, set half
+///   way in or more: the craggy point, or several hanging points;
+///
+/// and on that a little noise of two sizes, 5 and 11 cells across, so the
+/// faces are craggy and not smooth bowls. Each shape is the depth of a
+/// half-ellipsoid, $`d\sqrt{1 - r^2}`$, so where two overlap the deeper
+/// shows: spheres that interlock.
+///
+/// Worked out once for an outline and kept, as its distances are, and laid
+/// as rock in level beds whose pieces join across the cells into slabs
+/// (see `Rule::tile`): the volume fitted in bricks as large as its beds
+/// allow, and not a brick for each cell of it.
+fn underside(far: &[f32], n: [usize; 2], first: DVec2, protrude: f64, seed: u32) -> Vec<f32> {
+    let at = |c: usize| first + DVec2::new((c % n[0]) as f64, (c / n[0]) as f64);
+    let covered: Vec<usize> = (0..far.len()).filter(|c| far[*c].is_sign_positive()).collect();
+    if covered.is_empty() {
+        return vec![0.0; far.len()];
+    }
+    let most = covered.iter().map(|c| far[*c] as f64).fold(1.0, f64::max);
+    let (lo, hi) = covered.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), c| (lo.min(at(*c)), hi.max(at(*c))));
+    let width = (hi - lo).min_element().max(4.0);
+    let deep = protrude * width;
+    // (numbers in turn from the seed: each from its own place in the run)
+    let mut k = 0;
+    let mut next = || {
+        k += 1;
+        hash(k, 7, 71, seed)
+    };
+    // a covered cell at least `share` of the greatest distance in, of a few thrown
+    let inner = |share: f64, next: &mut dyn FnMut() -> f64| (0..24).map(|_| covered[(next() * covered.len() as f64) as usize % covered.len()]).find(|c| far[*c] as f64 >= share * most).map(at);
+    // each shape: its middle, how far across it reaches, how deep, which way it is drawn out and by how much
+    let mut shapes: Vec<(DVec2, f64, f64, DVec2, f64)> = Vec::new();
+    let tips = 1 + (next() * 3.0) as usize;
+    for _ in 0..tips {
+        if let Some(c) = inner(0.5, &mut next) {
+            shapes.push((c, width * (0.1 + 0.08 * next()), deep * (0.8 + 0.2 * next()), DVec2::from_angle(TAU * next()), 1.0 + 0.4 * next()));
+        }
+    }
+    let lumps = 4 + ((hi - lo).x * (hi - lo).y / 2500.0).min(8.0) as usize;
+    for _ in 0..lumps {
+        if let Some(c) = inner(0.2, &mut next) {
+            let ridge = next() < 0.4;
+            shapes.push((c, width * (0.12 + 0.12 * next()), deep * (0.33 + 0.33 * next()), DVec2::from_angle(TAU * next()), if ridge { 2.0 + next() } else { 1.0 + 0.3 * next() }));
+        }
+    }
+    (0..far.len())
+        .map(|c| {
+            if !far[c].is_sign_positive() {
+                return 0.0;
+            }
+            let p = at(c);
+            let t = (far[c] as f64 / most).clamp(0.0, 1.0);
+            let bowl = 0.45 * deep * t.powf(0.7);
+            let lumpy = shapes.iter().map(|&(middle, reach, down, way, long)| {
+                let q = p - middle;
+                let r2 = (q.dot(way) / (reach * long)).powi(2) + (q.perp_dot(way) / reach).powi(2);
+                if r2 < 1.0 { down * (1.0 - r2).sqrt() } else { 0.0 }
+            }).fold(0.0, f64::max);
+            let crag = (2.5 * (noise(p, 5.0, 60, seed) - 0.5) + 4.0 * (noise(p, 11.0, 61, seed) - 0.5)) * (deep / 20.0).min(1.0);
+            // (at least two cells of rock all round: a lip under the soil at the outline)
+            (bowl.max(lumpy) + crag).max(2.0 + 2.0 * t) as f32
+        })
+        .collect()
+}
+
 /// The height `h` of the ground at a place `far` inside a landscape's
 /// outline, held under the slope at its edge: no further from the floor
 /// than `slope * far`, eased into the ground it meets.
@@ -974,6 +1070,10 @@ pub struct Ground {
     /// of its edge, which comes down as far as its deepest bed (see
     /// [`deepest`]); `i32::MIN` where nothing holds it.
     foot: i32,
+    /// A floating island's underside: the floor of the lowest cell of rock
+    /// under each cell, `i32::MAX` where there is none (see [`underside`]).
+    /// Empty for a lawn that is no island.
+    hang: Vec<i32>,
 }
 
 /// What a ground was made from, besides the touches: where the lawn is
@@ -992,13 +1092,14 @@ struct Site {
     edge: Option<u64>,
     rough: u64,
     stream: u64,
+    island: Option<u64>,
     seed: u32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), seed }
+        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), seed }
     }
 }
 
@@ -1021,6 +1122,8 @@ struct Made {
     /// the skirt was, which its table goes by.
     far_ring: Vec<f32>,
     ring: usize,
+    /// a floating island's underside, how far under the lawn's level it hangs at each cell of `was` (see [`underside`]); empty for a lawn that is no island
+    under: Vec<f32>,
     waters: Option<Waters>,
     /// the cells marked [`REED`]
     reeded: Vec<u32>,
@@ -1144,7 +1247,8 @@ impl Ground {
         // same number. Everything that reads the ground's height, the
         // water, the cliffs and the soil, reads the held height; `was`
         // keeps the touches' own, which the next touch is applied to.
-        let edge = lay.edge;
+        // (a floating island has no slope at its edge: its underside is in the slope's place, see `underside`)
+        let edge = lay.edge.filter(|_| lay.island.is_none());
         let far = |p: DVec3| inside(&run, spread, lay.closed, p) as f32;
         let held = |h: f64, far: f32| edge.map_or(h, |slope| edged(h, far as f64, slope));
         let seed = seed_of(grass);
@@ -1215,7 +1319,17 @@ impl Ground {
         let far_core: Vec<f32> = if far_kept.len() == core_cells { far_kept } else { threads.map(core_n[1], 16, |j| (0..core_n[0]).map(|i| far(DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0))).collect::<Vec<f32>>()).concat() };
         // How far under the lawn's level its deepest ground is, and so
         // where its lowest brick is: the foot of its edge (see `deepest`).
-        let deep = deepest(&rough, &far_core);
+        // (and floats on purpose: nothing holds it to a foot)
+        let deep = if lay.island.is_some() { 0.0 } else { deepest(&rough, &far_core) };
+        // A floating island's underside, how far under the lawn's level it
+        // hangs at each core cell: kept, as the distances are, since it
+        // goes by the outline and the seed and not by the touches.
+        let under_kept = was_made.as_mut().map_or_else(Vec::new, |m| std::mem::take(&mut m.under));
+        let under: Vec<f32> = match lay.island {
+            None => Vec::new(),
+            Some(_) if under_kept.len() == core_cells => under_kept,
+            Some(protrude) => underside(&far_core, core_n, core_first, protrude, seed),
+        };
         let floor = stand.z as i32;
         // Where the edge slopes, it slopes on down past the outline to
         // that depth: a skirt of ground round the lawn, `ring` cells wide
@@ -1257,7 +1371,7 @@ impl Ground {
         let known = kept_tables.as_ref().is_some_and(|g| g.n == n);
         let mut made = match kept_tables.take().filter(|_| known) {
             Some(ground) => ground,
-            None => Ground { made: None, stand, lo, n, high: vec![0.0; cells], top: vec![0; cells], level: vec![0; cells], over: vec![0; cells], skin: vec![TRUNK; cells], flags: vec![0; cells], stone: vec![0.0; cells], face: vec![0; cells], bare: vec![0; cells], watered: false, foot: i32::MIN },
+            None => Ground { made: None, stand, lo, n, high: vec![0.0; cells], top: vec![0; cells], level: vec![0; cells], over: vec![0; cells], skin: vec![TRUNK; cells], flags: vec![0; cells], stone: vec![0.0; cells], face: vec![0; cells], bare: vec![0; cells], watered: false, foot: i32::MIN, hang: if lay.island.is_some() { vec![i32::MAX; cells] } else { Vec::new() } },
         };
         let mut waters_were = was_made.and_then(|m| m.waters);
         let waters = lay.water.map(|lower| {
@@ -1310,7 +1424,7 @@ impl Ground {
         let marked = |i: usize, j: usize| core_of(i, j).is_some_and(|c| core_touched.marked[c]);
         let (from, to) = if still { ([core_touched.lo[0] + ring, core_touched.lo[1] + ring], [core_touched.hi[0] + ring, core_touched.hi[1] + ring]) } else { ([0, 0], n) };
         // Each row on its own: a cell's ground depends on nothing but where it is.
-        let rows: Vec<Vec<(f64, i32, i32, i32, u8, u8, f32)>> = threads.map(to[1] - from[1], least(to[0] - from[0], n[0]), |row| {
+        let rows: Vec<Vec<(f64, i32, i32, i32, u8, u8, f32, i32)>> = threads.map(to[1] - from[1], least(to[0] - from[0], n[0]), |row| {
             let j = from[1] + row;
             (from[0]..to[0])
                 .filter(|i| !still || marked(*i, j))
@@ -1322,16 +1436,18 @@ impl Ground {
                     let skirted = skirt(far_of(i, j));
                     let on_skirt = skirted.is_some();
                     // (a stream's bed is cut below the ground, and is held to the edge's foot as the rest is; there is none on the skirt)
-                    let here = if on_skirt { shaped } else { waters.as_ref().map_or(shaped, |w| w.ground(p, shaped)).max(-deep) };
+                    let here = if on_skirt { shaped } else { waters.as_ref().map_or(shaped, |w| w.ground(p, shaped)).max(if lay.island.is_some() { f64::MIN } else { -deep }) };
                     let top = floor + (here + SOIL_OVER).round() as i32;
                     // (whether the lawn covers a cell goes by its line, which is the site's, as it was if it was kept; and the skirt down to the foot)
                     let lawn = far_of(i, j).is_sign_positive() || skirted.is_some_and(|(_, covered)| covered);
                     let mut flags = if known { made.flags[c] & COVERED } else if lawn { COVERED } else { 0 };
-                    let Some(Wet { level, by, over, foot: lands, face }) = waters.as_ref().map(|w| w.level(p, shaped)) else { return (here, top, 0, 0, TRUNK, flags, 0.0) };
+                    // (a floating island's rock: down to its underside, and at least four cells under the soil's top, a pond's bed included; in steps of two cells, which join into fewer bricks than one a cell)
+                    let hang = core_of(i, j).filter(|_| flags & COVERED != 0 && !under.is_empty()).map_or(i32::MAX, |k| (floor - under[k].round() as i32).min(top - 4).div_euclid(2) * 2);
+                    let Some(Wet { level, by, over, foot: lands, face }) = waters.as_ref().map(|w| w.level(p, shaped)) else { return (here, top, 0, 0, TRUNK, flags, 0.0, hang) };
                     // (on the skirt no water, sand or reed: its level is said to be far under it, so that grass grows on it as on dry ground anywhere)
                     if on_skirt {
                         let dry = floor - 4 * TALLEST - deep as i32;
-                        return (here, top, dry, dry, TRUNK, flags, 0.0);
+                        return (here, top, dry, dry, TRUNK, flags, 0.0, hang);
                     }
                     let surface = floor + level.round() as i32;
                     if by.is_some() {
@@ -1354,7 +1470,7 @@ impl Ground {
                         TRUNK
                     };
                     if !wet {
-                        return (here, top, surface, surface, skin, flags, 0.0);
+                        return (here, top, surface, surface, skin, flags, 0.0, hang);
                     }
                     // (white where a fall lands, most of the water within two cells of it and less further off)
                     if lands.is_some_and(|far| hash(x - foot[0], y - foot[1], 14, seed) < 1.0 - 0.25 * far) {
@@ -1363,7 +1479,7 @@ impl Ground {
                     // and here and there a stone on the bed
                     let chance = hash(x - foot[0], y - foot[1], 3, seed);
                     let stone = if here <= level - 1.5 && chance < STONES { 1.4 + 1.08 * chance / STONES } else { 0.0 };
-                    (here, top, surface, surface.max(floor + over.round() as i32), skin, flags | WET, stone as f32)
+                    (here, top, surface, surface.max(floor + over.round() as i32), skin, flags | WET, stone as f32, hang)
                 })
                 .collect()
         });
@@ -1371,9 +1487,12 @@ impl Ground {
         for (row, cells) in rows.into_iter().enumerate() {
             let j = from[1] + row;
             let places: Vec<usize> = (from[0]..to[0]).filter(|i| !still || marked(*i, j)).collect();
-            for (i, (here, top, level, over, skin, flags, stone)) in places.into_iter().zip(cells) {
+            for (i, (here, top, level, over, skin, flags, stone, hang)) in places.into_iter().zip(cells) {
                 let c = j * n[0] + i;
                 (made.high[c], made.top[c], made.level[c], made.over[c], made.skin[c], made.flags[c], made.stone[c]) = (here, top, level, over, skin, flags, stone);
+                if !made.hang.is_empty() {
+                    made.hang[c] = hang;
+                }
             }
         }
         // The cliffs: what each cell's steepness makes of it, for the
@@ -1435,8 +1554,8 @@ impl Ground {
             }
         }
         made.watered = waters.is_some();
-        made.foot = floor - deep as i32;
-        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring, waters, reeded: Vec::new() }));
+        made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
+        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring, under, waters, reeded: Vec::new() }));
         let redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
         (made, redone)
     }
@@ -1449,7 +1568,7 @@ impl Ground {
     fn cut(&self, lo: [i32; 2], hi: [i32; 2]) -> Ground {
         let (lo, n) = self.window(lo, hi);
         let cells = n[0] * n[1];
-        let mut cut = Ground { made: None, stand: self.stand, lo, n, high: Vec::with_capacity(cells), top: Vec::with_capacity(cells), level: Vec::with_capacity(cells), over: Vec::with_capacity(cells), skin: Vec::with_capacity(cells), flags: Vec::with_capacity(cells), stone: Vec::with_capacity(cells), face: Vec::with_capacity(cells), bare: Vec::with_capacity(cells), watered: self.watered, foot: self.foot };
+        let mut cut = Ground { made: None, stand: self.stand, lo, n, high: Vec::with_capacity(cells), top: Vec::with_capacity(cells), level: Vec::with_capacity(cells), over: Vec::with_capacity(cells), skin: Vec::with_capacity(cells), flags: Vec::with_capacity(cells), stone: Vec::with_capacity(cells), face: Vec::with_capacity(cells), bare: Vec::with_capacity(cells), watered: self.watered, foot: self.foot, hang: Vec::with_capacity(if self.hang.is_empty() { 0 } else { cells }) };
         for j in 0..n[1] {
             let from = self.index(lo[0], lo[1] + j as i32).unwrap_or(0);
             let row = from..from + n[0];
@@ -1461,6 +1580,9 @@ impl Ground {
             cut.bare.extend_from_slice(&self.bare[row.clone()]);
             cut.skin.extend_from_slice(&self.skin[row.clone()]);
             cut.flags.extend_from_slice(&self.flags[row.clone()]);
+            if !self.hang.is_empty() {
+                cut.hang.extend_from_slice(&self.hang[row.clone()]);
+            }
             cut.stone.extend_from_slice(&self.stone[row]);
         }
         cut
@@ -1479,7 +1601,7 @@ impl Ground {
     fn same_cut(&self, cut: &Ground, lo: [i32; 2], hi: [i32; 2]) -> bool {
         let (lo, n) = self.window(lo, hi);
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        if (cut.lo, cut.n, cut.watered, cut.foot) != (lo, n, self.watered, self.foot) || bits(cut.stand) != bits(self.stand) {
+        if (cut.lo, cut.n, cut.watered, cut.foot, cut.hang.is_empty()) != (lo, n, self.watered, self.foot, self.hang.is_empty()) || bits(cut.stand) != bits(self.stand) {
             return false;
         }
         (0..n[1]).all(|j| {
@@ -1497,6 +1619,7 @@ impl Ground {
                 && self.face[row.clone()] == cut.face[of_cut.clone()]
                 && self.bare[row.clone()] == cut.bare[of_cut.clone()]
                 && self.skin[row.clone()] == cut.skin[of_cut.clone()]
+                && (self.hang.is_empty() || self.hang[row.clone()] == cut.hang[of_cut.clone()])
                 && self.high[row.clone()].iter().zip(&cut.high[of_cut.clone()]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
                 && self.stone[row].iter().zip(&cut.stone[of_cut]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
         })
@@ -1504,7 +1627,7 @@ impl Ground {
 
     /// How many bytes the tables take, near enough.
     fn bytes(&self) -> usize {
-        self.high.len() * 36 + self.made.as_ref().map_or(0, |made| made.was.len() * 16 + made.far.len() * 4 + made.far_ring.len() * 4 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14 + w.far.len() * 4))
+        self.high.len() * 36 + self.hang.len() * 4 + self.made.as_ref().map_or(0, |made| made.was.len() * 16 + made.far.len() * 4 + made.far_ring.len() * 4 + made.waters.as_ref().map_or(0, |w| w.inside.len() * 14 + w.far.len() * 4))
     }
 
     /// The lowest a brick of the lawn is, as a cell's floor: the foot of
@@ -1850,6 +1973,24 @@ impl Rule<'_> {
                 match g.at(x, y).map_or(0, |place| place.cliff) {
                     0 => solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, top - under] }, g.skin[c])),
                     cliff => self.beds([x, y], under, top, cliff == 2, wet, &mut solid),
+                }
+                // a floating island's rock under the soil: soil for its first band, then rock in level beds three cells thick
+                if let Some(&hang) = g.hang.get(c).filter(|hang| **hang < under) {
+                    let here = [x - g.stand.x.floor() as i32, y - g.stand.y.floor() as i32];
+                    let soil = (under - 3).max(hang);
+                    let mut z = hang;
+                    while z < soil {
+                        let band = z.div_euclid(3);
+                        let end = ((band + 1) * 3).min(soil);
+                        // (the tone by the bed and by the square of 16 cells it is in, so that beds run on across the underside and change along it)
+                        let tone = hash(band, here[0].div_euclid(16) * 31 + here[1].div_euclid(16), 43, self.seed);
+                        let shade = if tone < 0.5 { ROCK } else if tone < 0.8 { ROCK_DARK } else { ROCK_LIGHT };
+                        solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [1, 1, end - z] }, shade));
+                        z = end;
+                    }
+                    if soil < under {
+                        solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, soil], ext: [1, 1, under - soil] }, CLIFF));
+                    }
                 }
                 let reeded = g.flags[c] & REED != 0;
                 // (a stone only in water, and never taller than three cells whatever it lies on)
@@ -2275,7 +2416,7 @@ impl Model {
             lawn.site = Some(site.clone());
         }
         // (the rule but for its ground and reeds, which are not yet known: its numbers are)
-        let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN };
+        let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new() };
         let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none }.bits();
         // The very lawn that was built last, as when a lawn built while
         // the mouse was down is built again on letting go, or its parts

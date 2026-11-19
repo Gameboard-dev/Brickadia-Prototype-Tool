@@ -1256,6 +1256,15 @@ brush:
   second it is grey rock in level beds with ledges: 52 and 68 degrees at
   1, 45 and 61 at 2, 36 and 53 at 3. The grass thins as the ground
   steepens. A new lawn starts at 2, and at 0 grass grows on any slope.
+- **Floating island** makes the landscape an island in the air: in place
+  of the slope at its edge, a rocky underside of lumps, ridges and one to
+  three hanging tips, interlocking where they meet, craggy all over, with
+  a band of soil under the grass and rock in level beds of three greys
+  below. The seed shapes it. **Protrusion**, 10% to 150%, sets how far it
+  hangs, as a share of the island's narrower width (50% to begin with).
+  The top is the lawn's own with no slope at its edge, and it floats on
+  purpose: its edge is not brought down to its lowest brick. The rock is
+  laid in beds that join into slabs, not a brick for each microbrick.
 - **Roughness**, 0 to 100%, makes raised and dug ground rough. Smooth, a
   hill's flank steps down a microbrick at a time in an even staircase.
   Rough, the flank is broken into terraces with steps of one to four

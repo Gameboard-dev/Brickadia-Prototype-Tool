@@ -1489,3 +1489,63 @@ fn one_density_saved_is_every_groups() {
     let spec = Spec { grass: new, ..plain(40.0, 40.0) };
     assert_eq!(crate::report::parse_spec(&crate::report::spec_text(&spec)).unwrap().grass, new);
 }
+
+/// The lawn of `slab(0.0)` with a hill and a pond, a floating island whose underside hangs `protrude` per cent of its width.
+fn island(protrude: i32) -> Spec {
+    with(Spec { pulls: vec![touch(-20.0, 5.0, 22.0, 12.0, 0.0), touch(25.0, -5.0, 14.0, -9.0, 0.0)], ..slab(0.0) }, |g| (g.island, g.protrude, g.cliffs) = (true, protrude, 2))
+}
+
+/// The user, 2026-11-19: "a separate 'floating island' mode to the
+/// Landscape, in which the 'bottom' of it becomes a large rocky bottom of
+/// interlocking spheres, ridges, etc., with the protrusion adjustable".
+/// The top is the lawn's with no slope at its edge; under every cell is
+/// rock down to the underside, which is a lip at the outline and hangs
+/// deepest well inside it, as far as the protrusion says; more protrusion
+/// hangs further; the seed shapes it; it is rock; its bricks are joined into
+/// far fewer than its cells; nothing holds it to a foot; and it is the same
+/// built touch by touch.
+#[test]
+fn a_floating_island_hangs_a_rocky_underside_as_far_as_its_protrusion_says() {
+    let spec = island(PROTRUDE.2).snapped();
+    let g = crate::spec::lawn_ground(&spec).unwrap();
+    let flat = crate::spec::lawn_ground(&with(spec.clone(), |g| (g.island, g.edge) = (false, false))).unwrap();
+    let (lo, hi) = g.cells();
+    let cells: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().covered).collect();
+    // the top: the lawn's own with its edge unsloped, cell for cell
+    assert!(cells.iter().all(|&(x, y)| g.at(x, y).unwrap().top == flat.at(x, y).unwrap().top), "the top is not the lawn's");
+    assert!(g.foot().is_none(), "an island held to a foot");
+    let built = build(&spec).unwrap();
+    let rock: Vec<&CellBrick> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b).collect();
+    // the lowest brick of each cell, and how deep the underside is there
+    let mut bottom: std::collections::HashMap<(i32, i32), i32> = std::collections::HashMap::new();
+    for b in &built.bricks {
+        for x in b.min[0]..b.min[0] + b.ext[0] {
+            for y in b.min[1]..b.min[1] + b.ext[1] {
+                let low = bottom.entry((x, y)).or_insert(i32::MAX);
+                *low = (*low).min(b.min[2]);
+            }
+        }
+    }
+    let width = 2.0 * 44.0;
+    let deepest = -*bottom.values().min().unwrap();
+    assert!(deepest as f64 >= 0.4 * width && deepest as f64 <= 0.75 * width, "it hangs {deepest} under an island {width} wide at 50%");
+    // a lip at the outline, and deeper inside: the mean depth of the cells far inside is several times that of those at the edge
+    let far = |x: i32, y: i32| far_and_raw(&spec, x, y).0;
+    let mean = |pick: &dyn Fn(f64) -> bool| { let some: Vec<f64> = cells.iter().filter(|&&(x, y)| pick(far(x, y))).map(|at| -bottom[at] as f64).collect(); some.iter().sum::<f64>() / some.len() as f64 };
+    let (rim, middle) = (mean(&|f| f < 2.0), mean(&|f| f > 30.0));
+    assert!(rim >= 2.0 && middle > 3.0 * rim, "{rim} deep at the outline, {middle} far inside");
+    // every cell has rock under it, and rock is most of the island; in bricks joined across cells: far fewer bricks than cells of rock
+    let volume: i32 = rock.iter().map(|b| b.ext[0] * b.ext[1] * b.ext[2]).sum();
+    assert!(cells.iter().all(|at| bottom[at] < -1) && rock.len() * 8 < volume as usize, "{} bricks of rock for {volume} cells", rock.len());
+    // more protrusion hangs further; another seed another underside
+    let deeper = -build(&island(120).snapped()).unwrap().bricks.iter().map(|b| b.min[2]).min().unwrap();
+    assert!(deeper as f64 > 1.8 * deepest as f64, "{deeper} at 120% against {deepest} at 50%");
+    let other = build(&with(spec.clone(), |g| g.seed = 9)).unwrap();
+    assert!(other.bricks != built.bricks);
+    // touch by touch, it is the island built whole
+    let mut lawn = kept::Lawn::default();
+    for pulls in comings_and_goings(&spec.pulls) {
+        let now = Spec { pulls, ..spec.clone() };
+        assert!(laid_from(&mut lawn, &now, Threads::available()).bricks == fresh_of(&now, Threads::ONE).bricks);
+    }
+}

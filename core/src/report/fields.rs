@@ -296,7 +296,9 @@ impl Setting for Pot {
 /// leaves to walk through, on for a line written before it. Then its
 /// climate, by word, and how thickly it plants bushes, flowers and fungi:
 /// a line written before them is temperate and plants each group as
-/// thickly as its one density, which is now the trees'.
+/// thickly as its one density, which is now the trees'. Then whether it is
+/// a floating island, and how far its underside hangs as a percentage of
+/// its narrower width: no island for a line written before them.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -326,7 +328,9 @@ impl Setting for Grass {
         v.word("climate", &mut self.climate, &crate::grass::land::CLIMATES)?;
         v.whole("bushes", &mut self.bushes)?;
         v.whole("flowers", &mut self.flowers)?;
-        v.whole("fungi", &mut self.fungi)
+        v.whole("fungi", &mut self.fungi)?;
+        v.flag("island", &mut self.island)?;
+        v.whole("protrude", &mut self.protrude)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         // (a line written with one density for all its plants gives it to each group)

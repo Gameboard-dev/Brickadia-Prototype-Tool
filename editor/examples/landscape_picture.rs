@@ -20,7 +20,8 @@
 //!
 //! Words `key=value` among them set the lawn's own settings before
 //! Randomize: `rough=60`, `river=250`, `pond=250`, `climate=desert`,
-//! `bushes=80`, `flowers=80`, `fungi=80` (see `settings`). `foliage` is
+//! `bushes=80`, `flowers=80`, `fungi=80`, `island=1`, `protrude=80`
+//! (see `settings`). `foliage` is
 //! the trees' density; the others are 50 unless given.
 //!
 //! It goes through the editor's own state (`State::randomize_lawn`), so
@@ -118,7 +119,9 @@ fn settings(grass: &mut Grass, word: &str) {
         "bushes" => grass.bushes = number(),
         "flowers" => grass.flowers = number(),
         "fungi" => grass.fungi = number(),
+        "island" => grass.island = number() != 0,
+        "protrude" => grass.protrude = number(),
         "climate" => grass.climate = brickloft_core::grass::land::CLIMATES.iter().find(|c| c.1 == value).unwrap_or_else(|| panic!("no climate {value}")).0,
-        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi or climate"),
+        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi, climate, island or protrude"),
     }
 }

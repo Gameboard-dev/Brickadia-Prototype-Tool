@@ -2121,9 +2121,16 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // (the user, 2026-11-19: a mound was an even staircase; rough, its flanks are terraces and lumps, see `brickloft_core::grass::roughened`)
     helped(ui, help("grass_rough"), |ui| ui.add(Slider::new(&mut g.rough, 0..=100).suffix("%").text("Roughness")));
     // (the user's request of 2026-11-18: a landscape's edge sloped down to the ground, so that it does not hover; the slider only while it slopes, as it means nothing otherwise)
-    helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
-    if g.edge {
-        helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+    // (the user, 2026-11-19: a floating island, its underside of rock in place of the slope at its edge, and floating on purpose)
+    helped(ui, help("grass_island"), |ui| ui.checkbox(&mut g.island, "Floating island"));
+    if g.island {
+        let (least, most, _) = brickloft_core::grass::PROTRUDE;
+        helped(ui, help("grass_protrude"), |ui| ui.add(Slider::new(&mut g.protrude, least..=most).suffix("%").text("Protrusion")));
+    } else {
+        helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
+        if g.edge {
+            helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+        }
     }
     brush(ui, &mut state.brush, &mut state.touched, s, largest);
     let g = &mut s.grass;
