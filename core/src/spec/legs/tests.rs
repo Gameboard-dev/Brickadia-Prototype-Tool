@@ -16,6 +16,26 @@ fn legs() -> Legs {
     Legs { ground: 0.0, ..Legs::default() }
 }
 
+/// The cells whose middles a brick holds: what a sloped brick fills of
+/// its box, where a box's every cell would count the corners it leaves.
+fn solid_cells(bricks: &[CellBrick]) -> HashSet<[i32; 3]> {
+    let mut at = HashSet::new();
+    for b in bricks {
+        let info = crate::shapes::shape_info(b.mask).expect("a brick of a known shape");
+        for x in 0..b.ext[0] {
+            for y in 0..b.ext[1] {
+                for z in 0..b.ext[2] {
+                    let u = |i: i32, k: usize| (i as f64 + 0.5) / b.ext[k] as f64;
+                    if crate::shapes::inside_shape(info, u(x, 0), u(y, 1), u(z, 2)) {
+                        at.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]);
+                    }
+                }
+            }
+        }
+    }
+    at
+}
+
 /// Every cell some brick's box holds, with how many bricks hold it.
 fn cells(bricks: &[CellBrick]) -> HashMap<[i32; 3], u32> {
     let mut at = HashMap::new();
@@ -222,4 +242,83 @@ fn legs_are_saved_and_read_back() {
         assert_eq!(parse_spec(&spec_text(&spec)).unwrap().legs, Some(legs));
     }
     assert!(!spec_text(&arch(ArchType::Round, 4.0, 4, None)).contains("legs"));
+}
+
+/// A column under an arch that is not as deep as it is thick (the user's
+/// report, 2026-11-19: 6 thick and 13 deep), or as thick as it is deep, is
+/// as smooth as one under a square foot: round, as wide as the arch is
+/// thin, its shaft the same cells in every layer and nothing outside its
+/// radius; and the report's form has the column, so that its bricks are not
+/// measured as standing where the form has nothing.
+#[test]
+fn a_column_under_an_oblong_foot_is_round_and_straight() {
+    for (thick, depth) in [(6.0, 13), (13.0, 6), (6.0, 6), (12.0, 13)] {
+        for column in [Order::Tuscan, Order::Corinthian, Order::Doric] {
+            let spec = arch(ArchType::Round, thick, depth, Some(Legs { column: Some(column), plinth: 4, impost: true, ..legs() }));
+            let built = build(&spec).unwrap();
+            let held = cells(&built.bricks);
+            let case = format!("{column:?} under {thick} by {depth}");
+            assert!(held.values().all(|n| *n == 1), "{case}: a cell held twice");
+            // the left column's shaft: the middle third of its height, which is shaft alone
+            let d = thick.min(depth as f64);
+            let (z0, z1) = (4 + (d / 2.0).round() as i32 + 2, 30 - 1 - d.round() as i32 - 2);
+            let solid = solid_cells(&built.bricks);
+            let layer = |z: i32| -> HashSet<[i32; 2]> { solid.iter().filter(|c| c[2] == z && c[0] < 0).map(|c| [c[0], c[1]]).collect() };
+            let first = layer(z0);
+            for z in z0..z1 {
+                assert!(layer(z) == first, "{case}: the shaft's section changes at {z}");
+            }
+            let axis = first.iter().fold(DVec2::ZERO, |a, c| a + DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5)) / first.len() as f64;
+            // (whole cells of the bricks' boxes, a sloped one's among them: a cell's middle within its radius and a cell)
+            assert!(first.iter().all(|c| DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5).distance(axis) <= d / 2.0 + 1.0), "{case}: a cell outside the shaft's radius");
+            // the column's whole width, at most the arch's thinner side, and round: less than the square on it
+            assert!((first.len() as f64) < 0.9 * d * d, "{case}: a section of {} cells is no round shaft {d} across", first.len());
+            // the report's form has the column and the plinths: no brick is measured as all extra
+            let probe = crate::spec::Probe::new(&spec, built.grain).unwrap();
+            let analysis = crate::report::analyse_probe(&probe, &built).unwrap();
+            assert!(analysis.extra < 0.05 * analysis.form_volume, "{case}: {} of {} measured as extra", analysis.extra, analysis.form_volume);
+        }
+    }
+}
+
+/// An arch too thin for its column's order has its column set to the
+/// order it is built as, or to none under 6, with why; and the bricks are
+/// those of the order it now names (the user, 2026-11-19).
+#[test]
+fn a_column_too_wide_for_its_arch_is_set_to_what_is_built() {
+    let mut thin = arch(ArchType::Round, 6.0, 13, Some(Legs { column: Some(Order::Corinthian), ..legs() }));
+    let why = crate::spec::settle_orders(&mut thin).expect("a reason");
+    assert_eq!(thin.legs.unwrap().column, Some(Order::Tuscan));
+    assert!(why.contains("Corinthian") && why.contains("12") && why.contains("Tuscan"), "{why}");
+    let mut post = arch(ArchType::Round, 4.0, 13, Some(Legs { column: Some(Order::Doric), ..legs() }));
+    assert!(crate::spec::settle_orders(&mut post).is_some_and(|why| why.contains("plain piers")));
+    assert_eq!(post.legs.unwrap().column, None);
+    let mut wide = arch(ArchType::Round, 12.0, 12, Some(Legs { column: Some(Order::Corinthian), ..legs() }));
+    assert!(crate::spec::settle_orders(&mut wide).is_none());
+    assert_eq!(wide.legs.unwrap().column, Some(Order::Corinthian));
+}
+
+/// The user's report 9 (2026-11-19): an arch 10 thick and 15 deep, mirrored
+/// along x and y, on Tuscan columns 50 down, whose columns came out "less
+/// smooth when the arch is thicker". Each shaft is the same round section
+/// all the way up, and the report's form has the columns.
+#[test]
+fn the_users_thick_arch_stands_on_smooth_columns() {
+    let spec = crate::report::parse_spec("form = arch round\npoints = -7.5,0.5,0.5; 27.5,0.5,0.5\nrise = 20\nthick = 10\ndepth = 15\nmirror = true,true,false\nsimplify = 0.25\ngrain = 0\nlegs = -50,1,4,tuscan\n").unwrap();
+    let built = build(&spec).unwrap();
+    let held = cells(&built.bricks);
+    assert!(held.values().all(|n| *n == 1), "a cell held twice");
+    assert_eq!(held.keys().map(|c| c[2]).min(), Some(-50));
+    for side in [-1, 1] {
+        let solid = solid_cells(&built.bricks);
+        let layer = |z: i32| -> HashSet<[i32; 2]> { solid.iter().filter(|c| c[2] == z && (c[0] - 10) * side > 0).map(|c| [c[0], c[1]]).collect() };
+        let first = layer(-38);
+        assert!(!first.is_empty() && (first.len() as f64) < 0.9 * 100.0, "no round shaft: {} cells", first.len());
+        for z in -38..-12 {
+            assert!(layer(z) == first, "side {side}: the shaft's section changes at {z}");
+        }
+    }
+    let probe = crate::spec::Probe::new(&spec, built.grain).unwrap();
+    let analysis = crate::report::analyse_probe(&probe, &built).unwrap();
+    assert!(analysis.extra < 0.05 * analysis.form_volume, "{} of {} measured as extra", analysis.extra, analysis.form_volume);
 }

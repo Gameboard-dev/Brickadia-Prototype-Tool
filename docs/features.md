@@ -198,7 +198,7 @@ pattern runs down it with no seam. Under it:
 |---|---|
 | **Impost** | A ledge round each pier where the arch springs, a quarter of the arch's thickness tall. |
 | **Plinth**, **Plinth height** | A block under each pier, wider than it on every side by a sixth of the arch's thickness, from 2 microbricks tall. It takes the arch's pattern on its sides. |
-| **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; thinner, the plain pier is built. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. |
+| **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; a cushion column 8, and Ionic, Corinthian and clustered 12. An order the arch is too thin for is greyed in the list; and an arch made thinner than its column needs has its column set to the order it is built as (none, a plain pier, under 6), with a line saying why until the width or the column is changed again. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. |
 
 Where the arch leaves its foot at a slant, a triangular or conic arch,
 the band's end is squared off above the leg, so that the pier's outer
@@ -1502,8 +1502,16 @@ Detail grows with size. Under 6 across every order is a pier. Ionic and
 Corinthian capitals need 12, and below that are built as Tuscan; a
 clustered pier needs 12. Flutes start at 16: up to 31 across a
 shaft has fewer, wider flutes, as many as keep them 4 microbricks apart,
-and from 32 the full 20 (Doric) or 24. A line in the panel says when a
-pillar is built as something simpler than its order.
+and from 32 the full 20 (Doric) or 24. An order the pillar is too thin
+for is greyed in the **Order** list, saying how wide it needs to be. A
+pillar made thinner than its order needs has its order set to the one it
+is built as, and a line in the panel says why until its width or its
+order is changed again; widened, the order can be chosen again.
+
+Every round part is laid as stacked rings of whole cells, the same at
+every height of a ring: a shaft is one straight piece from its base to the
+fillet under its capital, with no taper, and a moulding too small for a
+cell at the pillar's width is left out rather than drawn as single cells.
 
 ## Meshes from files
 

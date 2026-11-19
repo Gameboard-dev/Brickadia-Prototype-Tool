@@ -533,8 +533,10 @@ top of its capital, left out for the order's own.
 }
 ```
 
-A pillar too thin for its order is built as a simpler one: Ionic and
-Corinthian need 12 across, and anything under 6 is a pier.
+A pillar too thin for its order is set to the simpler order it is built
+as (Ionic and Corinthian need 12 across, a cushion 8, and anything under 6
+is a pier), and the workspace says why in `order_set_because`. An arch's
+column is set the same way.
 
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the

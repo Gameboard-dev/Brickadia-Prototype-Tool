@@ -5734,6 +5734,18 @@ pier; a rectangle the band's width runs from the pier up to where the
 band's outer edge crosses the pier's outer side, found by stepping up
 that side, and fills it.
 
+**The report** (`report::analyse`) asks the plinths, imposts and columns
+as well as the arch's outline, so that it draws the columns and does not
+count their bricks as standing where the form has nothing; the user's
+report of an arch on Tuscan columns had no column in its drawing.
+
+**A column's axis** is under the middle of the foot across the arch and
+of the band through its depth; where one of those is a cell's middle and
+the other a lattice line (an arch 6 thick and 13 deep), it is moved half a
+cell outward along the arch, each foot the same way, since only about an
+axis of one kind both ways is a ring of cells its own image under a
+quarter turn.
+
 **A column** stands in place of the pier: the band is cut level at the
 springing, the same rectangle squares its end above, and a pillar of the
 chosen order (section 7.16) as thick as the arch is thin either way runs
@@ -5765,11 +5777,10 @@ laid by the method that suits its shape.
 
 | A slab of | How it is laid | Why |
 |---|---|---|
-| a turned moulding: a torus, a scotia, an echinus, a tapered plain shaft | `fit_lathe`, from its section (section 7.6) | rings joined by sloped pieces, where a cell-by-cell fit of a curved profile is a staircase |
-| an untapered round shaft | its disc pushed straight up, by `fit_planar` | `fit_lathe` holds a radius to whole cells beyond the least, half a cell about a cell's middle: a ring half a cell off all the way up, a tenth of a shaft 24 across |
+| a round part: a shaft, a torus, a scotia, an echinus, a neck, a cushion | stacked rings: each layer a disc (a cushion's, a square cut by a disc) at the part's reach at the layer's middle, to the nearest whole cell, and layers alike one ring, pushed straight up by `fit_planar` | `fit_lathe` laid sloped rings and corner pieces, which on a thin or middling column stood out in points (the user's "jagged protrusions", 2026-11-19); about an axis on a cell's middle one way and a lattice line the other it could not lay them at all, and they were fitted cell by cell. A ring is the same cells at every height and differs from the next by a whole cell all round, so a moulding too small for a cell is not built |
 | a box: a plinth, an abacus, a pilaster's shaft, a pedestal's die | its bricks exactly | |
 | a fluted shaft, a clustered pier's shaft | its plan pushed straight up, fitted cell by cell | each column of cells is then one shape all the way up and joined into one upright brick; `fit_planar` follows one continuous outline and pays for every turn back, and a fluted outline came out an octagon with no flutes |
-| a capital's leaves, scrolls and cushion, mouldings swept round a square | cell by cell, by `fit_volume` | |
+| a capital's leaves and scrolls | cell by cell, by `fit_volume`, then every brick standing alone in its layers taken out | a groove or a leaf's edge a cell from another part left single cells standing: nubs, no detail a player can read at that size |
 
 A fluted shaft does not taper. Fitted cell by cell against its smooth
 taper, the flutes' sides changed from ramps to cubes at a different height
@@ -5782,7 +5793,9 @@ straight up, each flute one upright run of bricks from bottom to top. The
 narrowing to the neck the capital starts from is all in the plain band
 above the flutes, a sixteenth of a diameter tall: a hollow curve in, as
 the classical apophyge is, so the capitals are as they were. A plain
-shaft still tapers, laid by `fit_lathe`, which has no flutes to break.
+round shaft is straight as well, and narrows to its neck in a fillet at
+the top: tapered by `fit_lathe`, its long slow slope was rings of every
+height with corner pieces standing out of them.
 
 **Proportions.** Heights are in lower diameters: Tuscan 7 and Greek Doric
 7 (Vitruvius IV.7.2 and IV.1.8), Roman Doric 8, Ionic 9 and Corinthian 10
@@ -5829,6 +5842,14 @@ was, and measuring took five times as long as laying. A slab fitted cell
 by cell is held to the mirror images its solid has (`spec::symmetrise`):
 `fit_volume`'s passes after the cells are chosen left a clustered pier's
 capital a cell different on one side.
+
+**A pillar too thin for its order** is set to the order it is built as,
+and the panel says why until its width or its order is changed (the
+user, 2026-11-19: a fallback "must actually set the correct column type
+it is on to avoid user confusion"); MCP tells it back as
+`order_set_because`. The orders too wide for the width are greyed in the
+list. An arch's column is set the same way, and to none (a plain pier)
+under 6 across.
 
 **Detail by size.** Under 6 across every order is a pier; Ionic and
 Corinthian need 12 and are Tuscan below it; a clustered pier 12, a

@@ -528,6 +528,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let unblended = state.unblended();
         // (whether this arch may stand on legs, asked of the form as it is built: see `brickloft_core::spec::legs_refused`)
         let legs_refused = (state.form == Menu::Arch).then(|| brickloft_core::spec::legs_refused(&state.full_spec())).flatten();
+        let fallback = state.fallback_note().map(str::to_string);
         let s = &mut state.spec;
         let is_curve = state.form.curve();
         match state.form {
@@ -562,7 +563,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                         s.rise = None;
                     }
                 }
-                arch_legs(ui, s, legs_refused);
+                arch_legs(ui, s, legs_refused, fallback.as_deref());
             }
             Menu::Arch => {
                 if s.points.len() == 3 {
@@ -1322,7 +1323,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// reach the floor the view draws, which the editor keeps them at (see
 /// `State::full_spec`). A hedge takes no plinth, impost or column, and a
 /// filled arch, a wall or a window, stands on piers.
-fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>) {
+fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, fallback: Option<&str>) {
     use brickloft_core::pillar::{Order, ORDERS};
     use brickloft_core::spec::{Legs, MOST_PLINTH};
     let mut on = s.legs.is_some();
@@ -1355,16 +1356,19 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
     let titled = |order: Option<Order>| order.map_or("None (a plain pier)", order_title);
     let names: Vec<&str> = std::iter::once(None).chain(ORDERS.iter().map(|o| Some(o.0))).map(titled).collect();
     let choices: Vec<Option<Order>> = std::iter::once(None).chain(ORDERS.iter().map(|o| Some(o.0))).collect();
+    let d = s.thick.min(s.depth as f64);
     helped(ui, help("arch_column"), |ui| {
         ComboBox::from_label("Column").selected_text(titled(legs.column)).show_ui(ui, |ui| {
             for n in in_order(&names, 1) {
-                ui.selectable_value(&mut legs.column, choices[n], names[n]);
+                // (one the arch is too thin for greyed, saying how thick it needs it: chosen, it would be built as another, see `brickloft_core::spec::settle_orders`)
+                let needs = choices[n].map_or(0.0, |o| brickloft_core::pillar::least(o).max(brickloft_core::spec::LEAST_COLUMN));
+                ui.add_enabled_ui(needs <= d, |ui| ui.selectable_value(&mut legs.column, choices[n], names[n])).inner.on_disabled_hover_text(format!("Needs the arch {needs} thick and deep."));
             }
         })
         .response
     });
-    if legs.column.is_some() && s.thick.min(s.depth as f64) < 6.0 {
-        told(ui.label("A column needs the arch 6 thick and deep: it stands on piers."), help("arch_column"));
+    if let Some(note) = fallback {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_column"));
     }
 }
 
@@ -1391,13 +1395,18 @@ fn order_title(order: brickloft_core::pillar::Order) -> &'static str {
 /// nothing would say it was.
 fn pillar(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::pillar::{note, Order, Pillar, MOST_COUNT, ORDERS, SPACING};
+    let fallback = state.fallback_note().map(str::to_string);
     let s = &mut state.spec;
     s.pillar = s.pillar.clamped();
     let titled = order_title;
+    let d = 2.0 * s.radius;
     helped(ui, help("pillar_order"), |ui| {
         ComboBox::from_label("Order").selected_text(titled(s.pillar.order)).show_ui(ui, |ui| {
             for n in in_order(&ORDERS.map(|(order, _)| titled(order)), 0) {
-                ui.selectable_value(&mut s.pillar.order, ORDERS[n].0, titled(ORDERS[n].0));
+                // (one too wide for the pillar greyed, saying how wide it needs it: chosen, it would be built as another, see `brickloft_core::pillar::settle`)
+                let order = ORDERS[n].0;
+                let fits = brickloft_core::pillar::least(order) <= d;
+                ui.add_enabled_ui(fits, |ui| ui.selectable_value(&mut s.pillar.order, order, titled(order))).inner.on_disabled_hover_text(format!("Needs {} across.", brickloft_core::pillar::least(order)));
             }
         })
         .response
@@ -1443,7 +1452,7 @@ fn pillar(ui: &mut Ui, state: &mut State, largest: f64) {
     if s.pillar.count > 1 {
         helped(ui, help("pillar_spacing"), |ui| ui.add(Slider::new(&mut s.pillar.spacing, SPACING.0..=SPACING.1).step_by(0.25).text("Spacing (diameters)")));
     }
-    if let Some(note) = note(&s.pillar, 2.0 * s.radius) {
+    if let Some(note) = note(&s.pillar, 2.0 * s.radius).or(fallback) {
         told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("pillar_thin"));
     }
 }

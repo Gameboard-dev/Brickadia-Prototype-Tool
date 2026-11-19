@@ -97,6 +97,33 @@ pub fn refused(spec: &Spec) -> Option<&'static str> {
     None
 }
 
+/// The thinnest an arch may be, through its thickness or its depth, to
+/// stand on columns: under it a column would be a post, which the plain
+/// pier already is.
+pub const LEAST_COLUMN: f64 = 6.0;
+
+/// An arch's column made the order it is built as, and why, where the
+/// arch is too thin for the order asked (see `pillar::settle`): a simpler
+/// order, or none, a plain pier, under [`LEAST_COLUMN`]. `None` where the
+/// column is built as asked, or there is none.
+pub fn settle(spec: &mut Spec) -> Option<String> {
+    let legs = asked(spec).filter(|_| !spec.fill && !spec.hedged())?;
+    let order = legs.column?;
+    let d = spec.thick.min(spec.depth as f64);
+    let size = format!("{} by {}", spec.thick, spec.depth);
+    let (built, note) = if d < LEAST_COLUMN {
+        (None, format!("A column needs the arch {LEAST_COLUMN} thick and deep; it is {size}, so it stands on plain piers."))
+    } else {
+        let built = crate::pillar::built_as(order, d);
+        if built == order {
+            return None;
+        }
+        (Some(built), format!("A {} column needs the arch {} thick and deep; it is {size}, so the column is {}.", crate::pillar::named(order), crate::pillar::least(order), crate::pillar::named(built)))
+    };
+    spec.legs = Some(Legs { column: built, ..legs });
+    Some(note)
+}
+
 /// The legs an arch is built with: its own, where it has them and may
 /// stand on them (see [`refused`]).
 pub(super) fn asked(spec: &Spec) -> Option<Legs> {
@@ -209,7 +236,7 @@ pub(super) fn stance(spec: &Spec, path: &[DVec3], axis: usize) -> Option<Stance>
     // or a window, and stands on piers.
     let d = (2.0 * half).min(spec.depth as f64);
     let tallest = feet.iter().filter(|f| f.standing).map(|f| f.spring - impost.0 as f64 - ground - plinth as f64).fold(f64::INFINITY, f64::min);
-    let column = legs.column.filter(|_| d >= 6.0 && !spec.fill && tallest >= 3.0).map(|order| (order, d));
+    let column = legs.column.filter(|_| d >= LEAST_COLUMN && !spec.fill && tallest >= 3.0).map(|order| (order, d));
     let w0 = path[0][axis].floor() as i32 - (spec.depth - 1) / 2;
     Some(Stance { axis, half, w0, depth: spec.depth, ground, plinth, impost, feet, column })
 }
@@ -284,9 +311,7 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
             add(block(stance, (u0 - out, u1 + out), (top - tall, top), (w0 - out, w1 + out), |u, _, w| pier && (u0..u1).contains(&u) && (w0..w1).contains(&w), max_ext), None, built);
         }
         if let Some((order, d)) = stance.column {
-            let middle = (foot.u, (w0 + w1) as f64 / 2.0);
-            let (ua, _) = plane_axes(stance.axis);
-            let axis = if ua == 0 { DVec2::new(middle.0, middle.1) } else { DVec2::new(middle.1, middle.0) };
+            let axis = column_axis(stance, foot);
             let lay = Lay { max_ext, wedges: spec.wedges, threads };
             if let Some(column) = Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay) {
                 add(column.bricks, None, built);
@@ -294,6 +319,89 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
         }
     }
     added
+}
+
+/// Where a column under `foot` stands, in the world's x and y: under the
+/// middle of the foot across the arch and of the band through its depth.
+///
+/// Where one of those middles is a cell's middle and the other a lattice
+/// line (a band an even number of cells thick on one an odd number deep,
+/// or the other way), the axis is moved half a cell outward along the
+/// arch, away from its middle, so that both are of a kind: each foot the
+/// same way, so that the arch is still its own mirror image. Only about
+/// such an axis is a ring of cells its own image under a quarter turn, and
+/// the base and capital were laid as rings (by `fit_lathe`, as they then
+/// were) only about one: about any other they were fitted cell by cell
+/// into points, and the user's arch 6 thick and 13 deep stood on columns
+/// "not fitted smoothly", with "jagged protrusions" (2026-11-19), where one
+/// 6 by 6 did not.
+fn column_axis(stance: &Stance, foot: &Foot) -> DVec2 {
+    let across = (stance.w0 as f64 + (stance.w0 + stance.depth) as f64) / 2.0;
+    let half_way = |v: f64| (v - v.floor() - 0.5).abs() < 0.25;
+    let middle = (stance.feet[0].u + stance.feet[1].u) / 2.0;
+    let u = if half_way(foot.u) != half_way(across) { foot.u + if foot.u < middle { -0.5 } else { 0.5 } } else { foot.u };
+    let (ua, _) = plane_axes(stance.axis);
+    if ua == 0 { DVec2::new(u, across) } else { DVec2::new(across, u) }
+}
+
+/// The parts of the legs beside the arch's outline, as a solid to ask
+/// where it is: the plinths and imposts as boxes, and the columns. The
+/// arch's own outline is the flat form; without these a report measured
+/// the plinths, imposts and columns as bricks where the form had nothing,
+/// and drew no column (the user's report of 2026-11-19).
+pub(crate) struct Parts {
+    boxes: Vec<(DVec3, DVec3)>,
+    columns: Vec<Model>,
+}
+
+impl Parts {
+    pub fn distance(&self, p: DVec3) -> f64 {
+        let boxed = self.boxes.iter().map(|(lo, hi)| {
+            let q = (*lo - p).max(p - *hi);
+            if q.max_element() > 0.0 { q.max(DVec3::ZERO).length() } else { q.max_element() }
+        });
+        self.columns.iter().map(|c| c.distance(p)).chain(boxed).fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// Where each standing foot's plinth and impost are, as boxes of whole
+/// cells in the world's axes, and its column's axis and height.
+fn places(stance: &Stance) -> Vec<(Option<([i32; 3], [i32; 3])>, Option<([i32; 3], [i32; 3])>, Option<(DVec2, i32, i32)>)> {
+    let m = stance.margin();
+    let (w0, w1) = (stance.w0, stance.w0 + stance.depth);
+    let ground = stance.ground as i32;
+    let corner = |lo: [i32; 3], hi: [i32; 3]| {
+        let (a, b) = (world(stance.axis, lo[0], lo[1], lo[2]), world(stance.axis, hi[0], hi[1], hi[2]));
+        ([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])))
+    };
+    stance
+        .feet
+        .iter()
+        .filter(|f| f.standing)
+        .map(|foot| {
+            let (u0, u1) = ((foot.u - stance.half).round() as i32, (foot.u + stance.half).round() as i32);
+            let plinth = (stance.plinth > 0).then(|| corner([u0 - m, ground, w0 - m], [u1 + m, ground + stance.plinth, w1 + m]));
+            let (tall, out) = stance.impost;
+            let top = foot.spring.round() as i32;
+            let impost = (tall > 0).then(|| corner([u0 - out, top - tall, w0 - out], [u1 + out, top, w1 + out]));
+            let column = stance.column.map(|_| (column_axis(stance, foot), ground + stance.plinth, top - tall));
+            (plinth, impost, column)
+        })
+        .collect()
+}
+
+/// The legs' parts beside the outline, as a solid (see [`Parts`]).
+pub(crate) fn parts(stance: &Stance) -> Parts {
+    let mut boxes = Vec::new();
+    let mut columns = Vec::new();
+    let as_f = |c: [i32; 3]| DVec3::from_array(c.map(|v| v as f64));
+    for (plinth, impost, column) in places(stance) {
+        boxes.extend(plinth.into_iter().chain(impost).map(|(lo, hi)| (as_f(lo), as_f(hi))));
+        if let (Some((axis, z0, z1)), Some((order, d))) = (column, stance.column) {
+            columns.extend(Model::column_form(order, false, d, axis, z0, z1));
+        }
+    }
+    Parts { boxes, columns }
 }
 
 #[cfg(test)]

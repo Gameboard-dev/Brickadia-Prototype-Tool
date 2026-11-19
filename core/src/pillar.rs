@@ -7,16 +7,14 @@
 //! capital, a pedestal under it and an entablature over it. Each slab is
 //! laid by the method that suits its shape:
 //!
-//! - **turned** (a torus, a plain shaft, an echinus) by `fit_lathe`, from
-//!   its section in (distance from the axis, height), as the Revolve form
-//!   is: rings joined by sloped pieces, where a cell-by-cell fit is a
-//!   staircase;
-//! - **a box** (a plinth, an abacus, a pilaster's shaft) as its bricks
-//!   exactly;
-//! - **a plan pushed straight up** (the clustered pier's shaft) by
-//!   `fit_planar`, with exact upright faces;
-//! - **anything else** (fluted, twisted or leafed parts, scrolls, mouldings
-//!   swept round a square) cell by cell by `fit_volume`.
+//! - **round** (a shaft, a torus, an echinus, a neck) as stacked rings,
+//!   each a disc pushed straight up by `fit_planar`, with exact upright
+//!   faces (see `turned`): the same cells at every height of a ring;
+//! - **a box** (a plinth, an abacus, a pilaster's shaft and mouldings) as
+//!   its bricks exactly;
+//! - **a fluted or lobed plan pushed straight up** cell by cell, each
+//!   column of cells one upright brick (see `upright`);
+//! - **anything else** (leaves, scrolls) cell by cell by `fit_volume`.
 //!
 //! No two slabs share a cell, so the bricks need no joining. The pillar's
 //! true form, against which it is measured, is the union of its slabs'
@@ -34,7 +32,6 @@
 //! tops of them all (the user, 2026-11-18). The pillars are identical, so
 //! one is laid and copied: a row of eight costs one pillar's fitting.
 
-use crate::fit_lathe::{fit_lathe, Lathe};
 use crate::fit_planar::{self, fit_planar};
 use crate::fit_volume::{self, fit_volume};
 use crate::par::Threads;
@@ -193,17 +190,45 @@ pub fn built_as(order: Order, d: f64) -> Order {
     }
 }
 
+/// How many cells across an order must be to be built as itself (see
+/// [`built_as`]).
+pub fn least(order: Order) -> f64 {
+    match order {
+        Order::Ionic | Order::Corinthian | Order::Clustered => 12.0,
+        Order::Cushion => 8.0,
+        Order::Pier => 0.0,
+        Order::Tuscan | Order::Doric => 6.0,
+    }
+}
+
+/// An order's name, as a sentence has it.
+pub fn named(order: Order) -> &'static str {
+    match order {
+        Order::Pier => "pier",
+        Order::Tuscan => "Tuscan",
+        Order::Doric => "Doric",
+        Order::Ionic => "Ionic",
+        Order::Corinthian => "Corinthian",
+        Order::Clustered => "clustered pier",
+        Order::Cushion => "cushion",
+    }
+}
+
 /// What the panel says of a pillar built as something simpler than asked,
 /// at a lower diameter of `d`; `None` where it is built as asked.
 pub fn note(pillar: &Pillar, d: f64) -> Option<String> {
     let built = built_as(pillar.order, d);
-    let name = |o: Order| ORDERS[o as usize].1;
-    let least = match pillar.order {
-        Order::Ionic | Order::Corinthian | Order::Clustered => 12,
-        Order::Cushion => 8,
-        _ => 6,
-    };
-    (built != pillar.order).then(|| format!("Under {least} across a {} pillar is built as {}.", name(pillar.order), name(built)))
+    (built != pillar.order).then(|| format!("A {} pillar needs {} across; this one is {}, so it is {}.", named(pillar.order), least(pillar.order).max(6.0), d, named(built)))
+}
+
+/// A pillar too thin for its order made the order it is built as, and
+/// why: the user ruled (2026-11-19) that a fallback "must actually set the
+/// correct column type it is on to avoid user confusion", with "a clear
+/// fallback message" saying why. `None` where it is built as asked.
+pub fn settle(pillar: &mut Pillar, d: f64) -> Option<String> {
+    let note = note(pillar, d)?;
+    pillar.order = built_as(pillar.order, d);
+    Some(note)
 }
 
 /// How many flutes a shaft of lower diameter `d` has: none below 16 or
@@ -250,13 +275,6 @@ type Solid2 = Arc<dyn Fn(DVec2) -> f64 + Send + Sync>;
 /// How one slab is shaped, and so how it is laid.
 #[derive(Clone)]
 enum Shape {
-    /// Turned about `axis`: `section` in (distance from the axis, height).
-    Turned { axis: DVec2, section: Arc<Fill>, far: f64 },
-    /// Swept round a rectangle about `axis`, `core` its half sides:
-    /// `section` in (how far outside the rectangle, height), the distance
-    /// outside taken as the larger of the two, so that the corners are
-    /// mitred.
-    Swept { axis: DVec2, core: DVec2, section: Arc<Fill> },
     /// A box, `lo` to `hi` in the plane: its bricks exactly.
     Block { lo: [i32; 2], hi: [i32; 2] },
     /// A plan pushed straight up.
@@ -297,8 +315,6 @@ impl Slab {
     fn distance(&self, p: DVec3) -> f64 {
         let held = (self.z0 as f64 - p.z).max(p.z - self.z1 as f64);
         let d = match &self.shape {
-            Shape::Turned { axis, section, .. } => section.eval(DVec2::new(p.truncate().distance(*axis), p.z)),
-            Shape::Swept { axis, core, section } => section.eval(DVec2::new(outward(p.truncate() - *axis, *core), p.z)),
             Shape::Block { lo, hi } => {
                 let q = DVec2::new((lo[0] as f64 - p.x).max(p.x - hi[0] as f64), (lo[1] as f64 - p.y).max(p.y - hi[1] as f64));
                 if q.x > 0.0 || q.y > 0.0 { q.max(DVec2::ZERO).length() } else { q.max_element() }
@@ -314,8 +330,7 @@ impl Slab {
     ///
     /// Each slab is measured as it is laid, against its own solid in its
     /// own box: by the fitter that laid it where that fitter measures (cell
-    /// by cell, an outline pushed up), exactly for a box, and a turned part
-    /// against its section spun round. Measured whole afterwards, as a
+    /// by cell, an outline pushed up), and exactly for a box. Measured whole afterwards, as a
     /// pyramid is, the pillar's every sample asked each of its slabs where
     /// it was, and the measuring took five times as long as the laying: a
     /// second for an Ionic pillar 24 across on a pedestal. A colonnade's
@@ -331,19 +346,6 @@ impl Slab {
             (fit.bricks, fit.solid, fit.error)
         };
         let (bricks, solid, error) = match &self.shape {
-            Shape::Turned { axis, section, far } => {
-                let at = |out: f64, up: f64| section.eval(DVec2::new(out, up));
-                // (both ways `fit_lathe` knows, the first that can be laid out: see `spec::fit`, which measures both; a slab is a few cells tall and the two differ little)
-                let laid = [false, true].into_iter().find_map(|short_sides| {
-                    let lathe = Lathe { axis: *axis, section: &at, far: *far, low: self.z0 as f64, high: self.z1 as f64, brick_cost: 0.0, short_sides, max_ext: lay.max_ext, threads: lay.threads };
-                    fit_lathe(&lathe)
-                });
-                let field = crate::sdf::Field::Revolve { axis: *axis, region: crate::sdf::Region::Fill((**section).clone()) };
-                match laid.filter(|_| lay.wedges).map(|bricks| (crate::spec::measure_field(field, min, max, &bricks, lay.threads), bricks)) {
-                    Some((Ok((solid, error)), bricks)) => (bricks, solid, error),
-                    _ => cell_by_cell(),
-                }
-            }
             Shape::Block { lo, hi } => {
                 let volume = ((hi[0] - lo[0]) * (hi[1] - lo[1]) * (self.z1 - self.z0)) as f64;
                 (boxes([lo[0], lo[1], self.z0], [hi[0], hi[1], self.z1], lay.max_ext), volume, 0.0)
@@ -365,13 +367,68 @@ impl Slab {
                 let tall = (self.z1 - self.z0) as f64;
                 (bricks, fit.solid * tall, fit.error * tall)
             }
-            Shape::Swept { .. } | Shape::Shaped { .. } => cell_by_cell(),
+            Shape::Shaped { .. } => {
+                let (mut bricks, solid, mut error) = cell_by_cell();
+                error += drop_lone(&mut bricks);
+                (bricks, solid, error)
+            }
         };
         let shades = match &self.shape {
             Shape::Shaped { detail: Some(detail), .. } => bricks.iter().map(|b| if detail(middle(b)) <= 0.25 { DETAIL } else { self.shade }).collect(),
             _ => vec![self.shade; bricks.len()],
         };
         (bricks, shades, solid, error)
+    }
+}
+
+/// Take out every brick one cell across that stands alone in each layer it
+/// is in, no other brick beside it, and return the volume taken out, which
+/// is then wrong by at most as much.
+///
+/// The user asked (2026-11-19) for columns with no "small/random
+/// protrusions out of it", at thin and middling widths above all. A
+/// capital's scrolls and leaves are fitted cell by cell, and where a
+/// groove or a leaf's edge ran a cell from another part a single cell was
+/// left standing in its layer with nothing beside it: a nub. A cell alone
+/// in its layer is no detail a player can read at that size, and is taken
+/// out rather than kept.
+fn drop_lone(bricks: &mut Vec<CellBrick>) -> f64 {
+    // (each cell a brick holds the middle of: a sloped brick's corner cells it leaves are not beside anything)
+    let middles = |b: &CellBrick| -> Vec<[i32; 3]> {
+        let Some(info) = crate::shapes::shape_info(b.mask) else { return Vec::new() };
+        let mut cells = Vec::new();
+        for x in 0..b.ext[0] {
+            for y in 0..b.ext[1] {
+                for z in 0..b.ext[2] {
+                    let u = |i: i32, k: usize| (i as f64 + 0.5) / b.ext[k] as f64;
+                    if crate::shapes::inside_shape(info, u(x, 0), u(y, 1), u(z, 2)) {
+                        cells.push([b.min[0] + x, b.min[1] + y, b.min[2] + z]);
+                    }
+                }
+            }
+        }
+        cells
+    };
+    let mut taken = 0.0;
+    // (again, until none is left: a cell taken out may leave the one beside it alone)
+    loop {
+        let held: std::collections::HashSet<[i32; 3]> = bricks.iter().flat_map(middles).collect();
+        // (a brick none of whose cells' middles it holds, a ramp whose slope runs through them, stands out of nothing and is kept)
+        let lone = |b: &CellBrick| {
+            let cells = middles(b);
+            !cells.is_empty() && cells.iter().all(|c| [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().all(|d| !held.contains(&[c[0] + d[0], c[1] + d[1], c[2]])))
+        };
+        let before = bricks.len();
+        bricks.retain(|b| {
+            let out = lone(b);
+            if out {
+                taken += b.volume();
+            }
+            !out
+        });
+        if bricks.len() == before {
+            return taken;
+        }
     }
 }
 
@@ -489,25 +546,57 @@ impl Section {
         poly.dedup_by(|a, b| a.distance(*b) < 1e-9);
         Fill::new(poly)
     }
-
-    fn reach(&self) -> f64 {
-        self.points.iter().map(|p| p.x).fold(0.0, f64::max)
-    }
 }
 
-/// A turned slab `z0..z1` about `axis`, or swept round a square of half
-/// side `core` where the pillar is `square`; its section a reach from the
-/// axis in both cases (the swept part's less `core`).
-fn turned(z0: i32, z1: i32, axis: DVec2, shade: u8, square: bool, build: impl Fn(&mut Section)) -> Slab {
+/// A turned part `z0..z1` about `axis` (or swept round a square, where the
+/// pillar is `square`), its section a reach from the axis at each height,
+/// laid as stacked rings: each layer of cells a disc (or a square) at the
+/// section's reach at the layer's middle, to the nearest whole cell, and
+/// layers of one reach one ring, its disc pushed straight up.
+///
+/// Turned by `fit_lathe`, a moulding was sloped rings and corner pieces,
+/// and on a thin or a middling column they stood out of it in points: the
+/// user found the round orders "not fitted smoothly", with "jagged
+/// protrusions" and "small/random protrusions", where the square pier and
+/// the clustered pier were not (2026-11-19). A ring is the same cells at
+/// every height, as round about its axis as the lattice allows, and two
+/// rings differ by a whole cell all the way round, so a moulding too small
+/// for a cell (a fillet on a thin column) is not built at all, rather than
+/// drawn as nubs.
+fn turned(z0: i32, z1: i32, axis: DVec2, shade: u8, square: bool, build: impl Fn(&mut Section)) -> Vec<Slab> {
     let mut section = Section::from(z0 as f64);
     build(&mut section);
-    let reach = section.reach();
-    if square {
-        // the same section round a square: the reach from the axis taken along the nearer of x and y, which mitres the corners
-        Slab::new(z0, z1, axis, reach, shade, Shape::Swept { axis, core: DVec2::ZERO, section: Arc::new(section.closed(-1.0)) })
-    } else {
-        Slab::new(z0, z1, axis, reach, shade, Shape::Turned { axis, section: Arc::new(section.closed(0.0)), far: reach + 1.0 })
+    let points = &section.points;
+    // the reach at height `z`: the section's at the last place it is at `z` or below, between its points
+    let reach = |z: f64| {
+        let mut r = points.first().map_or(0.0, |p| p.x);
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if a.y <= z && z <= b.y {
+                r = if b.y - a.y > 1e-9 { a.x + (b.x - a.x) * (z - a.y) / (b.y - a.y) } else { b.x };
+            }
+        }
+        r
+    };
+    let mut rings: Vec<(i32, i32, f64)> = Vec::new();
+    for z in z0..z1 {
+        let r = reach(z as f64 + 0.5).round().max(0.5);
+        match rings.last_mut() {
+            Some(last) if last.2 == r => last.1 = z + 1,
+            _ => rings.push((z, z + 1, r)),
+        }
     }
+    rings.into_iter().map(|(a, b, r)| ring(axis, a, b, r, square, shade)).collect()
+}
+
+/// One ring of a turned part: a disc of radius `r` about `axis` pushed
+/// straight up from `z0` to `z1`, or a square of half side `r`.
+fn ring(axis: DVec2, z0: i32, z1: i32, r: f64, square: bool, shade: u8) -> Slab {
+    if square {
+        return block(z0, z1, axis, r, shade);
+    }
+    let plan: Solid2 = Arc::new(move |p: DVec2| p.distance(axis) - r);
+    Slab::new(z0, z1, axis, r, shade, Shape::Prism { plan })
 }
 
 /// A square block `z0..z1` of half side about `half` round `axis`.
@@ -519,6 +608,16 @@ fn block(z0: i32, z1: i32, axis: DVec2, half: f64, shade: u8) -> Slab {
 /// A slab of any solid, reaching `reach` from `axis`.
 fn shaped(z0: i32, z1: i32, axis: DVec2, reach: f64, shade: u8, solid: Solid3, detail: Option<Solid3>) -> Slab {
     Slab::new(z0, z1, axis, reach, shade, Shape::Shaped { solid, detail })
+}
+
+/// The plain band at the top of a round shaft, `z0..z1`, at the radius of
+/// the neck its capital starts from: a fillet where the classical shaft
+/// narrows in a hollow (the apophyge). A disc pushed straight up, as the
+/// shaft is. Turned as a hollow curve it was two cells of sloped rings and
+/// corner pieces, which on a thin shaft stood out of it in points.
+fn neck_fillet(axis: DVec2, z0: i32, z1: i32, neck: f64) -> Slab {
+    let plan: Solid2 = Arc::new(move |p: DVec2| p.distance(axis) - neck);
+    Slab::new(z0, z1, axis, neck, SHAFT, Shape::Prism { plan })
 }
 
 /// A fluted plan pushed straight up, fitted cell by cell. Every cell of a
@@ -633,7 +732,9 @@ impl Model {
         let order = built_as(pillar.order, d);
         let column = Column::new(&pillar, order, d, pillar.square && Pillar::squares(order));
         let widest = column.widest().max(if pedestal > 0 { column.pedestal_half() } else { 0.0 });
-        let first = DVec2::new(foot.x, foot.y);
+        // (on a cell's middle both ways or a lattice line both ways: where it is one and the other, half a cell on along y, since only about such an axis is a ring of cells its own image under a quarter turn)
+        let half_way = |v: f64| (v - v.floor() - 0.5).abs() < 0.25;
+        let first = DVec2::new(foot.x, foot.y + if half_way(foot.x) != half_way(foot.y) { 0.5 } else { 0.0 });
         let mut pitch = ((1.0 + pillar.spacing) * d).round() as i32;
         pitch = pitch.max((2.0 * widest).ceil() as i32);
         // (an even pitch for an even count, so that every axis is where the middle one would be, a half cell off or not)
@@ -662,6 +763,19 @@ impl Model {
     /// `axis`, from `z0` to `z1`, with no pedestal or entablature (see
     /// `spec::legs`). `None` where it is too short to be a column.
     pub fn column(order: Order, square: bool, d: f64, axis: DVec2, z0: i32, z1: i32, lay: Lay) -> Option<Model> {
+        Some(Model::laid(Model::column_slabs(order, square, d, axis, z0, z1)?, Vec::new(), 0, 1, axis.x, lay))
+    }
+
+    /// [`Model::column`]'s form alone, with no bricks: to ask where it is
+    /// (see `spec::Probe`), without laying it again.
+    pub fn column_form(order: Order, square: bool, d: f64, axis: DVec2, z0: i32, z1: i32) -> Option<Model> {
+        let repeated = Model::column_slabs(order, square, d, axis, z0, z1)?;
+        let lo = repeated.iter().fold(DVec3::MAX, |a, s| a.min(DVec3::new(s.lo[0] as f64, s.lo[1] as f64, s.z0 as f64)));
+        let hi = repeated.iter().fold(DVec3::MIN, |a, s| a.max(DVec3::new(s.hi[0] as f64, s.hi[1] as f64, s.z1 as f64)));
+        Some(Model { bricks: Vec::new(), shades: Vec::new(), solid: 0.0, error: 0.0, repeated, once: Vec::new(), pitch: 0, count: 1, x0: axis.x, lo, hi })
+    }
+
+    fn column_slabs(order: Order, square: bool, d: f64, axis: DVec2, z0: i32, z1: i32) -> Option<Vec<Slab>> {
         if z1 - z0 < 3 {
             return None;
         }
@@ -670,7 +784,7 @@ impl Model {
         let column = Column::new(&pillar, order, d, square && Pillar::squares(order));
         let mut repeated = Vec::new();
         column.stack(axis, z0, z1 - z0, &mut repeated);
-        Some(Model::laid(repeated, Vec::new(), 0, 1, axis.x, lay))
+        Some(repeated)
     }
 
     fn laid(repeated: Vec<Slab>, once: Vec<Slab>, pitch: i32, count: i32, x0: f64, lay: Lay) -> Model {
@@ -872,7 +986,7 @@ impl Column {
                 slabs.push(block(z0, z0 + c, axis, plinth, BASE));
                 if z0 + c < z1 {
                     let top = lattice_half(axis, plinth);
-                    slabs.push(turned(z0 + c, z1, axis, BASE, self.square, |s| {
+                    slabs.extend(turned(z0 + c, z1, axis, BASE, self.square, |s| {
                         s.slope((h - c) as f64, top, r0);
                     }));
                 }
@@ -882,7 +996,7 @@ impl Column {
                 slabs.push(block(z0, z0 + p, axis, plinth, BASE));
                 if z0 + p < z1 {
                     let t = ((h - p) as f64 / 2.0).min(room);
-                    slabs.push(turned(z0 + p, z1, axis, BASE, self.square, |s| {
+                    slabs.extend(turned(z0 + p, z1, axis, BASE, self.square, |s| {
                         s.curve((h - p) as f64, |u| r0 + t * (1.0 - (2.0 * u - 1.0).powi(2)).sqrt());
                     }));
                 }
@@ -896,7 +1010,7 @@ impl Column {
                     let upper = rest - lower - scotia;
                     let t1 = (lower / 2.0).min(room).max(0.5);
                     let t2 = (upper / 2.0).min(0.7 * t1).max(0.5);
-                    slabs.push(turned(z0 + p, z1, axis, BASE, self.square, |s| {
+                    slabs.extend(turned(z0 + p, z1, axis, BASE, self.square, |s| {
                         s.curve(lower, |u| r0 + t1 * (1.0 - (2.0 * u - 1.0).powi(2)).sqrt())
                             .curve(scotia, |u| r0 + 0.5 * t2 - 0.5 * t2 * (PI * u).sin())
                             .curve(upper, |u| r0 + t2 * (1.0 - (2.0 * u - 1.0).powi(2)).sqrt());
@@ -922,21 +1036,27 @@ impl Column {
                     } else {
                         self.fluted_pilaster(axis, z0, z1, half, slabs);
                     }
-                } else if n == 0 && self.r1 == r0 {
-                    // An untapered shaft is a disc pushed straight up, its
-                    // upright face exact. Turned, its radius would be held
-                    // to whole cells beyond the least `fit_lathe` lays
-                    // (half a cell about a cell's middle): a ring half a
-                    // cell off all the way up, a tenth of a shaft 24
-                    // across wrong where this is none.
-                    let plan: Solid2 = Arc::new(move |p: DVec2| p.distance(axis) - r0);
-                    slabs.push(Slab::new(z0, z1, axis, r0, SHAFT, Shape::Prism { plan }));
                 } else if n == 0 {
-                    // straight for its lower third, then narrowing straight to the top (architecture.md §1.1: the taper shows at brick scale and the swell of entasis does not)
-                    slabs.push(turned(z0, z1, axis, SHAFT, false, |s| {
-                        let third = (h / 3.0).round();
-                        s.flat(third, r0).slope(h - third, r0, self.r1);
-                    }));
+                    // A round shaft is a disc pushed straight up, its upright
+                    // face exact, whatever its order: one straight piece from
+                    // its base to its neck. A tapered shaft was turned by
+                    // `fit_lathe`, and a slow taper over a tall shaft was
+                    // long sloped rings of every height with corner pieces
+                    // standing out of them: the user found the round orders
+                    // "not fitted smoothly", with "jagged protrusions"
+                    // (2026-11-19), and the pier and the clustered pier,
+                    // pushed straight up, were not. The narrowing to the neck
+                    // the capital starts from is a fillet at the top, as a
+                    // fluted shaft's is (see `fluted`).
+                    let end = ((self.d / 16.0).round().max(1.0) as i32).min(h as i32 / 4);
+                    let neck = self.r1;
+                    let narrows = neck < r0 - 0.25 && end > 0;
+                    let top = if narrows { z1 - end } else { z1 };
+                    let plan: Solid2 = Arc::new(move |p: DVec2| p.distance(axis) - r0);
+                    slabs.push(Slab::new(z0, top, axis, r0, SHAFT, Shape::Prism { plan }));
+                    if narrows {
+                        slabs.push(neck_fillet(axis, top, z1, neck));
+                    }
                 } else {
                     self.fluted(axis, z0, z1, n, slabs);
                 }
@@ -960,8 +1080,8 @@ impl Column {
     /// steps' flutes out of line from one to the next: "It should just be
     /// one vertical segment" (2026-11-18). The narrowing to the neck the
     /// capital starts from is then all in the plain band at the top, a
-    /// hollow curve in as the classical apophyge is, which the capital the
-    /// user approved sits on unchanged.
+    /// fillet at the neck's radius (see [`neck_fillet`]), which the capital
+    /// the user approved sits on unchanged.
     fn fluted(&self, axis: DVec2, z0: i32, z1: i32, n: usize, slabs: &mut Vec<Slab>) {
         let (r, neck, h) = (self.r0, self.r1, z1 - z0);
         let doric = self.order == Order::Doric;
@@ -990,10 +1110,7 @@ impl Column {
         }
         slabs.push(Slab::new(z0 + end, z1 - end, axis, r, SHAFT, upright(fluted)));
         if end > 0 && neck < r - 0.25 {
-            // (a quarter hollow, upright at the shaft and level at the neck)
-            slabs.push(turned(z1 - end, z1, axis, SHAFT, false, |s| {
-                s.curve(end as f64, |u| neck + (r - neck) * (1.0 - (1.0 - (1.0 - u).powi(2)).sqrt()));
-            }));
+            slabs.push(neck_fillet(axis, z1 - end, z1, neck));
         } else if end > 0 {
             slabs.push(Slab::new(z1 - end, z1, axis, r, SHAFT, Shape::Prism { plan: disc }));
         }
@@ -1054,7 +1171,7 @@ impl Column {
                 let c = (h / 2).max(1);
                 let top = lattice_half(axis, self.abacus_half());
                 if z0 + c < z1 {
-                    slabs.push(turned(z0, z1 - c, axis, CAPITAL, square, |s| {
+                    slabs.extend(turned(z0, z1 - c, axis, CAPITAL, square, |s| {
                         s.slope((h - c) as f64, r0, top);
                     }));
                 }
@@ -1067,7 +1184,7 @@ impl Column {
                 let top = (lattice_half(axis, self.abacus_half()) - 0.5).max(r1);
                 let bead = (d / 24.0).round().max(1.0);
                 let lower = z1 - abacus;
-                slabs.push(turned(z0, lower, axis, CAPITAL, square, |s| {
+                slabs.extend(turned(z0, lower, axis, CAPITAL, square, |s| {
                     let ring = 1.0_f64.min(neck as f64);
                     s.flat(ring, r1 + bead).flat(neck as f64 - ring, r1).curve((lower - z0 - neck) as f64, |u| r1 + (top - r1) * (1.0 - (1.0 - u).powi(2)).sqrt());
                 }));
@@ -1081,7 +1198,7 @@ impl Column {
                 let rings = ((d / 12.0) as i32).clamp(1, 3);
                 let ringed = (2 * rings - 1).min((lower - z0) / 3);
                 let top = (lattice_half(axis, self.abacus_half()) - 0.5).max(neck);
-                slabs.push(turned(z0, lower, axis, CAPITAL, square, |s| {
+                slabs.extend(turned(z0, lower, axis, CAPITAL, square, |s| {
                     for k in 0..ringed {
                         s.flat(1.0, if k % 2 == 0 { neck + 1.0 } else { neck });
                     }
@@ -1104,12 +1221,26 @@ impl Column {
                 let k = (z1 - abacus - z0) as f64;
                 let half = lattice_half(axis, 1.15 * r0 + 0.5);
                 let sphere = r0.hypot(k);
-                let at = DVec3::new(axis.x, axis.y, z0 as f64);
-                let solid: Solid3 = Arc::new(move |p: DVec3| {
-                    let q = p - at;
-                    in_box(q, DVec3::new(-half, -half, 0.0), DVec3::new(half, half, k)).max(q.distance(DVec3::new(0.0, 0.0, k)) - sphere)
-                });
-                slabs.push(shaped(z0, z1 - abacus, axis, half * std::f64::consts::SQRT_2, CAPITAL, solid, None));
+                // In rings, as a turned part is (see `turned`): each layer the
+                // square cut by the sphere's circle at the layer's middle, the
+                // circle's radius to the nearest whole cell, and layers alike
+                // one ring.
+                let mut rings: Vec<(i32, i32, f64)> = Vec::new();
+                for z in z0..z1 - abacus {
+                    let below = k - (z - z0) as f64 - 0.5;
+                    let r = (sphere * sphere - below * below).max(0.0).sqrt().round();
+                    match rings.last_mut() {
+                        Some(last) if last.2 == r => last.1 = z + 1,
+                        _ => rings.push((z, z + 1, r)),
+                    }
+                }
+                for (a, b, r) in rings {
+                    let plan: Solid2 = Arc::new(move |p: DVec2| {
+                        let q = p - axis;
+                        (q.x.abs().max(q.y.abs()) - half).max(q.length() - r)
+                    });
+                    slabs.push(Slab::new(a, b, axis, half * std::f64::consts::SQRT_2, CAPITAL, Shape::Prism { plan }));
+                }
                 slabs.push(block(z1 - abacus, z1, axis, half + 1.0, CAPITAL));
             }
             Order::Clustered => {
@@ -1303,13 +1434,13 @@ impl Column {
         let chamfer = (m as i32).min((h - 2 * band) / 4).max(0);
         slabs.push(block(z0, z0 + band, axis, die + m, PEDESTAL));
         if chamfer > 0 {
-            slabs.push(turned(z0 + band, z0 + band + chamfer, axis, PEDESTAL, true, |s| {
+            slabs.extend(turned(z0 + band, z0 + band + chamfer, axis, PEDESTAL, true, |s| {
                 s.slope(chamfer as f64, die + m, die);
             }));
         }
         slabs.push(block(z0 + band + chamfer, z1 - band - chamfer, axis, die, PEDESTAL));
         if chamfer > 0 {
-            slabs.push(turned(z1 - band - chamfer, z1 - band, axis, PEDESTAL, true, |s| {
+            slabs.extend(turned(z1 - band - chamfer, z1 - band, axis, PEDESTAL, true, |s| {
                 s.slope(chamfer as f64, die, die + m);
             }));
         }
