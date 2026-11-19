@@ -1629,7 +1629,6 @@ fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
         Kind::PricklyPear => "Prickly pear",
         Kind::Agave => "Agave",
         Kind::Aloe => "Aloe",
-        Kind::Echeveria => "Echeveria",
         Kind::FlyAgaric => "Fly agaric",
         Kind::Porcini => "Porcini",
         Kind::Chanterelle => "Chanterelle",
@@ -1716,6 +1715,8 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         state.scene += 1;
     }
     let s = &mut state.spec;
+    // (first of the plant's own settings, since it moves the ones under it)
+    plant_size(ui, s, largest);
     let mut height = s.rise.unwrap_or(Tree::usual_size(kind).0);
     if helped(ui, help("tree_height"), |ui| ui.add(Slider::new(&mut height, Tree::least_height(kind)..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Height"))).changed() {
         s.rise = Some(height);
@@ -1736,7 +1737,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Pine | Kind::Oak | Kind::Beech | Kind::Boxwood | Kind::Hydrangea | Kind::Petunia | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Cypress | Kind::Yucca | Kind::Cherry => "Spread",
         Kind::Saguaro => "How far its arms reach",
         Kind::OrganPipe | Kind::Candelabra | Kind::PricklyPear | Kind::Vine => "Spread",
-        Kind::Barrel | Kind::Agave | Kind::Aloe | Kind::Echeveria => "Half its width",
+        Kind::Barrel | Kind::Agave | Kind::Aloe => "Half its width",
         Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => "How widely they spread",
         Kind::Bracket => "How far a shelf reaches",
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
@@ -1793,7 +1794,6 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::PricklyPear => ("Pad size", "Pads", "Sprawl"),
         Kind::Agave => ("Leaf width", "Leaves", "Recurve of the leaves"),
         Kind::Aloe => ("Leaf width", "Leaves", "Spread of the leaves"),
-        Kind::Echeveria => ("Offsets", "Leaves", "How open"),
         // (no stage: each mushroom of a troop has its own, see `tree::fungus`; and the porcini's net is gone, too fine to see)
         Kind::FlyAgaric => ("Warts", "How many", ""),
         Kind::Porcini => ("", "How many", ""),
@@ -1865,7 +1865,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Saguaro | Kind::PricklyPear => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Flowers and fruit"));
         }
-        Kind::OrganPipe | Kind::Barrel | Kind::Echeveria => {
+        Kind::OrganPipe | Kind::Barrel => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower"));
         }
         Kind::Candelabra => {
@@ -1916,6 +1916,65 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     seed_row(ui, &mut s.tree.seed, help("tree_seed"));
 }
 
+/// The Size slider at the top of a plant's settings: the whole plant
+/// made larger or smaller at once, every length it has rewritten in step
+/// (Height, Spread or Width and Depth, a hedge's line, a trellis's slats),
+/// so the sliders under it show the new values. Ratios and counts are
+/// left alone. See `brickloft_core::tree::size` for why it is no hidden
+/// multiplier, as the user decided (2026-11-19).
+///
+/// It reads as a percentage of the height the kind starts at: 100% is
+/// the plant as it was first made, 200% twice that, whatever Width or
+/// Spread has been set to beside it. Two other designs were weighed. A
+/// slider that sat at 100% and sprang back after each drag shows a number
+/// that means nothing once it is let go. The plant's height in
+/// microbricks is what the Height slider under it shows already, and two
+/// sliders of one number would read as one setting twice.
+///
+/// A drag scales from the plant as it was when the drag began, kept in
+/// egui's memory for the drag's length, so the values do not creep by
+/// rounding frame on frame, and one held at its limit comes back as the
+/// drag returns. A setting held at its limit is said under it, for as
+/// long as the plant is as that change left it: the slider itself shows
+/// the size built, since it is read from the height.
+fn plant_size(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, largest: f64) {
+    use brickloft_core::tree::{resized, size_of, Held};
+    let id = ui.make_persistent_id("plant_size");
+    let mut size = size_of(s);
+    let response = helped(ui, help("tree_size"), |ui| ui.add(Slider::new(&mut size, 5.0..=1000.0).logarithmic(true).max_decimals(0).suffix("%").clamping(egui::SliderClamping::Never).text("Size")));
+    let began: Option<brickloft_core::spec::Spec> = ui.data(|d| d.get_temp(id));
+    if !response.dragged() && began.is_some() {
+        ui.data_mut(|d| d.remove::<brickloft_core::spec::Spec>(id));
+    }
+    if response.changed() && size.is_finite() && size > 0.0 {
+        // (from the plant as the drag found it, or as it is for a number typed)
+        let from = match began.filter(|b| response.dragged() && b.tree.kind == s.tree.kind) {
+            Some(from) => from,
+            None => {
+                if response.dragged() {
+                    ui.data_mut(|d| d.insert_temp(id, s.clone()));
+                }
+                s.clone()
+            }
+        };
+        let (made, held) = resized(&from, size / size_of(&from), largest);
+        (s.rise, s.radius, s.stretch, s.tree.pot.slats) = (made.rise, made.radius, made.stretch, made.tree.pot.slats);
+        s.points = made.points;
+        ui.data_mut(|d| d.insert_temp(id.with("held"), (held, s.rise, s.radius)));
+    }
+    // what the last change of Size held at a limit, said while the plant is as it left it
+    let held: Option<(Vec<Held>, Option<f64>, f64)> = ui.data(|d| d.get_temp(id.with("held")));
+    for h in held.filter(|(_, rise, radius)| (*rise, *radius) == (s.rise, s.radius)).map_or(Vec::new(), |h| h.0) {
+        told(ui.label(size_held(&h)), help("tree_size"));
+    }
+}
+
+/// What the panel says of a setting the Size slider held at its limit.
+fn size_held(h: &brickloft_core::tree::Held) -> String {
+    let (limit, why) = if h.least { ("least", "") } else if h.sliders { ("most", ", as far as Sliders go up to") } else { ("most", "") };
+    format!("{} stayed at its {limit}, {}{why}, so the plant is no longer in its own proportions.", h.setting, h.at)
+}
+
 /// The kind a change to `category` chooses: the one last used in it
 /// (`last` holds the kinds chosen, the latest last), or the first of its
 /// list, which is alphabetical.
@@ -1952,12 +2011,30 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
     if helped(ui, help("pot_width"), |ui| ui.add(Slider::new(&mut wide, 2.0..=largest.max(2.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text(across))).changed() {
         s.stretch.x = wide / (2.0 * s.radius);
     }
+    // (a box too small for its kind is built as something plainer, which is said: see `brickloft_core::tree::too_small`)
+    let sides = [(2.0 * s.radius * s.stretch.x).round(), (2.0 * s.radius).round(), s.rise.unwrap_or(brickloft_core::tree::Tree::usual_size(kind).0).round()];
+    if let Some(why) = brickloft_core::tree::too_small(kind, sides) {
+        told(ui.label(why), help("pot_width"));
+    }
+    // (what is built: each setting left to the seed as the seed picks it, shown beside Random)
+    let built = s.tree.pot.picked(kind, s.tree.seed, s.wedges);
     let p = &mut s.tree.pot;
-    // a drop-down of `names`, the first the seed's pick, setting `value` to its place
-    let listed = |ui: &mut Ui, label: &str, about: &str, names: &[&str], value: &mut i32| {
+    // A drop-down of `names`, the first the seed's pick, setting `value`
+    // to its place. Random shows what the seed picked beside it ("Random:
+    // Diamond"), so the list says what was built: it said Random alone,
+    // and Another, which changes the pick, seemed to change nothing in it.
+    // A choice that is built as another (a diamond lattice with sloped
+    // bricks off) shows the one built, and a line under it says why.
+    let listed = |ui: &mut Ui, label: &str, about: &str, names: &[&str], value: &mut i32, built: i32| {
         let mut at = (*value).clamp(0, names.len() as i32 - 1) as usize;
+        let built = (1..names.len() as i32).contains(&built).then_some(built as usize);
+        let shown = match built {
+            Some(b) if at == 0 => format!("{}: {}", names[0], names[b]),
+            Some(b) => names[b].to_string(),
+            None => names[at].to_string(),
+        };
         helped(ui, about, |ui| {
-            ComboBox::from_label(label).selected_text(names[at]).show_ui(ui, |ui| {
+            ComboBox::from_label(label).selected_text(shown).show_ui(ui, |ui| {
                 for n in in_order(names, 0) {
                     ui.selectable_value(&mut at, n, names[n]);
                 }
@@ -1967,19 +2044,23 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
         *value = at as i32;
     };
     if kind == Kind::Trellis {
-        listed(ui, "Lattice", help("pot_lattice"), &["Random", "Square", "Diamond", "Arched"], &mut p.lattice);
-        helped(ui, help("pot_slats"), |ui| ui.add(Slider::new(&mut p.slats, 0..=MOST_SLATS).text("Microbricks between slats")));
+        listed(ui, "Lattice", help("pot_lattice"), &["Random", "Square", "Diamond", "Arched"], &mut p.lattice, built.lattice);
+        // (a diamond lattice is laid in sloped bricks: with them off it is built square, which the list shows, and this says why; the choice is kept for when they are on)
+        if p.lattice == 2 && built.lattice == 1 {
+            told(ui.label("A diamond lattice is laid in sloped bricks, and Use ramps and corner pieces is off: it is built square."), help("pot_lattice"));
+        }
+        helped(ui, help("pot_slats"), |ui| ui.add(Slider::new(&mut p.slats, 0..=MOST_SLATS).custom_formatter(|n, _| if n == 0.0 { "as its width has it".into() } else { format!("{n}") }).text("Microbricks between slats")));
         let climbers: Vec<&str> = std::iter::once("Random").chain(CLIMBERS).collect();
-        listed(ui, "Climber", help("pot_climber"), &climbers, &mut p.climber);
+        listed(ui, "Climber", help("pot_climber"), &climbers, &mut p.climber, built.climber);
         helped(ui, help("pot_cover"), |ui| ui.add(Slider::new(&mut p.cover, 0..=100).suffix("%").text("Coverage")));
     } else {
         if kind == Kind::Potted {
-            listed(ui, "Pot", help("pot_shape"), &["Random", "Terracotta", "Glazed", "Square planter", "Tall planter"], &mut p.shape);
+            listed(ui, "Pot", help("pot_shape"), &["Random", "Terracotta", "Glazed", "Square planter", "Tall planter"], &mut p.shape, built.shape);
         }
         // (None, a bare pot, is kept as `BARE` and listed after Random: one place past the plants)
         let plants: Vec<&str> = ["Random"].into_iter().chain(PLANTS.iter().map(|p| p.1)).chain(["None"]).collect();
         let mut at = if p.plant == BARE { plants.len() as i32 - 1 } else { p.plant };
-        listed(ui, "Plant", help("pot_plant"), &plants, &mut at);
+        listed(ui, "Plant", help("pot_plant"), &plants, &mut at, built.plant);
         p.plant = if at == plants.len() as i32 - 1 { BARE } else { at };
         if kind != Kind::Basket {
             helped(ui, help("pot_height"), |ui| ui.add(Slider::new(&mut p.height, 0..=MOST_POT_HEIGHT).text("Pot height, in tenths of the whole")));
@@ -1987,7 +2068,30 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     // (see `brz::stuff_of`)
     helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
+    let seed_before = s.tree.seed;
     seed_row(ui, &mut s.tree.seed, help("tree_seed"));
+    if kind == Kind::Trellis && s.tree.seed != seed_before {
+        another_trellis(state);
+    }
+}
+
+/// A trellis of the seed it has just been given, by Another or typed:
+/// its own settings as the seed gives them (see
+/// `brickloft_core::tree::Pot::another_trellis`), and its colours too,
+/// unless they are the player's own, as furniture's go with its seed.
+/// The lists and sliders read the settings each frame, so they show the
+/// new trellis at once. Its colours are any of the pots' named sets, and
+/// not only the one the last seed picked as furniture's are, because a
+/// trellis starts in the first set and not in its seed's.
+fn another_trellis(state: &mut State) {
+    let s = &mut state.spec;
+    s.tree.pot = s.tree.pot.another_trellis(s.tree.seed);
+    let sets = crate::paint::palettes("trellis");
+    let named = state.paint.mode == Mode::Pattern && sets.iter().any(|set| state.paint.colours == *set);
+    if let (true, Some(piece)) = (named, s.tree.pot.furniture(s.tree.kind, s.tree.seed, s.tube)) {
+        state.paint.colours = crate::paint::furniture_paint(&piece);
+        state.scene += 1;
+    }
 }
 
 /// The controls of a lawn: its colours, its blades, its water and ground,
@@ -2503,7 +2607,7 @@ mod tests {
         let fungi: Vec<&str> = Category::Fungi.kinds().map(plant_title).collect();
         let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
         assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
-        assert_eq!(Category::Succulent.kinds().count(), 9, "the nine the user chose, the yucca among them");
+        assert_eq!(Category::Succulent.kinds().count(), 8, "the nine the user chose, the yucca among them, less the echeveria (2026-11-19)");
         assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent), kind_in(&[], Category::Fungi)), (Kind::Beech, Kind::Boxwood, Kind::Agave, Kind::Bracket));
         assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Tree), Kind::Willow);
         assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Flower), Kind::Daisy);
@@ -2514,7 +2618,7 @@ mod tests {
         // (the names were lists in the order of the core's enums: the same names, now by kind)
         use brickloft_core::tree::KINDS;
         let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
-        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Echeveria", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine"]);
+        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine"]);
         assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
     }
 

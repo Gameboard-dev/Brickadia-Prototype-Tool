@@ -295,7 +295,7 @@ was before colours had an alpha (see
 [features.md](features.md#transparency)).
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`; the cacti and succulents `saguaro`, `organpipe`, `barrel`, `candelabra`, `pricklypear`, `agave`, `aloe` and `echeveria`; the fungi `flyagaric`, `porcini`, `chanterelle` and `bracket`; or `vine`, the climbing vine.
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`; the cacti and succulents `saguaro`, `organpipe`, `barrel`, `candelabra`, `pricklypear`, `agave` and `aloe`; the fungi `flyagaric`, `porcini`, `chanterelle` and `bracket`; or `vine`, the climbing vine.
 Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
@@ -384,8 +384,9 @@ troop of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
 post. A word that is no group or way of climbing is refused, naming
 those there are. The fungi `mushroom`, `parasol`, `inkcap`, `puffball`
 and `morel`, taken out on 2026-11-19, are refused with the kind to send
-instead (`porcini`, or `chanterelle` for a morel); a save naming one
-still opens, with that kind in its place. A daisy, daffodil, tulip, peony, petunia or bed sent a
+instead (`porcini`, or `chanterelle` for a morel), and so is the
+succulent `echeveria`, taken out the same day (send `aloe`); a save
+naming one still opens, with that kind in its place. A daisy, daffodil, tulip, peony, petunia or bed sent a
 `rise` under 20, or a sunflower under 32, is built as small flowers, as
 the user builds them.
 
@@ -399,7 +400,10 @@ fills a box standing on its one point: `radius` is half its depth,
 height. It builds the same bricks it did as furniture in the same box,
 but for a hanging basket in a box wider than deep, whose bowl is now as
 wide each way as its box (an oval) where it was as wide as the narrower
-side (2026-11-19).
+side, and for the plant in it, which keeps within its container's
+footprint (the pot, the bowl, or its own length of a window box's
+trough) and reaches no more than 2 microbricks past it, where it had the
+whole box (both 2026-11-19).
 Its `pot` setting holds what the furniture's own values held:
 
 | Value | Meaning |
@@ -412,9 +416,15 @@ Its `pot` setting holds what the furniture's own values held:
 | `climber` | 0 for the seed's; 1 ivy, 2 clematis, 3 rose, 4 wisteria, 5 none |
 | `cover` | how much of a trellis its climber covers, 0 to 100 |
 
+The panel's **Size** slider and a trellis's **Another**, which rewrite
+these settings, are the panel's alone: a client sends the values they
+come to. To make a plant twice the size, send its `rise` and `radius`
+doubled (a hedge's or reeds' `points` twice as far from their middle one,
+a trellis's `slats` doubled); counts and percentages stay as they are.
+
 `tube` true lets the leaves be walked through in the game. A potted
-plant is about 1,300 bricks and builds in about 90 ms; a window box of
-four plants takes about 1.2 s.
+plant is 200 to 600 bricks and builds in about 30 ms; a window box of
+four plants takes about 0.3 s.
 
 `furniture` names the kind first. Five values follow the bookcase's ten:
 

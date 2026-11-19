@@ -1,6 +1,8 @@
 //! Cacti and succulents: the nine kinds the user chose of the thirteen in
 //! docs/plan/plants.md Part 2 (2026-11-18), the yucca among them, and the
 //! yucca and aloe grown up on trunks into a Joshua tree and a quiver tree.
+//! The echeveria was one of the nine, and was taken out on 2026-11-19: its
+//! spoon leaves did not show in microbricks (see `tree::RETIRED`).
 //!
 //! Four builders cover them, each kept to what tells the plant from the
 //! others at the sizes the editor builds (plants.md 2.1.1):
@@ -8,8 +10,8 @@
 //! - a **ribbed stem** ([`ribbed`]) for the saguaro, the organ pipe, the
 //!   barrel and the candelabra's branches;
 //! - **pads**, flattened balls at angles, for the prickly pear;
-//! - **rosettes** of leaves set a golden angle apart for the agave, the aloe
-//!   and the echeveria, as the yucca's are;
+//! - **rosettes** of leaves set a golden angle apart for the agave and the
+//!   aloe, as the yucca's are;
 //! - **trunks that fork** under rosettes, for the yucca and aloe with their
 //!   Trunk setting.
 //!
@@ -671,67 +673,6 @@ pub(super) fn aloe(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
             let at = heart.lerp(top, 0.6 + 0.4 * t) + DVec3::new(way.cos(), way.sin(), 0.0) * (r + 1.0);
             g.blob(at - DVec3::Z * 0.8, DVec3::new(0.9, 0.9, 1.7), if t > 0.75 { LEAF_LIGHT } else { STAR }, false);
         }
-    }
-}
-
-/// An echeveria, or a houseleek in its colour set: a tight low rosette of
-/// short fleshy spoon leaves, the outer lying nearly flat and the inner
-/// standing up, with small rosettes on short runners round it as fullness
-/// rises ("hen and chicks", plants.md 2.1.2), and an arching stalk of small
-/// bells in flower.
-/// https://plants.ces.ncsu.edu/plants/echeveria/
-pub(super) fn echeveria(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    let (offsets, open) = (tree.fullness as f64 / 100.0, tree.bend as f64 / 100.0);
-    let chicks = (offsets * 8.0).round() as usize;
-    let mother = if chicks > 0 { spread * 0.68 } else { spread };
-    g.limb_record(vec![DVec3::ZERO, DVec3::Z], vec![1.0, 1.0], None, 0);
-    spoons(g, DVec3::ZERO, tree.count.max(6) as usize, height.min(mother * 1.2), mother, open);
-    let turn = g.between(0.0, TAU);
-    for k in 0..chicks {
-        let way = turn + k as f64 * GOLDEN_ANGLE;
-        let out = DVec3::new(way.cos(), way.sin(), 0.0);
-        let size = mother * g.between(0.25, 0.4);
-        let at = out * (mother * 0.85 + size * 0.9).min(spread - size);
-        g.cone(out * mother * 0.5 + DVec3::Z * 0.6, at + DVec3::Z * 0.6, 0.6, 0.6, LEAF_DARK);
-        spoons(g, at, ((tree.count as f64) * 0.4).max(6.0) as usize, size * 0.9, size, open);
-    }
-    if tree.extras {
-        let way = turn + 1.0;
-        let out = DVec3::new(way.cos(), way.sin(), 0.0);
-        let rise = (height * 1.6).max(mother * 1.2);
-        let points = [DVec3::Z * height * 0.4, out * mother * 0.3 + DVec3::Z * rise * 0.8, out * mother * 0.75 + DVec3::Z * rise, out * mother * 1.05 + DVec3::Z * rise * 0.85];
-        let line = smooth(&points, 3);
-        for w in line.windows(2) {
-            g.cone(w[0], w[1], 0.7, 0.6, LIMB);
-        }
-        for p in line.iter().skip(line.len() / 2) {
-            g.blob(*p - DVec3::Z * 0.9, DVec3::new(0.9, 0.9, 1.2), STAR, false);
-        }
-    }
-}
-
-/// One echeveria rosette at `foot`: `leaves` spoon leaves, each a
-/// flattened ball tipped with a point, packed by the golden angle.
-fn spoons(g: &mut Grown, foot: DVec3, leaves: usize, tall: f64, spread: f64, open: f64) {
-    let turn = g.between(0.0, TAU);
-    let heart = foot + DVec3::Z * (tall * 0.35).max(1.0);
-    g.blob(heart - DVec3::Z * tall * 0.15, DVec3::new(spread * 0.3, spread * 0.3, tall * 0.3), LEAF_LIGHT, false);
-    for n in 0..leaves {
-        let age = (n as f64 + 0.5) / leaves as f64;
-        let way = turn + n as f64 * GOLDEN_ANGLE;
-        let out = DVec3::new(way.cos(), way.sin(), 0.0);
-        // upright in the middle, nearly flat at the outside
-        let polar = 0.25 + (1.05 + 0.4 * open) * age.powf(0.7);
-        let along = DVec3::Z * polar.cos() + out * polar.sin();
-        let long = spread * (0.3 + 0.7 * age) * 0.62;
-        let flat = along.cross(DVec3::Z.cross(out)).normalize_or_zero();
-        let side = DVec3::Z.cross(out).normalize();
-        let middle = heart + out * spread * 0.05 * age + along * long * 0.55;
-        let thick = (long * 0.16).clamp(0.9, 2.0);
-        disc(g, middle, along, side, DVec3::new(long * 0.55, long * 0.32, thick), if n % 2 == 0 { LEAF } else { LEAF_LIGHT });
-        // the point, a little up off the spoon's end
-        let tip = middle + along * long * 0.55;
-        g.cone(tip - along * 0.3, tip + along * (long * 0.1).max(0.6) - flat * 0.2, 0.6, 0.45, LEAF_DARK);
     }
 }
 

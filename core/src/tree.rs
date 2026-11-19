@@ -55,15 +55,19 @@ pub use bloom::{Bloom, Flower, FLOWERS, MOST_TILT};
 mod over;
 pub use over::{Over, PROUD};
 mod potted;
-pub use potted::{usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
+pub use potted::{least_box, too_small, usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
 mod succulent;
 mod fungus;
 pub use fungus::OLD_GROUPS;
 mod small;
 mod vine;
 pub use vine::{Climb, CLIMBS};
+mod size;
+pub use size::{resized, size_of, Held};
 #[cfg(test)]
 mod tests_new_kinds;
+#[cfg(test)]
+mod tests_sized;
 
 /// The golden angle, in radians: the turn between one leaf and the next
 /// that never lines two leaves up, so each has the most light (Vogel 1979).
@@ -121,7 +125,8 @@ pub enum Kind {
     /// a trellis in a planter, with a climber
     Trellis,
     // The cacti and succulents (docs/plan/plants.md Part 2): the nine the
-    // user chose of the thirteen (2026-11-18), the yucca among them above.
+    // user chose of the thirteen (2026-11-18), the yucca among them above,
+    // less the echeveria, taken out on 2026-11-19 (see [`RETIRED`]).
     /// a saguaro: one ribbed column with upturned arms
     Saguaro,
     /// an organ pipe cactus: many ribbed stems from the ground
@@ -136,8 +141,6 @@ pub enum Kind {
     Agave,
     /// an aloe: a rosette of narrower fleshy leaves
     Aloe,
-    /// an echeveria or houseleek: a tight low rosette with offsets
-    Echeveria,
     // The fungi (Part 3): the four the user kept on seeing them in the
     // editor (2026-11-19). The field mushroom, morel, parasol, puffball and
     // shaggy ink cap were taken out then (see [`RETIRED`]).
@@ -250,7 +253,7 @@ const SMALL_LEAST: f64 = 6.0;
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 40] = {
+pub const PLANTS: [Plant; 39] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -317,7 +320,7 @@ pub const PLANTS: [Plant; 40] = {
         // (an agave is half again as wide as it is tall; an aloe about as wide)
         row(Kind::Agave, "agave", Succulent, (50, 30, 40), (8, 60), (40.0, 32.0), 34, false, Plain(succulent::agave)),
         row(Kind::Aloe, "aloe", Succulent, (40, 20, 30), (8, 40), (30.0, 18.0), 35, false, Plain(succulent::aloe)),
-        Plant { least_height: 6.0, ..row(Kind::Echeveria, "echeveria", Succulent, (30, 40, 40), (12, 80), (10.0, 12.0), 36, false, Plain(succulent::echeveria)) },
+        // (no kind has 36, which the echeveria had: see `RETIRED`)
         // The fungi, about their real size beside a player 25 tall, a
         // microbrick being about 7 cm (see `fungus`): 6 to 8 tall, ankle to
         // shin, with caps 3 to 7 across. plants.md 3.2 had them 12 to 40
@@ -343,7 +346,16 @@ pub const PLANTS: [Plant; 40] = {
 /// and aesthetically pleasing structure for in-game placement". A save
 /// that names one still opens, with a mushroom in its place; a client
 /// asking for one over MCP is refused with what to send instead.
-pub const RETIRED: [(Kind, &str); 5] = [(Kind::Porcini, "mushroom"), (Kind::Porcini, "parasol"), (Kind::Porcini, "inkcap"), (Kind::Porcini, "puffball"), (Kind::Chanterelle, "morel")];
+///
+/// The echeveria went the same day, because "they don't show up well in
+/// microbrick form": its spoon leaves are a few cells long, and its tight
+/// rosette a lump. It is read as the aloe and not the agave: the aloe is
+/// the nearer plant, a rosette of fleshy leaves of a pot plant's size
+/// (30 tall where the agave is 40, and the echeveria 10), and one of its
+/// sets of colours, the zebra haworthia, is the small rosette an
+/// echeveria's owner would choose next. The agave is a large garden
+/// plant of broad toothed grey leaves.
+pub const RETIRED: [(Kind, &str); 6] = [(Kind::Porcini, "mushroom"), (Kind::Porcini, "parasol"), (Kind::Porcini, "inkcap"), (Kind::Porcini, "puffball"), (Kind::Chanterelle, "morel"), (Kind::Aloe, "echeveria")];
 
 /// [`KINDS`] and then [`RETIRED`]: the words a save's kind is read by. A
 /// kind is written by its first word here, which is its own.
@@ -359,8 +371,8 @@ pub const READ_KINDS: [(Kind, &str); 45] = {
 
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 40] = {
-    let mut kinds = [(Kind::Pine, ""); 40];
+pub const KINDS: [(Kind, &str); 39] = {
+    let mut kinds = [(Kind::Pine, ""); 39];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -602,7 +614,7 @@ enum Shape {
     /// An ellipsoid at any angle: `turn` takes a point into its own frame,
     /// where it is a `Blob` of radii `1 / inv`. Turning changes no length,
     /// so its value is Blob's, never more than the distance. A prickly
-    /// pear's pad, an echeveria's leaf and a bracket's shelf lie at angles
+    /// pear's pad, a vine's leaf and a bracket's shelf lie at angles
     /// a Blob, square to the grid, cannot take (plants.md 2.2). A quaternion
     /// and not a matrix: four numbers where nine would make every part
     /// larger, and parts are read millions of times a fit.
@@ -977,6 +989,13 @@ impl Model {
     /// its pot makes it. A pot's plant is grown at the size its pot has
     /// room for, a tulip in a small pot under 20 cells, and was built as a
     /// tulip is before the small flowers came; it is kept so.
+    ///
+    /// Built small was tried when the plants were first sized to their
+    /// pots (2026-11-19), and was worse: a small flower's head is two
+    /// cells on a stem one cell thick, and in a pot of brown stems it was
+    /// sticks with a dot on each. Sized by its flowers, with its leaves
+    /// let hang over the rim (see `pots::grow`), the plant has room
+    /// enough to be built whole.
     pub(crate) fn in_pot(tree: &Tree, base: DVec3, height: f64, spread: f64) -> Model {
         Model::grown(tree, base, height, spread, &[Lay::straight(spread * HEDGE_LENGTH)], None, false)
     }
@@ -1156,6 +1175,15 @@ impl Model {
     /// The box the tree fills.
     pub fn bounds(&self) -> (DVec3, DVec3) {
         (self.lo, self.hi)
+    }
+
+    /// The box round its flowers and fruit: every part that is not wood
+    /// or leaf. `None` for a plant with none, a box ball or a palm. A
+    /// plant in a pot is sized by these, and its leaves may hang over the
+    /// rim (see `furniture::pots::grow`).
+    pub(crate) fn flower_bounds(&self) -> Option<(DVec3, DVec3)> {
+        let flowers = self.parts.iter().filter(|p| ![TRUNK, LIMB, LEAF, LEAF_DARK, LEAF_LIGHT].contains(&p.shade));
+        flowers.map(|p| p.shape.bounds()).reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
     }
 
     /// How many parts the tree is the union of.

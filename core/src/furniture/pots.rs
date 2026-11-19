@@ -49,6 +49,20 @@ pub const PLANTS: [(Plant, &str); 11] = [
 /// The tallest a plant in a pot is grown, in cells, however tall its box is.
 pub const MOST_PLANT: f64 = 120.0;
 
+#[cfg(test)]
+thread_local! {
+    /// The most a plant grown on this thread reached past where it may
+    /// (its flowers past its container's footprint, its leaves past the
+    /// overhang) before it was cut, in cells (see [`grow`]); a test sets
+    /// it to 0 before a build and reads it after.
+    pub(crate) static PAST: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+/// How far past its container's footprint a plant may reach, in cells:
+/// a leaf over the rim, as a real pot plant has, and not a flower beside
+/// the pot (see [`grow`]).
+pub const OVERHANG: i32 = 2;
+
 /// The plant setting (`Furniture::second`) of a pot with nothing in it: a
 /// bare pot, basket or window box, which the Plant form's Potted category
 /// offers as its plant "None" (the user, 2026-11-18). Not a place in
@@ -74,28 +88,53 @@ fn plant_of(r: &Room) -> Option<Plant> {
     Some(match r.f.second {
         BARE => return None,
         n if n >= 1 && n as usize <= PLANTS.len() => PLANTS[n as usize - 1].0,
-        // (a basket or a window box is given what trails or flowers, and a pot anything)
-        _ => {
-            let from: &[Plant] = match r.f.kind {
-                Kind::Basket => &[Plant::Petunia, Plant::Petunia, Plant::Daisy, Plant::Hydrangea],
-                Kind::WindowBox => &[Plant::Petunia, Plant::Tulip, Plant::Daffodil, Plant::Daisy, Plant::Boxwood],
-                _ => &[Plant::Yucca, Plant::Boxwood, Plant::Hydrangea, Plant::Peony, Plant::Tulip, Plant::Daffodil, Plant::Cypress, Plant::Palm, Plant::Cherry],
-            };
-            from[((r.set.more * from.len() as f64) as usize).min(from.len() - 1)]
-        }
+        _ => seed_plant(r.f.kind, r.set.more),
     })
+}
+
+/// The plant a seed picks for a piece of `kind` whose plant is left to it,
+/// from its set's `more` (see `Set`). One function for the piece and for
+/// the panel, which shows the pick beside Random (`tree::Pot::picked`).
+pub(crate) fn seed_plant(kind: Kind, more: f64) -> Plant {
+    // (a basket or a window box is given what trails or flowers, and a pot anything)
+    let from: &[Plant] = match kind {
+        Kind::Basket => &[Plant::Petunia, Plant::Petunia, Plant::Daisy, Plant::Hydrangea],
+        Kind::WindowBox => &[Plant::Petunia, Plant::Tulip, Plant::Daffodil, Plant::Daisy, Plant::Boxwood],
+        _ => &[Plant::Yucca, Plant::Boxwood, Plant::Hydrangea, Plant::Peony, Plant::Tulip, Plant::Daffodil, Plant::Cypress, Plant::Palm, Plant::Cherry],
+    };
+    from[((more * from.len() as f64) as usize).min(from.len() - 1)]
+}
+
+/// The pot a seed picks for a potted plant whose pot is left to it:
+/// terracotta most often, as it is in most gardens.
+pub(crate) fn seed_pot(more: f64) -> i32 {
+    [1, 1, 2, 3, 4][((more * 5.0) as usize).min(4)]
 }
 
 /// A plant grown with its foot at `foot`, as large as fits within
 /// `lo..hi`, fitted to bricks that keep out of everything laid so far
-/// and inside that box, and added to the piece.
+/// and inside that box, and added to the piece. Across, `lo..hi` is the
+/// container's own footprint: the pot, the bowl, or the plant's length
+/// of the trough. Up, it is the room above the soil.
 ///
 /// A plant keeps its own proportions: it is grown at the height there is
 /// room for, with its spread in the proportion its kind starts at, and
-/// if that is wider than the box it is grown again smaller. Stretched to
-/// fill the box instead, a tulip in a wide pot had a cup as wide as the
-/// pot. What still reaches past the box (a frond, a trailing stem) is cut
-/// off at its side, so the piece is never larger than it says.
+/// if that is wider than the footprint it is grown again smaller, until
+/// it fits. Stretched to fill the box instead, a tulip in a wide pot had
+/// a cup as wide as the pot. What still reaches past the footprint (a
+/// frond, a trailing stem, the tip of a leaf) is cut off [`OVERHANG`]
+/// cells past it, so a few leaves hang over the rim and no flower stands
+/// out beside the pot.
+///
+/// The plant was sized to the piece's whole box until 2026-11-19, which
+/// is two thirds again as wide as the pot (see `potted`) and the whole
+/// depth of a window box where its trough is seven tenths of it: tulips
+/// and daffodils, whose clumps are wide for their height, stood out past
+/// the pot and over the front of the trough, and the user found them
+/// "too big for the window box pot". Sizing to the footprint is what a
+/// gardener does, a plant chosen for its pot; a wider pot was the other
+/// way, and would have changed every pot's proportions to mend the
+/// plants in a few.
 ///
 /// It gives way to the pot: wherever a brick of the pot is, the plant is
 /// not, as grass gives way to what stands in it. The pot was laid first
@@ -116,14 +155,45 @@ pub(super) fn grow(r: &mut Room, plant: Plant, foot: DVec3, lo: [i32; 3], hi: [i
     let (tall, spread) = Tree::usual_size(plant);
     let mut scale = room.z / tall;
     let mut grown = Grown::in_pot(&tree, foot, tall * scale, spread * scale);
-    // how far it reaches from its foot, against how far it may
-    let (low, top) = grown.bounds();
-    let reach = DVec3::new((foot.x - low.x).max(top.x - foot.x), (foot.y - low.y).max(top.y - foot.y), top.z - foot.z);
-    let fits = (room.x / reach.x).min(room.y / reach.y).min(room.z / reach.z);
-    // (grown again only where it was well over: a leaf's width past the side is cut off instead)
-    if fits < 0.9 {
-        scale *= fits.max(0.2);
+    // Grown again smaller until it fits, within a twentieth: its flowers
+    // within the footprint, and the whole of it, leaves and all, within
+    // [`OVERHANG`] past it. Once is not always enough, because a plant
+    // has parts of a least size that do not shrink with it (a stem a cell
+    // or two thick, a plant 12 tall at the least: see `Model::in_pot`),
+    // and a clump's flowers stand a head apart however small they are: a
+    // hanging basket's 26 petunias are 26 heads across at any size. So
+    // where growing smaller no longer brings it nearer, it is grown with
+    // fewer, in the share of the room it has. Fewer before smaller was the
+    // other way round, and was not taken: a pot that has room for the
+    // whole plant smaller should show the whole plant. Eight tries is more
+    // than any kind has needed; past them the cut below holds it.
+    let from = |(low, top): (DVec3, DVec3)| DVec3::new((foot.x - low.x).max(top.x - foot.x), (foot.y - low.y).max(top.y - foot.y), top.z - foot.z);
+    // how far its flowers (or, with none, all of it) and all of it reach from its foot
+    let reach = |grown: &Grown| (from(grown.flower_bounds().unwrap_or(grown.bounds())), from(grown.bounds()));
+    let leaves = room + DVec3::new(OVERHANG as f64, OVERHANG as f64, 0.0);
+    let mut was = 0.0;
+    for _ in 0..8 {
+        let (flowers, all) = reach(&grown);
+        let fits = (room / flowers).min_element().min((leaves / all).min_element());
+        if fits >= 0.95 {
+            break;
+        }
+        let least = Tree::count_range(plant).0;
+        if fits <= was * 1.05 && tree.count > least {
+            // (no nearer than the last smaller one: fewer, as many as the room across has a share of)
+            tree.count = ((tree.count as f64 * fits * fits).floor() as i32).clamp(least, tree.count - 1);
+        } else {
+            scale *= fits.max(0.2);
+        }
+        was = fits;
         grown = Grown::in_pot(&tree, foot, tall * scale, spread * scale);
+    }
+    // (for the test that a plant is sized to its pot, and not only cut to it: how far past the footprint its flowers reach, and past the overhang its leaves)
+    #[cfg(test)]
+    {
+        let (flowers, all) = reach(&grown);
+        let past = (flowers - room).max(all - leaves);
+        PAST.with(|most| most.set(most.get().max(past.x).max(past.y)));
     }
     // the pot as it is now: its bricks' boxes, which the plant keeps out of
     let pot: Vec<(DVec3, DVec3)> = r.lay.bricks.iter().map(|b| (DVec3::new(b.min[0] as f64, b.min[1] as f64, b.min[2] as f64), DVec3::new((b.min[0] + b.ext[0]) as f64, (b.min[1] + b.ext[1]) as f64, (b.min[2] + b.ext[2]) as f64))).collect();
@@ -131,6 +201,9 @@ pub(super) fn grow(r: &mut Room, plant: Plant, foot: DVec3, lo: [i32; 3], hi: [i
         let q = (p - (lo + hi) / 2.0).abs() - (hi - lo) / 2.0;
         q.max(DVec3::ZERO).length() + q.max_element().min(0.0)
     };
+    // (the footprint and the overhang past it, never past the piece's own box)
+    let lo = [(lo[0] - OVERHANG).max(r.lo[0]), (lo[1] - OVERHANG).max(r.lo[1]), lo[2]];
+    let hi = [(hi[0] + OVERHANG).min(r.hi[0]), (hi[1] + OVERHANG).min(r.hi[1]), hi[2]];
     let (box_lo, box_hi) = (DVec3::new(lo[0] as f64, lo[1] as f64, lo[2] as f64), DVec3::new(hi[0] as f64, hi[1] as f64, hi[2] as f64));
     let field = |p: DVec3| {
         let mut d = grown.eval(p).max(outside(p, box_lo, box_hi));
@@ -226,8 +299,7 @@ pub(super) fn potted(r: &mut Room) {
     }
     let shape = match r.f.choice {
         n @ 1..=4 => n,
-        // (the seed's pot, terracotta most often, as it is in most gardens)
-        _ => [1, 1, 2, 3, 4][((r.set.more * 5.0) as usize).min(4)],
+        _ => seed_pot(r.set.more),
     };
     // The pot: a third of the height (a tall planter nearly half), or as many tenths as asked; and six tenths of the width, since a plant is wider than its pot.
     let tall = if r.f.count > 0 { share(h, r.f.count as f64 / 10.0, 2, h - 2) } else { share(h, if shape == 4 { 0.45 } else { 0.3 }, 2, h - 2) };
@@ -235,7 +307,7 @@ pub(super) fn potted(r: &mut Room) {
     let (x, y) = (centred(lo[0], hi[0], wide), centred(lo[1], hi[1], wide));
     let soil = pot(r, [x.0, y.0, lo[2]], [x.1, y.1, lo[2] + tall], shape);
     if let Some(plant) = plant_of(r) {
-        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, soil as f64 - 1.0), lo, hi);
+        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, soil as f64 - 1.0), [x.0, y.0, lo[2]], [x.1, y.1, hi[2]]);
     }
 }
 
@@ -274,7 +346,7 @@ pub(super) fn basket(r: &mut Room) {
     let hook = centred(lo[0], hi[0], 1);
     r.block([hook.0, mid.0, hi[2] - 1], [hook.1, mid.1, hi[2]], RIM);
     if let Some(plant) = plant_of(r) {
-        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64 - 1.0), lo, [hi[0], hi[1], hi[2] - 2]);
+        grow(r, plant, DVec3::new((x.0 + x.1) as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64 - 1.0), [x.0, y.0, lo[2]], [x.1, y.1, hi[2] - 2]);
     }
 }
 
@@ -297,7 +369,7 @@ pub(super) fn window_box(r: &mut Room) {
     for each in super::shared(w, n, false) {
         // (each from numbers of its own, or they would be the one plant several times)
         r.f.seed = r.f.seed.wrapping_add(0x9E37_79B9);
-        grow(r, plant, DVec3::new(at as f64 + each as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64), [at, lo[1], lo[2]], [at + each, hi[1], hi[2]]);
+        grow(r, plant, DVec3::new(at as f64 + each as f64 / 2.0, (y.0 + y.1) as f64 / 2.0, top as f64), [at, y.0, lo[2]], [at + each, y.1, hi[2]]);
         at += each;
     }
 }

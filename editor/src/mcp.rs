@@ -769,7 +769,9 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
         if key == "tree" {
             let first = value.split(',').next().unwrap_or("").trim();
             if let Some((kind, _)) = brickloft_core::tree::RETIRED.iter().find(|r| r.1 == first) {
-                return Err(format!("tree: `{first}` was taken out on 2026-11-19; send `{}` instead (the fungi are flyagaric, porcini, chanterelle and bracket)", kind.plant().word));
+                // (with the kinds kept beside it, so a client can choose another of them)
+                let kept: Vec<&str> = kind.plant().category.kinds().map(|k| k.plant().word).collect();
+                return Err(format!("tree: `{first}` was taken out on 2026-11-19; send `{}` instead (the {} kept are {})", kind.plant().word, kind.plant().category.title().to_lowercase(), kept.join(", ")));
             }
         }
         text += &format!("{key} = {value}\n");
@@ -2044,7 +2046,7 @@ mod tests {
         let refused = apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "ring" } }), || 0.0).unwrap_err();
         assert!(refused.contains("taken out") && refused.contains("count"), "{refused}");
         // a kind taken out (2026-11-19) is refused, naming the kind to send instead
-        for (old, now) in [(json!("mushroom,3"), "porcini"), (json!(["morel", 2]), "chanterelle")] {
+        for (old, now) in [(json!("mushroom,3"), "porcini"), (json!(["morel", 2]), "chanterelle"), (json!("echeveria,4"), "aloe")] {
             let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": old } }), || 0.0).unwrap_err();
             assert!(refused.contains("taken out") && refused.contains(&format!("`{now}`")), "{refused}");
         }

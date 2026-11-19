@@ -927,6 +927,18 @@ Every tree has a **Height** and a **Spread** (a palm's is its **Frond
 length**), which the dot at its top and the dot at its side set too. Three
 more settings mean something different for each kind.
 
+**Size**, at the top of every plant's settings, makes the whole plant
+larger or smaller at once. It reads as a percentage of the height its kind
+starts at, so a new plant is at 100%. Moving it rewrites every length the
+plant has in step: its height, its spread (a plant in a pot's width and
+depth), the line a hedge or reeds lie along, and a trellis's microbricks
+between slats. Each of those sliders then shows its new value, and a save
+holds them as it always did, with no size of its own. Counts and the
+settings in percent stay as they are, so the plant keeps its proportions.
+A drag scales from the plant as the drag found it. A setting that reaches
+its own least or most stays there, and a line under Size says which and
+that the plant's proportions changed.
+
 | Kind | A number | How full, 0 to 100% | How bent, 0 to 100% | Extras |
 |---|---|---|---|---|
 | Pine | **Tiers of boughs**, 4 to 40 | **Fullness**: more boughs, wider sprays | **Droop** of the boughs | **A star and baubles** |
@@ -956,7 +968,6 @@ more settings mean something different for each kind.
 | Prickly pear | **Pads**, 3 to 60 | **Pad size** | **Sprawl** | **Flowers and fruit** |
 | Agave | **Leaves**, 8 to 60 | **Leaf width** | **Recurve of the leaves** | **In flower, on its mast** |
 | Aloe | **Leaves**, 8 to 40 | **Leaf width** | **Spread of the leaves** | **In flower** |
-| Echeveria | **Leaves**, 12 to 80 | **Offsets** | **How open** | **In flower** |
 | Fly agaric, Porcini | **How many**, 1 to 30 | **Warts** (the fly agaric) | none: each mushroom has its own stage | none |
 | Chanterelle | **How many** | **Depth of the false gills** | **Waviness of the margin** | none |
 | Bracket fungus | **Tiers**, 1 to 12 | **Thickness** | **Wavy edges** | **On a stump of its own** |
@@ -1077,10 +1088,13 @@ put on a grid of its own like any form. It cannot be mirrored.
 
 ### Cacti and succulents
 
-Nine kinds, the most distinct of the thirteen in the plan: the saguaro,
+Eight kinds, the most distinct of the thirteen in the plan: the saguaro,
 the organ pipe, the barrel and the candelabra euphorbia, each a ribbed
-column; the prickly pear's flat pads; and the agave, aloe, echeveria and
-yucca, each a rosette. Ribs are as many as a stem's girth can show, a cell
+column; the prickly pear's flat pads; and the agave, aloe and yucca, each
+a rosette. The echeveria was taken out on 2026-11-19, because its small
+spoon leaves did not show in microbricks; a save that names one opens
+with an aloe in its place, the nearest kept kind, a rosette of fleshy
+leaves of a pot plant's size. Ribs are as many as a stem's girth can show, a cell
 deep, and a stem too thin for them is smooth. The saguaro is drawn
 thicker than life so that its ribs show. **Trunk**, on the yucca and the
 aloe, stands the rosette on a trunk that forks into smaller rosettes: a
@@ -1137,21 +1151,35 @@ place of the three a plant has:
 
 | Setting | Which kinds | What it does |
 |---|---|---|
-| **Pot** | potted plant | terracotta with a saucer, glazed, a square planter on feet, or a tall planter |
-| **Plant** | potted plant, hanging basket, window box | a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree; **None** leaves the pot empty |
+| **Pot** | potted plant | terracotta with a saucer, glazed, a square planter on feet, or a tall planter; **Random** lets the seed pick, and shows which it picked |
+| **Plant** | potted plant, hanging basket, window box | a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree; **None** leaves the pot empty; **Random** as for the pot |
 | **Pot height** | potted plant, window box | in tenths of the whole: three tenths when left at 0, and nearly half for a tall planter |
-| **Lattice** | trellis | square, diamond, or square with an arched top |
+| **Lattice** | trellis | square, diamond, or square with an arched top; **Random** as for the pot. A diamond lattice is laid in sloped bricks, and with **Use ramps and corner pieces** off it is built square, which the list shows and a line under it says |
 | **Microbricks between slats** | trellis | about a seventh of its width when left at 0 |
-| **Climber** | trellis | ivy, a clematis, a climbing rose, wisteria, or none |
+| **Climber** | trellis | ivy, a clematis, a climbing rose, wisteria, or none; **Random** as for the pot |
 | **Coverage** | trellis | from a young plant with a few short stems to one that has nearly reached the top |
 
-The plant keeps its own proportions and is grown as large as the box
-above the soil has room for. A potted plant is about 1,300 bricks and
-takes about 90 ms; a window box of four plants takes about 1.2 s. **Leaves
+The plant keeps its own proportions and is grown as large as fits within
+its container's footprint (the pot, the basket's bowl, or its own length of
+the window box's trough) and the height above the soil. Whatever still
+reaches further, the tip of a leaf or a trailing stem, is cut off 2
+microbricks past the rim, so a few leaves hang over it and no flower
+stands out beside the pot. Until 2026-11-19 the plant had the whole box,
+which is wider than the pot, and tulips and daffodils stood out past the
+pot and over the front of the trough. It is sized by its flowers, which keep
+within the pot, while its leaves may hang 2 over the rim. Where growing
+smaller no longer helps, a clump is grown with fewer flowers: a tulip alone
+in a potted plant, a daffodil to each length of a window box. **Leaves
 can be walked through in the game** writes the leaves and flowers with
 their collision off.
 
 <img src="images/furniture-pots.png" width="700" alt="Eleven potted plants in terracotta, glazed, square and tall pots, one of each plant">
+
+**Another** on a trellis gives another trellis: with the next seed come
+the lattice and the microbricks between slats that seed picks, and the
+next of the pots' sets of colours (unless the colours are your own, made
+in the colour buttons). The lists and sliders show the new settings. The
+climber and its coverage are kept, though the climber's stems grow anew.
 
 A trellis stands in its planter against the back of its box, so it can be
 set flat against a wall. A square lattice is uprights with rails across in

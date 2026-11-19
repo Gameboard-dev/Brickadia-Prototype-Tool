@@ -29,6 +29,7 @@ Contents:
 5. [The Landscape form](#part-5-the-landscape-form)
 6. [Trunk audit](#part-6-trunk-audit)
 7. [The user's small builds](#part-7-the-users-small-builds-smaller-flowers-and-the-climbing-vine)
+8. [Pots that hold their plants, Another on a trellis, the echeveria, and Size](#part-8-pots-that-hold-their-plants-another-on-a-trellis-the-echeveria-and-size)
 
 ---
 
@@ -191,7 +192,7 @@ below in these ways:
 - Nine kinds, as the user chose (question 2.7.1): Saguaro, Organ pipe,
   Barrel, Candelabra, Prickly pear, Agave, Aloe, Echeveria, and the Yucca
   that was there. Cholla, Pincushion, Jade plant and String of pearls are
-  not built.
+  not built. The Echeveria was taken out on 2026-11-19 (Part 8).
 - Trunk is a setting of the yucca and the aloe (question 2.7.2), saved as
   a line of its own, `trunk = 0..100`: a Joshua tree and a quiver tree.
   The saguaro is drawn thicker than life (question 2.7.3).
@@ -1593,7 +1594,7 @@ with a few low leaves at the foot for the fern brick. The flowers stand on
 a lattice a head's width and a cell apart. The bed and the sunflower each
 have a last colour set in the user's measured colours. These kinds may
 now be 6 tall. A plant in a pot is not built small (it was pinned, and a
-tulip in a small pot had changed). The landscape's planted flowers, 9 to
+tulip in a small pot had changed; Part 8 tried it again and kept it so). The landscape's planted flowers, 9 to
 20 tall, are now built small too.
 
 ### The climbing vine
@@ -1618,3 +1619,117 @@ as `vine = wall|post`. Its leaves are written solid in the game:
 the whole Potted category, and is in `spec.rs`, which was another stream's
 to change during this work.
 
+---
+
+## Part 8. Pots that hold their plants, Another on a trellis, the echeveria, and Size
+
+**Done on 2026-11-19**, from four things the user found in the editor.
+
+### 8.1 Flowers past their pot
+
+In Potted, seeds 31, 35 and 36 of a potted plant and 15 and 16 of a
+window box had flowers standing out past the pot. The plants were tulips
+(31, 35) and daffodils (36 and window box 15), and daisies (window box
+16): the user's "pink and yellow flowers", the two colours of the pots'
+first set, which tulips' cups and daffodils' trumpets take. Their clumps
+are wide for their height (a tulip's leaves arch out, its stems stand
+2.7 heads apart).
+
+The cause was the room the plant was given. `furniture::pots::grow`
+sized the plant to the piece's whole box and cut it at the box's sides,
+and the box is wider than the container: a potted plant's pot is six
+tenths of the box's width ("a plant is wider than its pot"), and a window
+box's trough seven tenths of its depth. A plant that filled its room
+stood two fifths of its width past the pot each side.
+
+`grow` now takes the container's footprint (the pot, the basket's bowl,
+or a window box plant's own length of the trough) and sizes the plant to
+it, growing it again smaller until its flowers are within the footprint
+and the whole of it, leaves and all, within `OVERHANG`, 2 cells, past it
+(`Model::flower_bounds`: every part not wood or leaf; a plant with none
+is sized by all of it). Two floors stopped that at first, and the plant
+was only cut at the rim: a plant in a pot is no less than 12 tall, and a
+clump's flowers stand a head apart however small they are (a basket's
+26 petunias are 26 heads across). So where growing smaller no longer
+brings it nearer, it is grown with fewer, as many as its share of the
+room has place for: one tulip in seed 31's pot, one daffodil to each
+length of seed 15's trough. Whatever still reaches past is cut off
+`OVERHANG` past the footprint: a leaf over the rim, never a flower
+beside the pot. A wider pot was the other way, and would have changed
+every pot to mend a few plants. No kind is banned.
+
+Building a pot's flowers as the user's small ones (`tree::small`) once
+they come out under 20 tall was tried too, since they fit where a
+full-size flower's parts two cells thick do not. It was dropped: in a pot
+they were brown sticks with a two-cell head on each. At the window box's
+least plant, 12 tall with heads 6 across in a trough 10 deep, a petal's
+edge may still reach over the rim, within the overhang.
+
+`a_plant_in_a_pot_keeps_to_its_container` (`tree/tests_sized.rs`)
+builds each kind in a pot at seeds 0 to 199 (a window box at every fifth
+and the user's two) and fails if any cell of the plant is more than 2
+past the container's bricks, or if the plant as grown, before the cut,
+reaches further: it is sized to the pot, not only cut to it. It failed
+before the change, and the second half failed, by up to 14 cells, while
+the floors stood.
+
+### 8.2 Another on a trellis
+
+Another took the next seed and nothing else, for every plant. On a
+trellis the seed picks the climber's stems, and the lattice only when the
+Lattice list is Random, so a trellis with its lattice chosen kept it,
+with its slats and its colours, and the lists still said Random when the
+seed did choose. Furniture's Another takes the seed's colours with the
+seed (`panel::furniture`), which is the mechanism followed here.
+
+Now a new seed on a trellis, by Another or typed, gives that seed's
+trellis (`Pot::another_trellis`): the lattice the seed picks, 2 to 5
+microbricks between slats, and the pots' set of colours the seed picks,
+unless the colours are the player's own. The climber and its coverage
+are kept. Every list that is left to the seed (a trellis's Lattice and
+Climber, a potted plant's Pot and Plant) shows the pick beside Random
+("Random: Diamond"), from `Pot::picked`, which reads the same functions
+the pots and trellis are built by (`seed_pot`, `seed_plant`,
+`seed_lattice`, `seed_climber`). A diamond lattice with sloped bricks off
+is built square; the list shows Square and a line says why.
+
+### 8.3 The echeveria taken out
+
+"They don't show up well in microbrick form." Its code (`echeveria` and
+its `spoons`), its colours and its help lines are gone. A save naming it
+opens as the **aloe**, through `tree::RETIRED`, with its count held to
+the aloe's 8 to 40. The aloe and not the agave: the aloe is a rosette of
+fleshy leaves of a pot plant's size, 30 tall to the agave's 40 and the
+echeveria's 10, and its zebra haworthia colours are a small rosette; the
+agave is a large garden plant. MCP refuses `echeveria`, naming `aloe` and
+the cacti and succulents kept.
+
+### 8.4 Size
+
+The user: "Size scales everything, keep Width and Height. The other
+settings are updated in sync with this one." Size is the first slider of
+every plant's settings, in every category. It reads as a percentage of
+the height the kind starts at, and moving it rewrites each length
+(`tree::resized`): height, spread or a pot's width and depth, a hedge's
+or reeds' line, a trellis's microbricks between slats. Counts and
+percentages are kept, so the plant keeps its proportions. A drag scales
+from the plant as the drag found it, which egui keeps for the drag. Each
+length is held at its own least and most (a height's least, the sliders'
+most); one that is held is said under Size.
+
+Two other designs were weighed: a percentage that sprang back to 100%
+after each drag, which shows nothing once let go, and the plant's height,
+which is the Height slider's number already.
+
+A plant in a pot is held where it is still built as itself
+(`tree::least_box`: a trellis under 6 deep loses its lattice, a basket
+under 7 wide is built as a potted plant), and the pot panel now says what
+is built when its Width, Depth or Height is under that.
+
+`size_scales_a_plants_box_and_keeps_its_ratios` builds a plant of each
+category, a hedge on its line and a trellis with its slats set, at 100%,
+75% and 200% (a fungus, at its least height already, at 150% and 200%),
+and checks that its bricks' box (a pot's container's) scales by the
+factor within a fifth or 2 cells, that its spread over its height, its
+stretch, its counts and its percentages are kept, and that a held
+setting is reported.
