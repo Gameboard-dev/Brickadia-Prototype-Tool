@@ -81,7 +81,7 @@ fn every_new_kind_builds_at_several_sizes_and_seeds_with_nothing_floating() {
     cases.push(Tree { trunk: 100, ..Tree::of(Kind::Aloe) });
     for group in [Group::Troop, Group::Clump, Group::Ring] {
         cases.push(Tree { group, count: 7, ..Tree::of(Kind::FlyAgaric) });
-        cases.push(Tree { group, count: 5, ..Tree::of(Kind::Mushroom) });
+        cases.push(Tree { group, count: 5, ..Tree::of(Kind::Chanterelle) });
     }
     cases.push(Tree { extras: true, ..Tree::of(Kind::Bracket) });
     cases.push(Tree { climb: Climb::Post, ..Tree::of(Kind::Vine) });
@@ -278,25 +278,22 @@ fn a_fly_agaric_has_warts_a_ring_and_a_volva() {
 /// radius falls (plants.md 3.6).
 #[test]
 fn the_stage_slider_opens_the_cap() {
-    for (name, cap) in [("domed", fungus::tests_cap(0)), ("bun", fungus::tests_cap(1)), ("drumstick", fungus::tests_cap(2))] {
+    for (name, cap) in [("domed", fungus::tests_cap(0)), ("bun", fungus::tests_cap(1))] {
         let shares: Vec<f64> = (0..=10).map(|k| { let c = cap(20.0, k as f64 / 10.0); (c.top(0.0) - c.under(0.0)) / c.r }).collect();
         assert!(shares.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{name}: {shares:?}");
         assert!(shares[10] < shares[0] * 0.6, "{name}: {shares:?}");
     }
 }
 
-/// A porcini's stem is fat, and a parasol's thin and tall.
+/// A porcini's stem is fat: a third of its cap's width or more.
 #[test]
-fn a_porcini_is_fat_stemmed_and_a_parasol_thin_stemmed() {
-    for (kind, low, high) in [(Kind::Porcini, 0.33, 1.0), (Kind::Parasol, 0.0, 0.16)] {
-        let (height, spread) = Tree::usual_size(kind);
-        let all = cells(&grow(Tree { bend: 80, ..Tree::of(kind) }, height, spread));
-        let span = |z: i32| { let xs: Vec<i32> = all.keys().filter(|c| c[2] == z).map(|c| c[0]).collect(); (xs.iter().max().unwrap() - xs.iter().min().unwrap() + 1) as f64 };
-        let top = all.keys().map(|c| c[2]).max().unwrap();
-        let cap = (0..=top).map(span).fold(0.0, f64::max);
-        let stem = span((top as f64 * 0.45) as i32);
-        assert!((low..=high).contains(&(stem / cap)), "{kind:?}: stem {stem} under a cap {cap}");
-    }
+fn a_porcini_is_fat_stemmed() {
+    let all = cells(&grow(Tree { bend: 80, ..Tree::of(Kind::Porcini) }, 24.0, 14.0));
+    let span = |z: i32| { let xs: Vec<i32> = all.keys().filter(|c| c[2] == z).map(|c| c[0]).collect(); (xs.iter().max().unwrap() - xs.iter().min().unwrap() + 1) as f64 };
+    let top = all.keys().map(|c| c[2]).max().unwrap();
+    let cap = (0..=top).map(span).fold(0.0, f64::max);
+    let stem = span((top as f64 * 0.45) as i32);
+    assert!(stem / cap >= 0.33, "stem {stem} under a cap {cap}");
 }
 
 /// Seen from below, a large cap's underside is its gills.
@@ -355,7 +352,7 @@ fn a_fungus_starts_at_its_real_size_beside_a_player() {
 /// A fairy ring's members stand on a circle.
 #[test]
 fn a_ring_is_a_ring() {
-    let model = Model::new(&Tree { group: Group::Ring, count: 12, ..Tree::of(Kind::Mushroom) }, DVec3::ZERO, 14.0, 40.0);
+    let model = Model::new(&Tree { group: Group::Ring, count: 12, ..Tree::of(Kind::FlyAgaric) }, DVec3::ZERO, 14.0, 40.0);
     let feet: Vec<f64> = model.limbs.iter().filter(|l| l.level == 1).map(|l| l.path[0].truncate().length()).collect();
     assert_eq!(feet.len(), 12);
     let (lo, hi) = (feet.iter().cloned().fold(f64::MAX, f64::min), feet.iter().cloned().fold(0.0, f64::max));
@@ -448,7 +445,7 @@ fn a_new_kinds_settings_survive_a_save() {
     let mut trees: Vec<Tree> = new_kinds().into_iter().map(|kind| Tree { seed: 9, fullness: 33, count: Tree::count_range(kind).1, bend: 71, extras: true, ..Tree::of(kind) }).collect();
     trees.push(Tree { trunk: 45, ..Tree::of(Kind::Yucca) });
     trees.push(Tree { trunk: 100, ..Tree::of(Kind::Aloe) });
-    trees.extend(GROUPS.map(|(group, _)| Tree { group, ..Tree::of(Kind::Morel) }));
+    trees.extend(GROUPS.map(|(group, _)| Tree { group, ..Tree::of(Kind::Chanterelle) }));
     trees.push(Tree { climb: Climb::Post, ..Tree::of(Kind::Vine) });
     for tree in trees {
         let spec = spec_of(tree, 30.0, 10.0);
@@ -458,5 +455,22 @@ fn a_new_kinds_settings_survive_a_save() {
     // the lines are written for the kinds that have them only
     let oak = spec_text(&spec_of(Tree::of(Kind::Oak), 30.0, 10.0));
     assert!(!oak.contains("trunk =") && !oak.contains("fungus =") && !oak.contains("vine ="));
-    assert!(parse_spec("tree = morel\nfungus = heap").is_err() && parse_spec("tree = vine\nvine = fence").is_err());
+    assert!(parse_spec("tree = chanterelle\nfungus = heap").is_err() && parse_spec("tree = vine\nvine = fence").is_err());
+}
+
+/// The five kinds the user took out (2026-11-19) are gone from the lists,
+/// and a save that names one still opens, as the kept kind nearest it,
+/// with the rest of its settings, and is written back by that kind's word.
+#[test]
+fn a_save_naming_a_kind_taken_out_opens_as_the_nearest_kept_one() {
+    use crate::report::{parse_spec, spec_text};
+    for (kind, word) in RETIRED {
+        assert!(!KINDS.iter().any(|k| k.1 == word), "{word} is still offered");
+        let spec = parse_spec(&format!("form = tree\ntree = {word},7,30,4,20\nfungus = ring\npoints = 0.5,0.5,0\nrise = 8\nradius = 3")).unwrap();
+        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4, bend: 20, group: Group::Ring, ..Tree::of(kind) }, "{word}");
+        assert!(spec_text(&spec).contains(&format!("tree = {},7,", kind.plant().word)));
+        assert!(!build(&spec).unwrap().bricks.is_empty());
+    }
+    assert_eq!(RETIRED.map(|r| r.0), [Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Chanterelle]);
+    assert_eq!(Category::Fungi.kinds().collect::<Vec<_>>(), [Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle, Kind::Bracket]);
 }

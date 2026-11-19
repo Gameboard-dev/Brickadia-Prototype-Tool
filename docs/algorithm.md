@@ -3925,8 +3925,13 @@ it always was, and is the same bricks.
 
 #### Fungi
 
-Nine kinds ([fungus.rs](../core/src/tree/fungus.rs)), without the
-stinkhorn and the bonnet, as the user chose. A mushroom is round about its
+Four kinds ([fungus.rs](../core/src/tree/fungus.rs)): the fly agaric,
+porcini, chanterelle and bracket. The stinkhorn and the bonnet were left
+out, and the field mushroom, morel, parasol, puffball and shaggy ink cap
+were built and taken out on the user's seeing them (2026-11-19). A save
+naming one of those reads as the kept kind nearest it, a porcini or for a
+morel a chanterelle, through a list of retired words beside the kinds'
+own; a client asking for one over MCP is refused with the word to send. A mushroom is round about its
 stem but for its gills, warts and scales, so its cap, ring and bulb are a
 second new part: a round cone in the half-plane through an axis, spun
 about the axis. Its distance is the section's, which for a solid of
@@ -3962,12 +3967,11 @@ two skins over a hollow, so a giant's bricks grow with its surface: a fly
 agaric 250 tall is about 160,000 bricks and four seconds, most of them
 the two faces of a cap 234 microbricks across. Gills as deep as a fifth of
 the radius were 256,000. Warts are spread over a cap by
-Vogel's model and cones on a giant. A morel's pits, a ripe puffball's
-cracks and a porcini's net are drawn by colour with Worley's cellular
-pattern (a cell is a ridge where its distances to the nearest two of a
-lattice of jittered points differ by under a cell); they are not sunk, as
-that would make the distance's steps sharper than it says. A parasol's
-snakeskin is bands with a zigzag edge round its stem; a bracket's shelves
+Vogel's model and cones on a giant. A porcini's net is drawn by colour
+with Worley's cellular pattern (a cell is a ridge where its distances to
+the nearest two of a lattice of jittered points differ by under a cell),
+and not sunk, as that would make the distance's steps sharper than it
+says. A bracket's shelves
 are turned flattened balls, banded in growth zones on top and with pores
 underneath by colour. A bracket with no stump is cut off at the high y
 side of its box by a plain maximum with a half-space, which keeps the

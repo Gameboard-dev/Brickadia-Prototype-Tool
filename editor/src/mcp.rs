@@ -758,6 +758,16 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
             }
             _ => setting_text(value).map_err(|e| format!("{key}: {e}"))?,
         };
+        // A kind taken out is refused here, with what to send instead. A
+        // save that names one opens as the nearest kept kind (see
+        // `brickloft_core::tree::RETIRED`), but a client asking for one now
+        // means a plant it would not get.
+        if key == "tree" {
+            let first = value.split(',').next().unwrap_or("").trim();
+            if let Some((kind, _)) = brickloft_core::tree::RETIRED.iter().find(|r| r.1 == first) {
+                return Err(format!("tree: `{first}` was taken out on 2026-11-19; send `{}` instead (the fungi are flyagaric, porcini, chanterelle and bracket)", kind.plant().word));
+            }
+        }
         text += &format!("{key} = {value}\n");
     }
     // A form of a mesh says which mesh by its name in the imports folder, and nothing reaches here that is not a name
@@ -1996,7 +2006,7 @@ mod tests {
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         let cases = [
             (json!({ "form": "tree", "tree": "aloe,4", "trunk": 70, "rise": 40, "radius": 18 }), "trunk", "70", Tree { seed: 4, trunk: 70, ..Tree::of(Kind::Aloe) }),
-            (json!({ "form": "tree", "tree": "mushroom,2,30,8", "fungus": "ring", "rise": 12, "radius": 20 }), "fungus", "ring", Tree { seed: 2, fullness: 30, count: 8, group: Group::Ring, ..Tree::of(Kind::Mushroom) }),
+            (json!({ "form": "tree", "tree": "porcini,2,30,8", "fungus": "ring", "rise": 12, "radius": 20 }), "fungus", "ring", Tree { seed: 2, fullness: 30, count: 8, group: Group::Ring, ..Tree::of(Kind::Porcini) }),
             (json!({ "form": "tree", "tree": "vine,3", "vine": "post", "rise": 40, "radius": 15 }), "vine", "post", Tree { seed: 3, climb: Climb::Post, ..Tree::of(Kind::Vine) }),
             (json!({ "form": "tree", "tree": "saguaro", "rise": 60, "radius": 15 }), "tree", "saguaro,1,50,3,10,0,100,0,0,0,1,80", Tree::of(Kind::Saguaro)),
         ];
@@ -2011,8 +2021,13 @@ mod tests {
         }
         let opened = crate::store::forms_in(&crate::store::describe(&state.forms())).unwrap();
         assert_eq!(opened.iter().map(|form| form.0.tree).collect::<Vec<_>>(), state.forms().iter().map(|form| form.0.tree).collect::<Vec<_>>());
-        let ring = state.forms().iter().position(|form| form.0.tree.kind == Kind::Mushroom).unwrap();
+        let ring = state.forms().iter().position(|form| form.0.tree.kind == Kind::Porcini).unwrap();
         assert!(apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "heap" } }), || 0.0).is_err());
+        // a kind taken out (2026-11-19) is refused, naming the kind to send instead
+        for (old, now) in [(json!("mushroom,3"), "porcini"), (json!(["morel", 2]), "chanterelle")] {
+            let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": old } }), || 0.0).unwrap_err();
+            assert!(refused.contains("taken out") && refused.contains(&format!("`{now}`")), "{refused}");
+        }
     }
 
     #[test]

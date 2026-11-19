@@ -1,14 +1,17 @@
-//! Fungi (docs/plan/plants.md Part 3): the fly agaric, porcini, parasol,
-//! shaggy ink cap, chanterelle, field mushroom, morel, puffball and bracket
-//! fungi. The stinkhorn and the bonnet are left out, and there are no
-//! mushroom houses (the user, 2026-11-18).
+//! Fungi (docs/plan/plants.md Part 3): the fly agaric, porcini,
+//! chanterelle and bracket fungi. The stinkhorn and the bonnet were left
+//! out, and there are no mushroom houses (the user, 2026-11-18). The field
+//! mushroom, morel, parasol, puffball and shaggy ink cap were built and
+//! taken out on the user's seeing them in the editor (2026-11-19): they
+//! lacked distinct shapes and a structure that pleases when placed in the
+//! game. A save naming one reads as a kept kind (see `tree::RETIRED`).
 //!
 //! Each starts at about its real size beside a player, who stands 25
 //! microbricks tall (measured by the user, docs/plan/README.md "The
 //! player"), so a microbrick is about 7 cm: ankle to shin high, 6 to 8
 //! microbricks, with caps 3 to 7 across. That is about life size for a
-//! puffball or a bracket, twice life for a fly agaric or a parasol, and up
-//! to five times for a chanterelle or a field mushroom, whose real caps of
+//! bracket, twice life for a fly agaric or a porcini, and up to five
+//! times for a chanterelle, whose real caps of
 //! 3 to 15 cm would be one or two microbricks and read as nothing; it is
 //! the least at which a cap and a stem are each a brick or more (the user, 2026-11-18, on fungi far too large).
 //! A giant mushroom is a deliberate fantasy: any of them built large,
@@ -26,11 +29,11 @@
 //! among its gills and warts, which are fitted cell by cell.)
 //!
 //! The colour numbers, the tree's eight (plants.md 3.2): `TRUNK` the stem,
-//! `LEAF` the cap, `LEAF_DARK` scales and the cap's middle, `LEAF_LIGHT`
-//! a lit or pale part, `TOP` warts and wool, `EXTRA` gills or pores, `STAR`
-//! the ring and volva, `LIMB` ink and spores.
+//! `LEAF` the cap, `LEAF_LIGHT` a lit or pale
+//! part, `TOP` warts and wool, `EXTRA` gills or pores, `STAR`
+//! the ring and volva.
 
-use super::{across, hash, vogel, Base, Grown, Part, Shape, Tree, EXTRA, GOLDEN_ANGLE, LEAF, LEAF_DARK, LEAF_LIGHT, LIMB, STAR, TOP, TRUNK};
+use super::{across, hash, vogel, Base, Grown, Part, Shape, Tree, EXTRA, GOLDEN_ANGLE, LEAF, LEAF_LIGHT, STAR, TOP, TRUNK};
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
 
@@ -52,7 +55,7 @@ pub const GROUPS: [(Group, &str); 4] = [(Group::Single, "single"), (Group::Troop
 /// One mushroom of a group: where its stem stands, how far its top is
 /// carried sideways from over its foot, how tall it is, its cap's radius,
 /// how far it has opened (0 egg or button to 1 old), and the kind's own
-/// fullness and extras.
+/// fullness.
 #[derive(Clone, Copy)]
 struct One {
     foot: DVec3,
@@ -61,7 +64,6 @@ struct One {
     cap: f64,
     stage: f64,
     full: f64,
-    extras: bool,
 }
 
 impl One {
@@ -90,7 +92,7 @@ fn grouped(g: &mut Grown, tree: &Tree, height: f64, spread: f64, one: fn(&mut Gr
     let n = tree.count.max(1) as usize;
     // (one alone leans a little, its own way: a mushroom stands as true as a post nowhere)
     let lean = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * height * 0.03;
-    let alone = One { foot: DVec3::ZERO, lean, tall: height, cap: spread, stage, full, extras: tree.extras };
+    let alone = One { foot: DVec3::ZERO, lean, tall: height, cap: spread, stage, full };
     let group = if n == 1 { Group::Single } else { tree.group };
     match group {
         Group::Single => one(g, &alone),
@@ -162,8 +164,6 @@ pub(super) struct Cap {
     hollow: f64,
     /// how far it bulges below its margin, closed round the stem: a button's
     closed: f64,
-    /// a raised boss in the middle (a parasol's umbo), as a share of `r`
-    umbo: f64,
     /// how far the margin turns up, in cells (an old cap's)
     curl: f64,
 }
@@ -171,8 +171,7 @@ pub(super) struct Cap {
 impl Cap {
     pub(super) fn top(&self, x: f64) -> f64 {
         let u = (x / self.r).clamp(0.0, 1.0);
-        let umbo = self.umbo * self.r * (1.0 - u / 0.18).max(0.0).powf(0.7);
-        self.top * self.r * (1.0 - u.powf(self.flat)).max(0.0).powf(0.5) + umbo + self.curl * u.powi(6)
+        self.top * self.r * (1.0 - u.powf(self.flat)).max(0.0).powf(0.5) + self.curl * u.powi(6)
     }
 
     pub(super) fn under(&self, x: f64) -> f64 {
@@ -232,7 +231,7 @@ struct Look {
 fn agaric(g: &mut Grown, o: &One, look: &Look) {
     let cap = (look.cap)(o.cap, o.stage);
     // the stem runs up into the cap, which sits on its top
-    let high = (o.tall - cap.top(0.0) - cap.umbo * cap.r).max(o.tall * 0.25).max(1.0);
+    let high = (o.tall - cap.top(0.0)).max(o.tall * 0.25).max(1.0);
     let rs = (o.cap * look.stem).max(0.6);
     let up = o.up(high);
     let top = o.stem(high, 1.0);
@@ -375,19 +374,19 @@ pub(super) fn fly_agaric(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
 }
 
 /// The agarics' caps by stage, for the test that they open as bend rises:
-/// the fly agaric's and field mushroom's, the porcini's and the parasol's.
+/// the fly agaric's and the porcini's.
 #[cfg(test)]
 pub(super) fn tests_cap(n: usize) -> fn(f64, f64) -> Cap {
-    [domed, bun, drumstick][n]
+    [domed, bun][n]
 }
 
 /// A cap that opens from a closed ball through a dome to flat, the margin
-/// turning up when old: a fly agaric's and a field mushroom's.
+/// turning up when old: a fly agaric's.
 fn domed(r: f64, s: f64) -> Cap {
     let closed = ((0.35 - s) / 0.35).clamp(0.0, 1.0);
     let r = r * (0.6 + 0.4 * (s / 0.35).min(1.0));
     let top = if s < 0.35 { 0.75 - 0.2 * s / 0.35 } else { 0.55 - 0.4 * ((s - 0.35) / 0.65) };
-    Cap { r, top, flat: 2.0 + 2.0 * s, hollow: 0.12 * (1.0 - closed), closed: closed * 0.55, umbo: 0.0, curl: ((s - 0.85) / 0.15).max(0.0) * (r * 0.06).max(1.0) }
+    Cap { r, top, flat: 2.0 + 2.0 * s, hollow: 0.12 * (1.0 - closed), closed: closed * 0.55, curl: ((s - 0.85) / 0.15).max(0.0) * (r * 0.06).max(1.0) }
 }
 
 /// White warts over a cap, as many as fullness leaves: colour dots on a
@@ -424,7 +423,7 @@ pub(super) fn porcini(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
 
 fn bun(r: f64, s: f64) -> Cap {
     let closed = ((0.3 - s) / 0.3).clamp(0.0, 1.0);
-    Cap { r: r * (0.75 + 0.25 * (s / 0.3).min(1.0)), top: 0.6 - 0.2 * s, flat: 2.5 + s, hollow: 0.05, closed: closed * 0.3, umbo: 0.0, curl: ((s - 0.85) / 0.15).max(0.0) * 1.0 }
+    Cap { r: r * (0.75 + 0.25 * (s / 0.3).min(1.0)), top: 0.6 - 0.2 * s, flat: 2.5 + s, hollow: 0.05, closed: closed * 0.3, curl: ((s - 0.85) / 0.15).max(0.0) * 1.0 }
 }
 
 /// The net on a porcini's stem: its upper part is marked `STAR`, which
@@ -436,115 +435,6 @@ fn net(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
     let rs = (o.cap * 0.42).max(0.6);
     let reach = (o.tall * 0.5 * o.full).max(2.0);
     g.cone(top - up * reach, top - up * 0.5, rs * 1.02, rs * 1.0, STAR);
-}
-
-/// A parasol, *Macrolepiota procera*: a very thin tall stem with a bulb
-/// and snakeskin bands, a large double ring, and a cap that opens from a
-/// ball on a stalk (a drumstick) to a wide flat disc with a boss in its
-/// middle, its brown scales in rings.
-/// https://www.first-nature.com/fungi/macrolepiota-procera.php
-pub(super) fn parasol(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        agaric(g, o, &Look { stem: 0.07, club: 1.1, bulb: 2.2, volva: false, ring: 0.78, gills: true, cap: drumstick, dress: scales })
-    });
-}
-
-fn drumstick(r: f64, s: f64) -> Cap {
-    if s < 0.3 {
-        let t = s / 0.3;
-        return Cap { r: r * (0.42 + 0.2 * t), top: 0.9 - 0.3 * t, flat: 2.0, hollow: 0.0, closed: 0.7 * (1.0 - t), umbo: 0.0, curl: 0.0 };
-    }
-    Cap { r, top: 0.12 + 0.1 * (1.0 - ((s - 0.3) / 0.4).min(1.0)), flat: 4.0, hollow: 0.06, closed: 0.0, umbo: 0.1, curl: 0.0 }
-}
-
-/// A parasol's scales: its middle solid brown, and outside it rings of
-/// small raised patches whose spacing grows outwards.
-fn scales(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
-    let (u, v) = (across(up), up.cross(across(up)));
-    let middle = (cap.r * 0.2).max(1.0);
-    spun(g, top, up, &[(0.0, cap.top(0.0) - 0.2, 0.8), (middle, cap.top(middle) - 0.2, 0.8)], LEAF_DARK);
-    if cap.r < 5.0 {
-        return;
-    }
-    let mut x = middle + 1.5;
-    let mut row = 0;
-    while x < cap.r * 0.9 {
-        let n = (TAU * x / (2.2 + x * 0.12)).round() as usize;
-        for k in 0..n {
-            if g.unit() > 0.3 + 0.7 * o.full {
-                continue;
-            }
-            let a = TAU * (k as f64 + 0.5 * (row % 2) as f64) / n as f64;
-            g.blob(top + (u * a.cos() + v * a.sin()) * x + up * (cap.top(x) + 0.1), DVec3::splat(0.7), LEAF_DARK, false);
-        }
-        x += 1.8 + x * 0.08;
-        row += 1;
-    }
-}
-
-/// A shaggy ink cap, *Coprinus comatus*: a tall bell about twice as high
-/// as it is wide, shaggy with recurved scales, that opens from its lower
-/// edge and dissolves into black ink from there up.
-/// https://www.first-nature.com/fungi/coprinus-comatus.php
-///
-/// Bend is its stage: a closed bell, its edge come free of the stem, then
-/// inked; fullness how shaggy it is.
-pub(super) fn ink_cap(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        let r = o.cap.max(1.2);
-        let bell = (r * 2.3).min(o.tall * 0.65);
-        let high = (o.tall - bell * 0.85).max(1.0);
-        let rs = (r * 0.3).max(0.6);
-        let up = o.up(o.tall - bell);
-        let path: Vec<DVec3> = (0..=4).map(|k| o.stem(high, k as f64 / 4.0)).collect();
-        for w in path.windows(2) {
-            g.cone(w[0], w[1], rs, rs * 0.9, TRUNK);
-        }
-        g.limb_record(path, vec![rs; 5], Some(0), 1);
-        let foot = o.stem(o.tall - bell, 1.0);
-        // the bell's section, from its crown down to its edge, which
-        // stands off the stem once it opens; inked from the edge up when old
-        let open = (o.stage / 0.5).min(1.0);
-        let ink = ((o.stage - 0.6) / 0.4).clamp(0.0, 1.0) * 0.6;
-        let steps = (bell / 1.5).ceil().max(4.0) as usize;
-        let section: Vec<(f64, f64, f64)> = (0..=steps)
-            .map(|k| {
-                let t = k as f64 / steps as f64;
-                // (an ellipse's quarter from the crown down to the widest, and in a little towards the edge)
-                let out = r * (1.0 - (1.0 - t).powi(2)).sqrt() * (1.0 - 0.15 * (1.0 - open) * t.powi(4));
-                ((out - 0.6).max(0.0), bell * (1.0 - t), 0.6 + (1.0 - t) * r * 0.15)
-            })
-            .collect();
-        let edge = ((1.0 - ink) * steps as f64).round() as usize;
-        spun(g, foot, up, &section[..=edge.min(steps)], LEAF);
-        if edge < steps {
-            spun(g, foot, up, &section[edge..], LIMB);
-        }
-        // the inside of the bell closes on the stem
-        g.cone(foot, foot + up * bell * 0.9, (r * 0.75).max(rs), rs, LEAF_DARK);
-        if r >= 3.0 && o.full > 0.05 {
-            // rows of scales curling out and down, each row offset by half a scale
-            let (u, v) = (across(up), up.cross(across(up)));
-            let mut row = 0;
-            let mut z = bell * 0.15;
-            while z < bell * (0.92 - ink) {
-                let t = 1.0 - z / bell;
-                let out = r * (1.0 - (1.0 - t).powi(2)).sqrt();
-                let n = (TAU * out / 2.6).round().max(4.0) as usize;
-                for k in 0..n {
-                    if g.unit() > o.full {
-                        continue;
-                    }
-                    let a = TAU * (k as f64 + 0.5 * (row % 2) as f64) / n as f64;
-                    let radial = u * a.cos() + v * a.sin();
-                    let at = foot + up * z + radial * (out - 0.3);
-                    g.cone(at, at + radial * 1.0 - up * 1.0, 0.65, 0.45, TOP);
-                }
-                z += 2.4;
-                row += 1;
-            }
-        }
-    });
 }
 
 /// A chanterelle, *Cantharellus cibarius*: a yellow funnel with a wavy
@@ -603,118 +493,6 @@ pub(super) fn chanterelle(g: &mut Grown, tree: &Tree, height: f64, spread: f64) 
                 g.cone(low + out * rs * 0.9, at(r * 0.45), 0.6, 0.6, EXTRA);
                 g.cone(at(r * 0.45), at(r * 0.9), 0.6, 0.55, EXTRA);
             }
-        }
-    });
-}
-
-/// The field mushroom, *Agaricus*, and the button mushroom of the shops:
-/// a white cap, hemispherical then flat, a thin ring, pink then brown
-/// gills. In its colour set the honey fungus, which grows in clumps on
-/// stumps (plants.md 3.1).
-/// https://www.first-nature.com/fungi/agaricus-bisporus.php
-pub(super) fn field_mushroom(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        agaric(g, o, &Look { stem: 0.24, club: 1.05, bulb: 0.0, volva: false, ring: 0.62, gills: true, cap: domed, dress: flecks })
-    });
-}
-
-/// A few darker scales on a field mushroom's cap, as fullness has them.
-fn flecks(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
-    let turn = g.between(0.0, TAU);
-    for (at, out) in over_top(cap, top, up, 3.2, turn) {
-        if g.unit() < o.full * 0.5 {
-            g.blob(at + out * 0.05, DVec3::splat(0.65), LEAF_DARK, false);
-        }
-    }
-}
-
-/// A morel, *Morchella*: a hollow cone of pits and ridges like a
-/// honeycomb on a short pale stalk; the black morel's ridges run up it.
-/// https://mdc.mo.gov/discover-nature/field-guide/yellow-morel-common-morel
-///
-/// The pits are drawn by `shade`, as a pattern of scattered points
-/// (plants.md 3.3.3), coloured and not sunk: a pit sunk a cell into the
-/// distance would make its steps sharper than the distance says. Bend
-/// runs from the yellow morel to the black; Extras leaves the cap's lower
-/// edge free of the stalk.
-pub(super) fn morel(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        let r = o.cap.max(1.2);
-        let cone = (o.tall * 0.62).max(r * 1.6);
-        let high = (o.tall - cone).max(1.0);
-        let rs = (r * 0.55).max(0.6);
-        let up = o.up(high);
-        let path: Vec<DVec3> = (0..=3).map(|k| o.stem(high, k as f64 / 3.0)).collect();
-        for w in path.windows(2) {
-            g.cone(w[0], w[1], rs * 1.1, rs, TRUNK);
-        }
-        g.limb_record(path, vec![rs; 4], Some(0), 1);
-        let top = o.stem(high, 1.0);
-        let black = o.stage > 0.5;
-        // an egg drawn to a blunt point: widest a quarter of the way up
-        let steps = (cone / 1.5).ceil().max(4.0) as usize;
-        let section: Vec<(f64, f64, f64)> = (0..=steps)
-            .map(|k| {
-                let t = k as f64 / steps as f64;
-                let wide = r * (t / 0.25).min(1.0).powf(0.5) * (1.0 - ((t - 0.25).max(0.0) / 0.75).powf(1.4 - 0.4 * o.stage)).max(0.0).powf(0.6);
-                (0.0, cone * t, wide.max(rs * 0.8).min(r))
-            })
-            .collect();
-        let section: Vec<(f64, f64, f64)> = section.into_iter().map(|(x, z, w)| (x, z.min(cone - w * 0.6), w)).collect();
-        spun(g, top, up, &section, if black { LIMB } else { LEAF });
-        if o.extras {
-            spun(g, top, up, &[(rs, cone * 0.15, 0.6), (r * 0.95, -r * 0.1, 0.6)], if black { LIMB } else { LEAF });
-        }
-    });
-}
-
-/// A puffball: the giant puffball, *Calvatia gigantea*, a lumpy ball
-/// with no stem, or the common puffball, *Lycoperdon perlatum*, a pear
-/// covered in warts with a pore at its top.
-/// https://www.first-nature.com/fungi/calvatia-gigantea.php
-///
-/// Bend runs from the ball to the pear; fullness is its warts; Extras is
-/// ripe: a ball's skin cracks (drawn by `shade`), a pear's pore opens.
-pub(super) fn puffball(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        let r = o.cap.max(1.5);
-        let pear = o.stage;
-        let tall = o.tall.min(r * (1.7 + 1.0 * pear)).max(2.0);
-        let up = o.up(tall);
-        let steps = (tall / 1.2).ceil().max(4.0) as usize;
-        let section: Vec<(f64, f64, f64)> = (0..=steps)
-            .map(|k| {
-                let t = k as f64 / steps as f64;
-                // a ball: a flattened circle; a pear: narrowed to a stalk below its middle
-                let ball = (1.0 - (2.0 * t - 1.0).powi(2)).max(0.0).sqrt();
-                let neck = 0.35 + 0.65 * (t / 0.55).min(1.0).powf(1.5);
-                let wide = r * ball.max(0.25) * (1.0 - pear + pear * neck);
-                (0.0, (tall * t).min(tall - wide * 0.6).max(wide * 0.5), wide.max(0.6))
-            })
-            .collect();
-        let ripe_ball = o.extras && pear < 0.5;
-        spun(g, o.foot, up, &section, if ripe_ball { LIMB } else { LEAF });
-        g.limbs.push(super::Limb { path: vec![o.foot, o.foot + up * tall], radius: vec![r, r], parent: Some(0), level: 1 });
-        // warts by the spherical form of Vogel's model
-        if o.full > 0.05 && r >= 2.5 {
-            let (u, v) = (across(up), up.cross(across(up)));
-            let n = ((4.0 * PI * r * r) / (2.4 * 2.4) * o.full) as usize;
-            for k in 0..n {
-                let z = 1.0 - (2.0 * k as f64 + 1.0) / n.max(1) as f64;
-                if z < -0.1 {
-                    continue;
-                }
-                let a = k as f64 * GOLDEN_ANGLE;
-                let h = tall * (0.5 + 0.5 * z);
-                let t = h / tall;
-                let ball = (1.0 - (2.0 * t - 1.0).powi(2)).max(0.0).sqrt();
-                let neck = 0.35 + 0.65 * (t / 0.55).min(1.0).powf(1.5);
-                let wide = r * ball.max(0.25) * (1.0 - pear + pear * neck);
-                g.blob(o.foot + up * h + (u * a.cos() + v * a.sin()) * (wide - 0.1), DVec3::splat(0.65), TOP, false);
-            }
-        }
-        if o.extras && pear >= 0.5 {
-            g.blob(o.foot + up * (tall - 0.4), DVec3::new(r * 0.2 + 0.6, r * 0.2 + 0.6, 0.8), LIMB, false);
         }
     });
 }
@@ -808,27 +586,14 @@ fn ridge(p: DVec3, size: DVec3, seed: u32) -> f64 {
     second - first
 }
 
-/// The patterns on fungi, by kind, part and colour number: the pits and
-/// ridges of a morel, a ripe puffball's cracks, a porcini's net, a
-/// parasol's snakeskin, and a bracket's growth zones and pores. Each is a
+/// The patterns on fungi, by kind, part and colour number: a porcini's
+/// net, and a bracket's growth zones and pores. Each is a
 /// pure function of the place, as the birch's marks are, so a brick's
 /// colour does not depend on the order it is asked in.
 pub(super) fn shade(kind: super::Kind, shape: Shape, part: u8, p: DVec3, seed: u32) -> u8 {
     use super::Kind;
     match (kind, shape, part) {
-        (Kind::Morel, Shape::Spun { .. }, LEAF) => if ridge(p, DVec3::splat(3.6), seed) < 0.9 { LEAF_LIGHT } else { LEAF_DARK },
-        // (the black morel's ridges run up the cone: its points stretched upwards)
-        (Kind::Morel, Shape::Spun { .. }, LIMB) => if ridge(p, DVec3::new(3.2, 3.2, 6.0), seed) < 0.9 { LEAF_LIGHT } else { LEAF_DARK },
-        (Kind::Puffball, Shape::Spun { c, up, .. }, LIMB) => if (p - c).dot(up) > 0.0 && ridge(p, DVec3::splat(4.5), seed) < 0.7 { LEAF_DARK } else { LEAF },
         (Kind::Porcini, _, STAR) => if ridge(p, DVec3::new(2.6, 2.6, 3.4), seed) < 0.7 { TOP } else { TRUNK },
-        (Kind::Parasol, Shape::Cone { a, ba, .. }, TRUNK) => {
-            let along = ba.normalize_or_zero();
-            let d = p - a;
-            let flat = d - along * d.dot(along);
-            let (u, v) = (across(along), along.cross(across(along)));
-            let angle = flat.dot(v).atan2(flat.dot(u));
-            if ((d.dot(along) + 0.7 * (angle * 5.0).sin()) / 2.6).floor() as i64 % 2 == 0 { LEAF_DARK } else { TRUNK }
-        }
         (Kind::Bracket, Shape::Disc { c, turn, inv, .. }, LEAF) => {
             let local = turn * (p - c);
             let scaled = local * inv;

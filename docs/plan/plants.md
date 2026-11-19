@@ -579,9 +579,16 @@ in rosette or pad width for the others.
 
 ## Part 3. Fungi, including giant mushrooms
 
-**Done in phase 8 (2026-11-18).** The nine kinds, without the stinkhorn
-and the bonnet and with no mushroom houses (questions 3.7.1 and 3.7.3).
-What differs from the design below:
+**Done in phase 8 (2026-11-18).** The nine kinds were built, without
+the stinkhorn and the bonnet and with no mushroom houses (questions 3.7.1
+and 3.7.3). On seeing them in the editor the user kept four, the fly
+agaric, porcini, chanterelle and bracket, and took out the field
+mushroom, morel, parasol, puffball and shaggy ink cap (2026-11-19): they
+"lack the distinct shapes and aesthetically pleasing structure for
+in-game placement". Their code is gone. A save naming one opens as the
+porcini, or the chanterelle for a morel (`tree::RETIRED`), and MCP
+refuses them with the word to send. The rest of this part describes the
+nine as designed. What differs from the design below:
 
 - The caps are not fitted by the lathe fitter (3.3.1): that fits a
   form's whole solid. They are a new part, `Shape::Spun`, a round cone in
@@ -589,19 +596,15 @@ What differs from the design below:
   clump member uses the same part about its own axis.
 - The habit is the `Group` enum (`Habit` was taken by the broadleaf
   trees), saved as `fungus = single|troop|clump|ring`.
-- The morel's pits, the puffball's cracks and the porcini's net are
-  colour (Worley's pattern), not sunk.
-- The morel's fullness is its stalk length, and the chanterelle's false
-  gills do not fork.
+- The porcini's net is colour (Worley's pattern), not sunk.
+- The chanterelle's false gills do not fork.
 - Fungi are not planted by the Landscape's Randomize (question 3.7.2 is
   still open).
 - The usual sizes of 3.2 (12 to 40 tall, some taller than a player) were
   far too large (the user, 2026-11-18). Each now starts at about its
   real size beside a player 25 microbricks tall, a microbrick being about
   7 cm (height by cap half width, in microbricks): fly agaric 7 by 3,
-  porcini 6 by 3, parasol 8 by 3.5, shaggy ink cap 7 by 1.5, chanterelle
-  and field mushroom 6 by 2.5, morel 6 by 1.5, puffball 6 by 3.5, and a
-  bracket's shelves 4 out on a stack 10 high. A fungus may reach a single
+  porcini 6 by 3, chanterelle 6 by 2.5, and a bracket's shelves 4 out on a stack 10 high. A fungus may reach a single
   microbrick to a side, and has no ring under a cap 10 across.
 - A fly agaric 250 tall (its cap 234 across) is 153,000 to 162,000
   bricks and takes about 4 s in release, not the 2 s and 150,000 of

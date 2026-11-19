@@ -1577,12 +1577,7 @@ fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
         Kind::Echeveria => "Echeveria",
         Kind::FlyAgaric => "Fly agaric",
         Kind::Porcini => "Porcini",
-        Kind::Parasol => "Parasol mushroom",
-        Kind::InkCap => "Shaggy ink cap",
         Kind::Chanterelle => "Chanterelle",
-        Kind::Mushroom => "Field mushroom",
-        Kind::Morel => "Morel",
-        Kind::Puffball => "Puffball",
         Kind::Bracket => "Bracket fungus",
         Kind::Vine => "Climbing vine",
     }
@@ -1687,7 +1682,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Saguaro => "How far its arms reach",
         Kind::OrganPipe | Kind::Candelabra | Kind::PricklyPear | Kind::Vine => "Spread",
         Kind::Barrel | Kind::Agave | Kind::Aloe | Kind::Echeveria => "Half its width",
-        Kind::FlyAgaric | Kind::Porcini | Kind::Parasol | Kind::InkCap | Kind::Chanterelle | Kind::Mushroom | Kind::Morel | Kind::Puffball => "Half the cap's width, or the group's reach",
+        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => "Half the cap's width, or the group's reach",
         Kind::Bracket => "How far a shelf reaches",
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
@@ -1736,12 +1731,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Echeveria => ("Offsets", "Leaves", "How open"),
         Kind::FlyAgaric => ("Warts", "How many", "Stage, from egg to old"),
         Kind::Porcini => ("Net on the stem", "How many", "Stage, from button to old"),
-        Kind::Parasol => ("Scales", "How many", "Stage, from drumstick to flat"),
-        Kind::InkCap => ("Shagginess", "How many", "Stage, from closed to inked"),
         Kind::Chanterelle => ("Depth of the false gills", "How many", "Waviness of the margin"),
-        Kind::Mushroom => ("Scales", "How many", "Stage, from button to flat"),
-        Kind::Morel => ("Stalk length", "How many", "Yellow to black"),
-        Kind::Puffball => ("Warts", "How many", "Ball to pear"),
         Kind::Bracket => ("Thickness", "Tiers", "Wavy edges"),
         Kind::Vine => ("Leaves", "Stems from its foot", "How far its stems wander"),
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
@@ -1813,13 +1803,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Agave => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower, on its mast"));
         }
-        Kind::FlyAgaric | Kind::Porcini | Kind::Parasol | Kind::InkCap | Kind::Chanterelle | Kind::Mushroom | Kind::Morel | Kind::Puffball => {
-            if kind == Kind::Morel {
-                helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Cap free at its foot"));
-            }
-            if kind == Kind::Puffball {
-                helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Ripe"));
-            }
+        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => {
             // how they stand: a drop-down through `in_order`, as every one is
             use brickloft_core::tree::{Group, GROUPS};
             let titled = |group: Group| match group {
@@ -2464,7 +2448,7 @@ mod tests {
         assert_eq!(listed, ["Climbing vine", "Hanging basket", "Potted plant", "Trellis", "Window box"]);
         let fungi: Vec<&str> = Category::Fungi.kinds().map(plant_title).collect();
         let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
-        assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Field mushroom", "Fly agaric", "Morel", "Parasol mushroom", "Porcini", "Puffball", "Shaggy ink cap"]);
+        assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
         assert_eq!(Category::Succulent.kinds().count(), 9, "the nine the user chose, the yucca among them");
         assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent), kind_in(&[], Category::Fungi)), (Kind::Beech, Kind::Boxwood, Kind::Agave, Kind::Bracket));
         assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Tree), Kind::Willow);
@@ -2476,7 +2460,7 @@ mod tests {
         // (the names were lists in the order of the core's enums: the same names, now by kind)
         use brickloft_core::tree::KINDS;
         let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
-        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Echeveria", "Fly agaric", "Porcini", "Parasol mushroom", "Shaggy ink cap", "Chanterelle", "Field mushroom", "Morel", "Puffball", "Bracket fungus", "Climbing vine"]);
+        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Echeveria", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine"]);
         assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
     }
 

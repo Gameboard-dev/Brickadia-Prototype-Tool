@@ -384,34 +384,10 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[226, 214, 186], [150, 96, 54], [110, 66, 36], [176, 122, 74], [60, 44, 30], [246, 240, 226], [210, 200, 120], [226, 214, 186]],
             &[[214, 196, 166], [96, 56, 34], [70, 40, 26], [124, 78, 48], [60, 44, 30], [240, 232, 216], [200, 190, 110], [214, 196, 166]],
         ],
-        // a parasol: buff with brown scales
-        "parasol" => &[
-            &[[230, 220, 200], [214, 196, 162], [120, 84, 56], [234, 222, 196], [60, 44, 30], [236, 228, 210], [244, 238, 226], [244, 238, 226]],
-        ],
-        // a shaggy ink cap: white with buff scales and black ink
-        "inkcap" => &[
-            &[[244, 242, 236], [240, 236, 226], [190, 170, 140], [250, 248, 244], [30, 28, 30], [214, 196, 168], [70, 64, 66], [244, 242, 236]],
-        ],
         // a chanterelle: egg yolk yellow; pale
         "chanterelle" => &[
             &[[232, 170, 50], [240, 178, 48], [214, 146, 40], [248, 204, 90], [120, 80, 30], [244, 196, 80], [226, 160, 50], [240, 178, 48]],
             &[[238, 214, 160], [244, 222, 168], [222, 196, 140], [250, 236, 196], [120, 96, 60], [246, 226, 180], [232, 206, 150], [244, 222, 168]],
-        ],
-        // a field mushroom: white cap, pink gills; the honey fungus; a brown cap
-        "mushroom" => &[
-            &[[240, 236, 228], [246, 242, 234], [200, 180, 160], [252, 250, 246], [70, 50, 40], [240, 232, 220], [222, 150, 140], [238, 232, 224]],
-            &[[226, 200, 150], [210, 160, 70], [160, 110, 50], [230, 190, 110], [70, 50, 40], [236, 220, 170], [238, 226, 196], [244, 236, 214]],
-            &[[232, 222, 206], [150, 112, 82], [110, 80, 58], [178, 140, 108], [60, 44, 34], [220, 206, 186], [110, 76, 60], [232, 222, 206]],
-        ],
-        // a morel: tan ridges over darker pits; the black morel
-        "morel" => &[
-            &[[236, 226, 200], [196, 166, 110], [140, 106, 64], [222, 198, 146], [196, 166, 110], [236, 226, 200], [140, 106, 64], [236, 226, 200]],
-            &[[230, 222, 204], [120, 100, 80], [44, 36, 32], [150, 130, 104], [120, 100, 80], [230, 222, 204], [44, 36, 32], [230, 222, 204]],
-        ],
-        // a puffball: white, cracking to buff; the common puffball, buff with white warts
-        "puffball" => &[
-            &[[240, 236, 226], [244, 240, 232], [180, 160, 130], [250, 248, 242], [240, 236, 226], [236, 230, 216], [120, 100, 80], [244, 240, 232]],
-            &[[226, 214, 186], [222, 206, 170], [170, 146, 110], [236, 224, 196], [222, 206, 170], [246, 242, 230], [90, 72, 56], [222, 206, 170]],
         ],
         // brackets: the artist's conk, brown banded with a white face; chicken of the woods; the oyster
         "bracket" => &[
@@ -737,12 +713,7 @@ pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
         "echeveria" => &["Blue echeveria", "Hens and chicks"],
         "flyagaric" => &["Fly agaric", "Orange"],
         "porcini" => &["Porcini", "Dark bay"],
-        "parasol" => &["Parasol"],
-        "inkcap" => &["Shaggy ink cap"],
         "chanterelle" => &["Chanterelle", "Pale"],
-        "mushroom" => &["Field mushroom", "Honey fungus", "Brown cap"],
-        "morel" => &["Yellow morel", "Black morel"],
-        "puffball" => &["Giant puffball", "Common puffball"],
         "bracket" => &["Artist's conk", "Chicken of the woods", "Oyster"],
         "vine" => &["Green, as the user's vine", "Purple flowers", "Autumn"],
         "daisy" => &["White", "Pink", "Yellow"],

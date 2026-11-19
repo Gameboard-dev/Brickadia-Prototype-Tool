@@ -296,7 +296,7 @@ was before colours had an alpha (see
 [features.md](features.md#transparency)).
 
 `tree` names the kind first: `pine`, `palm`, `oak`, `beech`, `boxwood`,
-`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`; the cacti and succulents `saguaro`, `organpipe`, `barrel`, `candelabra`, `pricklypear`, `agave`, `aloe` and `echeveria`; the fungi `flyagaric`, `porcini`, `parasol`, `inkcap`, `chanterelle`, `mushroom`, `morel`, `puffball` and `bracket`; or `vine`, the climbing vine.
+`hedge`, `hydrangea`, `peony`, `sunflower`, `tulip`, `petunia`, `reeds`, `birch`, `willow`, `datepalm`, `scotspine`, `cypress`, `yucca`, `daisy`, `daffodil`, `bed`, `cherry` or `flower`; the cacti and succulents `saguaro`, `organpipe`, `barrel`, `candelabra`, `pricklypear`, `agave`, `aloe` and `echeveria`; the fungi `flyagaric`, `porcini`, `chanterelle` and `bracket`; or `vine`, the climbing vine.
 Whatever follows it replaces that kind's usual
 settings in order: the seed, how full (0 to 100), how many (a pine's
 tiers, a palm's fronds, an oak's main limbs, a boxwood's stems, the plants
@@ -376,10 +376,13 @@ or egg (0) to old (100). Three settings of a few kinds are lines of their
 own, written in a save only for a kind that has them, so a save of any
 other plant reads as it did: `trunk` for a yucca or aloe, `fungus` for a
 fungus but the bracket, and `vine` for a vine. `{"tree": "aloe", "trunk":
-80}` is a quiver tree; `{"tree": "mushroom,1,30,12", "fungus": "ring"}` a
+80}` is a quiver tree; `{"tree": "flyagaric,1,30,12", "fungus": "ring"}` a
 fairy ring of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
 post. A word that is no group or way of climbing is refused, naming
-those there are. A daisy, daffodil, tulip, peony, petunia or bed sent a
+those there are. The fungi `mushroom`, `parasol`, `inkcap`, `puffball`
+and `morel`, taken out on 2026-11-19, are refused with the kind to send
+instead (`porcini`, or `chanterelle` for a morel); a save naming one
+still opens, with that kind in its place. A daisy, daffodil, tulip, peony, petunia or bed sent a
 `rise` under 20, or a sunflower under 32, is built as small flowers, as
 the user builds them.
 
