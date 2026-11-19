@@ -84,6 +84,8 @@
   "grass_reeds": "How thickly reeds stand round a pond, 0 to 10.",
   "grass_seed": "Which lawn: other blades and stones on the same ground. Each whole number is a different one.",
   "grass_sharp": "The touch keeps its full height out to a steep edge, for a table, a pit or a terrace. It applies to touches still to be made.",
+  "grass_river": "How wide rivers and streams are: 100% as they always were. Streams from raised ponds change at once; Randomize's river on the next press.",
+  "grass_pond": "How large the ponds Randomize digs are: 100% as they always were. Used on the next press.",
   "grass_rough": "How rough raised and dug ground is: 0% is smooth slopes, higher breaks them into terraces of uneven steps with lumps and dips. Level ground stays level.",
   "grass_slope": "How steep the bank at the edge is: 50% is 1 down for 2 across, 100% is 45 degrees.",
   "grass_thick": "How thickly the blades grow, 0 to 100%.",

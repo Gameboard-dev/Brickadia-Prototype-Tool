@@ -227,9 +227,12 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
     let water = flat.grass.water.max(1) as f64;
     // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
     let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(super::LEAST_SLOPE, super::MOST_SLOPE) as f64 } else { 0.0 };
+    // (how much wider the river and larger the ponds are than they were before there were settings for them)
+    // (Pond size is of a pond's area, so its reach goes by the square root: at 250% a pond reached two and a half times as far, and the fall's lower pond took the low side of a lawn 180 by 120 with no room left for the river or another pond)
+    let sizes = Sizes { river: flat.grass.river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
     let mut best: Option<Landscape> = None;
     for tries in 0..TRIES {
-        let (touches, ponds) = laid_out(&patch, water, bank, seed, tries, facing);
+        let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);
         // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
         let half = |v: f64| (v * 2.0).round() / 2.0;
         let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 }, half(touch.amount)))).collect();
@@ -246,7 +249,27 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
     best.unwrap_or(none)
 }
 
+/// How much wider a landscape's river is and how much larger its ponds
+/// are than they were before the user asked for them wider and larger
+/// (2026-11-19), 1 for as they were: [`super::Grass::river`] as a fraction,
+/// which is how much wider; and the square root of [`super::Grass::pond`]
+/// as one, which is how much further a pond reaches for that much more
+/// water.
+#[derive(Clone, Copy)]
+struct Sizes {
+    river: f64,
+    pond: f64,
+}
+
 /// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
+///
+/// `sizes` widens the river and enlarges the ponds: the fall's lower pond,
+/// the tarns' hollows and the meres by `sizes.pond` across, and the river's
+/// hollows by `sizes.river` across and apart, each pushed down as deep as
+/// before. Wider and not deeper, since a pond's depth is what its bowl
+/// needs to hold water at its middle and a wider bowl with the same depth
+/// is a wider pond; and the fall's upper pond is left as it was, since it
+/// must fit on the table by its rim for the stream to go over it.
 ///
 /// `bank` is how many cells across the slope at the patch's edge takes
 /// for each cell of height ([`super::edged`]), or 0 where the ground keeps
@@ -258,7 +281,7 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
 /// for the table's height, the table is made lower to fit. Without this
 /// the slope at the edge took the upper pond's rim away on every try at a
 /// patch 80 by 60 and on most at one 180 by 120, and there was no fall.
-fn laid_out(patch: &Patch, water: f64, bank: f64, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
+fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
     let u = patch.cells.sqrt();
     // (the fall from numbers of its own, one run for each try; the rest from one run whatever the try, so that a second try moves the fall and leaves the hills)
     let mut fall = Numbers::new(seed, 1 + tries as u64);
@@ -278,7 +301,7 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, seed: u64, tries: u32, facing:
     // The fall: smaller on later tries, to fit where the first did not.
     let shrink = 1.0 - 0.07 * tries.saturating_sub(4) as f64;
     let table = (0.2 * u).clamp(11.0, 40.0) * shrink;
-    let lower = (0.17 * u).clamp(9.0, 30.0) * shrink;
+    let lower = (0.17 * u).clamp(9.0, 30.0) * shrink * sizes.pond;
     let upper = (0.36 * table).clamp(5.5, 11.0);
     let band = (0.2 * table).max(2.0);
     let mut tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
@@ -320,16 +343,18 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, seed: u64, tries: u32, facing:
             .map(|(_, p)| p)
     };
     // the river, from the pool down to the low edge: one small hollow every four and a half cells along a winding line
+    // (wider: each hollow wider by the river's width and as far again from the next, so that they still overlap into one water; the river keeps a hollow's width clear of the edge)
     let (mut along, phase, swing) = (foot - 0.6 * lower, rest.between(0.0, TAU), (0.04 * u).min(6.0));
     let mut river = 0;
-    while along > low + 5.0 && touches.len() < 150 {
+    let (reach, apart) = (9.0 * sizes.river, 5.0 * sizes.river);
+    while along > low + 5.0 * sizes.river && touches.len() < 150 {
         let p = on(along, aside + swing * ((foot - along) * TAU / 40.0 + phase).sin() * ((foot - along) / 12.0).min(1.0));
-        if !patch.holds(p, 6.0) {
+        if !patch.holds(p, 6.0 + 3.0 * (sizes.river - 1.0)) {
             break;
         }
-        touches.push(Touch { at: p, range: 9.0, amount: -(water + 3.0), sharp: false });
-        taken.push((p, 7.0));
-        along -= 5.0;
+        touches.push(Touch { at: p, range: reach, amount: -(water + 3.0), sharp: false });
+        taken.push((p, 7.0 * sizes.river));
+        along -= apart;
         river += 1;
     }
     let _ = river;
@@ -350,13 +375,15 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, seed: u64, tries: u32, facing:
         if pond % 2 == 0 {
             let range = (0.16 * u).clamp(14.0, 34.0) * rest.between(0.85, 1.1);
             let Some(at) = place(&mut rest, &taken, range, low + 0.25 * (high - low), high) else { continue };
-            let hollow = 0.42 * range;
+            let hollow = 0.42 * range * sizes.pond.min(1.6);
             // (the hill is 0.376 of its height lower at the hollow's rim than at its middle: the hollow is dug that much deeper, and as deep again as a pond need be)
             touches.push(Touch { at, range, amount: 0.5 * range, sharp: false });
-            touches.push(Touch { at, range: hollow, amount: -(0.376 * 0.5 * range + water + 3.5), sharp: false });
+            // (a wider hollow's rim is lower down the hill: (1 - cos(pi f)) / 2 of its height lower, for a hollow f of the hill's range across, which is 0.376 at 0.42)
+            let drop = (1.0 - (std::f64::consts::PI * hollow / range).cos()) / 2.0;
+            touches.push(Touch { at, range: hollow, amount: -(drop * 0.5 * range + water + 3.5), sharp: false });
             taken.push((at, range));
         } else {
-            let range = (0.13 * u).clamp(9.0, 26.0) * rest.between(0.8, 1.2);
+            let range = (0.13 * u).clamp(9.0, 26.0) * rest.between(0.8, 1.2) * sizes.pond;
             let Some(at) = place(&mut rest, &taken, range, low, low + 0.55 * (high - low)) else { continue };
             touches.push(Touch { at, range, amount: -(water + rest.between(7.0, 11.0)), sharp: false });
             taken.push((at, range));

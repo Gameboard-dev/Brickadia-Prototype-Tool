@@ -2144,6 +2144,11 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // landscape, so pressing again is how to see another. How thickly it
     // plants and which landscape it made are saved with the lawn.
     helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut state.spec.grass.foliage, 0..=100).suffix("%").text("Foliage density")));
+    // (the user, 2026-11-19: wider rivers and larger ponds. River width widens the streams of raised ponds at once, and Randomize's river when it next makes one)
+    let g = &mut state.spec.grass;
+    let (least, most, _) = brickloft_core::grass::RIVER;
+    helped(ui, help("grass_river"), |ui| ui.add(Slider::new(&mut g.river, least..=most).suffix("%").text("River width")));
+    helped(ui, help("grass_pond"), |ui| ui.add(Slider::new(&mut g.pond, least..=most).suffix("%").text("Pond size")));
     let mut pressed = false;
     ui.horizontal(|ui| {
         pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();

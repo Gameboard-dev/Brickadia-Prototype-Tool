@@ -101,6 +101,19 @@ pub const MOST_SLOPE: i32 = 100;
 /// staircase the user did not want (2026-11-19).
 pub const USUAL_ROUGH: i32 = 40;
 
+/// The least and most of [`Grass::river`] and [`Grass::pond`], and what a
+/// new lawn starts at; 100 is the width and size they had before there were
+/// settings, which a lawn saved before them keeps.
+///
+/// A new lawn starts at 150: the user asked for wider rivers and larger
+/// ponds (2026-11-19), and half as wide again is a stream of five cells of
+/// water, which a player crosses in a jump and not a step, and a river
+/// whose hollows overlap into one water twice as wide as before. Under 50
+/// a stream is a cell of water, and a pond on a small lawn is a puddle;
+/// over 300 the ponds of a lawn 180 by 120 run into one another and the
+/// fall's lower pond takes the low side of the lawn.
+pub const RIVER: (i32, i32, i32) = (50, 300, 150);
+
 /// How far in height the slope at a landscape's edge eases into the
 /// ground it meets, in cells (see [`edged`]). The bend is this divided by
 /// the slope across: four cells at one in two. Under a cell it would be a
@@ -197,11 +210,18 @@ pub struct Grass {
     /// (see [`roughened`]). 0 for a lawn saved before there was a setting,
     /// which is the ground it was; [`USUAL_ROUGH`] for a new one.
     pub rough: i32,
+    /// How wide its rivers and streams are, as a percentage of the width
+    /// they had before there was a setting ([`RIVER`]): the streams from
+    /// raised ponds at once, and Randomize's river when it next makes one.
+    pub river: i32,
+    /// How large the ponds Randomize digs are, as a percentage of the size
+    /// they had before there was a setting ([`RIVER`]).
+    pub pond: i32,
 }
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0 }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100 }
     }
 }
 
@@ -209,7 +229,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
     }
 }
 
@@ -305,6 +325,12 @@ struct Flow {
 /// open: a stream to step over, where the wider one was a canal.
 const STREAM_WIDE: f64 = 1.7;
 
+/// How far a lawn's streams reach to each side of their middles: as they
+/// were, [`STREAM_WIDE`], times its River width ([`Grass::river`]).
+pub fn stream_wide(grass: &Grass) -> f64 {
+    STREAM_WIDE * grass.clamped().river as f64 / 100.0
+}
+
 /// How much a stream's water drops from one place to the next before the
 /// drop is a fall: bare rock about it, and white water where a run of
 /// such drops lands if they are [`LANDS`] in all.
@@ -375,6 +401,8 @@ struct Waters {
     near: Vec<u32>,
     /// the streams, a cell apart along their lengths
     stream: Vec<Flow>,
+    /// how far a stream's water reaches to each side of its middle: [`STREAM_WIDE`] times the lawn's River width
+    wide: f64,
     /// What the flood was made from, kept for the next: whether the lawn
     /// covers each place of the grid, how high the sculpted ground is
     /// there, and how far inside the outline the place is where the
@@ -392,13 +420,13 @@ impl Waters {
     fn same_water(&self, other: &Waters) -> bool {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
         let levels = |levels: &[f64]| levels.iter().map(|level| level.to_bits()).collect::<Vec<u64>>();
-        bits(self.lo) == bits(other.lo) && self.step.to_bits() == other.step.to_bits() && (self.nx, self.ny) == (other.nx, other.ny) && self.pond == other.pond && levels(&self.ponds) == levels(&other.ponds) && self.lower.to_bits() == other.lower.to_bits() && self.near == other.near
+        bits(self.lo) == bits(other.lo) && self.step.to_bits() == other.step.to_bits() && (self.nx, self.ny) == (other.nx, other.ny) && self.pond == other.pond && levels(&self.ponds) == levels(&other.ponds) && self.lower.to_bits() == other.lower.to_bits() && self.wide.to_bits() == other.wide.to_bits() && self.near == other.near
             && self.stream.len() == other.stream.len() && self.stream.iter().zip(&other.stream).all(|(a, b)| bits(a.at) == bits(b.at) && a.level.to_bits() == b.level.to_bits() && a.from.to_bits() == b.from.to_bits() && a.foot == b.foot)
     }
 
     /// Water at one level and no more: every pond at `lower`, and no stream.
     fn still(lower: f64, lo: DVec3, step: f64) -> Waters {
-        Waters { lo, step, nx: 0, ny: 0, pond: Vec::new(), ponds: Vec::new(), lower, near: Vec::new(), stream: Vec::new(), inside: Vec::new(), lifted: Vec::new(), far: Vec::new() }
+        Waters { lo, step, nx: 0, ny: 0, pond: Vec::new(), ponds: Vec::new(), lower, near: Vec::new(), stream: Vec::new(), wide: STREAM_WIDE, inside: Vec::new(), lifted: Vec::new(), far: Vec::new() }
     }
 
     /// Whether a lawn with this lay has a flood made of it, on a grid of
@@ -430,14 +458,14 @@ impl Waters {
     }
 
     /// The ground at a place with the streams' channels cut into it: a
-    /// bed [`BED_UNDER`] the water, two cells wide, and banks that rise
-    /// to the ground as it was over the next cell and a half, or over
-    /// more where the cut is deep.
+    /// bed [`BED_UNDER`] the water, two cells wide (and as much wider as
+    /// the stream is), and banks that rise to the ground as it was over
+    /// the next cell and a half, or over more where the cut is deep.
     fn ground(&self, p: DVec3, was: f64) -> f64 {
         match self.beside(p) {
             Some((far, flow, _)) if was > flow.level - BED_UNDER => {
                 let deep = was - flow.level + BED_UNDER;
-                let t = ((far - 1.0) / (0.6 * deep).max(1.5)).clamp(0.0, 1.0);
+                let t = ((far - (self.wide - (STREAM_WIDE - 1.0))) / (0.6 * deep).max(1.5)).clamp(0.0, 1.0);
                 flow.level - BED_UNDER + deep * t * t * (3.0 - 2.0 * t)
             }
             _ => was,
@@ -452,13 +480,13 @@ impl Waters {
         };
         let Some((far, flow, [foot, fall])) = self.beside(p) else { return Wet { level: pond, by: None, over: pond, foot: None, face: false } };
         let foot = foot.filter(|far| *far < 3.6);
-        if far < 5.0 && was + 1.0 >= pond {
-            let over = if far < STREAM_WIDE { flow.from } else { flow.level };
+        if far < 5.0 + (self.wide - STREAM_WIDE) && was + 1.0 >= pond {
+            let over = if far < self.wide { flow.from } else { flow.level };
             // (Rock for six cells round wherever the water falls, the channel's bed and its banks: sand does not lie on a face. Six, because ground within five of a stream and low beside it is sand, and at four a strip of sand was left down each side of the fall.)
             return Wet { level: flow.level, by: Some(far), over, foot, face: fall.is_some_and(|far| far < 6.5) };
         }
         // (in a pond, the pond's water: and where a stream comes down into it, what comes down)
-        let lands = flow.level == pond && far < STREAM_WIDE;
+        let lands = flow.level == pond && far < self.wide;
         Wet { level: pond, by: None, over: if lands { flow.from } else { pond }, foot: foot.filter(|_| flow.level == pond), face: false }
     }
 
@@ -467,9 +495,9 @@ impl Waters {
     /// the sculpted ground is at each it covers (0 at the others). `lifted`
     /// is the sculpted ground anywhere, for the banks of a stream.
     #[allow(clippy::too_many_arguments)]
-    fn found(lower: f64, inside: &[bool], high: &[f64], lifted: &dyn Fn(DVec3) -> f64, lo: DVec3, step: f64, nx: usize, ny: usize, seed: u32) -> Waters {
+    fn found(lower: f64, wide: f64, inside: &[bool], high: &[f64], lifted: &dyn Fn(DVec3) -> f64, lo: DVec3, step: f64, nx: usize, ny: usize, seed: u32) -> Waters {
         use std::{cmp::Reverse, collections::BinaryHeap};
-        let mut waters = Waters::still(lower, lo, step);
+        let mut waters = Waters { wide, ..Waters::still(lower, lo, step) };
         let at = |c: usize| DVec3::new(lo.x + (c % nx) as f64 * step, lo.y + (c / nx) as f64 * step, 0.0);
         let around = |c: usize| {
             let (i, j) = ((c % nx) as i64, (c / nx) as i64);
@@ -632,7 +660,7 @@ impl Waters {
                 let across = DVec3::new(-along.y, along.x, 0.0);
                 let p = a.lerp(b, ((s - lengths[leg]) / (lengths[leg + 1] - lengths[leg]).max(1e-9)).clamp(0.0, 1.0)) + across * swing * (std::f64::consts::PI * s / long).sin() * (phase + s * TAU / 28.0).sin();
                 // (the lower of its two banks, so that it stands above neither)
-                let bank = [-1.8, -0.9, 0.0, 0.9, 1.8].iter().map(|side| lifted(p + across * *side)).fold(f64::MAX, f64::min);
+                let bank = [-1.8, -0.9, 0.0, 0.9, 1.8].iter().map(|side| lifted(p + across * *side * (wide / STREAM_WIDE))).fold(f64::MAX, f64::min);
                 places.push((p, bank));
             }
             let first = waters.stream.len();
@@ -949,13 +977,14 @@ struct Site {
     cliffs: u8,
     edge: Option<u64>,
     rough: u64,
+    stream: u64,
     seed: u32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), seed }
+        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), seed }
     }
 }
 
@@ -1105,6 +1134,8 @@ impl Ground {
         let far = |p: DVec3| inside(&run, spread, lay.closed, p) as f32;
         let held = |h: f64, far: f32| edge.map_or(h, |slope| edged(h, far as f64, slope));
         let seed = seed_of(grass);
+        // (how far a stream's water reaches to each side: the usual where the lay does not say, as a hedge's or a test's need not)
+        let stream_wide = if lay.stream > 0.0 { lay.stream } else { STREAM_WIDE };
         // (the touches' height made rough, see `roughened`: everything but the cliffs reads the rough ground)
         let bumpy = |h: f64, p: DVec3| roughened(h, p.truncate(), lay.rough, seed);
         let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p);
@@ -1219,7 +1250,7 @@ impl Ground {
             let step = 2.4;
             let (nx, ny) = (((high.x - low.x) / step).ceil() as usize + 1, ((high.y - low.y) / step).ceil() as usize + 1);
             if !Waters::floods(lay, nx, ny) {
-                return Waters::still(lower, low, step);
+                return Waters { wide: stream_wide, ..Waters::still(lower, low, step) };
             }
             let at = |c: usize| DVec3::new(low.x + (c % nx) as f64 * step, low.y + (c / nx) as f64 * step, 0.0);
             // the grid's samples: those kept, with the ones the touches that differ reach taken again
@@ -1249,7 +1280,7 @@ impl Ground {
             // (made rough as the cells are, each sample at its own place)
             let banked: Vec<f64> = lifted.iter().enumerate().map(|(c, h)| { let h = bumpy(*h, at(c)); if edge.is_some() { held(h, far_at[c]) } else { h } }).collect();
             let high = &banked;
-            let mut waters = Waters::found(lower, &inside, high, &|p: DVec3| held(sculpted(p), if edge.is_some() { far(p) } else { 0.0 }), low, step, nx, ny, seed);
+            let mut waters = Waters::found(lower, stream_wide, &inside, high, &|p: DVec3| held(sculpted(p), if edge.is_some() { far(p) } else { 0.0 }), low, step, nx, ny, seed);
             (waters.inside, waters.lifted, waters.far) = (inside, lifted, far_at);
             waters
         });
@@ -1296,7 +1327,7 @@ impl Ground {
                         flags |= ROCKY;
                     }
                     // (a stream's water only in its channel, and not wherever the ground beside it happens to lie lower)
-                    let wet = flags & COVERED != 0 && here + 1.0 < level && by.is_none_or(|far| far < STREAM_WIDE) && top < surface;
+                    let wet = flags & COVERED != 0 && here + 1.0 < level && by.is_none_or(|far| far < stream_wide) && top < surface;
                     // By the water it is sand, and under it the bed of the pond.
                     // (A stream's bed is sand and stones all through: it runs too fast for mud to settle.
                     // And the bed is only where water lies on it: the soil's top is a whole cell, so at

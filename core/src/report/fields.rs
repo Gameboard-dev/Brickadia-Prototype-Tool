@@ -289,7 +289,10 @@ impl Setting for Pot {
 /// 100. The last two were added on 2026-11-18, after the rest: a line
 /// written before them reads as sloping at the usual grade. Then how rough
 /// its ground is, 0 to 100 (2026-11-19), which a line written before it
-/// reads as 0, the smooth ground it had.
+/// reads as 0, the smooth ground it had. Then how wide its rivers and
+/// streams are and how large Randomize's ponds, as percentages of what
+/// they were before there were settings (2026-11-19), 100 for a line
+/// written before them.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -311,7 +314,9 @@ impl Setting for Grass {
         v.whole("facing", &mut self.facing)?;
         v.flag("edge", &mut self.edge)?;
         v.whole("slope", &mut self.slope)?;
-        v.whole("rough", &mut self.rough)
+        v.whole("rough", &mut self.rough)?;
+        v.whole("river", &mut self.river)?;
+        v.whole("pond", &mut self.pond)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         Ok(self.clamped())

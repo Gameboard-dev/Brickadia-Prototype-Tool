@@ -1328,3 +1328,38 @@ fn rough_ground_keeps_the_bank_the_water_and_the_cliffs() {
     let wet: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()).collect();
     assert!(wet.len() > 80 && wet.iter().all(|&(x, y)| far_and_raw(&pond, x, y).0 >= (3.0 + 1.0) / slope - 1.0), "{} wet cells, some on the bank", wet.len());
 }
+
+/// How many cells of a lawn's ground have water standing on them, and how many of them are a stream's.
+fn wet_and_streams(spec: &Spec) -> (usize, usize) {
+    let g = crate::spec::lawn_ground(&spec.clone().snapped()).unwrap();
+    let (lo, hi) = g.cells();
+    let wet: Vec<Place> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y)).filter(|p| p.water.is_some()).collect();
+    (wet.len(), wet.iter().filter(|p| p.stream).count())
+}
+
+/// The user, 2026-11-19: rivers and streams wider, ponds larger, by two
+/// sliders. River width widens the streams from raised ponds at once and
+/// Randomize's river; Pond size enlarges Randomize's ponds; each landscape
+/// still has its fall; and a lawn saved before them is as it was.
+#[test]
+fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
+    // a stream from a raised pond: wider water, half as wide again and more
+    let stream = |river: i32| wet_and_streams(&with(two_hollows(), |g| (g.raised, g.river) = (true, river))).1;
+    let (narrow, usual, wide) = (stream(RIVER.0), stream(100), stream(250));
+    assert!(narrow < usual && usual * 3 / 2 < wide, "stream cells: {narrow} at 50%, {usual} at 100%, {wide} at 250%");
+    // Randomize: more water at the larger settings, on every seed, and still a fall
+    for seed in 1..=4u64 {
+        let made = |river: i32, pond: i32| {
+            let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.river, g.pond) = (river, pond)));
+            let made = land::compose(&lawn, seed, None);
+            assert!(made.fall.is_some(), "seed {seed}, river {river}, pond {pond}: no fall");
+            wet_and_streams(&Spec { pulls: made.pulls, ..lawn }).0
+        };
+        let (small, rivers, ponds, both) = (made(50, 50), made(250, 100), made(100, 250), made(250, 250));
+        let usual = made(100, 100);
+        assert!(small < usual && usual < rivers && usual < ponds && ponds.max(rivers) < both && 2 * both > 3 * usual, "seed {seed}: wet cells {small} small, {usual} usual, {rivers} wide rivers, {ponds} large ponds, {both} both");
+    }
+    // a line written before the settings reads as 100 each, the lawn it was
+    let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50").unwrap();
+    assert_eq!((read.grass.river, read.grass.pond, read.grass.rough), (100, 100, 0));
+}

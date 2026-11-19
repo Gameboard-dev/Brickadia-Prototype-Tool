@@ -3350,7 +3350,10 @@ cells deep, out of sight. The channel is cut 2.8 under the water over a
 width of two cells, with banks that rise over the next cell and a half
 or more, and water lies within 1.7 of the stream's middle: three cells
 across. It was six, which the soil needed when it was balls on the 2.4
-grid and a narrower channel closed over.
+grid and a narrower channel closed over. **River width** multiplies the
+1.7, and the bed's flat middle and the reach of the stream's sand widen
+by as much (the user asked for wider streams, 2026-11-19); a new lawn
+starts at 150%, a stream five cells across.
 
 <img src="images/plant-waterfall.png" width="420" alt="A pond on a table of raised ground, a notch in the table's edge, a sheet of water down a grey rock face in level beds, and a pond at its foot"> <img src="images/plant-waterfall-side.png" width="420" alt="The same fall from the side: the water stands against the rock face from the lip to the foot">
 
@@ -3393,9 +3396,9 @@ order:
 |---|---|
 | A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
 | The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | hollows 9 in range every 5 cells along a winding line from the lower pond to the low edge |
+| A river | hollows $`9r`$ in range every $`5r`$ cells along a winding line from the lower pond to the low edge, $`r`$ being **River width** (1 at 100%) |
 | A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
-| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground |
+| Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the low hollows by $`q`$, and a hill's hollow by $`q`$ up to 1.6, dug deeper by as much as its rim then stands lower on the hill, $`(1 - \cos(\pi f))/2`$ of the hill's height for a hollow $`f`$ of its range across; all are as deep below the lawn as before |
 | Mounds | one for every 6,000 cells, from 1 to 7 |
 
 Each hill, pond and mound is set at the place, of twelve tried, that is

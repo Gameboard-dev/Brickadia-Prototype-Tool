@@ -18,6 +18,9 @@
 //! is centred on, for a close view of one part of the lawn with `zoom`;
 //! the middle of the lawn's box if not given.
 //!
+//! Words `key=value` among them set the lawn's own settings before
+//! Randomize: `rough=60`, `river=250`, `pond=250` (see `settings`).
+//!
 //! It goes through the editor's own state (`State::randomize_lawn`), so
 //! what is drawn is what one press of the button makes: the lawn's bricks
 //! with the plants joined into it, each brick in the colour the editor
@@ -36,7 +39,8 @@ use canvas::Canvas;
 const SIZE: usize = 1400;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // (a word `key=value` sets one of the lawn's own settings, wherever it is among the others: see `settings`)
+    let (sets_of, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.contains('='));
     let number = |n: usize, usual: f64| args.get(n).and_then(|a| a.parse::<f64>().ok()).unwrap_or(usual);
     let (Some(to), true) = (args.get(4), args.len() >= 5) else {
         eprintln!("usage: landscape_picture <long> <wide> <seed> <foliage> <picture.png> [turn] [tilt] [zoom] [set] [facing] [slope] [x y z]");
@@ -54,6 +58,10 @@ fn main() {
     state.preset();
     let corner = |x: f64, y: f64| DVec3::new(x + 0.5, y + 0.5, 0.5);
     let lawn = Spec { form: Form::Landscape, points: vec![corner(-long / 2.0, -wide / 2.0), corner(long / 2.0, -wide / 2.0), corner(long / 2.0, wide / 2.0), corner(-long / 2.0, wide / 2.0)], closed: true, protrude: true, radius: 4.0, grass: Grass { seed: 1, cliffs: 2, reeds: 3, frozen: set == 4, facing, edge: slope > 0, slope: slope.max(brickloft_core::grass::LEAST_SLOPE), ..Grass::default() }, ..state.full_spec() };
+    let mut lawn = lawn;
+    for word in &sets_of {
+        settings(&mut lawn.grass, word);
+    }
     state.load_spec(lawn);
     let sets = brickloft_editor::paint::palettes("grass");
     state.paint.colours = sets[set.min(sets.len() - 1)].to_vec();
@@ -89,4 +97,18 @@ fn main() {
     let names = brickloft_core::tree::KINDS;
     let kinds: Vec<&str> = made.plants.iter().map(|plant| names[plant.0 as usize].1).collect();
     println!("landscape {seed} on {long} by {wide}: {} touches, {} ponds, fall {:?} (try {}), {} plants [{}], {} bricks in all", made.touches, made.ponds, made.fall, made.tries, made.plants.len(), kinds.join(" "), bricks.len());
+}
+
+/// One of the lawn's own settings from a word `key=value`: what Randomize
+/// is given besides its seed, so that one setting can be drawn at several
+/// values from the same landscape.
+fn settings(grass: &mut Grass, word: &str) {
+    let (key, value) = word.split_once('=').unwrap();
+    let number = || value.parse::<i32>().unwrap_or_else(|_| panic!("{key} is a whole number"));
+    match key {
+        "rough" => grass.rough = number(),
+        "river" => grass.river = number(),
+        "pond" => grass.pond = number(),
+        _ => panic!("no setting {key}: rough, river or pond"),
+    }
 }

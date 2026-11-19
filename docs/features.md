@@ -1297,6 +1297,16 @@ brush:
   way it faces. **Foliage density**, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
+- **River width** and **Pond size**, 50% to 300%, make the rivers and
+  streams wider and the ponds larger, 100% being the sizes they always
+  had. River width widens the streams that run from raised ponds at once,
+  and Randomize's river (its hollows wider and further apart, so they
+  still join into one water) at the next press. Pond size enlarges the
+  ponds Randomize digs: the waterfall's lower pond, the tarns on their
+  hills and the meres in the low ground, each wider and as deep as
+  before. The pond on the waterfall's table stays as it was, so that the
+  fall still has its lip. A new lawn starts at 150% each; one saved before
+  the settings opens at 100%.
 - Where the edge slopes, Randomize sets the pond on the table a bank's
   width in from the outline, and lowers the table to fit on a small lawn.
   A lawn needs an outline 36 microbricks across for a waterfall at 50%,

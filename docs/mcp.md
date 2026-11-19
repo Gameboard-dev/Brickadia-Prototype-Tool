@@ -335,7 +335,10 @@ which landscape, and the way its fall faces in degrees, -1 for none
 yet), and 1 or 0 for ground that slopes down to the floor at its outline
 (1 if not given) with how steeply, as a grade of 25 to 100 (50, one down
 for two across); then how rough raised and dug ground is, 0 to 100 (0 if
-not given, 40 for a lawn the editor starts). Ground dug below the lawn's
+not given, 40 for a lawn the editor starts); then how wide its rivers
+and streams are and how large `randomize_lawn` digs its ponds, as
+percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
+starts). Ground dug below the lawn's
 level takes the edge down with it, a skirt past the outline (or, with the
 slope off, a wall at it) down to the deepest bed, so that the lawn's
 lowest brick is the edge's foot. On a landscape, and on no other form, `add_pull_point` is a
