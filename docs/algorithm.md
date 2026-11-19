@@ -5759,11 +5759,13 @@ beside Smoothed and is not the usual fitter.
 
 ### 7.14 Glass
 
-Glass glazes a sphere, an arch, a box or a circle: a frame of bars with
+Glass glazes a sphere, an arch, a box, a circle or a spline lying flat: a frame of bars with
 panes of the game's Glass material between them
 ([core/src/glass.rs](../core/src/glass.rs)). A sphere becomes a geodesic
 dome, an arch a greenhouse, a box a hollow glass box and a circle a
-round window. This section explains how each cell is told frame or glass, how
+round window; a spline is glazed as an arch is. Glass is plain or
+stained, the second in pieces of many colours with lead round each.
+This section explains how each cell is told frame or glass, how
 the bars of each form are placed, and how a dome's windows are laid out
 with 3, 5, 6 or 8 corners.
 
@@ -6060,6 +6062,141 @@ so the bottom row of cells is whole. Each cell within a rail of the cut is
 frame, which gives the dome its ring to stand on. An ellipsoid is laid
 out as the sphere of its shortest radius squashed to it, so its bars are
 wider along its longer axes in proportion.
+
+#### Glass on a spline
+
+A spline whose points lie in one plane along the grid is laid by the same
+code as an arch: section 7.2 makes both a flat outline pushed through a
+depth. Its band is glazed as a greenhouse is: purlins across the band at
+even steps of length along its middle, ribs as slices of the depth. A
+spline standing upright with its depth running up is then a curved glass
+wall, its purlins the upright mullions and its ribs the rails. A filled
+spline is a window of its outline (`glass::outline`): a rim a rail wide
+round the edge, at least 2 because it runs at every angle, and posts and
+rails across the opening, counted from the middle of the outline's box so
+that a symmetric outline is glazed symmetrically. It is the arched
+window's glazing without the head and the springing, which an outline
+drawn freely does not have. A spline out of its plane, or a round tube,
+has no band or outline to glaze, and `glass::settle` takes its glass off
+before it is built and says why.
+
+#### Stained glass
+
+Stained glass is the Glass texture's second kind
+([core/src/glass/stained.rs](../core/src/glass/stained.rs)). The user
+asked for it as a kind of glass and not a texture of its own (2026-11-19),
+and for lead round each piece, as real stained glass has, and not a grid
+laid over the colours.
+
+A stained form is laid in three steps. First its cells are fitted exactly
+as the plain form's are: each cell against the frame's solid and against
+the glass's, by the same code. Then the face is drawn as a map of
+coloured pieces, a `Picture`: for each cell of the face, which piece it is
+in, and for each piece its colour. Last, each cell is told lead or glass
+from the map, and takes the shape it was fitted with as frame or as glass.
+Because the shapes are fitted before any colour is chosen, no colour
+changes a cell's shape. A stained form differs from the plain one only
+where a cell is lead or frame in one and glass in the other, and a
+window's outline, its sloped cells, is the plain window's in every slice
+of its depth. The test `stained_glass_keeps_the_plain_forms_outline_and_shapes`
+checks this on every form stained glass is offered on, for every subject.
+
+The lead is drawn from the map (`Picture::lead`). A cell is lead where a
+cell of another piece lies within `width / 2` of it on its low side, or
+within the rest of `width` on its high side, along x or along y. Across
+each edge between two pieces that is `width` whole cells, chosen by the
+cells' middles alone, the rule that lays plain glass's bars. Plain glass
+lays a bar as the cells whose middles lie within half its width of the
+bar's line, and a line one cell wide laid so falls apart at 45 degrees
+into cells that touch only at their corners, which is why a plain bar at
+an angle is at least 2 wide. The lead of 1 does not fall apart, at any
+angle: of two cells of different pieces side by side, the lower always
+has a cell of the other piece on its high side, and is lead. So no two
+pieces meet without lead between them (the test `lead_runs_round_every_colour`),
+and a picture's curves can be leaded at 1. The face's own edge has no
+lead of its own here: it is the frame round it, which plain glass has
+too. A ramp is stretched over a gentle slope (section 7.1) only over
+cells of one part, so that a ramp never runs one colour over the lead.
+
+What the map holds depends on the face.
+
+| The face | The map |
+|---|---|
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's outline, a box's face | a picture of the subject: Floral, Figure or Landscape, or one the seed chooses for Any |
+| a smaller flat face, or Geometric asked | coloured pieces: a round window's rings and spokes about a boss, each ring in two colours in turn; a box's square quarries; a grid of quarries in an arched window or an outline, coloured as their own mirror image |
+| a band: a greenhouse's roof, a spline's | pieces three times as long round the curve as along the depth, so that the colour changes mostly along the straight depth |
+| a sphere or a dome | the plain geodesic panes, each one colour |
+
+**Why 24.** At 24 across, a round window's figure has a head about 4
+cells across in a halo of 7, and a rose has four to six petals of 4 or 5
+cells. A lead of 1 takes its share of every piece, and that is about the
+least at which the parts still read as what they are. At 12 a head would
+be one cell. The old plan's tiers were one colour a pane under about 12
+across and a subject from about 24; here every face under 24 is coloured
+pieces, which at 12 and under is a few pieces each of one colour, the
+first tier. A round window of radius 12 is just large enough.
+
+**Why bands and domes have no picture.** A band's surface curves along
+its length. A picture there has edges at every angle across the curve,
+and each edge changes colour at a different cell of the curve's
+staircase of ramps and wedges, which breaks the smooth line the sloped
+bricks make. The user asked that a texture not "significantly alter form
+topology or shape" and that colour changes be kept off a curve where they
+would. So a band's pieces are stretched along the curve and its colour
+changes come where the surface is straight; the test
+`a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth`
+measures this. A dome's panes are already pieces, and the user asked for
+them coloured and otherwise unchanged ("the exact same algorithm as the
+glass but would be coloured", 2026-11-19).
+
+**Pictures.** Each subject is drawn by rule from the seed, in units of
+half the face's width so that it keeps its proportions on any face. Each
+part is drawn in the colour of what it is, from the stained set (a blue,
+a red, a green, a gold, a pale glass, a violet, a deep blue and a leaf
+green), so a sky is blue on every seed. Floral is a rose window: a gold
+middle, a ring of petals and a second ring between them, a green wreath,
+and in a tall window the flower at the head over a stem with leaves; the
+seed chooses 4, 6, 8 or 12 petals, of those that leave a petal at least 6
+cells across. Figure is a figure with a halo in a robe and mantle,
+holding a book, on green ground, under an arched gold canopy on two
+shafts where the face is tall enough, after a medieval lancet; in a round
+window it is a roundel's figure without the canopy. Landscape is far and
+near hills under a day or night sky with the sun or the moon, a round
+tree on one side and a tower with a pointed roof on the other.
+
+A patch of one or two cells, where an edge drawn by rule passes between
+cells, is joined to the part round it, since it would be a blot of lead.
+Each part larger than three pieces' area is then cut into pieces of
+about the piece size, as glass comes in sheets of a limited size: on a
+box's face on a square grid, as quarries are; in a round window in rings
+cut round, so that the cuts follow its curve; elsewhere about scattered
+points. A border, where asked, is a band of pieces round the picture:
+square, with gold corners, on a box's face; cut by the angle in a round
+or arched window. On a box, each face draws its own picture from a seed
+of its own, so the box shows six and not one six times; a face too small
+for a picture has quarries.
+
+A picture from a file, and later from a prompt (phase 9), is to come in
+through the same `Picture`: its colours reduced to the stained set, and
+each patch of one colour made a piece by `Picture::of`.
+
+**Fallbacks.** A picture asked for where none can be drawn is not drawn
+as something else silently. `glass::settle` runs before the form is
+built, as a pillar's order and an arch's column are (7.15 and 7.16), and sets
+the Subject to Geometric with a note saying what was built and why. The
+editor shows the note under the glass until the form's size or the
+subject changes, and MCP tells it as `glass_set_because`. Any never falls
+back: it asks for nothing in particular, and the panel names the subject
+the seed chose.
+
+**Cost.** The map keeps a piece number and a lead flag for each cell of
+the face, five bytes, and is made once for the face, not for every slice
+of the depth. A round window
+of radius 40 with a picture is drawn in a few milliseconds more than the
+plain one. The parts are joined into bricks a part at a time over the
+whole box, at most nine passes; plain glass's two are joined exactly as
+before, and its bricks are pinned unchanged
+(`plain_glass_is_unchanged`).
 
 #### What it costs
 

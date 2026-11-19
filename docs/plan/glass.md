@@ -58,10 +58,11 @@ size as `New Examples/Creeping Vine.brz` and is a plant.
 
 ## The settings and their limits
 
-A glazed form carries seven settings, saved as one line, `glass =
-width,height,post,rail,corners,frame,floor`, written only for a form
-that has glass, so that the save of any other form is the text it was
-before. Posts are the upright bars, so a pane's width is the space
+A glazed form carries seven settings for its frame and panes, saved as
+one line, `glass = width,height,post,rail,corners,frame,floor`, followed
+by the seven of stained glass (see Stained glass below), written only for
+a form that has glass, so that the save of any other form is the text it
+was before. Posts are the upright bars, so a pane's width is the space
 between two posts; rails are the bars across, so its height is the space
 between two rails.
 
@@ -472,71 +473,192 @@ edges and corners frame; that a Solid floor tick makes the bottom face
 frame; and that a box too thin for two faces back to back stays one
 window.
 
-## Stained glass (planned)
+## Stained glass
 
-The user asked on 2026-11-18 for stained glass to be a mode of the Glass
-texture, not the furniture window the plan had. A **Glass** drop-down
-offers **Plain** (as built) and **Stained**. Every glazed form gains it: a
-round window becomes a rose window, a box's faces stained panels, a dome a
-stained-glass ceiling, a greenhouse a stained arcade. The furniture kind
-"Stained-glass window" is dropped from phase 7.
+Built on the branch `stained` (2026-11-19). The code is
+[core/src/glass/stained.rs](../../core/src/glass/stained.rs) and the
+forms' parts of [core/src/glass.rs](../../core/src/glass.rs);
+[algorithm.md](../algorithm.md#714-glass), Stained glass, explains the
+method. The user's answers of 2026-11-19 replaced the plan written the
+day before, whose decisions are noted below where they changed.
 
-### Lead round each piece, as real stained glass
+### A kind of glass on every glazed form
+
+The user: "Set 'Stained Glass' as a 'Kind' under 'Glass' texture, rather
+than having a separate texture." The Glass texture has a **Kind**
+drop-down, **Plain** (glass as built before, still recoloured by its
+colours) and **Stained Glass**. It is offered on every form plain glass
+is: "Plain Glass applies to the same forms that Stained Glass applies
+to." These are the circle, the arch (every arch type, the Conic among
+them), the cube, the sphere and dome, and now the spline.
+
+The sphere and the dome were first to be left out, having no flat face.
+The user then asked for them in: "you could offer the stained glass kind
+here, but it would just use the exact same algorithm as the glass but
+would be coloured." A stained dome is the plain geodesic dome cell for
+cell, each pane one colour from the seed, with no picture; the panel
+shows the plain kind's pane and bar sliders and the corners there, and
+the Colours slider, and hides the Subject, Piece size, Lead width and
+Border.
+
+The spline was the builder's call. It is in, plain and stained: a spline
+whose points lie in one plane along the grid is the same flat band, or
+filled outline, as an arch, and the arch's glazing takes any band at no
+cost. Its band is a greenhouse along it (a curved glass wall where it
+stands upright), and its filled outline a window of that outline (a rim
+with posts and rails across, `glass::outline`). A spline out of its
+plane, or a round tube, has nothing to glaze: its glass is taken off,
+its Texture set to none, and the panel says why, under the fallback
+rule below. The revolve, the pyramid and the rest have no glass.
+
+### Lead round each piece
 
 In stained glass the lead runs round each piece of glass, wherever two
-colours meet, and is not a grid laid over the colours. The user chose this
-over a grid. A stained form is therefore laid in two steps: first a
-picture of coloured regions on the form's face, then lead a cell or two
-wide along every edge between two regions and round the form's rim. The
-bar and pane sizes of plain glass set the lead's width and the smallest
-piece; the Mode 1 rule (each cell lead or glass by its middle) holds.
+pieces meet, and is not a grid laid over the colours; the user chose this
+over a grid. A stained face is first a map of coloured pieces (a
+`Picture`), and its lead is then drawn along every edge between two
+pieces, a cell or more wide. The Mode 1 rule holds: each cell is lead or
+glass by its middle. A lead cell is laid as the frame is, the form's
+whole wall, and a glass cell as the pane is, the sheet at its middle, so
+the pane is set into the lead as plain glass's is into its frame. The
+face's own edge is the plain form's frame: a round window's rim, an
+arched window's band and sill, a box's walls. A lead of 1 parts every two
+pieces at any angle (algorithm.md explains why), where a plain bar at an
+angle must be 2.
 
-### A subject where the face is flat; a mosaic where it is curved
+### The outline is the plain form's
 
-The user ruled that stained glass has a subject, a picture, wherever the
-face is flat, and that a curved face cannot carry one and falls back to a
-mosaic.
+"If a 'painting' would look poorly on a curved surface it minimizes
+colour changes along that curve to maintain curvature which is
+important - textures shouldn't significantly alter form topology or
+shape." Every cell is fitted, frame or glass, by the plain form's own
+code before any colour is chosen; a colour only chooses between the two
+shapes a cell already has. So a stained form is the plain form except
+where a cell is lead in one and glass in the other, and a window's
+outline, its sloped cells, is the plain window's in every slice of its
+depth. A ramp stretched over a gentle slope is stretched only over cells
+of one part, so no ramp runs a colour over its lead. Where the glazed
+surface itself curves, on a greenhouse's roof or a spline's band, pieces
+are three times as long round the curve as along the depth, so colour
+changes come mostly where the surface is straight, and the lead between
+them follows the curve as a rib does.
 
-| Face | Stained glass |
+### Multiple colours, or a picture where there is room
+
+"Have it only appear for those forms where it is appropriate and can
+demonstrate either multiple colours, or a more detailed either
+Rose/floral or religious or landscape/fairytale picture on larger
+canvases."
+
+| The face | Stained glass |
 |---|---|
-| A box's faces, a round window (Circle), the filled arch window | a **subject** |
-| A dome, a sphere, a greenhouse's curved roof | a **mosaic** |
+| a flat face at least 24 microbricks across in its shorter direction: a round window, an arched window, a spline's filled outline, a box's face | a picture: Floral, Figure or Landscape |
+| a smaller flat face | coloured pieces: a round window's rings and spokes, a box's square quarries, a grid of quarries in an arched window or an outline |
+| a greenhouse, a spline's band, a ring | coloured pieces along the curve |
+| a sphere, a dome | the plain panes, each one colour |
 
-- **Mosaic:** irregular pieces of glass (a Voronoi division of the face,
-  as the stepping-stones pattern divides the ground, sized from the pane
-  size), each one colour drawn by the seed from the form's set. It needs
-  no picture, so it can be built in phase 7.
-- **Subject:** a picture reduced to the form's colours, each region of one
-  colour a piece of glass, the lead along their edges. The picture comes
-  from a picture file the user gives (as the paintings from picture
-  files, phase 7), or from a prompt to the local image model (phase 9),
-  with random preset prompts as the paintings have, so that a flat stained
-  form always has a subject. Until phase 9, a flat stained form given no
-  picture uses the mosaic.
-- **Size:** the old plan's tiers stay as a floor on the detail. A window
-  too small for its subject to read, under about 12 cells across, is one
-  colour a pane; the subject is drawn from about 24 across.
+**The threshold, 24.** At 24 across a round window's figure has a head
+about 4 cells across in a halo of 7, and a rose four to six petals of 4
+or 5 cells; at 12 a head would be one cell. The old plan's tiers (one
+colour a pane under about 12, a subject from about 24) are kept in
+effect: under 24 is coloured pieces, which at 12 and under is a few
+pieces each of one colour. A round window of radius 12 is just large
+enough for a picture.
+
+**The pictures** are drawn by rule in Rust from the seed, each part in
+the colour of what it is: **Floral**, a rose window (a gold middle, a
+ring of petals and a second between them, a green wreath; in a tall
+window the flower at the head over its stem and leaves); **Figure**, a
+figure with a halo in a robe and mantle under an arched canopy on two
+shafts, after a medieval lancet (in a round window a roundel's figure
+without the canopy); **Landscape**, far and near hills, a day or night
+sky with the sun or the moon, a tree and a tower with a pointed roof.
+**Any**, the usual, lets the seed choose. Large parts (a sky, a ground)
+are cut into pieces of about the piece size: on a box's face on a square
+grid, in a round window in rings cut round, elsewhere about scattered
+points. No image model and no picture files yet: those come later
+(pictures from files, then the prompt bar of phase 9), and come in
+through the same `Picture`, their colours reduced to the stained set and
+each patch of one colour a piece (`Picture::of`).
+
+**Square forms get square windows.** A box's faces are glazed in square
+quarries in a lead grid: plain glass's bars with panes the piece's size
+both ways and bars the lead's width, each quarry one colour by its place,
+the count kept nearest square pieces. A face large enough for a picture
+has a square border, gold squares at its corners and straight bands of
+pieces between, round a central panel holding the picture, whose large
+parts are cut on a square grid as quarries are. Each face draws its own
+picture from a seed of its own, so a box shows six; a face too small for
+one keeps its quarries.
+
+### The settings
+
+Chosen to be few, each with a reason in the code (`glass::Glass`):
+
+| Setting | Range, start | Why |
+|---|---|---|
+| Subject | Any, Floral, Figure, Geometric, Landscape; Any | the three families the user named, coloured pieces, and the seed's choice |
+| Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
+| Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
+| Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
+| Border | 0 to 8, 2 | a band of pieces round a picture, as a medieval window has; narrow by default to leave a small face to its picture |
+| Seed, Another | | another pattern or picture, and the next set of colours |
+
+The panel shows each only where it changes something: no Subject on a
+form with no flat face, Colours for coloured pieces and Border for a
+picture. Stained glass hides the plain kind's pane and bar sliders but on
+a dome. The settings are saved after the floor on the glass line (`glass
+= width,height,post,rail,corners,frame,floor,kind,subject,piece,lead,colours,border,seed`),
+so a save made before them opens as plain glass; save version 3 is
+unreleased, so the version stays 3.
 
 ### Colours
 
-Stained starts in a jewel set: ruby, cobalt, emerald and amber glass, with
-dark grey lead. More sets come with the seed, as for every texture.
+Stained glass has sets of its own: the lead, then eight glasses in a
+fixed order of what they are for (a blue, a red, a green, a gold, a pale
+glass, a violet, a deep blue and a leaf green), each at an alpha of 102,
+the game's intensity 6, the Tiffany lamp's: at a plain pane's 51 the
+colours wash out to tints. The first set is the plan's jewel set, ruby,
+cobalt, emerald and amber in a dark grey lead; then a deeper medieval set
+in black lead, a paler Art Nouveau set, and a warm set in a bronze lead.
+Changing the Kind brings the kind's colours unless the colours are the
+player's own.
 
-### The arched window
+### Fallbacks
 
-The tall window with a square lower part and an arched head is a filled
-shape, which the Arch form, a band, is not. It comes from two planned
-changes to the Arch: its legs to the floor (architecture.md Part 2) and a
-**Filled** setting that fills the area between the legs and under the
-curve. A filled, glazed arch with legs is then the arched window, its head
-built by the Arch's own code as the user asked, and in Stained mode it has
-a subject. Both changes are phase 7.
+"If it falls back, a clear fallback message must be shown and why, and
+it must actually set the correct [setting] it is on to avoid user
+confusion." `glass::settle` runs before each build, as the orders of a
+pillar and an arch's column are settled. A picture asked for where none
+can be drawn (a face under 24, a dome, a band, a ring) sets the Subject
+to Geometric, and the panel says what was built and why, under the
+Texture list, until the form's size or the Subject changes; MCP says it
+as `glass_set_because`. A spline that cannot be glazed has its glass
+taken off in the same way. Any never falls back, since it asks for
+nothing in particular; the panel names the subject the seed chose, and
+MCP tells it as `glass_subject_used`.
+
+### The tests
+
+| Test | What it would catch |
+|---|---|
+| `plain_glass_is_unchanged` | plain glass's bricks changed on any glazed form, against the build of commit 3e7042d |
+| `stained_glass_keeps_the_plain_forms_outline_and_shapes` | a stained cell shaped otherwise than the plain one of the same part, a cell built in one kind alone that is not frame there, a window's outline changed in any slice, a stained dome not the plain dome cell for cell; on every offered form and subject (seen to fail with a round window's rim taken off) |
+| `lead_runs_round_every_colour` | two colours of glass side by side with no lead between, on every offered form and subject, or a form of one colour (seen to fail with ramps stretched across the lead) |
+| `a_stained_box_is_glazed_in_square_quarries` | a patch of glass on a box's face that is not a rectangle, or one more than 2 longer one way than the other |
+| `a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth` | colour changes round a greenhouse's curve as often as along its depth (seen to fail with pieces as long as they are wide) |
+| `a_picture_where_none_can_be_drawn_falls_back_and_says_why` | a picture asked for on a small window, a dome, a greenhouse or a ring not set to Geometric, or not said; a note where nothing fell back; a spline out of its plane or a tube glazed |
+| `an_older_save_opens_as_plain_glass` | a save made before stained glass read as anything but plain glass; a stained setting read from the wrong place |
+| `a_flat_spline_is_glazed` | a spline's band or outline not glazed, or the outline's pane off the middle |
+| `a_stained_domes_panes_are_each_one_colour` | a stained dome in fewer than four colours, or given a picture |
+| `no_two_pieces_meet_without_lead` (stained) | two pieces side by side without lead at any lead width, for every subject; more than two fifths of a picture lead at a width of 1 |
 
 ### The Tiffany lamp
 
-The Tiffany lamp stays a furniture kind, but its shade's glass is laid by
-the same stained-glass code, as a mosaic on its curved shade, so the two
-look alike.
+The Tiffany lamp stays a furniture kind with its own glazing
+(docs/plan/furniture.md 6.2). Laying its shade's glass by this code, as
+the plan of 2026-11-18 asked, is not done: its shade is a curved surface
+of rows of pieces already, and the two share their colours' alpha.
 
 ## Mode 2: handover
 
