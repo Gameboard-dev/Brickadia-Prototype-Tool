@@ -3954,7 +3954,7 @@ stacked, and the second swells a flat cap into balls as wide as it. The
 plan proposed the Revolve form's lathe fitter; it fits a form's whole
 solid, where a cap is one part of a plant among its gills and warts,
 fitted cell by cell. A spun part's axis is the stem's own at its top, so a
-leaning member of a clump is built the same way.
+leaning mushroom is built the same way.
 
 A thin skin of the cap's colour is laid along its top and one of the
 gills' along its underside, so a cell at either face takes that face's
@@ -3967,19 +3967,28 @@ two skins over a hollow, so a giant's bricks grow with its surface: a fly
 agaric 250 tall is about 160,000 bricks and four seconds, most of them
 the two faces of a cap 234 microbricks across. Gills as deep as a fifth of
 the radius were 256,000. Warts are spread over a cap by
-Vogel's model and cones on a giant. A porcini's net is drawn by colour
-with Worley's cellular pattern (a cell is a ridge where its distances to
-the nearest two of a lattice of jittered points differ by under a cell),
-and not sunk, as that would make the distance's steps sharper than it
-says. A bracket's shelves
+Vogel's model and cones on a giant. A bracket's shelves
 are turned flattened balls, banded in growth zones on top and with pores
 underneath by colour. A bracket with no stump is cut off at the high y
 side of its box by a plain maximum with a half-space, which keeps the
 value under the distance.
 
-Single, troop, clump and ring are where the members stand: one alone,
-scattered by Vogel's model with sizes and stages varied, leaning out from
-a shared base, or on a circle with jitter.
+A fungus is one alone, or for a count over one a troop. Each mushroom's
+height is drawn from 0.55 to 1 of the plant's, and its cap follows its
+height in its kind's proportion. They are placed by dart throwing, a
+Poisson disc sampling: a place is kept only if its cap's middle is at
+least the two radii, a seventh more (a chanterelle's wavy margin) and two
+cells (the fitter's bricks reach half a cell past a surface) from every
+cap already placed. Half the darts land near a mushroom already standing,
+so a troop has clusters, and half anywhere within its reach, which starts
+at the spread asked for or the room the caps need at half the area,
+whichever is larger, and widens by a tenth whenever sixty darts fail. So
+the count works on its own and caps never touch. The troop's stage comes
+from its seed, and each mushroom's is that plus a slow wave across the
+troop and a little of its own, so neighbours are alike and a troop mixes
+buttons and open caps. A clump, a fairy ring and a stage slider were
+built and taken out (the user, 2026-11-19: confusing), as was a porcini's
+net drawn in colour, too fine to see.
 
 #### Small flowers
 

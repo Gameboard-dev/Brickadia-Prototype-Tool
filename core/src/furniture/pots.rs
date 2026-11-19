@@ -245,13 +245,18 @@ pub(super) fn basket(r: &mut Room) {
     if w < 7 || d < 5 || h < 10 {
         return potted(r);
     }
-    // the bowl hangs a third of the way up, leaving room below it for what trails
-    let (deep, wide) = (share(h, 0.14, 3, 8), share(w.min(d), 0.62, 5, w.min(d)));
+    // The bowl hangs a third of the way up, leaving room below it for what
+    // trails. It is as wide each way as its box is, in proportion: an oval
+    // bowl in a box wider than deep, and round in a square one. (It was
+    // round always, as wide as the narrower side, so the box's width and
+    // depth could not be set apart: the user, 2026-11-19.)
+    let deep = share(h, 0.14, 3, 8);
+    let (wide, broad) = (share(w, 0.62, 5, w), share(d, 0.62, 5, d));
     let foot = lo[2] + share(h, 0.3, 1, h - deep - 4);
-    let (x, y) = (centred(lo[0], hi[0], wide), centred(lo[1], hi[1], wide));
+    let (x, y) = (centred(lo[0], hi[0], wide), centred(lo[1], hi[1], broad));
     let top = foot + deep;
     // narrow at its foot, and a cell wider all round at each step up
-    let steps = (deep - 1).min(3).min((wide - 3) / 2).max(1);
+    let steps = (deep - 1).min(3).min((wide.min(broad) - 3) / 2).max(1);
     let mut z = foot;
     for step in (0..steps).rev() {
         let up = if step == 0 { top - 1 } else { z + (top - 1 - foot) / steps };

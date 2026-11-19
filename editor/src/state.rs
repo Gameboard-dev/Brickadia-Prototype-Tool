@@ -3004,6 +3004,13 @@ impl State {
     }
 
     /// A tree's height.
+    /// Whether the form is a plant in a pot, which fills a box (see
+    /// `brickloft_core::tree::Pot::furniture`): not the climbing vine,
+    /// which is in Potted but grown as a plant is.
+    pub fn potted_box(&self) -> bool {
+        self.spec.tree.pot.furniture(self.spec.tree.kind, self.spec.tree.seed, false).is_some()
+    }
+
     pub fn tree_height(&self) -> f64 {
         let usual = if self.form == Menu::Landscape { brickloft_core::grass::USUAL_SIZE.0 } else { brickloft_core::tree::Tree::usual_size(self.spec.tree.kind).0 };
         self.spec.rise.unwrap_or(usual)
@@ -3691,7 +3698,18 @@ impl State {
                 // (of a hedge, at the middle of its line, the spread dot out to one side of it: along the line it was inside the hedge)
                 let (foot, across) = self.tree_middle();
                 all.push((Handle::Rise, foot + DVec3::Z * self.tree_height()));
-                all.push((Handle::Radius, foot + across * self.spec.radius + DVec3::Z * (self.tree_height() / 2.0).round()));
+                let half = DVec3::Z * (self.tree_height() / 2.0).round();
+                if self.form == Menu::Plant && self.potted_box() {
+                    // A plant in a pot fills a box, as furniture does: a dot
+                    // on its side along x for its width and one on its side
+                    // along y for its depth, each moving its own (the user,
+                    // 2026-11-19, of the hanging basket, whose one dot grew
+                    // both at once). The box stays centred on its point.
+                    all.push((Handle::Side(1), foot + DVec3::X * self.spec.radius * self.spec.stretch.x + half));
+                    all.push((Handle::Side(3), foot + DVec3::Y * self.spec.radius + half));
+                } else {
+                    all.push((Handle::Radius, foot + across * self.spec.radius + half));
+                }
             }
             // a maze: one dot over its middle at the top of its walls, for
             // their height, and one on its rim, half way up, for its size
@@ -4099,6 +4117,22 @@ impl State {
         // things, a floor up to a wall, and with both sides moving at once
         // the one already in place would have to be put back after every
         // change to the other.
+        // A side of a plant's pot: its width along x or its depth along y,
+        // the other kept, the box centred on its point (see `dots`).
+        if let (Handle::Side(side), Menu::Plant) = (handle, self.form) {
+            let axis = (side / 2).min(1);
+            let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
+            // (the dot is on the high side, its half width out from the middle: a whole microbrick of width at a time)
+            let wide = self.spec.radius * self.spec.stretch.x;
+            let half = (((if axis == 0 { wide } else { self.spec.radius }) + gone) * 2.0).round().clamp(2.0, self.handle_limit()) / 2.0;
+            if axis == 0 {
+                self.spec.stretch.x = half / self.spec.radius;
+            } else {
+                self.spec.radius = half;
+                self.spec.stretch.x = wide / half;
+            }
+            return;
+        }
         if let Handle::Side(side) = handle {
             let snapped = self.spec.snapped();
             let Some(&middle) = snapped.points.first() else { return };
@@ -4191,7 +4225,8 @@ impl State {
             Handle::Radius => match self.form {
                 Menu::Plant | Menu::Landscape => {
                     let (foot, across) = self.tree_middle();
-                    self.spec.radius = snap((hit - foot).dot(across).abs()).clamp(brickloft_core::tree::LEAST_SPREAD, self.handle_limit());
+                    let least = if self.form == Menu::Plant { brickloft_core::tree::Tree::least_spread(self.spec.tree.kind) } else { brickloft_core::tree::LEAST_SPREAD };
+                    self.spec.radius = snap((hit - foot).dot(across).abs()).clamp(least, self.handle_limit());
                 }
                 Menu::Imported => {
                     // (from its foot: the dot is one radius out if its longest side lies level, and two up if that side is its height)
@@ -6449,6 +6484,48 @@ mod tests {
         assert_eq!(state.handles().iter().find(|h| h.0 == top.0).unwrap().1, top.1 + DVec3::Z * 4.0);
     }
 
+
+    /// A hanging basket's width and depth are set apart (the user,
+    /// 2026-11-19): its dot along x moves its width alone and its dot along
+    /// y its depth alone, the box staying on its point, and its bowl follows
+    /// each; equal, the bowl is round.
+    #[test]
+    fn a_baskets_width_and_depth_are_dragged_apart() {
+        use brickloft_core::tree::Kind;
+        let mut state = State::new();
+        state.form = Menu::Plant;
+        state.preset();
+        state.usual_tree(Kind::Basket);
+        state.spec.radius = 10.0;
+        state.spec.stretch.x = 1.0;
+        state.refresh(|| 0.0);
+        let dots: Vec<Handle> = state.handles().iter().map(|h| h.0).filter(|h| !matches!(h, Handle::Point(_) | Handle::Move | Handle::Slide(_) | Handle::Spin(_))).collect();
+        assert_eq!(dots, [Handle::Rise, Handle::Side(1), Handle::Side(3)]);
+        let span = |state: &State| { let (low, high) = state.bounds.unwrap(); [high[0] - low[0], high[1] - low[1]] };
+        // (the bowl: its bricks a layer above its lowest, where nothing trails)
+        let bowl = |state: &State| {
+            let low = state.built.bricks.iter().zip(&state.built.shades).filter(|(_, s)| **s == brickloft_core::furniture::POT).map(|(b, _)| b.min[2]).min().unwrap();
+            let at: Vec<&brickloft_core::shapes::CellBrick> = state.built.bricks.iter().zip(&state.built.shades).filter(|(b, s)| **s == brickloft_core::furniture::POT && b.min[2] <= low + 1 && b.min[2] + b.ext[2] > low + 1).map(|(b, _)| b).collect();
+            [0, 1].map(|k| at.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - at.iter().map(|b| b.min[k]).min().unwrap())
+        };
+        let (was, round) = (span(&state), bowl(&state));
+        assert_eq!(round[0], round[1], "a square box's bowl is round");
+        // wider along x alone
+        let at = state.handles().iter().find(|h| h.0 == Handle::Side(1)).unwrap().1;
+        state.drag(Handle::Side(1), at + DVec3::X * 6.0 - DVec3::Y * 80.0, DVec3::Y, DVec3::Y);
+        state.refresh(|| 0.0);
+        let (wider, oval) = (span(&state), bowl(&state));
+        assert!(wider[0] > was[0] && wider[1] == was[1], "{was:?} to {wider:?}");
+        assert!(oval[0] > round[0] && oval[1] == round[1], "the bowl {round:?} to {oval:?}");
+        assert_eq!((state.spec.radius, 2.0 * state.spec.radius * state.spec.stretch.x), (10.0, 32.0));
+        // deeper along y alone
+        let at = state.handles().iter().find(|h| h.0 == Handle::Side(3)).unwrap().1;
+        state.drag(Handle::Side(3), at + DVec3::Y * 4.0 - DVec3::X * 80.0, DVec3::X, DVec3::X);
+        state.refresh(|| 0.0);
+        let deeper = span(&state);
+        assert!(deeper[1] > wider[1] && deeper[0] == wider[0], "{wider:?} to {deeper:?}");
+        assert_eq!((state.spec.radius, 2.0 * state.spec.radius * state.spec.stretch.x), (14.0, 32.0));
+    }
     #[test]
     fn a_cube_made_short_one_way_takes_a_pattern_on_its_broad_face() {
         // a wall: 2 through along x, by dragging its high x side in

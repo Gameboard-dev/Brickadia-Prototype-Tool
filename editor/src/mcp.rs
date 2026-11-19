@@ -762,6 +762,10 @@ fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
         // save that names one opens as the nearest kept kind (see
         // `brickloft_core::tree::RETIRED`), but a client asking for one now
         // means a plant it would not get.
+        // (how fungi stood was taken out on 2026-11-19: every fungus is a troop, of as many as its count)
+        if key == "fungus" {
+            return Err("fungus: how fungi stand was taken out on 2026-11-19. A fungus is one alone when its count is 1 and otherwise a troop, spread to fit: send the count in `tree` instead, as `\"tree\": \"porcini,1,50,8\"` for eight".into());
+        }
         if key == "tree" {
             let first = value.split(',').next().unwrap_or("").trim();
             if let Some((kind, _)) = brickloft_core::tree::RETIRED.iter().find(|r| r.1 == first) {
@@ -2007,17 +2011,18 @@ mod tests {
         }
     }
 
-    /// Phase 8's kinds and their settings over MCP: a quiver tree, a fairy
-    /// ring and a vine on a post are added, told back in the workspace, and
-    /// read from a save as they were sent; a word that is no group is refused.
+    /// Phase 8's kinds and their settings over MCP: a quiver tree, a troop
+    /// of porcini and a vine on a post are added, told back in the workspace,
+    /// and read from a save as they were sent; how fungi stand, a setting
+    /// taken out, is refused with what to send.
     #[test]
     fn phase_8s_plants_go_there_and_back_over_mcp() {
-        use brickloft_core::tree::{Climb, Group, Kind, Tree};
+        use brickloft_core::tree::{Climb, Kind, Tree};
         let mut state = State::new();
         let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
         let cases = [
             (json!({ "form": "tree", "tree": "aloe,4", "trunk": 70, "rise": 40, "radius": 18 }), "trunk", "70", Tree { seed: 4, trunk: 70, ..Tree::of(Kind::Aloe) }),
-            (json!({ "form": "tree", "tree": "porcini,2,30,8", "fungus": "ring", "rise": 12, "radius": 20 }), "fungus", "ring", Tree { seed: 2, fullness: 30, count: 8, group: Group::Ring, ..Tree::of(Kind::Porcini) }),
+            (json!({ "form": "tree", "tree": "porcini,2,30,8", "rise": 6, "radius": 3 }), "tree", "porcini,2,30,8,60,0,100,0,0,0,1,80", Tree { seed: 2, fullness: 30, count: 8, ..Tree::of(Kind::Porcini) }),
             (json!({ "form": "tree", "tree": "vine,3", "vine": "post", "rise": 40, "radius": 15 }), "vine", "post", Tree { seed: 3, climb: Climb::Post, ..Tree::of(Kind::Vine) }),
             (json!({ "form": "tree", "tree": "saguaro", "rise": 60, "radius": 15 }), "tree", "saguaro,1,50,3,10,0,100,0,0,0,1,80", Tree::of(Kind::Saguaro)),
         ];
@@ -2033,7 +2038,8 @@ mod tests {
         let opened = crate::store::forms_in(&crate::store::describe(&state.forms())).unwrap();
         assert_eq!(opened.iter().map(|form| form.0.tree).collect::<Vec<_>>(), state.forms().iter().map(|form| form.0.tree).collect::<Vec<_>>());
         let ring = state.forms().iter().position(|form| form.0.tree.kind == Kind::Porcini).unwrap();
-        assert!(apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "heap" } }), || 0.0).is_err());
+        let refused = apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "ring" } }), || 0.0).unwrap_err();
+        assert!(refused.contains("taken out") && refused.contains("count"), "{refused}");
         // a kind taken out (2026-11-19) is refused, naming the kind to send instead
         for (old, now) in [(json!("mushroom,3"), "porcini"), (json!(["morel", 2]), "chanterelle")] {
             let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": old } }), || 0.0).unwrap_err();

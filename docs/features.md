@@ -955,7 +955,7 @@ more settings mean something different for each kind.
 | Agave | **Leaves**, 8 to 60 | **Leaf width** | **Recurve of the leaves** | **In flower, on its mast** |
 | Aloe | **Leaves**, 8 to 40 | **Leaf width** | **Spread of the leaves** | **In flower** |
 | Echeveria | **Leaves**, 12 to 80 | **Offsets** | **How open** | **In flower** |
-| Fly agaric, Porcini | **How many**, 1 to 30 | **Warts** or **Net on the stem** | **Stage**, from button or egg to old | none |
+| Fly agaric, Porcini | **How many**, 1 to 30 | **Warts** (the fly agaric) | none: each mushroom has its own stage | none |
 | Chanterelle | **How many** | **Depth of the false gills** | **Waviness of the margin** | none |
 | Bracket fungus | **Tiers**, 1 to 12 | **Thickness** | **Wavy edges** | **On a stump of its own** |
 | Climbing vine | **Stems from its foot**, 1 to 12 | **Leaves** | **How far its stems wander** | **Small flowers** |
@@ -1089,10 +1089,15 @@ Joshua tree or a quiver tree.
 The fly agaric, porcini, chanterelle and bracket fungus. The field
 mushroom, morel, parasol, puffball and shaggy ink cap were taken out on
 2026-11-19 for want of distinct shapes; a save that names one opens with
-a porcini in its place (a chanterelle for a morel). **Standing** sets how a
-fungus grows: one alone, a troop scattered round, a clump from one base
-(leaning outwards), or a fairy ring. A single one's Spread is half its
-cap's width; a group's is how far it reaches. Each starts at about its
+a porcini in its place (a chanterelle for a morel). A fungus is one
+alone when **How many** is 1, and otherwise a troop scattered over the
+ground, a few closer together here and there, with no cap touching
+another. Each cap follows its mushroom's height. The dot sets how widely
+a troop spreads, and a troop too many for it spreads wider on its own, so
+How many works without the dot being moved. Each mushroom has its own
+stage, from a button to an old open cap, near its troop's, which the seed
+chooses. **Mushrooms can be walked through** writes them, stems and all,
+with collision off in the game. Each starts at about its
 real size beside a player, who is 25 microbricks tall, so a microbrick is
 about 7 cm: 6 to 8 microbricks tall, ankle to shin, with a cap 3 to 7
 across. That is about life size for a bracket, twice life for a fly
@@ -1121,8 +1126,12 @@ The Potted category holds the plants in pots: a **Potted plant**, a
 climber, and the **Climbing vine** (above), which is grown as a plant is
 and has a plant's settings. The four in pots were kinds of furniture
 until 2026-11-18, and they build the same bricks they did. Each fills a box, as it did as furniture, set
-by **Width** and its depth and height, and these settings of its own take
-the place of the three a plant has:
+by its **Height**, **Width** and **Depth** (a hanging basket's are
+**Width, side to side** and **Width, front to back**: its bowl is as wide
+each way as its box, round in a square box and oval in a long one). In
+the view a dot along x sets the width alone and a dot along y the depth
+alone, the box staying on its point. These settings of its own take the
+place of the three a plant has:
 
 | Setting | Which kinds | What it does |
 |---|---|---|
