@@ -1167,6 +1167,11 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if let Some(to) = arguments.get("place") {
                 *place = placed(to)?;
             }
+            // (a landscape's plants follow its Leaves tick, as they do in the panel: see `State::soften_plants`)
+            let (lawn, soft) = (*place, spec.grass.soft);
+            if spec.form == brickloft_core::spec::Form::Landscape && was.grass.soft != soft {
+                crate::state::State::soften(&mut forms, lawn, soft);
+            }
             state.open(forms);
         }
         // One dot of a form, as the mouse moves one: a point the form is

@@ -1618,6 +1618,40 @@ impl State {
         vec![MADE, (hash >> 32) as f64, (hash & 0xffff_ffff) as f64]
     }
 
+    /// Give every plant Randomize set on the lawn being edited, and that has
+    /// not been changed since, leaves walked through or not as the lawn's
+    /// **Leaves can be walked through in the game** says
+    /// (`brickloft_core::grass::Grass::soft`), each still marked as made,
+    /// so that the next Randomize still takes it away. A plant the user has
+    /// changed is the user's, and keeps its own tick. Returns how many were
+    /// changed. Nothing is built again: the tick changes what the game's
+    /// file says of a brick, not where any is.
+    pub fn soften_plants(&mut self) -> usize {
+        let (lawn, soft) = (self.place, self.spec.grass.soft);
+        let mut forms: Vec<(Spec, Paint, [i32; 3])> = self.others.iter().map(|other| (other.spec.clone(), other.paint.clone(), other.place)).collect();
+        let changed = State::soften(&mut forms, lawn, soft);
+        for (other, (spec, _, _)) in self.others.iter_mut().zip(forms) {
+            other.spec = spec;
+        }
+        if changed > 0 {
+            self.scene += 1;
+        }
+        changed
+    }
+
+    /// [`State::soften_plants`] over a list of forms as MCP has them: the
+    /// plants made for the lawn standing at `lawn` are given leaves walked
+    /// through if `soft`, and marked again.
+    pub fn soften(forms: &mut [(Spec, Paint, [i32; 3])], lawn: [i32; 3], soft: bool) -> usize {
+        let mut changed = 0;
+        for (spec, paint, place) in forms.iter_mut().filter(|(spec, paint, place)| spec.tube != soft && State::is_made(spec, paint, *place, lawn)) {
+            spec.tube = soft;
+            spec.weights = State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]));
+            changed += 1;
+        }
+        changed
+    }
+
     /// Whether a form is a plant Randomize set down that has not been changed since (see [`State::mark_of`]).
     fn is_made(spec: &Spec, paint: &Paint, place: [i32; 3], lawn: [i32; 3]) -> bool {
         spec.form == Form::Tree && spec.weights.first() == Some(&MADE) && spec.weights == State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]))
@@ -1732,6 +1766,8 @@ impl State {
             let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
             // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
             (spec.grid, spec.grid_at, spec.on_grid, spec.blend) = (self.spec.grid, self.spec.grid_at, self.spec.on_grid, Some(0.0));
+            // (its leaves walked through or not as the landscape says, see `Grass::soft`)
+            spec.tube = self.spec.grass.soft;
             let from_lawn = [2 * planted.cell[0], 2 * planted.cell[1], 2 * (planted.top - 1)];
             let place = [0, 1, 2].map(|k| lawn[k] + from_lawn[k]);
             spec.weights = State::mark_of(&spec, &paint, from_lawn);
@@ -6053,6 +6089,27 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("{} plants were never built", state.owed());
+    }
+
+    #[test]
+    fn the_landscapes_leaves_tick_is_every_plant_it_sets() {
+        // (the user, 2026-11-19: one tick on the landscape for every plant it places, on to begin with)
+        let mut state = a_lawn();
+        assert!(state.spec.grass.soft);
+        state.randomize_lawn(3, 60).unwrap();
+        assert!(state.others.len() >= 8 && state.others.iter().all(|o| o.spec.tube), "a plant with solid leaves");
+        // a plant the user changes is the user's, and keeps its own tick
+        state.others[0].spec.tree.fullness += 1;
+        state.spec.grass.soft = false;
+        let changed = state.soften_plants();
+        assert_eq!(changed, state.others.len() - 1);
+        assert!(state.others[0].spec.tube && state.others[1..].iter().all(|o| !o.spec.tube));
+        // and the rest are still Randomize's: the next press takes them away and sets solid ones in their place
+        let lawn = state.place;
+        assert!(state.others[1..].iter().all(|o| State::is_made(&o.spec, &o.paint, o.place, lawn)));
+        let kept = state.others[0].spec.clone();
+        state.randomize_lawn(4, 60).unwrap();
+        assert!(state.others.iter().any(|o| o.spec == kept) && state.others.iter().filter(|o| o.spec != kept).all(|o| !o.spec.tube && State::is_made(&o.spec, &o.paint, o.place, lawn)));
     }
 
     #[test]

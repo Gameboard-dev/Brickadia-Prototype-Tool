@@ -217,11 +217,17 @@ pub struct Grass {
     /// How large the ponds Randomize digs are, as a percentage of the size
     /// they had before there was a setting ([`RIVER`]).
     pub pond: i32,
+    /// Whether the leaves, needles, petals and mushrooms of every plant
+    /// Randomize sets on it are written to be walked through in the game,
+    /// their trunks, stems and stumps solid: each plant's own **Leaves can
+    /// be walked through** set from here (the user, 2026-11-19). On for a
+    /// new lawn and for one saved before there was a setting.
+    pub soft: bool,
 }
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100 }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true }
     }
 }
 

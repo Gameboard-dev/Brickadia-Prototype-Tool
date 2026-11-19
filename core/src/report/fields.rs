@@ -292,7 +292,8 @@ impl Setting for Pot {
 /// reads as 0, the smooth ground it had. Then how wide its rivers and
 /// streams are and how large Randomize's ponds, as percentages of what
 /// they were before there were settings (2026-11-19), 100 for a line
-/// written before them.
+/// written before them. Then whether the plants Randomize sets on it have
+/// leaves to walk through, on for a line written before it.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -316,7 +317,8 @@ impl Setting for Grass {
         v.whole("slope", &mut self.slope)?;
         v.whole("rough", &mut self.rough)?;
         v.whole("river", &mut self.river)?;
-        v.whole("pond", &mut self.pond)
+        v.whole("pond", &mut self.pond)?;
+        v.flag("soft", &mut self.soft)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         Ok(self.clamped())

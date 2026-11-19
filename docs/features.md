@@ -1307,6 +1307,12 @@ brush:
   before. The pond on the waterfall's table stays as it was, so that the
   fall still has its lip. A new lawn starts at 150% each; one saved before
   the settings opens at 100%.
+- **Leaves can be walked through in the game**, ticked for a new lawn,
+  is one tick for every plant Randomize sets on the landscape, apart from
+  each Plant form's own: their leaves, needles, petals and mushrooms are
+  written with collision off, and their trunks, stems and stumps solid.
+  Changing it changes the plants Randomize set that you have not changed
+  since; a plant you have changed keeps its own tick.
 - Where the edge slopes, Randomize sets the pond on the table a bank's
   width in from the outline, and lowers the table to fit on a small lawn.
   A lawn needs an outline 36 microbricks across for a waterfall at 50%,

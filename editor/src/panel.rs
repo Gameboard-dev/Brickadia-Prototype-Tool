@@ -2149,6 +2149,10 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     let (least, most, _) = brickloft_core::grass::RIVER;
     helped(ui, help("grass_river"), |ui| ui.add(Slider::new(&mut g.river, least..=most).suffix("%").text("River width")));
     helped(ui, help("grass_pond"), |ui| ui.add(Slider::new(&mut g.pond, least..=most).suffix("%").text("Pond size")));
+    // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
+    if helped(ui, help("grass_soft"), |ui| ui.checkbox(&mut g.soft, "Leaves can be walked through in the game")).changed() {
+        state.soften_plants();
+    }
     let mut pressed = false;
     ui.horizontal(|ui| {
         pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();
