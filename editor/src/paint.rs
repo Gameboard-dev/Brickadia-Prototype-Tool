@@ -100,6 +100,19 @@ pub const PANE_ALPHA: u8 = 51;
 /// Each colour can be changed, its alpha with it.
 pub const TIFFANY_ALPHA: u8 = 102;
 
+/// The alpha stained glass starts at: the Tiffany lamp's, 102, glass at an
+/// intensity of 6, and for its reason: at a plain pane's 51 the colours
+/// wash out to tints and a picture cannot be read, and one step clearer
+/// than half solid still shows the light through each piece.
+pub const STAINED_ALPHA: u8 = TIFFANY_ALPHA;
+
+/// The name a glazed form's colours go by: `stained glass` for the stained
+/// kind, whose sets have a lead and eight colours of glass, and `glass`
+/// for the plain kind's frame and pane.
+pub fn glass_texture(spec: &brickloft_core::spec::Spec) -> &'static str {
+    if spec.glass.is_some_and(|g| g.stained()) { "stained glass" } else { "glass" }
+}
+
 /// How solid the editor draws a brick of a colour of `alpha`, of 255: by
 /// the game's step of glass for it (see
 /// `brickloft_core::glass::tenths_clear`), from 225 for glass not seen
@@ -194,6 +207,14 @@ pub fn palettes(style: &str) -> Vec<Vec<Rgba>> {
             }
         }
     }
+    // (stained glass: every colour but the lead, the first)
+    if style == "stained glass" {
+        for set in &mut sets {
+            for colour in set.iter_mut().skip(1) {
+                colour[3] = STAINED_ALPHA;
+            }
+        }
+    }
     sets
 }
 
@@ -240,6 +261,21 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[28, 28, 30], [222, 232, 238]],
             &[[44, 84, 58], [228, 234, 224]],
             &[[132, 96, 54], [238, 228, 204]],
+        ],
+        // Stained glass: the lead, then the eight colours of glass in the
+        // order of `brickloft_core::glass::stained`'s numbers (a blue, a
+        // red, a green, a gold, a pale glass, a violet, a deep blue and a
+        // leaf green), which a picture draws its parts in by what they are
+        // and coloured pieces take the first few of. The first set is the
+        // jewel colours of the plan: cobalt, ruby, emerald and amber in a
+        // dark grey lead. Then a medieval set, darker and deeper, in black
+        // lead; a paler set of Art Nouveau glass in a warm grey; and a warm
+        // set in a bronze lead, as a Tiffany lamp's.
+        "stained glass" => &[
+            &[[52, 52, 56], [40, 80, 200], [190, 30, 50], [30, 150, 80], [240, 170, 40], [242, 232, 200], [120, 50, 160], [28, 40, 120], [120, 190, 70]],
+            &[[34, 32, 30], [30, 60, 160], [160, 20, 30], [20, 110, 60], [220, 160, 30], [236, 226, 196], [90, 30, 120], [20, 28, 80], [110, 150, 50]],
+            &[[86, 80, 72], [120, 170, 230], [230, 110, 140], [130, 190, 140], [245, 200, 100], [250, 240, 215], [180, 140, 220], [70, 100, 170], [170, 215, 110]],
+            &[[96, 74, 46], [40, 140, 160], [200, 40, 40], [110, 150, 40], [245, 140, 30], [245, 235, 205], [130, 50, 110], [40, 50, 130], [160, 210, 60]],
         ],
         // A tree's colours are for its parts, in the order of
         // `brickloft_core::tree`'s numbers: the trunk, leaves, leaves in

@@ -1099,6 +1099,11 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let (fill, ink) = if dark { (egui::Color32::from_rgba_unmultiplied(214, 150, 70, 26), egui::Color32::from_rgb(236, 184, 112)) } else { (egui::Color32::from_rgba_unmultiplied(190, 120, 40, 30), egui::Color32::from_rgb(138, 82, 20)) };
     egui::Frame::group(ui.style()).fill(fill).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        // (why the glass was set to what is built, where it could not be built as chosen, and what a stained form is drawn in: asked before the spec is borrowed)
+        let glass_note = state.glass_note().map(str::to_string);
+        let subject_used = brickloft_core::glass::subject_used(&state.spec);
+        let pictures = brickloft_core::glass::takes_pictures(&state.spec);
+        let glass_was = state.spec.glass;
         let s = &mut state.spec;
     // One pattern in place of solid brick, or none: see
     // `brickloft_core::pattern`. One list and not a tickbox for
@@ -1109,7 +1114,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let hedge = styles.len() + 2;
     // (the last, for the forms glass is laid on: see `brickloft_core::glass::suits`)
     let glassy = styles.len() + 3;
-    let glazes = arch || state.form == Menu::Cube || ball || state.form == Menu::Circle;
+    let glazes = arch || state.form == Menu::Cube || ball || state.form == Menu::Circle || state.form == Menu::Spline;
     let named = |choice: usize| match choice {
         0 => "none",
         1 => "stepping stones",
@@ -1146,6 +1151,13 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         })
         .response
     });
+    // Why the glass is not as chosen, under the list, where it shows
+    // whether the glass is still there (a picture set to coloured pieces)
+    // or was taken off (a spline that cannot be glazed, now none): see
+    // `State::glass_note`.
+    if let Some(note) = &glass_note {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("glass_subject"));
+    }
     if walls && choice != before {
         // a maze's walls: hedge or not, and a pattern or none; and their colours with them, as a tree's kind brings its own
         s.maze.hedge = choice == hedge;
@@ -1239,24 +1251,91 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // (whether the box is a glass box, which has a floor to make solid, or one window, which has none)
     let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(s);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
-        use brickloft_core::glass::{Bars, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE};
+        use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
+        use brickloft_core::glass::{Bars, Kind, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
         if held {
             let what = if boxed { "A glazed wall" } else { "A window" };
             told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
         }
-        // (a dome's panes are as tall as they are wide, so it has the width alone)
-        helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
-        if !ball {
-            helped(ui, help("glass_height"), |ui| ui.add(Slider::new(&mut glass.height, LEAST_PANE..=MOST_PANE).text("Pane height")));
+        // Plain or Stained Glass: a kind of the Glass texture and not a
+        // texture of its own, as the user asked (2026-11-19). Every form
+        // glass is laid on takes both, a sphere's stained glass being its
+        // plain panes coloured.
+        let kind_name = |kind: Kind| if kind == Kind::Stained { "Stained Glass" } else { "Plain" };
+        helped(ui, help("glass_kind"), |ui| {
+            ComboBox::from_label("Kind").selected_text(kind_name(glass.kind)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut glass.kind, Kind::Plain, kind_name(Kind::Plain));
+                ui.selectable_value(&mut glass.kind, Kind::Stained, kind_name(Kind::Stained));
+            })
+            .response
+        });
+        let stained = glass.stained();
+        // The plain kind's panes and bars; a stained dome keeps them, since
+        // it is the plain dome's frame and panes with each pane coloured.
+        // A stained form of any other kind is laid by its pieces and its
+        // lead, below, and these would change nothing there.
+        if !stained || ball {
+            // (a dome's panes are as tall as they are wide, so it has the width alone)
+            helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
+            if !ball {
+                helped(ui, help("glass_height"), |ui| ui.add(Slider::new(&mut glass.height, LEAST_PANE..=MOST_PANE).text("Pane height")));
+            }
+            helped(ui, help("glass_post"), |ui| ui.add(Slider::new(&mut glass.post, LEAST_FRAME..=MOST_FRAME).text("Post width")));
+            helped(ui, help("glass_rail"), |ui| ui.add(Slider::new(&mut glass.rail, LEAST_FRAME..=MOST_FRAME).text("Rail width")));
+            // Said where it applies, since there the slider moves and the bar
+            // does not: a bar at an angle to the grid is 2 at the least (a
+            // dome's posts, an arch's rails, a circle's both).
+            let curved = (ball && glass.post < CURVED_FRAME) || (arch && glass.rail < CURVED_FRAME) || (state.form == Menu::Circle && glass.post.min(glass.rail) < CURVED_FRAME);
+            if curved {
+                ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
+            }
         }
-        helped(ui, help("glass_post"), |ui| ui.add(Slider::new(&mut glass.post, LEAST_FRAME..=MOST_FRAME).text("Post width")));
-        helped(ui, help("glass_rail"), |ui| ui.add(Slider::new(&mut glass.rail, LEAST_FRAME..=MOST_FRAME).text("Rail width")));
-        // Said where it applies, since there the slider moves and the bar
-        // does not: a bar at an angle to the grid is 2 at the least (a
-        // dome's posts, an arch's rails, a circle's both).
-        let curved = (ball && glass.post < CURVED_FRAME) || (arch && glass.rail < CURVED_FRAME) || (state.form == Menu::Circle && glass.post.min(glass.rail) < CURVED_FRAME);
-        if curved {
-            ui.label(format!("A bar at an angle to the grid is at least {CURVED_FRAME} wide."));
+        if stained {
+            // What the glass shows: offered only on a form with a flat face
+            // for a picture. On a dome, a band or a ring it is coloured
+            // pieces whatever is asked, so the line says so in its place.
+            if pictures {
+                let named = |subject: Subject| match subject {
+                    Subject::Any => "Any (from the seed)",
+                    Subject::Floral => "Floral",
+                    Subject::Figure => "Figure",
+                    Subject::Geometric => "Geometric",
+                    Subject::Landscape => "Landscape",
+                };
+                helped(ui, help("glass_subject"), |ui| {
+                    ComboBox::from_label("Subject").selected_text(named(glass.subject)).show_ui(ui, |ui| {
+                        // (alphabetical, as every list is to be, with Any first: it is the usual, and not a subject of its own)
+                        for (subject, _) in SUBJECTS {
+                            ui.selectable_value(&mut glass.subject, subject, named(subject));
+                        }
+                    })
+                    .response
+                });
+                // (what Any drew, or that the face is too small for a picture yet: not a fallback, since nothing in particular was asked for)
+                if glass.subject == Subject::Any {
+                    match subject_used.filter(|used| PICTURES.contains(used)) {
+                        Some(used) => ui.label(format!("The seed chose {}.", named(used))),
+                        None => ui.label(format!("Coloured pieces: a picture needs a face {PICTURE_FROM} across.")),
+                    };
+                }
+            } else {
+                let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces, laid along the curve so that it stays smooth." };
+                told(ui.label(what), help("glass_subject"));
+            }
+            let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
+            if !ball {
+                helped(ui, help("glass_piece"), |ui| ui.add(Slider::new(&mut glass.piece, LEAST_PIECE..=MOST_PIECE).text("Piece size")));
+                helped(ui, help("glass_lead"), |ui| ui.add(Slider::new(&mut glass.lead, LEAST_LEAD..=MOST_LEAD).text("Lead width")));
+            }
+            // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone; the border for a picture alone)
+            if !picture {
+                helped(ui, help("glass_colours"), |ui| ui.add(Slider::new(&mut glass.colours, LEAST_COLOURS..=MOST_COLOURS).text("Colours")));
+            } else {
+                helped(ui, help("glass_border"), |ui| ui.add(Slider::new(&mut glass.border, 0..=MOST_BORDER).text("Border")));
+            }
+            if seed_row(ui, &mut glass.seed, help("glass_seed")) {
+                another = Some(glass.seed);
+            }
         }
         if ball {
             // A most: a smaller dome has windows of fewer corners, and the
@@ -1356,8 +1435,22 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             another = Some(laid.seed);
         }
     }
+    // Glass of another kind comes in that kind's colours, as a texture does
+    // (plain glass's frame and pane, stained glass's lead and eight
+    // glasses), unless the colours are the player's own: the last kind's
+    // colours, in none of its sets.
+    let kind_now = s.glass.filter(|_| choice == glassy).map(|g| g.kind);
+    let kind_was = glass_was.filter(|_| before == glassy).map(|g| g.kind);
+    if let Some((now, was)) = kind_now.zip(kind_was).filter(|(now, was)| now != was) {
+        let name = |kind: brickloft_core::glass::Kind| if kind == brickloft_core::glass::Kind::Stained { "stained glass" } else { "glass" };
+        let own = state.paint.mode == Mode::Pattern && !crate::paint::palettes(name(was)).iter().any(|set| state.paint.colours == *set);
+        if !own {
+            (state.paint.mode, state.paint.colours) = (Mode::Pattern, crate::paint::palette(name(now)));
+        }
+    }
     if let Some(seed) = another {
-        let sets = sets(choice);
+        // (stained glass's sets, not plain glass's, for a stained form)
+        let sets = if choice == glassy && kind_now == Some(brickloft_core::glass::Kind::Stained) { crate::paint::palettes("stained glass") } else { sets(choice) };
         state.paint.colours = sets[seed as usize % sets.len()].clone();
     }
     });
