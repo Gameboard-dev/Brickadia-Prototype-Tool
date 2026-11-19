@@ -138,23 +138,15 @@ pub enum Kind {
     Aloe,
     /// an echeveria or houseleek: a tight low rosette with offsets
     Echeveria,
-    // The fungi (Part 3), without the stinkhorn and the bonnet (the user, 2026-11-18).
+    // The fungi (Part 3): the four the user kept on seeing them in the
+    // editor (2026-11-19). The field mushroom, morel, parasol, puffball and
+    // shaggy ink cap were taken out then (see [`RETIRED`]).
     /// the fly agaric: a red cap with white warts
     FlyAgaric,
     /// a porcini: a brown bun on a fat stem
     Porcini,
-    /// a parasol mushroom: a wide flat cap on a thin tall stem
-    Parasol,
-    /// a shaggy ink cap: a tall shaggy bell
-    InkCap,
     /// a chanterelle: a yellow funnel
     Chanterelle,
-    /// the field or button mushroom
-    Mushroom,
-    /// a morel: a pitted cone on a stalk
-    Morel,
-    /// a puffball: a ball or a pear with no cap
-    Puffball,
     /// bracket fungi: shelves on wood
     Bracket,
     /// a climbing vine, up a wall or round a post (with the trellis in Potted)
@@ -258,7 +250,7 @@ const SMALL_LEAST: f64 = 6.0;
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 45] = {
+pub const PLANTS: [Plant; 40] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -337,22 +329,38 @@ pub const PLANTS: [Plant; 45] = {
         // bracket's its tiers.
         Plant { least_height: 6.0, ..row(Kind::FlyAgaric, "flyagaric", Fungi, (50, 1, 60), (1, 30), (7.0, 3.0), 37, false, Plain(fungus::fly_agaric)) },
         Plant { least_height: 6.0, ..row(Kind::Porcini, "porcini", Fungi, (50, 1, 60), (1, 30), (6.0, 3.0), 38, false, Plain(fungus::porcini)) },
-        Plant { least_height: 6.0, ..row(Kind::Parasol, "parasol", Fungi, (50, 1, 70), (1, 30), (8.0, 3.5), 39, false, Plain(fungus::parasol)) },
-        Plant { least_height: 6.0, ..row(Kind::InkCap, "inkcap", Fungi, (50, 1, 30), (1, 30), (7.0, 1.5), 40, false, Plain(fungus::ink_cap)) },
         Plant { least_height: 6.0, ..row(Kind::Chanterelle, "chanterelle", Fungi, (50, 1, 40), (1, 30), (6.0, 2.5), 41, false, Plain(fungus::chanterelle)) },
-        Plant { least_height: 6.0, ..row(Kind::Mushroom, "mushroom", Fungi, (30, 1, 50), (1, 30), (6.0, 2.5), 42, false, Plain(fungus::field_mushroom)) },
-        Plant { least_height: 6.0, ..row(Kind::Morel, "morel", Fungi, (60, 1, 0), (1, 30), (6.0, 1.5), 43, false, Plain(fungus::morel)) },
-        Plant { least_height: 6.0, ..row(Kind::Puffball, "puffball", Fungi, (50, 1, 0), (1, 30), (6.0, 3.5), 44, false, Plain(fungus::puffball)) },
         Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (10.0, 4.0), 45, false, Plain(fungus::bracket)) },
         // the climbing vine: about the height and reach of the user's Creeping Vine (see `vine`)
         row(Kind::Vine, "vine", Potted, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
     ]
 };
 
+/// Words of kinds taken out, each with the kept kind a save that names it
+/// is read as: the field mushroom, parasol, shaggy ink cap and puffball as
+/// the porcini, the morel as the chanterelle. The user took them out on
+/// seeing them in the editor (2026-11-19): they "lack the distinct shapes
+/// and aesthetically pleasing structure for in-game placement". A save
+/// that names one still opens, with a mushroom in its place; a client
+/// asking for one over MCP is refused with what to send instead.
+pub const RETIRED: [(Kind, &str); 5] = [(Kind::Porcini, "mushroom"), (Kind::Porcini, "parasol"), (Kind::Porcini, "inkcap"), (Kind::Porcini, "puffball"), (Kind::Chanterelle, "morel")];
+
+/// [`KINDS`] and then [`RETIRED`]: the words a save's kind is read by. A
+/// kind is written by its first word here, which is its own.
+pub const READ_KINDS: [(Kind, &str); 45] = {
+    let mut words = [(Kind::Pine, ""); 45];
+    let mut i = 0;
+    while i < KINDS.len() + RETIRED.len() {
+        words[i] = if i < KINDS.len() { KINDS[i] } else { RETIRED[i - KINDS.len()] };
+        i += 1;
+    }
+    words
+};
+
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 45] = {
-    let mut kinds = [(Kind::Pine, ""); 45];
+pub const KINDS: [(Kind, &str); 40] = {
+    let mut kinds = [(Kind::Pine, ""); 40];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -605,7 +613,7 @@ enum Shape {
     /// solid of revolution whose section is the round cone from `a` to
     /// `b` (each as distance out from the axis and height along it) of
     /// radii `ra` and `rb`. The axis goes through `c` along `up`. A
-    /// mushroom's cap, its ring and a puffball are such solids, a chain of
+    /// mushroom's cap and its ring are such solids, a chain of
     /// these following the section's middle line (plants.md 3.3.1).
     ///
     /// The distance is the section's, which for a solid of revolution is
@@ -1246,7 +1254,7 @@ impl Model {
             // the white flecks of an aloe's leaves, and the bands of a zebra haworthia in its colour set
             (Kind::Aloe, _, LEAF | LEAF_DARK | LEAF_LIGHT) if noise(&self.lattice, DVec3::new(p.x * 0.7, p.y * 0.7, p.z * 1.6)) > 0.55 => TOP,
             // the patterns on fungi: see `fungus::shade`
-            (Kind::FlyAgaric | Kind::Porcini | Kind::Parasol | Kind::Morel | Kind::Puffball | Kind::Bracket, shape, shade) => fungus::shade(self.kind, shape, shade, p, self.seed),
+            (Kind::Porcini | Kind::Bracket, shape, shade) => fungus::shade(self.kind, shape, shade, p, self.seed),
             (_, _, shade) => shade,
         }
     }

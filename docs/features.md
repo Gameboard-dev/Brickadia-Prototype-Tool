@@ -955,10 +955,8 @@ more settings mean something different for each kind.
 | Agave | **Leaves**, 8 to 60 | **Leaf width** | **Recurve of the leaves** | **In flower, on its mast** |
 | Aloe | **Leaves**, 8 to 40 | **Leaf width** | **Spread of the leaves** | **In flower** |
 | Echeveria | **Leaves**, 12 to 80 | **Offsets** | **How open** | **In flower** |
-| Fly agaric, Porcini, Parasol, Shaggy ink cap, Field mushroom | **How many**, 1 to 30 | warts, net, scales or shagginess | **Stage**, from button or egg to old | none |
+| Fly agaric, Porcini | **How many**, 1 to 30 | **Warts** or **Net on the stem** | **Stage**, from button or egg to old | none |
 | Chanterelle | **How many** | **Depth of the false gills** | **Waviness of the margin** | none |
-| Morel | **How many** | **Stalk length** | **Yellow to black** | **Cap free at its foot** |
-| Puffball | **How many** | **Warts** | **Ball to pear** | **Ripe** |
 | Bracket fungus | **Tiers**, 1 to 12 | **Thickness** | **Wavy edges** | **On a stump of its own** |
 | Climbing vine | **Stems from its foot**, 1 to 12 | **Leaves** | **How far its stems wander** | **Small flowers** |
 
@@ -1088,15 +1086,17 @@ Joshua tree or a quiver tree.
 
 ### Fungi
 
-The fly agaric, porcini, parasol, shaggy ink cap, chanterelle, field
-mushroom, morel, puffball and bracket fungus. **Standing** sets how a
+The fly agaric, porcini, chanterelle and bracket fungus. The field
+mushroom, morel, parasol, puffball and shaggy ink cap were taken out on
+2026-11-19 for want of distinct shapes; a save that names one opens with
+a porcini in its place (a chanterelle for a morel). **Standing** sets how a
 fungus grows: one alone, a troop scattered round, a clump from one base
 (leaning outwards), or a fairy ring. A single one's Spread is half its
 cap's width; a group's is how far it reaches. Each starts at about its
 real size beside a player, who is 25 microbricks tall, so a microbrick is
 about 7 cm: 6 to 8 microbricks tall, ankle to shin, with a cap 3 to 7
-across. That is about life size for a puffball or a bracket, twice life
-for a fly agaric, and up to five times for a chanterelle, whose real cap
+across. That is about life size for a bracket, twice life for a fly
+agaric, and up to five times for a chanterelle, whose real cap
 would be a microbrick or two and would not read. Under a cap 10 across a
 mushroom has no ring. Built large, any of them is
 a giant mushroom: gills under a cap from 10 microbricks across, warts as

@@ -225,12 +225,17 @@ impl Setting for Tree {
         if first == "grass" {
             return Err(ReadError::Moved { line, setting: "tree", word: first.to_string(), now: "a lawn is the Landscape form: `form = landscape`, with its settings in `grass`" });
         }
+        // (a kind taken out reads as the kept kind nearest it: see `tree::RETIRED`)
+        if let Some((kind, _)) = crate::tree::RETIRED.iter().find(|r| r.1 == first) {
+            return Ok(Tree::of(*kind));
+        }
         Ok(Tree::of(word_of(&crate::tree::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         // (a u8, read as any whole number and held to what lights there are by `clamped`)
         let mut lights = self.lights as i32;
-        v.word("kind", &mut self.kind, &crate::tree::KINDS)?;
+        // (read by its own word or a retired one, written by its own: see `tree::READ_KINDS`)
+        v.word("kind", &mut self.kind, &crate::tree::READ_KINDS)?;
         v.seed("seed", &mut self.seed)?;
         v.whole("fullness", &mut self.fullness)?;
         v.whole("count", &mut self.count)?;
