@@ -70,7 +70,7 @@ fn pieces_by(cells: &HashMap<[i32; 3], u8>, faces: bool) -> Vec<Vec<[i32; 3]>> {
 }
 
 /// Each new kind, with its own settings varied (a yucca and an aloe on a
-/// trunk, fungi in each group, a vine on a post), builds at several sizes
+/// trunk, troops of fungi, a vine on a post), builds at several sizes
 /// and seeds, stands on the ground it is put on, and has no part floating
 /// free: every piece of it reaches the ground, or for a bracket with no
 /// stump the face it grows on.
@@ -79,10 +79,9 @@ fn every_new_kind_builds_at_several_sizes_and_seeds_with_nothing_floating() {
     let mut cases: Vec<Tree> = new_kinds().into_iter().map(Tree::of).collect();
     cases.push(Tree { trunk: 60, ..Tree::of(Kind::Yucca) });
     cases.push(Tree { trunk: 100, ..Tree::of(Kind::Aloe) });
-    for group in [Group::Troop, Group::Clump, Group::Ring] {
-        cases.push(Tree { group, count: 7, ..Tree::of(Kind::FlyAgaric) });
-        cases.push(Tree { group, count: 5, ..Tree::of(Kind::Chanterelle) });
-    }
+    cases.push(Tree { count: 7, ..Tree::of(Kind::FlyAgaric) });
+    cases.push(Tree { count: 5, ..Tree::of(Kind::Chanterelle) });
+    cases.push(Tree { count: 12, ..Tree::of(Kind::Porcini) });
     cases.push(Tree { extras: true, ..Tree::of(Kind::Bracket) });
     cases.push(Tree { climb: Climb::Post, ..Tree::of(Kind::Vine) });
     for tree in cases {
@@ -93,7 +92,7 @@ fn every_new_kind_builds_at_several_sizes_and_seeds_with_nothing_floating() {
             for seed in [1, 2 + n as u64] {
                 let tree = Tree { seed, extras: tree.extras || seed % 2 == 0, ..tree };
                 let built = grow(tree, tall, wide);
-                let name = format!("{:?} {:?} {:?} at {tall} by {wide}, seed {seed}", tree.kind, tree.group, tree.climb);
+                let name = format!("{:?} of {} {:?} at {tall} by {wide}, seed {seed}", tree.kind, tree.count, tree.climb);
                 assert!(built.bricks.len() > 10, "{name}: {} bricks", built.bricks.len());
                 let face = (0.5 + wide).floor() as i32 - 1;
                 // (a bracket with no stump grows on whatever it is set against, off the ground)
@@ -274,10 +273,10 @@ fn a_fly_agaric_has_warts_a_ring_and_a_volva() {
     assert!(wide(1) > wide(8), "foot {} and stem {}", wide(1), wide(8));
 }
 
-/// Bend is the stage, and a cap opens as it rises: its height over its
-/// radius falls (plants.md 3.6).
+/// A cap opens as its stage rises: its height over its radius falls
+/// (plants.md 3.6). The stage is each mushroom's own (see `fungus::troop`).
 #[test]
-fn the_stage_slider_opens_the_cap() {
+fn a_cap_opens_as_its_stage_rises() {
     for (name, cap) in [("domed", fungus::tests_cap(0)), ("bun", fungus::tests_cap(1))] {
         let shares: Vec<f64> = (0..=10).map(|k| { let c = cap(20.0, k as f64 / 10.0); (c.top(0.0) - c.under(0.0)) / c.r }).collect();
         assert!(shares.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{name}: {shares:?}");
@@ -349,14 +348,57 @@ fn a_fungus_starts_at_its_real_size_beside_a_player() {
     }
 }
 
-/// A fairy ring's members stand on a circle.
+/// How many works on its own (the user, 2026-11-19): Count N at the
+/// kind's usual size and dot gives N mushrooms, each a piece of its own
+/// with no cap touching another, the troop spreading wider than its dot
+/// when it must; and the caps are a gap clear of one another as placed.
 #[test]
-fn a_ring_is_a_ring() {
-    let model = Model::new(&Tree { group: Group::Ring, count: 12, ..Tree::of(Kind::FlyAgaric) }, DVec3::ZERO, 14.0, 40.0);
-    let feet: Vec<f64> = model.limbs.iter().filter(|l| l.level == 1).map(|l| l.path[0].truncate().length()).collect();
-    assert_eq!(feet.len(), 12);
-    let (lo, hi) = (feet.iter().cloned().fold(f64::MAX, f64::min), feet.iter().cloned().fold(0.0, f64::max));
-    assert!(hi - lo <= 2.0 + 3.0, "{feet:?}");
+fn how_many_gives_that_many_mushrooms_with_no_caps_touching() {
+    for kind in [Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle] {
+        let (height, spread) = Tree::usual_size(kind);
+        for count in [1, 5, 12, 30] {
+            for seed in 1..4 {
+                let tree = Tree { seed, count, ..Tree::of(kind) };
+                let mut g = Grown { parts: Vec::new(), limbs: Vec::new(), forks: Vec::new(), numbers: crate::pattern::Numbers(seed) };
+                let placed = fungus::troop(&mut g, &tree, height, spread, true);
+                assert_eq!(placed.len(), count as usize);
+                for (i, a) in placed.iter().enumerate() {
+                    for b in &placed[..i] {
+                        let apart = (a.foot + a.lean).truncate().distance((b.foot + b.lean).truncate());
+                        assert!(apart >= (a.cap + b.cap) * 1.15 + 2.0 - 1e-9, "{kind:?} of {count}, seed {seed}: caps of {} and {} {apart} apart", a.cap, b.cap);
+                    }
+                }
+                if count <= 12 {
+                    let built = grow(tree, height, spread);
+                    let found = pieces(&cells(&built)).len();
+                    assert_eq!(found, count as usize, "{kind:?} of {count}, seed {seed}: {found} pieces");
+                }
+            }
+        }
+    }
+}
+
+/// A troop's stages vary: each mushroom has its own, near the troop's,
+/// so a troop has buttons beside open caps; and a troop's own stage
+/// differs from seed to seed. The chanterelle, whose bend is its margin's
+/// waviness and not a stage, keeps the bend asked for.
+#[test]
+fn stages_vary_within_a_troop() {
+    let stages = |kind: Kind, seed: u64| {
+        let tree = Tree { seed, count: 12, ..Tree::of(kind) };
+        let mut g = Grown { parts: Vec::new(), limbs: Vec::new(), forks: Vec::new(), numbers: crate::pattern::Numbers(seed) };
+        let (height, spread) = Tree::usual_size(kind);
+        fungus::troop(&mut g, &tree, height, spread, kind != Kind::Chanterelle).into_iter().map(|o| o.stage).collect::<Vec<f64>>()
+    };
+    let mut means = Vec::new();
+    for seed in 1..8 {
+        let s = stages(Kind::FlyAgaric, seed);
+        let (lo, hi) = (s.iter().cloned().fold(1.0, f64::min), s.iter().cloned().fold(0.0, f64::max));
+        assert!(hi - lo > 0.08 && hi - lo < 0.7, "seed {seed}: stages {s:?}");
+        means.push(s.iter().sum::<f64>() / s.len() as f64);
+    }
+    assert!(means.iter().cloned().fold(0.0, f64::max) - means.iter().cloned().fold(1.0, f64::min) > 0.2, "{means:?}");
+    assert!(stages(Kind::Chanterelle, 3).iter().all(|s| (*s - Tree::of(Kind::Chanterelle).bend as f64 / 100.0).abs() < 1e-9));
 }
 
 /// A fly agaric 250 tall builds in a few seconds and in under 200,000
@@ -445,13 +487,17 @@ fn a_new_kinds_settings_survive_a_save() {
     let mut trees: Vec<Tree> = new_kinds().into_iter().map(|kind| Tree { seed: 9, fullness: 33, count: Tree::count_range(kind).1, bend: 71, extras: true, ..Tree::of(kind) }).collect();
     trees.push(Tree { trunk: 45, ..Tree::of(Kind::Yucca) });
     trees.push(Tree { trunk: 100, ..Tree::of(Kind::Aloe) });
-    trees.extend(GROUPS.map(|(group, _)| Tree { group, ..Tree::of(Kind::Chanterelle) }));
     trees.push(Tree { climb: Climb::Post, ..Tree::of(Kind::Vine) });
     for tree in trees {
         let spec = spec_of(tree, 30.0, 10.0);
         let text = spec_text(&spec);
         assert_eq!(parse_spec(&text).unwrap().tree, tree, "{text}");
     }
+    // a save's line of how fungi stood, taken out, is read and set aside: a clump or a fairy ring opens as a troop
+    for old in OLD_GROUPS {
+        assert_eq!(parse_spec(&format!("tree = chanterelle,3,40,6\nfungus = {old}")).unwrap().tree, Tree { seed: 3, fullness: 40, count: 6, ..Tree::of(Kind::Chanterelle) });
+    }
+    assert!(!spec_text(&spec_of(Tree::of(Kind::FlyAgaric), 7.0, 3.0)).contains("fungus ="));
     // the lines are written for the kinds that have them only
     let oak = spec_text(&spec_of(Tree::of(Kind::Oak), 30.0, 10.0));
     assert!(!oak.contains("trunk =") && !oak.contains("fungus =") && !oak.contains("vine ="));
@@ -467,7 +513,7 @@ fn a_save_naming_a_kind_taken_out_opens_as_the_nearest_kept_one() {
     for (kind, word) in RETIRED {
         assert!(!KINDS.iter().any(|k| k.1 == word), "{word} is still offered");
         let spec = parse_spec(&format!("form = tree\ntree = {word},7,30,4,20\nfungus = ring\npoints = 0.5,0.5,0\nrise = 8\nradius = 3")).unwrap();
-        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4, bend: 20, group: Group::Ring, ..Tree::of(kind) }, "{word}");
+        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4, bend: 20, ..Tree::of(kind) }, "{word}");
         assert!(spec_text(&spec).contains(&format!("tree = {},7,", kind.plant().word)));
         assert!(!build(&spec).unwrap().bricks.is_empty());
     }

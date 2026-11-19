@@ -594,9 +594,21 @@ nine as designed. What differs from the design below:
   form's whole solid. They are a new part, `Shape::Spun`, a round cone in
   the half-plane spun about an axis, whose distance is exact; a leaning
   clump member uses the same part about its own axis.
-- The habit is the `Group` enum (`Habit` was taken by the broadleaf
-  trees), saved as `fungus = single|troop|clump|ring`.
-- The porcini's net is colour (Worley's pattern), not sunk.
+- The habit (3.3.5) was built as a setting, Standing, of one alone, a
+  troop, a clump or a fairy ring, and taken out on the user's using it
+  (2026-11-19): "just confusing". A fungus is one alone at a count of 1
+  and otherwise a troop, placed by dart throwing (half the darts near a
+  mushroom already placed, for clusters) with caps never closer than
+  their radii, a seventh more and two cells; the troop spreads wider than
+  the dot when it must, so the count works alone. A save's `fungus` line
+  is read and set aside; MCP refuses it, naming the count.
+- The stage slider was taken out with it: a troop has a stage from its
+  seed, and each mushroom its own near that and its neighbours'. The
+  chanterelle's bend, its margin's waviness, is kept.
+- The porcini's net was built as colour (Worley's pattern) and taken out
+  (2026-11-19): it could not be seen even on a large porcini.
+- The tick for walking through reads "Mushrooms can be walked through"
+  for fungi, and makes a mushroom passable stem and all.
 - The chanterelle's false gills do not fork.
 - Fungi are not planted by the Landscape's Randomize (question 3.7.2 is
   still open).

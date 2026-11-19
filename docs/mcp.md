@@ -242,7 +242,6 @@ The settings Claude can give:
 | `bloom` | `[flower, tilt, turn, stem, fallen]` says which flower a `tree` of the kind `flower` is and how it lies; only the flower is needed (see below) |
 | `pot` | `[shape, plant, height, lattice, slats, climber, cover]` says how a plant in a pot is made: a `tree` of the kind `potted`, `basket`, `windowbox` or `trellis` (see below) |
 | `trunk` | `0` to `100`: how tall a trunk a `yucca` or an `aloe` stands on, branching into rosettes (a Joshua tree, a quiver tree); 0 for a rosette on the ground |
-| `fungus` | how fungi stand: `single`, `troop`, `clump` or `ring` (a fairy ring) |
 | `vine` | what a `vine` climbs: `wall` or `post` |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
@@ -371,13 +370,17 @@ Phase 8's kinds (2026-11-18) take the same values, each meaning what
 the Plant form's panel names it (see
 [features.md](features.md#plants)): a saguaro's count is its arms, a
 barrel's its ribs, a fungus's how many grow together, a bracket's its
-shelves, a vine's its stems. A fungus's bend is its stage, from a button
-or egg (0) to old (100). Three settings of a few kinds are lines of their
+shelves, a vine's its stems. A fungus is one alone at a count of 1 and
+otherwise a troop that spreads wider than its `radius` if it must, so no
+two caps touch; each mushroom's stage is its own, and the fly agaric's
+and porcini's bend is not read. Three settings of a few kinds are lines of their
 own, written in a save only for a kind that has them, so a save of any
-other plant reads as it did: `trunk` for a yucca or aloe, `fungus` for a
-fungus but the bracket, and `vine` for a vine. `{"tree": "aloe", "trunk":
-80}` is a quiver tree; `{"tree": "flyagaric,1,30,12", "fungus": "ring"}` a
-fairy ring of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
+other plant reads as it did: `trunk` for a yucca or aloe and `vine` for
+a vine. The `fungus` line, how fungi stood, was taken out on 2026-11-19:
+a save's is read and set aside (a clump or a fairy ring opens as a
+troop), and a client sending `fungus` is refused, told to send the count. `{"tree": "aloe", "trunk":
+80}` is a quiver tree; `{"tree": "flyagaric,1,30,12"}` a
+troop of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
 post. A word that is no group or way of climbing is refused, naming
 those there are. The fungi `mushroom`, `parasol`, `inkcap`, `puffball`
 and `morel`, taken out on 2026-11-19, are refused with the kind to send

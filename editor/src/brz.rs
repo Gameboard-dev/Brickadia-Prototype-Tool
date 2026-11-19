@@ -226,6 +226,10 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
         // A brick is of one part all through (see `tree::Model::colour`),
         // so none is half wood and half leaf.
         match (kind, plant.shade(middle)) {
+            // A mushroom walked through is walked through whole, stem and
+            // all (the user, 2026-11-19, whose tick for it says
+            // "Mushrooms can be walked through"); a bracket's stump stays solid.
+            (Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle, _) if soft => Stuff::Blade,
             (_, tree::TRUNK | tree::LIMB) => Stuff::Solid,
             // A dressed pine's decorations, by the part and not the colour. They are solid whether or not its needles are walked through: a bauble is a thing to bump into.
             (Kind::Pine, tree::STAR | tree::EXTRA | tree::BAUBLE_GOLD | tree::BAUBLE_PALE | tree::TINSEL) => Stuff::Metal,

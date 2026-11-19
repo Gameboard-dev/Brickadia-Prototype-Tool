@@ -1682,13 +1682,23 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Saguaro => "How far its arms reach",
         Kind::OrganPipe | Kind::Candelabra | Kind::PricklyPear | Kind::Vine => "Spread",
         Kind::Barrel | Kind::Agave | Kind::Aloe | Kind::Echeveria => "Half its width",
-        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => "Half the cap's width, or the group's reach",
+        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => "How widely they spread",
         Kind::Bracket => "How far a shelf reaches",
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
     helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, Tree::least_spread(kind)..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
     // (see `brz::stuff_of`)
-    helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
+    // (a mushroom has no leaves: its tick says what it makes passable, the user, 2026-11-19)
+    let fungus = kind.plant().category == Category::Fungi;
+    if fungus && kind != Kind::Bracket {
+        // the troop takes the room its caps need, so the dot is how widely they scatter and not a box they must fit
+        ui.label("The dot sets how widely they spread; a troop too many for it spreads wider.");
+    }
+    if fungus {
+        helped(ui, help("mushrooms_passable"), |ui| ui.checkbox(&mut s.tube, "Mushrooms can be walked through"));
+    } else {
+        helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
+    }
     if Tree::lies_along(kind) {
         // (its length is its line's: there is no slider for it, which once tied it to the thickness)
         ui.label("Drag its dots to lengthen or bend it.");
@@ -1729,8 +1739,9 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Agave => ("Leaf width", "Leaves", "Recurve of the leaves"),
         Kind::Aloe => ("Leaf width", "Leaves", "Spread of the leaves"),
         Kind::Echeveria => ("Offsets", "Leaves", "How open"),
-        Kind::FlyAgaric => ("Warts", "How many", "Stage, from egg to old"),
-        Kind::Porcini => ("Net on the stem", "How many", "Stage, from button to old"),
+        // (no stage: each mushroom of a troop has its own, see `tree::fungus`; and the porcini's net is gone, too fine to see)
+        Kind::FlyAgaric => ("Warts", "How many", ""),
+        Kind::Porcini => ("", "How many", ""),
         Kind::Chanterelle => ("Depth of the false gills", "How many", "Waviness of the margin"),
         Kind::Bracket => ("Thickness", "Tiers", "Wavy edges"),
         Kind::Vine => ("Leaves", "Stems from its foot", "How far its stems wander"),
@@ -1741,8 +1752,13 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     if least < most {
         helped(ui, for_kind(help("tree_count"), kind), |ui| ui.add(Slider::new(&mut s.tree.count, least..=most).text(count)));
     }
-    helped(ui, for_kind(help("tree_fullness"), kind), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text(fullness)));
-    helped(ui, for_kind(help("tree_bend"), kind), |ui| ui.add(Slider::new(&mut s.tree.bend, 0..=100).suffix("%").text(bend)));
+    // (a kind with nothing for one to do has no slider for it: a fly agaric's and a porcini's stage, a porcini's fullness)
+    if !fullness.is_empty() {
+        helped(ui, for_kind(help("tree_fullness"), kind), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text(fullness)));
+    }
+    if !bend.is_empty() {
+        helped(ui, for_kind(help("tree_bend"), kind), |ui| ui.add(Slider::new(&mut s.tree.bend, 0..=100).suffix("%").text(bend)));
+    }
     // (the trees alone: see `Tree::has_trunk`)
     if Tree::has_trunk(kind) {
         let (least, most) = brickloft_core::tree::GIRTH;
@@ -1803,27 +1819,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Agave => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower, on its mast"));
         }
-        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => {
-            // how they stand: a drop-down through `in_order`, as every one is
-            use brickloft_core::tree::{Group, GROUPS};
-            let titled = |group: Group| match group {
-                Group::Single => "One alone",
-                Group::Troop => "A troop",
-                Group::Clump => "A clump",
-                Group::Ring => "A fairy ring",
-            };
-            let names = GROUPS.map(|g| titled(g.0));
-            let mut group = s.tree.group;
-            helped(ui, help("fungus_group"), |ui| {
-                ComboBox::from_label("Standing").selected_text(titled(group)).show_ui(ui, |ui| {
-                    for n in in_order(&names, 0) {
-                        ui.selectable_value(&mut group, GROUPS[n].0, names[n]);
-                    }
-                })
-                .response
-            });
-            s.tree.group = group;
-        }
+        Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => {}
         Kind::Bracket => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "On a stump of its own"));
         }

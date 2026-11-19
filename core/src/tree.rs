@@ -58,7 +58,7 @@ mod potted;
 pub use potted::{usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
 mod succulent;
 mod fungus;
-pub use fungus::{Group, GROUPS};
+pub use fungus::OLD_GROUPS;
 mod small;
 mod vine;
 pub use vine::{Climb, CLIMBS};
@@ -433,8 +433,6 @@ pub struct Tree {
     /// (a rosette on the ground) to 100: a yucca becomes a Joshua tree and
     /// an aloe a quiver tree (the user, 2026-11-18). Other kinds ignore it.
     pub trunk: i32,
-    /// A fungus: whether it stands alone, in a troop, a clump or a ring.
-    pub group: Group,
     /// The climbing vine: what it climbs.
     pub climb: Climb,
 }
@@ -455,7 +453,7 @@ impl Tree {
     /// The tree of a kind as it starts out (see [`PLANTS`]).
     pub fn of(kind: Kind) -> Tree {
         let (fullness, count, bend) = kind.plant().start;
-        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default(), trunk: 0, group: Group::Single, climb: Climb::Wall }
+        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default(), trunk: 0, climb: Climb::Wall }
     }
 
     /// The fewest and most of whatever `count` counts, for a kind.
@@ -897,8 +895,6 @@ pub struct Model {
     /// has no stump of its own (plants.md 3.3.4). A half-space cut off by a
     /// plain `max`, which keeps the value under the distance.
     cut: Option<f64>,
-    /// the number the lattice was made from, for patterns drawn from it by hash (see `fungus::shade`)
-    seed: u32,
 }
 
 impl std::fmt::Debug for Model {
@@ -1151,7 +1147,7 @@ impl Model {
         let lattice = (0..LATTICE * LATTICE * LATTICE).map(|n| hash((n % LATTICE) as i32, (n / LATTICE % LATTICE) as i32, (n / (LATTICE * LATTICE)) as i32, seed) as f32).collect();
         // (on the last whole cell inside the box's side, so no brick reaches past it)
         let cut = (tree.kind == Kind::Bracket && !tree.extras).then_some((stand.y + spread).floor());
-        Model { kind: tree.kind, cut, seed, parts: grown.parts, limbs: grown.limbs, forks: grown.forks, ground, lo, hi, origin, bucket, per_bucket: 1.0 / bucket, dims, coarse, start, items, clear, lattice, within: over.map(|over| {
+        Model { kind: tree.kind, cut, parts: grown.parts, limbs: grown.limbs, forks: grown.forks, ground, lo, hi, origin, bucket, per_bucket: 1.0 / bucket, dims, coarse, start, items, clear, lattice, within: over.map(|over| {
             let solid = over.solid.clone();
             std::sync::Arc::new(move |p: DVec3| solid(p - stand)) as std::sync::Arc<dyn Fn(DVec3) -> f64 + Send + Sync>
         }) }
@@ -1254,7 +1250,7 @@ impl Model {
             // the white flecks of an aloe's leaves, and the bands of a zebra haworthia in its colour set
             (Kind::Aloe, _, LEAF | LEAF_DARK | LEAF_LIGHT) if noise(&self.lattice, DVec3::new(p.x * 0.7, p.y * 0.7, p.z * 1.6)) > 0.55 => TOP,
             // the patterns on fungi: see `fungus::shade`
-            (Kind::Porcini | Kind::Bracket, shape, shade) => fungus::shade(self.kind, shape, shade, p, self.seed),
+            (Kind::Bracket, shape, shade) => fungus::shade(self.kind, shape, shade, p),
             (_, _, shade) => shade,
         }
     }

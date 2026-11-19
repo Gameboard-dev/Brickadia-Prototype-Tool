@@ -119,14 +119,12 @@ pub fn spec_text(spec: &Spec) -> String {
     line("pot", fields::write(&spec.tree.pot));
     // Phase 8's settings of a few kinds, each written only for a kind that
     // has it, so that a save of any other plant is the text it was before
-    // them: how far a yucca or an aloe stands on a trunk, how fungi stand,
-    // and what a vine climbs.
-    use crate::tree::{Category, Kind};
+    // them: how far a yucca or an aloe stands on a trunk, and what a vine
+    // climbs. (How fungi stood was written too, as `fungus`, until it was
+    // taken out on 2026-11-19: see `tree::OLD_GROUPS`.)
+    use crate::tree::Kind;
     if matches!(spec.tree.kind, Kind::Yucca | Kind::Aloe) {
         line("trunk", spec.tree.trunk.to_string());
-    }
-    if spec.tree.kind.plant().category == Category::Fungi && spec.tree.kind != Kind::Bracket {
-        line("fungus", crate::tree::GROUPS.iter().find(|g| g.0 == spec.tree.group).map_or("single", |g| g.1).to_string());
     }
     if spec.tree.kind == Kind::Vine {
         line("vine", crate::tree::CLIMBS.iter().find(|c| c.0 == spec.tree.climb).map_or("wall", |c| c.1).to_string());
@@ -279,11 +277,16 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "mosaic" => spec.mosaic = if value == "none" { None } else { Some(fields::read(value, line)?) },
             "tree" => {
                 // (which flower a single flower is, the pot a plant is in, a trunk, a group of fungi and what a vine climbs have lines of their own, which may have been read already)
-                let crate::tree::Tree { bloom, pot, trunk, group, climb, .. } = spec.tree;
-                spec.tree = crate::tree::Tree { bloom, pot, trunk, group, climb, ..fields::read(value, line)? };
+                let crate::tree::Tree { bloom, pot, trunk, climb, .. } = spec.tree;
+                spec.tree = crate::tree::Tree { bloom, pot, trunk, climb, ..fields::read(value, line)? };
             }
             "trunk" => spec.tree.trunk = whole("trunk", value)?.clamp(0, 100) as i32,
-            "fungus" => spec.tree.group = crate::tree::GROUPS.iter().find(|g| g.1 == value).map(|g| g.0).ok_or_else(|| ReadError::UnknownWord { line, setting: "fungus", field: "group", word: value.to_string(), words: crate::tree::GROUPS.map(|g| g.1).to_vec() })?,
+            // (how fungi stood, taken out on 2026-11-19: a save's word is read and set aside, every fungus now a troop)
+            "fungus" => {
+                if !crate::tree::OLD_GROUPS.contains(&value) {
+                    return Err(ReadError::UnknownWord { line, setting: "fungus", field: "group", word: value.to_string(), words: crate::tree::OLD_GROUPS.to_vec() });
+                }
+            }
             "vine" => spec.tree.climb = crate::tree::CLIMBS.iter().find(|c| c.1 == value).map(|c| c.0).ok_or_else(|| ReadError::UnknownWord { line, setting: "vine", field: "climb", word: value.to_string(), words: crate::tree::CLIMBS.map(|c| c.1).to_vec() })?,
             "bloom" => spec.tree.bloom = fields::read(value, line)?,
             "pot" => spec.tree.pot = fields::read(value, line)?,
@@ -406,7 +409,7 @@ mosaic = {values}
                 blend: Some(2.5),
                 carve: true,
                 hedge: true,
-                tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true }, pot: crate::tree::Pot { shape: 2, plant: 7, height: 3, lattice: 1, slats: 6, climber: 2, cover: 70 }, trunk: 0, group: crate::tree::Group::Single, climb: crate::tree::Climb::Wall },
+                tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true }, pot: crate::tree::Pot { shape: 2, plant: 7, height: 3, lattice: 1, slats: 6, climber: 2, cover: 70 }, trunk: 0, climb: crate::tree::Climb::Wall },
                 grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 30 },
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
@@ -422,7 +425,7 @@ mosaic = {values}
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
             // a lawn, the one form with added points: the touches of its brush, sharp, flattening and lowering
             Spec { form: Form::Landscape, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), grass: crate::grass::Grass { raised: true, cliffs: 3, facing: 0, ..Default::default() }, pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
-            Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default(), pot: Default::default(), trunk: 0, group: Default::default(), climb: Default::default() }, ..Spec::default() },
+            Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default(), pot: Default::default(), trunk: 0, climb: Default::default() }, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, rise: Some(24.0), tree: crate::tree::Tree { seed: 4, fullness: 80, bend: 15, extras: true, bloom: crate::tree::Bloom { flower: crate::tree::Flower::WaterLily, tilt: 90, turn: 359, stem: false, fallen: true }, ..crate::tree::Tree::of(crate::tree::Kind::Flower) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(0.0, 2.0, 30.0)], radius: 30.0, stretch: DVec3::new(0.6, 0.15, 1.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 12345678901234567890, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(1.0, 2.0, 11.5)], radius: 5.5, stretch: DVec3::new(1.0, 1.0, 2.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Chair, seed: 77, books: 40, count: 3, choice: 2, second: 1, extra: true, shine: false, ..crate::furniture::Furniture::of(crate::furniture::Kind::Chair) }, ..Spec::default() },
@@ -610,7 +613,7 @@ stones = 6.5,1.5,0.25,99
             carve: true,
             hedge: true,
             mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, uneven: [40, 30] }),
-            tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, group: tree::Group::Single, climb: tree::Climb::Wall },
+            tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, climb: tree::Climb::Wall },
             grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80 },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false },
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false, path: false },

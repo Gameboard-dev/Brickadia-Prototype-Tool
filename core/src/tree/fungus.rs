@@ -33,36 +33,28 @@
 //! part, `TOP` warts and wool, `EXTRA` gills or pores, `STAR`
 //! the ring and volva.
 
-use super::{across, hash, vogel, Base, Grown, Part, Shape, Tree, EXTRA, GOLDEN_ANGLE, LEAF, LEAF_LIGHT, STAR, TOP, TRUNK};
+use super::{across, vogel, Base, Grown, Part, Shape, Tree, EXTRA, LEAF, LEAF_LIGHT, STAR, TOP, TRUNK};
 use glam::{DVec2, DVec3};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
-/// How fungi stand: one alone, a troop scattered over the ground, a clump
-/// from one base, or a fairy ring (plants.md 3.3.5). A bracket ignores
-/// it: its tiers are its count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Group {
-    #[default]
-    Single,
-    Troop,
-    Clump,
-    Ring,
-}
+/// The words a save wrote for how fungi stood, before the setting was
+/// taken out (2026-11-19): every fungus now stands in a troop, or alone
+/// when there is one. A save's `fungus` line is read and then ignored, so
+/// a save with a clump or a fairy ring opens as a troop.
+pub const OLD_GROUPS: [&str; 4] = ["single", "troop", "clump", "ring"];
 
-/// The groups with the words a save writes them by (`fungus = troop`).
-pub const GROUPS: [(Group, &str); 4] = [(Group::Single, "single"), (Group::Troop, "troop"), (Group::Clump, "clump"), (Group::Ring, "ring")];
-
-/// One mushroom of a group: where its stem stands, how far its top is
-/// carried sideways from over its foot, how tall it is, its cap's radius,
+/// One mushroom of a troop: where its stem stands, how far its top is
+/// carried sideways from over its foot (where its cap's middle is), how
+/// tall it is, its cap's radius,
 /// how far it has opened (0 egg or button to 1 old), and the kind's own
 /// fullness.
 #[derive(Clone, Copy)]
-struct One {
-    foot: DVec3,
-    lean: DVec3,
-    tall: f64,
-    cap: f64,
-    stage: f64,
+pub(super) struct One {
+    pub(super) foot: DVec3,
+    pub(super) lean: DVec3,
+    pub(super) tall: f64,
+    pub(super) cap: f64,
+    pub(super) stage: f64,
     full: f64,
 }
 
@@ -79,67 +71,109 @@ impl One {
     }
 }
 
-/// Grow `one` once, or as many times as the group has members, each set
-/// in its place (plants.md 3.3.5). A member of a group is given the cap
-/// its height has, in the proportion its kind starts at, where one alone
-/// has the spread asked for.
-fn grouped(g: &mut Grown, tree: &Tree, height: f64, spread: f64, one: fn(&mut Grown, &One)) {
+/// Grow `one` once, or Count times as a troop (the user, 2026-11-19: the
+/// clump and the fairy ring, and a setting to choose among them, were
+/// confusing; a fungus is always a troop).
+///
+/// Each mushroom's cap follows its height, in the proportion its kind
+/// starts at, and the troop takes the room its caps need: no two caps
+/// overlap, with two cells between them, however many there are.
+/// The spread (the form's dot) is how widely they scatter, and a lower
+/// bound only: a troop too many for it spreads wider. Before, the caps
+/// were sized from the spread, so raising the count did nothing until the
+/// dot was dragged out, and then they clipped into one another.
+///
+/// They are placed by dart throwing (a Poisson disc sampling, rejecting a
+/// place too near one already taken): half the darts are thrown near a
+/// mushroom already standing, so a troop has clusters, and the rest over
+/// the whole area. A mushroom no dart can place widens the area by a tenth
+/// and is thrown again, so every one is placed.
+/// https://en.wikipedia.org/wiki/Supersampling#Poisson_disk
+///
+/// The stage (how far a cap has opened) is no longer a setting: a troop
+/// has a stage of its own from its seed, and each mushroom one near it,
+/// near its neighbours' too (a slow wave across the troop plus a little of
+/// its own), so a troop has buttons beside open caps. A kind whose `bend`
+/// is something else (the chanterelle's waviness) is grown with `staged`
+/// false and keeps it.
+fn grouped(g: &mut Grown, tree: &Tree, height: f64, spread: f64, staged: bool, one: fn(&mut Grown, &One)) {
+    g.limb_record(vec![DVec3::ZERO, DVec3::Z * height], vec![1.0, 1.0], None, 0);
+    for o in troop(g, tree, height, spread, staged) {
+        one(g, &o);
+    }
+}
+
+/// Where each mushroom of a troop stands, how tall, how wide its cap and
+/// how far opened (see [`grouped`]), all chosen before any is grown.
+pub(super) fn troop(g: &mut Grown, tree: &Tree, height: f64, spread: f64, staged: bool) -> Vec<One> {
     // (the kind's own proportion, from the size it starts at: one place for it, its row of `PLANTS`)
     let (usual_height, usual_spread) = Tree::usual_size(tree.kind);
     let ratio = usual_spread / usual_height;
-    let (stage, full) = (tree.bend as f64 / 100.0, tree.fullness as f64 / 100.0);
-    g.limb_record(vec![DVec3::ZERO, DVec3::Z * height], vec![1.0, 1.0], None, 0);
+    let full = tree.fullness as f64 / 100.0;
     let n = tree.count.max(1) as usize;
-    // (one alone leans a little, its own way: a mushroom stands as true as a post nowhere)
-    let lean = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * height * 0.03;
-    let alone = One { foot: DVec3::ZERO, lean, tall: height, cap: spread, stage, full };
-    let group = if n == 1 { Group::Single } else { tree.group };
-    match group {
-        Group::Single => one(g, &alone),
-        Group::Troop => {
-            let c = spread * 0.85 / (n as f64).sqrt();
-            for k in 0..n {
-                let (far, way) = vogel(k, c);
-                let way = way + g.between(-0.3, 0.3);
-                let size = if k == 0 { 1.0 } else { g.between(0.5, 1.0) };
-                let tall = height * size;
-                let cap = (tall * ratio).min(c * 0.9).max(1.0);
-                let foot = DVec3::new(way.cos(), way.sin(), 0.0) * (far * g.between(0.85, 1.1)).min(spread - cap);
-                let lean = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * tall * 0.04;
-                let stage = (stage + g.between(-0.25, 0.25)).clamp(0.0, 1.0);
-                one(g, &One { foot, lean, tall, cap, stage, ..alone });
+    // the troop's own stage, and the slow wave of stage across it
+    let mean = g.between(0.3, 0.8);
+    let (wave, phase) = (g.between(0.0, TAU), g.between(0.0, TAU));
+    // each one's height, cap and lean, the first the tallest; placed largest first, so the small fill the gaps
+    let members: Vec<(f64, f64, DVec3)> = (0..n)
+        .map(|k| {
+            let tall = height * if k == 0 { 1.0 } else { g.between(0.55, 1.0) };
+            let cap = (tall * ratio).max(1.0);
+            // (one alone leans a little, its own way: a mushroom stands as true as a post nowhere)
+            let lean = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * tall * 0.03;
+            (tall, cap, lean)
+        })
+        .collect();
+    // How far apart two caps' middles must be: their radii, with room for a
+    // chanterelle's wavy margin (up to a seventh wider) and two cells more,
+    // since the fitter's bricks reach up to half a cell past a surface and
+    // two caps a cell and a half apart were bricks touching at a corner.
+    let clear = |a: f64, b: f64| (a + b) * 1.15 + 2.0;
+    let room: f64 = members.iter().map(|m| (m.1 * 1.15 + 1.0).powi(2)).sum();
+    // (a disc holds its circles at about 0.5 of its area when thrown at random)
+    let mut reach = if n == 1 { 0.0 } else { spread.max((room / 0.5).sqrt()) };
+    let mut placed: Vec<(DVec3, f64)> = Vec::new();
+    let mut out = Vec::with_capacity(n);
+    for &(tall, cap, lean) in &members {
+        let mut at = None;
+        while at.is_none() {
+            for dart in 0..60 {
+                let p = if placed.is_empty() {
+                    DVec3::ZERO
+                } else if dart % 2 == 0 {
+                    // near one standing: a cluster
+                    let (q, r) = placed[(g.unit() * placed.len() as f64) as usize % placed.len()];
+                    let a = g.between(0.0, TAU);
+                    q + DVec3::new(a.cos(), a.sin(), 0.0) * clear(r, cap) * g.between(1.0, 1.4)
+                } else {
+                    let (a, r) = (g.between(0.0, TAU), reach * g.unit().sqrt());
+                    DVec3::new(a.cos(), a.sin(), 0.0) * r
+                };
+                // its cap's middle, where its stem's lean carries it
+                let top = p + lean;
+                if top.truncate().length() + cap > reach.max(cap) + 1e-9 && n > 1 {
+                    continue;
+                }
+                if placed.iter().all(|(q, r)| q.truncate().distance(top.truncate()) >= clear(*r, cap)) {
+                    at = Some(p);
+                    break;
+                }
+            }
+            if at.is_none() {
+                reach *= 1.1;
             }
         }
-        Group::Clump => {
-            let cap = (height * ratio).min(spread * 0.6).max(1.0);
-            let base = (cap * 0.55).max(1.5);
-            g.blob(DVec3::Z * base * 0.4, DVec3::new(base, base, base * 0.8), TRUNK, false);
-            let turn = g.between(0.0, TAU);
-            for k in 0..n {
-                let size = if k == 0 { 1.0 } else { g.between(0.65, 0.95) };
-                let way = turn + k as f64 * GOLDEN_ANGLE;
-                let out = DVec3::new(way.cos(), way.sin(), 0.0);
-                let far = if k == 0 { 0.0 } else { base * 0.6 };
-                // the outer members lean out, so their caps overlap and do not collide
-                let lean = out * if k == 0 { 0.0 } else { (spread - cap * size - far).max(0.0).min(height * 0.45 * size) * (0.4 + 0.6 * (k as f64 / n as f64).sqrt()) };
-                let stage = (stage + g.between(-0.15, 0.15)).clamp(0.0, 1.0);
-                one(g, &One { foot: out * far, lean, tall: height * size, cap: cap * size, stage, ..alone });
-            }
-        }
-        Group::Ring => {
-            let cap = (height * ratio).min(spread * PI / n as f64 * 0.8).max(1.0);
-            let round = (spread - cap).max(1.0);
-            let turn = g.between(0.0, TAU);
-            for k in 0..n {
-                let way = turn + TAU * (k as f64 + g.between(-0.2, 0.2)) / n as f64;
-                let r = round + g.between(-1.5, 1.5);
-                let size = g.between(0.7, 1.0);
-                let foot = DVec3::new(way.cos(), way.sin(), 0.0) * r.min(spread - cap * size);
-                let stage = (stage + g.between(-0.15, 0.15)).clamp(0.0, 1.0);
-                one(g, &One { foot, lean: DVec3::ZERO, tall: height * size, cap: cap * size, stage, ..alone });
-            }
-        }
+        let foot = at.unwrap();
+        placed.push((foot + lean, cap));
+        let stage = if staged {
+            let local = 0.15 * ((foot.x / (4.0 * cap)).sin() * wave.cos() + (foot.y / (4.0 * cap) + phase).sin() * wave.sin());
+            (mean + local + g.between(-0.08, 0.08)).clamp(0.0, 1.0)
+        } else {
+            tree.bend as f64 / 100.0
+        };
+        out.push(One { foot, lean, tall, cap, stage, full });
     }
+    out
 }
 
 /// A section spun about an axis through `c` along `up`: a chain of round
@@ -368,7 +402,7 @@ fn over_top(cap: &Cap, top: DVec3, up: DVec3, apart: f64, turn: f64) -> Vec<(DVe
 /// Bend is its stage, from egg to old; fullness how many warts the rain
 /// has left.
 pub(super) fn fly_agaric(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
+    grouped(g, tree, height, spread, true, |g, o| {
         agaric(g, o, &Look { stem: 0.15, club: 1.15, bulb: 2.0, volva: true, ring: 0.72, gills: true, cap: domed, dress: warts })
     });
 }
@@ -416,25 +450,14 @@ fn warts(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 ///
 /// Fullness is how much of the net shows.
 pub(super) fn porcini(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
-        agaric(g, o, &Look { stem: 0.42, club: 1.4, bulb: 0.0, volva: false, ring: 0.0, gills: false, cap: bun, dress: net })
+    grouped(g, tree, height, spread, true, |g, o| {
+        agaric(g, o, &Look { stem: 0.42, club: 1.4, bulb: 0.0, volva: false, ring: 0.0, gills: false, cap: bun, dress: |_, _, _, _, _| {} })
     });
 }
 
 fn bun(r: f64, s: f64) -> Cap {
     let closed = ((0.3 - s) / 0.3).clamp(0.0, 1.0);
     Cap { r: r * (0.75 + 0.25 * (s / 0.3).min(1.0)), top: 0.6 - 0.2 * s, flat: 2.5 + s, hollow: 0.05, closed: closed * 0.3, curl: ((s - 0.85) / 0.15).max(0.0) * 1.0 }
-}
-
-/// The net on a porcini's stem: its upper part is marked `STAR`, which
-/// `shade` draws as a net of pale ridges as far as fullness reaches.
-fn net(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
-    if o.full <= 0.05 || cap.r < 3.0 {
-        return;
-    }
-    let rs = (o.cap * 0.42).max(0.6);
-    let reach = (o.tall * 0.5 * o.full).max(2.0);
-    g.cone(top - up * reach, top - up * 0.5, rs * 1.02, rs * 1.0, STAR);
 }
 
 /// A chanterelle, *Cantharellus cibarius*: a yellow funnel with a wavy
@@ -444,7 +467,7 @@ fn net(g: &mut Grown, o: &One, cap: &Cap, top: DVec3, up: DVec3) {
 ///
 /// Bend is how wavy its margin is; fullness how deep its false gills.
 pub(super) fn chanterelle(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
-    grouped(g, tree, height, spread, |g, o| {
+    grouped(g, tree, height, spread, false, |g, o| {
         let r = o.cap.max(1.5);
         let rise = r * 0.38;
         let high = (o.tall - rise).max(1.0);
@@ -555,45 +578,13 @@ pub(super) fn bracket(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
     }
 }
 
-/// A number from 0 to 1 for each lattice point and each of three ways.
-fn jitter(x: i32, y: i32, z: i32, seed: u32) -> DVec3 {
-    DVec3::new(hash(x, y, z, seed), hash(x, y, z, seed ^ 0x9E37), hash(x, y, z, seed ^ 0x7F4A))
-}
-
-/// How near `p` is to the edge between the two nearest of points
-/// scattered one to each cell of a lattice `size` cells on a side
-/// (Worley's cellular pattern): the distance to the second nearest less
-/// that to the nearest, in cells. Small on a ridge between two points.
-/// https://en.wikipedia.org/wiki/Worley_noise
-fn ridge(p: DVec3, size: DVec3, seed: u32) -> f64 {
-    let q = p / size;
-    let base = q.floor();
-    let (mut first, mut second) = (f64::INFINITY, f64::INFINITY);
-    for dz in -1..=1 {
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let cell = base + DVec3::new(dx as f64, dy as f64, dz as f64);
-                let point = cell + jitter(cell.x as i32, cell.y as i32, cell.z as i32, seed) * 0.8 + 0.1;
-                let d = ((q - point) * size).length();
-                if d < first {
-                    (first, second) = (d, first);
-                } else if d < second {
-                    second = d;
-                }
-            }
-        }
-    }
-    second - first
-}
-
-/// The patterns on fungi, by kind, part and colour number: a porcini's
-/// net, and a bracket's growth zones and pores. Each is a
+/// The patterns on fungi, by kind, part and colour number: a bracket's
+/// growth zones and pores. Each is a
 /// pure function of the place, as the birch's marks are, so a brick's
 /// colour does not depend on the order it is asked in.
-pub(super) fn shade(kind: super::Kind, shape: Shape, part: u8, p: DVec3, seed: u32) -> u8 {
+pub(super) fn shade(kind: super::Kind, shape: Shape, part: u8, p: DVec3) -> u8 {
     use super::Kind;
     match (kind, shape, part) {
-        (Kind::Porcini, _, STAR) => if ridge(p, DVec3::new(2.6, 2.6, 3.4), seed) < 0.7 { TOP } else { TRUNK },
         (Kind::Bracket, Shape::Disc { c, turn, inv, .. }, LEAF) => {
             let local = turn * (p - c);
             let scaled = local * inv;
