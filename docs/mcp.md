@@ -248,7 +248,7 @@ The settings Claude can give:
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
-| `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, turns, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
+| `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
@@ -534,21 +534,19 @@ depth of 2 or more.
 A rug wants a rectangle 100 microbricks or more across to show its detail.
 
 `pillar` says which pillar a `pillar` form is, as `[order, square,
-fluted, base, composite, pedestal, entablature, turns, shafts, count,
-spacing]` or the same as text with commas, of which only the order is
+fluted, base, composite, pedestal, entablature, shafts, count, spacing]` or the same as text with commas, of which only the order is
 needed. Its point is the middle of its foot, `radius` half its lower
 diameter, and `rise` the column's height from the foot of its base to the
 top of its capital, left out for the order's own.
 
 | Value | Meaning |
 |---|---|
-| `order` | `pier`, `tuscan`, `doric`, `ionic`, `corinthian`, `solomonic`, `clustered` or `cushion` |
+| `order` | `pier`, `tuscan`, `doric`, `ionic`, `corinthian`, `clustered` or `cushion` |
 | `square` | 1: a square shaft, the order's pilaster (pier, tuscan, doric, ionic, corinthian) |
 | `fluted` | 1 (the usual): flutes down a doric, ionic or corinthian shaft from 16 across |
 | `base` | 1: a doric column on a base, the Roman Doric, 8 diameters tall |
 | `composite` | 1: a corinthian capital with Ionic scrolls on its corners |
 | `pedestal`, `entablature` | 1: a pedestal a third of the column's height; an entablature a quarter of it, one beam across a whole row |
-| `turns` | 1 to 8: the turns of a solomonic twist (3) |
 | `shafts` | 4 or 8: a clustered pier's shafts, 8 from 24 across (4) |
 | `count`, `spacing` | 1 to 16 pillars in a row along x, the row's middle at the point (1); the clear space between them in diameters, 0.5 to 6 (2.25) |
 
@@ -556,13 +554,15 @@ top of its capital, left out for the order's own.
 {
   "name": "add_form",
   "arguments": {
-    "settings": { "form": "pillar", "radius": 12, "pillar": ["doric", 0, 1, 0, 0, 0, 1, 3, 4, 4, 1.5] }
+    "settings": { "form": "pillar", "radius": 12, "pillar": ["doric", 0, 1, 0, 0, 0, 1, 4, 4, 1.5] }
   }
 }
 ```
 
-A pillar too thin for its order is built as a simpler one: Ionic and
-Corinthian need 12 across, and anything under 6 is a pier.
+A pillar too thin for its order is set to the simpler order it is built
+as (Ionic and Corinthian need 12 across, a cushion 8, and anything under 6
+is a pier), and the workspace says why in `order_set_because`. An arch's
+column is set the same way.
 
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the

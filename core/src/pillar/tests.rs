@@ -95,8 +95,7 @@ fn each_order_stands_its_height_with_its_parts_in_proportion() {
 /// under a quarter turn and in both diagonals, eighth of a cell for eighth
 /// of a cell (the same cells joined into bricks another way are the same
 /// form); Ionic, whose scrolls face front and back, is its own mirror
-/// image front to back and side to side. The Solomonic twist turns one
-/// way and is no mirror image of itself. A square Corinthian pilaster and
+/// image front to back and side to side. A square Corinthian pilaster and
 /// a Composite capital are held to their mirror images only (see below). Each pillar stands about the
 /// middle of cell 0, so a quarter turn takes the eighth `(x, y)` to
 /// `(1 - y, x)`.
@@ -106,7 +105,7 @@ fn a_pillar_is_as_symmetric_as_its_order() {
     let diagonal = |c: [i32; 3]| [c[1], c[0], c[2]];
     let across_x = |c: [i32; 3]| [1 - c[0], c[1], c[2]];
     let across_y = |c: [i32; 3]| [c[0], 1 - c[1], c[2]];
-    for pillar in every_pillar().into_iter().filter(|p| p.order != Order::Solomonic) {
+    for pillar in every_pillar() {
         for d in [12.0, 24.0] {
             let have = filled(&built(pillar, d).bricks);
             let carried = |turn: &dyn Fn([i32; 3]) -> [i32; 3]| have.iter().all(|c| have.contains(&turn(*c)));
@@ -305,7 +304,7 @@ fn a_large_pillar_is_quick() {
 fn a_thin_pillar_is_built_as_what_it_can_be() {
     let ionic = Pillar { order: Order::Ionic, ..Pillar::default() };
     assert_eq!(built_as(Order::Ionic, 8.0), Order::Tuscan);
-    assert!(note(&ionic, 8.0).is_some_and(|n| n.contains("tuscan")));
+    assert!(note(&ionic, 8.0).is_some_and(|n| n.contains("Tuscan") && n.contains("12")));
     assert!(note(&ionic, 24.0).is_none());
     assert!(!built(ionic, 8.0).bricks.is_empty());
     assert_eq!(built_as(Order::Corinthian, 2.0), Order::Pier);
@@ -319,7 +318,7 @@ fn a_thin_pillar_is_built_as_what_it_can_be() {
 fn a_pillar_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
     for pillar in every_pillar() {
-        for p in [pillar, Pillar { pedestal: true, entablature: true, count: 5, spacing: 3.5, turns: 6, fluted: false, ..pillar }] {
+        for p in [pillar, Pillar { pedestal: true, entablature: true, count: 5, spacing: 3.5, fluted: false, ..pillar }] {
             let spec = Spec { pillar: p, ..spec(p.order, 24.0) };
             assert_eq!(parse_spec(&spec_text(&spec)).unwrap().pillar, p);
         }
@@ -356,4 +355,134 @@ fn a_colonnade_is_one_pillar_repeated_under_one_beam() {
 
 
 
+
+
+/// A round shaft is one straight piece (the user, 2026-11-18 and
+/// 2026-11-19): every layer of its fluted or plain run is the same cells,
+/// with nothing outside its radius and half a cell, from its base to the
+/// fillet under its capital; and so it is about an axis on a lattice line,
+/// on a cell's middle, or set down with one of each.
+#[test]
+fn a_round_shaft_is_one_straight_piece() {
+    for order in [Order::Tuscan, Order::Doric, Order::Ionic, Order::Corinthian, Order::Cushion] {
+        for (d, fluted) in [(6.0, false), (12.0, false), (24.0, true), (24.0, false), (40.0, true)] {
+            for foot in [DVec3::new(0.5, 0.5, 0.5), DVec3::new(0.0, 0.0, 0.5), DVec3::new(0.5, 0.0, 0.5)] {
+                let spec = Spec { points: vec![foot], pillar: Pillar { order, fluted, ..Pillar::default() }, ..spec(order, d) };
+                let built = build(&spec).unwrap();
+                let shaft = of(&built, &[SHAFT]);
+                let cells: HashSet<[i32; 3]> = filled(&shaft);
+                let (lo, hi) = (cells.iter().map(|c| c[2]).min().unwrap(), cells.iter().map(|c| c[2]).max().unwrap());
+                let end = 2 * (d / 16.0).round().max(1.0) as i32;
+                let layer = |z: i32| -> HashSet<[i32; 2]> { cells.iter().filter(|c| c[2] == z).map(|c| [c[0], c[1]]).collect() };
+                let first = layer(lo + end);
+                let case = format!("{order:?} {d} fluted {fluted} at {foot}");
+                for z in lo + end..=hi - end {
+                    assert!(layer(z) == first, "{case}: the shaft's section changes at eighth {z}");
+                }
+                let axis = first.iter().fold(DVec2::ZERO, |a, c| a + DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5) / 2.0) / first.len() as f64;
+                for c in &cells {
+                    let reach = (DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5) / 2.0).distance(axis);
+                    assert!(reach <= d / 2.0 + 0.5, "{case}: the shaft reaches {reach} from its axis");
+                }
+            }
+        }
+    }
+}
+
+/// A pillar too thin for its order is set to the order it is built as,
+/// with why (the user, 2026-11-19), so that the setting never names an
+/// order its bricks are not; one wide enough is left alone.
+#[test]
+fn a_thin_pillar_is_set_to_what_it_is_built_as() {
+    let mut thin = spec(Order::Corinthian, 8.0);
+    let why = crate::spec::settle_orders(&mut thin).expect("a reason");
+    assert_eq!(thin.pillar.order, Order::Tuscan);
+    assert!(why.contains("Corinthian") && why.contains("12") && why.contains("Tuscan"), "{why}");
+    assert_eq!(build(&thin).unwrap().bricks, build(&spec(Order::Tuscan, 8.0)).unwrap().bricks);
+    let mut wide = spec(Order::Corinthian, 24.0);
+    assert!(crate::spec::settle_orders(&mut wide).is_none());
+    assert_eq!(wide.pillar.order, Order::Corinthian);
+}
+
+/// The cells whose middles a brick holds.
+fn middles(bricks: &[CellBrick]) -> HashSet<[i32; 3]> {
+    let mut at = HashSet::new();
+    for b in bricks {
+        let info = crate::shapes::shape_info(b.mask).expect("a brick of a known shape");
+        for x in 0..b.ext[0] {
+            for y in 0..b.ext[1] {
+                for z in 0..b.ext[2] {
+                    let u = |i: i32, k: usize| (i as f64 + 0.5) / b.ext[k] as f64;
+                    if crate::shapes::inside_shape(info, u(x, 0), u(y, 1), u(z, 2)) {
+                        at.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]);
+                    }
+                }
+            }
+        }
+    }
+    at
+}
+
+/// What is wrong with a column's cells, layer by layer from `z0` to `z1`,
+/// about the upright through `axis` (a cell's middle or a lattice line both
+/// ways): a layer that is not its own image under a quarter turn (or, for
+/// `mirrored` alone, across x and y), or a cell with no neighbour beside it
+/// in its layer. `None` where nothing is.
+fn ragged(cells: &HashSet<[i32; 3]>, axis: DVec2, z0: i32, z1: i32, mirrored: bool) -> Option<String> {
+    let image = |c: [i32; 3], way: usize| {
+        let q = DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5) - axis;
+        let t = match way {
+            0 => DVec2::new(-q.y, q.x),
+            1 => DVec2::new(-q.x, q.y),
+            _ => DVec2::new(q.x, -q.y),
+        } + axis;
+        [(t.x - 0.5).round() as i32, (t.y - 0.5).round() as i32, c[2]]
+    };
+    for c in cells.iter().filter(|c| (z0..z1).contains(&c[2])) {
+        for way in if mirrored { 1..3 } else { 0..3 } {
+            if !cells.contains(&image(*c, way)) {
+                return Some(format!("the layer at {} is not its own image (way {way}) at {c:?}", c[2]));
+            }
+        }
+        if [[1, 0], [-1, 0], [0, 1], [0, -1]].iter().all(|d| !cells.contains(&[c[0] + d[0], c[1] + d[1], c[2]])) {
+            return Some(format!("a lone cell at {c:?}"));
+        }
+    }
+    None
+}
+
+/// The user (2026-11-19): a column must have no "small/random protrusions
+/// out of it", at thin and middling widths as at large ones. For every
+/// order at 6, 8, 10, 12, 16 and 24 across, standing alone and under an
+/// arch as square as it is deep or deeper than it is thick (the user's
+/// reports 6 and 9), every layer of the column is its own image under a
+/// quarter turn about its axis (an Ionic capital, whose scrolls face front
+/// and back, across x and y) and has no cell standing alone in it.
+#[test]
+fn a_column_has_no_protrusions_at_any_width() {
+    use crate::curves::ArchType;
+    use crate::spec::Legs;
+    for (order, _) in ORDERS {
+        for d in [6, 8, 10, 12, 16, 24] {
+            let mirrored = built_as(order, d as f64) == Order::Ionic;
+            let alone = build(&spec(order, d as f64)).unwrap();
+            let cells = middles(&alone.bricks);
+            let top = cells.iter().map(|c| c[2]).max().unwrap() + 1;
+            if let Some(wrong) = ragged(&cells, DVec2::splat(0.5), 0, top, mirrored) {
+                panic!("{order:?} {d} across, standing alone: {wrong}");
+            }
+            for depth in [d, d + 5, d + 7] {
+                let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-29.5, 0.5, 40.5), DVec3::new(30.5, 0.5, 40.5)], rise: Some(25.0), thick: d as f64, depth, grain: 1, legs: Some(Legs { ground: 0.0, column: Some(order), ..Legs::default() }), ..Spec::default() };
+                let built = build(&arch).unwrap();
+                // the left column: under the springing, left of the middle
+                let column: HashSet<[i32; 3]> = middles(&built.bricks).into_iter().filter(|c| c[2] < 40 && c[0] < 0).collect();
+                let mid = column.iter().filter(|c| c[2] == 20).fold(DVec2::ZERO, |a, c| a + DVec2::new(c[0] as f64 + 0.5, c[1] as f64 + 0.5)) / column.iter().filter(|c| c[2] == 20).count() as f64;
+                let axis = (mid * 2.0).round() / 2.0;
+                if let Some(wrong) = ragged(&column, axis, 0, 40, mirrored) {
+                    panic!("{order:?} under an arch {d} thick and {depth} deep: {wrong}");
+                }
+            }
+        }
+    }
+}
 

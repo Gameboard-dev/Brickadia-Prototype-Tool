@@ -416,7 +416,7 @@ mosaic = {values}
                 bricks: Default::default(),
             },
             // a pillar, every setting off its default
-            Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, turns: 5, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
+            Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
             // a Bricks form, its bricks on one line
             Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },

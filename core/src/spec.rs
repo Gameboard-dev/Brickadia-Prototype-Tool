@@ -25,7 +25,20 @@ pub use cube::sides as cube_sides;
 // An arch's legs to the ground, in a file of their own: what they are, when
 // an arch may have them, and their parts beside its outline.
 mod legs;
-pub use legs::{refused as legs_refused, Legs, MOST_PLINTH};
+pub use legs::{refused as legs_refused, Legs, LEAST_COLUMN, MOST_PLINTH};
+
+/// Make a pillar's order, or an arch's column, the order it is built as
+/// where the form is too thin for the one asked, and say why (see
+/// `pillar::settle` and `legs::settle`); `None` where nothing changed.
+/// What the editor and MCP call before a form is built, so that a setting
+/// never shows an order its bricks are not.
+pub fn settle_orders(spec: &mut Spec) -> Option<String> {
+    match spec.form {
+        Form::Pillar => crate::pillar::settle(&mut spec.pillar, 2.0 * spec.radius),
+        Form::Arch(_) => legs::settle(spec),
+        _ => None,
+    }
+}
 
 // Why a form could not be built, as an enum that automatic brick size can
 // tell apart without reading words.
@@ -1570,6 +1583,8 @@ impl Solid {
 /// the form itself, independently of the fitter.
 pub struct Probe {
     solid: Solid,
+    /// an arch's plinths, imposts and columns, beside its outline (see `legs::parts`)
+    legs: Option<legs::Parts>,
     grain: f64,
     /// see [`mirrors`]
     mirror: [Option<f64>; 3],
@@ -1581,8 +1596,12 @@ impl Probe {
     /// The form as it was fitted at brick size `grain` (a `Built`'s `grain`).
     pub fn new(spec: &Spec, grain: i32) -> Result<Probe, String> {
         let coarse = coarse(spec, grain);
-        let (solid, _) = solid(&coarse, Threads::available())?;
-        Ok(Probe { solid, grain: grain.max(1) as f64, mirror: mirrors(&coarse), turn: Turn::of(&spec.snapped()) })
+        let (solid, path) = solid(&coarse, Threads::available())?;
+        let legs = match (&coarse.form, &solid) {
+            (Form::Arch(_), Solid::Flat { axis, .. }) => legs::stance(&coarse, &path, *axis).map(|stance| legs::parts(&stance)),
+            _ => None,
+        };
+        Ok(Probe { solid, legs, grain: grain.max(1) as f64, mirror: mirrors(&coarse), turn: Turn::of(&spec.snapped()) })
     }
 
     /// Signed distance from the form's surface at `p`, in cells: negative inside.
@@ -1595,7 +1614,8 @@ impl Probe {
                 q[k] = twice - q[k];
             }
         }
-        self.solid.distance(q) * self.grain
+        let legs = self.legs.as_ref().map_or(f64::INFINITY, |legs| legs.distance(q));
+        self.solid.distance(q).min(legs) * self.grain
     }
 
     /// For a flat form, the axis it lies across and the first cell and depth
@@ -1625,17 +1645,8 @@ impl Probe {
 
     /// A probe of a form at hand, for measuring bricks fitted to it at brick size 1.
     fn of(solid: Solid) -> Probe {
-        Probe { solid, grain: 1.0, mirror: [None; 3], turn: Turn { orientation: UPRIGHT, about: [0; 3] } }
+        Probe { solid, legs: None, grain: 1.0, mirror: [None; 3], turn: Turn { orientation: UPRIGHT, about: [0; 3] } }
     }
-}
-
-/// How well `bricks` fit the solid `field` over cells `min..max`: the
-/// solid's volume, and the volume where the two disagree (see
-/// `report::measure`). For a form laid out of parts that measures each
-/// part against its own solid (see `pillar`).
-pub(crate) fn measure_field(field: Field, min: [i32; 3], max: [i32; 3], bricks: &[CellBrick], threads: Threads) -> Result<(f64, f64), String> {
-    let probe = Probe::of(Solid::Volume { field, min, max });
-    crate::report::measure(&probe, &Built { bricks: bricks.to_vec(), ..Built::default() }, threads)
 }
 
 /// The form of an already snapped spec, and its curve for drawing.

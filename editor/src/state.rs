@@ -813,6 +813,13 @@ pub struct State {
     pub built: Built,
     pub build_ms: f64,
     pub problem: Option<String>,
+    /// Why the form's order (a pillar's, or an arch's column's) was made a
+    /// simpler one than chosen, which it is now set to (see
+    /// `brickloft_core::spec::settle_orders`), and the width and order it
+    /// was said for: shown while both are as they were, so that it does
+    /// not vanish the frame after the setting changed, and goes once the
+    /// player changes either.
+    pub fallback: Option<(String, f64, Option<brickloft_core::pillar::Order>)>,
     /// where the last report went, or why it could not be made
     pub report_note: String,
     /// A notice to be read, as its heading and its text: shown over the view
@@ -1184,6 +1191,7 @@ impl State {
             built: Built::default(),
             build_ms: 0.0,
             problem: None,
+            fallback: None,
             report_note: String::new(),
             alert: None,
             deleting: None,
@@ -3390,8 +3398,42 @@ impl State {
         rebuilt
     }
 
+    /// The width an order is chosen by and the order chosen: a pillar's
+    /// diameter and order, an arch's thinner side and its column's.
+    pub fn order_and_width(&self) -> (f64, Option<brickloft_core::pillar::Order>) {
+        match self.form {
+            Menu::Pillar => (2.0 * self.spec.radius, Some(self.spec.pillar.order)),
+            Menu::Arch => (self.spec.thick.min(self.spec.depth as f64), self.spec.legs.and_then(|l| l.column)),
+            _ => (0.0, None),
+        }
+    }
+
+    /// The note of [`State::fallback`], while the width and the order are
+    /// still those it was said for.
+    pub fn fallback_note(&self) -> Option<&str> {
+        let (width, order) = self.order_and_width();
+        self.fallback.as_ref().filter(|(_, w, o)| *w == width && *o == order).map(|(note, ..)| note.as_str())
+    }
+
+    /// Set a pillar's order, or an arch's column, to the order it will be
+    /// built as, where the form is too thin for the one chosen, and keep
+    /// the reason to show (the user, 2026-11-19). Asked of the form as it
+    /// is built, before it is.
+    pub fn settle_orders(&mut self) {
+        let mut full = self.full_spec();
+        if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
+            self.spec.pillar = full.pillar;
+            if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
+                legs.column = settled.column;
+            }
+            let (width, order) = self.order_and_width();
+            self.fallback = Some((note, width, order));
+        }
+    }
+
     /// [`State::refresh`], less the settling of joined forms.
     fn rebuild(&mut self, now_ms: impl Fn() -> f64) -> bool {
+        self.settle_orders();
         // A change of blend changes no brick of the form itself, so nothing
         // is built for it, but the join is other bricks and the view must
         // draw them.

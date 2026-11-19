@@ -405,9 +405,8 @@ impl Setting for Maze {
 
 /// A pillar: its order, then whether it is square (a pilaster), fluted,
 /// on a base (Doric), Composite (Corinthian), on a pedestal and under an
-/// entablature (1 or 0 each), the turns of a Solomonic twist, the shafts
-/// of a clustered pier, how many stand in a row and the clear space
-/// between them in diameters.
+/// entablature (1 or 0 each), the shafts of a clustered pier, how many
+/// stand in a row and the clear space between them in diameters.
 impl Setting for Pillar {
     const KEY: &'static str = "pillar";
     const LEAST: usize = 1;
@@ -422,7 +421,6 @@ impl Setting for Pillar {
         v.flag("composite", &mut self.composite)?;
         v.flag("pedestal", &mut self.pedestal)?;
         v.flag("entablature", &mut self.entablature)?;
-        v.whole("turns", &mut self.turns)?;
         v.whole("shafts", &mut self.shafts)?;
         v.whole("count", &mut self.count)?;
         v.number("spacing", &mut self.spacing)
@@ -454,14 +452,13 @@ impl Setting for Legs {
 }
 
 /// A leg's column, as a save words it: `none`, or an order's word.
-const COLUMNS: [(Option<crate::pillar::Order>, &str); 9] = [
+const COLUMNS: [(Option<crate::pillar::Order>, &str); 8] = [
     (None, "none"),
     (Some(crate::pillar::Order::Pier), "pier"),
     (Some(crate::pillar::Order::Tuscan), "tuscan"),
     (Some(crate::pillar::Order::Doric), "doric"),
     (Some(crate::pillar::Order::Ionic), "ionic"),
     (Some(crate::pillar::Order::Corinthian), "corinthian"),
-    (Some(crate::pillar::Order::Solomonic), "solomonic"),
     (Some(crate::pillar::Order::Clustered), "clustered"),
     (Some(crate::pillar::Order::Cushion), "cushion"),
 ];
