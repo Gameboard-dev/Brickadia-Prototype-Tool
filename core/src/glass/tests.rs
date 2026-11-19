@@ -721,3 +721,35 @@ fn a_sphere_without_glass_is_unchanged() {
     }
     assert_eq!(got.as_slice(), pinned.as_slice());
 }
+
+/// An arched window: a round arch 41 across on legs to the ground, filled and glazed, 3 deep.
+fn arched() -> Spec {
+    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// Plain glass is built as it was before stained glass was added as a
+/// second kind of glass (2026-11-19): the user asked for Plain to stay
+/// exactly as built. Pinned by count and digest from the build of commit
+/// 3e7042d, on every glazed form: domes of hexagons and octagons, a whole
+/// sphere, a greenhouse, a glass room, a box glazed as one window, a round
+/// window, a glass cube and an arched window.
+#[test]
+fn plain_glass_is_unchanged() {
+    let pinned = [
+        ("dome", 2573, 0xaa971ef73fc6c56e),
+        ("octagon dome", 2838, 0x18ca185d80e050d2),
+        ("sphere", 3841, 0xff48bb98cc09e66b),
+        ("greenhouse", 525, 0x7152838a664f85ee),
+        ("room", 51, 0xc02b658d31f44663),
+        ("window", 23, 0x7035bac94245e246),
+        ("round window", 215, 0x5ad80393c73f269),
+        ("glass cube", 18, 0x10fc79cb093247f),
+        ("arched window", 102, 0x642da89a90eada60),
+    ];
+    let mut got = Vec::new();
+    for (name, spec) in [("dome", dome(6)), ("octagon dome", dome(8)), ("sphere", ball(5)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose()), ("glass cube", glass_cube()), ("arched window", arched())] {
+        let built = glazed(spec);
+        got.push((name, built.bricks.len(), digest(&built)));
+    }
+    assert_eq!(got.as_slice(), pinned.as_slice());
+}
