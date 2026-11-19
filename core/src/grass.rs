@@ -239,9 +239,9 @@ pub struct Grass {
     /// How large the ponds Randomize digs are, as a percentage of the size
     /// they had before there was a setting ([`RIVER`]).
     pub pond: i32,
-    /// Whether the leaves, needles, petals and mushrooms of every plant
+    /// Whether the leaves, needles, petals and mushroom caps of every plant
     /// Randomize sets on it are written to be walked through in the game,
-    /// their trunks, stems and stumps solid: each plant's own **Leaves can
+    /// their trunks, stems (a mushroom's too) and stumps solid: each plant's own **Leaves can
     /// be walked through** set from here (the user, 2026-11-19). On for a
     /// new lawn and for one saved before there was a setting.
     pub soft: bool,

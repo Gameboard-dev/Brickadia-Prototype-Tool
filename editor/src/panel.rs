@@ -1751,7 +1751,7 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         ui.label("The dot sets how widely they spread; a troop too many for it spreads wider.");
     }
     if fungus {
-        helped(ui, help("mushrooms_passable"), |ui| ui.checkbox(&mut s.tube, "Mushrooms can be walked through"));
+        helped(ui, help("mushrooms_passable"), |ui| ui.checkbox(&mut s.tube, "Mushroom caps can be walked through"));
     } else {
         helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
     }

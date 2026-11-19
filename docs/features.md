@@ -1112,8 +1112,10 @@ another. Each cap follows its mushroom's height. The dot sets how widely
 a troop spreads, and a troop too many for it spreads wider on its own, so
 How many works without the dot being moved. Each mushroom has its own
 stage, from a button to an old open cap, near its troop's, which the seed
-chooses. **Mushrooms can be walked through** writes them, stems and all,
-with collision off in the game. Each starts at about its
+chooses. **Mushroom caps can be walked through** writes their caps and
+gills with collision off in the game; their stems, rings and volvas stay
+solid, as a tree's trunk does (the user, 2026-11-19), and so does a
+bracket's stump. Each starts at about its
 real size beside a player, who is 25 microbricks tall, so a microbrick is
 about 7 cm: 6 to 8 microbricks tall, ankle to shin, with a cap 3 to 7
 across. That is about life size for a bracket, twice life for a fly
@@ -1334,8 +1336,9 @@ brush:
   the settings opens at 100%.
 - **Leaves can be walked through in the game**, ticked for a new lawn,
   is one tick for every plant Randomize sets on the landscape, apart from
-  each Plant form's own: their leaves, needles, petals and mushrooms are
-  written with collision off, and their trunks, stems and stumps solid.
+  each Plant form's own: their leaves, needles, petals and mushroom caps
+  are written with collision off, and their trunks, stems (a mushroom's
+  too) and stumps solid.
   Changing it changes the plants Randomize set that you have not changed
   since; a plant you have changed keeps its own tick.
 - Where the edge slopes, Randomize sets the pond on the table a bank's
