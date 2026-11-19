@@ -2334,14 +2334,14 @@ mod tests {
         let books = |state: &State| state.built.shades.iter().filter(|s| **s >= brickloft_core::furniture::FIRST_BOOK).count();
         // named alone, it is the bookcase the editor starts: its usual size, on the floor, in its own colours
         let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture" } }), || 0.0).unwrap());
-        assert_eq!((added["forms"][0]["settings"]["form"].as_str(), added["forms"][0]["settings"]["furniture"].as_str()), (Some("furniture"), Some("bookcase,1,2,0,11,34,3,1,1,85,0,0,0,0,1")));
+        assert_eq!((added["forms"][0]["settings"]["form"].as_str(), added["forms"][0]["settings"]["furniture"].as_str()), (Some("furniture"), Some("bookcase,1,2,0,11,34,3,1,1,85,0,0,0,0,1,32,0")));
         assert_eq!((state.spec.form, state.spec.furniture, state.others.len()), (brickloft_core::spec::Form::Furniture, Furniture::of(Kind::Bookcase), 1));
         assert_eq!(low_high(&state), ([-18, -5, 0], [18, 5, 60]));
         assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("bookcase").as_slice()));
         assert!(state.built.error == 0.0 && state.built.shades.len() == state.built.bricks.len() && books(&state) > 40);
         // resized as a cube is, by half a side and a stretch, and its settings given as a list: 80 by 8 by 48, bare
         let wide = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "furniture": ["bookcase", 7, 1, 4, 9, 0, 0, 0, 0, 0], "radius": 4, "stretch": [10, 1, 6], "points": [[0, 0, 24]] } }), || 0.0).unwrap());
-        assert_eq!(wide["forms"][0]["settings"]["furniture"], "bookcase,7,1,4,9,0,0,0,0,0,0,0,0,0,1");
+        assert_eq!(wide["forms"][0]["settings"]["furniture"], "bookcase,7,1,4,9,0,0,0,0,0,0,0,0,0,1,32,0");
         assert_eq!(low_high(&state), ([-40, -4, 0], [40, 4, 48]));
         // two sides, a top, a bottom and four shelves, each one brick
         assert_eq!((state.built.bricks.len(), books(&state), state.built.error), (8, 0, 0.0));
@@ -2375,6 +2375,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bench_asked_for_bevelled_cushions_without_ramps_is_set_flat_and_says_why() {
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        // (a cushioned bench, bevelled, two cushions long)
+        let bench = json!({ "settings": { "form": "furniture", "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1", "radius": 5, "stretch": [6.8, 1, 1.1] } });
+        let added = said(apply(&mut state, "add_form", &bench, || 0.0).unwrap());
+        assert!(state.spec.furniture.bevel && added["forms"][0]["order_set_because"].is_null());
+        assert!(state.built.bricks.iter().any(|b| b.mask != brickloft_core::shapes::CUBE), "no bevel");
+        // without ramps and corner pieces it cannot be bevelled: set flat, and told why (the user's rule, 2026-11-19)
+        let flat = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": false } }), || 0.0).unwrap());
+        assert!(!state.spec.furniture.bevel && flat["forms"][0]["settings"]["furniture"].as_str().unwrap().ends_with(",32,0"), "{}", flat["forms"][0]["settings"]);
+        assert!(flat["forms"][0]["order_set_because"].as_str().is_some_and(|why| why.contains("ramps")), "{}", flat["forms"][0]);
+        // with them back the reason goes, and the bevel can be ticked again
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": true, "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1" } }), || 0.0).unwrap();
+        assert!(state.spec.furniture.bevel && state.fallback_note().is_none());
+    }
+
+    #[test]
     fn every_kind_of_furniture_is_added_by_its_name_and_changed_by_its_settings() {
         use brickloft_core::furniture::{Furniture, KINDS};
         let mut state = State::new();
@@ -2391,18 +2409,18 @@ mod tests {
             assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::furniture_paint(&state.spec.furniture).as_slice()), "{name}");
             assert!(state.built.shades.len() == state.built.bricks.len() && added["forms"][0]["settings"]["furniture"].as_str().unwrap().starts_with(name), "{name}");
             // its seed and its own settings are the values after the bookcase's ten, and are read back as they were sent
-            let sent = json!([name, 5, 2, 0, 11, 34, 3, 1, 1, 40, 2, 3, 1, 1, 0]);
+            let sent = json!([name, 5, 2, 0, 11, 34, 3, 1, 1, 40, 2, 3, 1, 1, 0, 12, 1]);
             let before = (state.built.bricks.clone(), state.built.shades.clone());
             let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "furniture": sent } }), || 0.0).unwrap_or_else(|e| panic!("{name}: {e}")));
-            assert_eq!(state.forms()[0].0.furniture, Furniture { seed: 5, books: 40, count: 2, choice: 3, second: 1, extra: true, shine: false, ..Furniture::of(kind) }, "{name}");
-            assert_eq!(changed["forms"][0]["settings"]["furniture"], format!("{name},5,2,0,11,34,3,1,1,40,2,3,1,1,0"), "{name}");
+            assert_eq!(state.forms()[0].0.furniture, Furniture { seed: 5, books: 40, count: 2, choice: 3, second: 1, extra: true, shine: false, span: 12, bevel: true, ..Furniture::of(kind) }, "{name}");
+            assert_eq!(changed["forms"][0]["settings"]["furniture"], format!("{name},5,2,0,11,34,3,1,1,40,2,3,1,1,0,12,1"), "{name}");
             assert!((state.built.bricks.clone(), state.built.shades.clone()) != before, "{name}: the same piece after its seed and settings were changed");
             apply(&mut state, "remove_form", &json!({ "index": 0 }), || 0.0).unwrap();
         }
         // phase 8's kinds in each of their designs, sent and read back as they were (2026-11-18)
         for (name, most) in [("chandelier", 4), ("fourposter", 4), ("tiffany", 3), ("staircase", 4)] {
             for choice in 1..=most {
-                let text = format!("{name},7,2,0,11,34,3,1,1,85,3,{choice},2,1,1");
+                let text = format!("{name},7,2,0,11,34,3,1,1,85,3,{choice},2,1,1,32,0");
                 let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": text } }), || 0.0).unwrap_or_else(|e| panic!("{text}: {e}")));
                 assert_eq!(added["forms"][0]["settings"]["furniture"], text);
                 assert!(!state.built.bricks.is_empty(), "{text}");
@@ -2413,7 +2431,7 @@ mod tests {
         apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": "sofa,3" } }), || 0.0).unwrap();
         assert_eq!(state.paint.colours.as_slice(), crate::paint::furniture_paint(&state.spec.furniture).as_slice());
         let now = state.forms();
-        for bad in ["sofa,3,2,0,11,34,3,1,1,85,random", "hammock", "armchair", "stool", "sofa,3,2,0,11,34,3,1,1,85,1,1,1,1,1,1", "sofa,3,2,0,11,34,3,1,1,85,many"] {
+        for bad in ["sofa,3,2,0,11,34,3,1,1,85,random", "hammock", "armchair", "stool", "sofa,3,2,0,11,34,3,1,1,85,1,1,1,1,1,12,1,1", "sofa,3,2,0,11,34,3,1,1,85,many"] {
             assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "furniture": bad } }), || 0.0).is_err(), "{bad} was taken");
             assert_eq!(state.forms(), now, "{bad} changed the workspace");
         }

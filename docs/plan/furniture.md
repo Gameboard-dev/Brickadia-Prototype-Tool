@@ -1299,6 +1299,18 @@ material.
 > - Not built: chamfers, gadroons, the double valance, the fringe, carved
 >   figures, the half tester's brackets, and curtains drawn closed
 >   (question 1 is still open).
+>
+> **Changed on 2026-11-19** (branch `furniture9`), at the user's request
+> that an extended bed have more pillows and "multiple repeating curtains
+> sections rather than just stretching". The curtains are panels about 12
+> cells wide (`four_poster::panels`: as many as leave each nearest 12, so
+> 8 to 17 wide from a side of 12), each gathered by its own tie to a
+> quarter of its width and flaring to four fifths at the floor, pleated
+> from its own edges. The valance's swags are a panel long, and always
+> scalloped (they were one to 24 cells, and a plain band under 24). The
+> pillows are as many as fit at 12 cells and a gap of one
+> (`bed::pillows`), the room shared among them: two at the usual size,
+> three at one and a half times as wide, four at twice.
 
 ### 5.1 Research summary
 
@@ -1517,6 +1529,39 @@ directly.
 > - Not built: wing veins and graded colour within a piece (from 64
 >   across). Whether the bulb lights the room through the glass in the
 >   game is untested (question 1).
+>
+> **Pass 1 of the user's review, 2026-11-19** (branch `furniture9`). The
+> user found it "all brown", stepped and not see-through, and asked for
+> smoothness, transparency, and poles and round microbricks. Measured at
+> 14 across before: glass in 4 cells of 9 against foil in 5 (pieces of
+> 3), dark amber and olive glass, an alpha of 128 drawn half solid, and
+> a line of foil beside every edge of bronze as well as the bronze. Now:
+>
+> - The shade's outer cells are each the sloped piece nearest the corners
+>   of the cell that lie in the solid of revolution (`tiffany::smooth`, a
+>   table of the 256 corner sets: the piece of exactly those corners, or
+>   one corner off), and the cells just outside it that hold five corners
+>   or more are added, so the outline follows the curve. Runs of the same
+>   piece along x or y are joined (`Cells::shaped`). The furniture's
+>   distance now takes every hull piece (`hull_planes`), not just ramps
+>   and hips.
+> - Pieces are two fifths of the shade across, 5 to 9 cells (were an
+>   eighth, 3 to 6); a piece's width round the shade is measured at its
+>   layer's radius, so a cell a step in falls in the same piece; no foil
+>   beside the bronze; the wisteria's flowers are pieces 3 cells tall
+>   across the raceme (were 2, two to a row). At the usual size the glass
+>   is 1.6 to 2.1 times the foil; a large wisteria, with hundreds of small
+>   flowers, about even.
+> - Bright sets of many hues, a piece in four a tone on and one in twelve
+>   the bright jewel; glass at alpha 102 (the game's 6, the editor's 105 of
+>   255).
+> - The rim a bronze band with the rounded microbrick at each corner of
+>   its plan; the foot round slabs (`Room::disc`: the game's round brick
+>   where one is the size, a short pole otherwise); the stem poles between
+>   round collars; a pole finial a twelfth of the shade tall from 12
+>   across.
+> - Pass 2, grids at other angles for the shade, waits for multi-grid
+>   builds.
 
 ### 6.1 Research summary
 

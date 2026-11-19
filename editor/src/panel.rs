@@ -2201,6 +2201,8 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (drawn again now: see the same lines of `tree`)
         state.scene += 1;
     }
+    // (why a setting was set to what is built, where it could not be built as chosen: see `State::settle_orders`)
+    let fallback = state.fallback_note().map(str::to_string);
     let s = &mut state.spec;
     // Its three sizes in microbricks, as a cube's are shown and for a
     // cube's reason (see `Menu::Cube` above). The width and the depth change
@@ -2275,6 +2277,16 @@ fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             Field::Shine => {
                 helped(ui, help("furniture_shine"), |ui| ui.checkbox(&mut f.shine, setting.label));
+            }
+            Field::Span => {
+                helped(ui, for_name(help("furniture_span"), named), |ui| ui.add(Slider::new(&mut f.span, brickloft_core::furniture::LEAST_SPAN..=setting.most).text(setting.label)));
+            }
+            Field::Bevel => {
+                helped(ui, for_name(help("furniture_bevel"), named), |ui| ui.checkbox(&mut f.bevel, setting.label));
+                // (said under the tick it unticked)
+                if let Some(note) = &fallback {
+                    told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("ramps_and_corners"));
+                }
             }
         }
     }
@@ -2572,6 +2584,8 @@ mod tests {
                     Field::Choice => "furniture_choice",
                     Field::Second => "furniture_second",
                     Field::Extra => "furniture_extra",
+                    Field::Span => "furniture_span",
+                    Field::Bevel => "furniture_bevel",
                     // (one sentence for every kind that has them)
                     Field::Shine => continue,
                 };
@@ -2583,7 +2597,7 @@ mod tests {
             }
         }
         // and every name in those lines is a kind
-        for key in ["furniture_seed", "furniture_count", "furniture_choice", "furniture_second", "furniture_extra"] {
+        for key in ["furniture_seed", "furniture_count", "furniture_choice", "furniture_second", "furniture_extra", "furniture_span", "furniture_bevel"] {
             for line in help(key).lines() {
                 let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
                 assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{key}: {kinds}");

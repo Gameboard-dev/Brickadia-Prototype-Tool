@@ -164,14 +164,22 @@ fn every_setting_of_every_kind_changes_the_piece() {
             // (seeds whose own choices leave the setting something to change: no rails between the legs already, and four legs to put them between)
             let open: Vec<u64> = (0..).filter(|seed| { let set = Set::of(*seed); !set.stretcher && set.leg != settings::Leg::Trestle }).take(5).collect();
             for (n, seed) in open.into_iter().enumerate().take(if fitted(kind) { 2 } else { 5 }) {
-                for value in 0..=setting.most {
+                // (a width is a slider of sizes and not of choices: three of them, each a different number of cushions on a bench twice the usual length)
+                let values: Vec<i32> = if setting.field == Field::Span { vec![8, 16, 32] } else { (0..=setting.most).collect() };
+                for value in values {
                     let mut f = Furniture { seed, extra: false, ..Furniture::of(kind) };
                     // (a bench's back is what its other settings are settings of)
                     f.extra = kind == Kind::Bench && setting.field != Field::Extra;
+                    // (and its cushions what their width and bevel are of)
+                    if matches!(setting.field, Field::Span | Field::Bevel) {
+                        f.second = 2;
+                    }
                     match setting.field {
                         Field::Count => f.count = value,
                         Field::Choice => f.choice = value,
                         Field::Second => f.second = value,
+                        Field::Span => f.span = value,
+                        Field::Bevel => f.bevel = value == 1,
                         _ => f.extra = value == 1,
                     }
                     seen.insert((n, made(&f, size).bricks.iter().map(|b| (b.mask, b.special, b.min, b.ext)).collect::<Vec<_>>()));
@@ -179,7 +187,8 @@ fn every_setting_of_every_kind_changes_the_piece() {
             }
             // from some seed at least, every value but Random gives a piece of its own
             let most = (0..5).map(|n| seen.iter().filter(|s| s.0 == n).count()).max().unwrap();
-            assert!(most as i32 >= setting.most.max(2).min(setting.most + 1) - (setting.field == Field::Count) as i32, "{kind:?}, {}: {most} different pieces from {} values", setting.label, setting.most + 1);
+            let want = if setting.field == Field::Span { 3 } else { setting.most.max(2).min(setting.most + 1) - (setting.field == Field::Count) as i32 };
+            assert!(most as i32 >= want, "{kind:?}, {}: {most} different pieces from {} values", setting.label, setting.most + 1);
         }
     }
 }
@@ -467,4 +476,64 @@ fn round_parts_are_poles_and_square_ones_are_not() {
     assert_eq!((feet(&square), poles(&square), poles(&round)), (feet(&round), 0, 4));
     assert!(poles(&made(&Furniture { choice: 5, ..Furniture::of(Kind::Side) }, [12, 12, 14])) >= 1, "a pedestal's column");
     assert!(poles(&made(&Furniture::of(Kind::Lamp), [9, 9, 15])) >= 1, "a lamp's stem");
+}
+
+/// A bench's cushions (the user, 2026-11-19): as many of **Cushion width**
+/// as its seat holds, so one on the usual bench and more on a longer one;
+/// a seam of one cell between each two; the leftover shared between the
+/// ends; and bevelled, ramps and corner pieces round each top, or flat
+/// with no sloped brick at all.
+#[test]
+fn a_bench_has_a_cushion_for_each_width_of_its_seat_with_seams_between() {
+    use crate::shapes::{shape_info, Kind as Shape};
+    // (the cushions are the fabric at the top of a backless bench with a cushioned seat)
+    let bench = |w: i32, bevel: bool| made(&Furniture { second: 2, bevel, ..Furniture::of(Kind::Bench) }, [w, 10, 11]);
+    let runs = |m: &Model, w: i32| {
+        // the cells along the middle of the seat's top layer that are cushion, and where each run of them starts and ends
+        let top: HashSet<i32> = m.bricks.iter().zip(&m.shades).filter(|(b, s)| **s == FABRIC && b.min[2] == 10 && b.min[1] <= 5 && high(b)[1] > 5).flat_map(|(b, _)| b.min[0]..high(b)[0]).collect();
+        let mut out: Vec<(i32, i32)> = Vec::new();
+        for x in 0..w {
+            if top.contains(&x) {
+                match out.last_mut() {
+                    Some(run) if run.1 == x => run.1 = x + 1,
+                    _ => out.push((x, x + 1)),
+                }
+            }
+        }
+        out
+    };
+    for bevel in [false, true] {
+        for (w, n) in [(34, 1), (68, 2), (102, 3), (200, 6)] {
+            let m = bench(w, bevel);
+            let r = runs(&m, w);
+            assert_eq!(r.len(), n, "a bench {w} long, bevelled {bevel}: {r:?}");
+            // each a cushion width (32), a seam of one cell between each two, and the ends within a cell of each other
+            assert!(r.iter().all(|(a, b)| b - a == 32), "{w}: {r:?}");
+            assert!(r.windows(2).all(|p| p[1].0 - p[0].1 == 1), "{w}: seams {r:?}");
+            assert!(((r[0].0 - 1) - (w - 1 - r[n - 1].1)).abs() <= 1, "{w}: ends {r:?}");
+            let sloped = m.bricks.iter().zip(&m.shades).filter(|(b, s)| **s == FABRIC && b.mask != crate::shapes::CUBE).map(|(b, _)| shape_info(b.mask).unwrap().kind).collect::<Vec<_>>();
+            if bevel {
+                // a ramp along each of four sides and a corner piece at each of four corners, to every cushion
+                assert_eq!(sloped.iter().filter(|k| **k == Shape::Ramp).count(), 4 * n, "{w}");
+                assert_eq!(sloped.iter().filter(|k| **k == Shape::Hip).count(), 4 * n, "{w}");
+            } else {
+                assert!(sloped.is_empty(), "{w}: flat cushions have no sloped brick");
+            }
+        }
+    }
+    // a narrower cushion: as many as fit; wider than the seat, one the seat's length
+    assert_eq!(runs(&made(&Furniture { second: 2, span: 10, ..Furniture::of(Kind::Bench) }, [34, 10, 11]), 34), vec![(1, 11), (12, 22), (23, 33)]);
+    assert_eq!(runs(&made(&Furniture { second: 2, span: 60, ..Furniture::of(Kind::Bench) }, [34, 10, 11]), 34), vec![(1, 33)]);
+    assert_eq!(seating::cushions(32, 32), vec![(0, 32)]);
+    assert_eq!(seating::cushions(66, 32), vec![(0, 32), (33, 32)]);
+    assert_eq!(seating::cushions(70, 32), vec![(2, 32), (35, 32)]);
+    // A bevel with ramps turned off cannot be built: the tick is set to
+    // flat, and why is said; with them on, or with no cushions, it stays.
+    let mut asked = Furniture { second: 2, bevel: true, ..Furniture::of(Kind::Bench) };
+    assert!(settle(&mut asked.clone(), true).is_none());
+    assert!(settle(&mut Furniture { second: 1, ..asked }, false).is_none());
+    let why = settle(&mut asked, false).expect("a reason");
+    assert!(!asked.bevel && why.contains("ramps and corner pieces"), "{why}");
+    let flat = Model::new(&Furniture { second: 2, bevel: true, ..Furniture::of(Kind::Bench) }, [(0.0, 34.0), (0.0, 10.0), (0.0, 11.0)], 80, false).unwrap();
+    assert!(flat.bricks.iter().all(|b| b.mask == crate::shapes::CUBE || b.is_special()));
 }

@@ -87,12 +87,18 @@ pub fn all_opaque(set: &[[u8; 3]]) -> Vec<Rgba> {
 /// user, 2026-11-18).
 pub const PANE_ALPHA: u8 = 51;
 
-/// The alpha a Tiffany lamp's glass starts at: the game's glass at an
-/// intensity of 5, half way between not seen through and clear. Tiffany's
-/// glass was opalescent, coloured through and milky, which lets light
-/// through and shows little behind it; a pane's 8 would read as clear
-/// tinted window glass. Each colour can be changed, its alpha with it.
-pub const TIFFANY_ALPHA: u8 = 128;
+/// The alpha a Tiffany lamp's glass starts at: 102, which the game takes
+/// as glass at an intensity of 6 (six tenths of the way to clear, see
+/// `brickloft_core::glass::intensity`) and the editor draws at 105 of 255
+/// (`drawn_alpha`). It was 128, the game's 5 and the editor's 125: half
+/// solid, the glass over the far wall of the shade and the bronze inside
+/// mixed every colour towards the brown the user saw ("the lack of
+/// transparency makes it not aesthetically appealing"). One step clearer
+/// shows the bulb and the far side through the near, as stained glass with
+/// a light behind it does, and keeps each piece's own colour strong enough
+/// to read; at a pane's 51 (intensity 8) the colours wash out to tints.
+/// Each colour can be changed, its alpha with it.
+pub const TIFFANY_ALPHA: u8 = 102;
 
 /// How solid the editor draws a brick of a colour of `alpha`, of 255: by
 /// the game's step of glass for it (see
@@ -523,12 +529,19 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
         // is given its alpha in `palettes`. The sets after the first are the
         // plan's for each glazing (docs/plan/furniture.md 6.2), and a lamp
         // starts in its glazing's (`furniture_paint`).
-        // ruby, cobalt, emerald and amber; amber, cream, green and red rows; amber and olive under deep blue with dark dragonflies; leaf greens, sky and lavender
+        // Bright stained glass of many hues (the user, 2026-11-19: the lamp read
+        // "all brown"; it was dark ambers, olives and browns): ruby, cobalt,
+        // emerald and amber with gold, amethyst, pink and turquoise; greens to
+        // amber and yellow rows with a red band, blue, orange and sky; blues
+        // to teal and green with an amber band under purple dragonflies with
+        // red eyes and gold wings; leaf greens and pale sky under three
+        // lavenders of wisteria. The bronze a little brighter, the foil a dark
+        // bronze, so the lines read as metal and not as more brown glass.
         "tiffany" => &[
-            &[[120, 92, 52], [62, 48, 30], [120, 18, 28], [170, 34, 40], [210, 138, 40], [255, 232, 160], [236, 186, 80], [28, 58, 156], [18, 88, 50], [222, 32, 52], [40, 150, 80]],
-            &[[120, 92, 52], [62, 48, 30], [150, 90, 30], [196, 130, 50], [226, 180, 100], [255, 232, 160], [240, 220, 170], [70, 120, 60], [120, 30, 30], [200, 50, 40], [180, 200, 120]],
-            &[[110, 84, 50], [56, 44, 28], [30, 50, 110], [50, 90, 140], [120, 130, 60], [255, 232, 160], [210, 160, 70], [60, 110, 70], [40, 30, 40], [200, 40, 40], [150, 170, 180]],
-            &[[110, 84, 50], [56, 44, 28], [70, 110, 60], [100, 140, 80], [150, 170, 200], [255, 232, 160], [180, 190, 214], [190, 214, 236], [90, 60, 140], [140, 110, 190], [190, 170, 226]],
+            &[[150, 110, 60], [80, 64, 44], [200, 30, 60], [40, 90, 210], [30, 170, 90], [255, 232, 160], [250, 175, 40], [250, 220, 90], [110, 40, 150], [255, 90, 110], [60, 200, 210]],
+            &[[150, 110, 60], [80, 64, 44], [40, 140, 70], [90, 185, 80], [245, 170, 40], [255, 232, 160], [255, 215, 90], [220, 50, 40], [40, 70, 170], [255, 120, 60], [110, 180, 240]],
+            &[[140, 104, 58], [76, 60, 42], [35, 70, 180], [60, 120, 220], [40, 170, 150], [255, 232, 160], [170, 200, 70], [245, 165, 40], [90, 50, 120], [240, 40, 50], [250, 210, 90]],
+            &[[140, 104, 58], [76, 60, 42], [50, 140, 60], [110, 185, 70], [150, 200, 240], [255, 232, 160], [200, 225, 250], [120, 180, 240], [100, 70, 200], [150, 110, 230], [200, 170, 250]],
         ],
         // A plant in a pot's colours, in the order of its own numbers
         // (`brickloft_core::furniture`'s `pots`): the pot, its rim or the
@@ -1000,6 +1013,36 @@ mod tests {
         let stripes = Paint { colours: vec![RED, half], ..paint(Mode::Stripes) };
         assert_eq!([0, 3].map(|z| stripes.colour(&brick(z), [0; 3], [1, 1, 40]).unwrap()), [RED, half]);
         assert_eq!(Paint { colours: vec![RED, half], ..paint(Mode::Pattern) }.shade(1), Some(half));
+    }
+
+    /// A Tiffany lamp's glass starts see-through and bright (the user,
+    /// 2026-11-19: "all brown", "the lack of transparency"): glass at the
+    /// game's intensity 6, drawn about two fifths solid, and in every set
+    /// the glass of at least five clearly different hues, none of them the
+    /// bronze's.
+    #[test]
+    fn a_tiffany_lamps_glass_is_clear_and_of_many_bright_colours() {
+        use brickloft_core::furniture::{TIFFANY_BRONZE, TIFFANY_GLASS};
+        assert_eq!((brickloft_core::glass::intensity(TIFFANY_ALPHA), drawn_alpha(TIFFANY_ALPHA)), (6, 105));
+        // the hue of a colour, in sixths of a turn, by the largest of red, green and blue and the next
+        let hue = |[r, g, b, _]: Rgba| -> i32 {
+            let (r, g, b) = (r as i32, g as i32, b as i32);
+            let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+            let span = (most - least).max(1) as f64;
+            let h = if most == r { (g - b) as f64 / span } else if most == g { 2.0 + (b - r) as f64 / span } else { 4.0 + (r - g) as f64 / span };
+            ((h.rem_euclid(6.0) * 2.0).round() as i32) % 12
+        };
+        for set in palettes("tiffany") {
+            let glass: Vec<Rgba> = TIFFANY_GLASS.iter().map(|n| set[*n as usize]).collect();
+            assert!(glass.iter().all(|c| c[3] == TIFFANY_ALPHA));
+            // bright: the strongest of red, green and blue at least 130 in every glass but the dark (a dragonfly's body)
+            assert!(glass.iter().all(|c| c[0].max(c[1]).max(c[2]) >= 130 || c == &set[TIFFANY_GLASS[5] as usize]), "{glass:?}");
+            let mut hues: Vec<i32> = glass.iter().map(|c| hue(*c)).collect();
+            hues.sort();
+            hues.dedup();
+            assert!(hues.len() >= 5, "{glass:?}: hues {hues:?}");
+            assert!(glass.iter().all(|c| c[..3] != set[TIFFANY_BRONZE as usize][..3]));
+        }
     }
 
     #[test]

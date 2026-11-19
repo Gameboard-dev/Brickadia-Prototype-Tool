@@ -343,7 +343,8 @@ impl Setting for Bloom {
 /// spacing, the widest a bay may be (0 for no uprights), how tall its
 /// plinth is, whether it has a back and mouldings, and how full of books it
 /// is, 0 to 100: a bookcase's. Then a number and two choices of the kind's
-/// own, something it may have or not, and whether its lights shine.
+/// own, something it may have or not, whether its lights shine, a width of
+/// its parts (a bench's cushions), and whether they are bevelled.
 impl Setting for Furniture {
     const KEY: &'static str = "furniture";
     const LEAST: usize = 1;
@@ -369,7 +370,10 @@ impl Setting for Furniture {
         v.whole("choice", &mut self.choice)?;
         v.whole("second", &mut self.second)?;
         v.flag("extra", &mut self.extra)?;
-        v.flag("shine", &mut self.shine)
+        v.flag("shine", &mut self.shine)?;
+        // (a bench's cushion width and bevel, added after shine in 2026-11-19: a line without them keeps `Furniture::of`'s)
+        v.whole("span", &mut self.span)?;
+        v.flag("bevel", &mut self.bevel)
     }
     fn finish(self, _: usize) -> Result<Furniture, ReadError> {
         Ok(self.clamped())

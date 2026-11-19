@@ -28,6 +28,11 @@ pub struct Canvas {
     /// laid over what is drawn already and leaves no depth of its own, so
     /// it is to be drawn after everything solid (a pond's water)
     pub solid: f64,
+    /// whether faces turned away from the viewer are left out, as the
+    /// editor leaves them out of what it draws seen through (`Cull::Back`
+    /// on its water meshes): a glass shell then shows its far wall from
+    /// inside once, and not its outside and its inside over each other
+    pub cull: bool,
     pub colour: Vec<[f64; 4]>,
     pub depth: Vec<f64>,
     pub right: DVec3,
@@ -41,7 +46,7 @@ impl Canvas {
     pub fn new(size: usize, fine: usize, middle: DVec3, scale: f64, towards: DVec3) -> Canvas {
         let side = size * fine;
         let right = DVec3::Z.cross(towards).normalize();
-        Canvas { side, fine, middle, scale: scale * fine as f64, brick: BRICK, solid: 1.0, colour: vec![[0.0; 4]; side * side], depth: vec![f64::NEG_INFINITY; side * side], right, up: towards.cross(right), towards }
+        Canvas { side, fine, middle, scale: scale * fine as f64, brick: BRICK, solid: 1.0, cull: false, colour: vec![[0.0; 4]; side * side], depth: vec![f64::NEG_INFINITY; side * side], right, up: towards.cross(right), towards }
     }
 
     /// Where a point of the scene lands: across, down, and how near.
@@ -159,6 +164,9 @@ impl Canvas {
             let mut normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize();
             if normal.dot(unit / ext) < 0.0 {
                 normal = -normal;
+            }
+            if self.cull && normal.dot(self.towards) <= 0.0 {
+                continue;
             }
             // the mesh marks the face's middle 1 and its outline 0; the middle
             // is this far from the outline, which turns the mark into a distance

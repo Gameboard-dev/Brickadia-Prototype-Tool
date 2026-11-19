@@ -225,6 +225,10 @@ pub enum Field {
     Second,
     Extra,
     Shine,
+    /// a width of its parts, in cells (`Furniture::span`): never 0, so a slider from `LEAST_SPAN` to the setting's `most`
+    Span,
+    /// a tick for bevelled edges (`Furniture::bevel`)
+    Bevel,
 }
 
 /// One setting of a kind, as the panel shows it: which field it is, what
@@ -273,7 +277,8 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
         Kind::Side => const { &[LEGS, TOP, tick(Field::Extra, "A drawer")] },
         Kind::Desk => const { &[choice(Field::Choice, "Legs", &[BY_SEED, "Square", "Tapered", "Turned"]), number("Drawers", 6), tick(Field::Extra, "Drawers at both ends")] },
         Kind::Chair => const { &[BACKS, SEAT, tick(Field::Extra, "Arms")] },
-        Kind::Bench => const { &[tick(Field::Extra, "A back"), BACKS, SEAT] },
+        // (the cushions' width and bevel after the seat, which says whether there are cushions at all: the user, 2026-11-19)
+        Kind::Bench => const { &[tick(Field::Extra, "A back"), BACKS, SEAT, Setting { field: Field::Span, label: "Cushion width", choices: &[], most: super::MOST_SPAN }, tick(Field::Bevel, "Bevelled cushions")] },
         Kind::BarStool => const { &[choice(Field::Choice, "Base", &[BY_SEED, "Pedestal", "Legs"]), SEAT, tick(Field::Extra, "A back")] },
         Kind::Sofa => const { &[number("Seats", 6), ARMS, UNDER] },
         Kind::Cupboard => const { &[number("Doors", 6), HANDLES, STANDS, tick(Field::Extra, "A drawer under the doors")] },

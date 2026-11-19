@@ -232,7 +232,31 @@ pub struct Furniture {
     pub extra: bool,
     /// Whether its lights shine in the game, or only glow.
     pub shine: bool,
+    /// A width of the kind's own parts, in cells: a bench's cushions, laid
+    /// as many of this width as its seat has room for (see
+    /// `seating::cushions`). Its own field and not a meaning given to
+    /// `count`, which is "as many as" and 0 for the size's choice, where
+    /// this is a size and is never 0; and not `shine`'s, which every lamp
+    /// reads. Added to saves after `shine` (version 3, 2026-11-19); a line
+    /// without it keeps [`USUAL_SPAN`].
+    pub span: i32,
+    /// Whether the kind's soft parts have their top edge bevelled with
+    /// the game's ramps and corner pieces: a bench's cushions. After
+    /// `span` in a save; a line without it is flat.
+    pub bevel: bool,
 }
+
+/// A bench cushion's usual width: the seat of a bench of the usual 34
+/// cells, a cell in from each end, is 32, so the usual bench keeps its one
+/// cushion across the whole seat as before, and twice and three times as
+/// long a bench has two and three (each 32, with a seam of one cell, and
+/// as long again less that cell: see `seating::cushions`).
+pub const USUAL_SPAN: i32 = 32;
+/// The narrowest and widest a cushion may be asked to be. Under 4 a
+/// bevelled cushion would be all bevel; past 120 it is wider than any
+/// bench the editor's dots drag out at a usual size.
+pub const LEAST_SPAN: i32 = 4;
+pub const MOST_SPAN: i32 = 120;
 
 /// The most bricks the box of a piece may come to when cut to the longest brick allowed (see `Model::new`).
 pub const MOST_PIECES: i64 = 400_000;
@@ -251,7 +275,7 @@ impl Furniture {
         let books = if kind == Kind::Trellis { 60 } else { 85 };
         // (a staircase starts straight, the shape it is most often, and not as its seed picks)
         let choice = (kind == Kind::Staircase) as i32;
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true }
+        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true, span: USUAL_SPAN, bevel: false }
     }
 
     /// Whether it is a plant in a pot: a container with something growing in it.
@@ -361,9 +385,26 @@ impl Furniture {
             choice: self.choice.clamp(0, MOST_COUNT),
             // (a plant in a pot may have none: see `pots::BARE`)
             second: self.second.clamp(if self.planted() { BARE } else { 0 }, MOST_COUNT),
+            span: self.span.clamp(LEAST_SPAN, MOST_SPAN),
             ..self
         }
     }
+}
+
+/// A setting of `f` that cannot be built as chosen made what is built, and
+/// why, as `pillar::settle` does for an order (the user's rule, 2026-11-19:
+/// a fallback sets the control to what was built and says why); `None`
+/// where it is built as chosen. So far one: a bench's bevelled cushions are
+/// flat where sloped pieces are turned off (`slopes`, the form's **Use ramps
+/// and corner pieces**), since the bevel is ramps and corner pieces. A
+/// bench with no cushions keeps its tick, since nothing of it is built
+/// otherwise than asked.
+pub fn settle(f: &mut Furniture, slopes: bool) -> Option<String> {
+    if f.kind == Kind::Bench && f.bevel && !slopes && Set::for_piece(f).cushion {
+        f.bevel = false;
+        return Some("Bevelled cushions are ramps and corner pieces, which this form has turned off (Use ramps and corner pieces), so its cushions are flat.".to_string());
+    }
+    None
 }
 
 impl Default for Furniture {
@@ -1024,10 +1065,54 @@ pub(crate) fn brick_distance(b: &CellBrick, p: DVec3) -> f64 {
                 d = d.max(slope((i, bit(i)), (axis, 1 - bit(axis))));
             }
         }
-        // (no other piece is laid here)
-        _ => {}
+        // The other pieces (laid by the Tiffany lamp's shade, which takes the
+        // piece nearest each cell's corners: `tiffany::smooth`) are each the
+        // hull of its corners, so the furthest of the planes that bound it
+        // is a distance never more than the true one, exact inside. Not the
+        // inner corner, which is no hull and is not laid here.
+        crate::shapes::Kind::Inner => {}
+        _ => {
+            for (n, k) in hull_planes(b.mask) {
+                let m = DVec3::from_array(*n) / ext;
+                d = d.max((m.dot(p - lo) - k) / m.length());
+            }
+        }
     }
     d
+}
+
+/// The planes that bound the hull of the corners `mask` keeps, in the unit
+/// box: each an outward normal `n` and `k`, the hull lying where
+/// `n . u <= k`. Found once for each of the 256 masks from every three of
+/// its corners whose plane has all the others on one side.
+fn hull_planes(mask: u8) -> &'static [([f64; 3], f64)] {
+    static TABLE: OnceLock<Vec<Vec<([f64; 3], f64)>>> = OnceLock::new();
+    &TABLE.get_or_init(|| {
+        (0..=255u8)
+            .map(|m| {
+                let corners: Vec<DVec3> = (0..8u8).filter(|c| m >> c & 1 == 1).map(|c| DVec3::new((c & 1) as f64, (c >> 1 & 1) as f64, (c >> 2) as f64)).collect();
+                let mut planes: Vec<([f64; 3], f64)> = Vec::new();
+                for a in 0..corners.len() {
+                    for b in a + 1..corners.len() {
+                        for c in b + 1..corners.len() {
+                            let n = (corners[b] - corners[a]).cross(corners[c] - corners[a]);
+                            if n.length_squared() < 1e-12 {
+                                continue;
+                            }
+                            let k = n.dot(corners[a]);
+                            let (low, high) = corners.iter().map(|q| n.dot(*q) - k).fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
+                            let (n, k) = if high <= 1e-9 { (n, k) } else if low >= -1e-9 { (-n, -k) } else { continue };
+                            let (n, k) = (n / n.length(), k / n.length());
+                            if !planes.iter().any(|(q, j)| (DVec3::from_array(*q) - n).length() < 1e-9 && (j - k).abs() < 1e-9) {
+                                planes.push((n.to_array(), k));
+                            }
+                        }
+                    }
+                }
+                planes
+            })
+            .collect()
+    })[mask as usize]
 }
 
 /// How far out from a brick the index looks: a place further than this

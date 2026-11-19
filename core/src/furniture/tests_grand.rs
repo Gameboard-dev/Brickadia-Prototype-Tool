@@ -172,6 +172,48 @@ fn a_four_poster_has_its_design_and_its_curtains_if_ticked() {
     }
 }
 
+/// A four-poster made wider has more pillows, and made longer more
+/// curtain panels, each of them about as wide as before (the user,
+/// 2026-11-19: "the number of cushions should increase, and it should split
+/// into multiple repeating curtains sections rather than just stretching").
+#[test]
+fn a_wider_four_poster_has_more_pillows_and_a_longer_one_more_curtains() {
+    // the pillows: the bed's two-cell-tall cushions of the second cloth on the mattress
+    let pillows = |m: &Model, h: i32| m.bricks.iter().zip(&m.shades).filter(|(b, s)| **s == ACCENT && b.ext[2] == 2 && b.min[2] < h / 2).count();
+    // the panels along the low x side: runs of tie (the second cloth) at the tie's height in its two cells of depth
+    let panels_along = |m: &Model, [_, d, h]: [i32; 3]| {
+        let all = cells(m);
+        let tie = parts::share(h, 0.45, 2, h - 4);
+        let tied = |y: i32| (0..2).any(|x| all.get(&[x, y, tie]) == Some(&ACCENT));
+        (0..d).filter(|y| tied(*y) && !tied(y - 1)).count()
+    };
+    for design in [1, 2, 4] {
+        let mut last = (0, 0);
+        for scale in [1.0, 1.5, 2.0] {
+            let size = [(36.0 * scale) as i32, (54.0 * scale) as i32, 56];
+            let m = made(&Furniture { extra: true, second: 3, ..of(Kind::FourPoster, design) }, size);
+            let now = (pillows(&m, 56), panels_along(&m, size));
+            assert!(now.0 > last.0 && now.1 > last.1, "design {design} at {size:?}: {now:?} pillows and panels, after {last:?}");
+            last = now;
+        }
+    }
+    // the panels of a side and their widths: a count that grows with the side, each 8 to 17 wide from 12 cells of side
+    let mut last = 0;
+    for long in 12..400 {
+        let p = four_poster::panels(long);
+        assert_eq!(p.iter().sum::<i32>(), long);
+        assert!(p.iter().all(|w| (8..=17).contains(w)), "{long}: {p:?}");
+        assert!(p.len() >= last);
+        last = p.len();
+    }
+    assert!(four_poster::panels(48).len() == 4 && four_poster::panels(96).len() == 8);
+    // pillows by the width of a bed's head: one to a pillow's width and a cell, and the plain bed's usual two
+    assert_eq!([10, 24, 26, 40, 56, 100].map(bed::pillows), [1, 1, 2, 3, 4, 7]);
+    let plain = made(&Furniture::of(Kind::Bed), [30, 52, 24]);
+    assert_eq!(pillows(&plain, 24), 2);
+    assert_eq!(pillows(&made(&Furniture::of(Kind::Bed), [60, 52, 24]), 24), 4);
+}
+
 #[test]
 fn a_tiffany_shade_is_pieces_of_glass_in_foil_with_a_light_inside() {
     for form in 1..=3 {
@@ -283,4 +325,45 @@ fn how_long_the_large_pieces_take() {
         let model = made(&f, size);
         println!("{:?} at {size:?}: {} bricks in {:?} (limit {limit} ms)", f.kind, model.bricks.len(), started.elapsed());
     }
+}
+
+/// The Tiffany lamp's first pass (the user, 2026-11-19: "all brown", "it
+/// lacks smoothness since it is purely cubic for the domed part"): its
+/// shade's curve is laid in sloped pieces at every height, and in none
+/// where sloped pieces are turned off; its glass is more than its foil;
+/// and its stem, foot, finial and rim are the game's round bricks.
+#[test]
+fn a_tiffany_shade_is_smooth_bright_and_on_a_round_bronze_base() {
+    use crate::special::Piece;
+    let glass: HashSet<u8> = TIFFANY_GLASS.into_iter().collect();
+    for form in 1..=3 {
+        for glazing in 1..=3 {
+            let f = Furniture { second: glazing, ..of(Kind::Tiffany, form) };
+            for size in [[14, 14, 20], [32, 32, 44]] {
+                let m = made(&f, size);
+                let what = format!("shade {form}, glass {glazing} at {size:?}");
+                // every layer of glass has sloped pieces of the shade in it: no layer is a ring of cubes
+                let shade: Vec<&CellBrick> = m.bricks.iter().zip(&m.shades).filter(|(_, s)| glass.contains(s) || **s == TIFFANY_FOIL).map(|(b, _)| b).collect();
+                let (low, high) = (shade.iter().map(|b| b.min[2]).min().unwrap(), shade.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap());
+                for z in low..high {
+                    assert!(shade.iter().any(|b| b.min[2] == z && b.mask != crate::shapes::CUBE), "{what}: layer {z} is all cubes");
+                }
+                // the glass at least half as much again as the foil between its pieces (the user saw it "all brown": at 14 across the foil had been more than the glass)
+                let all = cells(&m);
+                let (lit, foil) = (all.values().filter(|s| glass.contains(s)).count(), all.values().filter(|s| **s == TIFFANY_FOIL).count());
+                assert!(lit * 2 >= foil * 3 || size[0] > 14, "{what}: {lit} cells of glass to {foil} of foil");
+                assert!(lit > foil || glazing == 3, "{what}: {lit} cells of glass to {foil} of foil");
+                // the stem a pole from the foot to the bulb, the foot round slabs, a pole for a finial over the shade, and the rim's corners the rounded microbrick
+                let poles: Vec<&CellBrick> = m.bricks.iter().filter(|b| b.special.piece() == Some(Piece::Pole)).collect();
+                assert!(poles.iter().any(|b| b.ext[2] >= 3 && b.min[2] < low), "{what}: no stem");
+                assert!(m.bricks.iter().filter(|b| b.min[2] == 0).all(|b| b.is_special()), "{what}: a foot not round");
+                assert!(poles.iter().any(|b| b.min[2] >= high), "{what}: no finial");
+                assert!(m.bricks.iter().any(|b| b.special.piece() == Some(Piece::RoundCorner)), "{what}: no rounded rim");
+            }
+        }
+    }
+    // with sloped pieces turned off, cubes and round bricks only
+    let flat = Model::new(&of(Kind::Tiffany, 2), [(0.0, 14.0), (0.0, 14.0), (0.0, 20.0)], 80, false).unwrap();
+    assert!(flat.bricks.iter().all(|b| b.mask == crate::shapes::CUBE));
+    // (the glass's alpha and colours are the editor's, and tested there: `paint`'s a_tiffany_lamps_glass_is_clear_and_of_many_bright_colours)
 }

@@ -1419,18 +1419,37 @@ chandelier carries 8 lights under 40 microbricks across, 16 under 80 and
 A **four-poster bed** is the plain bed between four posts with a tester
 over it: Elizabethan (a wooden tester with coffers, a panelled headboard
 to the top, and foot posts with a carved bulb), Full tester (rails and a
-valance, swagged from 24 across), Half tester (a canopy over the head
-only, with no foot posts) or Canopy (arched rails and swags). **Posts**
-are turned, reeded from 8 microbricks thick, or square. **Curtains**
-hang at the posts, tied back, with a headcloth.
+swagged valance), Half tester (a canopy over the head only, with no foot
+posts) or Canopy (arched rails and swags). **Posts** are turned, reeded
+from 8 microbricks thick, or square. **Curtains** hang in panels about
+12 microbricks wide side by side along each side, each gathered by its
+own tie and flaring to the floor, with a headcloth; the valance's swags
+are as long as a panel. A longer bed has more panels and more swags, not
+wider ones, and a wider bed more pillows: as many as fit at 12
+microbricks and a gap of one (the plain bed's **Pillows** at "As its
+width has it" goes by the same rule, so a bed 26 to 28 wide now has one,
+and from 29 two).
 
 A **Tiffany lamp** has a shade of glass pieces, each edged in metal foil,
 on a bronze base with a bulb inside. The shade is a cone, a dome, or a
 dome whose lower edge droops in lobes. The glass is rows of pieces, a
 band of dragonflies round its lower part, or wisteria hanging from leaves.
-The glass colours are see-through, and are written as the game's glass;
-a lamp starts in its glass's set of colours. Whether the bulb lights a
-room through the glass in the game has not been tried.
+The shade's curve is laid in ramps and corner pieces that follow the cone
+or dome, so its outline is smooth rather than stepped (with **Use ramps
+and corner pieces** unticked it is cubes). Its rim is a bronze band whose
+corners are the game's rounded microbricks; the stem and the finial over
+the crown are poles, and the foot is round slabs, each narrower than the
+one under it. The glass is bright stained glass of many hues, each set its
+own (ruby, cobalt, emerald and amber; greens to amber with a red band;
+blues and teal under amber dragonflies; leaf greens and sky under
+lavender wisteria), in pieces about two fifths of the shade across (5 to 9
+microbricks), each edged by one microbrick of foil on two sides and none
+beside the bronze. The glass colours start at an alpha of 102, the game's
+glass at intensity 6, which the editor draws about two fifths solid, so
+the bulb and the far side show through; they are written as the game's
+glass, and a lamp starts in its glass's set of colours. Whether the bulb
+lights a room through the glass in the game has not been tried. A shade
+built of grids at other angles (pass 2) is not done yet.
 
 A **staircase** climbs its box: straight along its depth, a dog-leg of two
 flights side by side with a half landing, an L of two flights with a
@@ -1442,7 +1461,16 @@ the box, so the stair climbs 12 microbricks less than the box is tall.
 
 A few ticks change more than their name says. A bench given **A back**
 takes its height to the top of the back, with the seat a little under half
-way up. A desk without **Drawers at both ends** has drawers at one end and
+way up. A bench's **Seat** says whether it has cushions; **Cushion
+width** says how wide each is (32 microbricks unless set). As many whole
+cushions as fit lie along the seat with a seam of one microbrick between
+them, centred, so stretching a bench adds cushions: one at the usual 34
+long, two at 68, three at 102. **Bevelled cushions** slopes the top edge
+of each all round with ramps and corner pieces. It needs **Use ramps and
+corner pieces**: without them it is unticked and the panel says why. A
+bench's back has no loose cushions, so the width and bevel are the
+seat's alone: a panel back on a cushioned bench is upholstered as one
+board between the posts. A desk without **Drawers at both ends** has drawers at one end and
 two legs at the other. Some seeds give a dining table stretchers whether
 or not they are ticked. A round top on a table as wide as it is deep is a
 round slab, and on a longer table an octagon, its corners cut at 45

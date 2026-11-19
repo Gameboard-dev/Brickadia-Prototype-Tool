@@ -75,7 +75,15 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
         let behind = if backed { hi[1] - s } else { hi[1] - 1 };
         // (between the arms' posts, where it has arms)
         let side = if kind == Kind::Chair && r.f.extra { s.max(1) } else { 1 };
-        r.block([lo[0] + side, lo[1] + 1, top], [hi[0] - side, behind, top + 1], FABRIC);
+        let (x0, x1) = (lo[0] + side, hi[0] - side);
+        // A chair's one cushion is its seat's width. A bench's are as many
+        // of its cushion width as the seat holds, so a bench stretched
+        // longer has more cushions and not one longer one (the user,
+        // 2026-11-19: "when you stretch it out more cushions appear").
+        let laid = if kind == Kind::Bench { cushions(x1 - x0, r.f.span) } else { vec![(0, x1 - x0)] };
+        for (at, wide) in laid {
+            pad(r, [x0 + at, lo[1] + 1, top], [x0 + at + wide, behind, top + 1], kind == Kind::Bench && r.f.bevel);
+        }
     }
     if !backed {
         return;
@@ -95,6 +103,46 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
             r.block([ax, lo[1], top], [ax + s, lo[1] + s, arm - 1], frame);
             r.block([ax, lo[1], arm - 1], [ax + s, hi[1] - s, arm], frame);
         }
+    }
+}
+
+/// Where a bench's cushions lie along a seat `room` cells long, each
+/// `span` wide: as offsets from the seat's end and widths. As many whole
+/// cushions as fit with a seam of one cell between each two, the run of
+/// them in the middle and what is left over shared between the two ends
+/// (the cell an odd leftover leaves going to the far end); one cushion
+/// the seat's length if a cushion is as long as the seat or longer.
+///
+/// Whole cushions of the one width, and not the seat shared out among as
+/// many as fit (which is how a sofa's seats are found, `shared`): the
+/// user asked for the width to be "a fixed slider value", and cushions
+/// that grew and shrank as the bench was dragged would make the slider's
+/// number untrue of what is built.
+pub(super) fn cushions(room: i32, span: i32) -> Vec<(i32, i32)> {
+    let span = span.max(1);
+    if span >= room {
+        return vec![(0, room.max(0))];
+    }
+    let n = (room + 1) / (span + 1);
+    let start = (room - (n * span + n - 1)) / 2;
+    (0..n).map(|k| (start + k * (span + 1), span)).collect()
+}
+
+/// One cushion filling `lo..hi` (a cell tall): a flat box, or with its top
+/// edge bevelled all round, a ramp along each side and the game's hip at
+/// each corner (`parts::ring`, the bookcase cornice's ring, widest at its
+/// foot), round a flat middle. A bevel needs a middle a cell across at
+/// least, so a cushion under 3 cells either way is flat; and where sloped
+/// pieces are not wanted (`Room::sloped`) `ring` lays square bands, which
+/// is the flat box again. `spec::settle_orders` sets the tick to what is
+/// built and says why.
+fn pad(r: &mut Room, lo: [i32; 3], hi: [i32; 3], bevel: bool) {
+    let (w, d) = (hi[0] - lo[0], hi[1] - lo[1]);
+    if bevel && w >= 3 && d >= 3 && r.sloped(1, hi[2] - lo[2]) {
+        super::parts::ring(r, lo, hi, 1, 0, FABRIC);
+        r.block([lo[0] + 1, lo[1] + 1, lo[2]], [hi[0] - 1, hi[1] - 1, hi[2]], FABRIC);
+    } else {
+        r.block(lo, hi, FABRIC);
     }
 }
 
