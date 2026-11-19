@@ -266,7 +266,13 @@ impl Glass {
     /// with the plain kind's own bars: panes the piece's size, `along` times
     /// as tall (the pieces along a curve), and bars the lead's width.
     fn as_pieces(self, along: i32) -> Glass {
-        Glass { width: self.piece.clamp(LEAST_PANE, MOST_PANE), height: (self.piece * along).clamp(LEAST_PANE, MOST_PANE), post: self.lead, rail: self.lead, ..self }
+        Glass { width: self.piece.clamp(stained::LEAST_PIECE, MOST_PANE), height: (self.piece * along).clamp(stained::LEAST_PIECE, MOST_PANE), post: self.lead, rail: self.lead, ..self }
+    }
+
+    /// The narrowest pane the bars are counted to leave: a plain pane's
+    /// least, or a stained form's least piece, which is smaller.
+    fn least(&self) -> i32 {
+        if self.stained() { stained::LEAST_PIECE } else { LEAST_PANE }
     }
 }
 
@@ -472,7 +478,7 @@ const CELL_REACH: f64 = 0.87;
 /// and `solid` and `path` are what `spec::solid` made of it.
 pub(crate) fn fit(spec: &Spec, solid: &Solid, path: &[DVec3], threads: Threads) -> Option<Built> {
     let laid = lay(spec, solid, threads)?;
-    let mut built = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads);
+    let mut built = laid.finish(faces(spec) != Faces::Cubes, spec.max_ext.max(1) as usize, threads, spec.glass.is_some_and(|g| g.stained()));
     built.path = path.to_vec();
     Some(built)
 }
@@ -555,6 +561,14 @@ fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
         }
         _ => None,
     }
+}
+
+/// Whether a glazed form has a flat face that can carry a picture at some
+/// size: a filled circle, arch or spline, and a box. The panel offers the
+/// Subject only there; a sphere, a band and a ring are stained in
+/// coloured pieces alone.
+pub fn takes_pictures(spec: &Spec) -> bool {
+    glazed(spec) && across(spec, None).is_some()
 }
 
 /// What a stained form is built in, for the panel and MCP to say: the
@@ -834,14 +848,19 @@ impl Laid {
     /// largest box glass is laid in, where cutting out each part's own box
     /// first would cost as much to find. Plain glass, frame then pane, is
     /// joined exactly as it was before there were more parts.
-    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads) -> Built {
+    ///
+    /// A stained form (`apart`) has its ramps stretched only over cells of
+    /// one part (see `fit_volume::stretch_ramps`), so that a ramp never runs
+    /// a colour of glass over its lead. Plain glass is stretched as it always
+    /// was, a ramp taking its middle cell's part.
+    fn finish(mut self, sloped: bool, max_ext: usize, threads: Threads, apart: bool) -> Built {
         let n = self.n;
         let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
         let mut shades = Vec::new();
         if sloped {
             wrong += drop_spikes(&mut self.shape, &self.sampled, n);
-            let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads);
+            let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads, apart.then_some(self.part.as_slice()));
             wrong -= saved as i64;
             for brick in stretched {
                 let middle = [0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2);
@@ -877,10 +896,13 @@ impl Laid {
 /// pane of the least width is a single smaller one. The two bounds always
 /// leave a choice: the widest pitch is at least twice the narrowest, so
 /// there is a whole number between the two counts.
-fn panes(room: f64, pitch: f64, bar: f64) -> usize {
+///
+/// `least` is the narrowest pane: [`LEAST_PANE`] for plain glass, and a
+/// stained form's least piece for its pieces (see [`Glass::least`]).
+fn panes(room: f64, pitch: f64, bar: f64, least: i32) -> usize {
     let near = (room / pitch).round();
     let fewest = (room / (MOST_PANE as f64 + bar)).ceil();
-    let most = (room / (LEAST_PANE as f64 + bar)).floor();
+    let most = (room / (least as f64 + bar)).floor();
     near.max(fewest).min(most).max(1.0) as usize
 }
 
@@ -898,14 +920,15 @@ fn panes(room: f64, pitch: f64, bar: f64) -> usize {
 /// cannot centre: it would stand half a cell to one side. There the count
 /// is moved by one to an odd number, the nearer way that keeps the panes
 /// within their limits, and is left as it is only if neither way does.
-fn bars(len: i32, bar: i32, pane: i32) -> Option<Vec<i32>> {
+fn bars(len: i32, bar: i32, pane: i32, least: i32) -> Option<Vec<i32>> {
     if len < 2 * bar + 1 {
         return None;
     }
     let room = len - bar;
-    let mut count = panes(room as f64, (pane + bar) as f64, bar as f64);
-    if room % 2 == 1 && count % 2 == 0 {
-        let within = |n: usize| n >= 1 && (LEAST_PANE..=MOST_PANE).contains(&(room / n as i32 - bar)) && room / n as i32 - bar + (room % n as i32 > 0) as i32 <= MOST_PANE;
+    let mut count = panes(room as f64, (pane + bar) as f64, bar as f64, least);
+    // (stained quarries, counted with a smaller least pane, keep the count nearest square pieces: a quarry a cell off the middle is not seen, where a row of quarries 5 tall beside ones 8 wide is)
+    if room % 2 == 1 && count % 2 == 0 && least == LEAST_PANE {
+        let within = |n: usize| n >= 1 && (least..=MOST_PANE).contains(&(room / n as i32 - bar)) && room / n as i32 - bar + (room % n as i32 > 0) as i32 <= MOST_PANE;
         let wanted = room as f64 / (pane + bar) as f64;
         let ways = if wanted > count as f64 { [count + 1, count - 1] } else { [count - 1, count + 1] };
         if let Some(odd) = ways.into_iter().find(|&n| within(n)) {
@@ -918,9 +941,9 @@ fn bars(len: i32, bar: i32, pane: i32) -> Option<Vec<i32>> {
 
 /// For each of `len` cells, whether it is in a bar (see [`bars`]); all of
 /// them where there is no room for a pane.
-fn barred(len: i32, bar: i32, pane: i32) -> Vec<bool> {
-    let mut is = vec![bars(len, bar, pane).is_none(); len.max(0) as usize];
-    for start in bars(len, bar, pane).unwrap_or_default() {
+fn barred(len: i32, bar: i32, pane: i32, least: i32) -> Vec<bool> {
+    let mut is = vec![bars(len, bar, pane, least).is_none(); len.max(0) as usize];
+    for start in bars(len, bar, pane, least).unwrap_or_default() {
         for k in start..(start + bar).min(len) {
             is[k as usize] = true;
         }
@@ -936,12 +959,12 @@ fn barred(len: i32, bar: i32, pane: i32) -> Vec<bool> {
 /// edges. Counted along the whole side, as a window is, a pane next to an
 /// edge lost the part of it the wall covered: with walls of 3 and posts of
 /// 2, every pane at an edge was a cell narrower than the rest.
-fn framed(len: i32, wall: i32, bar: i32, pane: i32) -> Vec<bool> {
+fn framed(len: i32, wall: i32, bar: i32, pane: i32, least: i32) -> Vec<bool> {
     let opening = len - 2 * wall;
     if opening < 1 {
         return vec![true; len.max(0) as usize];
     }
-    let inner = barred(opening + 2 * bar, bar, pane);
+    let inner = barred(opening + 2 * bar, bar, pane, least);
     (0..len).map(|c| c < wall || c >= len - wall || inner[(c - wall + bar) as usize]).collect()
 }
 
@@ -954,7 +977,7 @@ fn middles(len: f64, bar: f64, pane: f64) -> Vec<f64> {
     if len < 2.0 * bar + 1.0 {
         return vec![len / 2.0];
     }
-    let count = panes(len - bar, pane + bar, bar);
+    let count = panes(len - bar, pane + bar, bar, LEAST_PANE);
     let pitch = (len - bar) / count as f64;
     (0..=count).map(|k| bar / 2.0 + k as f64 * pitch).collect()
 }
@@ -1037,7 +1060,7 @@ fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
     // (along each axis, which cells are frame across a face: rails and the pane's height up z, posts and its width along x and y)
     let across: [Vec<bool>; 3] = std::array::from_fn(|k| {
         let (bar, pane) = if k == 2 { (laid_as.rail, laid_as.height) } else { (laid_as.post, laid_as.width) };
-        if rooms { framed(len[k], wall, bar, pane) } else { barred(len[k], bar, pane) }
+        if rooms { framed(len[k], wall, bar, pane, laid_as.least()) } else { barred(len[k], bar, pane, laid_as.least()) }
     });
     // (stained: along each axis, how many panes come before a cell, to colour each quarry by its place)
     let quarry: [Vec<u64>; 3] = std::array::from_fn(|k| across[k].iter().scan((0u64, true), |(count, was), &bar| { if *was && !bar { *count += 1; } *was = bar; Some(*count) }).collect());
@@ -1212,7 +1235,7 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
         }
         at(p).map_or(f64::INFINITY, |s| from_nearest(&purlins, s) - rail / 2.0)
     };
-    let ribs = bars(flat.depth, laid_as.post, laid_as.width).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width));
+    let ribs = bars(flat.depth, laid_as.post, laid_as.width, laid_as.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width, laid_as.least()));
     // (the arch's whole outline: its band, run on down its piers, and the rectangles that square it above them; see `spec::legs`)
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y));
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
@@ -1335,7 +1358,7 @@ fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, 
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, flat, subject, stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, mirrored)
+            stained_roles(glass, flat, subject, stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
@@ -1391,9 +1414,8 @@ fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec3) -> f64, 
 /// face, and on the face a [`stained::Picture`] of `subject`, lead round
 /// each of its pieces. A picture is drawn by [`stained::paint`]; coloured
 /// pieces are the patches of one `key` (from a cell's middle), each
-/// coloured by `colour_key` of its key from the glass's seed, so that a
-/// layout keyed as its own mirror image is coloured as one.
-fn stained_roles(glass: Glass, flat: Flat, subject: Subject, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour_key: impl Fn(u64) -> u64) -> Vec<u8> {
+/// coloured `colour` of its key.
+fn stained_roles(glass: Glass, flat: Flat, subject: Subject, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> Vec<u8> {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
@@ -1402,7 +1424,7 @@ fn stained_roles(glass: Glass, flat: Flat, subject: Subject, outline: stained::O
         stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside, outline }, glass.seed, glass.piece, glass.border)
     } else {
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| key(middle(i)))).collect();
-        stained::Picture::of(nu, nv, &keys, |k| stained::piece_colour(glass.seed, colour_key(k), glass.colours))
+        stained::Picture::of(nu, nv, &keys, colour)
     };
     let lead = picture.lead(glass.lead);
     (0..nu * nv).map(|i| if lead[i] { FRAME } else { picture.colour_at(i % nu, i / nu).unwrap_or(FRAME) }).collect()
@@ -1551,8 +1573,10 @@ fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, flat: Flat, f
                 let n = spokes[band - 1];
                 (band as u64) << 32 | ((angle / std::f64::consts::TAU * n as f64).floor() as u64).min(n - 1)
             };
-            // (each ring in two colours in turn round it)
-            stained_roles(glass, flat, subject, stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, |k| (k >> 32) << 1 | (k & 1))
+            // (each ring in two colours in turn round it, and the boss and the rings in colours counted on from one the seed chooses, so that no two next to each other are alike while there are three colours or more)
+            let first = stained::mix(glass.seed, 0x705e);
+            let colour = |k: u64| 1 + ((first + ((k >> 32) << 1 | (k & 1))) % glass.colours as u64) as u8;
+            stained_roles(glass, flat, subject, stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
         }
     };
     windowed(spec, axis, flat, &wall, &roles)
@@ -1592,7 +1616,7 @@ fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat: Flat, face
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, flat, subject, stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, mirrored)
+            stained_roles(glass, flat, subject, stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| stained::piece_colour(glass.seed, mirrored(k), glass.colours))
         }
     };
     windowed(spec, axis, flat, &wall, &roles)

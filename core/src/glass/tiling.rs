@@ -109,7 +109,7 @@ impl Tiling {
         let corners = corners_used(radius, post, most);
         let pitch = width as f64 + post;
         // how many windows across a span of angle, held to the limits
-        let count = |span: f64| panes(radius * span, pitch, post);
+        let count = |span: f64| panes(radius * span, pitch, post, LEAST_PANE);
         let odd = |n: usize| if n % 2 == 1 { n } else { n + 1 };
         let edges = match corners {
             3 => triangles(radius, width, post),
