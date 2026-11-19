@@ -426,15 +426,18 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
         // (and the heads of reeds), the water, sand and stones. Then its
         // cliffs (`brickloft_core::grass::CLIFF` and on): the darker tone
         // of bare soil, three greys of rock, the ledges on top of the
-        // rock, and the white water under a fall. A lawn; a meadow; dry,
-        // with rock the colour of sandstone
+        // rock, and the white water under a fall. Last a reed's leaf and
+        // the darker foot of it (`brickloft_core::grass::REED_LEAF`): the
+        // blades' own greens in the first five sets, as reeds were before
+        // they had colours of their own, and a reed's green by water in the
+        // climates'. A lawn; a meadow; dry, with rock the colour of sandstone
         "grass" => &[
-            &[[92, 70, 46], [76, 150, 58], [54, 122, 48], [112, 176, 72], [70, 54, 40], [70, 130, 190], [214, 196, 150], [132, 130, 124], [68, 50, 34], [126, 124, 120], [96, 95, 94], [154, 151, 144], [140, 146, 126], [236, 244, 248]],
-            &[[100, 78, 50], [96, 148, 62], [70, 118, 54], [150, 176, 86], [74, 58, 42], [64, 120, 170], [206, 190, 146], [126, 124, 118], [74, 56, 38], [122, 120, 114], [94, 92, 88], [148, 146, 138], [138, 146, 118], [236, 244, 248]],
-            &[[132, 106, 70], [176, 164, 96], [146, 132, 78], [204, 192, 124], [96, 76, 52], [84, 130, 160], [222, 204, 160], [140, 136, 128], [102, 80, 52], [160, 146, 124], [128, 114, 96], [186, 172, 148], [178, 166, 130], [240, 244, 244]],
+            &[[92, 70, 46], [76, 150, 58], [54, 122, 48], [112, 176, 72], [70, 54, 40], [70, 130, 190], [214, 196, 150], [132, 130, 124], [68, 50, 34], [126, 124, 120], [96, 95, 94], [154, 151, 144], [140, 146, 126], [236, 244, 248], [76, 150, 58], [54, 122, 48]],
+            &[[100, 78, 50], [96, 148, 62], [70, 118, 54], [150, 176, 86], [74, 58, 42], [64, 120, 170], [206, 190, 146], [126, 124, 118], [74, 56, 38], [122, 120, 114], [94, 92, 88], [148, 146, 138], [138, 146, 118], [236, 244, 248], [96, 148, 62], [70, 118, 54]],
+            &[[132, 106, 70], [176, 164, 96], [146, 132, 78], [204, 192, 124], [96, 76, 52], [84, 130, 160], [222, 204, 160], [140, 136, 128], [102, 80, 52], [160, 146, 124], [128, 114, 96], [186, 172, 148], [178, 166, 130], [240, 244, 244], [176, 164, 96], [146, 132, 78]],
             // autumn: tawny and russet with some green left, and the reeds' heads dark; winter: frosted blades, pale sand and stones, the pond ice, and snow on the ledges
-            &[[96, 72, 46], [176, 140, 62], [150, 96, 44], [134, 150, 72], [84, 58, 36], [72, 112, 150], [204, 184, 140], [128, 122, 114], [70, 52, 34], [122, 118, 112], [94, 90, 86], [148, 144, 136], [152, 134, 98], [236, 244, 248]],
-            &[[120, 104, 88], [214, 226, 222], [168, 186, 180], [240, 246, 248], [150, 130, 96], [206, 228, 240], [226, 222, 208], [176, 178, 182], [94, 82, 70], [138, 142, 150], [106, 110, 120], [168, 172, 180], [244, 248, 250], [250, 252, 255]],
+            &[[96, 72, 46], [176, 140, 62], [150, 96, 44], [134, 150, 72], [84, 58, 36], [72, 112, 150], [204, 184, 140], [128, 122, 114], [70, 52, 34], [122, 118, 112], [94, 90, 86], [148, 144, 136], [152, 134, 98], [236, 244, 248], [176, 140, 62], [150, 96, 44]],
+            &[[120, 104, 88], [214, 226, 222], [168, 186, 180], [240, 246, 248], [150, 130, 96], [206, 228, 240], [226, 222, 208], [176, 178, 182], [94, 82, 70], [138, 142, 150], [106, 110, 120], [168, 172, 180], [244, 248, 250], [250, 252, 255], [214, 226, 222], [168, 186, 180]],
             // The climates' own grounds (the user, 2026-11-19: "The grass is
             // the same colour on every climate ... desert should be sand.
             // Tropical should have darker grass."), each chosen against the
@@ -457,9 +460,9 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             //   stand above it; its aloe a pale grey-green (104, 146, 94).
             //   Its lightest blade is held darker than the palms' darkest
             //   frond, which a brighter tropical green was the same as.
-            &[[140, 108, 72], [138, 146, 72], [110, 118, 56], [170, 170, 96], [100, 80, 56], [60, 120, 170], [222, 204, 160], [150, 144, 132], [118, 90, 60], [184, 178, 164], [152, 146, 134], [208, 202, 188], [176, 170, 130], [236, 244, 248]],
-            &[[196, 160, 108], [214, 184, 128], [190, 156, 100], [230, 206, 150], [150, 118, 78], [70, 130, 170], [232, 212, 160], [160, 140, 110], [170, 128, 84], [176, 120, 80], [150, 96, 62], [198, 146, 100], [210, 170, 120], [240, 244, 244]],
-            &[[70, 50, 34], [28, 92, 32], [18, 70, 26], [34, 108, 30], [60, 46, 34], [40, 140, 160], [226, 210, 160], [110, 106, 98], [56, 40, 28], [104, 102, 96], [78, 78, 74], [130, 128, 120], [92, 120, 70], [236, 244, 248]],
+            &[[140, 108, 72], [138, 146, 72], [110, 118, 56], [170, 170, 96], [100, 80, 56], [60, 120, 170], [222, 204, 160], [150, 144, 132], [118, 90, 60], [184, 178, 164], [152, 146, 134], [208, 202, 188], [176, 170, 130], [236, 244, 248], [96, 132, 62], [68, 104, 50]],
+            &[[196, 160, 108], [214, 184, 128], [190, 156, 100], [230, 206, 150], [150, 118, 78], [70, 130, 170], [232, 212, 160], [160, 140, 110], [170, 128, 84], [176, 120, 80], [150, 96, 62], [198, 146, 100], [210, 170, 120], [240, 244, 244], [92, 132, 60], [62, 102, 48]],
+            &[[70, 50, 34], [28, 92, 32], [18, 70, 26], [34, 108, 30], [60, 46, 34], [40, 140, 160], [226, 210, 160], [110, 106, 98], [56, 40, 28], [104, 102, 96], [78, 78, 74], [130, 128, 120], [92, 120, 70], [236, 244, 248], [60, 128, 50], [38, 96, 38]],
         ],
         // hydrangeas: blue; pink; white; blue running to pink, as on middling ground
         "hydrangea" => &[
@@ -981,6 +984,32 @@ mod tests {
 
     fn paint(mode: Mode) -> Paint {
         Paint { mode, colours: vec![RED, BLUE], axis: 2, width: 3 }
+    }
+
+    /// Reeds are green by the water in every climate, a desert's sand
+    /// included: the user found them sand-coloured with the desert's blades
+    /// (2026-11-19) and called it a bug. In the first five sets they keep
+    /// the blades' greens, and a set saved before reeds had colours of
+    /// their own, fourteen long, gives them the blades' greens as it did.
+    #[test]
+    fn reeds_are_green_in_every_climate_and_as_they_were_in_old_sets() {
+        use brickloft_core::grass::{REED_FOOT, REED_LEAF};
+        use brickloft_core::grass::land::CLIMATES;
+        use brickloft_core::tree::{LEAF, LEAF_DARK};
+        let sets = palettes("grass");
+        let of = |colours: &Vec<Rgba>, shade: u8| Paint { mode: Mode::Pattern, colours: colours.clone(), axis: 2, width: 2 }.shade(shade).unwrap();
+        for (climate, _) in CLIMATES {
+            let set = &sets[grass_set_of(climate)];
+            for shade in [REED_LEAF, REED_FOOT] {
+                let [r, g, b, _] = of(set, shade);
+                assert!(g as i32 > r as i32 + 20 && g > b, "{climate:?}: a reed is {:?}, no green", [r, g, b]);
+            }
+        }
+        for set in &sets[..5] {
+            assert_eq!((of(set, REED_LEAF), of(set, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
+            let old: Vec<Rgba> = set[..14].to_vec();
+            assert_eq!((of(&old, REED_LEAF), of(&old, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
+        }
     }
 
     #[test]

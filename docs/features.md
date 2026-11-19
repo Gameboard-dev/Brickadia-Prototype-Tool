@@ -1365,10 +1365,13 @@ replaced.)
 **Frozen pond** writes the water as ice: collision on, and less
 see-through. Choosing the **Winter** colours ticks it and any other set
 unticks it; grass also has an **Autumn** set. Each of grass's sets has
-fourteen colours (and the Mediterranean, Desert and Tropical sets are the
+sixteen colours (and the Mediterranean, Desert and Tropical sets are the
 climates' grounds): the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
-ledges on the rock (snow in Winter) and the white water under a fall.
+ledges on the rock (snow in Winter), the white water under a fall, and
+last a reed's leaf and the darker foot of it. Reeds are green by the water
+in every climate, a desert's sand included; in the first five sets they
+keep the blades' greens, as before.
 
 **Blades can be walked through in the game** writes the blades with their
 collision off, so a player walks through the grass and stands on the

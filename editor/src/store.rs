@@ -434,8 +434,9 @@ mod tests {
         state.form = crate::state::Menu::Landscape;
         state.preset();
         let sets = crate::paint::palettes("grass");
-        assert!(sets.iter().all(|set| set.len() == 14) && state.paint.colours == sets[0]);
-        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200, 255]).collect(), sets[2].to_vec()] {
+        // (sixteen since reeds had colours of their own, 2026-11-19; a lawn saved with fourteen keeps fourteen, and its reeds the blades' greens)
+        assert!(sets.iter().all(|set| set.len() == 16) && state.paint.colours == sets[0]);
+        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200, 255]).collect(), sets[2].to_vec(), sets[6][..14].to_vec()] {
             state.paint.colours = colours.clone();
             assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours, colours);
         }

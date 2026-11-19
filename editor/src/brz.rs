@@ -211,7 +211,8 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
         return Box::new(move |cell| match lawn.part(middle_of(cell)) {
             // (the white water under a fall is water as the fall is: walked through, and ice with it)
             Some(tree::WATER | brickloft_core::grass::FOAM) => if frozen { Stuff::Ice } else { Stuff::Water },
-            Some(tree::LEAF | tree::LEAF_DARK | tree::LEAF_LIGHT) if soft => Stuff::Blade,
+            // (a reed's leaf as a blade is; its brown head, the pond bed's part, stays solid as it was)
+            Some(tree::LEAF | tree::LEAF_DARK | tree::LEAF_LIGHT | brickloft_core::grass::REED_LEAF | brickloft_core::grass::REED_FOOT) if soft => Stuff::Blade,
             _ => Stuff::Solid,
         });
     }

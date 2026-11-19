@@ -57,6 +57,15 @@ pub const ROCK_LIGHT: u8 = 11;
 pub const LEDGE: u8 = 12;
 /// White water, where a fall lands.
 pub const FOAM: u8 = 13;
+/// A reed's leaf, and the darker run at its foot. Reeds had the blades'
+/// greens, which was right while every ground was green; a desert's blades
+/// are sand (the user, 2026-11-19), and its reeds came out sand-coloured
+/// with them, which the user called a bug. A reed by water is green in any
+/// climate, so it has colours of its own. A set of colours saved before
+/// these, fourteen long, gives them the blades' greens as before (see
+/// `pattern::colour_of`, which goes round a short set: 14 is 1, 15 is 2).
+pub const REED_LEAF: u8 = 14;
+pub const REED_FOOT: u8 = 15;
 
 /// The most [`Lay::cliffs`] may be.
 pub const MOST_CLIFFS: i32 = 3;
@@ -1814,7 +1823,8 @@ impl Rule<'_> {
     /// cells, for one 26 tall. Each run is two upright micro wedges side by
     /// side, the lower one full at its foot and the upper one full at its
     /// head, so the strip between them slants smoothly from one cell to
-    /// the next. The first run is the darker green, and one blade in three
+    /// the next. The first run is the darker green ([`REED_FOOT`], the rest
+    /// [`REED_LEAF`]), and one blade in three
     /// ends in a brown head of runs of 2, 2 and 1.
     ///
     /// This is the user's own "Smaller Pond Reeds" prefab (2026-11-18):
@@ -1845,7 +1855,7 @@ impl Rule<'_> {
             let mut left = green;
             while left > 0 {
                 let this = run.min(left).max(1);
-                runs.push((this, if runs.is_empty() { LEAF_DARK } else { LEAF }));
+                runs.push((this, if runs.is_empty() { REED_FOOT } else { REED_LEAF }));
                 left -= this;
                 run = ((run as f64 * 0.58).round() as i32).max(1);
             }

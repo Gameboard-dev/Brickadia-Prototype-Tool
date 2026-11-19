@@ -306,7 +306,7 @@ fn no_two_bricks_of_a_lawn_share_a_cell_and_it_is_the_same_on_any_number_of_thre
         let one = build_with(&spec, true, Threads::ONE).unwrap();
         // every brick a shape there is, no longer than a brick may be, and a part of the lawn
         assert!(one.bricks.len() == one.shades.len() && one.bricks.iter().all(|b| crate::shapes::shape_info(b.mask).is_some() && b.ext.iter().all(|e| *e >= 1 && *e <= spec.max_ext)), "{name}");
-        assert!(one.shades.iter().all(|s| [TRUNK, SAND, BED, STONE, WATER, LEAF, LEAF_DARK, LEAF_LIGHT, CLIFF, ROCK, ROCK_DARK, ROCK_LIGHT, LEDGE, FOAM].contains(s)), "{name}");
+        assert!(one.shades.iter().all(|s| [TRUNK, SAND, BED, STONE, WATER, LEAF, LEAF_DARK, LEAF_LIGHT, CLIFF, ROCK, ROCK_DARK, ROCK_LIGHT, LEDGE, FOAM, REED_LEAF, REED_FOOT].contains(s)), "{name}");
         assert!(cells_of(&one).len() > 1000, "{name}");
         // exactly what it is: nothing to measure, and nothing amiss
         assert!(!one.unmeasured && one.error == 0.0 && (one.solid - one.bricks.iter().map(|b| b.volume()).sum::<f64>()).abs() < 1e-6, "{name}");
@@ -454,13 +454,18 @@ fn where_a_touch_on_a_lawn_goes() {
 }
 
 /// A number that stands for a build's bricks and their parts, in order.
+///
+/// A reed's leaf and foot are taken as the blades' [`LEAF`] and
+/// [`LEAF_DARK`], the parts they were before reeds had colours of their own
+/// (2026-11-19, [`REED_LEAF`]): that moved no brick, and taking them so
+/// keeps every number pinned before it, which shows that it moved none.
 fn print_of(built: &crate::spec::Built) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     let mut take = |v: i64| { h = (h ^ v as u64).wrapping_mul(0x100000001b3); };
     for (b, s) in built.bricks.iter().zip(&built.shades) {
         take(b.mask as i64);
         b.min.iter().chain(&b.ext).for_each(|v| take(*v as i64));
-        take(*s as i64);
+        take(match *s { REED_LEAF => LEAF, REED_FOOT => LEAF_DARK, s => s } as i64);
     }
     take(built.solid.to_bits() as i64);
     h
