@@ -39,6 +39,8 @@ own brick size where they share one. How it is done, what it costs and
 where it falls short are in [algorithm.md](algorithm.md), "Forms joined on
 purpose". What remains:
 
+- **One Plant size for a whole landscape.** A slider on the Landscape that makes every plant Randomize set larger or smaller at once, as one step to undo (the user, 2026-11-20, for later).
+
 - **A layout for the seam.** The seam is evened out and laid with
   stretched ramps and corner pieces, which took a tenth off its
   disagreement with the joined surface and a sixth off its steps, and it is
