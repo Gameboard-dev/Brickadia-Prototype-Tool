@@ -760,6 +760,17 @@ fn stained_start(was: Option<&Spec>, spec: &mut Spec, settings: &Map<String, Val
     }
 }
 
+/// The River width a landscape's `grass` setting asks for, before it is
+/// clamped: its sixteenth number, given as a line or a list.
+fn river_asked(changes: &Map<String, Value>) -> Option<i32> {
+    let word = match changes.get("grass")? {
+        Value::String(line) => line.split(',').nth(15)?.trim().to_string(),
+        Value::Array(list) => list.get(15).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
+        _ => return None,
+    };
+    word.parse::<f64>().ok().map(|v| v.round() as i32)
+}
+
 fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     if changes.len() > 64 {
         return Err("too many settings at once".into());
@@ -968,6 +979,8 @@ fn workspace(state: &State) -> Value {
                 // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge; and why its ground is not as deep as the brush dug it, see `State::depth_note`)
                 "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
                 "depth_held_because": if index == 0 { state.depth_note() } else { None },
+                // (a plated landscape's River width raised to the narrowest it builds, and why: see `state::plates_river`)
+                "river_set_because": if index == 0 { state.river_note() } else { None },
             })
         })
         .collect();
@@ -1174,6 +1187,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if form == crate::state::Menu::Landscape && spec.grass.climate == brickloft_core::grass::land::Climate::Winter {
                 spec.grass.frozen = true;
             }
+            // (a plated landscape's rivers a stud wide at the least, as the panel sets them, and why said back: see `state::plates_river`)
+            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(spec.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -1185,6 +1200,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.add_form_at(spec, place);
             // (a landscape of studded plates on the world's stud grid, as the panel puts it: see `state::on_studs`)
             state.place = state.on_studs(state.place);
+            state.river_note = river;
             if let Some(paint) = paint.or(own) {
                 state.paint = paint;
             }
@@ -1195,6 +1211,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let was = spec.clone();
             *spec = changed(spec, settings)?;
             stained_start(Some(&was), spec, settings);
+            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(was.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
@@ -1220,6 +1237,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 crate::state::State::soften(&mut forms, lawn, soft);
             }
             state.open(forms);
+            if river.is_some() && at == 0 {
+                state.river_note = river;
+            }
         }
         // One dot of a form, as the mouse moves one: a point the form is
         // drawn through, or a touch of a lawn's brush. The
@@ -2153,6 +2173,27 @@ mod tests {
         // a round window is no band, and starts as stained glass does
         apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained"] } }), || 0.0).unwrap();
         assert_eq!(state.spec.glass.map(|g| (g.subject, g.pattern)), Some((Subject::Any, Pattern::Random)));
+    }
+
+    /// The user, 2026-11-20: "To make shores and beds have plates, the
+    /// minimum river width may be increased." A River width under the
+    /// narrowest a plated style builds, asked for over MCP, is set to it
+    /// and said why, as `river_set_because`; in Blades it is kept.
+    #[test]
+    fn a_plated_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
+        let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
+        // (River width is the sixteenth number of the line, and the style its last word)
+        line[15] = "50".into();
+        let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+        assert_eq!((state.spec.grass.river, blades["forms"][0]["river_set_because"].is_null()), (50, true), "{}", blades["forms"][0]);
+        let last = line.len() - 1;
+        line[last] = "plates".into();
+        let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+        assert_eq!(state.spec.grass.river, brickloft_core::grass::PLATE_RIVER);
+        assert!(plates["forms"][0]["river_set_because"].as_str().is_some_and(|why| why.contains("50%") && why.contains("150%")), "{}", plates["forms"][0]);
     }
 
     #[test]

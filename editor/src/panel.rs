@@ -2336,6 +2336,14 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     let g = &mut state.spec.grass;
     let (least, most, _) = brickloft_core::grass::RIVER;
     helped(ui, help("grass_river"), |ui| ui.add(Slider::new(&mut g.river, least..=most).suffix("%").text("River width")));
+    // (a plated style's rivers a stud wide at the least: a narrower width asked for is set to it, and why is said under the slider)
+    if let Some(note) = crate::state::plates_river(g) {
+        state.river_note = Some((state.spec.grass.river, note));
+    }
+    if let Some(note) = state.river_note().map(str::to_string) {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_river"));
+    }
+    let g = &mut state.spec.grass;
     helped(ui, help("grass_pond"), |ui| ui.add(Slider::new(&mut g.pond, least..=most).suffix("%").text("Pond size")));
     // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
     if helped(ui, help("grass_soft"), |ui| ui.checkbox(&mut g.soft, "Leaves can be walked through in the game")).changed() {

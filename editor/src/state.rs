@@ -316,6 +316,26 @@ fn bricks_box(bricks: &[CellBrick]) -> Option<Bounds> {
 /// on the form's own grid, so that moving a landscape is the same bricks
 /// wherever it stands, as moving any form is; a grid taken from where it
 /// stands would lay other blocks, and so other ramps, each time it moved.
+/// A River width under what a plated style builds set to that, and what
+/// was asked and why, said (the user's rule: a setting that falls back
+/// says what was built and why, and its control is set to it); `None` if
+/// it was not under it. The user, 2026-11-20: "To make shores and beds
+/// have plates, the minimum river width may be increased."
+pub fn plates_river(grass: &mut brickloft_core::grass::Grass) -> Option<String> {
+    let asked = grass.river;
+    grass.river = grass.river.max(grass.clamped().river);
+    river_asked(asked, grass)
+}
+
+/// Why a landscape's River width is not `asked`, if `asked` is under the
+/// narrowest its style builds: a lawn's settings read from a line are
+/// clamped already (`Grass::clamped`), so the MCP says what it was asked
+/// from the line it was given.
+pub fn river_asked(asked: i32, grass: &brickloft_core::grass::Grass) -> Option<String> {
+    let least = brickloft_core::grass::PLATE_RIVER;
+    (grass.style.plated() && asked < least).then(|| format!("{asked}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", grass.style.title()))
+}
+
 pub fn on_studs(spec: &Spec, place: [i32; 3]) -> [i32; 3] {
     if spec.form != Form::Landscape || !spec.grass.style.plated() {
         return place;
@@ -1147,6 +1167,11 @@ pub struct State {
     /// `paint::climate_colours`), with the climate it was said for: shown
     /// under the Climate list while the climate is still that one.
     pub climate_note: Option<(brickloft_core::grass::land::Climate, String)>,
+    /// Why a landscape's River width is not what was asked, with the width
+    /// it was set to: a plated style builds its rivers no narrower than
+    /// [`brickloft_core::grass::PLATE_RIVER`] (see [`plates_river`]). Shown
+    /// under River width while it is still that width in a plated style.
+    pub river_note: Option<(i32, String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1582,6 +1607,7 @@ impl State {
             camera_up: DVec3::Z,
             raised: None,
             climate_note: None,
+            river_note: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -3823,6 +3849,13 @@ impl State {
     /// it is: one saved or placed before it was plated, standing a few units
     /// off. Said beside Style (the user's rule, 2026-11-19: a setting that
     /// is not as asked says so), and a move puts it right.
+    /// Why the River width is not what was asked, while it is still the
+    /// width it was set to (see [`plates_river`]).
+    pub fn river_note(&self) -> Option<&str> {
+        let grass = &self.spec.grass;
+        self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
     pub fn studs_note(&self) -> Option<String> {
         let at = self.on_studs(self.place);
         (at != self.place).then(|| format!("Its plates are on its own grid, {} off the world's studs (each stud 10 units across, each plate 4 up), so they do not line up with studded bricks laid beside it. Move it a little and it goes onto the studs.", describe_off(self.place, at)))
