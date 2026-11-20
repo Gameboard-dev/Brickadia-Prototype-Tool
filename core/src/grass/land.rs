@@ -225,7 +225,7 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
     let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(super::LEAST_SLOPE, super::MOST_SLOPE) as f64 } else { 0.0 };
     // (how much wider the river and larger the ponds are than they were before there were settings for them)
     // (Pond size is of a pond's area, so its reach goes by the square root: at 250% a pond reached two and a half times as far, and the fall's lower pond took the low side of a lawn 180 by 120 with no room left for the river or another pond)
-    let sizes = Sizes { river: flat.grass.river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
+    let sizes = Sizes { river: flat.grass.clamped().river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
     let mut best: Option<Landscape> = None;
     for tries in 0..TRIES {
         let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);

@@ -1941,3 +1941,130 @@ fn no_water_falls_where_no_water_reaches_the_edge() {
         }
     }
 }
+
+/// Plated lawns with water in them: those of [`plated_lawns`] in Plates, a
+/// landscape from Randomize, and the user's pond dug to the edge.
+fn plated_with_water() -> Vec<(String, Spec)> {
+    let mut all = plated_lawns(style::Style::Plates);
+    let lawn = land::settings(&with(plain(180.0, 120.0), |g| g.style = style::Style::Plates));
+    all.push(("a landscape".into(), Spec { pulls: land::compose(&lawn, 2, None).pulls, ..lawn }));
+    all.push(("the user's pond".into(), with(dug_to_the_edge(50), |g| g.style = style::Style::Plates)));
+    all.into_iter().map(|(name, spec)| (name, spec.snapped())).collect()
+}
+
+/// Whether the block of cell `(x, y)` is one of the places a plated
+/// ground is laid cell by cell (see `plated`): a block the landscape's
+/// outline cuts, or one with falling water in it.
+fn laid_by_cells(g: &Ground, x: i32, y: i32) -> bool {
+    let (bx, by) = (x.div_euclid(crate::studded::STUD) * crate::studded::STUD, y.div_euclid(crate::studded::STUD) * crate::studded::STUD);
+    (0..crate::studded::STUD).flat_map(|j| (0..crate::studded::STUD).map(move |i| (bx + i, by + j))).any(|(x, y)| match g.index(x, y) {
+        None => true,
+        Some(c) => g.flags[c] & COVERED == 0 || (g.flags[c] & WET != 0 && (g.flags[c] & ROCKY != 0 || g.over[c] > g.level[c] + 1)),
+    })
+}
+
+/// The user, 2026-11-20: the shore, the banks and the beds of a plated
+/// landscape in studded plates on the stud grid, and not microbricks. No
+/// microbrick of the ground (soil, sand, a bed, grass, rock) is laid but
+/// where water falls, where the outline cuts a block, and the ramps'
+/// microbrick wedges and aprons; and there are blocks of water, of sand
+/// and of the shore. (Of the ground: under the top of the cell it starts
+/// in. A reed's head is the colour of a bed, and stands over it.)
+#[test]
+fn under_plates_the_shore_banks_and_beds_are_plates_but_where_water_falls_or_the_outline_cuts() {
+    let ground_part = |s: u8| [TRUNK, SAND, BED, LEAF, LEAF_DARK, LEAF_LIGHT, CLIFF, ROCK, ROCK_DARK, ROCK_LIGHT, LEDGE].contains(&s);
+    let (mut water, mut sand, mut shore) = (0, 0, 0);
+    for (name, spec) in plated_with_water() {
+        let built = build(&spec).unwrap();
+        let g = crate::spec::lawn_ground(&spec).unwrap();
+        for (b, s) in built.bricks.iter().zip(&built.shades).filter(|(b, s)| b.special.is_none() && ground_part(**s)) {
+            for (x, y) in (b.min[1]..b.min[1] + b.ext[1]).flat_map(|y| (b.min[0]..b.min[0] + b.ext[0]).map(move |x| (x, y))) {
+                let Some(c) = g.index(x, y).filter(|c| b.min[2] < g.top[*c]) else { continue };
+                let kind = g.plated.kind[c];
+                if kind == plated::MARGIN {
+                    assert!(laid_by_cells(&g, x, y), "{name}: a microbrick of {s} at {x}, {y} ({b:?}), in a block inside the outline with no water falling in it");
+                } else {
+                    assert!(kind & plated::PIECE != 0 && matches!(kind & plated::KIND, plated::GRASS | plated::SOIL | plated::ROCKS), "{name}: a microbrick of {s} at {x}, {y} ({b:?}) on a block of plates of kind {kind}");
+                }
+            }
+        }
+        water += g.plated.kind.iter().filter(|k| **k & plated::KIND == plated::WATER).count();
+        sand += g.plated.kind.iter().filter(|k| **k & plated::KIND == plated::SAND_BLOCK).count();
+        shore += g.plated.kind.iter().filter(|k| **k & plated::SHORE != 0).count();
+    }
+    assert!(water > 2000 && sand > 100 && shore > 2000, "{water} cells of blocks of water, {sand} of sand, {shore} of the shore");
+}
+
+/// Each water surface on a whole plate (the user, 2026-11-20): in every
+/// cell of a block of water the water stands at a whole plate, and its
+/// water bricks reach to it, but where a reed or a stone on the bed
+/// stands in it.
+#[test]
+fn under_plates_the_water_of_a_block_of_water_stands_at_a_whole_plate() {
+    let mut checked = 0;
+    for (name, spec) in plated_with_water() {
+        // (the lawn as it is laid, whose ground marks where its reeds stand)
+        let built = fresh_of(&spec, Threads::ONE);
+        let g = &built.ground;
+        let (mut tops, mut stones): (HashMap<[i32; 2], i32>, std::collections::HashSet<[i32; 2]>) = Default::default();
+        for (b, s) in built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, WATER | FOAM | STONE)) {
+            for (x, y) in (b.min[1]..b.min[1] + b.ext[1]).flat_map(|y| (b.min[0]..b.min[0] + b.ext[0]).map(move |x| (x, y))) {
+                if *s == STONE {
+                    stones.insert([x, y]);
+                    continue;
+                }
+                let top = tops.entry([x, y]).or_insert(i32::MIN);
+                *top = (*top).max(b.min[2] + b.ext[2]);
+            }
+        }
+        let (lo, hi) = g.cells();
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+            let c = g.index(x, y).unwrap();
+            if g.plated.kind[c] & plated::KIND != plated::WATER {
+                continue;
+            }
+            let level = g.at(x, y).unwrap().water.unwrap_or_else(|| panic!("{name}: no water at {x}, {y} in a block of water"));
+            assert_eq!(level.rem_euclid(crate::studded::PLATE), 0, "{name}: water at {x}, {y} stands at {level}");
+            if g.flags[c] & REED == 0 && !stones.contains(&[x, y]) {
+                assert_eq!(tops.get(&[x, y]), Some(&level), "{name}: the water bricks at {x}, {y} reach to {:?}, the water stands at {level}", tops.get(&[x, y]));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 2000, "{checked} cells of water checked");
+}
+
+/// The user, 2026-11-20: "To make shores and beds have plates, the
+/// minimum river width may be increased." In a plated style a River width
+/// under [`PLATE_RIVER`] is built at that, which Blades does not do; a
+/// lawn with streams asked for at the least River width is the same bricks
+/// as at [`PLATE_RIVER`]; and at it every cell of a stream's water is in
+/// a run of five cells of water along a row or a column, a stud, whatever
+/// the stream's way.
+#[test]
+fn under_plates_a_river_is_a_stud_wide_at_the_least() {
+    let (least, ..) = RIVER;
+    for style in [style::Style::Plates, style::Style::PlatesFringe, style::Style::PlatesTufts] {
+        assert_eq!(Grass { style, river: least, ..Grass::default() }.clamped().river, PLATE_RIVER, "{style:?}");
+        assert_eq!(Grass { style, river: 250, ..Grass::default() }.clamped().river, 250, "{style:?}");
+    }
+    assert_eq!(Grass { river: least, ..Grass::default() }.clamped().river, least);
+    let mut streams = 0;
+    for (name, spec) in plated_lawns(style::Style::Plates).into_iter().filter(|(_, spec)| spec.grass.raised) {
+        let (narrow, wide) = (with(spec.clone(), |g| g.river = least), with(spec.clone(), |g| g.river = PLATE_RIVER));
+        assert!(build(&narrow).unwrap().bricks == build(&wide).unwrap().bricks, "{name}: other bricks at a River width of {least} than at {PLATE_RIVER}");
+        let g = crate::spec::lawn_ground(&with(wide, |g| g.style = style::Style::Blades).snapped()).unwrap();
+        let (lo, hi) = g.cells();
+        let wet = |x: i32, y: i32| g.at(x, y).is_some_and(|p| p.water.is_some());
+        let run = |x: i32, y: i32, d: [i32; 2]| (1..5).take_while(|k| wet(x + d[0] * k, y + d[1] * k)).count() + (1..5).take_while(|k| wet(x - d[0] * k, y - d[1] * k)).count() + 1;
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+            let p = g.at(x, y).unwrap();
+            if !(p.stream && p.water.is_some() && p.falls_from.is_none()) {
+                continue;
+            }
+            streams += 1;
+            assert!(run(x, y, [1, 0]).max(run(x, y, [0, 1])) >= 5, "{name}: the stream's water at {x}, {y} is {} cells across along x and {} along y", run(x, y, [1, 0]), run(x, y, [0, 1]));
+        }
+    }
+    assert!(streams > 100, "{streams} cells of streams");
+}

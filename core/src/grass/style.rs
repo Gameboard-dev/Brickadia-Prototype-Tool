@@ -18,8 +18,9 @@ pub enum Style {
     /// Studded plates on the stud grid, whole plates tall, with the game's
     /// ramps between their levels (see [`super::plated`]); no blades.
     Plates,
-    /// Plates, with blades only on the cells laid one by one round the
-    /// water: the margin keeps its grass. Not offered in the panel yet.
+    /// Plates, with blades on the grass of the shore (the blocks of grass
+    /// with sand, a bank or water in them) and of the cells laid one by
+    /// one. Not offered in the panel yet.
     PlatesFringe,
     /// Plates, with a tuft of blades here and there over them. Not offered
     /// in the panel yet.
@@ -73,7 +74,8 @@ impl Rule<'_> {
     /// Whether a tuft of blades stands at `tuft` in this style.
     ///
     /// Blades and the fringe: every tuft, as Blades lays them, since in
-    /// the fringe the plates' cells already take no blades (see `tile`).
+    /// the fringe the plates' cells but the shore's already take no blades
+    /// (see `tile`).
     /// The tufts: one in eight, few enough that the bricks are mostly the
     /// plates' and many enough that the ground reads as grass from a
     /// player's height, each the usual tuft so that a player close by
