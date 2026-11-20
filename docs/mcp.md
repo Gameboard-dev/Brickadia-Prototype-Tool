@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) and why its ground is not as deep as dug (`depth_held_because`). Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -319,12 +319,12 @@ microbricks tall, and comes in its kind's own eight colours with the mode
 to build, so a call that changes one takes that long to answer.
 
 The form `landscape` is a lawn, which was the Plant form's grass until
-2026-11-18. It lies along its `points` as a hedge does, `closed` true
-filling its outline, with `radius` its reach to each side of the line and
-`rise` the length of its blades. Given one point and no `radius`, it is
-the lawn the editor starts, 144 by 96: a line 24 to each side of the
-point and a reach of 48, wide enough for a hill 20 high in its middle
-under the slope at its edge. `grass` holds its own settings in order:
+2026-11-18. It is the area inside its `points`, which are its edge
+(three or more, `closed` true), with `rise` the length of its blades.
+Given one point, it is the lawn the editor starts, 144 by 96 round it.
+A `radius` given is a reach past its points, as a lawn saved before
+2026-11-19 had, and it is made the area that describes, with points of
+its own round it. `grass` holds its own settings in order:
 the seed, how thick the blades grow and how far they lean (0 to 100
 each), how far below the lawn water stands (0 to 40, 0 for none), how
 readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
@@ -333,8 +333,9 @@ thickly reeds stand round the water (0 to 10), 1 or 0 for a frozen pond
 given), what `randomize_lawn` last made of it (how thickly it planted,
 which landscape, and the way its fall faces in degrees, -1 for none
 yet), and 1 or 0 for ground that slopes down to the floor at its outline
-(1 if not given) with how steeply, as a grade of 25 to 100 (50, one down
-for two across); then how rough raised and dug ground is, 0 to 100 (0 if
+(1 if not given) with how steeply, as a grade of 25 to 1000 (50, one down
+for two across; 100 is 45 degrees, the steepest a player walks up, and
+1000 near vertical); then how rough raised and dug ground is, 0 to 100 (0 if
 not given, 40 for a lawn the editor starts); then how wide its rivers
 and streams are and how large `randomize_lawn` digs its ponds, as
 percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
@@ -345,10 +346,23 @@ takes the new one's ground at once) and how thickly it plants
 bushes, flowers and fungi (0 to 100, the foliage value, which is the
 trees', if not given); then 1 or 0 for a floating island (0 if not given)
 and how far its rocky underside hangs, 10 to 150 per cent of its
-narrower width (50 if not given). Ground dug below the lawn's
-level takes the edge down with it, a skirt past the outline (or, with the
-slope off, a wall at it) down to the deepest bed, so that the lawn's
-lowest brick is the edge's foot. On a landscape, and on no other form, `add_pull_point` is a
+narrower width (50 if not given); how deep its ground may be dug, 4 to
+80 (80 if not given, 24 for a lawn the editor starts), which caps how far
+it grows outward when lowered; and how curvy its edge is, 0 to 100 (0 if
+not given, 50 for a lawn the editor starts). Ground dug below the lawn's
+level takes the edge down with it, so that the lawn's lowest brick is the
+edge's foot. With the slope on, the bank goes on past the outline down to
+the deepest bed, and the landscape grows outward by it, (deepest + 2) /
+slope past its points. The grown ground is landscape like the rest:
+`add_pull_point` shapes it, and digging it grows the landscape further.
+No water stands on it. With the slope off, the soil at the outline is a
+wall down to the deepest bed. Dug deeper than its Max depth, the ground
+stops there. For the landscape being edited, `get_workspace` gives
+`landscape_edge`: how far it grew past its points (`grown_past_points`)
+and where its edge is at each point (`dots`, as the editor draws its
+yellow dots), out by the growth and in where Curviness rounds a corner.
+While the brush digs deeper than Max depth, `depth_held_because` says
+how deep it digs and where the ground stops. On a landscape, and on no other form, `add_pull_point` is a
 touch of the brush that shapes its ground: `at` is where, and `pulled_by`
 is `[range, flatten, amount]`, with `flatten` 0 for a push (a negative
 amount pushes down), 16 to flatten the ground to the height `amount`, and

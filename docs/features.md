@@ -1196,14 +1196,18 @@ the lattice always shows through.
 **Landscape** is a lawn: blades over a skin of soil, on ground that a
 brush shapes, with water, reeds, cliffs and falls. Until 2026-11-18 it was
 the Plant form's grass; it became a form of its own, with settings of its
-own, and a save from before then is refused. It lies along a line of
-yellow dots, three to begin with: drag an end to lengthen it and the
-middle one aside to bend it, and **Sharp corners at its dots** runs it
-straight from dot to dot. Open, it is a strip **Reach to each side** wide
-along its line; with **Closed outline, filled** it fills its outline. A
-new lawn is 144 by 96 microbricks, its dots 24 apart and its reach 48,
-so that a hill raised in its middle keeps its height under the slope at
-its edge.
+own, and a save from before then is refused. It is the area inside its
+yellow dots, four to begin with, 144 by 96 microbricks, so that a hill
+raised in its middle keeps its height under the slope at its edge. The
+dots sit on its edge as built: drag them to shape it. **Curviness** sets
+how curvy the edge is: at 0% it runs straight from dot to dot with square
+corners; up to 30% the corners round off, the edge passing inside them,
+so a corner's dot sits in from where the square corner was; past that
+the edge wobbles in and out by up to six microbricks, by the seed. A new
+lawn starts at 50%, rounded and a little irregular. (Until 2026-11-19 a lawn was a strip **Reach to
+each side** wide along a line of dots, or a filled outline with ticks for
+that and for sharp corners. A save from before opens as the same area
+inside dots of its own round it.)
 **Blade length** is how long its blades are, **How thick it grows** and
 **Lean** how thickly they grow and how far they lean, and **Seed** which
 blades and stones it has on the same ground. Its ground is shaped with a
@@ -1237,9 +1241,18 @@ brush:
   lawn's level takes the landscape's edge down with it: the edge comes down
   to the deepest bed, so that the lowest brick, which the game sets a build
   on, is the edge's foot and nothing hangs above the ground. With the
-  edge sloped, the slope goes on past the outline as a skirt of grass
-  down to that depth; without it, the soil at the outline is a wall down
-  to it.
+  edge sloped, the slope goes on past the outline down to that depth, and
+  the landscape grows outward by it: lower the ground and it spreads, and
+  its dots move out with it, so that they are always its real edge. The
+  grown slope is landscape like the rest: the brush raises and lowers it,
+  and Randomize and its plants may use it. **Max depth**, 4 to 80
+  microbricks (24 for a new lawn, 80 for one saved before the setting),
+  is as deep as the brush and Randomize may dig, and so caps how far the
+  landscape grows: no further than Max depth over the slope. Dug deeper,
+  the ground stops at Max depth, and a note under the slider says how
+  deep the brush digs and where the ground stopped. Water that would run
+  off down the slope does not stand, and none stands on the grown slope. Without the slope, the soil
+  at the outline is a wall down to the deepest bed.
 - **Raised ponds, with streams and waterfalls** lets a hollow on raised
   ground hold water of its own. Raise a hill, lower a hollow into its
   top, and dig another hollow beside the hill: the hollow on the
@@ -1280,7 +1293,10 @@ brush:
   brings the ground down to the floor at the outline, so raised ground
   meets the world on a bank and does not stand on a wall of soil.
   **Edge slope** sets how steep the bank is, from 25% (one microbrick
-  down for four across) to 100% (45 degrees), and is 50% to begin with.
+  down for four across) through 100% (45 degrees) to 1000% (near
+  vertical), and is 50% to begin with. Above 100% a player cannot walk up
+  it, and steeper banks grow the landscape by less when the ground is
+  lowered.
   The bank reaches in as far as the ground is high divided by the slope:
   32 microbricks under ground raised 16, at 50%. The brush and Randomize
   shape the ground as before, and the bank is laid over what they make,
