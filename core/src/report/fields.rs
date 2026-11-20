@@ -447,17 +447,13 @@ impl Setting for Import {
 }
 
 /// A mosaic: which style, the size of its boards or bricks, whether bricks
-/// are bevelled, the border's width, which filling, whether there is
-/// mortar, the stagger, whether the courses are upright, and how uneven
-/// they are along and across; then a 0, and whether planks are grooved or
-/// cobblestone's mortar is sunk.
-///
-/// Those two are what a version-2 save holds and so stay as they are until
-/// the format's version next changes (docs/plan/audit-core.md, finding 12):
-/// the eleventh held an unevenness in depth, which is gone, and is read and
-/// left unused; and the bevel is split between the third value (bricks)
-/// and the twelfth (planks and cobblestone), because the third was once a
-/// bevel that cobblestone had too and was taken from it.
+/// are bevelled or planks grooved, the border's width, which filling,
+/// whether there is mortar, the stagger, whether the courses are upright,
+/// how uneven they are along and across, and whether the mortar of bricks
+/// or cobblestone is sunk. (Until 2026-11-20 a spare 0 stood before the
+/// last, and planks' grooves were the last value and bricks' bevel the
+/// third: what a version-2 save held. Version 3 was never released, so
+/// its line was made plain: docs/plan/extending.md, rule 15.)
 impl Setting for Mosaic {
     const KEY: &'static str = "mosaic";
     const LEAST: usize = 5;
@@ -467,12 +463,9 @@ impl Setting for Mosaic {
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         let styles: Vec<(usize, &'static str)> = STYLES.iter().enumerate().map(|(i, s)| (i, s.name)).collect();
-        let name = |style: usize| STYLES.get(style).map_or("", |s| s.name);
-        // (the twelfth value is the one depth planks, cobblestone and bricks have past a bevel: planks' grooves, the others' sunk mortar)
-        let (mut bricks, mut others) = (self.bevel && name(self.style) == "bricks", (self.bevel && name(self.style) == "planks") || self.sunk);
         v.word("style", &mut self.style, &styles)?;
         v.whole("size", &mut self.size)?;
-        v.flag("bevel", &mut bricks)?;
+        v.flag("bevel", &mut self.bevel)?;
         v.whole("border", &mut self.border)?;
         v.seed("seed", &mut self.seed)?;
         v.flag("mortar", &mut self.mortar)?;
@@ -480,17 +473,15 @@ impl Setting for Mosaic {
         v.flag("upright", &mut self.upright)?;
         v.whole("uneven_along", &mut self.uneven[0])?;
         v.whole("uneven_across", &mut self.uneven[1])?;
-        v.whole("0", &mut 0)?;
-        v.flag("depth", &mut others)?;
-        // (only bricks are bevelled by the third, planks grooved by the twelfth, and cobblestone and bricks given sunk mortar by it, whatever a save says; a brick sunk is not bevelled)
-        let masonry = matches!(name(self.style), "bricks" | "cobblestone");
-        self.sunk = others && masonry;
-        self.bevel = (bricks && name(self.style) == "bricks" && !self.sunk) || (others && name(self.style) == "planks");
-        Ok(())
+        v.flag("sunk", &mut self.sunk)
     }
     fn finish(self, _: usize) -> Result<Mosaic, ReadError> {
+        // (only bricks are bevelled and planks grooved, and only cobblestone and bricks given sunk mortar, whatever a save says; a brick sunk is not bevelled)
+        let name = STYLES.get(self.style).map_or("", |s| s.name);
+        let sunk = self.sunk && matches!(name, "bricks" | "cobblestone");
+        let bevel = self.bevel && (name == "planks" || (name == "bricks" && !sunk));
         // (sizes from a save, which may be anyone's: kept to what the sliders allow)
-        Ok(Mosaic { size: self.size.clamp(1, 16), border: self.border.clamp(0, 8), stagger: self.stagger.clamp(-1, 100), uneven: self.uneven.map(|u| u.clamp(0, 100)), ..self })
+        Ok(Mosaic { size: self.size.clamp(1, 16), border: self.border.clamp(0, 8), stagger: self.stagger.clamp(-1, 100), uneven: self.uneven.map(|u| u.clamp(0, 100)), sunk, bevel, ..self })
     }
 }
 

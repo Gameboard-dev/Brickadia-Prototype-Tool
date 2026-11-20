@@ -245,7 +245,7 @@ The settings Claude can give:
 | `vine` | what a `vine` climbs: `wall` or `post` |
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine, span, bevel]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
-| `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
+| `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `sunk` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
 | `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
@@ -535,7 +535,7 @@ A bookcase has no discrepancy and answers at once. `thick`, `depth`,
 `fill`, `tube`, `rise`, `mirror`, `pulls`, `grain`, `mosaic` and `stones`
 do nothing to it, and it is joined to other forms by cutting alone.
 
-`mosaic` takes five values, and for bricks and cobblestone five more may
+`mosaic` takes five values, and for bricks and cobblestone six more may
 follow. A form has `mosaic` or `stones`, and if both are given the stones
 are laid.
 
@@ -543,15 +543,15 @@ are laid.
 |---|---|
 | `style` | `medallions`, `rug`, `planks`, `bricks` or `cobblestone` (see [features.md](features.md#patterns)) |
 | `size` | how large the boards, bricks or cobbles are: 2 is usual, the panel's slider goes from 1 to 8, and up to 16 is accepted |
-| `bevel` | bricks only: 1 slopes the top microbrick of every brick down to its edge, and 0 leaves the tops flat. The form must be 2 or more deep. For every other style it is read as 0. |
+| `bevel` | bricks and planks: 1 slopes the top microbrick of every brick down to its edge, or grooves planks of size 3 or more, and 0 leaves them flat. The form must be 2 or more deep. For every other style, and for bricks whose mortar is sunk, it is read as 0. |
 | `border` | how many microbricks of plain ground are left round the edge, 0 to 8 |
-| `depth` | the twelfth value, after a 0 that holds the eleventh place: 1 grooves planks of size 3 or more, or lays the mortar of cobblestone or bricks one microbrick below the stones or bricks (in place of a bricks' bevel), and 0 leaves them flat. The form must be 2 or more deep. For every other style it is read as 0. |
 | `seed` | any whole number, each a different pattern |
 | `mortar` | bricks and cobblestone: 1 for a microbrick of mortar between pieces, 0 for none |
 | `stagger` | bricks: how far each course is moved along from the one before, in hundredths of a brick's length. 50 is the usual bond, 0 stacks the bricks, and -1 moves each course by an amount of its own. |
 | `upright` | bricks: 1 for courses running up the floor, 0 for across it |
 | `uneven_along` | bricks and cobblestone: how unlike one another the pieces are along the courses, 0 to 100 |
 | `uneven_across` | bricks and cobblestone: the same across the courses, 0 to 100 |
+| `sunk` | the eleventh value, bricks and cobblestone: 1 lays the mortar one microbrick below the stones or bricks (on bricks in place of a bevel), and 0 leaves it flat. The form must be 2 or more deep. For every other style it is read as 0. |
 
 Left out, the last five are 1, -1, 0, 0 and 0. Cobblestone wants about 60
 for both `uneven` values, because cobbles all alike are a grid of squares.

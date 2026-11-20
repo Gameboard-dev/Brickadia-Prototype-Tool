@@ -462,6 +462,18 @@ import and `T`) and `mcp_tools.json`. The Order list and the Shafts list
 (four or eight) keep their hand-written drop-downs with the table's label
 and help; the order's thin note keeps its own help.
 
+### The mosaic's line made plain
+
+Round 2 left the mosaic line's spare `0` and its split bevel for this
+step. The line is now `style,size,bevel,border,seed,mortar,stagger,
+upright,uneven_along,uneven_across,sunk`: eleven values, the third the
+bevel of bricks and the grooves of planks, the eleventh the sunk mortar
+of bricks and cobblestone. What a style does not have is read as 0 in
+`finish`, as before. The first ten values are as they were, so what MCP
+sends is read the same. The Mosaic has no table yet: its `uneven` is a
+pair, which the macro has no kind for, and its MCP text is one paragraph
+with the form's behaviour (see the handoff).
+
 ### Build times, round 2
 
 Release builds of the editor (`time_build.py`, brickloft-notes/consolidate19):
