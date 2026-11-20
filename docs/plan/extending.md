@@ -71,6 +71,14 @@ possible. Each says why, and where the code shows it. A rule marked
     `tree::PLANTS`, a form's facts `Form::facts`; match on a kind only
     where the compiler then names every case. See docs/development.md,
     Conventions.
+    A setting that starts or means something else for each kind is still
+    one entry of its form's table, written `by Kind in KINDS`: its start
+    for each kind follows `of` as a function of the kind, a range that
+    hangs on the kind is a `clamp` function of the whole table, and its
+    help is a line to a kind (`kind: what it does`), which the panel reads
+    with `for_kind` or `for_name`. Fields kept with the table but written
+    elsewhere go in its `also`. See `core/src/furniture/settings.rs` and
+    `core/src/tree/settings.rs`.
 13. **A new MCP tool is an entry in `mcp_tools.json`, an arm of `apply`
     in `mcp/tools.rs` and a test.** Mark `readOnlyHint` if it changes
     nothing; `read_only` is read from it. See the code map's checklist.

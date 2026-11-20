@@ -19,8 +19,8 @@ are in [extending.md](extending.md).
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` running water (streams and falls between ponds); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
-| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
-| `furniture.rs`, `furniture/` | furniture: the kinds and their settings, a file per family |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
 | `glass.rs`, `pattern.rs`, `mesh.rs` | glazing, the Texture patterns, imported meshes |
@@ -67,8 +67,10 @@ sentence follow from it. Then:
 `core/src/tree.rs` (the compiler and `tree`'s tests name what is missing);
 how it is grown, in `tree.rs` or a file of its family in `tree/`; its title
 and its setting labels in `editor/src/panel/plant.rs` (`plant_title` and
-the `match`es by kind); its help lines in `help.json` (`tree_*`, a line per
-kind); `docs/features.md`; a pinned print if it is planted by Randomize.
+the `match`es by kind); its help lines (a line per kind) in the table's
+help for fullness, count, bend and extras in `core/src/tree/settings.rs`,
+and in `help.json` for the spread and the trunk (`tree_spread`,
+`tree_trunk`); `docs/features.md`; a pinned print if it is planted by Randomize.
 
 **A form.** A `Form` variant and its facts in `core/src/spec.rs`, its builder,
 and its save word in `core/src/report/text.rs`; a `Menu` entry in

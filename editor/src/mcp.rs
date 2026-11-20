@@ -95,7 +95,7 @@ fn tools_text() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
         use brickloft_core::{grass::Grass, maze::Maze, pillar::Pillar};
-        use brickloft_core::furniture::Furniture;
+        use brickloft_core::{furniture::Furniture, tree::Tree};
         // (each put inside a JSON string, so escaped as one)
         let quoted = |text: &str| serde_json::to_string(text).map(|s| s[1..s.len() - 1].to_string()).unwrap_or_default();
         let names = |fields: &[&brickloft_core::settings::Field]| quoted(&fields.iter().map(|f| f.name).collect::<Vec<_>>().join(","));
@@ -104,7 +104,7 @@ fn tools_text() -> &'static str {
             text = text.replace(&format!("@{form}_names@"), &names(fields)).replace(&format!("@{form}_values@"), &quoted(&values));
         }
         // (the tables whose start is the kind's: see `settings!`'s `by`)
-        for (form, fields, values) in [("furniture", Furniture::FIELDS, Furniture::mcp_text())] {
+        for (form, fields, values) in [("furniture", Furniture::FIELDS, Furniture::mcp_text()), ("tree", Tree::FIELDS, Tree::mcp_text())] {
             text = text.replace(&format!("@{form}_names@"), &names(fields)).replace(&format!("@{form}_values@"), &quoted(&values));
         }
         text

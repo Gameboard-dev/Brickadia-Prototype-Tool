@@ -69,6 +69,8 @@ pub(super) fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
 /// kind has under its own names, and which tree of the kind it is.
 pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::tree::{Category, Kind, Tree, KINDS, LEAST_HEIGHT, LEAST_SPREAD};
+    // (each setting's label, range and help: see `brickloft_core::tree::settings`)
+    const T: brickloft_core::tree::TreeTable = Tree::TABLE;
     let before = state.spec.tree.kind;
     let mut kind = before;
     // Two lists: the category, then the kinds in it, each alphabetical
@@ -247,86 +249,87 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     let (least, most) = Tree::count_range(kind);
     // (a cypress or a single flower has nothing to count)
     if least < most {
-        helped(ui, for_kind(help("tree_count"), kind), |ui| ui.add(Slider::new(&mut s.tree.count, least..=most).text(count)));
+        helped(ui, for_kind(T.count.help, kind), |ui| ui.add(Slider::new(&mut s.tree.count, least..=most).text(count)));
     }
     // (a kind with nothing for one to do has no slider for it: a fly agaric's and a porcini's stage, a porcini's fullness)
     if !fullness.is_empty() {
-        helped(ui, for_kind(help("tree_fullness"), kind), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text(fullness)));
+        helped(ui, for_kind(T.fullness.help, kind), |ui| ui.add(Slider::new(&mut s.tree.fullness, 0..=100).suffix("%").text(fullness)));
     }
     if !bend.is_empty() {
-        helped(ui, for_kind(help("tree_bend"), kind), |ui| ui.add(Slider::new(&mut s.tree.bend, 0..=100).suffix("%").text(bend)));
+        helped(ui, for_kind(T.bend.help, kind), |ui| ui.add(Slider::new(&mut s.tree.bend, 0..=100).suffix("%").text(bend)));
     }
     // (the trees alone: see `Tree::has_trunk`)
     if Tree::has_trunk(kind) {
-        let (least, most) = brickloft_core::tree::GIRTH;
-        helped(ui, help("tree_girth"), |ui| ui.add(Slider::new(&mut s.tree.girth, least..=most).suffix("%").text("Trunk width")));
+        slider(ui, &mut s.tree.girth, &T.girth);
     }
+    // (what each kind may have or not, under its own name)
+    let extra_help = for_kind(T.extras.help, kind);
     match kind {
         Kind::Palm => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Coconuts"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Coconuts"));
         }
         Kind::Pine => {
             // a Christmas tree's decorations
-            helped(ui, help("pine_star"), |ui| ui.checkbox(&mut s.tree.extras, "Star"));
-            helped(ui, help("pine_baubles"), |ui| ui.add(Slider::new(&mut s.tree.baubles, 0..=100).suffix("%").text("Baubles")));
-            helped(ui, help("pine_tinsel"), |ui| ui.checkbox(&mut s.tree.tinsel, "Tinsel"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Star"));
+            slider(ui, &mut s.tree.baubles, &T.baubles);
+            tick(ui, &mut s.tree.tinsel, &T.tinsel);
             if s.tree.tinsel {
-                helped(ui, help("pine_hang"), |ui| ui.add(Slider::new(&mut s.tree.hang, brickloft_core::tree::HANG.0..=brickloft_core::tree::HANG.1).suffix("%").text("How far out the tinsel hangs")));
+                slider(ui, &mut s.tree.hang, &T.hang);
             }
-            helped(ui, help("pine_lights"), |ui| {
-                ui.label("Lights");
+            helped(ui, T.lights.help, |ui| {
+                ui.label(T.lights.label);
                 for (n, name) in ["None", "Lights", "Candles"].into_iter().enumerate() {
-                    ui.selectable_value(&mut s.tree.lights, n as u8, name);
+                    ui.selectable_value(&mut s.tree.lights, n as i32, name);
                 }
             });
             if s.tree.lights > 0 {
-                helped(ui, help("pine_shine"), |ui| ui.checkbox(&mut s.tree.shine, "Lights shine in the game"));
+                tick(ui, &mut s.tree.shine, &T.shine);
             }
         }
         Kind::Cherry => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Bare (no blossom)"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Bare (no blossom)"));
             helped(ui, help("cherry_petals"), |ui| ui.checkbox(&mut s.closed, "Fallen petals on the ground"));
         }
         Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Kapok => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Bare (no leaves)"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Bare (no leaves)"));
         }
         Kind::Banana => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "A bunch of bananas"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "A bunch of bananas"));
         }
         // (the rest of the jungle's have nothing to tick: a bird of paradise and a heliconia always flower, and a heliconia's bend is how its flowers hang)
         Kind::TreeFern | Kind::Bamboo | Kind::Monstera | Kind::ElephantEar | Kind::BirdOfParadise | Kind::Heliconia | Kind::Hibiscus | Kind::Orchid | Kind::Liana => {}
         Kind::Boxwood | Kind::Hedge => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Berries"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Berries"));
         }
         Kind::Reeds => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Feathery plumes (common reed)"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Feathery plumes (common reed)"));
         }
         Kind::DatePalm => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Dates"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Dates"));
         }
         Kind::Yucca | Kind::Aloe => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "In flower"));
             // the user's Trunk setting (2026-11-18): a Joshua tree or a quiver tree
             helped(ui, for_kind(help("tree_trunk"), kind), |ui| ui.add(Slider::new(&mut s.tree.trunk, 0..=100).suffix("%").text("Trunk")));
         }
         Kind::Saguaro | Kind::PricklyPear => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Flowers and fruit"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Flowers and fruit"));
         }
         Kind::OrganPipe | Kind::Barrel => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "In flower"));
         }
         Kind::Candelabra => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Flowers and capsules"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Flowers and capsules"));
         }
         Kind::Agave => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "In flower, on its mast"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "In flower, on its mast"));
         }
         Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => {}
         Kind::Bracket => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "On a stump of its own"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "On a stump of its own"));
         }
         Kind::Vine => {
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Small flowers"));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "Small flowers"));
             use brickloft_core::tree::{Climb, CLIMBS};
             let titled = |climb: Climb| match climb {
                 Climb::Wall => "A wall",
@@ -354,13 +357,13 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
                 Flower::Rose | Flower::WaterLily => "Sepals under it",
                 Flower::Gerbera => "Green bracts under it",
             };
-            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, cup));
+            helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, cup));
             helped(ui, help("bloom_stem"), |ui| ui.checkbox(&mut bloom.stem, "A short length of stem"));
             helped(ui, help("bloom_fallen"), |ui| ui.checkbox(&mut bloom.fallen, "Fallen petals beside it"));
         }
         Kind::Peony | Kind::Sunflower | Kind::Tulip | Kind::Hydrangea | Kind::Petunia | Kind::Cypress | Kind::Daisy | Kind::Daffodil | Kind::Bed | Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => {}
     }
-    seed_row(ui, &mut s.tree.seed, help("tree_seed"));
+    seed_row(ui, &mut s.tree.seed, T.seed.help);
 }
 
 /// The Size slider at the top of a plant's settings: the whole plant
@@ -516,7 +519,7 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
     // (see `brz::stuff_of`)
     helped(ui, help("leaves_passable"), |ui| ui.checkbox(&mut s.tube, "Leaves can be walked through in the game"));
     let seed_before = s.tree.seed;
-    seed_row(ui, &mut s.tree.seed, help("tree_seed"));
+    seed_row(ui, &mut s.tree.seed, brickloft_core::tree::Tree::TABLE.seed.help);
     if kind == Kind::Trellis && s.tree.seed != seed_before {
         another_trellis(state);
     }

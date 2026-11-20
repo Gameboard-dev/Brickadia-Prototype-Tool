@@ -5094,7 +5094,7 @@ bookcase is.
 #### Seeds and sets
 
 A piece's seed picks every choice its own settings leave on Random
-([settings.rs](../core/src/furniture/settings.rs)): which leg, which
+([kinds.rs](../core/src/furniture/kinds.rs)): which leg, which
 chair back, which handle, which lampshade, how heavy the sections are,
 wood or a thin metal frame. It picks without knowing the kind. The
 function that turns a seed into choices, `Set::of`, is given no kind and

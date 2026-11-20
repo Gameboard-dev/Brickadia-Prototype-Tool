@@ -19,6 +19,9 @@
 //! named by the setting's [`Field`].
 //!
 //! The tables: the Landscape's, [`crate::grass::Grass`], the Maze's, [`crate::maze::Maze`], and the Pillar's, [`crate::pillar::Pillar`].
+//! The tables whose start is the kind's (`by`, see [`settings!`]): the
+//! Furniture's, [`crate::furniture::Furniture`], and the Plant's,
+//! [`crate::tree::Tree`].
 
 /// What a setting is: how it is written in a save and drawn in the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -412,7 +415,8 @@ mod tests {
     #[test]
     fn a_table_by_kind_explains_its_settings_and_starts_within_its_ranges() {
         use crate::furniture::{Furniture, KINDS as FURNITURE};
-        for f in Furniture::FIELDS {
+        use crate::tree::{Tree, ANY_COUNT, KINDS as PLANTS};
+        for f in Furniture::FIELDS.iter().chain(Tree::FIELDS) {
             assert!(!f.mcp.trim().is_empty() && !f.mcp.ends_with('.'), "{} has no MCP text, or ends in a full stop", f.name);
             assert!(f.label.is_empty() || !f.help.trim().is_empty(), "{} has a control and no help", f.name);
             assert!(!matches!(f.kind, crate::settings::Kind::Whole | crate::settings::Kind::Number) || f.low < f.high, "{}'s range is empty", f.name);
@@ -420,6 +424,13 @@ mod tests {
         assert_eq!(Furniture::of(Furniture::default().kind), Furniture::default());
         for (kind, _) in FURNITURE {
             assert_eq!(Furniture::of(kind).clamped(), Furniture::of(kind));
+        }
+        assert_eq!(Tree::of(Tree::default().kind), Tree::default());
+        for (kind, _) in PLANTS {
+            assert_eq!(Tree::of(kind).clamped(), Tree::of(kind));
+            // (each kind's count within the one range MCP is told)
+            let (least, most) = Tree::count_range(kind);
+            assert!(ANY_COUNT.0 <= least && most <= ANY_COUNT.1, "{kind:?}'s count is outside ANY_COUNT");
         }
     }
 }

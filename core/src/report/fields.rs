@@ -212,11 +212,8 @@ impl Values for Names {
     }
 }
 
-/// A tree: which kind, which one of it, how full, how many (tiers, fronds
-/// or limbs), how bent, whether it has its extras, how thick its trunk is
-/// (a percentage of the usual), and a pine's decorations: how many baubles,
-/// whether tinsel, which lights, whether they shine in the game, and how
-/// far out the tinsel hangs.
+/// A tree: its values are its table's, in the table's order (see
+/// `crate::tree::settings`), and a value not given is the kind's start.
 impl Setting for Tree {
     const KEY: &'static str = "tree";
     const LEAST: usize = 1;
@@ -224,22 +221,7 @@ impl Setting for Tree {
         Ok(Tree::of(word_of(&crate::tree::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        // (a u8, read as any whole number and held to what lights there are by `clamped`)
-        let mut lights = self.lights as i32;
-        v.word("kind", &mut self.kind, &crate::tree::KINDS)?;
-        v.seed("seed", &mut self.seed)?;
-        v.whole("fullness", &mut self.fullness)?;
-        v.whole("count", &mut self.count)?;
-        v.whole("bend", &mut self.bend)?;
-        v.flag("extras", &mut self.extras)?;
-        v.whole("girth", &mut self.girth)?;
-        v.whole("baubles", &mut self.baubles)?;
-        v.flag("tinsel", &mut self.tinsel)?;
-        v.whole("lights", &mut lights)?;
-        v.flag("shine", &mut self.shine)?;
-        v.whole("hang", &mut self.hang)?;
-        self.lights = lights.clamp(0, u8::MAX as i32) as u8;
-        Ok(())
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Tree, ReadError> {
         Ok(self.clamped())

@@ -65,6 +65,8 @@ mod jungle;
 pub use jungle::{LIANA_WALL, ORCHID_LEAST};
 #[cfg(test)]
 mod tests_jungle;
+mod settings;
+pub use settings::{Tree, TreeTable, ANY_COUNT};
 mod size;
 pub use size::{resized, size_of, Held};
 #[cfg(test)]
@@ -423,52 +425,6 @@ fn daffodils(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
     clump(g, tree, height, spread, daffodil_at)
 }
 
-/// How a tree is grown: the settings a form carries for it. Its height is
-/// the form's `rise` and its spread the form's `radius`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tree {
-    pub kind: Kind,
-    /// which tree of its kind: any number, each a different one
-    pub seed: u64,
-    /// 0 to 100. A pine: how many boughs and how wide their sprays. A palm:
-    /// how long its leaflets. An oak: how large its masses of leaves.
-    pub fullness: i32,
-    /// A pine: how many tiers of boughs. A palm: how many fronds. An oak:
-    /// how many limbs its trunk divides into.
-    pub count: i32,
-    /// 0 to 100. A pine: how far its boughs droop. A palm: how far its
-    /// trunk leans. An oak: how crooked its limbs are.
-    pub bend: i32,
-    /// A pine: a star and baubles. A palm: coconuts. An oak has none.
-    pub extras: bool,
-    /// How thick a tree's trunk is, as a percentage of what is usual for
-    /// its kind and height: [`GIRTH`]'s least to its most, 100 as it
-    /// starts out. A plant with no trunk ([`Tree::has_trunk`]) ignores it.
-    pub girth: i32,
-    /// A pine: how many baubles hang on it, 0 for none to 100.
-    pub baubles: i32,
-    /// A pine: whether a garland of tinsel is wound round it.
-    pub tinsel: bool,
-    /// A pine: how far out its tinsel hangs, as a percentage of the way
-    /// from the stem to the ends of the boughs at each height:
-    /// [`HANG`]'s least to its most.
-    pub hang: i32,
-    /// A pine: 0 for no lights, 1 for a string of them, 2 for candles on its boughs.
-    pub lights: u8,
-    /// A pine: whether its lights are written with a light on each in the game, or as glowing bricks alone.
-    pub shine: bool,
-    /// A single flower head: which flower, which way it faces and what lies with it.
-    pub bloom: Bloom,
-    /// A plant in a pot: the pot, the plant in it, and a trellis's lattice and climber.
-    pub pot: Pot,
-    /// A yucca or an aloe: how far it has grown up on a trunk, 0 for none
-    /// (a rosette on the ground) to 100: a yucca becomes a Joshua tree and
-    /// an aloe a quiver tree (the user, 2026-11-18). Other kinds ignore it.
-    pub trunk: i32,
-    /// The climbing vine: what it climbs.
-    pub climb: Climb,
-}
-
 /// The most lights a pine carries, strung or as candles. Each is a light
 /// the game must draw, and dozens of them close together are what slows
 /// it, so they are few.
@@ -482,22 +438,9 @@ pub const MOST_LIGHTS: usize = 40;
 pub const GIRTH: (i32, i32) = (10, 200);
 
 impl Tree {
-    /// The tree of a kind as it starts out (see [`PLANTS`]).
-    pub fn of(kind: Kind) -> Tree {
-        let (fullness, count, bend) = kind.plant().start;
-        Tree { kind, seed: 1, fullness, count, bend, extras: false, girth: 100, baubles: 0, tinsel: false, hang: HANG.2, lights: 0, shine: true, bloom: Bloom::default(), pot: Pot::default(), trunk: 0, climb: Climb::Wall }
-    }
-
     /// The fewest and most of whatever `count` counts, for a kind.
     pub fn count_range(kind: Kind) -> (i32, i32) {
         kind.plant().count
-    }
-
-    /// The same settings, each within what it may be: a tree read from a
-    /// file or sent by another program may say anything.
-    pub fn clamped(self) -> Tree {
-        let (least, most) = Tree::count_range(self.kind);
-        Tree { fullness: self.fullness.clamp(0, 100), count: self.count.clamp(least, most), bend: self.bend.clamp(0, 100), girth: self.girth.clamp(GIRTH.0, GIRTH.1), baubles: self.baubles.clamp(0, 100), hang: self.hang.clamp(HANG.0, HANG.1), lights: self.lights.min(2), bloom: self.bloom.clamped(), pot: self.pot.clamped(), trunk: self.trunk.clamp(0, 100), ..self }
     }
 
     /// Whether a kind has a trunk whose thickness [`Tree::girth`] sets: the
@@ -536,11 +479,6 @@ impl Tree {
     /// small tree has room for its outline and nothing more.
     pub fn usual_size(kind: Kind) -> (f64, f64) {
         kind.plant().size
-    }
-}
-impl Default for Tree {
-    fn default() -> Self {
-        Tree::of(Kind::Pine)
     }
 }
 
@@ -4989,7 +4927,7 @@ mod tests {
         }
     }
 
-    fn dressed(baubles: i32, tinsel: bool, lights: u8) -> Tree {
+    fn dressed(baubles: i32, tinsel: bool, lights: i32) -> Tree {
         Tree { extras: true, baubles, tinsel, lights, ..Tree::of(Kind::Pine) }
     }
 
@@ -5036,7 +4974,7 @@ mod tests {
         assert!(garland.len() > 40 && lows + 2 >= garland.len() / 8 && deep > 2.0, "{lows} dips in {} steps, {deep} deep", garland.len());
 
         // lights: each one brick, two cells each way, and never more than the bound, strung or as candles, on a small tree or a great one
-        for (lights, rise, radius) in [(1u8, 140.0, 36.0), (2, 140.0, 36.0), (1, 400.0, 110.0), (2, 400.0, 110.0), (2, 40.0, 12.0)] {
+        for (lights, rise, radius) in [(1, 140.0, 36.0), (2, 140.0, 36.0), (1, 400.0, 110.0), (2, 400.0, 110.0), (2, 40.0, 12.0)] {
             let model = Model::new(&Tree { count: 40, ..dressed(0, false, lights) }, DVec3::splat(0.5), rise, radius);
             let lamps = model.parts.iter().filter(|p| p.shade == FLAME).count();
             assert!((3..=MOST_LIGHTS).contains(&lamps), "{lamps} lights on a tree {rise} tall");

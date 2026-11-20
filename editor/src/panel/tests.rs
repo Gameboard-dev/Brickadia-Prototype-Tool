@@ -4,23 +4,24 @@ use super::plant::{kind_in, plant_title};
 use super::*;
 #[test]
 fn a_plants_settings_are_explained_for_the_kind_it_is() {
-    use brickloft_core::tree::{Kind, KINDS};
+    use brickloft_core::tree::{Kind, Tree, KINDS};
+    const T: brickloft_core::tree::TreeTable = Tree::TABLE;
     // each kind has a line of its own for what every plant has, and is told nothing of another kind
     // (but the plants in pots, which have settings of their own: see `pot`)
     // (and the climbing vine, which is in Potted but grown as a plant is, with a plant's settings)
     for (kind, name) in KINDS.into_iter().filter(|(kind, _)| kind.plant().category != brickloft_core::tree::Category::Potted || *kind == Kind::Vine) {
-        for about in [help("tree_count"), help("tree_fullness"), help("tree_bend"), help("tree_spread")] {
+        for about in [T.count.help, T.fullness.help, T.bend.help, help("tree_spread")] {
             let said = for_kind(about, kind);
             assert!(said != about && !said.contains('\n') && !said.contains(": "), "{name}: {said:?}");
         }
     }
-    assert_eq!(for_kind(help("tree_count"), Kind::Pine), "How many tiers of boughs the tree has.");
-    assert_eq!(for_kind(help("tree_count"), Kind::ScotsPine), "How many main limbs leave its stem.");
-    assert_eq!(for_kind(help("tree_bend"), Kind::DatePalm), "How far its trunk leans.");
+    assert_eq!(for_kind(T.count.help, Kind::Pine), "How many tiers of boughs the tree has.");
+    assert_eq!(for_kind(T.count.help, Kind::ScotsPine), "How many main limbs leave its stem.");
+    assert_eq!(for_kind(T.bend.help, Kind::DatePalm), "How far its trunk leans.");
     // an extra only for the kinds that have one, each its own
-    assert!(for_kind(help("tree_extras"), Kind::Palm).contains("coconuts") && for_kind(help("tree_extras"), Kind::Cherry).contains("blossom"));
+    assert!(for_kind(T.extras.help, Kind::Palm).contains("coconuts") && for_kind(T.extras.help, Kind::Cherry).contains("blossom"));
     // every name in the lists is a kind, so that none is written for a plant that is not there
-    for about in [help("tree_count"), help("tree_fullness"), help("tree_bend"), help("tree_spread"), help("tree_extras")] {
+    for about in [T.count.help, T.fullness.help, T.bend.help, help("tree_spread"), T.extras.help] {
         for line in about.lines() {
             let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
             assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{kinds}");
