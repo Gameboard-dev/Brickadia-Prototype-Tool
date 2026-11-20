@@ -569,7 +569,14 @@ pub fn run_form(launch: launch::Launch) {
                 let held = modifiers.ctrl || modifiers.command;
                 *handled = match kind {
                     // (with bricks picked in a Bricks form, those bricks alone)
-                    Key::Delete => {
+                    // Ctrl + X as well (the user, 2026-11-20: "a shortcut for
+                    // 'delete' for the current form, also compatible with
+                    // undo"): the same step as Delete, noted first so that
+                    // Ctrl + Z brings it back. It deletes and does not cut:
+                    // what was asked for, and a cut would replace whatever
+                    // the player last put on the clipboard with a file of
+                    // this form. X alone still turns picked bricks, below.
+                    Key::Delete | Key::X if *kind == Key::Delete || held => {
                         state.record();
                         if state.selection().is_empty() {
                             state.remove_active();

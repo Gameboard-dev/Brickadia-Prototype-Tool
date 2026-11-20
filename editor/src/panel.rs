@@ -1044,7 +1044,7 @@ fn workspace(ui: &mut Ui, state: &mut State) {
             state.activate(k);
         }
     }
-    ui.label("Shift + click a form to pick it as well as the one being edited (it is marked +), and again to let it go; Ctrl+A picks all. Ctrl+C copies the form being edited and any marked +. Ctrl+V pastes what was copied onto this grid. Ctrl+D duplicates the form being edited.");
+    ui.label("Shift + click a form to pick it as well as the one being edited (it is marked +), and again to let it go; Ctrl+A picks all. Ctrl+C copies the form being edited and any marked +. Ctrl+V pastes what was copied onto this grid. Ctrl+D duplicates the form being edited. Delete or Ctrl+X removes it.");
     ui.horizontal(|ui| {
         if told(ui.button("Add to this grid"), help("add_to_this_grid")).clicked() {
             state.add_cube();
@@ -1052,6 +1052,13 @@ fn workspace(ui: &mut Ui, state: &mut State) {
         if told(ui.button("New grid"), help("new_grid")).clicked() {
             state.add_grid();
         }
+        // (greyed for a form alone on its grid, or with all of it picked: it has its own already)
+        if told(ui.add_enabled(state.shares_grid(), egui::Button::new("Own grid")), help("own_grid")).on_disabled_hover_text("This form has its grid to itself already.").clicked() {
+            state.own_grid();
+        }
+    });
+    // (a second row: the grid buttons and these on one row widened the panel, which moved the brick bar along with it)
+    ui.horizontal(|ui| {
         if told(ui.button("Duplicate"), help("duplicate_form")).clicked() {
             state.add_copy();
         }

@@ -344,6 +344,7 @@ is on a numbered grid, shown in the list.
 |---|---|
 | **Add to this grid** | a new cube on the same grid, in the plain colour: set down clear of the others on it, and turned and moved with them |
 | **New grid** | a new cube on a grid of its own |
+| **Own grid** | moves the form being edited, and any picked with it (marked +), onto a grid of its own, where it stands: the new grid is at the old one's angle and place, so nothing moves, and from then on its rings turn these forms alone. Greyed when the form has its grid to itself. One step to undo. A grid kept level is still the world's grid in the game; it becomes a grid of its own there once it is turned. |
 | **Duplicate** (or **Ctrl+D**) | a copy of the form being edited on its grid, in the same colours, set down beside it |
 
 A new form always starts as a cube, whatever was being edited. Choose
@@ -565,7 +566,7 @@ together, about the middle of the box round them. **Delete picked** and
 |---|---|
 | Ctrl, during a drag of a picked brick | keep the picked bricks at their height |
 | X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
-| Delete | delete the picked bricks; with none picked, the form |
+| Delete, Ctrl+X | delete the picked bricks; with none picked, the form |
 | Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
 | Ctrl+C | copy the picked bricks alone; with none picked, the form and any marked `+` |
 
@@ -2122,7 +2123,7 @@ passes a megabyte.
 | Ctrl+C, Ctrl+V | copy, paste |
 | Ctrl+D | duplicate the form being edited |
 | Ctrl+Z, Ctrl+Y | undo, redo |
-| Delete | remove the form being edited, or the bricks picked in a Bricks form |
+| Delete, Ctrl+X | remove the form being edited, or the bricks picked in a Bricks form; one step to undo. Ctrl+X deletes and does not cut: the clipboard is left as it was |
 | Drag a brick from the palette into the view | place it (see [Placing bricks](#placing-bricks)) |
 | Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
 | Drag a picked brick, or one of its arrows | move the picked bricks; with Ctrl, at their height |

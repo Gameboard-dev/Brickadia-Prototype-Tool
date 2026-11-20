@@ -4262,6 +4262,46 @@ impl State {
         self.lock = Lock::Free;
     }
 
+    /// Whether the form being edited shares its grid with a form that is
+    /// not picked with it, and so may be moved onto a grid of its own (see
+    /// [`State::own_grid`]).
+    pub fn shares_grid(&self) -> bool {
+        self.others.iter().any(|o| o.spec.on_grid == self.spec.on_grid && !o.picked)
+    }
+
+    /// Move the form being edited, and any picked with it on its grid, onto
+    /// a grid of their own (the user, 2026-11-20: "a way, compatible with
+    /// the existing undo/redo logic, to move an existing 'form' onto its
+    /// own brick grid"). The new grid is the old one's copy, at the same
+    /// angle and place, so nothing moves on screen; from then on the rings
+    /// turn these forms alone and leave the ones they shared it with as they
+    /// were. Returns whether anything moved: nothing does for a form alone
+    /// on its grid, or with every form on it picked.
+    ///
+    /// Only the grid's number changes, which is part of every form's spec,
+    /// and an undo step is a snapshot of the specs (see [`State::record`]):
+    /// so it is one step to take back, with nothing kept beside it to fall
+    /// out of step. The bricks are not built again either: a form's bricks
+    /// do not depend on its grid (see [`as_fitted`]). Copying the old grid
+    /// and not starting a level one keeps a form on a turned grid where it
+    /// stands, where a level grid would have dropped it back flat.
+    ///
+    /// A grid kept level is the world's one grid in the game and in joins
+    /// (see `join_grid` and `brz::prefab`): the forms moved go on being
+    /// written with the world's bricks until their grid is turned.
+    pub fn own_grid(&mut self) -> bool {
+        if !self.shares_grid() {
+            return false;
+        }
+        let (on, next) = (self.spec.on_grid, self.next_grid());
+        self.spec.on_grid = next;
+        for other in self.others.iter_mut().filter(|o| o.spec.on_grid == on && o.picked) {
+            other.spec.on_grid = next;
+        }
+        self.scene += 1;
+        true
+    }
+
     /// Add a new cube (see [`State::fresh_cube`]) to the grid of the form
     /// being edited, set down beside what is there.
     pub fn add_cube(&mut self) {
@@ -5455,6 +5495,50 @@ mod tests {
         let eye = DVec3::new(dot.x, dot.y - 300.0, dot.z - 2.0);
         state.drag(handle, eye, DVec3::Y, DVec3::Y);
         assert_eq!(state.spec.pulls[0].1.z, -7.0);
+    }
+
+    /// Own grid (the user, 2026-11-20): the form being edited, and any
+    /// picked with it, onto a grid of their own where they stand, as one
+    /// step to undo; the rings then turn them alone. A form with its grid
+    /// to itself has nothing to move.
+    #[test]
+    fn a_form_moves_onto_a_grid_of_its_own_and_back_with_undo() {
+        let mut state = State::new();
+        state.refresh(|| 0.0);
+        // three forms on one grid, turned and set somewhere
+        state.add_copy();
+        state.add_copy();
+        let turned = [0.0, 0.0, 0.6, 0.8];
+        state.set_grid(turned, [12.0, -4.0, 2.0]);
+        state.refresh(|| 0.0);
+        state.record();
+        let (on, place) = (state.spec.on_grid, state.place);
+        assert!(state.shares_grid());
+        // the one being edited and one picked with it go; the third stays
+        state.toggle_pick(0);
+        assert!(state.own_grid());
+        state.record();
+        let moved = state.spec.on_grid;
+        assert!(moved != on && state.others[0].spec.on_grid == moved && state.others[1].spec.on_grid == on);
+        // where they stood, at the same angle: nothing moves on screen, and nothing is built again
+        assert_eq!((state.spec.grid, state.spec.grid_at, state.place), (turned, [12.0, -4.0, 2.0], place));
+        assert!(state.built_from.as_ref() == Some(&fitted(state.most_cells, &state.full_spec())));
+        // the rings now turn the new grid alone
+        state.set_grid(LEVEL, [0.0; 3]);
+        assert!(state.others[0].spec.grid == LEVEL && state.others[1].spec.grid == turned);
+        state.record();
+        // one undo for the turn, one for the move, and the three share a grid again
+        assert!(state.undo() && state.undo());
+        let grids: Vec<u32> = std::iter::once(state.spec.on_grid).chain(state.others.iter().map(|o| o.spec.on_grid)).collect();
+        assert!(grids.iter().all(|g| *g == on), "{grids:?}");
+        assert!(state.redo());
+        assert!(std::iter::once(&state.spec).chain(state.others.iter().map(|o| &o.spec)).filter(|s| s.on_grid == moved).count() == 2);
+        // a form alone on its grid, or with all of it picked, has its own already
+        let mut alone = State::new();
+        assert!(!alone.shares_grid() && !alone.own_grid());
+        alone.add_copy();
+        alone.pick_all();
+        assert!(!alone.shares_grid() && !alone.own_grid());
     }
 
     #[test]
