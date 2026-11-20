@@ -53,3 +53,59 @@ fn the_rules_of_extending_md_that_a_test_can_check() {
         assert!(files.iter().any(|(path, _)| path.ends_with(long)), "{long} is on the list of long files and no longer exists: take it off");
     }
 }
+
+/// docs/mcp.md's rows for a table, written between its two markers: one
+/// to a value, made of the sentence MCP's tools list gives it (rule 5).
+fn rows(fields: &[&brickloft_core::settings::Field], lines: Vec<String>, end: &str) -> String {
+    let mut out = format!("| Value | Meaning |{end}|---|---|{end}");
+    for (f, line) in fields.iter().zip(lines) {
+        let name = brickloft_core::settings::names(&[f]);
+        let rest = line[name.replace(',', " and ").len()..].trim_start_matches([',', ' ']).to_string();
+        // ("(1 if not given): ..." of a seed or a word reads "1 if not given: ...")
+        let rest = rest.strip_prefix('(').map_or(rest.clone(), |r| r.replacen("): ", ": ", 1));
+        let names: Vec<String> = name.split(',').map(|n| format!("`{n}`")).collect();
+        out += &format!("| {} | {} |{end}", names.join(", "), rest.replace('|', r"\|"));
+    }
+    out
+}
+
+/// The docs hold every setting of every table: docs/mcp.md's rows for
+/// the plain tables are written from them (between the markers
+/// `<!-- rows of NAME -->` and `<!-- end of rows -->`), a table by kind's
+/// names are in it, and each control's label is in docs/features.md. Run
+/// with `BRICKLOFT_WRITE_DOCS=1` to write the rows after a table changes.
+#[test]
+fn the_docs_hold_every_setting_of_every_table() {
+    use brickloft_core::{furniture::Furniture, glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar, tree::Tree};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let path = root.join("docs/mcp.md");
+    let mcp = std::fs::read_to_string(&path).unwrap();
+    let end = if mcp.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut written = mcp.clone();
+    for (name, fields, lines) in [("grass", Grass::FIELDS, Grass::mcp_lines()), ("maze", Maze::FIELDS, Maze::mcp_lines()), ("pillar", Pillar::FIELDS, Pillar::mcp_lines()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_lines()), ("glass", Glass::FIELDS, Glass::mcp_lines())] {
+        let start = format!("<!-- rows of {name} -->{end}");
+        let from = written.find(&start).unwrap_or_else(|| panic!("docs/mcp.md has no `<!-- rows of {name} -->`")) + start.len();
+        let to = from + written[from..].find("<!-- end of rows -->").expect("a table's rows in docs/mcp.md have no end marker");
+        written.replace_range(from..to, &rows(fields, lines, end));
+    }
+    if written != mcp {
+        if std::env::var_os("BRICKLOFT_WRITE_DOCS").is_some() {
+            std::fs::write(&path, &written).unwrap();
+        } else {
+            panic!("docs/mcp.md's rows are not its settings tables': run `BRICKLOFT_WRITE_DOCS=1 cargo test -p brickloft-core --test layout` to write them");
+        }
+    }
+    // (a table by kind's values are a list in one row, `[kind, seed, fullness, ...]`: each a word of its own there)
+    let word = |text: &str, name: &str| text.match_indices(name).any(|(at, _)| ![text[..at].chars().next_back(), text[at + name.len()..].chars().next()].iter().flatten().any(|c| c.is_alphanumeric() || *c == '_'));
+    let mut missing = Vec::new();
+    for fields in [Tree::FIELDS, Furniture::FIELDS] {
+        missing.extend(brickloft_core::settings::names(fields).split(',').filter(|name| !word(&mcp, name)).map(|name| format!("docs/mcp.md does not name `{name}`")));
+    }
+    // (a label's words before any bracket, in any case and across lines: "Base (Roman Doric)" is told of as "a base")
+    let features = std::fs::read_to_string(root.join("docs/features.md")).unwrap().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS, Tree::FIELDS, Furniture::FIELDS] {
+        missing.extend(fields.iter().filter(|f| !f.label.is_empty() && !features.contains(&f.label.split(" (").next().unwrap().to_lowercase())).map(|f| format!("docs/features.md does not tell of {} (`{}`)", f.label, f.name)));
+    }
+    assert!(missing.is_empty(), "{}", missing.join("
+"));
+}

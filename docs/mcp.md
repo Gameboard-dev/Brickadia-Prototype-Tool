@@ -303,7 +303,7 @@ along a hedge, a hydrangea's heads, the flowers in a clump, a stand's
 stems), how bent (0 to 100: a pine's droop, a
 palm's lean, an oak's gnarl, a hedge's looseness, how open a peony or a
 tulip is, a sunflower's nod, how far petunias trail, reeds' sway) and 1 or 0 for its extras (a star and baubles, coconuts,
-an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number is a tree's trunk width, 10 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
+an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number, `girth`, is a tree's trunk width, 10 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then `hang`, how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. A
 hedge or reeds given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
@@ -324,38 +324,8 @@ The form `landscape` is a lawn, which was the Plant form's grass until
 Given one point, it is the lawn the editor starts, 144 by 96 round it.
 A `radius` given is a reach past its points, and it is made the area
 that describes, with points of its own round it. `grass` holds its own
-settings in order, and any left out are as said here:
-the seed, how thick the blades grow and how far they lean (0 to 100
-each), how far below the lawn water stands (0 to 40, 0 for none), how
-readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
-thickly reeds stand round the water (0 to 10), 1 or 0 for a frozen pond
-(ice, with collision), 1 or 0 for blades walked through (1 if not
-given), what `randomize_lawn` last made of it (how thickly it planted,
-which landscape, and the way its fall faces in degrees, -1 for none
-yet), and 1 or 0 for ground that slopes down to the floor at its outline
-(1 if not given) with how steeply, as a grade of 25 to 1000 (50, one down
-for two across; 100 is 45 degrees, the steepest a player walks up, and
-1000 near vertical); then how rough raised and dug ground is, 0 to 100 (40 if
-not given); then how wide its rivers and streams are and how large
-`randomize_lawn` digs its ponds, as percentages of 50 to 300 (150 if
-not given); and 1 or 0 for the plants `randomize_lawn` sets having leaves
-to walk through (1 if not given); then its climate (`temperate`,
-`autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or
-`winter`; the ground takes the new climate's colours at once, whatever it had,
-unless `colour` is given, and `winter` freezes the pond) and how thickly it plants
-bushes, flowers and fungi (0 to 100, 50 if not given); then 1 or 0 for
-a floating island (0 if not given) and how far its rocky underside hangs,
-10 to 150 per cent of its narrower width (50 if not given); how deep its
-ground may be dug, 4 to 80 (24 if not given), which caps how far it
-grows outward when lowered; how curvy its edge is, 0 to 100 (50 if not
-given); and its style, how its ground is built: `blades` (if not
-given), `plates` for the game's studded plates and ramps on
-the stud grid, or the two not yet in the panel, `plates-fringe` (plates
-with blades on the ground by the water) and `plates-tufts` (plates with
-a tuft of blades here and there); then how wide the sand is round ponds
-and streams, 0 to 20 cells from the water (4 if not given), which under
-a plated style is whole studs to the nearest, `shore_set_because`
-saying so when another was asked. A landscape of plates is put on the
+settings in order, as the table of its values below gives them, each
+left out as its row says. A landscape of plates is put on the
 world's stud grid, its place a whole number of studs (10 units) across
 and plates (4 units) up, when it is added, made plates or moved. Ground dug below the lawn's
 level takes the edge down with it, so that the lawn's lowest brick is the
@@ -386,6 +356,39 @@ kind, place, height and spread. The fall faces `facing`, or the way the
 lawn's last landscape faced, or at the first call the way the camera
 looks; the facing is kept for the next call. The same seed and facing on
 the same lawn give the same landscape.
+
+<!-- rows of grass -->
+| Value | Meaning |
+|---|---|
+| `seed` | 1 if not given: which lawn: any whole number, each other blades and stones on the same ground. |
+| `thick` | 0 to 100 (70 if not given): how thickly the blades grow. |
+| `lean` | 0 to 100 (30 if not given): how far the blades lean. |
+| `water` | 0 to 40 (3 if not given): how far below the lawn water stands, 0 for none. The ground may be dug below the lawn's level: a hollow deeper than `water` is a pond, with sand at its bank, stones on its bed, water to the level, and reeds round it as thickly as `reeds` says. |
+| `cliffs` | 0 to 3 (0 if not given, 2 for a lawn the editor starts): how readily steep ground is a cliff, 0 for never: past a first steepness the ground is bare soil and past a second it is rock in ledges, at 52 and 68 degrees for 1, 45 and 61 for 2, 36 and 53 for 3. |
+| `raised` | 1 or 0 (0 if not given): raised ponds: a hollow on raised ground holds a pond of its own, each at the height its own rim gives it, and a stream runs downhill from it to the nearest water that stands lower, going over any cliff on the way as a waterfall with white water where it lands (the levels follow the sculpted ground; none is typed). |
+| `reeds` | 0 to 10 (1 if not given, 2 for a lawn the editor starts): how thickly small stands of curving reeds stand round a pond. |
+| `frozen` | 1 or 0 (0 if not given): its water is written as ice, with collision on. |
+| `passable` | 1 or 0 (1 if not given): 1 writes its blades with collision off so a player walks through them onto the soil, and 0 makes them solid. |
+| `foliage` | 0 to 100 (50 if not given): how thickly randomize_lawn plants trees, kept with the lawn so that the next call goes on from it. |
+| `landscape` | 0 if not given: which landscape randomize_lawn made last, 0 for none, kept so that the next call goes on from it. |
+| `facing` | -1 to 359 (-1 if not given): the way its fall faces, in degrees round from x, -1 for none yet; randomize_lawn sets it and keeps it for the next call. |
+| `edge` | 1 or 0 (1 if not given): its ground slopes down to the floor at its outline, so that raised ground meets the world on a bank and does not stand on a wall of soil; 0 keeps the ground at its height to the outline. |
+| `slope` | 25 to 1000 (50 if not given): how steep that bank is, in cells down for every hundred across, so 50 is one in two, 100 is 45 degrees (the steepest a player walks up) and 1000 near vertical; the bank reaches in from the outline as far as the ground is high divided by the slope. |
+| `rough` | 0 to 100 (40 if not given): how rough raised and dug ground is, breaking a hill's flanks into terraces of uneven steps with lumps and dips; level ground stays level. |
+| `river` | 50 to 300 (150 if not given): how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why. |
+| `pond` | 50 to 300 (150 if not given): how large the ponds randomize_lawn digs are, as a percentage of a base size. |
+| `soft` | 1 or 0 (1 if not given): the plants randomize_lawn sets are written with their leaves, needles, petals and mushroom caps walked through, their trunks, stems (a mushroom's too) and stumps solid; changing it changes the plants it set that have not been changed since. |
+| `climate` | `temperate` if not given: `temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call. |
+| `bushes` | 0 to 100 (50 if not given): how thickly randomize_lawn plants bushes. |
+| `flowers` | 0 to 100 (50 if not given): how thickly randomize_lawn plants flowers. |
+| `fungi` | 0 to 100 (50 if not given): how thickly randomize_lawn grows fungi. |
+| `island` | 1 or 0 (0 if not given): a floating island, a rocky underside of lumps, ridges and hanging tips in place of the slope at its edge, which floats on purpose and is not brought down to the ground. |
+| `protrude` | 10 to 150 (50 if not given): how far that underside hangs, as a percentage of the island's narrower width. |
+| `depth` | 4 to 80 (24 if not given): how deep the ground may be dug, which caps how far the landscape grows outward when lowered (no further than depth over the slope); dug deeper, the ground stops at it, and get_workspace's `depth_held_because` says so. |
+| `curvy` | 0 to 100 (50 if not given): how curvy the edge is, straight between the points with square corners at 0, rounded towards the smooth curve the points pull towards by 30, which passes inside the corners, and wobbling up to 6 in and out past it, by the seed; get_workspace's `landscape_edge` gives where the edge is at each point. |
+| `style` | `blades` if not given: how its ground is built: `blades`, or `plates`, the game's studded plates on the stud grid with its ramps between their levels, a microbrick wedge at each ramp's foot and on a hill's outer corners, and grey ramps and wedges on rock; the ponds and streams, their sand and beds in plates too, each water surface on a whole plate, and microbricks only where the outline cuts a stud or water falls; reeds, stones and plants stand on the plates. Two more not yet in the panel: `plates-fringe` (blades on the grass of the shore) and `plates-tufts` (tufts here and there). |
+| `shore` | 0 to 20 (4 if not given): how wide the sand is round ponds and streams, in cells from the water; it rises gently from the water, so a steep bank ends it sooner. Under a plated style it is whole studs (multiples of 5) to the nearest: another width given is set to that, and get_workspace's `shore_set_because` says what was asked and why. |
+<!-- end of rows -->
 
 The kind `flower` is a single flower head with no plant under it, and
 `bloom` says the rest about it. `bloom` names the flower first: `rose`,
@@ -542,21 +545,22 @@ do nothing to it, and it is joined to other forms by cutting alone.
 follow. A form has `mosaic` or `stones`, and if both are given the stones
 are laid.
 
+<!-- rows of mosaic -->
 | Value | Meaning |
 |---|---|
-| `style` | `medallions`, `rug`, `planks`, `bricks` or `cobblestone` (see [features.md](features.md#patterns)) |
-| `size` | how large the boards, bricks or cobbles are: 2 is usual, the panel's slider goes from 1 to 8, and up to 16 is accepted |
-| `bevel` | bricks and planks: 1 slopes the top microbrick of every brick down to its edge, or grooves planks of size 3 or more, and 0 leaves them flat. The form must be 2 or more deep. For every other style, and for bricks whose mortar is sunk, it is read as 0. |
-| `border` | how many microbricks of plain ground are left round the edge, 0 to 8 |
-| `seed` | any whole number, each a different pattern |
-| `mortar` | bricks and cobblestone: 1 for a microbrick of mortar between pieces, 0 for none |
-| `stagger` | bricks: how far each course is moved along from the one before, in hundredths of a brick's length. 50 is the usual bond, 0 stacks the bricks, and -1 moves each course by an amount of its own. |
-| `upright` | bricks: 1 for courses running up the floor, 0 for across it |
-| `uneven_along` | bricks and cobblestone: how unlike one another the pieces are along the courses, 0 to 100 |
-| `uneven_across` | bricks and cobblestone: the same across the courses, 0 to 100 |
-| `sunk` | the eleventh value, bricks and cobblestone: 1 lays the mortar one microbrick below the stones or bricks (on bricks in place of a bevel), and 0 leaves it flat. The form must be 2 or more deep. For every other style it is read as 0. |
+| `style` | `medallions` if not given: `medallions` (ringed figures repeated over the floor), `rug` (a Persian carpet: nested borders, a lobed medallion with pendants, corner pieces, scrolling stems with flowers; it wants a rectangle 100 or more across to show its detail), both mirror-symmetric and set out from the middle of the floor; `planks` (a floor of boards); `bricks` (courses of bricks, every one a rectangle); or `cobblestone` (stones of any shape fitted together). |
+| `size` | 1 to 8 (2 if not given): how large the boards, bricks or cobbles are (2 is usual). |
+| `bevel` | 1 or 0 (0 if not given): 1 to slope the top microbrick of every brick down to its edge, or to groove planks of size 3 or more (each row of boards one microbrick proud of the next), in a form 2 or more deep, and 0 for flat, which it is for every other style. |
+| `border` | 0 to 6 (0 if not given): how many microbricks of plain border. |
+| `seed` | 0 if not given, 1 for a mosaic the editor starts: any whole number, each a different pattern. |
+| `mortar` | 1 or 0 (1 if not given): for bricks and cobblestone, 1 for a microbrick of mortar between pieces and 0 for none. |
+| `stagger` | -1 to 100 (-1 if not given): for bricks, how far each course is moved along from the one before, in hundredths of a brick (50 is the usual bond, 0 stacks them, -1 moves each course by its own amount). |
+| `upright` | 1 or 0 (0 if not given): for bricks, 1 for courses running up the floor and 0 for across. |
+| `uneven_along`, `uneven_across` | 0 to 100 each (0 and 0 if not given): for bricks and cobblestone, how unlike one another the pieces are along the courses and across them; give cobblestone about 60 and 60, since cobbles all alike are a grid of squares. |
+| `sunk` | 1 or 0 (0 if not given): 1 to lay the mortar of cobblestone or bricks one microbrick below them (on bricks in place of a bevel), in a form 2 or more deep, and 0 for flat. |
+<!-- end of rows -->
 
-Left out, the last five are 1, -1, 0, 0 and 0. Cobblestone wants about 60
+Cobblestone wants about 60
 for both `uneven` values, because cobbles all alike are a grid of squares.
 
 A tile pattern colours a form and does not reshape it. It is laid through
@@ -587,16 +591,20 @@ needed. Its point is the middle of its foot, `radius` half its lower
 diameter, and `rise` the column's height from the foot of its base to the
 top of its capital, left out for the order's own.
 
+<!-- rows of pillar -->
 | Value | Meaning |
 |---|---|
-| `order` | `pier`, `tuscan`, `doric`, `ionic`, `corinthian`, `clustered` or `cushion` |
-| `square` | 1: a square shaft, the order's pilaster (pier, tuscan, doric, ionic, corinthian) |
-| `fluted` | 1 (the usual): flutes down a doric, ionic or corinthian shaft from 16 across |
-| `base` | 1: a doric column on a base, the Roman Doric, 8 diameters tall |
-| `composite` | 1: a corinthian capital with Ionic scrolls on its corners |
-| `pedestal`, `entablature` | 1: a pedestal a third of the column's height; an entablature a quarter of it, one beam across a whole row |
-| `shafts` | 4 or 8: a clustered pier's shafts, 8 from 24 across (4) |
-| `count`, `spacing` | 1 to 16 pillars in a row along x, the row's middle at the point (1); the clear space between them in diameters, 0.5 to 6 (2.25) |
+| `order` | `tuscan` if not given: `pier` (a plain post), `tuscan`, `doric` (Greek, no base), `ionic`, `corinthian`, `clustered` (Gothic shafts round a core) or `cushion` (Romanesque). |
+| `square` | 1 or 0 (0 if not given): 1 makes the shaft square, the order's pilaster (pier, tuscan, doric, ionic and corinthian only). |
+| `fluted` | 1 or 0 (1 if not given): 1 cuts flutes in a doric, ionic or corinthian shaft, from 16 across. |
+| `base` | 1 or 0 (0 if not given): 1 stands a doric column on a base, 8 diameters tall. |
+| `composite` | 1 or 0 (0 if not given): 1 gives a corinthian capital Ionic scrolls over its leaves. |
+| `pedestal` | 1 or 0 (0 if not given): 1 stands it on a pedestal a third of the column's height. |
+| `entablature` | 1 or 0 (0 if not given): 1 lays architrave, frieze and cornice a quarter of its height over it, one beam across a whole row. |
+| `shafts` | 4 to 8 (4 if not given): a clustered pier's shafts round its core, 4 or 8 (8 from 24 across). |
+| `count` | 1 to 16 (1 if not given): how many pillars stand in a row along x, the row's middle at the point. |
+| `spacing` | 0.5 to 6 (2.25 if not given): the clear space between two of them, in diameters (2.25 is Vitruvius's). |
+<!-- end of rows -->
 
 ```json
 {
@@ -653,28 +661,29 @@ The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts; rails are the ones across, so its height
 is the space between two rails.
 
+<!-- rows of glass -->
 | Value | Meaning |
 |---|---|
-| `width` | about how wide each pane is between two posts, 6 to 64 microbricks: along a box's length and breadth, an arch's depth, across a dome's panes, and round a circle's rings. The panes along a face, a band or round a dome are made alike, and as near this as a whole number of them allows. |
-| `height` | about how tall each pane is between two rails, 6 to 64: up a box's walls, along an arch's curve, and from one ring of a circle to the next. A dome's panes are as tall as they are wide, and take the width. |
-| `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
-| `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
-| `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
-| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass. `poles`, poles on grids at the bars' angles, is designed and not built yet: it is read, set to `blocks`, and `glass_set_because` says why |
-| `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
-| `kind` | `plain` (the usual: everything above) or `stained`: pieces of many colours with lead round each piece, in the plain form's frame and outline, cell for cell (see below) |
-| `subject` | stained glass's: `any` (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, coloured pieces where not), `floral` (a rose window) or `geometric` (coloured pieces) |
-| `piece` | about how large a piece of stained glass is, 4 to 32 microbricks: a box's square quarries, a round window's rings and spokes, the pieces a picture's large parts are cut into; three times as long round a curve |
-| `lead` | how wide the lead round each piece is, 1 to 3; across a greenhouse's curve at least 2 |
-| `colours` | how many of the stained colours coloured pieces are drawn from, 2 to 8 (a picture colours each part by what it is) |
-| `border` | how wide a picture's border of pieces is, 0 to 8 |
-| `seed` | which pattern of pieces or which picture, any whole number |
-| `pattern` | how `geometric` pieces are laid out: `random` or `striped` (stripes a `piece` wide, their colours in an order from the seed that uses every colour and never puts one on two stripes side by side; a dome's in rings by height). Where `subject` is `any`, a greenhouse or a band is striped and any other form random; the workspace tells it as `glass_pattern_used` |
-| `direction` | which way stripes run: `along` or `across` a band's curve; on a flat window `along` upright, `across` level, or `diagonal` at 45 degrees. A band asked for `diagonal` is striped `along`, and `glass_set_because` says why |
+| `width` | 6 to 64 (16 if not given): about how wide each pane is between the posts, in microbricks: along a box's length and breadth, an arch's depth, across a dome's panes and round a circle's rings; the panes along a face, a band or a dome are made alike and as near the asked size as a whole number of them allows. |
+| `height` | 6 to 64 (16 if not given): about how tall each pane is between the rails: up a box's walls, along an arch's curve, from ring to ring of a circle. |
+| `post` | 1 to 4 (2 if not given): how wide the upright bars are: a box's posts, an arch's ribs, a dome's bars, a circle's spokes; a bar at an angle to the grid is 2 at the least, and a circle's spokes along its axes are a whole number of cells wide (odd about a cell's middle). |
+| `rail` | 1 to 4 (2 if not given): how wide the bars across are: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim. |
+| `corners` | 3 to 8 (6 if not given): read for a sphere only, the most corners a dome's windows have: 3 (triangles), 5 (pentagons, the dodecahedron), 6 (hexagons with twelve pentagons among them) or 8 (octagons with small squares between them); 4 and 7 are refused. |
+| `frame` | `blocks` if not given: `blocks`, the form's own microbricks, each cell whole frame or whole glass (a sphere is cubes alone, and an arch's curved faces and a circle's outline keep ramps and wedges), or `poles`, poles on grids at the bars' angles, designed and not yet built: set to `blocks`, and `glass_set_because` says why. |
+| `floor` | 1 or 0 (0 if not given): read for a glass box only: 1 makes its bottom face solid frame, to stand on; 0 glazes all six faces. |
+| `kind` | `plain` if not given: `plain`, all of the above, or `stained`: pieces of many colours with lead round each piece, in the same frame and outline as plain glass, cell for cell. |
+| `subject` | `any` if not given: `any`, the rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `floral`, a rose window (in a tall window the flower at the head over its stem and leaves); or `geometric`, coloured pieces laid out as `pattern` says. |
+| `piece` | 4 to 32 (8 if not given): about how large a piece of stained glass is, in microbricks. |
+| `lead` | 1 to 3 (1 if not given): how wide the lead is (across a greenhouse's curve at least 2). |
+| `colours` | 2 to 8 (6 if not given): how many of the stained colours coloured pieces are drawn from (a picture colours its parts by what they are). |
+| `border` | 0 to 8 (2 if not given): how wide a picture's border of pieces is. |
+| `seed` | 1 if not given: which pattern or picture. |
+| `pattern` | `random` if not given: `random`, each piece its own colour, or `striped`, stripes a `piece` wide with lead between, their colours in an order drawn from the seed that uses every colour and never puts one colour on two stripes side by side (on a sphere or a dome its panes in rings by height); where `subject` is `any`, a greenhouse or a spline's band is striped and every other form random, and the workspace tells the pattern drawn as `glass_pattern_used`. |
+| `direction` | `along` if not given: which way stripes run: `along` or `across` a band's curve, or on a flat window `along` upright, `across` level or `diagonal` at 45 degrees (its slant from the seed); a band asked for `diagonal` is striped `along`, and `glass_set_because` says why. |
+<!-- end of rows -->
 
-Left out, the values are 16, 16, 2, 2, 6, `blocks`, 0, `plain`, `any`, 8,
-1, 6, 2, 1, `random` and `along`, so a line that stops at the floor is
-plain glass.
+A value left out is as its row says, so a line that stops at the floor
+is plain glass.
 
 Stained glass shows a picture on a flat face at least 24 microbricks
 across in its shorter direction: a filled circle, a filled arch, a
@@ -797,6 +806,23 @@ way through) and eight otherwise, the first being the floor and the last
 the way through. A maze whose corridors would be under 3 microbricks
 wide, or whose walls or hedge are more than may be built, is refused
 with the reason and what to change.
+
+Its values, in the order of the line:
+
+<!-- rows of maze -->
+| Value | Meaning |
+|---|---|
+| `kind` | `theta` if not given: `theta` (rings of corridors about a round room, the walls arcs and spokes) or `grid` (square cells about a square room). |
+| `rings` | 2 to 40 (6 if not given): how many rings, the room in the middle counted as the first; a grid has that many cells from its middle to its edge. |
+| `divisions` | 1 to 64 (4 if not given): how many cells the first ring of a theta maze is cut into. |
+| `grow` | 0 to 8 (0 if not given): how the number of cells grows outwards in a theta maze, 0 doubling it wherever the cells would otherwise be over twice as wide as a corridor, and any other number doubling it every that many rings (2 is what the old brickmaze generator did). |
+| `seed` | 1 if not given: any whole number, each a different maze. |
+| `entrance` | 0 to 359 (270 if not given): where on the rim the way in is, in degrees round from the x axis. |
+| `floor` | 0 to 8 (0 if not given): how thick a floor under the whole maze is, 0 for none. |
+| `solution` | 1 or 0 (0 if not given): 1 lays a strip a microbrick high along the ground from the way in to the room. |
+| `hedge` | 1 or 0 (0 if not given): 1 makes the walls hedge, grown as a `tree` form's hedge is, whose `tree` settings give its fullness, bend and extras (berries). |
+| `path` | 1 or 0 (0 if not given): hedge only: 1 fills the corridors between the hedges with stepping stones, one flat layer a microbrick thick at the hedges' foot (on the floor if there is one) and under no hedge, with the way through set into it. |
+<!-- end of rows -->
 
 A model from a file is the form `imported`, and its own settings are one
 line of text, `import`: `name,up,fitter,loose,colours,smooth`, of which

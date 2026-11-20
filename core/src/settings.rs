@@ -74,7 +74,7 @@ impl Field {
 /// (`old`, the values of the table's `Default` as a save writes them) and,
 /// where it differs, the value a new form starts with (`new`, its
 /// `usual`, "for {`new_is`}"), then its own sentence.
-pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String {
+pub fn mcp_lines(fields: &[&Field], old: &str, new: &str, new_is: &str) -> Vec<String> {
     let old: Vec<&str> = old.split(',').collect();
     let new: Vec<&str> = new.split(',').collect();
     let words = |w: &str, kind: Kind| if kind == Kind::Word { format!("`{w}`") } else { w.to_string() };
@@ -93,10 +93,10 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
         out.push(format!("{name}{range} ({unset} if not given{started}): {}.", f.mcp));
         k += if f.kind == Kind::Pair { 2 } else { 1 };
     }
-    out.join(" ")
+    out
 }
 
-/// [`mcp_text`] for a table whose start is its kind's (`settings!`'s `by`):
+/// [`mcp_lines`] for a table whose start is its kind's (`settings!`'s `by`):
 /// a value not given is the kind's start, from `kinds`, each kind's word
 /// and its line as it starts out. Where a quarter of the kinds or fewer
 /// start otherwise than `old` the sentence names them by value
@@ -104,7 +104,7 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
 /// the value is the kind's own, which the panel shows (a plant's count of
 /// fifty kinds would be a list longer than the sentence). The kind itself,
 /// a word each kind's line has as its own, is always given.
-pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) -> String {
+pub fn mcp_lines_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) -> Vec<String> {
     let old: Vec<&str> = old.split(',').collect();
     let lines: Vec<(&str, Vec<&str>)> = kinds.iter().map(|(word, line)| (*word, line.split(',').collect())).collect();
     let words = |w: &str, kind: Kind| if kind == Kind::Word { format!("`{w}`") } else { w.to_string() };
@@ -148,7 +148,7 @@ pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) 
         };
         out.push(format!("{}{range} ({unset}): {}.", f.name, f.mcp));
     }
-    out.join(" ")
+    out
 }
 
 /// A table's names in its save line's order, with commas between: each
@@ -247,9 +247,15 @@ macro_rules! settings {
             /// Each setting's facts, in the order a save writes them.
             pub const FIELDS: &'static [&'static $crate::settings::Field] = &[$(&Self::TABLE.$field),*];
 
-            /// MCP's sentences for its values (see [`crate::settings::mcp_text`]).
+            /// MCP's sentences for its values, one to a value (see
+            /// [`crate::settings::mcp_lines`]); docs/mcp.md's rows are made of them.
+            pub fn mcp_lines() -> Vec<String> {
+                $crate::settings::mcp_lines(Self::FIELDS, &$name::default().line(), &$name::usual().line(), $new_is)
+            }
+
+            /// The same as one paragraph, for MCP's tools list.
             pub fn mcp_text() -> String {
-                $crate::settings::mcp_text(Self::FIELDS, &$name::default().line(), &$name::usual().line(), $new_is)
+                Self::mcp_lines().join(" ")
             }
         }
     };
@@ -262,7 +268,7 @@ macro_rules! settings {
     // save line does not write (they have lines or words of their own),
     // each `name: Type = default [, clamp function];`. It writes `of(kind)`
     // in place of `usual()`, and `mcp_text` says which kinds start
-    // otherwise (see [`mcp_text_by_kind`]). The table's facts are the
+    // otherwise (see [`mcp_lines_by_kind`]). The table's facts are the
     // `@facts` arm's, which the arm above may share once it is free to
     // change.
     (
@@ -311,10 +317,15 @@ macro_rules! settings {
                 }
             }
 
-            /// MCP's sentences for its values (see [`crate::settings::mcp_text_by_kind`]).
-            pub fn mcp_text() -> String {
+            /// MCP's sentences for its values, one to a value (see [`crate::settings::mcp_lines_by_kind`]).
+            pub fn mcp_lines() -> Vec<String> {
                 let kinds: Vec<(&str, String)> = $kinds.iter().map(|(kind, word)| (*word, $name::of(*kind).line())).collect();
-                $crate::settings::mcp_text_by_kind(Self::FIELDS, &$name::default().line(), &kinds)
+                $crate::settings::mcp_lines_by_kind(Self::FIELDS, &$name::default().line(), &kinds)
+            }
+
+            /// The same as one paragraph, for MCP's tools list.
+            pub fn mcp_text() -> String {
+                Self::mcp_lines().join(" ")
             }
         }
 
