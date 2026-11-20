@@ -79,9 +79,9 @@ fn main() {
         let sets: Vec<Vec<Rgba>> = if style == "maze" { brickloft_editor::paint::maze_palettes(brickloft_editor::paint::maze_texture(&spec)) } else { brickloft_editor::paint::palettes(style) };
         Some(sets[parts.next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0).min(sets.len() - 1)].clone())
     });
-    // (a mesh's own colours, where it has them; a glazed form's, glass's own, so that its panes are seen through)
+    // (a mesh's own colours, where it has them; a glazed form's, its kind of glass's own, plain or stained, so that its panes are seen through)
     let glazed = brickloft_core::glass::glazed(&spec);
-    let own = own.or_else(|| brickloft_editor::import::paint_of(&spec).map(|paint| paint.colours)).or_else(|| glazed.then(|| brickloft_editor::paint::palette("glass")));
+    let own = own.or_else(|| brickloft_editor::import::paint_of(&spec).map(|paint| paint.colours)).or_else(|| glazed.then(|| brickloft_editor::paint::palette(brickloft_editor::paint::glass_texture(&spec))));
     let shades = own.unwrap_or_else(|| brickloft_editor::paint::all_opaque(&SHADES[..colours]));
     // `paint:MODE:#rrggbbaa,#rrggbbaa[:x|y|z]`: the form coloured as the
     // editor colours it, `blend`, `stripes` or `pattern`, in the colours

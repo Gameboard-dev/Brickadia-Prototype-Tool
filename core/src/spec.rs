@@ -30,8 +30,9 @@ pub use legs::{refused as legs_refused, Legs, LEAST_COLUMN, MOST_PLINTH};
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
 /// `pillar::settle` and `legs::settle`), or a bench's bevelled cushions
-/// flat where ramps are turned off (`furniture::settle`); `None` where
-/// nothing changed.
+/// flat where ramps are turned off (`furniture::settle`), or a stained
+/// form's picture where none can be drawn, or a spline's glass where it
+/// cannot be glazed (`glass::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
 /// never shows an order its bricks are not.
 pub fn settle_orders(spec: &mut Spec) -> Option<String> {
@@ -41,6 +42,8 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
         Form::Furniture => crate::furniture::settle(&mut spec.furniture, spec.wedges),
         _ => None,
     }
+    // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)
+    .or_else(|| crate::glass::settle(spec))
 }
 
 // Why a form could not be built, as an enum that automatic brick size can
@@ -1686,6 +1689,13 @@ impl Probe {
 /// `patched`. Added points were removed from every form but a lawn's
 /// ground, which is built by the plant code: they gave bad results on the
 /// sphere and the rest.)
+/// A form's solid alone, on one thread: for what needs only its outline,
+/// such as how large a stained window's face is (`glass::settle`), without
+/// building it.
+pub(crate) fn solid_of(spec: &Spec) -> Result<Solid, BuildError> {
+    solid(spec, Threads::ONE).map(|(solid, _)| solid)
+}
+
 fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     // (how many points a form needs is one of its facts; each arm asks for them before anything else it does)
     let needs = spec.form.facts().points;

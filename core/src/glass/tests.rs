@@ -172,7 +172,7 @@ fn panes_are_within_the_limits() {
     for bar in LEAST_FRAME..=MOST_FRAME {
         for pane in [LEAST_PANE, 10, 16, 33, MOST_PANE] {
             for len in 2 * bar + 1..400 {
-                let starts = bars(len, bar, pane).unwrap();
+                let starts = bars(len, bar, pane, LEAST_PANE).unwrap();
                 let widths: Vec<i32> = starts.windows(2).map(|w| w[1] - w[0] - bar).collect();
                 assert_eq!((starts[0], starts[starts.len() - 1] + bar), (0, len));
                 if len >= LEAST_PANE + 2 * bar {
@@ -182,7 +182,7 @@ fn panes_are_within_the_limits() {
                 let back: Vec<i32> = starts.iter().rev().map(|s| len - bar - s).collect();
                 assert_eq!(starts, back, "len {len}, bar {bar}, pane {pane}");
             }
-            assert!(bars(2 * bar, bar, pane).is_none());
+            assert!(bars(2 * bar, bar, pane, LEAST_PANE).is_none());
         }
     }
 }
@@ -203,7 +203,7 @@ fn a_window_has_panes_and_bars_of_the_sizes_asked() {
     assert!(wide.iter().all(|w| (9..=12).contains(w)), "{wide:?}");
     assert_eq!(tall, [19], "{tall:?}");
     // the bars across x are 3 wide: every column of frame along x is a multiple of... a post or the rim
-    let posts = barred(61, 3, 10);
+    let posts = barred(61, 3, 10, LEAST_PANE);
     assert_eq!(posts.iter().filter(|b| **b).count() % 3, 0);
 }
 
@@ -516,7 +516,7 @@ fn glazing_is_the_same_every_time_and_on_any_number_of_threads() {
 /// Glass changes nothing on a form that does not take it.
 #[test]
 fn glass_on_another_form_changes_nothing() {
-    let band = Spec { form: Form::Spline, points: vec![DVec3::new(-10.5, 0.5, 0.5), DVec3::new(0.5, 6.5, 0.5), DVec3::new(10.5, 0.5, 0.5)], thick: 3.0, ..Spec::default() };
+    let band = Spec { form: Form::Revolve, points: vec![DVec3::new(0.5, 0.5, 0.5), DVec3::new(6.5, 0.5, 6.5), DVec3::new(3.5, 0.5, 12.5)], thick: 3.0, ..Spec::default() };
     let plain = build_with(&band, true, Threads::ONE).unwrap();
     let glassy = build_with(&Spec { glass: Some(Glass::USUAL), ..band }, true, Threads::ONE).unwrap();
     assert_eq!((plain.bricks, plain.shades), (glassy.bricks, glassy.shades));
@@ -525,12 +525,16 @@ fn glass_on_another_form_changes_nothing() {
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
         let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8)), "{text}");
+        let kind = if glass.stained() { "stained" } else { "plain" };
+        let subject = SUBJECTS.iter().find(|w| w.0 == glass.subject).unwrap().1;
+        let pattern = PATTERNS.iter().find(|w| w.0 == glass.pattern).unwrap().1;
+        let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
@@ -538,7 +542,7 @@ fn glass_is_saved_and_read_back() {
     assert_eq!(parse_spec("glass = none").unwrap().glass, None);
     // left out, a value is as glass starts out; past its range, it is held to it
     assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false }));
+    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }));
     assert_eq!(parse_spec("glass = 16,16,2,2,9,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
     assert_eq!(parse_spec("glass = 16,16,2,2,6,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::USUAL }));
     // corners of 4 and 7, which the slider no longer offers, are refused, and the message says what may be
@@ -720,4 +724,536 @@ fn a_sphere_without_glass_is_unchanged() {
         }
     }
     assert_eq!(got.as_slice(), pinned.as_slice());
+}
+
+/// An arched window: a round arch 41 across on legs to the ground, filled and glazed, 3 deep.
+fn arched() -> Spec {
+    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// Plain glass is built as it was before stained glass was added as a
+/// second kind of glass (2026-11-19): the user asked for Plain to stay
+/// exactly as built. Pinned by count and digest from the build of commit
+/// 3e7042d, on every glazed form: domes of hexagons and octagons, a whole
+/// sphere, a greenhouse, a glass room, a box glazed as one window, a round
+/// window, a glass cube and an arched window.
+///
+/// The arched window was pinned again on purpose when its stray glass was
+/// fixed: cells just past its band's outer face, which no bar covered, had
+/// been glass, thin sloped pieces on top of the frame. The rest are those
+/// of commit 3e7042d still.
+#[test]
+fn plain_glass_is_unchanged() {
+    let pinned = [
+        ("dome", 2573, 0xaa971ef73fc6c56e),
+        ("octagon dome", 2838, 0x18ca185d80e050d2),
+        ("sphere", 3841, 0xff48bb98cc09e66b),
+        ("greenhouse", 525, 0x7152838a664f85ee),
+        ("room", 51, 0xc02b658d31f44663),
+        ("window", 23, 0x7035bac94245e246),
+        ("round window", 215, 0x5ad80393c73f269),
+        ("glass cube", 18, 0x10fc79cb093247f),
+        // (re-pinned on purpose, 2026-11-19: plain glass had thin sloped pieces of glass on top of an arched window's band, and they are frame now; see `no_glass_lies_outside_a_glazed_arch`)
+        ("arched window", 76, 0x3403c0c9f264d8d7),
+    ];
+    let mut got = Vec::new();
+    for (name, spec) in [("dome", dome(6)), ("octagon dome", dome(8)), ("sphere", ball(5)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose()), ("glass cube", glass_cube()), ("arched window", arched())] {
+        let built = glazed(spec);
+        got.push((name, built.bricks.len(), digest(&built)));
+    }
+    assert_eq!(got.as_slice(), pinned.as_slice());
+}
+
+/// The same form's glass made stained, with `subject` and the usual
+/// stained settings otherwise.
+fn stained(spec: Spec, subject: Subject) -> Spec {
+    let glass = spec.glass.unwrap_or(Glass::USUAL);
+    Spec { glass: Some(Glass { kind: Kind::Stained, subject, ..glass }), ..spec }
+}
+
+/// A spline lying flat across y, through five points: a curved band 4
+/// thick and 20 deep, glazed.
+fn spline_band() -> Spec {
+    Spec { form: Form::Spline, points: vec![DVec3::new(-30.5, 0.5, 0.5), DVec3::new(-15.5, 0.5, 18.5), DVec3::new(0.5, 0.5, 24.5), DVec3::new(15.5, 0.5, 18.5), DVec3::new(30.5, 0.5, 0.5)], thick: 4.0, depth: 20, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// A closed spline lying flat across y, filled: a window of its outline,
+/// about 50 across and 40 tall.
+fn spline_window() -> Spec {
+    Spec { form: Form::Spline, points: vec![DVec3::new(-25.5, 0.5, 0.5), DVec3::new(25.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 30.5), DVec3::new(0.5, 0.5, 40.5), DVec3::new(-20.5, 0.5, 30.5)], closed: true, fill: true, thick: 2.0, depth: 3, glass: Some(Glass::USUAL), ..Spec::default() }
+}
+
+/// The cells of a glazed form as `glass::lay` leaves them, before they are
+/// joined into bricks, at the depth the build holds it to.
+fn laid(spec: &Spec) -> Laid {
+    let spec = Spec { depth: depth(spec), ..spec.snapped() };
+    let solid = crate::spec::solid_of(&spec).unwrap();
+    lay(&spec, &solid, Threads::ONE).expect("glazed")
+}
+
+/// Every form stained glass is offered on, at a size that takes a picture
+/// where it can, and the subjects to try on each.
+fn offered() -> Vec<(&'static str, Spec, Vec<Subject>)> {
+    let pictures = vec![Subject::Geometric, Subject::Floral];
+    vec![
+        ("dome", dome(6), vec![Subject::Geometric]),
+        ("octagon sphere", ball(8), vec![Subject::Geometric]),
+        ("greenhouse", greenhouse(), vec![Subject::Geometric]),
+        ("glass room", room(), pictures.clone()),
+        ("glass cube", glass_cube(), pictures.clone()),
+        ("box glazed as one window", window(), pictures.clone()),
+        ("round window", rose(), pictures.clone()),
+        ("round window of radius 12", Spec { radius: 12.0, ..rose() }, pictures.clone()),
+        ("ring", Spec { fill: false, thick: 6.0, ..rose() }, vec![Subject::Geometric]),
+        ("arched window", arched(), pictures.clone()),
+        ("spline band", spline_band(), vec![Subject::Geometric]),
+        ("spline window", spline_window(), pictures),
+        // stripes, every way they run on each kind of face
+        ("greenhouse striped along", striped(greenhouse(), Direction::Along), vec![Subject::Geometric]),
+        ("greenhouse striped across", striped(greenhouse(), Direction::Across), vec![Subject::Geometric]),
+        ("spline band striped across", striped(spline_band(), Direction::Across), vec![Subject::Geometric]),
+        ("round window striped upright", striped(rose(), Direction::Along), vec![Subject::Geometric]),
+        ("round window striped diagonally", striped(rose(), Direction::Diagonal), vec![Subject::Geometric]),
+        ("arched window striped level", striped(arched(), Direction::Across), vec![Subject::Geometric]),
+        ("glass room striped diagonally", striped(room(), Direction::Diagonal), vec![Subject::Geometric]),
+        ("dome in rings", striped(dome(6), Direction::Along), vec![Subject::Geometric]),
+    ]
+}
+
+/// The same form with its glass's pieces in stripes running `direction`.
+fn striped(spec: Spec, direction: Direction) -> Spec {
+    let glass = spec.glass.unwrap_or(Glass::USUAL);
+    Spec { glass: Some(Glass { pattern: Pattern::Striped, direction, ..glass }), ..spec }
+}
+
+/// Stained glass keeps the plain form's outline and shapes (the user,
+/// 2026-11-19: "textures shouldn't significantly alter form topology or
+/// shape"). Laid cell by cell, a stained form and the plain one have the
+/// same box, and differ only where a cell is lead or frame in one and glass
+/// in the other: a cell that is frame in both, or glass in both, has the
+/// same shape in both, and a cell built in one alone is frame there, which
+/// stands proud of a pane where the other has glass. A window's outline,
+/// its sloped cells, is the plain window's in every slice of its depth. On
+/// a dome they are the same cells, frame for frame and pane for pane.
+#[test]
+fn stained_glass_keeps_the_plain_forms_outline_and_shapes() {
+    for (name, spec, subjects) in offered() {
+        let plain = laid(&spec);
+        for subject in subjects {
+            let spec = stained(spec.clone(), subject);
+            let coloured = laid(&spec);
+            assert_eq!((plain.min, plain.n), (coloured.min, coloured.n), "{name}, {subject:?}: another box");
+            let mut glass = 0;
+            let band = matches!(spec.form, Form::Arch(_) | Form::Spline) && !spec.fill;
+            for i in 0..plain.shape.len() {
+                let (a, b) = (plain.shape[i], coloured.shape[i]);
+                let (frame_a, frame_b) = (plain.part[i] == FRAME, coloured.part[i] == FRAME);
+                glass += (b != 0 && !frame_b) as usize;
+                if a != 0 && b != 0 && frame_a == frame_b {
+                    assert_eq!(a, b, "{name}, {subject:?}: cell {i} is shaped otherwise");
+                } else if a != 0 && b == 0 {
+                    assert!(frame_a, "{name}, {subject:?}: cell {i} is glass in plain glass and gone in stained");
+                } else if a == 0 && b != 0 {
+                    assert!(frame_b, "{name}, {subject:?}: cell {i} is glass in stained glass and empty in plain");
+                }
+                if spec.form == Form::Sphere {
+                    assert_eq!((a, frame_a), (b, frame_b), "{name}: the stained dome's cell {i} is not the plain dome's");
+                }
+                // (a window's outline, its sloped cells, is the plain window's in every slice of its depth: a band's curved faces are its frame's or its pane's, which the colours choose between)
+                if a != 0 && a != CUBE && !band {
+                    assert_eq!(a, b, "{name}, {subject:?}: the outline's cell {i} is changed");
+                }
+            }
+            assert!(glass > 0, "{name}, {subject:?}: no glass");
+        }
+    }
+}
+
+/// Lead runs round every colour, as in real stained glass: no two cells of
+/// glass side by side are of different colours, on every offered form and
+/// subject, but where one of them is a ramp stretched over a gentle slope;
+/// and a stained form has glass of two colours at the least, and a picture
+/// of four.
+///
+/// Shape first, a ramp stretched as plain glass stretches it is one colour,
+/// its middle cell's, so on a gentle slope a lead line it crosses loses its
+/// cells there and two colours touch. That is the price of keeping the
+/// plain form's ramps (see `Laid::finish`); the lead is not thickened to
+/// hide it. Run with `--nocapture`, the test says how often it happens.
+#[test]
+fn lead_runs_round_every_colour() {
+    for (name, spec, subjects) in offered() {
+        for subject in subjects {
+            let built = glazed(stained(spec.clone(), subject));
+            let at = parts(&built);
+            // (the cells of the ramps stretched over a slope, each of which takes one colour over its whole run: shape first)
+            let stretched: HashSet<[i32; 3]> = built.bricks.iter().filter(|b| crate::shapes::shape_info(b.mask).is_some_and(|i| i.kind == crate::shapes::Kind::Ramp && (0..3).any(|k| k != i.axis as usize && b.ext[k] > 1))).flat_map(|b| b.cells()).collect();
+            let mut colours = HashSet::new();
+            let (mut faces, mut touching) = (0, 0);
+            for (c, &shade) in at.iter().filter(|(_, s)| **s != FRAME) {
+                colours.insert(shade);
+                for k in 0..3 {
+                    let mut n = *c;
+                    n[k] += 1;
+                    if let Some(&other) = at.get(&n).filter(|o| **o != FRAME) {
+                        faces += 1;
+                        if other != shade {
+                            touching += 1;
+                            assert!(stretched.contains(c) || stretched.contains(&n), "{name}, {subject:?}: glass of colours {shade} and {other} meet at {c:?} with no lead between, and neither is a stretched ramp");
+                        }
+                    }
+                }
+            }
+            if touching > 0 {
+                println!("{name}, {subject:?}: {touching} of {faces} faces between two cells of glass are of two colours, each at a stretched ramp");
+            }
+            // (a picture in several; coloured pieces in two at the least, as a narrow ring's one band of pieces is, in two colours in turn)
+            let least = if subject == Subject::Geometric { 2 } else { 4 };
+            assert!(colours.len() >= least, "{name}, {subject:?}: only the colours {colours:?}");
+        }
+    }
+}
+
+/// A box's faces are glazed in square pieces in a lead grid, quarries, and
+/// not an irregular mosaic (the user, 2026-11-19): on a stained glass box
+/// in coloured pieces, every patch of glass of one colour on a face is a
+/// filled rectangle, and as near square as the face's length allows, its
+/// sides within two of each other.
+#[test]
+fn a_stained_box_is_glazed_in_square_quarries() {
+    for (name, spec) in [("glass cube", glass_cube()), ("glass room", room())] {
+        let built = glazed(stained(spec, Subject::Geometric));
+        let at = parts(&built);
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        let mut seen = HashSet::new();
+        let mut quarries = 0;
+        for (&c, &shade) in at.iter().filter(|(_, s)| **s != FRAME) {
+            if seen.contains(&c) {
+                continue;
+            }
+            // (the face a glass cell is in is the one it is nearest; on it, the two axes across)
+            let k = (0..3).min_by_key(|&k| (c[k] - lo[k]).min(hi[k] - 1 - c[k])).unwrap();
+            let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+            // the patch: glass of this colour joined across the face, in this cell's layer
+            let mut patch = vec![c];
+            let mut stack = vec![c];
+            seen.insert(c);
+            while let Some(p) = stack.pop() {
+                for (axis, d) in [(a, 1), (a, -1), (b, 1), (b, -1)] {
+                    let mut n = p;
+                    n[axis] += d;
+                    if !seen.contains(&n) && at.get(&n) == Some(&shade) {
+                        seen.insert(n);
+                        patch.push(n);
+                        stack.push(n);
+                    }
+                }
+            }
+            let span = |axis: usize| patch.iter().map(|p| p[axis]).max().unwrap() - patch.iter().map(|p| p[axis]).min().unwrap() + 1;
+            let (wa, wb) = (span(a), span(b));
+            assert_eq!(patch.len() as i32, wa * wb, "{name}: a patch of glass at {c:?} is not a rectangle");
+            assert!((wa - wb).abs() <= 2, "{name}: a quarry at {c:?} is {wa} by {wb}");
+            quarries += 1;
+        }
+        assert!(quarries >= 12, "{name}: {quarries} quarries");
+    }
+}
+
+/// Round a curve the colour changes less often than along the straight
+/// depth (the user, 2026-11-19: colour changes are kept from running across
+/// a curve, "to maintain curvature"): on a stained greenhouse, walking the
+/// glass round the arch meets under half the changes of colour per
+/// microbrick that walking it along the depth does.
+#[test]
+fn a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth() {
+    let built = glazed(stained(greenhouse(), Subject::Geometric));
+    let at = parts(&built);
+    // (changes of colour from each glass cell to the next of a line of them, in order)
+    let changes = |line: &Vec<(f64, u8)>| {
+        let mut line = line.clone();
+        line.sort_by(|p, q| p.0.total_cmp(&q.0));
+        line.windows(2).filter(|w| w[0].1 != w[1].1).count()
+    };
+    let mut along: HashMap<(i32, i32), Vec<(f64, u8)>> = HashMap::new();
+    let mut round: HashMap<i32, Vec<(f64, u8)>> = HashMap::new();
+    for (c, s) in at.iter().filter(|(_, s)| **s != FRAME) {
+        along.entry((c[0], c[2])).or_default().push((c[1] as f64, *s));
+        // (round the arch: by the angle about the middle of its feet, which stand at a height of 0.5)
+        round.entry(c[1]).or_default().push(((c[2] as f64).atan2(c[0] as f64 + 0.5), *s));
+    }
+    let (depth, arc) = (60.0, std::f64::consts::PI * 20.5);
+    let along_rate = along.values().map(changes).sum::<usize>() as f64 / (along.len() as f64 * depth);
+    let round_rate = round.values().map(changes).sum::<usize>() as f64 / (round.len() as f64 * arc);
+    assert!(along_rate > 0.0 && round_rate > 0.0, "{along_rate} {round_rate}");
+    assert!(round_rate * 2.0 < along_rate, "round the curve {round_rate:.3} a microbrick, along the depth {along_rate:.3}");
+}
+
+/// A picture asked for where none can be drawn falls back to coloured
+/// pieces, and the fallback sets the Subject to Geometric and says what
+/// was built and why (the user's rule, 2026-11-19); a spline that cannot
+/// be glazed has its glass taken off and says so. Where the picture can be
+/// drawn, or Any is asked, nothing is said and nothing is changed.
+#[test]
+fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
+    let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Floral);
+    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve"), ("ring", stained(Spec { fill: false, thick: 6.0, ..rose() }, Subject::Floral), "ring")] {
+        let mut settled = spec.clone();
+        let note = settle(&mut settled).unwrap_or_else(|| panic!("{name}: nothing said"));
+        assert!(note.contains(says) && note.contains("Geometric"), "{name}: {note}");
+        assert_eq!(settled.glass.map(|g| g.subject), Some(Subject::Geometric), "{name}");
+        // (and settled once, it is built as it says and says nothing more)
+        assert_eq!(settle(&mut settled.clone()), None, "{name}");
+        assert_eq!(subject_used(&settled), Some(Subject::Geometric), "{name}");
+    }
+    for (name, spec) in [("round window", stained(rose(), Subject::Floral)), ("arched window", stained(arched(), Subject::Floral)), ("small round window, any", stained(Spec { radius: 8.0, ..rose() }, Subject::Any)), ("plain", Spec { radius: 8.0, ..rose() })] {
+        let mut settled = spec.clone();
+        assert_eq!(settle(&mut settled), None, "{name}");
+        assert_eq!(settled.glass, spec.glass, "{name}");
+    }
+    // a round window of radius 12 is just large enough for a picture
+    assert_eq!(subject_used(&stained(Spec { radius: 12.0, ..rose() }, Subject::Floral)), Some(Subject::Floral));
+    // a spline out of its plane, or a round tube, cannot be glazed
+    let mut tilted = spline_band();
+    tilted.points[2].y += 3.0;
+    for (name, mut spec) in [("tilted spline", tilted), ("spline tube", Spec { tube: true, ..spline_band() })] {
+        let note = settle(&mut spec).unwrap_or_else(|| panic!("{name}: nothing said"));
+        assert!(note.contains("without glass") && note.contains("none"), "{name}: {note}");
+        assert_eq!(spec.glass, None, "{name}");
+    }
+}
+
+/// A save made before stained glass, its glass line ending at the floor,
+/// opens as plain glass, as it was built; and a stained form's settings are
+/// read back from their places.
+#[test]
+fn an_older_save_opens_as_plain_glass() {
+    use crate::report::parse_spec;
+    for old in ["glass = 16,16,2,2,6,blocks,0", "glass = 20,12,1,3,8,poles,1", "glass = 24"] {
+        let glass = parse_spec(old).unwrap().glass.unwrap();
+        assert_eq!((glass.kind, glass.subject, glass.piece, glass.lead, glass.colours, glass.border, glass.seed), (Kind::Plain, Subject::Any, 8, 1, 6, 2, 1), "{old}");
+    }
+    let read = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,floral,10,2,5,3,99").unwrap().glass.unwrap();
+    assert_eq!((read.kind, read.subject, read.piece, read.lead, read.colours, read.border, read.seed), (Kind::Stained, Subject::Floral, 10, 2, 5, 3, 99));
+    let striped = parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,striped,across").unwrap().glass.unwrap();
+    assert_eq!((striped.subject, striped.pattern, striped.direction), (Subject::Geometric, Pattern::Striped, Direction::Across));
+    assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,stained,geometric,10,2,5,3,99,plaid").is_err());
+    assert!(parse_spec("glass = 16,16,2,2,6,blocks,0,coloured").is_err() && parse_spec("glass = 16,16,2,2,6,blocks,0,stained,saint").is_err());
+}
+
+/// A spline lying flat is glazed: its band as a greenhouse, with frame and
+/// glass, and its filled outline as a window, its pane at the middle of its
+/// depth; and a large enough outline takes a picture when stained.
+#[test]
+fn a_flat_spline_is_glazed() {
+    for (name, spec) in [("band", spline_band()), ("outline", spline_window())] {
+        let built = glazed(spec.clone());
+        let panes = built.shades.iter().filter(|s| **s == PANE).count();
+        assert!(panes > 0 && panes < built.bricks.len(), "{name}: {panes} panes of {}", built.bricks.len());
+    }
+    let window = glazed(spline_window());
+    let at = parts(&window);
+    assert!(at.iter().filter(|(_, s)| **s == PANE).all(|(c, _)| c[1] == 0), "the outline's pane is off the middle of its depth");
+    assert_eq!(subject_used(&stained(spline_window(), Subject::Floral)), Some(Subject::Floral));
+}
+
+/// A stained dome is the plain dome's frame and panes with each pane one
+/// colour (the user, 2026-11-19: "the exact same algorithm as the glass but
+/// would be coloured"), cell for cell (see
+/// `stained_glass_keeps_the_plain_forms_outline_and_shapes`), in several
+/// colours, and with no picture.
+#[test]
+fn a_stained_domes_panes_are_each_one_colour() {
+    let built = glazed(stained(dome(6), Subject::Any));
+    let colours: HashSet<u8> = built.shades.iter().filter(|s| **s != FRAME).copied().collect();
+    assert!(colours.len() >= 4, "{colours:?}");
+    assert_eq!(subject_used(&stained(dome(6), Subject::Any)), Some(Subject::Geometric));
+}
+
+/// No glass and no lead lies outside a glazed arch (the user, 2026-11-19:
+/// "Some thin glass pieces are placed outside the arch, on top"). Every
+/// arch type, three sizes, bands 2, 4 and 6 thick, with and without legs
+/// and filled or not, plain and stained: every cell of the glazed arch is
+/// one of the plain arch's own cells (its band and, filled, what the band
+/// encloses) or beside one, where two fitters may differ by a cell on a
+/// sloped face; and every cell of glass lies inside the glass's own part
+/// of the arch, by its middle: a window's opening, or a greenhouse's band
+/// (on whose curved faces a sloped cell's middle may lie a little out).
+/// Before the fix a window's cells just past the band's outer face, which
+/// no bar covered, were glass, a thin sloped piece on top of the frame.
+#[test]
+fn no_glass_lies_outside_a_glazed_arch() {
+    let kinds = [ArchType::Round, ArchType::Pointed, ArchType::Triangular, ArchType::Elliptical, ArchType::Catenary, ArchType::Conic];
+    let glasses = [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, ..Glass::USUAL }];
+    for kind in kinds {
+        for (half, rise) in [(20.5, None), (30.5, Some(12.0)), (12.5, Some(30.0))] {
+            for thick in [2.0, 4.0, 6.0] {
+                for (fill, legs) in [(false, false), (false, true), (true, true), (true, false)] {
+                    let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-half, 0.5, 30.5), DVec3::new(half, 0.5, 30.5)], rise, thick, depth: 12, fill, grain: 1, legs: legs.then(|| crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: None, ..Spec::default() };
+                    // the plain arch's own cells: its band, and what a filled one encloses
+                    let mut own = HashSet::new();
+                    for plain in [build_with(&spec, true, Threads::ONE).unwrap(), build_with(&Spec { fill: false, ..spec.clone() }, true, Threads::ONE).unwrap()] {
+                        own.extend(plain.bricks.iter().flat_map(|b| b.cells()));
+                    }
+                    for glass in glasses {
+                        let glazed_spec = Spec { glass: Some(glass), ..spec.clone() };
+                        let name = format!("{kind:?} {half} wide, rise {rise:?}, {thick} thick, filled {fill}, legs {legs}, {:?} {:?}", glass.kind, glass.subject);
+                        let glazed = build_with(&glazed_spec, true, Threads::ONE).unwrap();
+                        let snapped = Spec { depth: depth(&glazed_spec), ..glazed_spec.snapped() };
+                        let solid = crate::spec::solid_of(&snapped).unwrap();
+                        // (how far outside the glass's own part a place in the arch's plane is: a window's opening, inside its band, or a greenhouse's band, on whose own curved faces a sloped cell's middle may lie up to half a cell's diagonal out)
+                        let outside = |c: [i32; 3]| {
+                            let p = DVec2::new(c[0] as f64 + 0.5, c[2] as f64 + 0.5);
+                            match &solid {
+                                Solid::Flat { region: Region::Both(_, fill), .. } => fill.eval(p),
+                                Solid::Flat { region, .. } => region.eval(p) - CELL_REACH,
+                                _ => f64::NEG_INFINITY,
+                            }
+                        };
+                        for (b, &part) in glazed.bricks.iter().zip(&glazed.shades) {
+                            for c in b.cells() {
+                                let near = (-1..=1).any(|dx| (-1..=1).any(|dz| own.contains(&[c[0] + dx, c[1], c[2] + dz])));
+                                assert!(near, "{name}: a cell of part {part} at {c:?} is outside the arch");
+                                if part != FRAME {
+                                    assert!(outside(c) < 0.0, "{name}: glass at {c:?} lies {:.2} outside the arch's glass", outside(c));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Shape first (the user, 2026-11-19: "textures shouldn't significantly
+/// alter form topology or shape"): a stained form's finished bricks,
+/// stretched ramps and all, are the plain form's wherever the two kinds
+/// give the same cells the same part, frame or glass. A brick of either
+/// kind whose cells are all of one part in both kinds is the same brick in
+/// the other kind: the same shape, and for a sloped brick the same place
+/// and size across its slope, so a ramp stretched over three cells of a
+/// gentle slope in plain glass is that ramp in stained glass too. Only the
+/// colour may differ, and a ramp's length along its own prism (where ramps
+/// side by side are joined into one) and how cubes are joined, neither of
+/// which changes the form. Stretching a ramp only over cells of one colour,
+/// as was done first, broke a long ramp on a gentle slope into one-cell
+/// steps wherever a colour or a lead line crossed its run, and this test
+/// failed on that.
+///
+/// Where the parts differ, frame in one and glass in the other, the bricks
+/// differ by design: the frame is the wall's whole depth and the glass a
+/// sheet at its middle. A ramp over such a cell and its neighbours may
+/// then be stretched otherwise, and is not compared.
+#[test]
+fn a_stained_forms_ramps_are_the_plain_forms() {
+    // (each cell's part, frame or glass, and its brick's shape: the mask, and for a sloped brick its place and size along every axis but a ramp's prism; and the cells of its brick across its slope there)
+    let shapes = |built: &Built| {
+        let mut at = HashMap::new();
+        for (b, &part) in built.bricks.iter().zip(&built.shades) {
+            let prism = crate::shapes::shape_info(b.mask).filter(|i| i.kind == crate::shapes::Kind::Ramp).map(|i| i.axis as usize);
+            let across: Vec<(i32, i32)> = if b.mask == CUBE { Vec::new() } else { (0..3).filter(|k| Some(*k) != prism).map(|k| (b.min[k], b.ext[k])).collect() };
+            let cells: Vec<[i32; 3]> = b.cells().collect();
+            for c in &cells {
+                // (the brick's cells across its slope at this cell: a ramp's in the cell's own slice of its prism)
+                let slice: Vec<[i32; 3]> = cells.iter().filter(|d| prism.is_none_or(|k| d[k] == c[k])).copied().collect();
+                at.insert(*c, (part == FRAME, b.mask, across.clone(), slice));
+            }
+        }
+        at
+    };
+    for (name, spec, subjects) in offered() {
+        let plain = shapes(&glazed(spec.clone()));
+        for subject in subjects {
+            let coloured = shapes(&glazed(stained(spec.clone(), subject)));
+            // (whether a cell is of one part in both kinds)
+            let alike = |c: &[i32; 3]| plain.get(c).zip(coloured.get(c)).is_some_and(|(a, b)| a.0 == b.0);
+            let mut sloped = 0;
+            for (c, was) in &plain {
+                let Some(now) = coloured.get(c) else { continue };
+                if was.3.iter().chain(&now.3).all(alike) {
+                    assert_eq!((now.0, now.1, &now.2), (was.0, was.1, &was.2), "{name}, {subject:?}: the cell {c:?} is shaped otherwise in stained glass");
+                    sloped += (was.1 != CUBE) as usize;
+                }
+            }
+            assert!(sloped > 0 || matches!(spec.form, Form::Sphere | Form::Cube), "{name}, {subject:?}: no sloped cell compared");
+        }
+    }
+}
+
+/// Shape first, exactly: a stained greenhouse whose lead lies where a plain
+/// one's bars do (pieces 8 wide and 24 long round the curve, lead 2,
+/// against panes 8 by 24 and bars 2) is the plain greenhouse brick for
+/// brick, the same places, sizes and shapes in the same order; only the
+/// colours differ. It failed while a stained form's ramps were stretched
+/// only over cells of one colour: there a long ramp crossing a colour's
+/// edge was cut into one-cell steps.
+#[test]
+fn a_stained_greenhouse_is_the_plain_one_brick_for_brick() {
+    for (half, thick) in [(20.5, 4.0), (30.5, 6.0)] {
+        let spec = Spec { points: vec![DVec3::new(-half, 0.5, 0.5), DVec3::new(half, 0.5, 0.5)], thick, ..greenhouse() };
+        let plain = glazed(Spec { glass: Some(Glass { width: 8, height: 8 * stained::ALONG_CURVE, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
+        let coloured = glazed(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec });
+        let sorted = |built: &Built| {
+            let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
+            all.sort();
+            all
+        };
+        let (a, b) = (sorted(&plain), sorted(&coloured));
+        let missing = a.iter().filter(|x| b.binary_search(x).is_err()).count();
+        assert_eq!(a, b, "half {half}, thick {thick}: {missing} of the plain greenhouse's {} bricks are not in the stained one", a.len());
+        assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+    }
+}
+
+/// Stripes across a greenhouse's curve leave its bricks as a plain one's
+/// with its bars in the same places: lead a piece apart round the curve,
+/// and along the depth only at its two ends, is plain glass with panes a
+/// piece tall and wider than the depth, brick for brick; only the colours
+/// differ, and each stripe is one colour, never the colour of the next.
+#[test]
+fn a_greenhouse_striped_across_is_the_plain_one_brick_for_brick() {
+    let spec = greenhouse();
+    let plain = glazed(Spec { glass: Some(Glass { width: MOST_PANE, height: 8, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
+    let coloured = glazed(striped(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec }, Direction::Across));
+    let sorted = |built: &Built| {
+        let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(sorted(&plain), sorted(&coloured));
+    assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+}
+
+/// Diagonal stripes are for a flat window: asked for on a band, they are
+/// set to Along with a note (the user, 2026-11-19); on a flat window they
+/// stay. And a band asked for Any is striped along its curve, a dome in
+/// random pieces.
+#[test]
+fn diagonal_stripes_on_a_curve_fall_back_to_along() {
+    for spec in [greenhouse(), spline_band()] {
+        let mut asked = striped(stained(spec, Subject::Geometric), Direction::Diagonal);
+        let note = settle(&mut asked).expect("a note");
+        assert!(note.contains("Along") && note.contains("curve"), "{note}");
+        assert_eq!(asked.glass.map(|g| g.direction), Some(Direction::Along));
+        assert_eq!(settle(&mut asked.clone()), None);
+    }
+    let mut flat = striped(stained(rose(), Subject::Geometric), Direction::Diagonal);
+    assert_eq!(settle(&mut flat), None);
+    assert_eq!(flat.glass.map(|g| g.direction), Some(Direction::Diagonal));
+    assert_eq!(pattern_used(&stained(greenhouse(), Subject::Any)), Pattern::Striped);
+    assert_eq!(pattern_used(&stained(dome(6), Subject::Any)), Pattern::Random);
+    assert_eq!(pattern_used(&stained(rose(), Subject::Any)), Pattern::Random);
+}
+
+/// Striped, each stripe is one colour and the next another: on a flat
+/// window, walking across the stripes meets a new colour at each lead line,
+/// never the colour just left.
+#[test]
+fn neighbouring_stripes_are_never_one_colour() {
+    for direction in [Direction::Along, Direction::Across, Direction::Diagonal] {
+        let built = glazed(striped(stained(Spec { radius: 30.0, ..rose() }, Subject::Geometric), direction));
+        let colours: HashSet<u8> = built.shades.iter().filter(|s| **s != FRAME).copied().collect();
+        assert_eq!(colours.len(), Glass::USUAL.colours as usize, "{direction:?}: {colours:?}");
+    }
+    // (the order itself is tested in `stained::tests::stripes_use_every_colour_in_no_fixed_order`)
 }

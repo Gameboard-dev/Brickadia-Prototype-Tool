@@ -246,7 +246,7 @@ The settings Claude can give:
 | `furniture` | `[kind, seed, board, shelves, spacing, bay, plinth, back, moulding, books, count, choice, second, extra, shine, span, bevel]` says which piece a `furniture` form is; only the kind is needed (see below) |
 | `stones` | `[size, gap, uneven, seed]` lays a flat band, a filled outline or a cube as stepping stones; a `gap` of 0 fits the stones together; `none` for solid brick |
 | `mosaic` | `[style, size, bevel, border, seed]`, with `mortar, stagger, upright, uneven_along, uneven_across` and then `0, depth` after it or not, lays a form as a pattern of tiles; `none` for no pattern (see below) |
-| `glass` | `[width, height, post, rail, corners, frame, floor]` glazes a sphere, an arch, a cube or a circle with panes of the game's glass in a frame; `none` for none (see below) |
+| `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
@@ -610,16 +610,21 @@ stands on none. With `fill`, an arch on legs fills down to the floor;
 glazed, it is an arched window, and a glazed arch on plain piers is a
 greenhouse with glazed walls (see [features.md](features.md#an-arch-on-legs)).
 
-`glass` glazes a sphere, an arch, a cube or a circle: panes of the game's
-glass held in a frame, built as each kind of building is glazed (see
+`glass` glazes a sphere, an arch, a cube, a circle or a spline lying flat
+in one plane: panes of the game's glass held in a frame, built as each kind of building is glazed (see
 [features.md](features.md#glass)). A sphere, whole or cut to a dome or a
 segment, becomes a geodesic dome. An arch becomes a greenhouse, with ribs
 along its curve and purlins along its depth. A cube becomes a hollow
 glass box whatever its `fill`, each of its six faces a window grid of its
 own, or one window through its shortest length where it is too thin for
 that. A circle becomes a round window, with a rim, a boss, rings and
-spokes. Every other form takes no notice of it, and on these four it
-takes the place of `mosaic`, `stones` and `hedge`.
+spokes. A spline's band becomes a greenhouse along it, as an arch's does,
+and its filled outline a window of that outline, a rim with posts and
+rails across; a spline whose points do not lie in one plane along the
+grid, or a round tube, cannot be glazed, its glass is taken off, and the
+workspace says why as `glass_set_because`. Every other form takes no
+notice of it, and on these it takes the place of `mosaic`, `stones` and
+`hedge`.
 
 The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts; rails are the ones across, so its height
@@ -634,8 +639,36 @@ is the space between two rails.
 | `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
 | `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
 | `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
+| `kind` | `plain` (the usual: everything above) or `stained`: pieces of many colours with lead round each piece, in the plain form's frame and outline, cell for cell (see below) |
+| `subject` | stained glass's: `any` (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, coloured pieces where not), `floral` (a rose window) or `geometric` (coloured pieces) |
+| `piece` | about how large a piece of stained glass is, 4 to 32 microbricks: a box's square quarries, a round window's rings and spokes, the pieces a picture's large parts are cut into; three times as long round a curve |
+| `lead` | how wide the lead round each piece is, 1 to 3; across a greenhouse's curve at least 2 |
+| `colours` | how many of the stained colours coloured pieces are drawn from, 2 to 8 (a picture colours each part by what it is) |
+| `border` | how wide a picture's border of pieces is, 0 to 8 |
+| `seed` | which pattern of pieces or which picture, any whole number |
+| `pattern` | how `geometric` pieces are laid out: `random` or `striped` (stripes a `piece` wide, their colours in an order from the seed that uses every colour and never puts one on two stripes side by side; a dome's in rings by height). Where `subject` is `any`, a greenhouse or a band is striped and any other form random; the workspace tells it as `glass_pattern_used` |
+| `direction` | which way stripes run: `along` or `across` a band's curve; on a flat window `along` upright, `across` level, or `diagonal` at 45 degrees. A band asked for `diagonal` is striped `along`, and `glass_set_because` says why |
 
-Left out, the values are 16, 16, 2, 2, 6, `blocks` and 0.
+Left out, the values are 16, 16, 2, 2, 6, `blocks`, 0, `plain`, `any`, 8,
+1, 6, 2, 1, `random` and `along`, so a save or a call made before stained glass is plain
+glass.
+
+Stained glass shows a picture on a flat face at least 24 microbricks
+across in its shorter direction: a filled circle, a filled arch, a
+spline's filled outline, each face of a glass box (each its own). A
+smaller face is coloured pieces: a round window's rings and spokes, a
+box's square quarries, a grid of quarries in an arched window or an
+outline. A greenhouse or a spline's band has pieces three times as long
+round its curve as along its depth, so that the curve stays smooth, and
+a sphere or a dome keeps its plain geodesic frame with each pane one
+colour (there the first five values still lay the frame, and `piece`,
+`lead` and `border` are not read). A picture asked for where none can be
+drawn is set to `geometric`, and the workspace says what was built and
+why as `glass_set_because`; it tells the subject drawn as
+`glass_subject_used`. Stained glass comes in its own colours, the lead
+then eight glasses (a blue, a red, a green, a gold, a pale glass, a
+violet, a deep blue and a leaf green) at an alpha of `66`, which a change
+of `kind` brings as a change of texture does unless `colour` is given.
 
 How see-through the panes are is not a value of `glass` but the alpha of
 the glass colour, the second: glass comes in colours whose panes are
@@ -703,7 +736,7 @@ from the panel, and so does a form given one by `update_form`. The
 colours a form takes on becoming another form or being given another
 texture are decided in one place for the panel and both tools
 (`state::own_paint`): a plant, furniture, a maze or a mesh in its own;
-glass, a hedge, stones or a mosaic in the texture's; and a form that stops being
+glass (plain or stained, each its own), a hedge, stones or a mosaic in the texture's; and a form that stops being
 one of these, still in their colours, in the plain colour. A paint takes up to 32 colours; a pattern has eight numbered parts at most (a hedge maze sixteen, with its footpath's) and shares them among the colours given.
 
 A maze is the form `maze`, and its own settings are one line of text,

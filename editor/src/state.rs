@@ -463,11 +463,11 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
 }
 
 /// The texture a form that is not laid out is built in, as the name its
-/// colours go by: `glass` (a sphere's, an arch's, a box's or a circle's), `hedge` (an
-/// arch's alone), `stepping stones`, a mosaic's style, or `None` for plain
-/// brick.
-fn texture_of(form: Menu, spec: &Spec) -> Option<&'static str> {
-    brickloft_core::glass::glazed(spec).then_some("glass").or((spec.hedge && form == Menu::Arch).then_some("hedge")).or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
+/// colours go by: `glass` or `stained glass` (a sphere's, an arch's, a
+/// box's, a circle's or a spline's), `hedge` (an arch's alone), `stepping
+/// stones`, a mosaic's style, or `None` for plain brick.
+pub fn texture_of(form: Menu, spec: &Spec) -> Option<&'static str> {
+    brickloft_core::glass::glazed(spec).then(|| crate::paint::glass_texture(spec)).or((spec.hedge && form == Menu::Arch).then_some("hedge")).or(spec.stones.map(|_| "stepping stones")).or(spec.mosaic.map(|laid| brickloft_core::pattern::STYLES[laid.style.min(brickloft_core::pattern::STYLES.len() - 1)].name))
 }
 
 /// The colours a form takes on becoming what `now` is, from what it `was`
@@ -500,7 +500,8 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
         // (a mesh with no colours of its own is in the plain colour)
         Menu::Imported => (new_form || was.is_some_and(|was| (&was.import.name, was.import.colours) != (&now.import.name, now.import.colours))).then(|| usual_paint(form, now).unwrap_or_default()),
         Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => {
-            if newly(|s| brickloft_core::glass::glazed(s).then_some(0)) || newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
+            // (glass of another kind is a new texture: plain glass's two colours and stained glass's nine are for different parts)
+            if newly(|s| brickloft_core::glass::glazed(s).then(|| s.glass.is_some_and(|g| g.stained()) as usize)) || newly(|s| s.hedged().then_some(0)) || newly(|s| s.stones.map(|_| 0)) || newly(|s| s.mosaic.map(|laid| laid.style)) {
                 usual_paint(form, now)
             } else if paint.mode != crate::paint::Mode::Pattern {
                 None
@@ -818,8 +819,11 @@ pub struct State {
     /// `brickloft_core::spec::settle_orders`), and the width and order it
     /// was said for: shown while both are as they were, so that it does
     /// not vanish the frame after the setting changed, and goes once the
-    /// player changes either.
-    pub fallback: Option<(String, f64, Option<brickloft_core::pillar::Order>)>,
+    /// player changes either. A note of glass's (see
+    /// `brickloft_core::glass::settle`) carries [`State::glass_key`] as
+    /// well, and is shown while the form's size and its glass's kind and
+    /// subject are as they were.
+    pub fallback: Option<(String, f64, Option<brickloft_core::pillar::Order>, Option<String>)>,
     /// where the last report went, or why it could not be made
     pub report_note: String,
     /// A notice to be read, as its heading and its text: shown over the view
@@ -3566,10 +3570,32 @@ impl State {
     }
 
     /// The note of [`State::fallback`], while the width and the order are
-    /// still those it was said for.
+    /// still those it was said for; a note of glass's is
+    /// [`State::glass_note`].
     pub fn fallback_note(&self) -> Option<&str> {
         let (width, order) = self.order_and_width();
-        self.fallback.as_ref().filter(|(_, w, o)| *w == width && *o == order).map(|(note, ..)| note.as_str())
+        self.fallback.as_ref().filter(|(_, w, o, glass)| *w == width && *o == order && glass.is_none()).map(|(note, ..)| note.as_str())
+    }
+
+    /// Why the form's glass was set to what is built, where it could not be
+    /// built as chosen (see `brickloft_core::glass::settle`), while the
+    /// form's size and its glass's kind and subject are as they were when
+    /// it was said: a stained form's Subject set to Geometric on a face too
+    /// small for a picture keeps its note until the face or the subject
+    /// changes, and then it goes.
+    pub fn glass_note(&self) -> Option<&str> {
+        let key = self.glass_key();
+        self.fallback.as_ref().filter(|(.., glass)| glass.as_ref() == Some(&key)).map(|(note, ..)| note.as_str())
+    }
+
+    /// What a note of glass's was said for: whatever sizes a form's face
+    /// and whether it can be glazed (its points, its sizes, filled or a
+    /// tube), and its glass's kind and subject, written out. A few dozen
+    /// characters a frame, where measuring the face again would build the
+    /// form's outline.
+    pub fn glass_key(&self) -> String {
+        let s = &self.spec;
+        format!("{:?} {:?} {} {} {:?} {} {} {} {:?} {:?}", s.form, s.points, s.radius, s.stretch, s.rise, s.thick, s.depth, s.fill as u8 + 2 * s.tube as u8, s.legs.is_some(), s.glass.map(|g| (g.kind, g.subject)))
     }
 
     /// Set a pillar's order, or an arch's column, to the order it will be
@@ -3578,14 +3604,25 @@ impl State {
     /// is built, before it is.
     pub fn settle_orders(&mut self) {
         let mut full = self.full_spec();
+        let glass = full.glass;
         if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
             self.spec.pillar = full.pillar;
             self.spec.furniture = full.furniture;
+            self.spec.glass = full.glass;
             if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
                 legs.column = settled.column;
             }
             let (width, order) = self.order_and_width();
-            self.fallback = Some((note, width, order));
+            // (a note of glass's is kept with what it was said for: see `glass_note`)
+            let glassy = (full.glass != glass).then(|| self.glass_key());
+            // Its glass taken off (a spline that cannot be glazed), the form
+            // goes back to the plain colour, as one whose texture is taken
+            // off in the panel does, unless the colours are the player's own.
+            let glass_colours = ["glass", "stained glass"].iter().any(|t| crate::paint::palettes(t).iter().any(|set| self.paint.colours == *set));
+            if glass.is_some() && full.glass.is_none() && self.paint.mode == crate::paint::Mode::Pattern && glass_colours {
+                self.paint = crate::paint::Paint::default();
+            }
+            self.fallback = Some((note, width, order, glassy));
         }
     }
 
