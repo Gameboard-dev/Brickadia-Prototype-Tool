@@ -55,7 +55,7 @@ possible. Each says why, and where the code shows it. A rule marked
    into a second form. Why: an agent changing one form reads one form.
 10. **No source file grows past about 1,500 lines without being split by
     form or concern.** **Test:** `core/tests/layout.rs` holds each file
-    over 1,500 lines to a ceiling a little above its size on 2026-11-21;
+    over 1,500 lines to a ceiling a little above its size on 2026-11-20;
     one growing past it must be split, and a new file may not pass 1,500.
     Why: long files are what costs a new agent its context.
 11. **Other languages stay in their own files.** Shaders in

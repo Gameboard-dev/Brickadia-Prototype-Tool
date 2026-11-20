@@ -8,7 +8,7 @@ build, so the slowness is not an unoptimised build. Their rules for this work:
 performance is not given up for WebGPU compatibility, and there are two
 branches, one of them a Vulkan renderer.
 
-On 2026-11-21, with the step 0 numbers in hand, the user set the order:
+On 2026-11-20, with the step 0 numbers in hand, the user set the order:
 the code is cleaned up and consolidated first ([consolidation.md](consolidation.md)),
 and only then optimised. The Vulkan branch goes ahead, and the editor uses
 it wherever the graphics card supports it outside a browser, falling back

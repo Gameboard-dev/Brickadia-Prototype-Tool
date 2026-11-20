@@ -219,6 +219,25 @@ crate. A table walked at run time would need the struct's fields behind
 a trait object or an accessor per field, which is the code the macro
 removes and slower besides.
 
+### Build times
+
+Release builds of the editor, in seconds (`time_build.py` in the notes):
+"ours" is both crates from scratch with the dependencies built, "editor"
+and "core" an incremental build after touching one file of each.
+
+| Build | Full | Ours | Editor | Core |
+|---|---|---|---|---|
+| before (82926c1) | 111.0 | 56.9 | 27.8 | 48.8 |
+| after step 2 (9dbe336) | | 60.4 | 25.9 | 60.5 |
+| after step 3 (31a21c8) | 107.8 | 61.5 | 21.8 | 51.4 |
+| after step 3, again | | 47.7 | 19.8 | 48.7 |
+
+The runs differ by up to 13 seconds from one to the next on the same
+code (61.5 and 47.7), so the steps cost nothing measurable; the incremental
+editor build is a little quicker split. The run time is unchanged: the
+table's `Field`s are constants, and the panel's controls are the same
+widgets.
+
 ### What changed in the text
 
 The help is moved word for word from `help.json` into the table, and the
@@ -315,7 +334,7 @@ tests all pass unchanged before and after each step.
 
 ## Order
 
-The user decided on 2026-11-21 that this work comes before the
+The user decided on 2026-11-20 that this work comes before the
 optimisation of [rendering.md](rendering.md): the code is cleaned up and
 consolidated first, "to minimize the amount of effort needed to scan and
 update the codebase (eliminating repetition, etc., unless it results in

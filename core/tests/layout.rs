@@ -16,7 +16,7 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     }
 }
 
-/// The files over 1,500 lines on 2026-11-21, each held to a ceiling a
+/// The files over 1,500 lines on 2026-11-20, each held to a ceiling a
 /// little above its size then (rule 10): one that grows past its ceiling
 /// is split by form or concern, and taken off this list when it is.
 const LONG: [(&str, usize); 10] = [
