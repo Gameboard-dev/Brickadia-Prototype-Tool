@@ -38,7 +38,7 @@ const SIDES: std::ops::RangeInclusive<u32> = 64..=8192;
 
 /// What the program takes, said when it is given something else.
 pub const USAGE: &str = "\
-usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH]
+usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan]
 
   form        which form to open on, by its place in the menu counted from 0
   --claude    listen for Claude (MCP) from the start
@@ -48,7 +48,10 @@ usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH]
               Implies --claude, and a free port unless one is given. The
               port taken is printed as `brickloft mcp port N`
   --size WxH  the size to draw at, in pixels: a hidden editor's picture
-              (1280x800 unless given), or a window's inside";
+              (1280x800 unless given), or a window's inside
+  --renderer  draw with OpenGL (gl) or Vulkan (vulkan), for testing; chosen
+              by what the graphics card offers unless given. The panel says
+              which is in use, and why";
 
 /// How the editor is started.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,13 +66,15 @@ pub struct Launch {
     pub hidden: bool,
     /// the size it draws at, in pixels: `None` for a window as large as the screen
     pub size: Option<[u32; 2]>,
+    /// the renderer asked for, to test it: `None` to choose by what the card offers (see `render::choose`)
+    pub renderer: Option<crate::render::Kind>,
 }
 
 impl Default for Launch {
     /// As the program starts with nothing after its name, and as the
     /// browser page starts.
     fn default() -> Launch {
-        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None }
+        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None }
     }
 }
 
@@ -93,6 +98,10 @@ pub fn parse(args: &[String], port_from_env: Option<&str>) -> Result<Launch, Str
             "--hidden" => launch.hidden = true,
             "--port" => port = Some(port_of(&value()?).map_err(|why| format!("--port {why}"))?),
             "--size" => launch.size = Some(size_of(&value()?)?),
+            "--renderer" => {
+                let word = value()?;
+                launch.renderer = Some(crate::render::Kind::parse(&word).ok_or(format!("--renderer is gl or vulkan, not {word:?}"))?);
+            }
             unknown if unknown.starts_with('-') => return Err(format!("{unknown} is not an option this program has")),
             // The first number is the form, as it always was, and one past
             // the end of the menu opens on the cube. Any other word is left
@@ -181,6 +190,9 @@ mod tests {
         assert_eq!(launch("--claude --hidden --port 0 --size 320x200"), Launch { claude: true, hidden: true, port: 0, size: Some([320, 200]), ..Launch::default() });
         assert_eq!(launch("--hidden --port 7000").port, 7000);
         assert_eq!(parse(&words("--hidden"), Some("7001")).unwrap().port, 7001);
+        assert_eq!(launch("--renderer vulkan").renderer, Some(crate::render::Kind::Vulkan));
+        assert_eq!(launch("--renderer=gl").renderer, Some(crate::render::Kind::Gl));
+        assert!(parse(&words("--renderer dx12"), None).is_err());
         // a size without --hidden is the window's
         assert_eq!(launch("--size=800X600"), Launch { size: Some([800, 600]), ..Launch::default() });
         for refused in ["--size 10x10", "--size 9000x600", "--size 800", "--size x", "--size 800x600x2"] {

@@ -663,6 +663,8 @@ pub struct State {
     /// Asked by the build failure's popup to bring the setting above into
     /// view and put the cursor in it, the next time the panel is drawn.
     pub show_most_cells: bool,
+    /// Which renderer draws the view and why, for the panel (`render::Chosen::line`); empty until the window opens.
+    pub renderer_line: String,
     /// The build failure to be read, shown over the view until dismissed
     /// (see [`State::settle_failure`]).
     pub failure: Option<Failure>,
@@ -1148,6 +1150,7 @@ impl State {
             max_size: USUAL_MAX_SIZE,
             most_cells: brickloft_core::spec::USUAL_MOST_CELLS,
             show_most_cells: false,
+            renderer_line: String::new(),
             failure: None,
             failure_shown: None,
             failed: None,

@@ -1,0 +1,98 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+// The spike's bricks of the corner-mask looks other than the whole box
+// (see vulkan_spike.rs), built on the card from each look's faces.
+//
+// A look is the faces of editor/src/mesh.rs's `shape_mesh`: each a polygon
+// cut into triangles from its middle, so that the edge line can be drawn
+// from how near the rim a pixel is. Here a lane takes one face of one
+// brick, and emits it (its middle, its corners and a triangle for each
+// side) only if it looks towards the eye and, if it lies in a side of the
+// box, that side's visible-face bit is set. A face turned away is never
+// emitted, where the vertex path shades every corner of it first and lets
+// the rasteriser drop it after. A workgroup takes as many bricks as fit
+// (`perGroup`, worked out for each look so that its faces, corners and
+// triangles fit in one).
+
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 128, max_primitives = 96) out;
+
+struct Brick { vec3 at; uint colour; vec3 size; uint faces; };
+layout(std430, set = 0, binding = 0) readonly buffer Bricks { Brick bricks[]; };
+// a face: where its corners begin in `corners`, how many, the side of the unit box it lies in (6 for none), and which way it looks
+struct Face { uint firstCorner; uint count; uint side; uint pad; vec4 normal; };
+layout(std430, set = 0, binding = 1) readonly buffer Faces { Face faces[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Corners { vec4 corners[]; };
+layout(push_constant) uniform Push { mat4 viewProjection; vec4 eye; uint first; uint count; uint lookFace; uint faceCount; uint perGroup; uint pad; } pc;
+
+layout(location = 0) out vec3 worldPos[];
+layout(location = 1) out vec2 faceUv[];
+layout(location = 2) flat out vec4 colour[];
+
+shared uint vertices;
+shared uint triangles;
+
+vec3 linear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+bool inView(vec3 at, vec3 size)
+{
+    bvec4 out_low = bvec4(true), out_high = bvec4(true);
+    for (int k = 0; k < 8; k++) {
+        vec3 p = at + size * vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        vec4 c = pc.viewProjection * vec4(p, 1.0);
+        out_low = bvec4(out_low.x && c.x < -c.w, out_low.y && c.y < -c.w, out_low.z && c.z < 0.0, out_low.w && c.w <= 0.0);
+        out_high = bvec4(out_high.x && c.x > c.w, out_high.y && c.y > c.w, out_high.z && c.z > c.w, false);
+    }
+    return !any(out_low) && !any(out_high);
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane == 0u) {
+        vertices = 0u;
+        triangles = 0u;
+    }
+    barrier();
+    uint local = lane / pc.faceCount;
+    uint index = gl_WorkGroupID.x * pc.perGroup + local;
+    bool emit = false;
+    Brick b;
+    Face face;
+    if (local < pc.perGroup && index < pc.count) {
+        b = bricks[pc.first + index];
+        face = faces[pc.lookFace + lane % pc.faceCount];
+        vec3 corner = b.at + corners[face.firstCorner].xyz * b.size;
+        // (a box stretched along its axes turns a normal by the inverse of the stretch)
+        emit = dot(face.normal.xyz / b.size, pc.eye.xyz - corner) > 0.0 && (face.side > 5u || (b.faces & (1u << face.side)) != 0u) && inView(b.at, b.size);
+    }
+    uint v0 = 0u, t0 = 0u;
+    if (emit) {
+        v0 = atomicAdd(vertices, face.count + 1u);
+        t0 = atomicAdd(triangles, face.count);
+    }
+    barrier();
+    SetMeshOutputsEXT(vertices, triangles);
+    if (emit) {
+        vec4 c = vec4(linear(unpackUnorm4x8(b.colour).rgb), 1.0);
+        vec3 middle = vec3(0.0);
+        for (uint k = 0u; k < face.count; k++) {
+            vec3 p = b.at + corners[face.firstCorner + k].xyz * b.size;
+            middle += p;
+            gl_MeshVerticesEXT[v0 + 1u + k].gl_Position = pc.viewProjection * vec4(p, 1.0);
+            worldPos[v0 + 1u + k] = p;
+            // (on the rim: as look.vert has it, u = rim / 2 with v = 1 / 2)
+            faceUv[v0 + 1u + k] = vec2(0.0, 0.5);
+            colour[v0 + 1u + k] = c;
+            gl_PrimitiveTriangleIndicesEXT[t0 + k] = uvec3(v0, v0 + 1u + k, v0 + 1u + (k + 1u) % face.count);
+        }
+        middle /= float(face.count);
+        gl_MeshVerticesEXT[v0].gl_Position = pc.viewProjection * vec4(middle, 1.0);
+        worldPos[v0] = middle;
+        faceUv[v0] = vec2(0.5, 0.5);
+        colour[v0] = c;
+    }
+}

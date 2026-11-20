@@ -522,6 +522,10 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 eprintln!("brickloft editor: the tooltip switch holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
             }
         }
+        // which renderer draws the view, and why (see `render::choose`)
+        if !state.renderer_line.is_empty() {
+            ui.label(egui::RichText::new(state.renderer_line.as_str()).weak());
+        }
         // a web page cannot listen for connections: see `mcp`
         if cfg!(not(target_arch = "wasm32")) {
             helped(ui, help("claude_on"), |ui| ui.checkbox(&mut state.claude_on, "Let Claude drive the editor"));
