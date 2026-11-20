@@ -474,6 +474,18 @@ sends is read the same. The Mosaic has no table yet: its `uneven` is a
 pair, which the macro has no kind for, and its MCP text is one paragraph
 with the form's behaviour (see the handoff).
 
+### The maze footpath's colours
+
+The panel gave a hedge maze of eight colours the stones' eight when its
+footpath was ticked: "colours of a hedge maze from before the path". No
+maze colour set has eight colours today: every hedge set
+(`paint::maze_palettes("hedge")`) has sixteen, the stones' eight after
+the hedge's, and changing a maze's texture always gives it its texture's
+set. So the hook served lawns saved before the path, and it is gone
+(rule 15). Colours of eight given by hand (MCP's `colour`, or a save
+edited) still build; the stones then take the hedge's colours, as any
+colour number past the list's end does.
+
 ### Build times, round 2
 
 Release builds of the editor (`time_build.py`, brickloft-notes/consolidate19):

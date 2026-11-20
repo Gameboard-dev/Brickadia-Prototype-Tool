@@ -71,11 +71,8 @@ pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     slider(ui, &mut s.maze.floor, &T.floor);
     tick(ui, &mut s.maze.solution, &T.solution);
     // (a hedge maze's alone: see `brickloft_core::maze::Maze::path`)
-    if s.maze.hedge && tick(ui, &mut s.maze.path, &T.path).changed() && s.maze.path {
-        // (colours of a hedge maze from before the path had eight, and the stones took the hedge's: given the stones' own)
-        if state.paint.mode == crate::paint::Mode::Pattern && state.paint.colours.len() == crate::paint::USUAL_COLOURS {
-            state.paint.colours.extend(crate::paint::path_colours());
-        }
+    if s.maze.hedge {
+        tick(ui, &mut s.maze.path, &T.path);
     }
     seed_row(ui, &mut state.spec.maze.seed, T.seed.help);
 }
