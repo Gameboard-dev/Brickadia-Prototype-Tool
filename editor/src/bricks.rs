@@ -92,6 +92,39 @@ fn indexed(mesh: &crate::mesh::ShapeMesh) -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Ve
     (positions, rim, decal, side, triangles)
 }
 
+/// The cube's mesh as [`indexed`] gives it, but with each face two
+/// triangles of its four corners, 24 corners where the faces cut from
+/// their middles are 30: the vertex shader's work goes by the corners it
+/// is given, not by the triangles they make (the Vulkan branch's spike,
+/// docs/plan/rendering.md, "What the spike found": an indexed cube of 24
+/// corners took the large lawn's card time from 13.2 to 9.3 ms). A face's
+/// rim, 0 on its edges and 1 at its middle, is no longer a corner's to
+/// carry: each corner carries a rim of -1 and where across its face it is
+/// (in its stud mark's second and third numbers), and brick.frag works
+/// the rim out as the four triangles from the middle had it. The spike
+/// found 41% of the large lawn's bricks and 61% of the oak's other corner
+/// masks, and most of the rest are cubes.
+fn quads() -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Vec<f32>, Vec<u32>) {
+    let (mut positions, mut rim, mut decal, mut side, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for s in 0..6 {
+        let (a, high) = (s / 2, s % 2 == 1);
+        let first = positions.len() as u32;
+        // (round the face anticlockwise seen from outside it, which the back faces culled go by: the axes after `a` turn that way seen from its high side)
+        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        for k in 0..4 {
+            let [p, q] = corners[if high { k } else { 3 - k }];
+            let mut at = [0.0f32; 3];
+            (at[a], at[(a + 1) % 3], at[(a + 2) % 3]) = (if high { 1.0 } else { 0.0 }, p, q);
+            positions.push(vec3(at[0], at[1], at[2]));
+            rim.push(-1.0);
+            decal.push(vec3(0.0, p, q));
+            side.push(s as f32);
+        }
+        triangles.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+    (positions, rim, decal, side, triangles)
+}
+
 /// The side of the unit box a corner at `p` of a face looking along
 /// `normal` lies in, numbered as the visible-face bits are: where its face
 /// looks straight out of the box and lies in the box's side. [`NO_SIDE`]
@@ -113,13 +146,18 @@ struct Batch {
     high: Vec3,
 }
 
-/// Whether hidden faces are worked out and left out: unless the
-/// environment variable `BRICKLOFT_FACE_BITS` is `0`, which draws every
-/// face as before, to measure what the bits save against what they cost
-/// the processor at each change (docs/performance.md, "Fewer triangles").
+/// Whether hidden faces are worked out and left out: only when the
+/// environment variable `BRICKLOFT_FACE_BITS` is `1`.
+///
+/// Measured (docs/performance.md, "Branch A, fewer triangles"), the bits
+/// took the card's time for the Blades lawn 1000 by 800 from 11.1 ms to
+/// 8.4, and its slowest 1% of frames while brushing from 143 ms to 428:
+/// they are worked out on the window's thread when a tile is given to the
+/// card, 10 to 20 ms a tile, and a touch gives it several. Until they are
+/// worked out on another thread they are off, and every face is drawn.
 fn face_bits() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("BRICKLOFT_FACE_BITS").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| std::env::var("BRICKLOFT_FACE_BITS").is_ok_and(|v| v == "1"))
 }
 
 /// A tile's bricks as they were given, kept so that which of their faces
@@ -260,7 +298,7 @@ impl Bricks {
         for (look, at, size, colour) in sorted {
             let context = &self.context;
             let shape = self.shapes.entry(look).or_insert_with(|| {
-                let (positions, rim, decal, side, triangles) = indexed(&crate::mesh::look_mesh(look));
+                let (positions, rim, decal, side, triangles) = if look == brickloft_core::shapes::CUBE as u16 { quads() } else { indexed(&crate::mesh::look_mesh(look)) };
                 Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &rim), decal: VertexBuffer::new_with_data(context, &decal), side: VertexBuffer::new_with_data(context, &side), triangles: ElementBuffer::new_with_data(context, &triangles), tiles: BTreeMap::new() }
             });
             let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));

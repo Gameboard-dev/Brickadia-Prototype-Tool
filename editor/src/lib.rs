@@ -142,9 +142,35 @@ use paint::UNPAINTED;
 /// was measured at.
 const OWN_FILL_MS: f64 = 6.0;
 
+/// Which form a brick a click lands on belongs to: every brick of a set
+/// of one form's (the form being edited's, or another's, see `bricks`),
+/// or each brick its own, listed by instance (three-d's meshes, which hold
+/// the bricks of a shape from every form).
+#[derive(Clone, Copy)]
+enum Owner<'a> {
+    Form(usize),
+    Each(&'a [usize]),
+}
+
+impl Owner<'_> {
+    fn form(self, instance: u32) -> Option<usize> {
+        match self {
+            Owner::Form(form) => Some(form),
+            Owner::Each(owners) => owners.get(instance as usize).copied(),
+        }
+    }
+}
+
 /// The meshes of a set that have bricks, each with the forms its bricks belong to: what a click on the view is tried against.
-fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a dyn Geometry, Option<&'a Vec<usize>>)> {
-    meshes.iter().zip(owners).filter(|(mesh, _)| mesh.geometry.instance_count() > 0).map(|(mesh, owners)| (&mesh.geometry as &dyn Geometry, Some(owners)))
+fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a dyn Geometry, Owner<'a>)> {
+    meshes.iter().zip(owners).filter(|(mesh, _)| mesh.geometry.instance_count() > 0).map(|(mesh, owners)| (&mesh.geometry as &dyn Geometry, Owner::Each(owners)))
+}
+
+/// The sets of bricks of the form being edited and of the others that
+/// have bricks, each with its form: what a click is tried against first.
+fn solid_sets<'a>(own: &'a bricks::Bricks, rest: &'a [(Gm<bricks::Bricks, material::BrickMaterial>, tiles::Tiles)]) -> impl Iterator<Item = (&'a dyn Geometry, Owner<'a>)> {
+    let rest = rest.iter().enumerate().filter(|(_, (set, _))| set.geometry.count() > 0).map(|(n, (set, _))| (&set.geometry as &dyn Geometry, Owner::Form(n + 1)));
+    rest.chain((own.count() > 0).then_some((own as &dyn Geometry, Owner::Form(0))))
 }
 
 /// Where a part of a brick is drawn: the brick's matrix `at` (its unit
@@ -265,7 +291,15 @@ pub fn run_form(launch: launch::Launch) {
             ..Default::default()
         }
     };
-    let mut rest_meshes: Vec<Gm<InstancedMesh, material::BrickMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())).collect();
+    // The other forms' solid bricks: a set for each form, drawn as the
+    // form being edited is (see `bricks`), its grid's turn one matrix for
+    // the whole form and its bricks kept by tile, so that a change to one
+    // form gives the card only the tiles it changed. They were three-d's
+    // `InstancedMesh`, one for each shape holding every form's bricks, a
+    // matrix a brick: making the Blades lawn 1000 by 800 one of them, when
+    // another form became the one edited, took one frame 393 ms, and each
+    // arrival of a large union's join 37 to 47 ms (docs/performance.md).
+    let mut rest_bricks: Vec<(Gm<bricks::Bricks, material::BrickMaterial>, tiles::Tiles)> = Vec::new();
     // (a closure that captures nothing, so `move` copies it into the frame loop, where the brick being carried in from the bar is drawn)
     let shape_of = move |look: u16| shape_marked(look, false);
     let mut own_tiles = tiles::Tiles::default();
@@ -402,11 +436,9 @@ pub fn run_form(launch: launch::Launch) {
     let mut shown_eye = (Vec3::zero(), Vec3::zero());
     let mut first = true;
     let mut shown_scene = state.scene;
-    // for each shape's mesh, which of the workspace's forms each of its
-    // bricks belongs to, so that a click on a brick says which form was hit
-    // (those of the other forms: every brick of the form being edited is its own)
-    let mut owners: Vec<Vec<usize>> = vec![Vec::new(); looks.len()];
-    // and the same for the bricks drawn as glass
+    // for each shape's mesh of bricks drawn as glass, which of the
+    // workspace's forms each of its bricks belongs to, so that a click on a
+    // brick says which form was hit (a solid brick's set is its form's)
     let mut ghost_owners: Vec<Vec<usize>> = vec![Vec::new(); looks.len()];
     // and for those seen through by their colour's alpha, the other forms' and then the edited one's (`water_meshes`)
     let mut seen_owners: Vec<Vec<usize>> = vec![Vec::new(); 2 * looks.len()];
@@ -414,8 +446,6 @@ pub fn run_form(launch: launch::Launch) {
     let seen_at = 2 * looks.len();
     // which look is which place in a set
     let place_of: std::collections::HashMap<u16, usize> = looks.iter().enumerate().map(|(n, &look)| (look, n)).collect();
-    // (for each look, in the same order, the world axis its studded faces look along, if it has any: see `studs_of`)
-    let stud_axes: Vec<Option<usize>> = looks.iter().map(|&look| mesh::look_stud_axis(look)).collect();
     // whether the shadows are of bricks that have since changed, and when they were last cast
     let (mut shadow_due, mut shadow_at) = (false, f64::NEG_INFINITY);
 
@@ -428,8 +458,6 @@ pub fn run_form(launch: launch::Launch) {
     let dropped = window.dropped();
     // Where each frame's time goes, written to the file BRICKLOFT_FRAME_TIMES names, and nothing when it names none (see `timing`).
     let mut timing = timing::Timing::from_env(&context);
-    // (and for its count of triangles drawn, each look's: the other forms' meshes say how many bricks, not triangles)
-    let triangles_of: Vec<u64> = if timing.is_some() { looks.iter().map(|&look| (mesh::look_mesh(look).positions.len() / 3) as u64).collect() } else { Vec::new() };
     window.render_loop(move |mut frame| {
         // (the time since the last lap to `stage`: a test of an `Option` when timing is off)
         macro_rules! lap {
@@ -521,11 +549,10 @@ pub fn run_form(launch: launch::Launch) {
                         // the meshes that have bricks, in the order they are given to `pick`: the solid ones, then the glass ones
                         // (a form that is taken away is taken hold of by its glass, whichever of it or the bricks round its hole is nearer)
                         // (each with the forms its bricks belong to; `None` for the form being edited, whose bricks are all its own)
-                        let own: Option<(&dyn Geometry, Option<&Vec<usize>>)> = (own_bricks.geometry.count() > 0).then_some((&own_bricks.geometry, None));
-                        let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&ghost_meshes, &ghost_owners)).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
+                        let drawn: Vec<(&dyn Geometry, Owner)> = solid_sets(&own_bricks.geometry, &rest_bricks).chain(with_bricks(&ghost_meshes, &ghost_owners)).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
                         let hit = pick(&context, &camera, *position, drawn.iter().map(|(m, _)| *m), Cull::Back);
                         if let Ok(Some(hit)) = hit {
-                            let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()));
+                            let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owner)| owner.form(hit.instance_id));
                             if let Some(form) = form {
                                 // With Alt, on the form being edited: on grass,
                                 // a touch of the brush is made there, and dragged
@@ -811,10 +838,9 @@ pub fn run_form(launch: launch::Launch) {
         // where the ray through the pointer's pixel meets a brick, or else
         // the floor. (Not the brick carried, which is in none of these.)
         let hit_at = |pixel: PhysicalPoint| {
-            let own: Option<(&dyn Geometry, Option<&Vec<usize>>)> = (own_bricks.geometry.count() > 0).then_some((&own_bricks.geometry, None));
-            let drawn: Vec<(&dyn Geometry, Option<&Vec<usize>>)> = with_bricks(&rest_meshes, &owners).chain(own).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
+            let drawn: Vec<(&dyn Geometry, Owner)> = solid_sets(&own_bricks.geometry, &rest_bricks).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
             pick(&context, &camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten().and_then(|hit| {
-                let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owners)| owners.map_or(Some(0), |owners| owners.get(hit.instance_id as usize).copied()))?;
+                let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owner)| owner.form(hit.instance_id))?;
                 Some((d(hit.position), form))
             })
         };
@@ -984,7 +1010,8 @@ pub fn run_form(launch: launch::Launch) {
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
                     let mut wet = by_shape();
                     let mut clear = by_shape();
-                    let mut solid = by_shape();
+                    // (each other form's solid bricks, as its set is given them: see `rest_bricks`)
+                    let mut rest_drawn: Vec<Vec<tiles::Drawn>> = vec![Vec::new(); if own { 0 } else { state.others.len() }];
                     // The form being edited, coloured a tile at a time: the
                     // tiles whose bricks as built changed (see `tiles::Parts`),
                     // and every tile where the colouring did.
@@ -1036,8 +1063,21 @@ pub fn run_form(launch: launch::Launch) {
                     for (b, colour, form, place) in bricks.iter().copied().filter(|b| (b.2 == 0) == own).chain(kept_through) {
                         let (b, colour, form, place) = (&b, &colour, &form, &place);
                         let water = seen(colour, *form);
-                        // (a solid brick of the form being edited needs no matrix: see `bricks`)
-                        if own && water.is_none() {
+                        // (a solid brick needs no matrix: see `bricks`; the form being edited's are given it below, and another form's
+                        // are kept for its set, with a placed brick a unit off its form's cells drawn that unit past them)
+                        if water.is_none() {
+                            if let Some(drawn) = rest_drawn.get_mut(form.wrapping_sub(1)).filter(|_| !own) {
+                                // a brick left to the player's colour in the game
+                                // is shown in a neutral one; the forms not being
+                                // edited are shown a little darker, to tell them
+                                // apart (and those picked with the one being
+                                // edited, to be copied, only a little)
+                                let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
+                                let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
+                                let shade = |c: u8| (c as f32 * dim) as u8;
+                                let stands = state.others[*form - 1].place;
+                                drawn.push((*b, [shade(r), shade(g), shade(blue)], [0, 1, 2].map(|k| place[k] - stands[k] == 1)));
+                            }
                             continue;
                         }
                         let place = if own { [0, 1, 2].map(|k| place[k] - state.place[k]) } else { *place };
@@ -1047,36 +1087,14 @@ pub fn run_form(launch: launch::Launch) {
                             None => on_lattice(b, place),
                         };
                         // (in each box it is drawn as: one for most bricks, a composed plate's parts for one of those)
+                        let Some([r, g, blue, how_solid]) = water else { continue };
                         brickloft_core::special::each_drawn(b, |look, lo, size| {
                             let Some(n) = place_of.get(&look).copied() else { return };
                             let at = within(at, lo, size);
-                            if let Some([r, g, blue, how_solid]) = water {
-                                let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
-                                into.0.transformations.push(at);
-                                into.1.push(Srgba::new(r, g, blue, how_solid));
-                                into.2.push(*form);
-                            } else {
-                                // a brick left to the player's colour in the game
-                                // is shown in a neutral one; the forms not being
-                                // edited are shown a little darker, to tell them
-                                // apart (and those picked with the one being
-                                // edited, to be copied, only a little)
-                                let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
-                                let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
-                                let shade = |c: u8| (c as f32 * dim) as u8;
-                                solid[n].0.transformations.push(at);
-                                // (a studded brick's studs across, carried as `studs_of` says; every other brick is opaque, as the material draws it)
-                                let across = match stud_axes[n] {
-                                    Some(k) => {
-                                        let (studs, across) = studs_of(k, at);
-                                        solid[n].0.texture_transformations.get_or_insert_with(Vec::new).push(studs);
-                                        across
-                                    }
-                                    None => 255,
-                                };
-                                solid[n].1.push(Srgba::new(shade(r), shade(g), shade(blue), across));
-                                solid[n].2.push(*form);
-                            }
+                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
+                            into.0.transformations.push(at);
+                            into.1.push(Srgba::new(r, g, blue, how_solid));
+                            into.2.push(*form);
                         });
                     }
                     lap!(Sets);
@@ -1096,12 +1114,22 @@ pub fn run_form(launch: launch::Launch) {
                         *owned = owner;
                     }
                     if !own {
-                        for ((object, (mut instances, colours, owner)), owned) in rest_meshes.iter_mut().zip(solid).zip(owners.iter_mut()) {
-                            if !colours.is_empty() || object.geometry.instance_count() > 0 {
-                                instances.colors = Some(colours);
-                                object.geometry.set_instances(&instances);
+                        // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
+                        rest_bricks.truncate(rest_drawn.len());
+                        while rest_bricks.len() < rest_drawn.len() {
+                            rest_bricks.push((Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default()), tiles::Tiles::default()));
+                        }
+                        for (n, ((set, tiles), drawn)) in rest_bricks.iter_mut().zip(rest_drawn).enumerate() {
+                            let changed = tiles.take(drawn.into_iter());
+                            for key in &changed.gone {
+                                set.geometry.set_tile(*key, &[]);
                             }
-                            *owned = owner;
+                            for key in &changed.now {
+                                set.geometry.set_tile(*key, tiles.of(key));
+                            }
+                            let place = state.others[n].place;
+                            let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
+                            set.geometry.set_transformation(grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands));
                         }
                         lap!(FillRest);
                         continue;
@@ -1165,8 +1193,7 @@ pub fn run_form(launch: launch::Launch) {
             if let Some(t) = timing.as_mut() {
                 t.card_begin(timing::Card::Shadow);
             }
-            let own: Option<&dyn Geometry> = (own_bricks.geometry.count() > 0).then_some(&own_bricks.geometry);
-            let casters = rest_meshes.iter().filter(|m| m.geometry.instance_count() > 0).map(|m| &m.geometry as &dyn Geometry).chain(own);
+            let casters: Vec<&dyn Geometry> = solid_sets(&own_bricks.geometry, &rest_bricks).map(|(set, _)| set).collect();
             if let Err(e) = sun.generate_shadow_map(2048, casters) {
                 eprintln!("brickloft editor: no shadows this time: {e}");
             }
@@ -1178,6 +1205,9 @@ pub fn run_form(launch: launch::Launch) {
         // (what the shadows drew is not the scene's, and is not counted with it)
         if timing.is_some() {
             own_bricks.geometry.take_drawn();
+            for (set, _) in &rest_bricks {
+                set.geometry.take_drawn();
+            }
         }
         let handles = if state.show_dots { state.handles() } else { Vec::new() };
         // (a placed brick's side dots are kept a few pixels across, so they are drawn again when the camera moves or turns)
@@ -1272,7 +1302,7 @@ pub fn run_form(launch: launch::Launch) {
         }
         screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
         screen.render(&camera, &ground, &lights);
-        screen.render(&camera, rest_meshes.iter().filter(|m| m.geometry.instance_count() > 0), &lights);
+        screen.render(&camera, rest_bricks.iter().map(|(set, _)| set).filter(|set| set.geometry.count() > 0), &lights);
         if let Some((_, mesh)) = carried_mesh.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && state.carried.is_some()) {
             screen.render(&camera, mesh, &lights);
         }
@@ -1303,17 +1333,12 @@ pub fn run_form(launch: launch::Launch) {
         if let Some(t) = timing.as_mut() {
             t.card_end();
             t.lap(timing::Stage::Scene);
-            // What was drawn: the edited form's bricks as it counted them, and
-            // each other form's mesh that three-d did not leave out for being
-            // outside the view (the same test, `RenderTarget::render`), whole.
-            let [instances, triangles, calls] = own_bricks.geometry.take_drawn();
-            t.drawn(instances, triangles, calls);
-            let frustum = Frustum::new(camera.projection() * camera.view());
-            for (mesh, each) in rest_meshes.iter().zip(&triangles_of).filter(|(m, _)| m.geometry.instance_count() > 0 && frustum.contains(m.aabb())) {
-                let n = mesh.geometry.instance_count() as u64;
-                t.drawn(n, n * each, 1);
+            // What was drawn: each form's bricks as its set counted them.
+            for set in std::iter::once(&own_bricks).chain(rest_bricks.iter().map(|(set, _)| set)) {
+                let [instances, triangles, calls] = set.geometry.take_drawn();
+                t.drawn(instances, triangles, calls);
             }
-            t.bricks(own_bricks.geometry.count() as u64, rest_meshes.iter().map(|m| m.geometry.instance_count() as u64).chain(water_meshes.iter().map(|m| m.geometry.instance_count() as u64)).sum());
+            t.bricks(own_bricks.geometry.count() as u64, rest_bricks.iter().map(|(set, _)| set.geometry.count() as u64).chain(water_meshes.iter().map(|m| m.geometry.instance_count() as u64)).sum());
             lap!(Other);
         }
         // the button is in the panel, so its picture has the panel in it

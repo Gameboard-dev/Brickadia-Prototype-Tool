@@ -258,6 +258,12 @@ the part is always drawn. The bits are worked out per tile when the tile is
 laid out, in `editor/src/faces.rs`, against the bricks of the tile and of
 the tiles beside it.
 
+In the OpenGL renderer they are off unless `BRICKLOFT_FACE_BITS=1`: the
+vertex shader still works every corner of a collapsed face, so they save
+only the bricks they leave out, and working them out on the window's
+thread made brushing slower (docs/performance.md, "Branch A, fewer
+triangles"). `faces::bits` and `faces::Index` are what a renderer calls.
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the

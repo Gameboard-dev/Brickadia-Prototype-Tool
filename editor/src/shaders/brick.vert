@@ -17,7 +17,9 @@ uniform mat4 modelMatrix;
 
 // a corner of the shape, each coordinate from 0 to 1 across its box
 in vec3 position;
-// how near the rim of its face the corner is: 0 on it, 1 at the middle
+// how near the rim of its face the corner is: 0 on it, 1 at the middle; or
+// -1 for a corner of a face drawn from its four corners alone, whose rim
+// brick.frag works out from where across the face it is (in decal.y, z)
 in float rim;
 // the stud mark of its face: which (0 none, 1 top, 2 underside) and where
 // across the end, in studs; or for a studded brick (30 + k its top, 40 + k
@@ -75,6 +77,13 @@ void main()
         vec3 studs = brick_size / 5.0;
         uvs = vec2(rim + 10.0 * mark, decal.y * studs[(k + 1) % 3]);
         col = vec4(brick_colour.rgb, decal.z * studs[(k + 2) % 3] / 255.0);
+    }
+    // A cube's face, drawn from its four corners (see bricks.rs, `quads`):
+    // its rim below 0, and where across the face the corner is in place of
+    // a stud mark, which brick.frag makes the rim of.
+    if (rim < -0.5) {
+        uvs = vec2(-1.0 - decal.y, decal.z);
+        col = vec4(brick_colour.rgb, 0.0);
     }
     instance_id = gl_InstanceID;
 }
