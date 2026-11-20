@@ -1648,6 +1648,22 @@ impl Model {
         kept::with(&site, |lawn| Model::laid(lawn, grass, base, height, spread, lay, longest, threads))
     }
 
+    /// The ground of the lawn [`Model::new`] would make of these, if it is
+    /// the ground kept of the last build (see [`kept`]): what was asked of
+    /// a lawn's ground (how far it grew, how deep it was dug, where its
+    /// edge is) without laying the lawn out again. A lawn too large to keep
+    /// whole keeps its ground alone, and was laid out again whole to be
+    /// asked, 100 to 200 ms for one 1000 cells by 800 (docs/performance.md,
+    /// "Step 0"). `None` where what is kept is of other touches or another
+    /// lawn, or a thread has it out to build on.
+    pub fn kept_ground(grass: &Grass, base: DVec3, spread: f64, lay: &Lay) -> Option<Arc<Ground>> {
+        let site = Site::of(base, spread, lay, seed_of(grass), grass);
+        let ground = kept::ground(&site)?;
+        // (a ground is its site and its touches: see `Ground::after`, which works out nothing again for the same of both)
+        let made = ground.made.as_ref()?;
+        (made.site == site && made.touches.len() == lay.mounds.len() && made.touches.iter().zip(&lay.mounds).all(|(a, b)| same_touch(a, b))).then_some(ground)
+    }
+
     /// [`Model::new`], from nothing kept and keeping nothing: what a lawn
     /// is, by which the keeping is checked.
     pub fn fresh(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {

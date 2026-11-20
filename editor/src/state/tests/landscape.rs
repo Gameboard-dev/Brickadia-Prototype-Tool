@@ -537,6 +537,62 @@ fn timing_sculpting_a_lawn() {
     }
 }
 
+/// The view colours the form being edited a tile at a time, and only
+/// the tiles whose bricks as built changed (`tiles::Parts`, with
+/// `own_painter`). What it has after each change is what colouring the
+/// whole form gives: on a lawn of a pattern, touched again and again,
+/// and on a sphere in a blend, which is cut where its colour changes
+/// and whose box changes with its radius.
+#[test]
+fn colouring_a_tile_at_a_time_is_colouring_the_whole() {
+    type Coloured = (CellBrick, Option<crate::paint::Rgba>);
+    let sorted = |mut bricks: Vec<Coloured>| {
+        bricks.sort_by_key(|(b, colour)| (b.min, b.ext, b.mask, b.special, *colour));
+        bricks
+    };
+    // each change, then what the tiles have and how many of them were coloured again
+    let check = |state: &mut State, changes: &[&dyn Fn(&mut State)]| {
+        let (mut parts, mut by, mut coloured) = (crate::tiles::Parts::default(), None::<Painter>, std::collections::BTreeMap::new());
+        let mut again = Vec::new();
+        for change in changes {
+            change(state);
+            state.refresh(|| 0.0);
+            let painter = state.own_painter().expect("a form drawn apart is coloured a tile at a time");
+            let changed = parts.take(&state.built.bricks, &state.built.shades, by.as_ref() != Some(&painter));
+            for key in &changed.gone {
+                coloured.remove(key);
+            }
+            for key in &changed.now {
+                let mut tile: Vec<Coloured> = Vec::new();
+                for (b, shade) in parts.of(key) {
+                    painter.paint(b, *shade, |piece, colour| tile.push((piece, colour)));
+                }
+                coloured.insert(*key, tile);
+            }
+            by = Some(painter);
+            let whole: Vec<Coloured> = state.painted().into_iter().filter(|b| b.2 == 0).map(|b| (b.0, b.1)).collect();
+            assert!(sorted(coloured.values().flatten().copied().collect()) == sorted(whole), "after change {} of {}", again.len() + 1, changes.len());
+            again.push((changed.now.len(), coloured.len()));
+        }
+        again
+    };
+    let mut lawn = State::new();
+    lawn.form = Menu::Landscape;
+    lawn.preset();
+    lawn.spec.radius = 120.0;
+    lawn.spec.points = vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)];
+    let touch = |at: [f64; 2], amount: f64| move |state: &mut State| state.spec.pulls.push((DVec3::new(at[0], at[1], 0.5), DVec3::new(20.0, 0.0, amount)));
+    let again = check(&mut lawn, &[&|_| {}, &touch([-150.5, 40.5], 7.0), &touch([90.5, -60.5], -5.0), &|state: &mut State| state.paint.colours[0] = [9, 9, 9, 255], &touch([-60.5, -30.5], 6.0)]);
+    assert!(lawn.paint.mode == crate::paint::Mode::Pattern && lawn.built.bricks.len() > 6 * crate::tiles::EACH, "{} bricks", lawn.built.bricks.len());
+    // (a touch colours the few tiles it reaches; a change of paint colours them all)
+    assert!(again[1].0 <= 4 && again[2].0 <= 4 && again[3].0 == again[3].1 && again[4].0 <= 4, "tiles coloured again, of all: {again:?}");
+    let mut ball = State::new();
+    ball.form = Menu::Sphere;
+    ball.preset();
+    ball.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30, 255], [20, 40, 220, 255]], axis: 2, width: 3 };
+    check(&mut ball, &[&|state: &mut State| state.spec.radius = 30.0, &|state: &mut State| state.spec.radius = 34.0, &|state: &mut State| state.paint.mode = crate::paint::Mode::Stripes]);
+}
+
 /// A frame with nothing new asks nothing of a lawn too large to be
 /// kept whole (`brickloft_core::grass::kept`). How far it grew and how
 /// deep it is dug (`note_reach`) were asked of the lawn at every such

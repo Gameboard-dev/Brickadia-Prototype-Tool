@@ -1418,6 +1418,62 @@ now, but that once still lays the lawn out again on the window's thread,
   18 ms where the median is 6, are single frames of the processor's, in
   Other or the panel, and not the card.
 
+### Branch A, step 1: only the work a change asks for
+
+Measured on 2026-11-20 as step 0 was (release, hidden, 1920 by 1080,
+`BRICKLOFT_FRAME_TIMES`), with the step 0 scripts. What changed:
+
+- The form being edited is kept by tile as it was built, before it is
+  coloured (`tiles::Parts`), and only the tiles whose built bricks
+  changed are coloured (`state::Painter`, `State::own_painter`); all of
+  them where the paint changed. A brick's colour goes by the brick, its
+  shade and the paint alone, so a tile coloured alone is coloured as it
+  would be with the whole (the test
+  `colouring_a_tile_at_a_time_is_colouring_the_whole`).
+- The tiles are compared as the bricks come, and a tile is copied only
+  from its first brick that differs: taking the lawn of 130,000 bricks
+  (`how_long_taking_a_lawn_is`) went from 2.0 ms to 0.8.
+- A form that grows keeps its tiles' side up to twice the most tiles, so
+  a touch that grows a lawn past a tile's edge no longer makes every tile
+  new.
+- The coloured tiles are given to the card 6 ms' worth a frame
+  (`OWN_FILL_MS`), not all in one frame.
+- `State::painted` colours only the forms whose set is made again, and
+  puts each brick straight into a list sized for them all, with no list
+  of its own for each brick.
+- How far a lawn grew and where its edge is are asked of the ground the
+  build kept (`brickloft_core::grass::Model::kept_ground`), and the lawn
+  is no longer laid out again for them.
+- What a join leaves of the bricks it cut is coloured and joined up on
+  the join's own thread (`loose_joined`), not in the frame the join
+  arrives in. (A form of more than 256 colours had its 257th colour
+  drawn in its first; fixed on the way.)
+
+| Scene | Before: brushing median / 1% | After | Before: touch to screen median | After | Before: the large change's frame | After |
+|---|---|---|---|---|---|---|
+| Blades, 600 by 480 | 8.0 / 143 | 7.9 / 29 | 138 | 67 | | |
+| Blades, 1000 by 800 | 21.4 / 523 | 19.0 / 22 | 1,097 | 491 | 400 to 500 ms a touch | 60 to 180 ms where a build changes most tiles |
+| Smooth union, sphere r 150 in oak 3x | | | | | 690 to 850 ms, the join arriving | 85 to 105 ms |
+
+Still and flying are unchanged, as they should be: step 1 changes no
+drawing.
+
+What is left, and why:
+
+- **The lawn's build itself got slower** after step 0, in the core: on
+  2026-11-20, after the water13 merge, a touch that digs a large lawn
+  deep is a build of 2 to 5 s for the Blades lawn 600 by 480 and 18 to 21
+  s for the one 1000 by 800 (step 0: 0.14 to 0.66 s), and such a touch
+  changes the bricks of most tiles (26 to 36 of 36 to 44 tiles), so the
+  touch to screen's "most" is the build's. It is not in this branch.
+- A build that changes most tiles of the lawn 1000 by 800 still costs one
+  frame 60 to 180 ms: sorting it into tiles 27 to 47 ms, colouring 19 to
+  31, taking the build 11, and up to 108 in Other, not yet found.
+- The union's join arriving costs 85 to 105 ms: colouring the joined
+  pieces 24 to 34 ms, and the other forms' sets through three-d's
+  `InstancedMesh`, 13 to 18 ms making them and 37 to 47 filling them,
+  which step 5 of the plan removes.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

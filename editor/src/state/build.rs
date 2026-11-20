@@ -155,10 +155,11 @@ impl State {
             return;
         }
         self.reach_from = Some((self.built_from.clone(), self.problem.is_none()));
-        self.reach =self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
-            let lawn = brickloft_core::spec::lawn(spec)?;
-            let g = &lawn.ground;
-            Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, g)).collect()))
+        self.reach = self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
+            // (and of the ground the build kept, where it is: a lawn too large to keep whole keeps its ground alone, and
+            // was laid out again whole to be asked, 150 to 200 ms of the window's thread at every touch of the Blades lawn 1000 by 800)
+            let g = brickloft_core::spec::kept_lawn_ground(spec).or_else(|| brickloft_core::spec::lawn(spec).map(|lawn| lawn.ground.clone()))?;
+            Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, &g)).collect()))
         });
     }
 

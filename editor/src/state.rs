@@ -22,6 +22,8 @@ mod landscape;
 mod plant;
 mod search;
 mod menu;
+mod painting;
+pub use painting::*;
 pub use menu::*;
 pub use arch::*;
 use joins::*;
@@ -347,25 +349,6 @@ fn lay_line(spec: &mut Spec) -> bool {
 /// edited, then the others in order).
 pub type Painted = (CellBrick, Option<crate::paint::Rgba>, usize, [i32; 3]);
 
-/// How a brick of form `form` in `colour` is drawn if it is drawn seen
-/// through: its colour, with how solid it is drawn (of 255) in place of
-/// its alpha. `None` for a brick drawn solid. `waters` is
-/// [`State::waters`].
-///
-/// A brick whose colour is less than opaque is seen through, whatever its
-/// form, as solid as its alpha's step of the game's glass is drawn (see
-/// `paint::drawn_alpha`). The user asked for colours with alpha
-/// (2026-11-18), and a glazed form's panes, which were seen through by the
-/// form's Transparency, are now seen through by their colour's alpha, as
-/// any brick is. A brick of opaque colour is seen through only if it is a
-/// pond's water.
-pub fn seen_through(waters: &[Option<(crate::paint::Rgba, u8)>], colour: Option<crate::paint::Rgba>, form: usize) -> Option<crate::paint::Rgba> {
-    if let Some([r, g, b, alpha]) = colour.filter(|c| c[3] < crate::paint::OPAQUE) {
-        return Some([r, g, b, crate::paint::drawn_alpha(alpha)]);
-    }
-    waters.get(form).copied().flatten().filter(|water| Some(water.0) == colour).map(|([r, g, b, _], solid)| [r, g, b, solid])
-}
-
 /// A form with how it is coloured and where it stands in the workspace.
 ///
 /// Where it stands is in game units, two to a cell, and is no part of the
@@ -464,8 +447,8 @@ struct Chore {
 #[cfg(not(target_arch = "wasm32"))]
 struct Joining {
     key: Vec<JoinKey>,
-    answer: std::sync::mpsc::Receiver<Vec<Piece>>,
-    ready: Option<Vec<Piece>>,
+    answer: std::sync::mpsc::Receiver<Joined>,
+    ready: Option<Joined>,
     progress: Arc<Progress>,
     began_ms: f64,
 }
@@ -791,7 +774,7 @@ pub struct State {
     blend_shown: (Option<f64>, bool),
     /// The bricks of the workspace's joined forms as last put together,
     /// with what they were put together from (see `pieces`).
-    joins: std::cell::RefCell<Option<(Vec<JoinKey>, std::rc::Rc<Vec<Piece>>)>>,
+    joins: std::cell::RefCell<Option<(Vec<JoinKey>, std::rc::Rc<Vec<Piece>>, std::rc::Rc<Vec<Option<Loose>>>)>>,
     /// a join being put together behind the window (see `pieces`)
     #[cfg(not(target_arch = "wasm32"))]
     joining: std::cell::RefCell<Option<Joining>>,
@@ -1434,12 +1417,12 @@ impl State {
     /// those alter.
     // (the browser puts a join together here, and waits for nothing)
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-    fn pieces(&self, forms: &[(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)], patience_ms: f64) -> std::rc::Rc<Vec<Piece>> {
+    fn pieces(&self, forms: &[Shown], patience_ms: f64) -> (std::rc::Rc<Vec<Piece>>, std::rc::Rc<Vec<Option<Loose>>>) {
         // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
         let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
-        if let Some((from, pieces)) = &*self.joins.borrow() {
+        if let Some((from, pieces, loose)) = &*self.joins.borrow() {
             if *from == key {
-                return pieces.clone();
+                return (pieces.clone(), loose.clone());
             }
         }
         // Placed bricks join nothing and nothing joins them, so a Bricks
@@ -1452,162 +1435,28 @@ impl State {
         let members: Vec<Member> = fitted.iter().map(|&n| forms[n]).map(|(built, _, _, place, spec)| Member { spec, built, place, grid: join_grid(spec) }).collect();
         // (forms joined are put together behind the window, and drawn apart until they have been: see `union_elsewhere`)
         #[cfg(not(target_arch = "wasm32"))]
-        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, patience_ms) } else { Some(brickloft_core::blend::union(&members)) };
+        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, fitted.iter().map(|&n| (forms[n].1.clone(), forms[n].2)).collect(), patience_ms) } else { Some((brickloft_core::blend::union(&members), Vec::new())) };
         #[cfg(target_arch = "wasm32")]
-        let joined = Some(brickloft_core::blend::union(&members));
+        let joined = Some((brickloft_core::blend::union(&members), Vec::new()));
         let Some(joined) = joined else {
             // Each form's own bricks, uncut, as a form being dragged is
             // drawn, but for one taken away from others, which is drawn as
             // glass (`ghosts`). Not kept: asked again once the join comes.
             let apart = forms.iter().enumerate().filter(|(_, form)| !brickloft_core::blend::carves(form.4)).flat_map(|(member, form)| form.0.bricks.iter().enumerate().map(move |(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
-            return std::rc::Rc::new(apart.collect());
+            return (std::rc::Rc::new(apart.collect()), std::rc::Rc::new(Vec::new()));
         };
+        let (joined, loose_of_member) = joined;
+        let mut loose = vec![None; forms.len()];
+        for (member, done) in loose_of_member.into_iter().enumerate() {
+            loose[fitted[member]] = done;
+        }
         let mut all: Vec<Piece> = joined.into_iter().map(|p| Piece { member: fitted[p.member], ..p }).collect();
         for (member, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
             all.extend(form.0.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
         }
-        let pieces = std::rc::Rc::new(all);
-        *self.joins.borrow_mut() = Some((key, pieces.clone()));
-        pieces
-    }
-
-    /// Every brick in the workspace, with its colour and its form.
-    ///
-    /// Forms joined (see `join_where_touching`) overlap, and the game refuses
-    /// a brick whose box overlaps another's. They are made one build by
-    /// `brickloft_core::blend::union`: fitted afresh where their surfaces
-    /// meet, as a smooth union with the joined form's blend, and cut back
-    /// to whole cells where blocks of them overlap. That is done there and
-    /// not here because it needs the forms' distance functions, and tests
-    /// and tools want it with no editor. What is left to do here is colour.
-    ///
-    /// A brick of a join takes the colour of the brick of its form that it
-    /// is, was cut from or stands in place of. One the form had no brick
-    /// for (the fillet itself) is coloured as a brick of the form standing
-    /// there would be.
-    /// For each form (the one being edited, then the others), the colour
-    /// of its pond's water, which is drawn seen through, and how solid it
-    /// is drawn, of 255; more solid if it is ice. `None` for a form with no
-    /// pond. Told by colour and not by brick, since a brick of a join is
-    /// not a brick of its form's build; a patch whose water has been given
-    /// the very colour of its sand would have its sand seen through as
-    /// well. It depends on a form's spec and paint alone, which are both in
-    /// [`DrawnFrom`].
-    ///
-    /// Water is seen through by the form's rule and not by its colour's
-    /// alpha, being written to the game as glass whatever its colour (see
-    /// `brz`). Every other brick seen through, a glazed form's panes among
-    /// them, is seen through by its alpha (see [`seen_through`]), which a
-    /// water's colour given an alpha is too.
-    pub fn waters(&self) -> Vec<Option<(crate::paint::Rgba, u8)>> {
-        let spec = self.full_spec();
-        std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
-            let pond = spec.form == Form::Landscape && paint.mode == crate::paint::Mode::Pattern;
-            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 }))
-        }).collect()
-    }
-
-    pub fn painted(&self) -> Vec<Painted> {
-        self.painted_waiting(self.patience_ms)
-    }
-
-    /// [`State::painted`] with every join put together, however long that
-    /// takes: for bricks that are copied or saved, which must be the
-    /// joined ones and not the forms drawn apart while a join is put
-    /// together behind the window (see `union_elsewhere`).
-    pub fn painted_whole(&self) -> Vec<Painted> {
-        // (an hour: `Duration` holds no endless wait)
-        self.painted_waiting(3_600_000.0)
-    }
-
-    /// [`State::painted`], waiting `patience_ms` for a join.
-    fn painted_waiting(&self, patience_ms: f64) -> Vec<Painted> {
-        let mut all = Vec::new();
-        let spec = self.full_spec();
-        let forms: Vec<(&Built, &Paint, Option<Bounds>, [i32; 3], &Spec)> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
-        let colour_of = |form: usize, from: Option<usize>, brick: &CellBrick| {
-            let (built, paint, bounds, _, spec) = forms[form];
-            // (each placed brick is its own colour, and in the order it was built: see `brickloft_core::bricks::cells`)
-            if spec.form == Form::Bricks {
-                return from.and_then(|n| spec.bricks.get(n)).map(|b| b.colour);
-            }
-            let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
-            let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
-            // (a plant's blend or stripes run up it, from its foot, however it has been turned)
-            let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-            match from {
-                Some(n) if patterned => paint.shade(built.shades[n]),
-                Some(n) => paint.colour_along(&built.bricks[n], lo, hi, axis, back),
-                None => paint.colour_along(brick, lo, hi, axis, back),
-            }
-        };
-        // Where a brick is drawn from, in units: its form's place, and for
-        // a placed brick the unit it stands off the cells it is built on
-        // (see `brickloft_core::bricks::Brick::odd`).
-        let stands = |form: usize, from: Option<usize>| -> [i32; 3] {
-            let (.., place, spec) = forms[form];
-            let odd = from.filter(|_| spec.form == Form::Bricks).and_then(|n| spec.bricks.get(n)).map_or([0; 3], |b| b.odd());
-            [0, 1, 2].map(|k| place[k] + odd[k])
-        };
-        // A brick of a blend or stripes cut where the colour changes along
-        // it (see `Paint::cut_along`): each piece its own colour. Any other
-        // brick whole, in `colour`.
-        let cut = |form: usize, brick: &CellBrick, colour: Option<crate::paint::Rgba>| -> Vec<(CellBrick, Option<crate::paint::Rgba>)> {
-            let (built, paint, bounds, _, spec) = forms[form];
-            let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
-            if patterned || !matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
-                return vec![(*brick, colour)];
-            }
-            let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
-            let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-            paint.cut_along(brick, lo, hi, axis, back)
-        };
-        // (nothing joined: every form's bricks are its own, and there is nothing to put together)
-        //
-        // Nor while a form is being dragged, unless one is cut out of
-        // another, which is nothing without its cut. Putting joined forms
-        // together is done for the whole of each, and every brick of both
-        // was then given to the graphics card again: with a tree in a lawn,
-        // a hundred thousand bricks for every step of the drag, and the
-        // tree followed the hand in jerks. The forms overlap on screen
-        // while they move, which is where they are, and are one build
-        // again the moment the drag ends.
-        if forms.iter().all(|form| form.4.blend.is_none()) || (self.moving && !forms.iter().any(|form| form.4.carve)) {
-            for (form, (built, ..)) in forms.iter().enumerate() {
-                for (n, brick) in built.bricks.iter().enumerate() {
-                    let at = stands(form, Some(n));
-                    all.extend(cut(form, brick, colour_of(form, Some(n), brick)).into_iter().map(|(piece, colour)| (piece, colour, form, at)));
-                }
-            }
-            return all;
-        }
-        let pieces = self.pieces(&forms, patience_ms);
-        for (form, (.., place, spec)) in forms.iter().enumerate() {
-            // the single cells left of bricks that were cut, each with the number of its colour, to be joined up again
-            let mut loose: Vec<(CellBrick, u8)> = Vec::new();
-            let mut tones: Vec<Option<crate::paint::Rgba>> = Vec::new();
-            for piece in pieces.iter().filter(|piece| piece.member == form) {
-                let colour = colour_of(form, piece.from, &piece.brick);
-                if !piece.loose {
-                    let at = stands(form, piece.from);
-                    all.extend(cut(form, &piece.brick, colour).into_iter().map(|(brick, colour)| (brick, colour, form, at)));
-                    continue;
-                }
-                let tone = tones.iter().position(|known| *known == colour).unwrap_or_else(|| {
-                    tones.push(colour);
-                    tones.len() - 1
-                });
-                loose.push((piece.brick, (tone % 256) as u8));
-            }
-            // What is left of the cut bricks, joined into the largest
-            // blocks of one colour. (Left as the rows they were found
-            // in, a cube moved into a cube was a stack of single rows.
-            // A form of more colours than a byte can number is not
-            // joined: two colours would share a number.)
-            let loose = if tones.len() <= 256 { brickloft_core::pattern::joined(loose, spec.max_ext.max(1)) } else { loose };
-            all.extend(loose.into_iter().map(|(cell, tone)| (cell, tones[tone as usize], form, *place)));
-        }
-        all
+        let (pieces, loose) = (std::rc::Rc::new(all), std::rc::Rc::new(loose));
+        *self.joins.borrow_mut() = Some((key, pieces.clone(), loose.clone()));
+        (pieces, loose)
     }
 
     /// Take on a saved form: its spec, and the menu choices that go with it.

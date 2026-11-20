@@ -254,7 +254,7 @@ impl State {
     /// thread, which a join of the largest forms takes a few milliseconds
     /// for, and only where forms are joined at all.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], patience_ms: f64) -> Option<Vec<Piece>> {
+    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], paints: Vec<(Paint, Option<Bounds>)>, patience_ms: f64) -> Option<Joined> {
         let wait = std::time::Duration::from_secs_f64(patience_ms.max(0.0) / 1000.0);
         let mut joining = self.joining.borrow_mut();
         if let Some(under_way) = joining.as_mut().filter(|j| j.key == key) {
@@ -271,7 +271,7 @@ impl State {
                 // (its thread came to grief: put together here, as it always was)
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     *joining = None;
-                    Some(brickloft_core::blend::union(members))
+                    Some((brickloft_core::blend::union(members), Vec::new()))
                 }
             };
         }
@@ -287,8 +287,10 @@ impl State {
             let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built, place: *place, grid: *grid }).collect();
             let start = crate::now_ms();
             if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
+                // (and what is left of the cut bricks coloured and joined up, here and not in the frame the join comes in: see `loose_joined`)
+                let loose = members.iter().zip(&paints).enumerate().map(|(n, (m, (paint, bounds)))| Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), pieces.iter().filter(|p| p.member == n))))).collect();
                 crate::timing::note("join", crate::now_ms() - start);
-                let _ = answer_to.send(pieces);
+                let _ = answer_to.send((pieces, loose));
             }
         });
         match answer.recv_timeout(wait) {

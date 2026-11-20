@@ -135,6 +135,12 @@ pub(super) fn with<R>(site: &Site, build: impl FnOnce(&mut Lawn) -> R) -> R {
     built
 }
 
+/// The ground kept of the lawn at `site`, if any is and no thread has
+/// it out to build on.
+pub(super) fn ground(site: &Site) -> Option<Arc<Ground>> {
+    store().iter().find(|lawn| lawn.site.as_ref() == Some(site)).and_then(|lawn| lawn.ground.clone())
+}
+
 /// How many lawns are kept, and how many bytes they take.
 #[cfg(test)]
 pub(super) fn held() -> (usize, usize) {
