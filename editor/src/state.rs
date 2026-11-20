@@ -3050,17 +3050,28 @@ impl State {
         self.search.is_some()
     }
 
-    /// Put the form back to how it starts out: its dots, and every size and
-    /// choice that shapes it. How it is fitted and coloured is left alone.
+    /// Put the form back to how it starts out: its dots, every size and
+    /// choice that shapes it, its texture (none, as every form that has the
+    /// list starts) and its colours (the form's own, or the plain colour).
+    /// How it is fitted is left alone.
+    ///
+    /// The texture and colours were left as they were (the user,
+    /// 2026-11-20: Reset this form "must also reset the texture and the
+    /// colours"): a glazed arch reset was still glass, and a reset form
+    /// kept a mosaic's colours, so it never looked as a new one does.
     pub fn reset(&mut self) {
         let fresh = Spec::default();
         let s = &mut self.spec;
         (s.radius, s.thick, s.depth, s.stretch, s.plane) = (fresh.radius, fresh.thick, fresh.depth, fresh.stretch, fresh.plane);
         (s.protrude, s.flip, s.symmetric, s.pull_reach) = (fresh.protrude, fresh.flip, fresh.symmetric, fresh.pull_reach);
         (s.mirror, s.turned) = (fresh.mirror, fresh.turned);
+        (s.glass, s.hedge, s.stones, s.mosaic) = (fresh.glass, fresh.hedge, fresh.stones, fresh.mosaic);
+        s.maze.hedge = fresh.maze.hedge;
         self.arch = 0;
         self.segment = (2.0, 6.0);
         self.preset();
+        // (after the form's own start, which gives a plant, a lawn or a maze its colours: the same, for those)
+        self.paint = usual_paint(self.form, &self.full_spec()).unwrap_or_default();
     }
 
     /// The texture the form being edited is built in, as the Texture list
@@ -5385,6 +5396,20 @@ mod tests {
         assert_eq!(state.spec.points, dots);
         // and leaves how it is fitted alone
         assert_eq!((state.spec.simplify, state.spec.budget), fit);
+        // The texture and the colours too (the user, 2026-11-20): to none,
+        // and to the form's own colours, the plain colour for an arch, a
+        // maze's plain walls' for a maze.
+        for (form, to) in [(Menu::Arch, Texture::Glass), (Menu::Arch, Texture::Hedge), (Menu::Cube, Texture::Mosaic(1)), (Menu::Sphere, Texture::Glass), (Menu::Maze, Texture::Hedge)] {
+            let mut state = State::new();
+            state.form = form;
+            state.preset();
+            let fresh = state.paint.clone();
+            state.set_texture(to);
+            assert_ne!(state.paint, fresh, "{form:?} with {to:?} is in its starting colours, or this tests nothing");
+            state.reset();
+            assert_eq!(state.texture(), Texture::None, "{form:?} with {to:?}");
+            assert_eq!(state.paint, fresh, "{form:?} with {to:?}");
+        }
     }
 
     #[test]
