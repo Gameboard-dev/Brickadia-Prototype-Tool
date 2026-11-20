@@ -3113,10 +3113,43 @@ a pond was the pond's bed, below the level the edge slopes down to. The
 edge then hung above the ground by the pond's depth (the user,
 2026-11-19). So the edge comes down to the deepest ground: $`D`$, the
 depth under the lawn's level of the lowest the touches make any covered
-cell, in whole cells (`grass::deepest`). With the slope, the bank goes
-on past the outline as a skirt, $`h = \max(k\,d,\ -D)`$ for $`d < 0`$,
-covered out to where it reaches $`-D`$; without it, the soil of every
-cell at the outline is a wall down to $`-D`$. Nothing anywhere goes
+cell, in whole cells (`grass::deepest`), no more than **Max depth**. With
+the slope, the ground everywhere is held under the bank
+$`k\,d + c`$ ($`d`$ the distance inside the outline, negative outside,
+$`c`$ the knee), by the smooth minimum, and over $`-D`$ (`grass::banked`):
+the bank meets level ground at the outline and goes on down past it to
+the foot $`(D + c)/k`$ outside, and the landscape covers that far. The
+ground grown so is the landscape's like the rest: the touches make it,
+and the bank only holds it down, so a touch there digs it and the foot
+goes deeper and further out ($`D`$ is worked out again over the grown
+cells until it holds). The user found the first way, a skirt laid by a
+rule of its own outside the lawn, "not interactable": a click there made
+a touch that changed nothing. The bank goes through the lawn's level at
+the outline whatever $`D`$ is, so ground inside the outline does not move
+when the landscape grows. The editor draws each dot where the edge is
+as built, along the outline's outward direction at that point: the last
+covered cell, stepping in half a cell at a time from the slope's foot
+and the most the edge wobbles past it (`state::edge_from`, once a build),
+and at the ground's height there. That is out by the growth and down at
+the slope's foot, and in where Curviness rounds a corner. A
+drag moves the point by as much as its dot (`State::grown_out`); kept at
+the grown edge, the points would move the outline, and the bank and the
+ground with it, whenever a touch dug deeper. Water stands only where it
+is held in: the lawn's own water in a hollow open to the edge, over the
+slope or through ground dug at the outline, drains (a flood fill from
+the edge through the cells of that water), and the slope outside the
+outline has no water, sand or reeds. The flood that finds the ponds'
+levels and the streams covers the area inside the outline alone: with
+the grown slope in it, a raised pond near the outline spilled over the
+bank, and its stream ran off the landscape and not to the pond below.
+Dug deeper than **Max depth**, the ground stops at it; the touches' own
+depth is kept beside it (`Ground::dug`), and the editor says under the
+slider, and MCP in `depth_held_because`, how deep the brush digs and
+where the ground stopped, since a dig that stopped without a word reads
+as a brush that does nothing. The ground's table grows with the landscape, in steps of 16 cells,
+and is made again on a larger one when a touch takes it past its edge.
+Without the slope, the soil of every cell at the outline is a wall down
+to $`-D`$. Nothing anywhere goes
 under that foot: a column reaching down to a lower neighbour, a rock's
 bed and a stream's bed are all held at it. The test
 `the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge` checks that the
@@ -3126,16 +3159,31 @@ without.
 
 The bank goes outside the outline and not inside, and the lawn is not
 lifted. Each of the three stands the lawn $`D`$ over the ground with a
-bank $`D/k`$ wide. Inside, the bank takes the lawn: a pond dug 12 deep at
+bank about $`D/k`$ wide. Inside, the bank takes the lawn: a pond dug 12 deep at
 one in two took 24 cells off every side, ate into ponds near the
 outline and took the table from under Randomize's fall on most seeds.
 Lifting the lawn moves its surface, the plants on it and the forms
 beside it up by the depth of whatever was dug last. Outside, the lawn is
-the lawn it was, cell for cell, and the skirt round it grows. The
-skirt's cells have no water, sand or reeds, and their grass grows as on
-any slope. Digging deeper than the deepest so far changes the skirt
-all round, so that touch lays the whole lawn again where another lays
-the tiles it reaches.
+the lawn it was, cell for cell, and the slope round it grows. Digging
+deeper than the deepest so far changes the slope all round, so that
+touch lays the whole lawn again where another lays the tiles it reaches.
+
+**The outline.** A landscape is the area inside its dots: a cell is
+covered where its middle is inside the outline (or on the slope grown
+round it). **Curviness** $`v`$ blends the straight outline through the
+dots towards the uniform cubic B-spline they pull towards, by
+$`\min(v/30, 1)`$ of the way, as a blend of the two signed distances, so
+the corners round off by degrees; past 30 the distance wobbles by
+$`6\,(v - 30)/70`$ cells times value noise on squares 17 across, by the
+seed. The B-spline and not the Catmull-Rom curve the spline form uses,
+which passes through every dot and bulges out between them: it keeps
+each corner. A save from before 2026-11-19, a strip along a line or an
+outline with a reach past it, opens with dots round the cells it covered:
+its edge followed cell side by cell side and made straight where it
+strays by under a cell and a half (`grass::legacy_outline`). At three
+quarters of a cell the steps along a gentle curve stayed, and a strip
+100 by 40 opened with 46 dots; at a cell and a half it has 12, and 2 to
+3 in a hundred of the cells at its edge change.
 
 ##### A floating island
 

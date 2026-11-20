@@ -2246,13 +2246,20 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         state.spec.grass.frozen = names[n] == "Winter";
         state.scene += 1;
     }
+    // (why the ground is not as deep as the brush dug it, said under Max depth: see `State::depth_note`)
+    let held = state.depth_note();
     let s = &mut state.spec;
     let mut height = s.rise.unwrap_or(USUAL_SIZE.0);
     if helped(ui, help("grass_blades"), |ui| ui.add(Slider::new(&mut height, LEAST_HEIGHT..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Blade length"))).changed() {
         s.rise = Some(height);
     }
-    helped(ui, help("grass_reach"), |ui| ui.add(Slider::new(&mut s.radius, brickloft_core::tree::LEAST_SPREAD..=largest.max(brickloft_core::tree::LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text("Reach to each side")));
+    // (No reach to each side: a landscape is the area inside its dots, the
+    // user, 2026-11-19, who found that lowering the ground grew it past
+    // what the reach said, and the reach no use to set by hand. How curvy
+    // its edge is, in place of the ticks for a closed outline and sharp
+    // corners, which said nothing of a landscape that it is not always.)
     let g = &mut s.grass;
+    helped(ui, help("grass_curvy"), |ui| ui.add(Slider::new(&mut g.curvy, 0..=100).suffix("%").text("Curviness")));
     helped(ui, help("grass_water"), |ui| ui.add(Slider::new(&mut g.water, 0..=MOST_WATER).text("Water stands this far below it")));
     // (a pond is a hollow pushed down deeper than the water stands: see `brickloft_core::grass`)
     helped(ui, help("grass_reeds"), |ui| ui.add(Slider::new(&mut g.reeds, 0..=10).text("Reeds round the water")));
@@ -2269,19 +2276,22 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     } else {
         helped(ui, help("grass_edge"), |ui| ui.checkbox(&mut g.edge, "Slope down to the ground at the edges"));
         if g.edge {
-            helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).suffix("%").text("Edge slope")));
+            // (to near vertical, on a scale that gives the gentle grades their room: above 100%, 45 degrees, a player cannot walk up it)
+            helped(ui, help("grass_slope"), |ui| ui.add(Slider::new(&mut g.slope, LEAST_SLOPE..=MOST_SLOPE).logarithmic(true).suffix("%").text("Edge slope")));
         }
+    }
+    // (the user, 2026-11-19: digging grows the landscape outward by its bank, and this holds how far)
+    let (least, most, _) = brickloft_core::grass::DEPTH;
+    helped(ui, help("grass_depth"), |ui| ui.add(Slider::new(&mut g.depth, least..=most).text("Max depth")));
+    if let Some(note) = &held {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_depth"));
     }
     brush(ui, &mut state.brush, &mut state.touched, s, largest);
     let g = &mut s.grass;
     // (see `brz::stuff_of`)
     helped(ui, help("grass_frozen"), |ui| ui.checkbox(&mut g.frozen, "Frozen pond (ice to stand on)"));
     helped(ui, help("grass_passable"), |ui| ui.checkbox(&mut g.passable, "Blades can be walked through in the game"));
-    ui.label("Drag its yellow dots to lay it out.");
-    if s.points.len() > 2 {
-        helped(ui, help("closed_loop"), |ui| ui.checkbox(&mut s.closed, "Closed outline, filled"));
-    }
-    helped(ui, help("sharp_corners"), |ui| ui.checkbox(&mut s.protrude, "Sharp corners at its dots"));
+    ui.label("Drag its yellow dots to lay it out: they are its edge.");
     let g = &mut s.grass;
     helped(ui, help("grass_thick"), |ui| ui.add(Slider::new(&mut g.thick, 0..=100).suffix("%").text("How thick it grows")));
     helped(ui, help("grass_lean"), |ui| ui.add(Slider::new(&mut g.lean, 0..=100).suffix("%").text("Lean")));

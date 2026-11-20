@@ -653,7 +653,8 @@ pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
 /// mouse is let go. An unmeasured build has `unmeasured` set and its `solid`
 /// and `error` at 0.
 fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built, BuildError> {
-    if !(spec.thick > 0.0) || spec.depth < 1 || !(spec.radius > 0.0) || spec.max_ext < 1 {
+    // (a landscape has no radius: it is the area inside its dots, and 0 is its reach past them, see `landscape_area`)
+    if !(spec.thick > 0.0) || spec.depth < 1 || !(spec.radius > 0.0 || spec.form == Form::Landscape && spec.radius == 0.0) || spec.max_ext < 1 {
         return Err(BuildError::NotPositive);
     }
     if spec.points.iter().any(|p| !p.is_finite()) {
@@ -2688,7 +2689,9 @@ pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Ve
     // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
     let lay = if grass {
         let lawn = spec.grass.clamped();
-        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| lawn.protrude as f64 / 100.0) }
+        // (the smooth curve the dots pull towards, which Curviness rounds a landscape's outline to, see `rounded`; its straight outline is `path`)
+        let curve: Vec<DVec3> = if spec.protrude && spec.closed && spec.points.len() > 2 && lawn.curvy > 0 { rounded(&spec.points.iter().map(|p| level(*p) - foot).collect::<Vec<_>>()) } else { Vec::new() };
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| lawn.protrude as f64 / 100.0), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE, depth: Some(lawn.depth as f64) }
     } else {
         Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
     };
@@ -2760,6 +2763,55 @@ pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
     // build could refuse it)
     lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius, spec.most_cells).ok()?;
     Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
+}
+
+/// The smooth closed curve a landscape's dots pull towards: the uniform
+/// cubic B-spline of the outline, eight places to a side. It rounds each
+/// corner off inside the outline, and passes near the dots without going
+/// through them, which is what rounding a corner is; the Catmull-Rom curve
+/// the spline form uses passes through every dot and bulges out between
+/// them, keeping every corner and adding to it.
+/// <https://en.wikipedia.org/wiki/B-spline#Cubic_B-Splines>
+fn rounded(dots: &[DVec3]) -> Vec<DVec3> {
+    let n = dots.len();
+    (0..n)
+        .flat_map(|i| {
+            let [a, b, c, d] = [dots[(i + n - 1) % n], dots[i], dots[(i + 1) % n], dots[(i + 2) % n]];
+            (0..8).map(move |k| {
+                let t = k as f64 / 8.0;
+                let (t2, t3) = (t * t, t * t * t);
+                (a * (1.0 - t).powi(3) + b * (3.0 * t3 - 6.0 * t2 + 4.0) + c * (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) + d * t3) / 6.0
+            })
+        })
+        .collect()
+}
+
+/// A Landscape spec as an area inside its dots, as every landscape is
+/// since 2026-11-19 (the user: "a landscape is always an area, never a
+/// strip along a line"): one saved before, a strip reaching `radius` to
+/// each side of a line or an outline reaching `radius` past its dots, has
+/// dots round the area it covered, and no reach (see
+/// `crate::grass::legacy_outline`), as has one whose outline was the
+/// smooth curve through its dots (`protrude` false), which Curviness does
+/// not draw. Its touches are where they were, so its ground is the ground
+/// it had. Any other spec is left as it is, as is one of a single point:
+/// no save had one, and it is a place to lay a new lawn round (the editor's
+/// `lay_lawn`), which made an area here would be a speck the size of a
+/// form's usual reach. (MCP's add_form reads its settings through
+/// [`crate::report::parse_spec`] before it lays the lawn.)
+pub fn landscape_area(spec: &mut Spec) {
+    if spec.form != Form::Landscape || spec.points.len() < 2 {
+        return;
+    }
+    if spec.closed && spec.points.len() > 2 && spec.radius <= 0.0 && spec.protrude {
+        return;
+    }
+    let foot = spec.points[0];
+    let Ok((lay, _)) = tree_lay(spec, foot) else { return };
+    let outline = crate::grass::legacy_outline(&lay.run, lay.closed, spec.radius.max(0.0), foot);
+    if outline.len() >= 3 {
+        (spec.points, spec.radius, spec.closed, spec.protrude, spec.grass.curvy) = (outline, 0.0, true, true, 0);
+    }
 }
 
 /// How high the ground of a patch of grass is at a place, over the floor

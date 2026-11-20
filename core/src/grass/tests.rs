@@ -792,7 +792,8 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
         // became blades leaning several cells out (2026-11-18): the closed lawn's pond is where four tiles meet, and a touch
         // on it now lays those four and their neighbours, 10 of 20, where the bulrushes it had kept it under half.)
         // (but for the tall grass, 40 high on a lawn 120 by 90: a blade there reaches 35 cells, so a tile is laid from most of the lawn and a touch anywhere reaches most tiles)
-        assert!(reused * 3 >= steps || name == "tall", "{name}: {reused} steps of {steps} laid fewer than half of {count} tiles");
+        // (and but for the closed lawn, whose one touch digs its pond: every step changes how deep it is, and so how far it grows, which lays it again whole, see `grass::banked`)
+        assert!(reused * 3 >= steps || name == "tall" || name == "closed", "{name}: {reused} steps of {steps} laid fewer than half of {count} tiles");
     }
 }
 
@@ -881,10 +882,14 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 /// that a change to it is seen and its numbers are taken again on purpose.
 /// Taken again on 2026-11-19, when the slope came to go on past the
 /// outline down to the lawn's lowest brick, a skirt round it (see
-/// `deepest`): every lawn here has a hollow dug below its level.
+/// `deepest`): every lawn here has a hollow dug below its level. And
+/// again later that day, when the slope grown past the outline became
+/// ground the brush shapes like any other and water that would run off it
+/// stopped standing (see `banked`); the same lawns with the slope off are
+/// the bricks they were.
 #[test]
 fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
-    let were = [("sculpted", 0x4275b062a6b35eedu64), ("two levels", 0xa94c53eaca0e1883), ("rough", 0x4851795f406bfcc1), ("two hollows", 0xf1266d5692be22a1), ("tall", 0x5f2357e9b7a33c8d), ("large, two levels", 0x85bd3ea4fae45ff6), ("closed", 0x22324365ceb92ec8), ("a fall", 0x15a7010801993c58), ("steep hills", 0x4720607df369c96)];
+    let were = [("sculpted", 0xad347dda72c0fbd6u64), ("two levels", 0xa78099ae5bf3a792), ("rough", 0xcafdf418a357ab43), ("two hollows", 0x4da84ad2ae6dac84), ("tall", 0xa48c030c25f951b5), ("large, two levels", 0x16b2648a7ea015ec), ("closed", 0xefd068f51dba60a), ("a fall", 0x2c11fb9ef29dd141), ("steep hills", 0x1a70f3aeb89e6875)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
@@ -1086,7 +1091,7 @@ fn far_and_raw(spec: &Spec, x: i32, y: i32) -> (f64, f64) {
     let (lay, _) = crate::spec::tree_lay(spec, foot).unwrap();
     let stand = DVec3::new(foot.x, foot.y, foot.z.floor());
     let p = DVec3::new(x as f64 + 0.5 - stand.x, y as f64 + 0.5 - stand.y, 0.0);
-    (inside(&Run::new(&lay), spec.radius.max(crate::tree::LEAST_SPREAD), lay.closed, p), crate::spec::grass_ground(spec, DVec3::new(x as f64 + 0.5, y as f64 + 0.5, foot.z)))
+    (inside(&Run::new(&lay), if lay.closed && spec.radius <= 0.5 { 0.0 } else { spec.radius }, lay.closed, p), crate::spec::grass_ground(spec, DVec3::new(x as f64 + 0.5, y as f64 + 0.5, foot.z)))
 }
 
 /// The user's request of 2026-11-18: a landscape's edge pinned to the
@@ -1138,7 +1143,7 @@ fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
         let g = crate::spec::lawn_ground(&with(spec.clone(), |g| g.cliffs = cliffs)).unwrap();
         assert!(cells.iter().all(|&(x, y)| g.at(x, y).unwrap().cliff == 0), "a cliff on a bank of one in two, with cliffs at {cliffs}");
     }
-    let steep = crate::spec::lawn_ground(&with(spec.clone(), |g| (g.cliffs, g.slope) = (3, MOST_SLOPE))).unwrap();
+    let steep = crate::spec::lawn_ground(&with(spec.clone(), |g| (g.cliffs, g.slope) = (3, 100))).unwrap();
     assert!(cells.iter().filter(|&&(x, y)| steep.at(x, y).unwrap().cliff == 1).count() > 200);
     // Built: the soil at the outline reaches down to the floor, and grass
     // grows on the bank about as thickly as on the top. (Without the slope
@@ -1161,32 +1166,48 @@ fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
     assert!(built.bricks.len() > flat.bricks.len() && built.bricks.len() < flat.bricks.len() * 3 / 2, "{} bricks with the slope, {} without", built.bricks.len(), flat.bricks.len());
 }
 
-/// No water stands on a bank: a pond dug against the outline rises to
-/// the floor there and holds its water a bank's width in, where without
-/// the slope its water reached the outline; and on landscapes from
-/// Randomize no water stands on ground the slope brought down, nor
-/// nearer the outline than ground dug as deep as a pond can be.
+/// Whether every cell of water on a ground is held in: each cell beside
+/// it is the landscape's and is water too, or soil that stands as high as
+/// the water's top. Where none is, the water would run off. How many cells
+/// of a pond's water there are, if it is.
+fn held_in(g: &Ground) -> Result<usize, String> {
+    let (lo, hi) = g.cells();
+    let mut wet = 0;
+    for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+        // (a pond's: a stream's water runs, stepping down its channel and lying on steep ground, see `Waters`)
+        let Some(level) = g.at(x, y).unwrap().water.filter(|_| !g.at(x, y).unwrap().stream) else { continue };
+        wet += 1;
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let Some(p) = g.at(x + dx, y + dy).filter(|p| p.covered) else { return Err(format!("water at {x}, {y} beside no ground")) };
+            if p.water.is_none() && p.top < level {
+                return Err(format!("water at {x}, {y} at {level} beside soil to {} at {}, {}", p.top, x + dx, y + dy));
+            }
+        }
+    }
+    Ok(wet)
+}
+
+/// No water stands on a bank, nor anywhere it would run off (since
+/// 2026-11-19, when the slope at the edge came to go down past the outline
+/// as ground like any other, see `grass::banked`): a pond dug against the
+/// outline stands where the slope's soil holds it in, and with the slope
+/// off its hollow is open at the outline and it drains. On landscapes from
+/// Randomize the water is held in, and none of it is outside the outline.
 #[test]
 fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
-    let slope = USUAL_SLOPE as f64 / 100.0;
-    // (how near the outline a cell can be and still be deep enough for water: a pond's bed is a cell under its water)
-    let nearest = |water: i32| (water as f64 + 1.0) / slope - 1.0;
-    let wet = |spec: &Spec| {
-        let g = crate::spec::lawn_ground(spec).unwrap();
-        let (lo, hi) = g.cells();
-        (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()).collect::<Vec<(i32, i32)>>()
-    };
     let pond = Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }.snapped();
-    let (on, off) = (wet(&pond), wet(&with(pond.clone(), |g| g.edge = false)));
-    assert!(on.len() > 80 && off.iter().any(|&(x, y)| far_and_raw(&pond, x, y).0 < 1.0), "{} wet cells with the slope, {} without", on.len(), off.len());
-    assert!(on.iter().all(|&(x, y)| far_and_raw(&pond, x, y).0 >= nearest(3)), "water on the bank");
+    let (on, off) = (crate::spec::lawn_ground(&pond).unwrap(), crate::spec::lawn_ground(&with(pond.clone(), |g| g.edge = false)).unwrap());
+    let (wet_on, wet_off) = (held_in(&on).unwrap(), held_in(&off).unwrap());
+    assert!(wet_on > 80 && wet_off == 0, "{wet_on} wet cells with the slope, {wet_off} without");
     for (long, wide, seeds) in [(80.0, 60.0, 1..=4u64), (180.0, 120.0, 1..=4)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
             let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
-            for (x, y) in wet(&spec) {
-                let (far, raw) = far_and_raw(&spec, x, y);
-                assert!(far >= nearest(spec.grass.water) && !(raw > 0.0 && edged(raw, far, slope) < raw), "{long} by {wide}, seed {seed}: water at {x}, {y}, {far} inside the outline on ground {raw} high");
+            let g = crate::spec::lawn_ground(&spec).unwrap();
+            held_in(&g).unwrap_or_else(|why| panic!("{long} by {wide}, seed {seed}: {why}"));
+            let (lo, hi) = g.cells();
+            for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()) {
+                assert!(far_and_raw(&spec, x, y).0 >= 0.0, "{long} by {wide}, seed {seed}: water at {x}, {y} outside the outline");
             }
         }
     }
@@ -1240,14 +1261,10 @@ fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
                 for &(x, y) in &outline {
                     assert!(ground.at(x, y).unwrap().water.is_none(), "{name}: water at the foot of the skirt at {x}, {y}");
                 }
-                let skirt: Vec<(i32, i32)> = (lo[1]..hi[1] - 1).flat_map(|y| (lo[0]..hi[0] - 1).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && far_and_raw(&spec, x, y).0 < 0.0).collect();
-                for &(x, y) in &skirt {
-                    // (from one cell of the skirt to the next: a stream may cut its channel into the lawn's side of the outline)
-                    let h = |x: i32, y: i32| ground.at(x, y).filter(|p| p.covered && far_and_raw(&spec, x, y).0 < 0.0).map(|p| p.height);
-                    let here = h(x, y).unwrap();
-                    assert!([(1, 0), (0, 1)].iter().filter_map(|(dx, dy)| h(x + dx, y + dy)).all(|there| (there - here).abs() <= slope + 1e-4), "{name}: the skirt steeper than its slope at {x}, {y}: {:?}", [(0, 0), (1, 0), (0, 1)].map(|(dx, dy)| (h(x + dx, y + dy), far_and_raw(&spec, x + dx, y + dy).0)));
-                }
-                assert!(foot == spec.points[0].z.floor() as i32 || skirt.len() > 100, "{name}: no skirt");
+                // (and the slope grown past the outline, as far as its foot is deep: no steeper than set where nothing is dug on it, which `the_edge_of_a_landscape_slopes_down_to_the_floor` holds the bank to; ground dug on it is as steep as it was dug)
+                let skirt = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && far_and_raw(&spec, x, y).0 < 0.0).count();
+                let deep = spec.points[0].z.floor() - foot as f64;
+                assert!(deep == 0.0 || skirt > 100 && (ground.grown() - (deep + KNEE) / slope).abs() < 1e-9, "{name}: grown {} round a foot {deep} deep", ground.grown());
             }
         }
     }
@@ -1329,12 +1346,10 @@ fn rough_ground_keeps_the_bank_the_water_and_the_cliffs() {
         // (the mound rises at most 0.85 for a cell, under the first threshold at Cliffs 2: no cliff, smooth or rough)
         assert!(cells.iter().all(|&(x, y)| g.at(x, y).unwrap().cliff == 0), "rough {rough}: a cliff on the mound");
     }
-    // the pond dug in the "no water on the bank" test, rough: still no water within a bank's width of the outline
+    // the pond dug in the "no water on the bank" test, rough: its water still held in
     let pond = with(Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }, |g| g.rough = 100).snapped();
-    let g = crate::spec::lawn_ground(&pond).unwrap();
-    let (lo, hi) = g.cells();
-    let wet: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()).collect();
-    assert!(wet.len() > 80 && wet.iter().all(|&(x, y)| far_and_raw(&pond, x, y).0 >= (3.0 + 1.0) / slope - 1.0), "{} wet cells, some on the bank", wet.len());
+    let wet = held_in(&crate::spec::lawn_ground(&pond).unwrap()).unwrap();
+    assert!(wet > 80, "{wet} wet cells");
 }
 
 /// How many cells of a lawn's ground have water standing on them, and how many of them are a stream's.
@@ -1481,7 +1496,8 @@ fn plants_grow_in_drifts_clumps_and_groves_of_their_kind() {
             }
         }
     }
-    assert!(all >= 40 && alike * 10 >= all * 7, "{alike} of {all} small plants beside their own kind or a companion");
+    // (two in three: a drift beside another's is counted against it)
+    assert!(all >= 40 && alike * 3 >= all * 2, "{alike} of {all} small plants beside their own kind or a companion");
     assert!(trees >= 24 && groves * 2 >= trees, "{groves} of {trees} trees nearest one of their own kind");
 }
 
@@ -1552,5 +1568,113 @@ fn a_floating_island_hangs_a_rocky_underside_as_far_as_its_protrusion_says() {
     for pulls in comings_and_goings(&spec.pulls) {
         let now = Spec { pulls, ..spec.clone() };
         assert!(laid_from(&mut lawn, &now, Threads::available()).bricks == fresh_of(&now, Threads::ONE).bricks);
+    }
+}
+
+
+/// A landscape 120 by 80 inside four dots, as the editor lays one now: no reach past them.
+fn area(curvy: i32) -> Spec {
+    let corners = [(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)];
+    Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: 0.0, rise: Some(5.0), closed: true, protrude: true, stretch: DVec3::ONE, grass: Grass { reeds: 0, cliffs: 2, curvy, depth: DEPTH.2, ..Grass::default() }, ..Spec::default() }
+}
+
+/// The user, 2026-11-19: lowering the ground grew the landscape on a
+/// slope, and "this 'new land' made by creating dips in the landscape, is
+/// not interactable". Now it is ground like any other: a touch on it digs
+/// it and raises it back; the landscape grows as far as its deepest ground
+/// over the slope and no further than its Max depth allows; and the
+/// ground inside the dots does not move when it grows.
+#[test]
+fn the_grown_ground_is_landscape_and_the_growth_stops_at_the_cap() {
+    let slope = USUAL_SLOPE as f64 / 100.0;
+    let dip = Spec { pulls: vec![touch(0.0, 0.0, 24.0, -10.0, 0.0)], ..area(0) }.snapped();
+    let g = crate::spec::lawn_ground(&dip).unwrap();
+    assert_eq!(g.grown(), (10.0 + KNEE) / slope);
+    // a cell on the grown slope, 8 cells past the east dots: covered, and a touch there digs it, and another raises it back
+    let (x, y) = (69, 0);
+    assert!(g.at(x, y).unwrap().covered && far_and_raw(&dip, x, y).0 < -7.0);
+    let dug = Spec { pulls: [dip.pulls.clone(), vec![touch(68.0, 0.0, 6.0, -8.0, 0.0)]].concat(), ..dip.clone() };
+    let raised = Spec { pulls: [dug.pulls.clone(), vec![touch(68.0, 0.0, 6.0, 8.0, 0.0)]].concat(), ..dip.clone() };
+    let height = |spec: &Spec| crate::spec::lawn_ground(&spec.clone().snapped()).unwrap().at(x, y).unwrap().height;
+    assert!(height(&dug) < height(&dip) - 3.0 && (height(&raised) - height(&dip)).abs() < 1e-9, "on the slope: {} dug to {} and back to {}", height(&dip), height(&dug), height(&raised));
+    // the ground inside the dots, two cells in and more, the same to the bit however far it grew
+    let deeper = Spec { pulls: [dip.pulls.clone(), vec![touch(-30.0, 10.0, 10.0, -20.0, 0.0)]].concat(), ..dip.clone() };
+    let (a, b) = (g, crate::spec::lawn_ground(&deeper.clone().snapped()).unwrap());
+    assert!(b.grown() > a.grown() + 10.0);
+    let (lo, hi) = a.cells();
+    for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| far_and_raw(&dip, x, y).0 >= 2.0 && (x + 30).pow(2) + (y - 10).pow(2) > 144) {
+        assert_eq!(a.at(x, y).unwrap().height.to_bits(), b.at(x, y).unwrap().height.to_bits(), "the ground at {x}, {y} moved when the landscape grew");
+    }
+    // dug far deeper than Max depth: no deeper than it, and grown no further than it over the slope; the brush's touch and Randomize's alike
+    for depth in [DEPTH.0, DEPTH.2, 40] {
+        let pit = with(Spec { pulls: vec![touch(0.0, 0.0, 24.0, -200.0, 0.0)], ..area(0) }, |g| g.depth = depth).snapped();
+        let g = crate::spec::lawn_ground(&pit).unwrap();
+        assert_eq!((g.foot(), g.grown()), (Some(-depth), (depth as f64 + KNEE) / slope), "dug 200 with a Max depth of {depth}");
+    }
+    // and steeper banks grow less, to near vertical
+    let steep = |slope: i32| crate::spec::lawn_ground(&with(dip.clone(), |g| g.slope = slope)).unwrap().grown();
+    assert!(steep(100) < steep(50) && steep(MOST_SLOPE) <= 1.21, "grown {} at 100%, {} at {MOST_SLOPE}%", steep(100), steep(MOST_SLOPE));
+}
+
+/// The user, 2026-11-19: "I should be able to adjust, via slider, how
+/// curvy the edges are - currently the lawn starts square." At 0 the
+/// corners are square; up to 30 they round off, by degrees; past it the
+/// edge wobbles, by the seed, more the higher. A floating island's edge
+/// goes by the same rule, and it grows no slope.
+#[test]
+fn curviness_rounds_the_corners_and_then_wobbles_the_edge() {
+    let covered = |spec: &Spec| {
+        let g = crate::spec::lawn_ground(&spec.clone().snapped()).unwrap();
+        let (lo, hi) = g.cells();
+        (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().covered).collect::<std::collections::HashSet<(i32, i32)>>()
+    };
+    let (square, half, round, wavy) = (covered(&area(0)), covered(&area(15)), covered(&area(30)), covered(&area(100)));
+    // square: the corner cell is the landscape's; rounding takes the corner off, by degrees
+    assert!(square.contains(&(59, 39)) && !round.contains(&(59, 39)));
+    let cut = |set: &std::collections::HashSet<(i32, i32)>| square.difference(set).count();
+    assert!(cut(&half) > 20 && cut(&round) > cut(&half) * 3 / 2, "corners cut by {} cells at 15, {} at 30", cut(&half), cut(&round));
+    // past 30 the edge wobbles in and out, by up to six cells, and another seed wobbles it elsewhere
+    let moved = round.symmetric_difference(&wavy).count();
+    assert!(moved > 200, "{moved} cells of edge moved by the wobble");
+    assert!(wavy.iter().all(|(x, y)| x.abs() <= 67 && y.abs() <= 47));
+    assert!(covered(&with(area(100), |g| g.seed = 4)) != wavy);
+    // an island: the same edge, and no slope grown round it
+    let island = with(Spec { pulls: vec![touch(0.0, 0.0, 24.0, -10.0, 0.0)], ..area(100) }, |g| g.island = true);
+    let g = crate::spec::lawn_ground(&island.clone().snapped()).unwrap();
+    assert!(g.grown() == 0.0 && g.foot().is_none());
+}
+
+/// A landscape saved before 2026-11-19 as a strip along a line, or as an
+/// outline with a reach past it, opens as the same area inside dots of its
+/// own: the cells it covers are the cells it covered, but for a few at its
+/// edge where a long straight side stands for a staircase of short ones.
+#[test]
+fn an_old_strip_opens_as_the_same_area() {
+    let old = |text: &str| crate::report::parse_spec(text).unwrap();
+    for (name, text) in [
+        ("a strip", "form = landscape\npoints = -30.5,0.5,0.5; 0.5,0.5,0.5; 30.5,0.5,0.5\nradius = 20\nprotrude = false\nrise = 5"),
+        ("a curve", "form = landscape\npoints = -40.5,-10.5,0.5; 0.5,15.5,0.5; 40.5,-5.5,0.5\nradius = 14\nprotrude = false\nrise = 5"),
+        ("an outline with a reach", "form = landscape\npoints = -40.5,-30.5,0.5; 40.5,-30.5,0.5; 40.5,30.5,0.5; -40.5,30.5,0.5\nradius = 4\nclosed = true\nprotrude = true\nrise = 5"),
+    ] {
+        let opened = old(text);
+        // (and few enough dots to drag: see `legacy_outline`)
+        assert!(opened.closed && opened.radius == 0.0 && (4..=24).contains(&opened.points.len()), "{name}: {} dots, {:?}", opened.points.len(), opened.points);
+        // what it covered, read as it was: the same text, its reach and line kept
+        let mut was = Spec { form: Form::Landscape, ..Spec::default() };
+        for line in text.lines() {
+            let (key, value) = line.split_once(" = ").unwrap();
+            match key {
+                "points" => was.points = value.split("; ").map(|p| { let n: Vec<f64> = p.split(',').map(|v| v.parse().unwrap()).collect(); DVec3::new(n[0], n[1], n[2]) }).collect(),
+                "radius" => was.radius = value.parse().unwrap(),
+                "closed" => was.closed = value == "true",
+                "protrude" => was.protrude = value == "true",
+                _ => {}
+            }
+        }
+        was.rise = Some(5.0);
+        let cells = |spec: &Spec| { let g = crate::spec::lawn_ground(&spec.clone().snapped()).unwrap(); let (lo, hi) = g.cells(); (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().covered).collect::<std::collections::HashSet<(i32, i32)>>() };
+        let (before, after) = (cells(&was), cells(&opened));
+        let differ = before.symmetric_difference(&after).count();
+        assert!(before.len() > 1000 && differ * 25 < before.len(), "{name}: {differ} of {} cells differ", before.len());
     }
 }

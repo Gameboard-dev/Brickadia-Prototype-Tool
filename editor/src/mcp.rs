@@ -945,6 +945,9 @@ fn workspace(state: &State) -> Value {
                 "order_set_because": if index == 0 { state.fallback_note() } else { None },
                 // (the glass set to what is built, where it could not be built as chosen, and why: a picture where none can be drawn, a spline that cannot be glazed; see `brickloft_core::glass::settle`)
                 "glass_set_because": if index == 0 { state.glass_note() } else { None },
+                // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge; and why its ground is not as deep as the brush dug it, see `State::depth_note`)
+                "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
+                "depth_held_because": if index == 0 { state.depth_note() } else { None },
             })
         })
         .collect();
@@ -1141,6 +1144,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 if spec.weights.is_empty() {
                     spec.weights = weights;
                 }
+            }
+            // (a landscape is the area inside its dots: four round one point, or the area a strip or a reach given describes, see `state::lay_lawn`)
+            if form == crate::state::Menu::Landscape {
+                crate::state::lay_lawn(&mut spec);
             }
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
@@ -2294,7 +2301,8 @@ mod tests {
         assert!(state.undo() && state.spec.pulls.len() == 1);
         let now = state.forms();
         for (tool, bad) in [
-            ("move_point", json!({ "index": 0, "point": 9, "to": [0, 0, 0] })),
+            // (a lawn from another form's points has dots round the area they covered, a dozen or so: see `brickloft_core::spec::landscape_area`)
+            ("move_point", json!({ "index": 0, "point": 999, "to": [0, 0, 0] })),
             ("move_point", json!({ "index": 0, "point": 0, "to": [0, 0] })),
             ("move_point", json!({ "index": 0, "point": 0, "to": [1e9, 0, 0] })),
             ("move_pull_point", json!({ "index": 0, "added_point": 4, "pulled_by": [0, 0, 1] })),
@@ -2304,6 +2312,24 @@ mod tests {
             assert!(apply(&mut state, tool, &bad, || 0.0).is_err(), "{tool} took {bad}");
             assert_eq!(state.forms(), now, "{tool} with {bad} changed the workspace");
         }
+    }
+
+    /// A landscape added at one point is the lawn the editor starts, four
+    /// dots 144 by 96 round it, and an old strip, a line and a reach, the
+    /// area it covered. (Read through a save's text before it was laid,
+    /// the one point and a form's usual reach were taken for an old strip,
+    /// and the lawn was a speck 33 by 17 with 22 dots.)
+    #[test]
+    fn a_landscape_added_at_one_point_is_the_lawn_the_editor_starts() {
+        let mut state = State::new();
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap();
+        let p = &state.spec.points;
+        let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
+        assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (144.0, 96.0), "{p:?}");
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[-30.5, 0.5, 0.5], [0.5, 0.5, 0.5], [30.5, 0.5, 0.5]], "radius": 20, "protrude": false } }), || 0.0).unwrap();
+        let p = &state.spec.points;
+        let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
+        assert!(p.len() >= 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0) - 101.0).abs() <= 2.0 && (span(1) - 41.0).abs() <= 2.0, "{p:?}");
     }
 
     #[test]
