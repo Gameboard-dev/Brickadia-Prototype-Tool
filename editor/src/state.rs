@@ -1788,7 +1788,8 @@ impl State {
             _ => any,
         };
         // (as full of leaf as they come: in scale with a lawn a tree is half its usual size or less, and its leaves are fewer for it)
-        if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow) {
+        // (and a kapok, the jungle's canopy, whose crown closes over it)
+        if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow | Kind::Kapok) {
             spec.tree.fullness = 100;
         }
         // (in winter the broadleaf trees are bare)
@@ -1865,8 +1866,8 @@ impl State {
                 continue;
             }
             let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
-            // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech and a willow as full of leaf as they come, see `plant_form`)
-            if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow) {
+            // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech, a willow and a kapok as full of leaf as they come, see `plant_form`)
+            if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow | brickloft_core::tree::Kind::Kapok) {
                 spec.tree.fullness = planted.fullness;
             }
             (spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.count, planted.bend, planted.trunk);
@@ -4948,7 +4949,7 @@ mod tests {
         // (its colours are chosen by its season, as they are below: what is compared is everything else)
         plant.paint.colours = paint.colours.clone();
         use brickloft_core::tree::Kind;
-        if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow) {
+        if matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow | Kind::Kapok) {
             plant.spec.tree.fullness = 100;
         }
         if season == 4 && matches!(kind, Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow) {

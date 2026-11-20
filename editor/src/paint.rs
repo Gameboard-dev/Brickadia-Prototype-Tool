@@ -438,6 +438,74 @@ fn opaque_palettes(style: &str) -> &'static [&'static [[u8; 3]]] {
             &[[70, 84, 44], [52, 104, 46], [36, 80, 36], [76, 128, 60], [126, 98, 70], [150, 80, 180], [52, 104, 46], [240, 220, 120]],
             &[[90, 70, 46], [200, 90, 40], [160, 50, 30], [226, 150, 50], [126, 98, 70], [240, 230, 200], [200, 90, 40], [240, 210, 80]],
         ],
+        // The jungle's (2026-11-20), in the same eight numbers: trunk or
+        // stalks, three greens, limbs or joints, a rib or vein or the tips
+        // of bracts, and two of flower or fruit. Every green of theirs is
+        // bluer than a lawn's and lighter than the tropical ground's, so
+        // that each stands clear of the blades of every one of grass's
+        // sets, whichever the landscape is in (see
+        // `every_jungle_plant_stands_clear_of_every_ground`): a lawn's
+        // greens are the middle of the yellow-greens, and a jungle green
+        // of the same hue was lost in them.
+        // a kapok: grey bark; a deeper green
+        "kapok" => &[
+            &[[150, 148, 136], [52, 112, 84], [34, 84, 64], [86, 146, 96], [128, 124, 112], [86, 146, 96], [120, 90, 50], [150, 120, 70]],
+            &[[136, 134, 124], [40, 100, 84], [26, 76, 62], [72, 134, 108], [116, 112, 102], [72, 134, 108], [120, 90, 50], [150, 120, 70]],
+        ],
+        // a banana: a pale green trunk, green fruit and a purple bell; ripe yellow fruit
+        "banana" => &[
+            &[[128, 136, 84], [96, 164, 112], [66, 128, 88], [140, 196, 132], [112, 140, 80], [176, 200, 140], [176, 196, 70], [112, 40, 72]],
+            &[[136, 132, 88], [96, 164, 112], [66, 128, 88], [140, 196, 132], [118, 136, 82], [176, 200, 140], [240, 208, 60], [112, 40, 72]],
+        ],
+        // a tree fern: a dark fibrous trunk; a darker, bluer one
+        "treefern" => &[
+            &[[74, 54, 40], [70, 132, 96], [46, 104, 80], [106, 164, 112], [96, 72, 50], [96, 120, 64], [120, 90, 50], [150, 120, 70]],
+            &[[58, 44, 36], [46, 110, 92], [30, 84, 72], [80, 140, 116], [80, 60, 46], [84, 110, 70], [120, 90, 50], [150, 120, 70]],
+        ],
+        // bamboo: green canes; golden canes; black canes
+        "bamboo" => &[
+            &[[126, 156, 72], [84, 150, 104], [58, 122, 92], [124, 178, 124], [92, 112, 56], [124, 178, 124], [120, 90, 50], [150, 120, 70]],
+            &[[214, 190, 90], [84, 150, 104], [58, 122, 92], [124, 178, 124], [150, 140, 70], [124, 178, 124], [120, 90, 50], [150, 120, 70]],
+            &[[52, 46, 42], [84, 150, 104], [58, 122, 92], [124, 178, 124], [96, 88, 72], [124, 178, 124], [120, 90, 50], [150, 120, 70]],
+        ],
+        // a monstera: deep glossy green; variegated, its young leaf and its ribs cream
+        "monstera" => &[
+            &[[70, 110, 70], [30, 96, 74], [18, 74, 60], [56, 126, 96], [70, 110, 70], [56, 126, 96], [120, 90, 50], [150, 120, 70]],
+            &[[80, 118, 76], [36, 104, 80], [22, 80, 64], [220, 226, 200], [80, 118, 76], [220, 226, 200], [120, 90, 50], [150, 120, 70]],
+        ],
+        // an elephant ear: green with pale veins on green stalks; dark with purple stalks
+        "elephantear" => &[
+            &[[104, 128, 92], [60, 132, 108], [40, 102, 84], [98, 164, 134], [104, 128, 92], [206, 226, 196], [120, 90, 50], [150, 120, 70]],
+            &[[96, 58, 86], [40, 90, 80], [28, 70, 64], [70, 120, 104], [96, 58, 86], [190, 210, 186], [120, 90, 50], [150, 120, 70]],
+        ],
+        // a bird of paradise: grey-green leaves, orange sepals, a blue arrow and a blue-grey beak; Mandela's gold, yellow
+        "birdofparadise" => &[
+            &[[92, 120, 88], [96, 132, 120], [70, 104, 96], [132, 162, 148], [92, 120, 88], [56, 76, 196], [246, 140, 30], [84, 92, 116]],
+            &[[92, 120, 88], [90, 126, 112], [66, 100, 92], [126, 156, 140], [92, 120, 88], [70, 90, 200], [250, 204, 44], [96, 110, 104]],
+        ],
+        // a heliconia: red bracts with yellow tips; yellow with green tips; the hanging kind's red with yellow-green
+        "heliconia" => &[
+            &[[96, 128, 76], [64, 138, 96], [44, 110, 84], [102, 168, 120], [96, 128, 76], [244, 204, 60], [208, 36, 44], [236, 220, 120]],
+            &[[96, 128, 76], [64, 138, 96], [44, 110, 84], [102, 168, 120], [96, 128, 76], [126, 176, 72], [244, 198, 40], [240, 236, 180]],
+            &[[96, 128, 76], [64, 138, 96], [44, 110, 84], [102, 168, 120], [96, 128, 76], [190, 210, 80], [226, 40, 48], [246, 220, 90]],
+        ],
+        // a hibiscus: red with a dark eye; pink; yellow
+        "hibiscus" => &[
+            &[[96, 80, 58], [34, 100, 72], [22, 78, 60], [62, 130, 92], [96, 80, 58], [244, 210, 60], [214, 30, 46], [110, 14, 30]],
+            &[[96, 80, 58], [34, 100, 72], [22, 78, 60], [62, 130, 92], [96, 80, 58], [246, 222, 90], [238, 110, 160], [150, 30, 80]],
+            &[[96, 80, 58], [34, 100, 72], [22, 78, 60], [62, 130, 92], [96, 80, 58], [250, 236, 150], [248, 200, 50], [170, 40, 40]],
+        ],
+        // an orchid: grey roots and a green spray; pink with a magenta lip; white with a yellow one; purple; yellow
+        "orchid" => &[
+            &[[84, 112, 70], [58, 118, 100], [40, 92, 76], [92, 150, 126], [168, 172, 160], [92, 150, 126], [240, 176, 214], [190, 30, 120]],
+            &[[84, 112, 70], [58, 118, 100], [40, 92, 76], [92, 150, 126], [168, 172, 160], [92, 150, 126], [248, 246, 242], [240, 200, 60]],
+            &[[84, 112, 70], [58, 118, 100], [40, 92, 76], [92, 150, 126], [168, 172, 160], [92, 150, 126], [150, 70, 180], [96, 30, 120]],
+            &[[84, 112, 70], [58, 118, 100], [40, 92, 76], [92, 150, 126], [168, 172, 160], [92, 150, 126], [246, 214, 70], [200, 70, 40]],
+        ],
+        // a liana: brown woody stems, green leaves
+        "liana" => &[
+            &[[100, 78, 56], [50, 114, 94], [34, 88, 72], [88, 148, 118], [114, 92, 66], [88, 148, 118], [120, 90, 50], [150, 120, 70]],
+        ],
         // daisies: white rays round yellow; pink; yellow
         "daisy" => &[
             &[[96, 138, 64], [72, 126, 62], [52, 100, 50], [112, 158, 78], [88, 128, 60], [248, 248, 244], [244, 200, 40], [200, 150, 30]],
@@ -787,6 +855,17 @@ pub fn tree_palette_names(kind: &str) -> &'static [&'static str] {
         "chanterelle" => &["Chanterelle", "Pale"],
         "bracket" => &["Artist's conk", "Chicken of the woods", "Oyster"],
         "vine" => &["Green, as the user's vine", "Purple flowers", "Autumn"],
+        "kapok" => &["Kapok", "Deeper green"],
+        "banana" => &["Green bananas", "Ripe bananas"],
+        "treefern" => &["Tree fern", "Dark"],
+        "bamboo" => &["Green canes", "Golden canes", "Black canes"],
+        "monstera" => &["Monstera", "Variegated"],
+        "elephantear" => &["Green with pale veins", "Dark with purple stalks"],
+        "birdofparadise" => &["Orange and blue", "Mandela's gold"],
+        "heliconia" => &["Red with yellow tips", "Yellow with green tips", "Red with yellow-green tips"],
+        "hibiscus" => &["Red", "Pink", "Yellow"],
+        "orchid" => &["Pink", "White", "Purple", "Yellow"],
+        "liana" => &["Liana"],
         "daisy" => &["White", "Pink", "Yellow"],
         "daffodil" => &["Yellow", "White with a yellow trumpet", "White with an orange trumpet"],
         "bed" => &["Spring mix", "Pink and white", "Hot colours", "Magenta and mauve, as the user's small ones"],
@@ -1045,6 +1124,32 @@ mod tests {
             assert_eq!((of(set, REED_LEAF), of(set, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
             let old: Vec<Rgba> = set[..14].to_vec();
             assert_eq!((of(&old, REED_LEAF), of(&old, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
+        }
+    }
+
+    /// Each of the jungle's plants (2026-11-20), in every set of its
+    /// colours, stands clear of the blades of every one of grass's sets:
+    /// its leaves' middle green is 35 or more from each blade colour (the
+    /// distance between the colours' red, green and blue), and its shade
+    /// and light greens 20 or more. A landscape's plants take a set of
+    /// their own by their seed (`State::plant_form`), whichever set its
+    /// ground is in, so every pair is held to it.
+    #[test]
+    fn every_jungle_plant_stands_clear_of_every_ground() {
+        use brickloft_core::tree::{LEAF, LEAF_DARK, LEAF_LIGHT};
+        let grass = palettes("grass");
+        let far = |a: Rgba, b: Rgba| (0..3).map(|k| (a[k] as f64 - b[k] as f64).powi(2)).sum::<f64>().sqrt();
+        let jungle = ["kapok", "banana", "treefern", "bamboo", "monstera", "elephantear", "birdofparadise", "heliconia", "hibiscus", "orchid", "liana"];
+        for word in jungle {
+            assert!(brickloft_core::tree::KINDS.iter().any(|k| k.1 == word), "{word} is no kind");
+            for (n, set) in palettes(word).iter().enumerate() {
+                for (g, ground) in grass.iter().enumerate() {
+                    for (shade, least) in [(LEAF, 35.0), (LEAF_DARK, 20.0), (LEAF_LIGHT, 20.0)] {
+                        let nearest = [LEAF, LEAF_DARK, LEAF_LIGHT].iter().map(|blade| far(set[shade as usize], ground[*blade as usize])).fold(f64::MAX, f64::min);
+                        assert!(nearest >= least, "{word}'s set {n}, its colour {shade}, is {nearest:.0} from a blade of grass's set {g}");
+                    }
+                }
+            }
         }
     }
 

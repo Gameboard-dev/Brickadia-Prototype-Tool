@@ -62,6 +62,10 @@ pub use fungus::OLD_GROUPS;
 mod small;
 mod vine;
 pub use vine::{Climb, CLIMBS};
+mod jungle;
+pub use jungle::{LIANA_WALL, ORCHID_LEAST};
+#[cfg(test)]
+mod tests_jungle;
 mod size;
 pub use size::{resized, size_of, Held};
 #[cfg(test)]
@@ -154,6 +158,31 @@ pub enum Kind {
     Bracket,
     /// a climbing vine, up a wall or round a post (with the trellis in Potted)
     Vine,
+    // The jungle (the user, 2026-11-20): the canopy, understorey and
+    // ground of Tropical's landscapes, and what grows on their trunks
+    // (see [`jungle`]).
+    /// a kapok: a tall trunk flared into plank buttresses, under a wide flat crown
+    Kapok,
+    /// a banana: a soft trunk of leaf sheaths under paddle leaves, often torn
+    Banana,
+    /// a tree fern: a thin trunk and a crown of arching fronds
+    TreeFern,
+    /// a clump of bamboo: tall jointed canes with sprays of leaves
+    Bamboo,
+    /// a monstera: large leaves split towards the midrib
+    Monstera,
+    /// an elephant ear: huge heart-shaped leaves on long stalks
+    ElephantEar,
+    /// a bird of paradise: a fan of paddle leaves and beaked orange and blue flowers
+    BirdOfParadise,
+    /// a heliconia: paddle leaves and lobster-claw bracts, upright or hanging
+    Heliconia,
+    /// a hibiscus: a shrub with large red or pink flowers
+    Hibiscus,
+    /// an orchid clinging to a trunk
+    Orchid,
+    /// a liana: a woody climber up a trunk whose stems hang from the crown
+    Liana,
 }
 
 /// Which group of plants a kind is in, the first of the Plant form's two
@@ -253,7 +282,7 @@ const SMALL_LEAST: f64 = 6.0;
 /// Every kind, in the order of [`Kind`]: `PLANTS[kind as usize]` is the
 /// kind's own row, which a test holds to (`every_kind_has_its_own_row`).
 /// The comments on sizes say why a kind starts at the size it does.
-pub const PLANTS: [Plant; 39] = {
+pub const PLANTS: [Plant; 50] = {
     use Category::*;
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
@@ -336,6 +365,28 @@ pub const PLANTS: [Plant; 39] = {
         Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (10.0, 4.0), 45, false, Plain(fungus::bracket)) },
         // the climbing vine: about the height and reach of the user's Creeping Vine (see `vine`)
         row(Kind::Vine, "vine", Potted, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
+        // The jungle, at their real sizes beside a player 25 tall (a
+        // microbrick is about 7 cm), but the kapok, which is 60 m and more
+        // in a rainforest, 800 microbricks: it is kept a tree's size here,
+        // the tallest of them. A banana 4 m, a tree fern 4.5 m, a clump of
+        // bamboo 8 m; a monstera and an elephant ear under 2 m, a bird of
+        // paradise 1.7 m, a heliconia 2.4 m and a hibiscus 2.4 m. An
+        // orchid's spread is how far it stands out from the trunk it
+        // clings to, and a liana's how far its stems hang out from it (see
+        // `jungle`). Counts: the kapok's main limbs, the leaves or fronds
+        // of the rest, a clump's canes or shoots, a hibiscus's and an
+        // orchid's flowers, and the stems that hang from a liana.
+        row(Kind::Kapok, "kapok", Tree, (60, 6, 30), (3, 9), (180.0, 72.0), 47, true, Plain(jungle::kapok)),
+        row(Kind::Banana, "banana", Tree, (60, 9, 40), (4, 16), (56.0, 24.0), 48, true, Plain(jungle::banana)),
+        row(Kind::TreeFern, "treefern", Tree, (60, 14, 40), (6, 28), (64.0, 28.0), 49, true, Plain(jungle::tree_fern)),
+        row(Kind::Bamboo, "bamboo", Tree, (60, 14, 30), (3, 40), (110.0, 24.0), 50, false, Plain(jungle::bamboo)),
+        row(Kind::Monstera, "monstera", Bush, (60, 8, 60), (3, 16), (26.0, 14.0), 51, false, Plain(jungle::monstera)),
+        row(Kind::ElephantEar, "elephantear", Bush, (60, 6, 40), (2, 12), (30.0, 14.0), 52, false, Plain(jungle::elephant_ear)),
+        row(Kind::BirdOfParadise, "birdofparadise", Flower, (60, 10, 40), (4, 20), (24.0, 10.0), 53, false, Plain(jungle::bird_of_paradise)),
+        row(Kind::Heliconia, "heliconia", Flower, (60, 5, 30), (1, 10), (34.0, 12.0), 54, false, Plain(jungle::heliconia)),
+        row(Kind::Hibiscus, "hibiscus", Bush, (60, 12, 30), (1, 40), (34.0, 15.0), 55, false, Plain(jungle::hibiscus)),
+        Plant { least_height: ORCHID_LEAST, ..row(Kind::Orchid, "orchid", Flower, (60, 6, 40), (1, 12), (10.0, 5.0), 56, false, Plain(jungle::orchid)) },
+        row(Kind::Liana, "liana", Tree, (60, 7, 60), (1, 16), (90.0, 24.0), 57, false, Plain(jungle::liana)),
     ]
 };
 
@@ -359,8 +410,8 @@ pub const RETIRED: [(Kind, &str); 6] = [(Kind::Porcini, "mushroom"), (Kind::Porc
 
 /// [`KINDS`] and then [`RETIRED`]: the words a save's kind is read by. A
 /// kind is written by its first word here, which is its own.
-pub const READ_KINDS: [(Kind, &str); 45] = {
-    let mut words = [(Kind::Pine, ""); 45];
+pub const READ_KINDS: [(Kind, &str); 56] = {
+    let mut words = [(Kind::Pine, ""); 56];
     let mut i = 0;
     while i < KINDS.len() + RETIRED.len() {
         words[i] = if i < KINDS.len() { KINDS[i] } else { RETIRED[i - KINDS.len()] };
@@ -371,8 +422,8 @@ pub const READ_KINDS: [(Kind, &str); 45] = {
 
 /// The kinds on offer, with the names they are written and read by: the
 /// first two columns of [`PLANTS`], as the editor reads them.
-pub const KINDS: [(Kind, &str); 39] = {
-    let mut kinds = [(Kind::Pine, ""); 39];
+pub const KINDS: [(Kind, &str); 50] = {
+    let mut kinds = [(Kind::Pine, ""); 50];
     let mut i = 0;
     while i < PLANTS.len() {
         kinds[i] = (PLANTS[i].kind, PLANTS[i].word);
@@ -521,6 +572,61 @@ impl Tree {
 impl Default for Tree {
     fn default() -> Self {
         Tree::of(Kind::Pine)
+    }
+}
+
+/// A tree's trunk, read from the skeleton it is grown with: what an orchid
+/// clings to and a liana climbs in a landscape (`crate::grass::land`).
+#[derive(Clone, Debug)]
+pub struct Trunk {
+    path: Vec<DVec3>,
+    radius: Vec<f64>,
+    /// Laid as a palm's is, ring by ring (see [`palm`]), and not as
+    /// [`Grown::trunk`] lays a broadleaf's: how much its rings widen to
+    /// their tops, 0 for a broadleaf's.
+    palm: Option<f64>,
+}
+
+/// The trunk of the tree `tree`, `height` tall and reaching `spread`, as
+/// it is grown ([`Model::grow`]): `None` for a plant with none. Grown and
+/// not filed, which is the cost of a build that is not had: a few
+/// milliseconds for a large tree.
+pub fn trunk(tree: &Tree, height: f64, spread: f64) -> Option<Trunk> {
+    if !Tree::has_trunk(tree.kind) {
+        return None;
+    }
+    let (tree, _, _, grown) = Model::grow(tree, height, spread, &[], None, true);
+    let first = grown.limbs.into_iter().next().filter(|limb| limb.parent.is_none() && limb.path.len() >= 2)?;
+    Some(Trunk { path: first.path, radius: first.radius, palm: match tree.kind { Kind::Palm => Some(0.65), Kind::DatePalm => Some(1.3), _ => None } })
+}
+
+impl Trunk {
+    /// How high it goes, from its foot.
+    pub fn top(&self) -> f64 {
+        self.path.last().map_or(0.0, |p| p.z)
+    }
+
+    /// Where the trunk is `z` cells over its foot: its middle, from the
+    /// point the tree stands on, and how far from that middle its low y
+    /// side is `aside` cells along x from it. `None` above its top, or
+    /// past its side.
+    ///
+    /// A trunk is eight-sided with a face on each side square to the grid
+    /// (see [`Shape::Column`]): its low y side is that face, as far from
+    /// the middle as the trunk's size there, until the slanting faces
+    /// take over. A broadleaf's sizes are on the lattice and its slants a
+    /// whole number of cells out ([`Grown::trunk`]); a palm's rings are
+    /// three tenths in from what the skeleton says at their foot and
+    /// widen to their tops, and are regular: its face is given half way
+    /// out, within half a ring's widening of the trunk at every height.
+    pub fn face(&self, z: f64, aside: f64) -> Option<(glam::DVec2, f64)> {
+        let i = (1..self.path.len()).find(|&i| self.path[i].z >= z)?;
+        let (a, b) = (self.path[i - 1], self.path[i]);
+        let t = ((z - a.z) / (b.z - a.z).max(1e-9)).clamp(0.0, 1.0);
+        let r = self.radius[i - 1] + (self.radius[i] - self.radius[i - 1]) * t;
+        let (size, slant) = if let Some(widen) = self.palm { (r - 0.3 + widen / 2.0, (r - 0.3 + widen / 2.0) * std::f64::consts::SQRT_2) } else { let size = (r - 0.5).round() + 0.5; (size, (size * std::f64::consts::SQRT_2).round()) };
+        let deep = size.min(slant - aside.abs());
+        (deep > 0.5).then(|| (a.lerp(b, t).truncate(), deep))
     }
 }
 
@@ -904,7 +1010,8 @@ pub struct Model {
     within: Option<std::sync::Arc<dyn Fn(DVec3) -> f64 + Send + Sync>>,
     /// The most y anything of it reaches: the face of the tree a bracket
     /// fungus stands against, which is the high y side of its box when it
-    /// has no stump of its own (plants.md 3.3.4). A half-space cut off by a
+    /// has no stump of its own (plants.md 3.3.4), and the trunk an orchid
+    /// or a liana grows on (see [`jungle`]). A half-space cut off by a
     /// plain `max`, which keeps the value under the distance.
     cut: Option<f64>,
 }
@@ -1009,7 +1116,12 @@ impl Model {
 
     /// What [`Model::laid_all`] and [`Model::over`] both are: the plant
     /// grown, moved to where it stands, and filed.
-    fn grown(tree: &Tree, base: DVec3, height: f64, spread: f64, lays: &[Lay], over: Option<&Over>, small_ok: bool) -> Model {
+    /// The plant `tree` describes grown standing on the origin, before it
+    /// is moved to where it stands and filed: its parts and skeleton, and
+    /// the settings, height and spread it was grown at, each held to what
+    /// it may be. [`Model::grown`] files what this grows, and [`trunk_face`]
+    /// reads a tree's trunk from its skeleton without filing anything.
+    fn grow(tree: &Tree, height: f64, spread: f64, lays: &[Lay], over: Option<&Over>, small_ok: bool) -> (Tree, f64, f64, Grown) {
         let none = Lay::default();
         let lay = lays.first().unwrap_or(&none);
         let tree = tree.clamped();
@@ -1069,6 +1181,11 @@ impl Model {
                 }
             }
         }
+        (tree, height, spread, grown)
+    }
+
+    fn grown(tree: &Tree, base: DVec3, height: f64, spread: f64, lays: &[Lay], over: Option<&Over>, small_ok: bool) -> Model {
+        let (tree, _, spread, mut grown) = Model::grow(tree, height, spread, lays, over, small_ok);
         // grown standing on the origin; moved to where it stands, on the
         // floor of the cell its point is in
         let floor = base.z.floor();
@@ -1165,7 +1282,15 @@ impl Model {
         let seed = tree.seed as u32 ^ 0x5EED;
         let lattice = (0..LATTICE * LATTICE * LATTICE).map(|n| hash((n % LATTICE) as i32, (n / LATTICE % LATTICE) as i32, (n / (LATTICE * LATTICE)) as i32, seed) as f32).collect();
         // (on the last whole cell inside the box's side, so no brick reaches past it)
-        let cut = (tree.kind == Kind::Bracket && !tree.extras).then_some((stand.y + spread).floor());
+        // (An orchid grows against that side too, and a liana against a
+        // face [`LIANA_WALL`] behind its point: the trunk each is set
+        // against in a landscape, which no brick of theirs goes into.)
+        let cut = match tree.kind {
+            Kind::Bracket if !tree.extras => Some((stand.y + spread).floor()),
+            Kind::Orchid => Some((stand.y + spread).floor()),
+            Kind::Liana => Some((stand.y + LIANA_WALL).floor()),
+            _ => None,
+        };
         Model { kind: tree.kind, cut, parts: grown.parts, limbs: grown.limbs, forks: grown.forks, ground, lo, hi, origin, bucket, per_bucket: 1.0 / bucket, dims, coarse, start, items, clear, lattice, within: over.map(|over| {
             let solid = over.solid.clone();
             std::sync::Arc::new(move |p: DVec3| solid(p - stand)) as std::sync::Arc<dyn Fn(DVec3) -> f64 + Send + Sync>
@@ -3815,7 +3940,8 @@ mod tests {
             assert_eq!(plant.along, matches!(plant.grow, Grow::Along), "{:?}", plant.kind);
         }
         assert_eq!(KINDS.map(|k| k.0), PLANTS.map(|p| p.kind));
-        assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree)), "only a tree has a trunk, and every tree has one");
+        // (but a clump of bamboo, whose canes are many and a cell or two thick, and a liana, whose stem climbs a trunk and is none)
+        assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree && !matches!(p.kind, Kind::Bamboo | Kind::Liana))), "only a tree has a trunk, and every tree has one");
     }
 
     #[test]

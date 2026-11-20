@@ -968,4 +968,33 @@ mod tests {
         let wrong = (CellBrick { mask: brickloft_core::shapes::CUBE, special: Special::new(Piece::Round, brickloft_core::shapes::UPRIGHT), min: [0; 3], ext: [6, 6, 2] }, None, 0, [0; 3]);
         assert!(prefab(&[wrong], &[]).err().unwrap().contains("no round brick of the game is [6, 6, 2]"));
     }
+
+    /// The jungle's plants (2026-11-20): with their leaves walked
+    /// through, every brick of a trunk, a cane, a stalk, a root or a
+    /// liana's stems (the trunk's and the limbs' parts) stops a player and
+    /// every brick of a leaf, a frond, a bract or a flower does not; with
+    /// their leaves not walked through, every brick stops a player. Each
+    /// has bricks of both.
+    #[test]
+    fn a_jungle_plants_stems_stop_a_player_and_its_leaves_do_not() {
+        use brickloft_core::spec::{build, Form, Spec};
+        use brickloft_core::tree::{Kind, Tree, LIMB, TRUNK};
+        use brickloft_core::DVec3;
+        for kind in [Kind::Kapok, Kind::Banana, Kind::TreeFern, Kind::Bamboo, Kind::Monstera, Kind::ElephantEar, Kind::BirdOfParadise, Kind::Heliconia, Kind::Hibiscus, Kind::Orchid, Kind::Liana] {
+            let (tall, wide) = Tree::usual_size(kind);
+            let height = if tall > 100.0 { 90.0 } else { tall };
+            let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: (wide * height / tall).round(), rise: Some(height), tube: true, tree: Tree { extras: kind == Kind::Banana, ..Tree::of(kind) }, ..Spec::default() };
+            let built = build(&spec).unwrap();
+            let of = stuff_of(&spec);
+            let (mut solid, mut soft) = (0, 0);
+            for (cell, shade) in built.bricks.iter().zip(&built.shades) {
+                let wood = matches!(*shade, TRUNK | LIMB);
+                assert_eq!(of(cell), if wood { Stuff::Solid } else { Stuff::Blade }, "{kind:?}: a brick of colour {shade} at {:?}", cell.min);
+                if wood { solid += 1 } else { soft += 1 }
+            }
+            assert!(solid > 0 && soft > 0, "{kind:?}: {solid} solid and {soft} walked through");
+            let hard = stuff_of(&Spec { tube: false, ..spec.clone() });
+            assert!(built.bricks.iter().all(|cell| hard(cell) == Stuff::Solid), "{kind:?}: leaves walked through when they are not to be");
+        }
+    }
 }
