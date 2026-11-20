@@ -135,6 +135,12 @@ pub(crate) fn now_ms() -> f64 {
 
 use paint::UNPAINTED;
 
+/// How long a frame gives tiles of the form being edited to the card, in
+/// ms, past the first tile (see where `own_waiting` is emptied): a sixth of
+/// a frame at 60 a second, about 130,000 bricks at the 45 ns a brick it
+/// was measured at.
+const OWN_FILL_MS: f64 = 6.0;
+
 /// The meshes of a set that have bricks, each with the forms its bricks belong to: what a click on the view is tried against.
 fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a dyn Geometry, Option<&'a Vec<usize>>)> {
     meshes.iter().zip(owners).filter(|(mesh, _)| mesh.geometry.instance_count() > 0).map(|(mesh, owners)| (&mesh.geometry as &dyn Geometry, Some(owners)))
@@ -262,6 +268,17 @@ pub fn run_form(launch: launch::Launch) {
     // (a closure that captures nothing, so `move` copies it into the frame loop, where the brick being carried in from the bar is drawn)
     let shape_of = move |look: u16| shape_marked(look, false);
     let mut own_tiles = tiles::Tiles::default();
+    // The form being edited as built, kept by tile, and coloured a tile
+    // at a time where its colours go by each brick alone (see
+    // `tiles::Parts`): what it was last coloured by, and the bricks of
+    // each tile that are seen through, which are drawn with the water's.
+    // It is in `own_tiles` where they do not (forms joined, placed bricks).
+    let mut own_parts = tiles::Parts::default();
+    let mut own_painted_by: Option<state::Painter> = None;
+    let mut own_through: std::collections::BTreeMap<tiles::Key, Vec<(brickloft_core::shapes::CellBrick, Option<paint::Rgba>)>> = std::collections::BTreeMap::new();
+    // The tiles coloured and not yet given to the card, which are given a
+    // few milliseconds' worth a frame (see where they are given).
+    let mut own_waiting: std::collections::BTreeMap<tiles::Key, Vec<tiles::Drawn>> = std::collections::BTreeMap::new();
     let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from
     let mut shown_from: [Option<Vec<state::DrawnFrom>>; 2] = [None, None];
@@ -951,7 +968,9 @@ pub fn run_form(launch: launch::Launch) {
                 // of a workspace whose bricks are as they were, asks for
                 // none of it.
                 lap!(Other);
-                let bricks = state.painted();
+                // (the form being edited coloured a tile at a time where it can be, below, and not here)
+                let painter = if stale[1] { state.own_painter() } else { None };
+                let bricks = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale[0] });
                 lap!(Painted);
                 let picked = state.picked();
                 // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
@@ -965,7 +984,56 @@ pub fn run_form(launch: launch::Launch) {
                     let mut wet = by_shape();
                     let mut clear = by_shape();
                     let mut solid = by_shape();
-                    for (b, colour, form, place) in bricks.iter().filter(|b| (b.2 == 0) == own) {
+                    // The form being edited, coloured a tile at a time: the
+                    // tiles whose bricks as built changed (see `tiles::Parts`),
+                    // and every tile where the colouring did.
+                    if let Some(painter) = painter.as_ref().filter(|_| own) {
+                        // (from the other way, what it gave the card is taken back)
+                        for key in own_tiles.keys() {
+                            own_bricks.geometry.set_tile(*key, &[]);
+                        }
+                        own_tiles = tiles::Tiles::default();
+                        let fresh = own_painted_by.as_ref() != Some(painter);
+                        let changed = own_parts.take(&state.built.bricks, &state.built.shades, fresh);
+                        own_painted_by = Some(painter.clone());
+                        lap!(Take);
+                        for key in &changed.gone {
+                            own_bricks.geometry.set_tile(*key, &[]);
+                            own_through.remove(key);
+                            own_waiting.remove(key);
+                        }
+                        for key in &changed.now {
+                            let (mut drawn, mut through) = (Vec::with_capacity(own_parts.of(key).len()), Vec::new());
+                            for (b, shade) in own_parts.of(key) {
+                                painter.paint(b, *shade, |piece, colour| match painter.through(colour) {
+                                    Some(_) => through.push((piece, colour)),
+                                    None => {
+                                        let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
+                                        drawn.push((piece, [r, g, blue], [false; 3]));
+                                    }
+                                });
+                            }
+                            own_waiting.insert(*key, drawn);
+                            if through.is_empty() {
+                                own_through.remove(key);
+                            } else {
+                                own_through.insert(*key, through);
+                            }
+                        }
+                        lap!(Painted);
+                        filled |= own_waiting.is_empty() && !changed.gone.is_empty();
+                    } else if own {
+                        for key in own_parts.keys() {
+                            own_bricks.geometry.set_tile(*key, &[]);
+                        }
+                        (own_parts, own_painted_by) = (tiles::Parts::default(), None);
+                        own_through.clear();
+                        own_waiting.clear();
+                    }
+                    // (the bricks seen through of a form coloured a tile at a time are those its tiles keep)
+                    let kept_through = own_through.values().flatten().filter(|_| own && painter.is_some()).map(|(b, colour)| (*b, *colour, 0, state.place));
+                    for (b, colour, form, place) in bricks.iter().copied().filter(|b| (b.2 == 0) == own).chain(kept_through) {
+                        let (b, colour, form, place) = (&b, &colour, &form, &place);
                         let water = seen(colour, *form);
                         // (a solid brick of the form being edited needs no matrix: see `bricks`)
                         if own && water.is_none() {
@@ -1038,6 +1106,9 @@ pub fn run_form(launch: launch::Launch) {
                         continue;
                     }
                     lap!(FillRest);
+                    if painter.is_some() {
+                        continue;
+                    }
                     // The form being edited: the tiles whose bricks are not
                     // what the card has, and no others (see `tiles`).
                     // (a placed brick a unit off its form's cells stands that unit past the form: see `State::painted`)
@@ -1059,6 +1130,26 @@ pub fn run_form(launch: launch::Launch) {
             for object in water[looks.len()..].iter_mut().chain(&mut seen[looks.len()..]) {
                 object.geometry.set_transformation(own_way);
             }
+            shadow_due = true;
+        }
+        // The edited form's tiles coloured above, given to the card a few
+        // milliseconds' worth a frame. A touch that changes most tiles of
+        // a large lawn (one that digs it past its Max depth grows the slope
+        // all round it) gave the card every brick in one frame: 58 ms for
+        // the Blades lawn 600 by 480 and 120 for the one 1000 by 800. Given
+        // a part a frame, the old bricks of the tiles not yet given show
+        // for those few frames beside the new.
+        if !own_waiting.is_empty() {
+            lap!(Other);
+            let from = now_ms();
+            while let Some((key, drawn)) = own_waiting.pop_first() {
+                own_bricks.geometry.set_tile(key, &drawn);
+                if now_ms() - from > OWN_FILL_MS {
+                    break;
+                }
+            }
+            lap!(FillOwn);
+            filled |= own_waiting.is_empty();
             shadow_due = true;
         }
         // The shadow map is redrawn only when the bricks have changed, not
