@@ -65,7 +65,6 @@
   "glass_corners": "The most corners a dome's windows have: 3 for triangles, 5 for pentagons, 6 for hexagons or 8 for octagons. A smaller dome has fewer.",
   "glass_direction": "Which way stripes run: along or across a curved band's curve; upright, level or diagonal on a flat window. Diagonal stripes are for flat windows; a band asked for them is striped along its curve, with a note.",
   "glass_floor": "The glass box's bottom face is solid frame, to stand on. Unticked, all six faces are glass. A box glazed as one window has no floor.",
-  "glass_frame": "How the frame is built: Blocks, of the form's own microbricks, or Poles, along each bar on a grid of its own (not built yet).",
   "glass_height": "About how tall each pane is between two rails, 6 to 64 microbricks. On an arch, along its curve; on a circle, from one ring to the next.",
   "glass_kind": "Plain: panes of one colour in a frame of bars. Stained Glass: pieces of many colours with lead round each, a picture on a flat face 24 microbricks across or more and coloured pieces elsewhere. The form's frame and outline stay as Plain has them.",
   "glass_lead": "How wide the lead round each piece is, 1 to 3 microbricks. Across a greenhouse's curve it is at least 2, as a bar at an angle is.",

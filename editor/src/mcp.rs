@@ -2091,6 +2091,20 @@ mod tests {
         assert_eq!((state.spec.glass, state.paint.mode), (None, Mode::Solid));
     }
 
+    /// The fallbacks of 2026-11-20 over MCP, said as `glass_set_because`
+    /// and set: a ring given glass is filled, and a frame of poles, not
+    /// built yet, is blocks, with the save field still read.
+    #[test]
+    fn a_glazed_ring_and_a_frame_of_poles_fall_back_and_say_why() {
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let ring = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": false, "plane": 1, "glass": [16, 16, 2, 2, 6, "poles"] } }), || 0.0).unwrap());
+        let why = ring["forms"][0]["glass_set_because"].as_str().unwrap_or_default();
+        assert!(why.contains("ring") && why.contains("poles"), "{}", ring["forms"][0]);
+        assert_eq!(ring["forms"][0]["settings"]["fill"].as_str(), Some("true"), "{}", ring["forms"][0]["settings"]);
+        assert!(state.spec.fill && state.spec.glass.is_some_and(|g| g.bars == brickloft_core::glass::Bars::Blocks));
+    }
+
     #[test]
     fn an_arch_is_built_as_hedge_when_asked_and_stays_hedge_through_undo_copy_and_save() {
         use brickloft_core::tree::{Kind, Tree};

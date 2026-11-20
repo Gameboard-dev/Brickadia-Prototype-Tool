@@ -3898,17 +3898,19 @@ impl State {
     /// is built, before it is.
     pub fn settle_orders(&mut self) {
         let mut full = self.full_spec();
-        let glass = full.glass;
+        let (glass, fill) = (full.glass, full.fill);
         if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
             self.spec.pillar = full.pillar;
             self.spec.furniture = full.furniture;
             self.spec.glass = full.glass;
+            // (a glazed ring's Fill, ticked: see `brickloft_core::glass::settle`)
+            self.spec.fill = full.fill;
             if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
                 legs.column = settled.column;
             }
             let (width, order) = self.order_and_width();
             // (a note of glass's is kept with what it was said for: see `glass_note`)
-            let glassy = (full.glass != glass).then(|| self.glass_key());
+            let glassy = (full.glass != glass || full.fill != fill).then(|| self.glass_key());
             // Its glass taken off (a spline that cannot be glazed), the form
             // goes back to the plain colour, as one whose texture is taken
             // off in the panel does, unless the colours are the player's own.
@@ -5372,6 +5374,26 @@ mod tests {
         state.form = Menu::Circle;
         state.preset();
         assert_eq!(state.raised, None);
+    }
+
+    /// Glass chosen on a ring, which takes none, ticks its Fill and says so
+    /// (the user's rule for a fallback: say it, and set the control to what
+    /// is built); the glass left, the ring is a ring again. And Fill
+    /// unticked on a glazed circle is ticked again, with the same note.
+    #[test]
+    fn glass_on_a_ring_ticks_fill_says_why_and_leaving_it_unticks_it() {
+        let mut state = State::new();
+        state.form = Menu::Circle;
+        state.preset();
+        assert!(!state.spec.fill, "the circle starts as a ring, or this tests nothing");
+        state.set_texture(Texture::Glass);
+        assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("ring")), "{:?}", state.glass_note());
+        state.set_texture(Texture::None);
+        assert!(!state.spec.fill && state.spec.glass.is_none());
+        state.set_texture(Texture::Glass);
+        state.spec.fill = false;
+        state.refresh(|| 0.0);
+        assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("Fill is ticked")), "{:?}", state.glass_note());
     }
 
     #[test]

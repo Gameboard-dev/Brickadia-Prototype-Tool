@@ -996,7 +996,7 @@ fn a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth() {
 #[test]
 fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
     let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Floral);
-    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve"), ("ring", stained(Spec { fill: false, thick: 6.0, ..rose() }, Subject::Floral), "ring")] {
+    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve")] {
         let mut settled = spec.clone();
         let note = settle(&mut settled).unwrap_or_else(|| panic!("{name}: nothing said"));
         assert!(note.contains(says) && note.contains("Geometric"), "{name}: {note}");
@@ -1256,4 +1256,28 @@ fn neighbouring_stripes_are_never_one_colour() {
         assert_eq!(colours.len(), Glass::USUAL.colours as usize, "{direction:?}: {colours:?}");
     }
     // (the order itself is tested in `stained::tests::stripes_use_every_colour_in_no_fixed_order`)
+}
+
+/// The fallbacks of 2026-11-20, each made and said (the user's rule: "If
+/// it falls back, a clear fallback message must be shown and why, and it
+/// must actually set the correct [setting]"): a ring glazed has its Fill
+/// ticked, since a ring takes no glass; a frame of poles, not built yet,
+/// is set to blocks; and both at once are both said, in one note.
+#[test]
+fn a_glazed_ring_is_filled_and_poles_are_blocks_and_each_says_why() {
+    let ring = Spec { fill: false, thick: 6.0, ..rose() };
+    let mut settled = ring.clone();
+    let note = settle(&mut settled).expect("a ring glazed says nothing");
+    assert!(settled.fill && note.contains("ring") && note.contains("Fill is ticked"), "{note}");
+    assert_eq!(settle(&mut settled.clone()), None, "settled once, it says nothing more");
+    let poles = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..greenhouse() };
+    let mut settled = poles.clone();
+    let note = settle(&mut settled).expect("poles say nothing");
+    assert_eq!(settled.glass.map(|g| g.bars), Some(Bars::Blocks));
+    assert!(note.contains("poles") && note.contains("Blocks"), "{note}");
+    // (built as blocks either way: the same bricks)
+    assert_eq!(glazed(poles).bricks, glazed(greenhouse()).bricks);
+    let mut both = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..ring };
+    let note = settle(&mut both).unwrap();
+    assert!(note.contains("poles") && note.contains("ring") && both.fill && both.glass.map(|g| g.bars) == Some(Bars::Blocks), "{note}");
 }

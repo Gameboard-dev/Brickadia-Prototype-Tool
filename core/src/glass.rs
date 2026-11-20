@@ -638,29 +638,64 @@ pub fn subject_used(spec: &Spec) -> Option<Subject> {
 /// - A spline that does not lie in one plane, or is a round tube, has no
 ///   band or outline to glaze, and its glass is taken off: its Texture is
 ///   then none, which is what it is built as.
+/// - A ring, an unfilled circle, takes no glass (the user, 2026-11-20):
+///   its Fill is ticked, and it is a round window.
+/// - A frame of Poles is not built yet: Frame is set to Blocks, which is
+///   what is built (the user, 2026-11-20: hide Poles until it is built).
+///
+/// Every fallback that applies is made and said, one sentence after
+/// another, so that one note does not hide the next until the form is
+/// built again.
 pub fn settle(spec: &mut Spec) -> Option<String> {
-    let glass = spec.glass.filter(|_| suits(spec.form))?;
+    let mut notes: Vec<String> = Vec::new();
+    settle_each(spec, &mut notes);
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// [`settle`]'s fallbacks, each with its note added to `notes`.
+fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
+    let Some(mut glass) = spec.glass.filter(|_| suits(spec.form)) else { return };
     if spline(spec.form) && (spec.tube || !lies_flat(spec)) {
         spec.glass = None;
         let why = if spec.tube { "a round tube has no band or outline to glaze" } else { "its points do not lie in one plane along the grid, so it has no flat band or outline to glaze" };
-        return Some(format!("A spline takes glass only lying flat: {why}. It is built without glass, and its Texture is set to none."));
+        notes.push(format!("A spline takes glass only lying flat: {why}. It is built without glass, and its Texture is set to none."));
+        return;
+    }
+    // Poles: designed, not built (docs/plan/glass.md, The frame). The save
+    // keeps the word, so a form saved with it opens; it is built as blocks
+    // and the setting says so, as every fallback does.
+    if glass.bars == Bars::Poles {
+        glass.bars = Bars::Blocks;
+        spec.glass = Some(glass);
+        notes.push("A frame of poles is not built yet, so the frame is blocks: Frame is set to Blocks.".to_string());
+    }
+    // A ring glazed: Fill ticked. Kept ticked, too, when the player unticks
+    // it on a glazed circle, and not the glass taken off: the glass holds
+    // what the player chose for it (its kind, its subject, its panes and
+    // its colours), which taking it off would throw away, where keeping
+    // Fill throws away nothing, and the note says how to have the ring:
+    // take the glass off first. MCP and a save are told the same way.
+    if spec.form == Form::Circle && !spec.fill {
+        spec.fill = true;
+        notes.push("A ring takes no glass: its glass is a round window, which is filled. Fill is ticked; for a ring, set Texture to none first.".to_string());
     }
     // Diagonal stripes on a curve: Along, with a note (the user, 2026-11-19, decided against diagonal stripes on a curved form)
     if glass.stained() && band(spec) && pattern_used(spec) == Pattern::Striped && glass.direction == Direction::Diagonal {
-        spec.glass = Some(Glass { direction: Direction::Along, ..glass });
-        return Some("Diagonal stripes are for a flat window: on a curve they would cross every ramp of its gentle slopes. This band is striped along its curve: Direction is set to Along.".to_string());
+        glass.direction = Direction::Along;
+        spec.glass = Some(glass);
+        notes.push("Diagonal stripes are for a flat window: on a curve they would cross every ramp of its gentle slopes. This band is striped along its curve: Direction is set to Along.".to_string());
+        return;
     }
     if !glass.stained() || !stained::PICTURES.contains(&glass.subject) {
-        return None;
+        return;
     }
     let asked = SUBJECTS.iter().find(|s| s.0 == glass.subject).map_or("", |s| s.1);
     let note = match across(spec, None) {
-        Some(a) if a >= PICTURE_FROM => return None,
+        Some(a) if a >= PICTURE_FROM => return,
         Some(a) => format!("A {asked} picture needs a face at least {PICTURE_FROM} microbricks across, and this one is {a}, so its glass is coloured pieces: Subject is set to Geometric."),
         None => {
             let why = match spec.form {
                 Form::Sphere => "a sphere or a dome is stained in its own geodesic panes, each one colour",
-                Form::Circle if !spec.fill => "a ring has no face for a picture",
                 _ if !spec.fill => "a band curves along its length, and a picture would cut across the curve, so its pieces follow the curve instead",
                 _ => "this form has no flat face for a picture",
             };
@@ -668,7 +703,7 @@ pub fn settle(spec: &mut Spec) -> Option<String> {
         }
     };
     spec.glass = Some(Glass { subject: Subject::Geometric, ..glass });
-    Some(note)
+    notes.push(note);
 }
 
 /// Whether a spline's points lie in one plane across an axis of the grid,

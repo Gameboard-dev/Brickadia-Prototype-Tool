@@ -1218,7 +1218,7 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(&now);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
-        use brickloft_core::glass::{Bars, Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
+        use brickloft_core::glass::{Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
         if held {
             let what = if boxed { "A glazed wall" } else { "A window" };
             told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
@@ -1365,18 +1365,11 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 ui.label(format!("{used} corners at this size."));
             }
         }
-        // How the frame is built. Blocks before Poles: alphabetical, which is also the order they were made in.
-        let named = |bars: Bars| if bars == Bars::Poles { "Poles" } else { "Blocks" };
-        helped(ui, help("glass_frame"), |ui| {
-            ComboBox::from_label("Frame").selected_text(named(glass.bars)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut glass.bars, Bars::Blocks, named(Bars::Blocks));
-                ui.selectable_value(&mut glass.bars, Bars::Poles, named(Bars::Poles));
-            })
-            .response
-        });
-        if glass.bars == Bars::Poles {
-            ui.label("Poles are not built yet: the frame is laid as blocks.");
-        }
+        // (How the frame is built: Blocks, the one way that is built. The
+        // Frame list offered Poles as well, which were built as blocks; it
+        // is gone until poles are built (the user, 2026-11-20), since a list
+        // of one choice chooses nothing. A save or MCP asking for poles is
+        // set to blocks with a note: see `brickloft_core::glass::settle`.)
         // (How see-through the panes are is the alpha of their colour, the
         // second, below; the Transparency slider that was here is gone, as
         // the user asked when colours were given an alpha, 2026-11-18.)
