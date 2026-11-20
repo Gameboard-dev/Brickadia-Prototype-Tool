@@ -319,6 +319,8 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
     if spec.pulls.len() > crate::spec::MOST_TOUCHES {
         return Err(ReadError::TooMany { what: "touches", found: spec.pulls.len(), most: crate::spec::MOST_TOUCHES });
     }
+    // (a landscape saved as a strip, or reaching past its dots, opens as the area it covered)
+    crate::spec::landscape_area(&mut spec);
     Ok(spec)
 }
 
@@ -410,7 +412,7 @@ mosaic = {values}
                 carve: true,
                 hedge: true,
                 tree: crate::tree::Tree { kind: crate::tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, hang: 55, lights: 2, shine: false, bloom: crate::tree::Bloom { flower: crate::tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: true }, pot: crate::tree::Pot { shape: 2, plant: 7, height: 3, lattice: 1, slats: 6, climber: 2, cover: 70 }, trunk: 0, climb: crate::tree::Climb::Wall },
-                grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 30, rough: 70, river: 90, pond: 260, soft: false, climate: crate::grass::land::Climate::Tropical, bushes: 20, flowers: 0, fungi: 90, island: true, protrude: 120 },
+                grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 30, rough: 70, river: 90, pond: 260, soft: false, climate: crate::grass::land::Climate::Tropical, bushes: 20, flowers: 0, fungi: 90, island: true, protrude: 120, depth: 50, curvy: 0 },
                 furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 9, board: 1, shelves: 0, spacing: 8, bay: 0, plinth: 0, back: true, moulding: false, books: 100, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) },
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
@@ -426,7 +428,7 @@ mosaic = {values}
             Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
             // a lawn, the one form with added points: the touches of its brush, sharp, flattening and lowering
-            Spec { form: Form::Landscape, points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], radius: 20.0, rise: Some(8.0), grass: crate::grass::Grass { raised: true, cliffs: 3, facing: 0, ..Default::default() }, pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
+            Spec { form: Form::Landscape, points: vec![at(-20.0, -20.0, 0.0), at(20.0, -20.0, 0.0), at(20.0, 20.0, 0.0), at(-20.0, 20.0, 0.0)], radius: 0.0, closed: true, protrude: true, rise: Some(8.0), grass: crate::grass::Grass { raised: true, cliffs: 3, facing: 0, ..Default::default() }, pulls: vec![(at(1.0, 2.0, 0.0), DVec3::new(14.0, 32.0, 6.5)), (at(-5.0, 3.0, 0.0), DVec3::new(9.0, 16.0, 2.0)), (at(8.0, -4.0, 0.0), DVec3::new(12.0, 0.0, -4.5))], pull_reach: 6.5, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(3.0, -4.0, 0.0)], radius: 30.0, rise: Some(90.0), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, seed: 7, fullness: 100, count: 2, bend: 0, extras: false, girth: 50, baubles: 0, tinsel: false, hang: 80, lights: 0, shine: true, bloom: Default::default(), pot: Default::default(), trunk: 0, climb: Default::default() }, ..Spec::default() },
             Spec { form: Form::Tree, points: vec![at(0.0, 0.0, 0.0)], radius: 20.0, rise: Some(24.0), tree: crate::tree::Tree { seed: 4, fullness: 80, bend: 15, extras: true, bloom: crate::tree::Bloom { flower: crate::tree::Flower::WaterLily, tilt: 90, turn: 359, stem: false, fallen: true }, ..crate::tree::Tree::of(crate::tree::Kind::Flower) }, ..Spec::default() },
             Spec { form: Form::Furniture, points: vec![at(0.0, 2.0, 30.0)], radius: 30.0, stretch: DVec3::new(0.6, 0.15, 1.0), furniture: crate::furniture::Furniture { kind: crate::furniture::Kind::Bookcase, seed: 12345678901234567890, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) }, ..Spec::default() },
@@ -584,7 +586,7 @@ mosaic = bricks,3,1,2,41,0,50,1,40,30,0,0
 tree = palm,12345678901234567890,35,23,80,1,165,70,1,2,0,55
 bloom = gerbera,35,250,1,0
 pot = 3,-1,4,2,5,4,45
-grass = 31,72,18,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85
+grass = 31,72,18,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60
 furniture = chair,77,3,4,17,40,5,1,0,35,6,2,1,1,0,20,1
 maze = grid,11,9,3,9876543210987654321,200,2,1,0,0
 import = 0123456789abcdef.glb,x,blocks,9,21,14
@@ -625,7 +627,7 @@ stones = 6.5,1.5,0.25,99
             hedge: true,
             mosaic: Some(pattern::Mosaic { style: pattern::STYLES.iter().position(|s| s.name == "bricks").unwrap(), size: 3, bevel: true, border: 2, seed: 41, mortar: false, sunk: false, stagger: 50, upright: true, uneven: [40, 30] }),
             tree: tree::Tree { kind: tree::Kind::Palm, seed: 12345678901234567890, fullness: 35, count: 23, bend: 80, extras: true, girth: 165, baubles: 70, tinsel: true, lights: 2, shine: false, hang: 55, bloom: tree::Bloom { flower: tree::Flower::Gerbera, tilt: 35, turn: 250, stem: true, fallen: false }, pot: tree::Pot { shape: 3, plant: -1, height: 4, lattice: 2, slats: 5, climber: 4, cover: 45 }, trunk: 0, climb: tree::Climb::Wall },
-            grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80, rough: 65, river: 220, pond: 75, soft: false, climate: crate::grass::land::Climate::Desert, bushes: 30, flowers: 70, fungi: 10, island: true, protrude: 85 },
+            grass: crate::grass::Grass { seed: 31, thick: 72, lean: 18, water: 6, cliffs: 2, raised: true, reeds: 7, frozen: true, passable: false, foliage: 44, landscape: 5, facing: 135, edge: false, slope: 80, rough: 65, river: 220, pond: 75, soft: false, climate: crate::grass::land::Climate::Desert, bushes: 30, flowers: 70, fungi: 10, island: true, protrude: 85, depth: 30, curvy: 60 },
             furniture: furniture::Furniture { kind: furniture::Kind::Chair, seed: 77, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: true, moulding: false, books: 35, count: 6, choice: 2, second: 1, extra: true, shine: false, span: 20, bevel: true },
             maze: maze::Maze { kind: maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: false, path: false },
             import: mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: mesh::Up::X, fitter: mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },

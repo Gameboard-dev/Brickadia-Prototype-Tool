@@ -42,7 +42,7 @@
 
 use crate::par::Threads;
 use crate::shapes::{CellBrick, Special, CUBE};
-use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, LEAST_SPREAD, SAND, STONE, TRUNK, WATER};
+use crate::tree::{ground, ground_on, hash, Lay, Run, Sculpt, BED, LEAF, LEAF_DARK, LEAF_LIGHT, LEAST_RANGE, SAND, STONE, TRUNK, WATER};
 
 /// The parts a lawn has besides those every plant has
 /// ([`crate::tree::TRUNK`] to [`crate::tree::STONE`], which for a lawn are
@@ -97,10 +97,40 @@ pub const MOST_WATER: i32 = 40;
 /// on to walk up at Unreal's default. At 100 a bank is bare soil where
 /// **Cliffs** is 2 or 3, as any slope that steep is.
 pub const USUAL_SLOPE: i32 = 50;
+/// Steeper than 100 (45 degrees) a bank is no longer walked up by a player
+/// at Unreal's default, and reads as a cliff where **Cliffs** is on; the user
+/// asked for steeper banks all the same (2026-11-19), so that lowering the
+/// ground grows the landscape by less. 1000 is a grade of ten down for one
+/// across, 84 degrees: near vertical, where a wall would be.
 /// See [`USUAL_SLOPE`].
 pub const LEAST_SLOPE: i32 = 25;
 /// See [`USUAL_SLOPE`].
-pub const MOST_SLOPE: i32 = 100;
+pub const MOST_SLOPE: i32 = 1000;
+
+/// The least, the most and the usual of [`Grass::depth`], how far under
+/// its level a landscape's ground may be dug, in cells. Lowering the ground
+/// grows the landscape outward by the bank down to the deepest ground, so
+/// the depth is what holds the growth: at most `depth / slope` cells to a
+/// side (the user, 2026-11-19, "Grows, capped"). 24 is half again as deep
+/// as Randomize's deepest pond (its lower pond, water and 8 to 12 under it),
+/// so it changes no landscape from Randomize, and holds the growth of a new
+/// lawn at the usual one in two to 48 cells a side. 80 is as deep as a
+/// landscape 160 across can stand over its foot at one in one; 4, a cell
+/// under the usual water, a lawn with puddles and no ponds. A lawn saved
+/// before there was a setting reads 80, so that none of its ponds is cut.
+pub const DEPTH: (i32, i32, i32) = (4, 80, 24);
+
+/// How curvy a new landscape's edge is ([`Grass::curvy`], 0 to 100). Up to
+/// 30 the corners round off, until at 30 the edge is the smooth curve the
+/// dots pull towards (see `crate::spec::rounded`); from there it wobbles, up to six cells in and out at
+/// 100, by the seed. 50 is rounded and a little irregular, as ground is
+/// where nobody laid it out with a rule: the user, 2026-11-19, "currently
+/// the lawn starts square". Higher, a lawn's edge is a coastline, which is
+/// a choice and not where to start.
+pub const USUAL_CURVY: i32 = 50;
+
+/// How far in and out the edge wobbles at a Curviness of 100, in cells.
+pub const WOBBLE: f64 = 6.0;
 
 /// How rough a new lawn's ground is ([`Grass::rough`]): a little over a
 /// third of the way to rugged, where a hill's flanks step in terraces of
@@ -221,6 +251,11 @@ pub struct Grass {
     /// How far a floating island's underside hangs down, as a percentage
     /// of the island's narrower width: [`PROTRUDE`]'s least to its most.
     pub protrude: i32,
+    /// How deep under its level its ground may be dug, in cells: [`DEPTH`].
+    pub depth: i32,
+    /// How curvy its edge is, 0 for straight between the dots with square
+    /// corners to 100 (see [`USUAL_CURVY`]).
+    pub curvy: i32,
     /// Randomize: which landscape it made last, 0 for none yet
     pub landscape: u64,
     /// Randomize: which way its fall faces, in degrees round from the x
@@ -258,7 +293,7 @@ pub struct Grass {
 
 impl Default for Grass {
     fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate, island: false, protrude: PROTRUDE.2 }
+        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate, island: false, protrude: PROTRUDE.2, depth: DEPTH.1, curvy: 0 }
     }
 }
 
@@ -266,7 +301,7 @@ impl Grass {
     /// The same settings, each within what it may be: a lawn read from a
     /// file or sent by another program may say anything.
     pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), protrude: self.protrude.clamp(PROTRUDE.0, PROTRUDE.1), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
+        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), protrude: self.protrude.clamp(PROTRUDE.0, PROTRUDE.1), depth: self.depth.clamp(DEPTH.0, DEPTH.1), curvy: self.curvy.clamp(0, 100), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(RIVER.0, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
     }
 }
 
@@ -787,6 +822,10 @@ const COVERED: u8 = 8;
 const FOAMS: u8 = 16;
 /// the cell is on or beside falling water, and bare rock
 const ROCKY: u8 = 32;
+/// water would stand in the cell by its level, whether or not it drains away (see `Ground::after`); [`WET`] is where it does stand
+const POOL: u8 = 64;
+/// the water that would stand in the cell drains away down the slope at the edge: the cell is dry ground, its soil soil, with no water beside it
+const DRAIN: u8 = 128;
 
 /// A number from 0 to 1 that changes slowly from cell to cell: the
 /// numbers thrown at the corners of squares seven cells a side, eased
@@ -1012,8 +1051,42 @@ fn edged(h: f64, far: f64, slope: f64) -> f64 {
 ///
 /// The touches' heights and not the held ground's: the hold only lifts
 /// dug ground, so the edge's foot is never above the deepest bed.
-fn deepest(was: &[f64], far: &[f32]) -> f64 {
-    was.iter().zip(far).filter(|(_, far)| far.is_sign_positive()).fold(0.0f64, |deep, (h, _)| deep.max(-h)).ceil()
+///
+/// `grown` is how far outside the outline the landscape reaches, the bank
+/// round it (see [`banked`]): its cells count as well, since they are
+/// ground the brush may dig like any other.
+fn deepest(was: &[f64], far: &[f32], grown: f64) -> f64 {
+    was.iter().zip(far).filter(|(_, far)| if grown > 0.0 { **far as f64 >= -grown - 0.5 } else { far.is_sign_positive() }).fold(0.0f64, |deep, (h, _)| deep.max(-h)).ceil()
+}
+
+/// The height `h` of the ground at a place `far` inside the outline of a
+/// landscape whose deepest ground is `deep` under its level, held under
+/// the bank at its edge: no higher than `slope * far + KNEE`, a line through
+/// the lawn's level just outside the outline and down to `-deep` at the
+/// foot, `(deep + KNEE) / slope` outside it, eased into the ground it meets
+/// as [`edged`] eases it, so that it meets level ground at the outline.
+///
+/// The user, 2026-11-19: lowering the ground grew the landscape outward
+/// on a slope, as land9 laid it (a skirt past the outline, see
+/// [`deepest`]), but the grown ground "is not interactable": the skirt was
+/// laid by a rule of its own, and the brush's touches there did nothing.
+/// Here the grown ground is the landscape's like any other: the touches
+/// make it as they make the rest, and the bank only holds it down; dug, it
+/// stays dug, and the foot goes deeper and the landscape further out.
+/// Where nothing is dug the bank is [`edged`]'s, to the bit.
+///
+/// The surface does not jump when the landscape grows: the bank goes
+/// through the lawn's level at the outline whatever the depth, so ground
+/// inside the outline is held by the same line however deep the foot is,
+/// and only ground outside it, which was not there before, is new.
+fn banked(h: f64, far: f64, slope: f64, deep: f64) -> f64 {
+    if deep <= 0.0 {
+        return edged(h, far, slope);
+    }
+    // (through the lawn's level a knee's width outside the outline, so that the smooth minimum's dip, which is under both lines where they meet, is outside it too: level ground inside the outline is not touched)
+    let cap = slope * far + KNEE;
+    let gap = (KNEE - (h - cap).abs()).max(0.0);
+    (h.min(cap) - gap * gap / (4.0 * KNEE)).max(-deep)
 }
 
 /// How far a place is inside the outline of a lawn that lies along `run`
@@ -1083,6 +1156,14 @@ pub struct Ground {
     /// under each cell, `i32::MAX` where there is none (see [`underside`]).
     /// Empty for a lawn that is no island.
     hang: Vec<i32>,
+    /// How far outside its dots' outline the landscape reaches, in cells:
+    /// the bank down to its foot (see [`banked`]).
+    grown: f32,
+    /// How far under its level the touches dig it at the deepest, in whole
+    /// cells, before **Max depth** holds the ground up: deeper than
+    /// [`Grass::depth`], the brush asked for more than was built, which the
+    /// editor says (see [`Ground::dug`]).
+    dug: f32,
 }
 
 /// What a ground was made from, besides the touches: where the lawn is
@@ -1102,13 +1183,17 @@ struct Site {
     rough: u64,
     stream: u64,
     island: Option<u64>,
+    curve: Vec<[u64; 3]>,
+    curvy: u64,
+    wobble: u64,
+    depth: Option<u64>,
     seed: u32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: spread.max(LEAST_SPREAD).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), seed }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed }
     }
 }
 
@@ -1133,6 +1218,8 @@ struct Made {
     ring: usize,
     /// a floating island's underside, how far under the lawn's level it hangs at each cell of `was` (see [`underside`]); empty for a lawn that is no island
     under: Vec<f32>,
+    /// how far under its level the landscape's deepest ground was, which how far it grew goes by
+    deep: f64,
     waters: Option<Waters>,
     /// the cells marked [`REED`]
     reeded: Vec<u32>,
@@ -1229,7 +1316,7 @@ impl Ground {
     /// The ground of the grass `lay` describes, standing at `base` and
     /// reaching `spread` to each side of its line.
     pub fn new(grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> Ground {
-        Ground::after(None, grass, base, spread, lay, threads).0
+        Ground::after(None, grass, base, spread, lay, threads, None).0
     }
 
     /// [`Ground::new`], made from `kept` if that is a ground of the same
@@ -1245,11 +1332,17 @@ impl Ground {
     /// the water comes out as it was, the cells are still only those the
     /// touch reaches; if not, every cell is worked out, though only those
     /// the touch reaches have another height to begin from.
-    fn after(kept: Option<Ground>, grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads) -> (Ground, [[i32; 2]; 2]) {
-        let spread = spread.max(LEAST_SPREAD);
+    fn after(kept: Option<Ground>, grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads, margin: Option<usize>) -> (Ground, [[i32; 2]; 2]) {
+        // (A landscape is an area inside its dots, reaching no further: its
+        // reach to each side of a line is kept only for a lawn built from a
+        // spec that has one, as a save written before 2026-11-19 is opened
+        // by its outline, see `crate::spec::landscape_area`.)
+        // (and a filled outline's reach of half a cell or less is none: a form's snapped radius is half a cell at the least)
+        let spread = if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) };
         let stand = DVec3::new(base.x, base.y, base.z.floor());
         let run = Run::new(lay);
-        let covered = |p: DVec3| run.distance(p) <= spread || (lay.closed && run.holds(p));
+        // the smooth curve through the dots, which Curviness rounds the outline towards
+        let curve = (!lay.curve.is_empty() && lay.curvy > 0.0).then(|| Run::new(&Lay { run: lay.curve.clone(), closed: lay.closed, ..Lay::default() }));
         // How far a place is inside the outline, and a height held under
         // the slope at the edge (see `edged`). Kept as a number of 32 bits
         // whether it was worked out now or kept, so that the two are the
@@ -1258,16 +1351,55 @@ impl Ground {
         // keeps the touches' own, which the next touch is applied to.
         // (a floating island has no slope at its edge: its underside is in the slope's place, see `underside`)
         let edge = lay.edge.filter(|_| lay.island.is_none());
-        let far = |p: DVec3| inside(&run, spread, lay.closed, p) as f32;
-        let held = |h: f64, far: f32| edge.map_or(h, |slope| edged(h, far as f64, slope));
+        // How far a place is inside the outline: from the straight outline
+        // through the dots, towards the curve through them by Curviness,
+        // and in and out by a slow wobble from the seed. (A blend of two
+        // signed distances is an outline between the two, so the corners
+        // round off by degrees and not all at once.)
+        let far = |p: DVec3| {
+            let straight = inside(&run, spread, lay.closed, p);
+            let rounded = curve.as_ref().map_or(straight, |curve| straight + (inside(curve, spread, lay.closed, p) - straight) * lay.curvy);
+            (rounded + lay.wobble * 2.0 * (noise(p.truncate(), 17.0, 90, seed_of(grass)) - 0.5)) as f32
+        };
+        // (and whether a cell is covered: inside the outline, or on the slope grown round it, see below)
+        let covered = |far: f32, grown: f64| if grown > 0.0 { far as f64 >= -grown - 0.5 } else { far.is_sign_positive() };
+        // The ground held under the slope at the edge: no higher than the
+        // bank that rises from the landscape's foot, `deep` under its level
+        // and `deep / slope` outside the dots, at the slope set, through the
+        // dots' outline at the lawn's own level, eased into the ground it
+        // meets (see `banked`).
+        let held = |h: f64, far: f32, deep: f64| edge.map_or(h, |slope| banked(h, far as f64, slope, deep));
         let seed = seed_of(grass);
         // (how far a stream's water reaches to each side: the usual where the lay does not say, as a hedge's or a test's need not)
         let stream_wide = if lay.stream > 0.0 { lay.stream } else { STREAM_WIDE };
         // (the touches' height made rough, see `roughened`: everything but the cliffs reads the rough ground)
         let bumpy = |h: f64, p: DVec3| roughened(h, p.truncate(), lay.rough, seed);
-        let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p);
+        // (and no deeper than the landscape may be dug, see `Grass::depth`)
+        let most = lay.depth.unwrap_or(f64::INFINITY);
+        let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p).max(-most);
         let site = Site::of(base, spread, lay, seed);
-        let (low, high) = run.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
+        // The table: as far round the dots as the landscape may grow. Where
+        // the edge slopes, lowering the ground grows it outward by the bank
+        // down to the deepest ground (see `banked`), and that is at most
+        // the depth it may be dug over the slope; and the wobble.
+        // (How far that is is known only once the ground is: the table is
+        // made as large as the last build's, or as large as is asked, and if
+        // the landscape grows past it the ground is made again on a larger
+        // one, see below. Made at the most it may grow to from the start,
+        // a lawn that may be dug 80 deep at one in two was a table 160
+        // cells larger to each side than it needed, for every build.)
+        let kept_margin = kept.as_ref().and_then(|g| g.made.as_ref()).filter(|made| made.site == site).map(|made| made.ring);
+        let least_room = (spread + lay.wobble).ceil() as usize + 2;
+        let room = margin.or(kept_margin).unwrap_or(least_room.div_ceil(16) * 16);
+        let margin = room as f64;
+        let (low, high) = run.points.iter().chain(lay.curve.iter()).fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - margin), hi.max(*p + margin)));
+        // (The flood's grid on the places it always had, from the outline's
+        // own box, and as many more of its steps round that as the table
+        // reaches: from the table's box, its places moved with every growth
+        // of the table, and a pond's level with them by a part of a cell.)
+        let (own_low, own_high) = run.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
+        let steps = ((margin - spread) / 2.4).ceil().max(0.0) * 2.4;
+        let (flood_low, flood_high) = (own_low - DVec3::new(steps, steps, 0.0), own_high + DVec3::new(steps, steps, 0.0));
         // The core of the table: one cell more each way than the lawn
         // reaches (a column of soil goes down to meet its neighbours,
         // which it must know the height of). The touches' own heights and
@@ -1308,7 +1440,7 @@ impl Ground {
                 .map(|i| {
                     let p = DVec3::new(core_first.x + i as f64, core_first.y + j as f64, 0.0);
                     let h = change.height(was[j * core_n[0] + i], p);
-                    (h, bumpy(h, p))
+                    (h, bumpy(h, p).max(-most))
                 })
                 .collect()
         });
@@ -1329,7 +1461,33 @@ impl Ground {
         // How far under the lawn's level its deepest ground is, and so
         // where its lowest brick is: the foot of its edge (see `deepest`).
         // (and floats on purpose: nothing holds it to a foot)
-        let deep = if lay.island.is_some() { 0.0 } else { deepest(&rough, &far_core) };
+        // (And over the slope grown round the dots, which is landscape like
+        // the rest and may be dug: worked out again over what it then
+        // covers until it is the same, at most a few times, since each time
+        // it is deeper and it is no deeper than the depth it may be dug.)
+        let deep = if lay.island.is_some() {
+            0.0
+        } else {
+            let mut deep = deepest(&rough, &far_core, 0.0);
+            if let Some(slope) = edge {
+                for _ in 0..8 {
+                    let again = deepest(&rough, &far_core, (deep + KNEE) / slope);
+                    if again <= deep {
+                        break;
+                    }
+                    deep = again;
+                }
+            }
+            deep
+        };
+        // how far outside the dots the landscape reaches: the bank down to its foot
+        let grown = edge.filter(|_| deep > 0.0).map_or(0.0, |slope| (deep + KNEE) / slope);
+        // (the table larger, if the landscape grew past it; smaller, if it is far larger than the landscape now is)
+        // (in steps of 16 cells, from what it reaches and nothing else, so that a ground made from what was kept is the ground made whole, table and all, and a stroke that digs a little deeper grows the table only now and then)
+        let needed = (least_room + grown.ceil() as usize).div_ceil(16) * 16;
+        if needed != room {
+            return Ground::after(None, grass, base, spread, lay, threads, Some(needed));
+        }
         // A floating island's underside, how far under the lawn's level it
         // hangs at each core cell: kept, as the distances are, since it
         // goes by the outline and the seed and not by the touches.
@@ -1343,12 +1501,8 @@ impl Ground {
         // Where the edge slopes, it slopes on down past the outline to
         // that depth: a skirt of ground round the lawn, `ring` cells wide
         // with a cell to spare, which the table is made larger by.
-        let ring = match edge {
-            Some(slope) if deep > 0.0 => (deep / slope).ceil() as usize + 2,
-            _ => 0,
-        };
-        // (on the skirt: the height there, and whether the lawn covers the cell, which it does out to the skirt's foot)
-        let skirt = |far: f32| edge.filter(|_| deep > 0.0 && far < 0.0).map(|slope| ((slope * far as f64).max(-deep), far as f64 >= -deep / slope - 0.5));
+        // (the table reaches as far as the landscape may grow: no ring of skirt is added to it, as there was when the slope down to the foot was laid outside the lawn and not a part of it)
+        let ring = 0;
         let lo = [core_lo[0] - ring as i32, core_lo[1] - ring as i32];
         let n = [core_n[0] + 2 * ring, core_n[1] + 2 * ring];
         let cells = n[0] * n[1];
@@ -1367,45 +1521,47 @@ impl Ground {
         // The ground's height at a cell of the table, as everything but
         // the streams' channels has it: the touches' own, held under the
         // slope at the edge; and on the skirt, the skirt.
-        let shaped = |i: usize, j: usize| {
-            let far = far_of(i, j);
-            skirt(far).map_or_else(|| held(core_of(i, j).map_or(0.0, |c| rough[c]), far), |(h, _)| h)
-        };
+        let shaped = |i: usize, j: usize| held(core_of(i, j).map_or(0.0, |c| rough[c]), far_of(i, j), deep);
         // (and as the touches made it, before it was made rough: what the cliffs go by, see below)
-        let smooth = |i: usize, j: usize| {
-            let far = far_of(i, j);
-            skirt(far).map_or_else(|| held(core_of(i, j).map_or(0.0, |c| was[c]), far), |(h, _)| h)
-        };
-        // The tables kept, if the skirt is as wide as it was; new ones if not.
-        let known = kept_tables.as_ref().is_some_and(|g| g.n == n);
+        let smooth = |i: usize, j: usize| held(core_of(i, j).map_or(0.0, |c| was[c].max(-most)), far_of(i, j), deep);
+        // The tables kept, if the landscape reaches as far as it did; new ones if not.
+        let deep_was = was_made.as_ref().map(|m| m.deep);
+        let known = kept_tables.as_ref().is_some_and(|g| g.n == n) && deep_was.is_some_and(|was| was.to_bits() == deep.to_bits());
         let mut made = match kept_tables.take().filter(|_| known) {
             Some(ground) => ground,
-            None => Ground { made: None, stand, lo, n, high: vec![0.0; cells], top: vec![0; cells], level: vec![0; cells], over: vec![0; cells], skin: vec![TRUNK; cells], flags: vec![0; cells], stone: vec![0.0; cells], face: vec![0; cells], bare: vec![0; cells], watered: false, foot: i32::MIN, hang: if lay.island.is_some() { vec![i32::MAX; cells] } else { Vec::new() } },
+            None => Ground { made: None, stand, lo, n, high: vec![0.0; cells], top: vec![0; cells], level: vec![0; cells], over: vec![0; cells], skin: vec![TRUNK; cells], flags: vec![0; cells], stone: vec![0.0; cells], face: vec![0; cells], bare: vec![0; cells], watered: false, foot: i32::MIN, hang: if lay.island.is_some() { vec![i32::MAX; cells] } else { Vec::new() }, grown: 0.0, dug: 0.0 },
         };
         let mut waters_were = was_made.and_then(|m| m.waters);
         let waters = lay.water.map(|lower| {
             let step = 2.4;
-            let (nx, ny) = (((high.x - low.x) / step).ceil() as usize + 1, ((high.y - low.y) / step).ceil() as usize + 1);
+            let (nx, ny) = (((flood_high.x - flood_low.x) / step).ceil() as usize + 1, ((flood_high.y - flood_low.y) / step).ceil() as usize + 1);
             if !Waters::floods(lay, nx, ny) {
-                return Waters { wide: stream_wide, ..Waters::still(lower, low, step) };
+                return Waters { wide: stream_wide, ..Waters::still(lower, flood_low, step) };
             }
-            let at = |c: usize| DVec3::new(low.x + (c % nx) as f64 * step, low.y + (c / nx) as f64 * step, 0.0);
+            let at = |c: usize| DVec3::new(flood_low.x + (c % nx) as f64 * step, flood_low.y + (c / nx) as f64 * step, 0.0);
             // the grid's samples: those kept, with the ones the touches that differ reach taken again
-            let (inside, lifted, far_at) = match waters_were.as_mut().filter(|w| w.inside.len() == nx * ny && w.lifted.len() == nx * ny && w.far.len() == if edge.is_some() { nx * ny } else { 0 }) {
+            let (inside, lifted, far_at) = match waters_were.as_mut().filter(|w| w.inside.len() == nx * ny && w.lifted.len() == nx * ny && w.far.len() == nx * ny) {
                 Some(were) => {
                     let (inside, mut lifted, far_at) = (std::mem::take(&mut were.inside), std::mem::take(&mut were.lifted), std::mem::take(&mut were.far));
-                    let marks = change.marks([nx, ny], low.truncate(), step);
+                    let marks = change.marks([nx, ny], flood_low.truncate(), step);
                     for j in marks.lo[1]..marks.hi[1] {
-                        for c in (j * nx + marks.lo[0]..j * nx + marks.hi[0]).filter(|c| marks.marked[*c] && inside[*c]) {
+                        for c in (j * nx + marks.lo[0]..j * nx + marks.hi[0]).filter(|c| marks.marked[*c]) {
                             lifted[c] = change.height(lifted[c], at(c));
                         }
                     }
                     (inside, lifted, far_at)
                 }
                 None => {
-                    let inside: Vec<bool> = (0..nx * ny).map(|c| covered(at(c))).collect();
-                    let lifted = (0..nx * ny).map(|c| if inside[c] { sculpted(at(c)) } else { 0.0 }).collect();
-                    let far_at = if edge.is_some() { (0..nx * ny).map(|c| far(at(c))).collect() } else { Vec::new() };
+                    let far_at: Vec<f32> = (0..nx * ny).map(|c| far(at(c))).collect();
+                    // (Inside the outline, and not on the slope grown round
+                    // it: that is dry ground, which no water stands on (see
+                    // `DRAIN` below). Counted in, it was the lowest way out
+                    // of a raised pond by the outline, and its stream ran
+                    // over the bank and off the landscape, where it had run
+                    // to the pond below.)
+                    let inside: Vec<bool> = far_at.iter().map(|far| far.is_sign_positive()).collect();
+                    // (the touches' height at every place, inside or not: the slope grown outside is ground they shape too)
+                    let lifted = (0..nx * ny).map(|c| ground(&lay.mounds, at(c))).collect();
                     (inside, lifted, far_at)
                 }
             };
@@ -1415,9 +1571,9 @@ impl Ground {
             // nothing else to keep water off a bank. The skirt is outside
             // the outline, where the flood never goes.)
             // (made rough as the cells are, each sample at its own place)
-            let banked: Vec<f64> = lifted.iter().enumerate().map(|(c, h)| { let h = bumpy(*h, at(c)); if edge.is_some() { held(h, far_at[c]) } else { h } }).collect();
-            let high = &banked;
-            let mut waters = Waters::found(lower, stream_wide, &inside, high, &|p: DVec3| held(sculpted(p), if edge.is_some() { far(p) } else { 0.0 }), low, step, nx, ny, seed);
+            let shaped: Vec<f64> = lifted.iter().enumerate().map(|(c, h)| held(bumpy(*h, at(c)).max(-most), far_at[c], deep)).collect();
+            let high: Vec<f64> = shaped.iter().zip(&inside).map(|(h, inside)| if *inside { *h } else { 0.0 }).collect();
+            let mut waters = Waters::found(lower, stream_wide, &inside, &high, &|p: DVec3| held(sculpted(p), far(p), deep), flood_low, step, nx, ny, seed);
             (waters.inside, waters.lifted, waters.far) = (inside, lifted, far_at);
             waters
         });
@@ -1438,26 +1594,17 @@ impl Ground {
             (from[0]..to[0])
                 .filter(|i| !still || marked(*i, j))
                 .map(|i| {
-                    let c = j * n[0] + i;
                     let (x, y) = (lo[0] + i as i32, lo[1] + j as i32);
                     let p = DVec3::new(x as f64 + 0.5 - stand.x, y as f64 + 0.5 - stand.y, 0.0);
                     let shaped = shaped(i, j);
-                    let skirted = skirt(far_of(i, j));
-                    let on_skirt = skirted.is_some();
-                    // (a stream's bed is cut below the ground, and is held to the edge's foot as the rest is; there is none on the skirt)
-                    let here = if on_skirt { shaped } else { waters.as_ref().map_or(shaped, |w| w.ground(p, shaped)).max(if lay.island.is_some() { f64::MIN } else { -deep }) };
+                    // (a stream's bed is cut below the ground, and is held to the edge's foot as the rest is)
+                    let here = waters.as_ref().map_or(shaped, |w| w.ground(p, shaped)).max(if lay.island.is_some() { f64::MIN } else { -deep });
                     let top = floor + (here + SOIL_OVER).round() as i32;
-                    // (whether the lawn covers a cell goes by its line, which is the site's, as it was if it was kept; and the skirt down to the foot)
-                    let lawn = far_of(i, j).is_sign_positive() || skirted.is_some_and(|(_, covered)| covered);
-                    let mut flags = if known { made.flags[c] & COVERED } else if lawn { COVERED } else { 0 };
+                    // (whether the landscape covers a cell: inside its outline, or on the slope grown round it)
+                    let mut flags = if covered(far_of(i, j), grown) { COVERED } else { 0 };
                     // (a floating island's rock: down to its underside, and at least four cells under the soil's top, a pond's bed included; in steps of two cells, which join into fewer bricks than one a cell)
                     let hang = core_of(i, j).filter(|_| flags & COVERED != 0 && !under.is_empty()).map_or(i32::MAX, |k| (floor - under[k].round() as i32).min(top - 4).div_euclid(2) * 2);
                     let Some(Wet { level, by, over, foot: lands, face }) = waters.as_ref().map(|w| w.level(p, shaped)) else { return (here, top, 0, 0, TRUNK, flags, 0.0, hang) };
-                    // (on the skirt no water, sand or reed: its level is said to be far under it, so that grass grows on it as on dry ground anywhere)
-                    if on_skirt {
-                        let dry = floor - 4 * TALLEST - deep as i32;
-                        return (here, top, dry, dry, TRUNK, flags, 0.0, hang);
-                    }
                     let surface = floor + level.round() as i32;
                     if by.is_some() {
                         flags |= STREAM;
@@ -1488,7 +1635,7 @@ impl Ground {
                     // and here and there a stone on the bed
                     let chance = hash(x - foot[0], y - foot[1], 3, seed);
                     let stone = if here <= level - 1.5 && chance < STONES { 1.4 + 1.08 * chance / STONES } else { 0.0 };
-                    (here, top, surface, surface.max(floor + over.round() as i32), skin, flags | WET, stone as f32, hang)
+                    (here, top, surface, surface.max(floor + over.round() as i32), skin, flags | WET | POOL, stone as f32, hang)
                 })
                 .collect()
         });
@@ -1502,6 +1649,48 @@ impl Ground {
                 if !made.hang.is_empty() {
                     made.hang[c] = hang;
                 }
+            }
+        }
+        // Water that would run off: the lawn's own water in a hollow open
+        // to the landscape's edge, by way of the bank or of ground dug at
+        // the outline, is no pond (it would drain away down the slope), so
+        // none stands there. Found by spreading from the cells of the lawn's
+        // water at the edge through the cells of it beside them (a flood
+        // fill, https://en.wikipedia.org/wiki/Flood_fill), over the whole
+        // table every build: a touch anywhere may open a hollow to the edge.
+        // A raised pond's and a stream's water is at a level of its own,
+        // found by the flood (`Waters`), which keeps it inside its rim.
+        if let Some(lower) = lay.water {
+            let still_at = floor + lower.round() as i32;
+            let pooled = |c: usize| made.flags[c] & (POOL | COVERED) == (POOL | COVERED) && made.level[c] == still_at;
+            let mut drained = vec![false; cells];
+            let mut edge_cells: Vec<usize> = (0..cells).filter(|&c| pooled(c) && [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| { let (i, j) = ((c % n[0]) as i32 + dx, (c / n[0]) as i32 + dy); i < 0 || j < 0 || i >= n[0] as i32 || j >= n[1] as i32 || made.flags[j as usize * n[0] + i as usize] & COVERED == 0 })).collect();
+            for c in &edge_cells {
+                drained[*c] = true;
+            }
+            while let Some(c) = edge_cells.pop() {
+                let (i, j) = ((c % n[0]) as i32, (c / n[0]) as i32);
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (i, j) = (i + dx, j + dy);
+                    if i >= 0 && j >= 0 && i < n[0] as i32 && j < n[1] as i32 {
+                        let k = j as usize * n[0] + i as usize;
+                        if !drained[k] && pooled(k) {
+                            drained[k] = true;
+                            edge_cells.push(k);
+                        }
+                    }
+                }
+            }
+            // (marked, and what the cell is otherwise kept: a touch that
+            // closes the hollow off from the edge has its water stand again,
+            // wherever in the hollow its cells are)
+            // And the slope grown outside the outline is dry ground where
+            // no water stands on it: no sand, no reeds and no grass thinning
+            // towards water that is not there, where its height alone would
+            // have put a band of sand round the landscape at the water's level.
+            for c in 0..cells {
+                let outside = far_of(c % n[0], c / n[0]) < 0.0;
+                made.flags[c] = if made.flags[c] & POOL != 0 && !drained[c] { (made.flags[c] | WET) & !DRAIN } else if made.flags[c] & POOL != 0 || outside { (made.flags[c] & !WET) | DRAIN } else { made.flags[c] & !DRAIN };
             }
         }
         // The cliffs: what each cell's steepness makes of it, for the
@@ -1543,7 +1732,7 @@ impl Ground {
                             // show a bed. Only dry rock that is soil
                             // otherwise: sand and a pond's bed keep the
                             // height the water was found by.
-                            let dry = made.skin[c] == TRUNK && made.flags[c] & (WET | ROCKY) == 0;
+                            let dry = made.skin_of(c) == TRUNK && made.flags[c] & (WET | ROCKY) == 0;
                             let lift = (LEDGES as f64 * wander(x, y, 32, seed)) as i32;
                             (2, 255, if dry { (top + lift).div_euclid(LEDGES) * LEDGES - lift } else { top })
                         } else if steep >= soil {
@@ -1564,7 +1753,10 @@ impl Ground {
         }
         made.watered = waters.is_some();
         made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
-        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring, under, waters, reeded: Vec::new() }));
+        made.grown = grown as f32;
+        // (and how deep the touches dig, before Max depth holds the ground up: the touches' own heights, which nothing has held, over the same cells)
+        made.dug = if lay.depth.is_some() { deepest(&was, &far_core, grown) } else { deep } as f32;
+        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring: room, under, waters, deep, reeded: Vec::new() }));
         let redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
         (made, redone)
     }
@@ -1577,7 +1769,7 @@ impl Ground {
     fn cut(&self, lo: [i32; 2], hi: [i32; 2]) -> Ground {
         let (lo, n) = self.window(lo, hi);
         let cells = n[0] * n[1];
-        let mut cut = Ground { made: None, stand: self.stand, lo, n, high: Vec::with_capacity(cells), top: Vec::with_capacity(cells), level: Vec::with_capacity(cells), over: Vec::with_capacity(cells), skin: Vec::with_capacity(cells), flags: Vec::with_capacity(cells), stone: Vec::with_capacity(cells), face: Vec::with_capacity(cells), bare: Vec::with_capacity(cells), watered: self.watered, foot: self.foot, hang: Vec::with_capacity(if self.hang.is_empty() { 0 } else { cells }) };
+        let mut cut = Ground { made: None, stand: self.stand, lo, n, high: Vec::with_capacity(cells), top: Vec::with_capacity(cells), level: Vec::with_capacity(cells), over: Vec::with_capacity(cells), skin: Vec::with_capacity(cells), flags: Vec::with_capacity(cells), stone: Vec::with_capacity(cells), face: Vec::with_capacity(cells), bare: Vec::with_capacity(cells), watered: self.watered, foot: self.foot, hang: Vec::with_capacity(if self.hang.is_empty() { 0 } else { cells }), grown: self.grown, dug: self.dug };
         for j in 0..n[1] {
             let from = self.index(lo[0], lo[1] + j as i32).unwrap_or(0);
             let row = from..from + n[0];
@@ -1647,6 +1839,24 @@ impl Ground {
         (self.foot != i32::MIN).then_some(self.foot)
     }
 
+    /// How far outside its dots' outline the landscape reaches, in cells:
+    /// the bank down to its foot, which lowering its ground grows (see
+    /// [`banked`]). The editor shows the dots this far out.
+    pub fn grown(&self) -> f64 {
+        self.grown as f64
+    }
+
+    /// How far under its level the brush digs the landscape at the
+    /// deepest, in whole cells, before **Max depth** holds its ground up.
+    /// Deeper than its Max depth, the ground stands at that depth and the
+    /// landscape grows no further, which the editor says beside the slider
+    /// (the user's rule, 2026-11-19: a setting that holds back what was
+    /// asked says so; a dig that silently stopped would read as a brush
+    /// that does nothing). The touches' own heights, before Roughness.
+    pub fn dug(&self) -> f64 {
+        self.dug as f64
+    }
+
     /// The cells the table covers: the first each way, and one past the last.
     pub fn cells(&self) -> ([i32; 2], [i32; 2]) {
         (self.lo, [self.lo[0] + self.n[0] as i32, self.lo[1] + self.n[1] as i32])
@@ -1663,8 +1873,9 @@ impl Ground {
         let flags = self.flags[c];
         let wet = flags & WET != 0;
         // (rock where the ground is steep enough for it and is soil, and wherever water falls)
-        let cliff = if self.skin[c] == BED { 0 } else if flags & ROCKY != 0 { 2 } else if self.skin[c] == TRUNK { self.face[c] } else { 0 };
-        Some(Place { covered: flags & COVERED != 0, height: self.high[c], top: self.top[c], water: wet.then_some(self.level[c]), stream: flags & STREAM != 0, skin: self.skin[c], cliff, falls_from: (wet && self.over[c] > self.level[c]).then_some(self.over[c]) })
+        let skin = self.skin_of(c);
+        let cliff = if skin == BED { 0 } else if flags & ROCKY != 0 { 2 } else if skin == TRUNK { self.face[c] } else { 0 };
+        Some(Place { covered: flags & COVERED != 0, height: self.high[c], top: self.top[c], water: wet.then_some(self.level[c]), stream: flags & STREAM != 0, skin, cliff, falls_from: (wet && self.over[c] > self.level[c]).then_some(self.over[c]) })
     }
 
     /// How steeply the ground rises at cell `(x, y)`, and which way: the
@@ -1678,7 +1889,12 @@ impl Ground {
 
     /// The level water stands at beside cell `c`, if the lawn has water.
     fn beside(&self, c: usize) -> Option<i32> {
-        self.watered.then(|| self.level[c])
+        (self.watered && self.flags[c] & DRAIN == 0).then(|| self.level[c])
+    }
+
+    /// The part the soil's skin is at cell `c`: soil where water would have stood and drains away (see [`DRAIN`]).
+    fn skin_of(&self, c: usize) -> u8 {
+        if self.flags[c] & DRAIN != 0 { TRUNK } else { self.skin[c] }
     }
 }
 
@@ -1981,7 +2197,7 @@ impl Rule<'_> {
                 let under = if outline { g.foot.min(top - 1) } else { (top - SKIN).min(lowest - 1).max(g.foot) };
                 let wet = g.flags[c] & WET != 0;
                 match g.at(x, y).map_or(0, |place| place.cliff) {
-                    0 => solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, top - under] }, g.skin[c])),
+                    0 => solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, top - under] }, g.skin_of(c))),
                     cliff => self.beds([x, y], under, top, cliff == 2, wet, &mut solid),
                 }
                 // a floating island's rock under the soil: soil for its first band, then rock in level beds three cells thick
@@ -2239,7 +2455,7 @@ impl Rule<'_> {
             let ways: Vec<[i32; 2]> = [[1, 0], [-1, 0], [0, 1], [0, -1]].into_iter().filter(|way| higher(*way)).collect();
             // (and not on a cliff: a rock's ledges are square, and a bank of sand on a face is no rock)
             if let ([way], Some(0)) = (&ways[..], g.at(x, y).map(|place| place.cliff)) {
-                slopes.push((CellBrick { special: Special::NONE, mask: tip(*way), min: [x, y, top], ext: [1; 3] }, g.skin[c]));
+                slopes.push((CellBrick { special: Special::NONE, mask: tip(*way), min: [x, y, top], ext: [1; 3] }, g.skin_of(c)));
             }
         }
         bricks.extend(crate::pattern::joined(slopes, self.longest.max(1)));
@@ -2426,7 +2642,7 @@ impl Model {
             lawn.site = Some(site.clone());
         }
         // (the rule but for its ground and reeds, which are not yet known: its numbers are)
-        let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new() };
+        let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new(), grown: 0.0, dug: 0.0 };
         let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none }.bits();
         // The very lawn that was built last, as when a lawn built while
         // the mouse was down is built again on letting go, or its parts
@@ -2439,7 +2655,7 @@ impl Model {
         // (dropped before the ground is taken, which the model has a hold of: with nobody else holding it, the ground is changed where it lies and not copied)
         lawn.last = None;
         let before = lawn.ground.take().map(|ground| Arc::try_unwrap(ground).unwrap_or_else(|held| (*held).clone()));
-        let (mut ground, redone) = Ground::after(before, &grass, base, spread, lay, threads);
+        let (mut ground, redone) = Ground::after(before, &grass, base, spread, lay, threads, None);
         // The reeds. The tufts one may stand at are kept, and asked again
         // only in the cells whose ground was worked out again; which of
         // them do stand is settled over the whole lawn each time, in the
@@ -2609,6 +2825,97 @@ impl Model {
         let holds = |b: &CellBrick| (0..3).all(|k| p[k] >= b.min[k] as f64 && p[k] <= (b.min[k] + b.ext[k]) as f64);
         self.near(p).iter().find(|n| holds(&self.bricks[**n as usize])).map(|n| self.shades[*n as usize])
     }
+}
+
+/// The outline of the area a lawn of a save before 2026-11-19 covered,
+/// for it to open as an area of its own (see
+/// `crate::spec::landscape_area`): a lawn was a strip `spread` to each side
+/// of its line, or a filled outline reaching `spread` past it, and is now
+/// the area inside its dots and no more. `run` and `closed` are its line,
+/// from `foot`; the outline comes back in the world's cells.
+///
+/// The cells it covered are found as it found them (at their middles, by
+/// [`inside`]), the edge round them followed cell side by cell side,
+/// keeping the covered cells on the left
+/// (<https://en.wikipedia.org/wiki/Boundary_tracing>), and the staircase
+/// of sides made into a few long straight ones where it strays from them
+/// by under a cell and a half (Ramer, Douglas and Peucker:
+/// <https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm>).
+/// The steps of a staircase along a gentle curve stray by up to a cell
+/// from a side through its corners: at three quarters of a cell, a strip
+/// 100 by 40 opened with 46 dots and a bent one with 90, too many to
+/// drag; at a cell and a half they are 12 and 18, and 2 to 3 in a hundred
+/// of the cells at the edge change. So the area inside the new dots is
+/// the old one within a cell or two at its edge, whatever the line was:
+/// straight, a curve, open or closed. Offset
+/// curves were the other way, and were not taken: an open curve offset by
+/// a reach wider than its bends crosses itself on the inside of each.
+/// Only the outer edge is followed, so a ring of lawn round a hole opens
+/// filled; no editor made one.
+pub fn legacy_outline(run: &[DVec3], closed: bool, spread: f64, foot: DVec3) -> Vec<DVec3> {
+    let lay = Lay { run: run.to_vec(), closed, ..Lay::default() };
+    let line = Run::new(&lay);
+    let (low, high) = line.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p - spread), hi.max(*p + spread)));
+    let lo = [(foot.x + low.x).floor() as i32 - 2, (foot.y + low.y).floor() as i32 - 2];
+    let n = [((foot.x + high.x).ceil() as i32 + 2 - lo[0]) as usize, ((foot.y + high.y).ceil() as i32 + 2 - lo[1]) as usize];
+    let covered: Vec<bool> = (0..n[0] * n[1]).map(|c| inside(&line, spread, closed, DVec3::new((lo[0] + (c % n[0]) as i32) as f64 + 0.5 - foot.x, (lo[1] + (c / n[0]) as i32) as f64 + 0.5 - foot.y, 0.0)) >= 0.0).collect();
+    let at = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < n[0] && (y as usize) < n[1] && covered[y as usize * n[0] + x as usize];
+    // the first covered cell, row by row from the bottom: its lower left corner is on the outer edge, heading east
+    let Some(start) = (0..n[0] * n[1]).find(|c| covered[*c]) else { return Vec::new() };
+    let (sx, sy) = ((start % n[0]) as i32, (start / n[0]) as i32);
+    // directions east, north, west, south; and from a corner heading each, the cells ahead on the left and on the right
+    let step = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+    let ahead = |x: i32, y: i32, d: usize| match d {
+        0 => ((x, y), (x, y - 1)),
+        1 => ((x - 1, y), (x, y)),
+        2 => ((x - 1, y - 1), (x - 1, y)),
+        _ => ((x, y - 1), (x - 1, y - 1)),
+    };
+    let (mut x, mut y, mut d) = (sx, sy, 0usize);
+    let mut corners: Vec<(i32, i32)> = Vec::new();
+    for _ in 0..16 * (n[0] + n[1]) * 4 {
+        let (left, right) = ahead(x, y, d);
+        let turn = if at(right.0, right.1) { (d + 3) % 4 } else if at(left.0, left.1) { d } else { (d + 1) % 4 };
+        if turn != d || corners.is_empty() {
+            corners.push((x, y));
+        }
+        d = turn;
+        (x, y) = (x + step[d].0, y + step[d].1);
+        // (back at the first corner: the start is the lowest row's first covered cell, which no other side of the edge comes back through)
+        if (x, y) == (sx, sy) {
+            break;
+        }
+    }
+    corners.dedup();
+    // the staircase made straight, the loop cut at its first corner and the one furthest from it
+    fn simplified(points: &[DVec2], tolerance: f64) -> Vec<DVec2> {
+        if points.len() < 3 {
+            return points.to_vec();
+        }
+        let (a, b) = (points[0], *points.last().unwrap());
+        let off = |p: DVec2| if a.distance(b) < 1e-9 { p.distance(a) } else { ((b - a).perp_dot(p - a) / a.distance(b)).abs() };
+        let (worst, far) = points.iter().enumerate().skip(1).take(points.len() - 2).map(|(k, p)| (k, off(*p))).fold((0, 0.0), |w, k| if k.1 > w.1 { k } else { w });
+        if far <= tolerance {
+            return vec![a, b];
+        }
+        let mut first = simplified(&points[..=worst], tolerance);
+        first.pop();
+        first.extend(simplified(&points[worst..], tolerance));
+        first
+    }
+    let all: Vec<DVec2> = corners.iter().map(|(x, y)| DVec2::new((lo[0] + x) as f64, (lo[1] + y) as f64)).collect();
+    if all.len() < 3 {
+        return Vec::new();
+    }
+    let split = (0..all.len()).max_by(|a, b| all[*a].distance(all[0]).total_cmp(&all[*b].distance(all[0]))).unwrap();
+    let mut outline = simplified(&all[..=split], 1.5);
+    outline.pop();
+    let mut back: Vec<DVec2> = all[split..].to_vec();
+    back.push(all[0]);
+    let mut rest = simplified(&back, 1.5);
+    rest.pop();
+    outline.extend(rest);
+    outline.into_iter().map(|p| DVec3::new(p.x, p.y, foot.z)).collect()
 }
 
 #[cfg(test)]
