@@ -60,6 +60,15 @@ tests all pass unchanged before and after each step.
 
 ## Order
 
+The user decided on 2026-11-21 that this work comes before the
+optimisation of [rendering.md](rendering.md): the code is cleaned up and
+consolidated first, "to minimize the amount of effort needed to scan and
+update the codebase (eliminating repetition, etc., unless it results in
+worse performance)". A change that would make anything slower, at run time
+or to compile, is not made, or is made only where the cost is measured and
+negligible.
+
+
 Step 1 can run any time, since it changes nothing. Steps 2 and 3 wait until
 the open branches (the jungle plants, the shore in plates) are merged, and
 run before or beside the rendering work of [rendering.md](rendering.md),

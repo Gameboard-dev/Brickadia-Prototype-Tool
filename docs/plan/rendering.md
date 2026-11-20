@@ -8,6 +8,14 @@ build, so the slowness is not an unoptimised build. Their rules for this work:
 performance is not given up for WebGPU compatibility, and there are two
 branches, one of them a Vulkan renderer.
 
+On 2026-11-21, with the step 0 numbers in hand, the user set the order:
+the code is cleaned up and consolidated first ([consolidation.md](consolidation.md)),
+and only then optimised. The Vulkan branch goes ahead, and the editor uses
+it wherever the graphics card supports it outside a browser, falling back
+to OpenGL elsewhere. The user also asked that chunking be used for the
+processing of large forms, as for the caves ([caves.md](caves.md)), with a
+sparse voxel DAG or HashDAG kept in mind for memory, though it is hard.
+
 ## What the editor does now
 
 The form being edited is drawn instanced: each brick is ten numbers (a
@@ -167,7 +175,12 @@ thin binding and compiles quickly. wgpu was considered and set aside: it is
 large to compile, and it limits the renderer to what every platform shares,
 which is the compromise the user ruled out. The egui panel is drawn into the
 same Vulkan frame, and the window keeps winit. The browser build keeps the
-OpenGL renderer.
+OpenGL renderer. In the desktop build the renderer is chosen when the
+window opens: Vulkan when the card offers a Vulkan device with what the
+renderer needs (mesh shaders are used where present and not required), and
+OpenGL otherwise, with a line in the panel saying which is in use and why.
+The choice sits behind one trait, so the rest of the editor does not know
+which renderer draws it.
 
 What Vulkan adds over branch A:
 
