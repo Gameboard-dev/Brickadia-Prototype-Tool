@@ -62,6 +62,9 @@ pub struct Bricks {
     transformation: Mat4,
     /// what each of the 256 values of a colour's red, green or blue is as light, which is what the shader works in
     linear: [f32; 256],
+    /// instances, triangles and draw calls drawn since [`Bricks::take_drawn`] last asked, for `timing`
+    /// (three additions a draw call, whether timing is on or not)
+    drawn: std::cell::Cell<[u64; 3]>,
 }
 
 impl Bricks {
@@ -71,7 +74,7 @@ impl Bricks {
         for (value, light) in linear.iter_mut().enumerate() {
             *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
         }
-        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear }
+        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default() }
     }
 
     /// Where the form stands, and how its grid is turned: every brick is moved by this.
@@ -140,6 +143,11 @@ impl Bricks {
         self.shapes.values().flat_map(|shape| shape.tiles.values()).map(|batch| batch.at.instance_count()).sum()
     }
 
+    /// The instances, triangles and draw calls drawn since this was last asked (see `timing`).
+    pub fn take_drawn(&self) -> [u64; 3] {
+        self.drawn.take()
+    }
+
     /// How many calls it takes to draw them: one for each shape in each tile.
     pub fn calls(&self) -> usize {
         self.shapes.values().map(|shape| shape.tiles.len()).sum()
@@ -186,6 +194,8 @@ impl Geometry for Bricks {
                     program.use_instance_attribute("brick_colour", &batch.colour);
                 }
                 program.draw_arrays_instanced(render_states, viewer.viewport(), shape.positions.vertex_count(), batch.at.instance_count());
+                let ([instances, triangles, calls], n) = (self.drawn.get(), batch.at.instance_count() as u64);
+                self.drawn.set([instances + n, triangles + n * (shape.positions.vertex_count() / 3) as u64, calls + 1]);
             }
         }
     }

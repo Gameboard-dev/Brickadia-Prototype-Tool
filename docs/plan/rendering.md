@@ -30,8 +30,10 @@ Four things are not done yet, and each costs more as the brick count grows.
   lawn of 28,000 bricks.
 - Every brick draws all six faces, though most faces inside solid ground or
   a solid form touch another brick and can never be seen.
-- Nothing is skipped for being off the screen or behind other bricks: every
-  tile is drawn every frame.
+- Nothing is skipped for being behind other bricks. (Step 0 found that the
+  form being edited is already drawn only in the tiles the camera can see,
+  `Bricks::draw`, and three-d leaves out each other form whole when it is
+  out of view; the plan said every tile was drawn every frame.)
 - Picking a brick under the cursor is worked out on the processor against
   the bricks, not read from the card.
 
@@ -64,6 +66,36 @@ and the slowest 1% of frames, still and while flying, and the time from a
 brush touch to its bricks on the screen. The numbers go into performance.md,
 and both branches are judged against them.
 
+### What step 0 found
+
+Measured on 2026-11-20 ([performance.md](../performance.md#step-0-where-a-frames-time-goes),
+with the timing in [editor/src/timing.rs](../../editor/src/timing.rs)):
+
+- **Still and flying, the card is the bottleneck in every scene.** The
+  processor spends 1.2 to 2.5 ms a frame, and issuing the drawing is 0.1
+  to 0.6 ms of it. The card takes 5.5 to 7 ms for the large trees, 14.9
+  ms for the Blades Landscape 1000 by 800 (1.57 million bricks, 34
+  million triangles) and 19.1 ms with the large oak standing on it, which
+  is under 60 frames a second.
+- **The card is limited by triangles, not pixels.** Four times the pixels
+  costs it 5 to 10% more; it draws about 2.4 million triangles a
+  millisecond, and a brick is 21.6 triangles drawn non-indexed with every
+  face.
+- **Brushing a large Landscape, the processor is the bottleneck**, in
+  work that grows with the whole form at every touch: colouring every
+  brick (`State::painted`), the build, and sorting into tiles. On the
+  Blades lawn 1000 by 800 a touch's frames take 400 to 500 ms and a touch
+  takes 1.1 s to show. The card's part is 20 ms.
+- **The Plates Landscape is slow in its build**, not in drawing: a flat
+  one is a few thousand bricks, and a touch takes 570 ms to show on the
+  one 1000 by 800, from builds of 100 to 300 ms.
+- **The Smooth union is slow in building the join**, 2.9 to 3.8 s for a
+  sphere of radius 150 in an oak three times its size, and then in
+  colouring the joined bricks, 0.6 to 0.7 s on the window's thread. Drawing
+  it is 6 ms of the card.
+- A defect laid a Landscape too large to keep whole out again at every
+  frame, 100 to 130 ms; it is fixed.
+
 ## Branch A: the OpenGL renderer, made fast
 
 This branch keeps three-d and OpenGL and removes each cost in turn, measured
@@ -87,6 +119,47 @@ after each step:
 6. Pick by reading the brick under the cursor from an ID buffer the card
    draws, so that a click costs the same whatever the brick count.
 
+### Branch A, ranked by what step 0 says each saves
+
+1. **The processor's work at each change, which is in neither branch's
+   list.** Brushing the large Blades lawn spends 160 to 240 ms colouring
+   every brick, 150 to 200 ms in the build's stage (a lawn too large to keep
+   whole is laid out again once a build to find its edge), and 42 ms
+   sorting into tiles, at every touch; the large union's join is coloured
+   in 0.6 to 0.7 s. Colouring and sorting only the tiles a touch changed,
+   asking the edge of the build itself, and keeping larger lawns would
+   take a touch from 400 to 500 ms towards the 20 ms the card needs. This
+   is the step that saves most, and it is the same whichever branch is
+   kept. The join's own 3 to 4 s is in the core, likewise.
+2. **Draw only the faces that can be seen (step 2), with fewer vertices a
+   face.** The card is limited by triangles: 34 million take it 14 to 15
+   ms. Every face of every brick is drawn, at 21.6 triangles a brick,
+   non-indexed. Hidden faces inside the trees and the ground, and an
+   indexed or stripped mesh for each shape, cut the card's work in
+   proportion. This is the largest saving still and flying.
+3. **Draw distant tiles simplified (step 5).** The large lawn seen whole is
+   1.57 million bricks, most of them a pixel or less across; the frustum
+   leaves all of them in. For the largest scenes this saves more than
+   step 2 can, but costs more to build.
+4. **Skip tiles hidden behind nearer ones (step 3).** The frustum part is
+   done already. Occlusion helps the low views over a Landscape and the
+   inside of a tree; skimming the large lawn the card still drew 873,000
+   bricks in 9 ms.
+5. **Draw every form through the fast path (step 1).** It saves no time in
+   a steady frame: the card draws the other forms' bricks no slower. It
+   saves the frames a form changes in: the large lawn made an other form
+   took 393 ms in three-d's instanced mesh, and each arrival of the union's
+   join 76 to 115 ms. It also ends the sorting of see-through bricks at
+   every camera move (17.7 ms a frame for 150,000).
+6. **One `glMultiDrawElementsIndirect` (step 4).** Issuing the whole
+   drawing costs the processor 0.1 to 0.6 ms a frame. It would save less
+   than that; it is last, and may be left out.
+7. **Picking from the card (step 6)** was not measured: the scenes made no
+   clicks on bricks. It goes by its own measurement when it is taken up.
+
+The window's multisampling (4 samples) need not be weighed: the card's
+time hardly changes with the pixels it fills.
+
 ## Branch B: a Vulkan renderer
 
 This branch draws the bricks with Vulkan through the `ash` crate, which is a
@@ -108,6 +181,23 @@ What Vulkan adds over branch A:
    mesh per shape.
 3. Buffers stay mapped, so an edit writes its bricks straight into memory
    the card reads, with no copy.
+
+What step 0 says branch B must address:
+
+- **Triangles, first.** The card is the bottleneck in every still and
+  flying scene, and it is limited by the triangles it is given, not by
+  pixels. Mesh shaders that emit only a brick's visible faces (item 2) and
+  culling with distant tiles simplified are what would gain; a compute
+  pass that only culls by frustum gains little, since the frustum is
+  already applied by tile.
+- **Not the processor's drawing.** Issuing the frame costs 0.1 to 0.6 ms,
+  so a fixed handful of commands (item 1) saves at most that.
+- **Mapped buffers (item 3) help the large first fill**, 269 ms for the
+  1.57 million bricks of the large lawn and 393 ms through three-d's
+  instanced mesh, but a touch fills 1 to 10 ms of buffers. The touch's 400
+  to 500 ms are colouring, building and sorting on the processor, which a
+  renderer does not touch: branch B must take that work from branch A's
+  first step or it will brush as slowly as today.
 
 The work in branch B is larger than in branch A, because the window, the
 panel and every drawing call move off three-d. It starts after step 0 and

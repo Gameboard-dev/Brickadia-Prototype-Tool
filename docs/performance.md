@@ -973,6 +973,388 @@ script in the frame loop that called what the mouse calls: `add_pull`
 for an Alt + click, the same push onto the form's added points that a
 stroke makes for each step, and the button held down or let go.
 
+## Step 0: where a frame's time goes
+
+Step 0 of the plan for drawing many bricks
+([plan/rendering.md](plan/rendering.md)) measures where each frame's time
+goes in the scenes the user found slow on 2026-11-20, before anything is
+changed. The figures were taken on 2026-11-20 on the user's machine (RTX
+4060 Ti, Ryzen 7 5800X3D) in a release build, hidden, drawing at 1920 by
+1080 pixels.
+
+### How it was measured
+
+The editor times its own frames when the environment variable
+`BRICKLOFT_FRAME_TIMES` names a file
+([editor/src/timing.rs](../editor/src/timing.rs)). It writes one line a
+frame with:
+
+- the processor's time in each stage of the frame loop, as laps that add
+  up to the whole frame: the panel and input, (1) the build, (2) built
+  bricks made drawn ones (`State::painted`, the other forms' instances,
+  `Tiles::take`), (3) filling the card's buffers, (4) issuing the scene and
+  issuing the panel, (6) the shadow map when it is redrawn, and the rest;
+- (5) the card's own time for the shadow map, the scene and the panel,
+  from OpenGL timer queries (`GL_TIME_ELAPSED`);
+- the bricks and triangles drawn and the draw calls, the builds and joins
+  that came from other threads, and the time from a change of the edited
+  form to its bricks being drawn.
+
+With the variable unset, timing costs a test of an `Option` at each stage
+and three additions a draw call. It is an environment variable and not a
+cargo feature so that the user's own build measures on their machine, and
+each branch of the plan is measured by the same switch.
+
+A script drove a hidden editor (`--claude --hidden --port 0 --size
+1920x1080`) over MCP through the phases of each scene: **still** (5 s,
+the whole form in view), **fly** (eight one-second legs round it at the
+distance it is seen whole from), **skim** (a Landscape only: four
+two-second legs low over it), **close** (a tree, from inside its crown)
+and **brush** (a Landscape only: 20 strokes 0.4 s apart, each an Alt +
+click and a drag of three frames, through the editor's own mouse handling,
+the `pointer` tool). Not `add_pull_point`, which builds the lawn once
+more in the frame it is called in to check the touch, which the player's
+click does not.
+
+A **frame** here is the larger of the processor's time and the card's
+for it, since the two work at once: the frame is late when either is over
+16.7 ms. A hidden editor waits on the system's timer between frames, which
+on Windows wakes 15.6 ms or 31 ms later, so the time between frames says
+nothing and is not used. Each stage is given in ms with its share of the
+processor's frame; the card's stages are in ms.
+
+Three things had to be put right before the figures meant anything:
+
+- A timer query is ended when the driver reaches the end command. A
+  hidden editor never swaps buffers, which is what sends a window's
+  commands, so the panel's query ran on through the wait for the next
+  frame and was timed at 16 to 30 ms. Timing now flushes after each query.
+- At 60 frames a second a card with little to do runs at a lower clock. The
+  card's times are given as the card runs at 60 frames a second (paced);
+  `BRICKLOFT_FRAME_TIMES_UNPACED` draws flat out, to see what it can do.
+  The two differ by under a millisecond in these scenes (14.2 ms flat out
+  and 14.9 ms paced for the large Blades lawn).
+- Every frame of a Landscape too large to keep whole (over 192 MB kept,
+  `brickloft_core::grass::kept`) laid the lawn out again to ask how far it
+  had grown: 100 to 130 ms a frame, still or not, for the lawn 1000 by
+  800 in Blades and 57 ms for the one in Plates. That was a defect and is
+  fixed (`State::note_reach`, once a build; the test
+  `a_frame_with_nothing_new_lays_no_large_lawn_out_again`). The figures
+  below are after the fix.
+
+### The scenes at a glance
+
+| Scene | Bricks | Triangles drawn | Still: median / 1% | Flying: median / 1% | Brushing: median / 1% | Touch to screen: median / most | Bottleneck |
+|---|---|---|---|---|---|---|---|
+| Oak, 6 times its size | 383,915 | 8.0 M | 6.5 / 9.6 | 6.9 / 12.4 | | | the card |
+| Pine, 6 times its size | 120,773 | 2.3 M | 5.5 / 14.7 | 5.8 / 7.3 | | | the card |
+| Blades, 1000 by 800 | 1,573,189 | 34.0 M | 14.9 / 15.3 | 14.9 / 16.6 | 21.4 / 523 | 1,097 / 3,525 | the card; brushing, the processor (colouring, the build) |
+| Blades, 600 by 480 | 576,478 | 12.5 M | 6.3 / 8.6 | 6.3 / 7.8 | 8.0 / 143 | 138 / 566 | the card; brushing, the processor (colouring) |
+| Plates, 1000 by 800 | 2,267 | 0.05 M | 1.2 / 2.7 | 1.2 / 5.2 | 5.1 / 163 | 570 / 3,756 | the build |
+| Plates, 600 by 480 | 1,103 | 0.03 M | 1.1 / 2.8 | 1.2 / 2.9 | 3.1 / 55 | 58 / 367 | the build |
+| Smooth union, sphere r 150 in oak 3x | 162,090 | 3.3 M | 6.2 / 17.9 | 3.7 / 18.8 | | join 2.9 to 3.8 s | the join (core), then colouring it |
+| Smooth union, sphere r 60 in oak 3x | 154,208 | 3.2 M | 5.9 / 16.7 | 5.9 / 11.5 | | join 29 to 32 ms | the card |
+| Lawn 300 by 240 (comparison) | 150,510 | 3.3 M | 2.2 / 3.4 | 3.9 / 7.7 | 6.1 / 65 | 50 / 196 | the card; brushing, the processor |
+| Oak 6x on Blades 1000 by 800 | 1,957,238 | 42.0 M | 19.1 / 20.2 | 19.1 / 21.4 | | | the card |
+
+Frames in ms, paced at 60 a second; the slowest 1% is the 99th
+percentile. Still and flying, every scene but the last two lawns' and the
+two together is well inside a frame; the card does nearly all the work,
+and the processor spends 1.2 to 2.5 ms, most of it laying out the panel.
+
+### Each scene, stage by stage
+
+Each table's columns are the phases; each stage's time is a mean over the
+phase's frames, with its share of the processor's frame.
+
+#### An oak six times its usual size, 660 tall, 372 across
+
+| | still | fly | close |
+|---|---|---|---|
+| Frame, median (ms) | 6.5 | 6.9 | 6.7 |
+| Frame, slowest 1% (ms) | 9.6 | 12.4 | 9.4 |
+| Card, median / 1% | 6.5 / 9.6 | 6.9 / 11.6 | 6.7 / 9.4 |
+| Panel and input | 0.69 (38%) | 0.69 (41%) | 0.75 (46%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 4. Issuing the scene | 0.55 (30%) | 0.49 (29%) | 0.42 (25%) |
+| 4. Issuing the panel | 0.35 (19%) | 0.29 (17%) | 0.31 (19%) |
+| Other | 0.23 (13%) | 0.22 (13%) | 0.15 (9%) |
+| 5. Card: scene | 6.77 | 6.93 | 6.74 |
+| 5. Card: panel | 0.01 | 0.01 | 0.01 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 |
+| Bricks drawn | 383,915 | 383,915 | 366,781 |
+| Triangles drawn | 8.0 M | 8.0 M | 7.6 M |
+| Draw calls | 321 | 321 | 262 |
+
+**Bottleneck:** The card: drawing the scene, 6.8 ms of a 6.5 to 6.9 ms frame. The processor is idle for most of the frame. The frame the finished build is put on screen takes 80 ms: colouring 25, sorting into tiles 16, filling the buffers 32.
+
+#### A pine six times its usual size, 840 tall, 216 across
+
+| | still | fly | close |
+|---|---|---|---|
+| Frame, median (ms) | 5.5 | 5.8 | 6.2 |
+| Frame, slowest 1% (ms) | 14.7 | 7.3 | 49.3 |
+| Card, median / 1% | 5.5 / 9.5 | 5.8 / 6.9 | 6.2 / 28.9 |
+| Panel and input | 0.95 (31%) | 0.75 (54%) | 1.40 (17%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.01 (0%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 4. Issuing the scene | 0.29 (9%) | 0.25 (18%) | 0.25 (3%) |
+| 4. Issuing the panel | 0.54 (18%) | 0.32 (23%) | 0.49 (6%) |
+| Other | 1.27 (42%) | 0.07 (5%) | 5.88 (73%) |
+| 5. Card: scene | 5.66 | 5.71 | 7.13 |
+| 5. Card: panel | 0.06 | 0.06 | 0.40 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 |
+| Bricks drawn | 120,773 | 120,773 | 120,773 |
+| Triangles drawn | 2.3 M | 2.3 M | 2.3 M |
+| Draw calls | 116 | 116 | 116 |
+
+**Bottleneck:** The card, 5.7 ms. Close up, one frame took 90 ms in Other, on the first frame after the camera jumped; it was not seen again.
+
+#### A Landscape in Blades, 1000 by 800 cells
+
+| | still | fly | skim | brush |
+|---|---|---|---|---|
+| Frame, median (ms) | 14.9 | 14.9 | 8.7 | 21.4 |
+| Frame, slowest 1% (ms) | 15.3 | 16.6 | 14.9 | 522.6 |
+| Card, median / 1% | 14.9 / 15.2 | 14.9 / 16.6 | 8.7 / 14.9 | 21.3 / 49.1 |
+| Panel and input | 0.77 (51%) | 0.84 (57%) | 0.94 (61%) | 3.25 (6%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 20.08 (36%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 27.22 (49%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.71 (1%) |
+| 4. Issuing the scene | 0.29 (19%) | 0.27 (18%) | 0.21 (13%) | 0.59 (1%) |
+| 4. Issuing the panel | 0.27 (18%) | 0.26 (18%) | 0.32 (21%) | 0.75 (1%) |
+| Other | 0.18 (12%) | 0.09 (6%) | 0.07 (5%) | 2.98 (5%) |
+| 5. Card: scene | 14.84 | 14.97 | 9.07 | 21.32 |
+| 5. Card: panel | 0.03 | 0.03 | 0.03 | 0.38 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 | 1.30 |
+| Bricks drawn | 1,573,189 | 1,573,189 | 873,088 | 2,240,955 |
+| Triangles drawn | 34.0 M | 34.0 M | 18.9 M | 48.5 M |
+| Draw calls | 140 | 140 | 70 | 193 |
+| Touch to screen, median / most (ms) |  |  |  | 1097 / 3525 |
+
+**Bottleneck:** Still and flying: the card, 14.9 ms of a 16.7 ms frame for 34 million triangles. Brushing: the processor. A touch's frames take 400 to 500 ms: building and the lawn's edge in the frame 150 to 200 ms, colouring every brick 160 to 240 ms, sorting into tiles 42 ms. A touch takes 1.1 s to show, and up to 3.5 s.
+
+#### A Landscape in Blades, 600 by 480 cells
+
+| | still | fly | skim | brush |
+|---|---|---|---|---|
+| Frame, median (ms) | 6.3 | 6.3 | 4.1 | 8.0 |
+| Frame, slowest 1% (ms) | 8.6 | 7.8 | 16.3 | 143.2 |
+| Card, median / 1% | 6.3 / 7.9 | 6.3 / 7.6 | 4.0 / 16.3 | 8.0 / 16.3 |
+| Panel and input | 0.83 (54%) | 0.73 (52%) | 0.90 (55%) | 1.21 (8%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 3.22 (22%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 8.01 (54%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.35 (2%) |
+| 4. Issuing the scene | 0.34 (22%) | 0.33 (24%) | 0.21 (13%) | 0.69 (5%) |
+| 4. Issuing the panel | 0.24 (16%) | 0.25 (18%) | 0.30 (18%) | 0.34 (2%) |
+| Other | 0.12 (8%) | 0.09 (7%) | 0.22 (14%) | 0.84 (6%) |
+| 5. Card: scene | 6.36 | 6.19 | 4.17 | 8.05 |
+| 5. Card: panel | 0.03 | 0.03 | 0.06 | 0.03 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 | 0.74 |
+| Bricks drawn | 576,478 | 576,478 | 279,496 | 834,926 |
+| Triangles drawn | 12.5 M | 12.5 M | 6.0 M | 18.1 M |
+| Draw calls | 180 | 180 | 80 | 237 |
+| Touch to screen, median / most (ms) |  |  |  | 138 / 566 |
+
+**Bottleneck:** Still and flying: the card, 6.3 ms. Brushing: the processor, of which colouring every brick (built to drawn) is more than half and the build a fifth.
+
+#### A Landscape in Plates, 1000 by 800 cells
+
+| | still | fly | skim | brush |
+|---|---|---|---|---|
+| Frame, median (ms) | 1.2 | 1.2 | 2.5 | 5.1 |
+| Frame, slowest 1% (ms) | 2.7 | 5.2 | 8.2 | 163.3 |
+| Card, median / 1% | 0.9 / 2.6 | 0.9 / 2.7 | 2.4 / 4.5 | 4.8 / 15.3 |
+| Panel and input | 0.82 (65%) | 0.78 (64%) | 1.15 (60%) | 1.63 (9%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.01 (0%) | 12.76 (71%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.33 (2%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.27 (2%) |
+| 4. Issuing the scene | 0.06 (5%) | 0.05 (4%) | 0.07 (3%) | 0.38 (2%) |
+| 4. Issuing the panel | 0.27 (22%) | 0.25 (20%) | 0.39 (21%) | 0.72 (4%) |
+| Other | 0.09 (8%) | 0.13 (11%) | 0.29 (15%) | 1.83 (10%) |
+| 5. Card: scene | 0.87 | 0.91 | 2.21 | 4.45 |
+| 5. Card: panel | 0.11 | 0.12 | 0.13 | 0.49 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 | 0.28 |
+| Bricks drawn | 2,267 | 2,267 | 2,267 | 40,125 |
+| Triangles drawn | 0.1 M | 0.1 M | 0.1 M | 0.9 M |
+| Draw calls | 2 | 2 | 2 | 50 |
+| Touch to screen, median / most (ms) |  |  |  | 570 / 3756 |
+
+**Bottleneck:** Drawing costs nothing here: a flat lawn of plates is 2,267 large bricks. Brushing: the build, 100 to 300 ms a touch on its own thread and 12.8 ms a frame on average on the window's. A touch takes 570 ms to show, and up to 3.8 s.
+
+#### A Landscape in Plates, 600 by 480 cells
+
+| | still | fly | skim | brush |
+|---|---|---|---|---|
+| Frame, median (ms) | 1.1 | 1.2 | 1.4 | 3.1 |
+| Frame, slowest 1% (ms) | 2.8 | 2.9 | 4.2 | 55.3 |
+| Card, median / 1% | 1.1 / 2.8 | 0.2 / 1.5 | 1.1 / 2.8 | 2.4 / 6.2 |
+| Panel and input | 0.75 (64%) | 0.80 (68%) | 0.87 (66%) | 1.03 (18%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 3.21 (57%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.14 (3%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.18 (3%) |
+| 4. Issuing the scene | 0.06 (5%) | 0.06 (5%) | 0.05 (4%) | 0.28 (5%) |
+| 4. Issuing the panel | 0.26 (23%) | 0.26 (22%) | 0.30 (23%) | 0.33 (6%) |
+| Other | 0.10 (8%) | 0.05 (5%) | 0.10 (7%) | 0.40 (7%) |
+| 5. Card: scene | 1.05 | 0.48 | 1.16 | 2.02 |
+| 5. Card: panel | 0.14 | 0.09 | 0.08 | 0.15 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 | 0.15 |
+| Bricks drawn | 1,103 | 1,103 | 1,103 | 19,204 |
+| Triangles drawn | 0.0 M | 0.0 M | 0.0 M | 0.5 M |
+| Draw calls | 2 | 2 | 2 | 48 |
+| Touch to screen, median / most (ms) |  |  |  | 58 / 367 |
+
+**Bottleneck:** Brushing: the build, 3.2 ms a frame on average and 25 to 150 ms a touch on its own thread.
+
+#### A Smooth union: a solid sphere of radius 150 in the crown of an oak three times its usual size
+
+| | join | still | fly | move |
+|---|---|---|---|---|
+| Frame, median (ms) | 6.0 | 6.2 | 3.7 | 5.8 |
+| Frame, slowest 1% (ms) | 16.6 | 17.9 | 18.8 | 40.7 |
+| Card, median / 1% | 5.9 / 14.2 | 6.2 / 7.6 | 3.3 / 5.1 | 5.6 / 10.8 |
+| Panel and input | 22.13 (77%) | 0.77 (19%) | 0.80 (18%) | 4.07 (31%) |
+| 1. Build (core) | 0.71 (2%) | 0.69 (17%) | 0.72 (16%) | 0.71 (5%) |
+| 2. Built to drawn | 2.59 (9%) | 0.00 (0%) | 0.00 (0%) | 3.73 (29%) |
+| 3. Filling buffers | 0.58 (2%) | 0.00 (0%) | 0.00 (0%) | 0.72 (6%) |
+| 4. Issuing the scene | 0.38 (1%) | 0.37 (9%) | 0.35 (8%) | 0.44 (3%) |
+| 4. Issuing the panel | 0.30 (1%) | 0.31 (8%) | 0.32 (7%) | 0.40 (3%) |
+| Other | 2.19 (8%) | 1.82 (46%) | 2.21 (50%) | 2.87 (22%) |
+| 5. Card: scene | 6.39 | 5.11 | 3.13 | 5.73 |
+| 5. Card: panel | 0.07 | 0.04 | 0.03 | 0.08 |
+| 6. Card: shadow map | 0.14 | 0.00 | 0.00 | 0.09 |
+| Bricks drawn | 162,090 | 181,481 | 181,481 | 162,090 |
+| Triangles drawn | 3.3 M | 3.8 M | 3.8 M | 3.3 M |
+| Draw calls | 58 | 58 | 58 | 58 |
+
+**Bottleneck:** The join, in the core: 2.9 and 3.8 s on another thread, the forms drawn apart meanwhile. The frame the join arrives in then takes 0.7 to 0.85 s on the window's thread, nearly all of it colouring the join's bricks (`State::painted`, 577 and 686 ms). Drawing the joined forms is 5 to 6 ms of the card.
+
+#### A Smooth union: a solid sphere of radius 60 in the crown of the same oak
+
+| | join | still | fly | move |
+|---|---|---|---|---|
+| Frame, median (ms) | 5.7 | 5.9 | 5.9 | 5.9 |
+| Frame, slowest 1% (ms) | 8.4 | 16.7 | 11.5 | 12.3 |
+| Card, median / 1% | 5.7 / 8.4 | 5.9 / 6.6 | 5.9 / 6.3 | 5.9 / 6.0 |
+| Panel and input | 3.60 (63%) | 0.67 (26%) | 0.69 (22%) | 2.83 (35%) |
+| 1. Build (core) | 0.51 (9%) | 0.50 (19%) | 0.64 (21%) | 0.63 (8%) |
+| 2. Built to drawn | 0.54 (9%) | 0.00 (0%) | 0.00 (0%) | 1.78 (22%) |
+| 3. Filling buffers | 0.37 (7%) | 0.00 (0%) | 0.00 (0%) | 1.21 (15%) |
+| 4. Issuing the scene | 0.34 (6%) | 0.33 (13%) | 0.33 (11%) | 0.33 (4%) |
+| 4. Issuing the panel | 0.30 (5%) | 0.25 (10%) | 0.26 (8%) | 0.37 (5%) |
+| Other | 0.07 (1%) | 0.82 (32%) | 1.16 (38%) | 0.98 (12%) |
+| 5. Card: scene | 5.93 | 5.89 | 5.91 | 5.86 |
+| 5. Card: panel | 0.06 | 0.05 | 0.05 | 0.05 |
+| 6. Card: shadow map | 0.08 | 0.00 | 0.00 | 0.15 |
+| Bricks drawn | 154,208 | 154,208 | 154,208 | 154,034 |
+| Triangles drawn | 3.2 M | 3.2 M | 3.2 M | 3.2 M |
+| Draw calls | 58 | 58 | 58 | 58 |
+
+**Bottleneck:** The card, 5.9 ms. The join took 29 and 32 ms and was waited for in the frame.
+
+#### For comparison: the lawn 300 by 240 measured under a touch of the brush on a lawn
+
+| | still | fly | skim | brush |
+|---|---|---|---|---|
+| Frame, median (ms) | 2.2 | 3.9 | 3.4 | 6.1 |
+| Frame, slowest 1% (ms) | 3.4 | 7.7 | 9.3 | 65.2 |
+| Card, median / 1% | 2.2 / 3.3 | 3.8 / 6.1 | 3.3 / 9.3 | 6.1 / 11.0 |
+| Panel and input | 0.85 (67%) | 0.83 (62%) | 0.91 (64%) | 1.12 (18%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 1.54 (25%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 2.26 (36%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.37 (6%) |
+| 4. Issuing the scene | 0.09 (7%) | 0.09 (7%) | 0.07 (5%) | 0.17 (3%) |
+| 4. Issuing the panel | 0.27 (21%) | 0.29 (22%) | 0.30 (21%) | 0.33 (5%) |
+| Other | 0.05 (4%) | 0.13 (10%) | 0.13 (9%) | 0.35 (6%) |
+| 5. Card: scene | 2.33 | 3.72 | 3.66 | 6.01 |
+| 5. Card: panel | 0.05 | 0.08 | 0.10 | 0.11 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.00 | 0.48 |
+| Bricks drawn | 150,510 | 150,510 | 112,681 | 222,178 |
+| Triangles drawn | 3.3 M | 3.3 M | 2.4 M | 4.8 M |
+| Draw calls | 20 | 20 | 15 | 33 |
+| Touch to screen, median / most (ms) |  |  |  | 50 / 196 |
+
+**Bottleneck:** Still and flying: the card, 2.2 to 3.9 ms. Brushing: the processor, colouring and the build. It is 150,510 bricks and not 86,000, since a Landscape now grows a slope round its points.
+
+#### Several side by side: the oak six times its size standing on the Blades Landscape 1000 by 800
+
+| | still | fly | skim | still 2 | fly 2 |
+|---|---|---|---|---|---|
+| Frame, median (ms) | 13.3 | 13.3 | 8.7 | 19.1 | 19.1 |
+| Frame, slowest 1% (ms) | 14.2 | 13.8 | 20.6 | 20.2 | 21.4 |
+| Card, median / 1% | 13.3 / 14.1 | 13.3 / 13.8 | 8.7 / 20.6 | 19.1 / 20.2 | 19.1 / 21.4 |
+| Panel and input | 0.73 (49%) | 0.75 (56%) | 7.10 (79%) | 0.54 (38%) | 0.55 (39%) |
+| 1. Build (core) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) | 0.00 (0%) |
+| 2. Built to drawn | 0.00 (0%) | 0.00 (0%) | 0.40 (4%) | 0.00 (0%) | 0.00 (0%) |
+| 3. Filling buffers | 0.00 (0%) | 0.00 (0%) | 0.68 (8%) | 0.00 (0%) | 0.00 (0%) |
+| 4. Issuing the scene | 0.28 (19%) | 0.27 (20%) | 0.27 (3%) | 0.56 (40%) | 0.52 (37%) |
+| 4. Issuing the panel | 0.27 (18%) | 0.26 (20%) | 0.41 (5%) | 0.25 (18%) | 0.28 (20%) |
+| Other | 0.20 (14%) | 0.05 (4%) | 0.10 (1%) | 0.06 (4%) | 0.06 (4%) |
+| 5. Card: scene | 13.49 | 13.28 | 10.38 | 19.20 | 19.31 |
+| 5. Card: panel | 0.03 | 0.03 | 0.03 | 0.01 | 0.01 |
+| 6. Card: shadow map | 0.00 | 0.00 | 0.18 | 0.00 | 0.00 |
+| Bricks drawn | 1,573,189 | 1,573,189 | 953,193 | 1,957,238 | 1,957,238 |
+| Triangles drawn | 34.0 M | 34.0 M | 20.6 M | 42.0 M | 42.0 M |
+| Draw calls | 140 | 140 | 75 | 326 | 326 |
+
+**Bottleneck:** The card: 19.1 ms for 42 million triangles, under 60 frames a second. Still and fly are the lawn alone; still 2 and fly 2 are both forms. Adding the oak took one frame of 4.8 s: the MCP call building it (3.9 s), and the lawn, no longer the form being edited, given to the card through three-d's instanced mesh (393 ms) and coloured again (121 ms).
+
+### What the card is limited by
+
+The same scenes flat out, at 1920 by 1080 and at 3840 by 2160 (four
+times the pixels), card's median time for the scene, in ms:
+
+| Scene | Triangles | 1920 by 1080 | 3840 by 2160 |
+|---|---|---|---|
+| Lawn 300 by 240, still | 3.3 M | 2.05 | 2.26 |
+| Oak 6 times its size, still | 8.0 M | 4.2 | 4.4 |
+| Blades 1000 by 800, still | 34.0 M | 14.2 | 14.9 |
+
+Four times the pixels costs the card 5 to 10% more. The card is limited
+by the triangles it is given, about 2.4 million a millisecond, and not by
+the pixels it fills, so the overlapping blades cost little for their
+overlap and the window's multisampling (4 samples; the hidden canvas has
+none) will change these figures little. A brick is drawn as 21.6
+triangles on average, non-indexed (`draw_arrays_instanced`, three
+vertices a triangle), and every face of every brick is drawn.
+
+### The frame a large change lands in
+
+What a change costs grows with the form, and it all falls in one frame:
+
+| Change | Frame | Of it |
+|---|---|---|
+| The oak 6 times its size put on screen | 80 ms | colouring 25, tiles 16, buffers 32, the card's shadow map 5 |
+| The Blades lawn 1000 by 800 put on screen | 931 ms | the build stage 292 (the lawn laid out again for its edge, among it), colouring 270, tiles 82, buffers 269, card 154 |
+| A stroke on it, each frame of it | 400 to 500 ms | the build stage 150 to 200 (the same), colouring 160 to 240, tiles 42 |
+| The big Smooth union's join arriving | 690 to 850 ms | colouring the join 577 to 686, the other forms' instances 76 to 115 |
+| The oak added beside the Blades lawn | 4.8 s | the MCP call building the oak 3.9 s, the lawn made an other form: three-d's instanced mesh 393 ms, colouring 121 ms, its shadow 114 ms of the card |
+
+The lawn's edge is asked of a lawn too large to keep whole once a build
+now, but that once still lays the lawn out again on the window's thread,
+100 ms or more for every touch of the large lawn.
+
+### Other things found
+
+- Bricks seen through, water and glass, are drawn by three-d's
+  `InstancedMesh`, which sorts every instance by its distance from the
+  camera and gives the card all of them again whenever the camera moves.
+  In a first run whose colours made a lawn's 150,118 bricks see-through,
+  issuing the scene took 17.7 ms of the processor at every frame of
+  flying, and 0.08 ms still.
+- Issuing the drawing costs the processor 0.1 to 0.6 ms a frame in every
+  scene, with 2 to 326 draw calls. Laying out the panel costs more, 0.7 to
+  1 ms a frame.
+- The form being edited is already drawn only in the tiles the camera can
+  see (`Bricks::draw`): skimming low over the large lawn drew 873,000 of
+  its 1.57 million bricks.
+- The 1% of the still and flying frames of the trees and unions, 10 to
+  18 ms where the median is 6, are single frames of the processor's, in
+  Other or the panel, and not the card.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

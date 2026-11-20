@@ -99,6 +99,8 @@ impl Desk {
         let Desk { window, event_loop, gl, dropped, hidden } = self;
         let mut input = FrameInputGenerator::from_winit_window(&window);
         let mut due = Instant::now();
+        // (none between frames, to measure what the card can do flat out: see `timing::unpaced`)
+        let pace = if crate::timing::unpaced() { Duration::ZERO } else { HIDDEN_FRAME };
         event_loop.run(move |event, _, control_flow| match event {
             Event::MainEventsCleared => match hidden {
                 None => window.request_redraw(),
@@ -112,7 +114,7 @@ impl Desk {
                             return;
                         }
                         // (a frame that took longer than one is followed at once, not by a burst to catch up)
-                        due = (due + HIDDEN_FRAME).max(Instant::now());
+                        due = (due + pace).max(Instant::now());
                     }
                     *control_flow = ControlFlow::WaitUntil(due);
                 }
