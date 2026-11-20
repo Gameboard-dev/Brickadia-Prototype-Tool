@@ -226,6 +226,7 @@ dependencies = [
  "brdb",
  "brickloft-core",
  "clipboard-win",
+ "egui_glow",
  "js-sys",
  "open",
  "png",

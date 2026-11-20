@@ -32,6 +32,12 @@ three-d = { version = "0.19", default-features = false, features = ["window", "e
 # string escapes again.
 # https://docs.rs/serde_json
 serde_json = "1"
+# Paints the egui panel under OpenGL (see `render::gl`), as three-d's own
+# GUI does: the panel is laid out apart from its painting so that the Vulkan
+# renderer can paint it too (`render::panel`). The version three-d builds
+# already, so it adds nothing to compile.
+# https://docs.rs/egui_glow
+egui_glow = "0.34"
 
 # Only to give the desktop window an icon (see `open_window`). It is the
 # version three-d already builds, so it adds nothing to compile.

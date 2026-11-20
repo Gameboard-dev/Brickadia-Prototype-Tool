@@ -9,17 +9,24 @@
 //! from and the reason, so that nobody is left guessing why a card with
 //! Vulkan is drawn with OpenGL.
 //!
-//! [`Renderer`] is what either must do, written down before the Vulkan
-//! one exists so that the frame loop can be moved behind it (milestone 3
-//! of the plan). Neither renderer implements it yet: the OpenGL code is
-//! still the frame loop's own (`lib.rs`), and moving it is left until
-//! branch A, which is rewriting that loop, has been merged.
+//! [`Renderer`] is what either must do: the frame loop (`lib.rs`) says
+//! what to draw as plain data, and holds no object of either. The OpenGL
+//! renderer is `gl` (three-d), the only one in a browser; the Vulkan one
+//! is `vulkan`. The window's events come to the frame loop as a [`Frame`]
+//! of the editor's own (`input`), and the panel is laid out by egui apart
+//! from its painting (`panel`), since three-d's own of both need an
+//! OpenGL context.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vulkan;
 
+pub mod gl;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod input;
+pub mod panel;
+
 use crate::tiles::{Drawn, Key};
-use three_d::{egui, Mat4, Vec3, Viewport};
+use three_d::{Camera, Event, Mat4, PhysicalPoint, Vec3, Viewport};
 
 /// A renderer the editor can draw with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,64 +118,155 @@ pub fn probe() -> Result<Offer, String> {
     Err("a browser page has WebGL only".into())
 }
 
-/// What the frame loop asks a renderer to draw in a frame, beside the
-/// bricks it was given before (see [`Renderer`]). The lights are fixed
-/// (the sun, the fill and the ambient light of `lib.rs`), and so are not
-/// here.
-pub struct FrameScene {
+/// A frame as the frame loop reads it: three-d's `FrameInput` less its
+/// OpenGL context, which a window drawn with Vulkan does not have (see
+/// `input`). The events are three-d's, which the camera's controls and the
+/// panel read.
+pub struct Frame {
+    pub events: Vec<Event>,
+    /// ms since the last frame
+    pub elapsed_time: f64,
+    /// ms since the first
+    pub accumulated_time: f64,
+    /// the size drawn at, in pixels
     pub viewport: Viewport,
-    pub view: Mat4,
-    pub projection: Mat4,
-    pub eye: Vec3,
-    /// where the floor is, and how large
-    pub floor: Mat4,
-    /// the dots: a place, a radius and a colour each, drawn over everything
-    pub handles: Vec<(Vec3, f32, [u8; 4])>,
-    /// the three rings and the three arrows, when shown: each one's matrix
+    /// pixels to a point
+    pub device_pixel_ratio: f32,
+}
+
+/// The sets of bricks seen through, drawn after every solid brick, each
+/// apart because it is clicked on or moved apart (see `lib.rs`): the
+/// water and ice of the other forms and of the form being edited, the
+/// bricks seen through by their colour's alpha (clicked on, where water
+/// lets a click through) of each, and the ghosts of forms taken away.
+/// The edited form's are moved with its grid ([`Renderer::set_grid`] of set 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Water = 0,
+    WaterOwn = 1,
+    Clear = 2,
+    ClearOwn = 3,
+    Ghosts = 4,
+}
+
+pub const LAYERS: usize = 5;
+
+impl Layer {
+    pub const ALL: [Layer; LAYERS] = [Layer::Water, Layer::WaterOwn, Layer::Clear, Layer::ClearOwn, Layer::Ghosts];
+
+    /// Whether the form being edited's grid moves it.
+    pub fn own(self) -> bool {
+        matches!(self, Layer::WaterOwn | Layer::ClearOwn)
+    }
+}
+
+/// A brick seen through, as the frame loop gives it: its look (see
+/// `brickloft_core::special::look`), its unit box's matrix to the world,
+/// its colour with how solid it is drawn as alpha, and its form (0 the
+/// one being edited), for a click.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub look: u16,
+    pub at: Mat4,
+    pub colour: [u8; 4],
+    pub form: usize,
+}
+
+/// What a frame shows beside the bricks: the rings and the arrows, each
+/// one's matrix, when shown, and whether the brick carried from the
+/// palette is.
+pub struct Scene {
     pub rings: Option<[Mat4; 3]>,
     pub arrows: Option<[Mat4; 3]>,
-    /// the brick carried in from the palette: its look, corner, size and colour
-    pub carried: Option<(u16, Vec3, Vec3, [u8; 4])>,
+    pub carried: bool,
 }
 
-/// One set of bricks on one grid: the form being edited, or another form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SetId(pub usize);
+/// What a click may land on, tried apart since each has its own rules (see `lib.rs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Among {
+    Handles,
+    Arrows,
+    Rings,
+    /// the solid bricks and those seen through by their alpha, and the ghosts if asked
+    Bricks { ghosts: bool },
+}
 
-/// What can be under the pointer when it is pressed.
+/// What is under a pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
+    /// a dot, by its place in what [`Renderer::set_handles`] was given
     Handle(usize),
-    Arrow(usize),
-    Ring(usize),
-    /// a brick of a set, by its place in the tile it was given in
-    Brick { set: SetId, tile: Key, index: usize, at: Vec3 },
+    /// an arrow or a ring, by its axis
+    Axis(usize),
+    /// a brick of a form (0 the one being edited), and where on it
+    Brick { form: usize, at: Vec3 },
 }
 
-/// What a renderer must do: the bricks by tile with their visible-face
-/// bits, the frame's other things, the panel, a click's pick, and the
-/// pixels drawn. The bricks are given once and changed by tile, as
-/// `tiles` sorts them, since giving every brick again each frame would
-/// cost what step 0 measured for the first fill (269 ms for 1.57 million).
+/// The egui drawings painted over the view: the panel, and the mark of a
+/// GIF recording, which has its own so that it is drawn after the
+/// recording's picture is read and is never in it (see `gif::Mark`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Egui {
+    Panel = 0,
+    Mark = 1,
+}
+
+/// How many bricks the card has and has drawn, for `timing`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Counts {
+    /// the edited form's solid bricks
+    pub own: u64,
+    /// the other forms' solid bricks and every set seen through but the ghosts
+    pub others: u64,
+    /// instances, triangles and draw calls of the scene's pass
+    pub drawn: [u64; 3],
+}
+
+/// What a renderer must do, in the order a frame asks it: the bricks by
+/// tile, which are kept and changed by tile, as `tiles` sorts them (a
+/// frame that gave every brick again would cost what step 0 measured for
+/// the first fill, 269 ms for 1.57 million); the other things drawn; a
+/// click's pick; the shadows; the scene; its pixels; the panel; and the
+/// frame shown. A set of solid bricks is one form's on one grid, numbered
+/// as the forms are in a click (0 the form being edited, then the others).
+///
+/// A trait object, called a few dozen times a frame, which costs nothing
+/// beside drawing; the bricks are given in slices and drawn on the card.
 pub trait Renderer {
-    /// Which renderer this is, and why it was chosen.
-    fn chosen(&self) -> &Chosen;
-    /// Where a set stands, and how its grid is turned: every brick of it is moved by this.
-    fn set_grid(&mut self, set: SetId, transformation: Mat4);
-    /// A tile's bricks as they now are, in place of what it had, each
-    /// with its six visible-face bits (`faces`, beside `bricks`), the solid
-    /// and the seen through (water, ice, glass, ghosts) apart; none takes
-    /// the tile away.
-    fn set_tile(&mut self, set: SetId, key: Key, solid: &[Drawn], solid_faces: &[u8], seen: &[(Drawn, u8)]);
-    fn remove_set(&mut self, set: SetId);
-    /// The bricks have changed: cast the shadows again (when the frame loop says it is time).
-    fn shadows_due(&mut self);
-    /// Draw a frame, with the panel's shapes over it.
-    fn draw(&mut self, scene: &FrameScene, panel: &egui::FullOutput, pixels_per_point: f32) -> Result<(), String>;
-    /// What is under `pixel`, among the handles, arrows and rings if `overlays`, and the bricks if `bricks`.
-    fn pick(&mut self, scene: &FrameScene, pixel: (f32, f32), overlays: bool, bricks: bool) -> Option<Hit>;
-    /// The frame as drawn, as rows of RGBA from the top, with or without the panel.
-    fn read_pixels(&mut self, with_panel: bool) -> Vec<[u8; 4]>;
+    /// The window's inside is now `width` by `height` pixels.
+    fn resize(&mut self, width: u32, height: u32);
+    /// Keep the sets of the edited form and of `others` other forms, those past them taken away.
+    fn sets(&mut self, others: usize);
+    /// A tile's solid bricks as they now are, in place of what it had; none takes the tile away.
+    fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]);
+    /// Where a set stands, and how its grid is turned: every brick of it is
+    /// moved by this (set 0's seen-through layers with it).
+    fn set_grid(&mut self, set: usize, at: Mat4);
+    /// A layer's bricks seen through, in place of what it had.
+    fn set_seen(&mut self, layer: Layer, bricks: &[Seen]);
+    /// The brick carried from the palette: its look, if one is carried,
+    /// and its matrix and colour where it is shown (none where there is no room for it).
+    fn set_carried(&mut self, look: Option<u16>, shown: Option<(Mat4, [u8; 3])>);
+    /// The dots: each one's matrix (a unit sphere) and colour.
+    fn set_handles(&mut self, handles: &[(Mat4, [u8; 3])]);
+    /// Where the floor is: its unit square's matrix.
+    fn set_floor(&mut self, at: Mat4);
+    /// Cast the shadows again, from the solid bricks as they now are.
+    fn cast_shadows(&mut self) -> Result<(), String>;
+    /// What is under `pixel` among `among`, seen from `camera` (the rings and arrows where the last frame drew them).
+    fn pick(&mut self, camera: &Camera, pixel: PhysicalPoint, among: Among) -> Option<Hit>;
+    /// Draw the scene: the floor, the bricks, the rings, the arrows and the dots.
+    fn draw_scene(&mut self, camera: &Camera, scene: &Scene);
+    /// The frame as drawn so far, as three-d's `RenderTarget::read_color` gives it.
+    fn read_pixels(&mut self) -> Vec<[u8; 4]>;
+    /// Paint an egui drawing over the frame.
+    fn draw_egui(&mut self, which: Egui, painted: &panel::Painted);
+    /// Show the frame (a window's), or end it (a hidden editor's).
+    fn present(&mut self);
+    /// The card's clock, for `timing`.
+    fn clock(&mut self) -> &mut dyn crate::timing::CardClock;
+    /// The bricks the card has, and what the scene's pass drew.
+    fn counts(&mut self) -> Counts;
 }
 
 #[cfg(test)]
