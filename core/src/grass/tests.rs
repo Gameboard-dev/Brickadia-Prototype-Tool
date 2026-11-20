@@ -1869,3 +1869,75 @@ fn a_pond_dug_through_the_edge_stands_at_its_rim_and_falls_over_it() {
         }
     }
 }
+
+/// The cells of falling water that no water standing in a pond reaches:
+/// from every cell of a pond's water (not a stream's, which a fall's
+/// pool at the foot is), by steps side by side through cells with water
+/// in them, every cell water falls in should be reached. A fall the pond
+/// does not reach is water coming from nowhere.
+fn falls_cut_off(g: &Ground) -> Vec<[i32; 2]> {
+    let (lo, hi) = g.cells();
+    let wet = |x: i32, y: i32| g.at(x, y).is_some_and(|p| p.water.is_some());
+    let mut reached: std::collections::HashSet<[i32; 2]> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|[x, y]| g.at(*x, *y).is_some_and(|p| p.covered && p.water.is_some() && !p.stream && p.falls_from.is_none())).collect();
+    let mut front: Vec<[i32; 2]> = reached.iter().copied().collect();
+    while let Some([x, y]) = front.pop() {
+        for [dx, dy] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let m = [x + dx, y + dy];
+            if wet(m[0], m[1]) && reached.insert(m) {
+                front.push(m);
+            }
+        }
+    }
+    (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|[x, y]| g.at(*x, *y).is_some_and(|p| p.falls_from.is_some()) && !reached.contains(&[*x, *y])).collect()
+}
+
+/// The user's pond of 2026-11-20, dug from the middle of a landscape's
+/// east side out past its outline (a pull from 50, 0 down 14 and out 60),
+/// on a landscape 144 by 96 with the edge sloped at `slope`.
+fn dug_to_the_edge(slope: i32) -> Spec {
+    let lawn = with(Spec { closed: true, radius: 0.0, protrude: true, ..along(&[(-72.0, -48.0), (72.0, -48.0), (72.0, 48.0), (-72.0, 48.0)], 4.0, true) }, |g| (g.slope, g.depth) = (slope, 80));
+    Spec { pulls: vec![(DVec3::new(50.5, 0.5, 0.5), DVec3::new(60.0, 0.0, -14.0))], ..lawn }
+}
+
+/// The user, 2026-11-20, of a pond dug to the edge: water stood only in its
+/// middle, the channel dug from it to the edge was dry grass, and a fall
+/// stood at the edge anyway. The water is one from the pond to the fall:
+/// every cell of falling water is reached from the pond through water, on
+/// the user's pond with a gentle and a steep edge, and on a sloped edge,
+/// a wall and a floating island's edge.
+#[test]
+fn the_water_of_a_pond_dug_to_the_edge_runs_on_unbroken_to_its_fall() {
+    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
+    let walled = with(Spec { pulls: vec![touch(42.0, 0.0, 18.0, -12.0, 0.0)], ..lawn.clone() }, |g| g.edge = false);
+    let cases = [("the user's, gentle", dug_to_the_edge(50)), ("the user's, steep", dug_to_the_edge(300)), ("sloped edge", Spec { pulls: vec![touch(50.0, 0.0, 28.0, -12.0, 0.0)], ..lawn.clone() }), ("wall", walled.clone()), ("floating island", with(walled, |g| g.island = true))];
+    for (name, spec) in cases {
+        let g = crate::spec::lawn_ground(&spec.snapped()).unwrap();
+        let (lo, hi) = g.cells();
+        let falls = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().falls_from.is_some()).count();
+        assert!(falls > 0, "{name}: no fall");
+        let cut_off = falls_cut_off(&g);
+        assert!(cut_off.is_empty(), "{name}: {} of {falls} cells of the fall the pond's water does not reach, as {:?}", cut_off.len(), &cut_off[..cut_off.len().min(6)]);
+    }
+}
+
+/// No fall without water to fall: of the user's pond dug a deal deeper
+/// or shallower, wider or narrower, through a gentle edge, a steep one and
+/// a wall, every cell of falling water is reached by the pond's water, and
+/// where the hollow holds no pond nothing falls.
+#[test]
+fn no_water_falls_where_no_water_reaches_the_edge() {
+    for deep in [-4.0, -6.0, -10.0, -14.0] {
+        for reach in [30.0, 60.0] {
+            for (name, slope, edge) in [("gentle", 50, true), ("steep", 300, true), ("wall", 50, false)] {
+                let spec = with(Spec { pulls: vec![(DVec3::new(50.5, 0.5, 0.5), DVec3::new(reach, 0.0, deep))], ..dug_to_the_edge(slope) }, |g| g.edge = edge);
+                let g = crate::spec::lawn_ground(&spec.snapped()).unwrap();
+                let (lo, hi) = g.cells();
+                let all: Vec<Place> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| g.at(x, y).unwrap()).collect();
+                let (falls, pond) = (all.iter().filter(|p| p.falls_from.is_some()).count(), all.iter().filter(|p| p.water.is_some() && !p.stream).count());
+                assert!(pond > 0 || falls == 0, "{name}, dug {deep} over {reach}: {falls} cells of falling water and no pond");
+                let cut_off = falls_cut_off(&g);
+                assert!(cut_off.is_empty(), "{name}, dug {deep} over {reach}: {} of {falls} cells of falling water no pond reaches, as {:?}", cut_off.len(), &cut_off[..cut_off.len().min(6)]);
+            }
+        }
+    }
+}
