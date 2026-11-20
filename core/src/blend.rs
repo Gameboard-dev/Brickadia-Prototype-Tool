@@ -1339,11 +1339,30 @@ fn give_up_room(members: &[Member], order: &[usize], pieces: &mut [Vec<Piece>]) 
                 }
                 (low[k], high[k]) = (from, to);
             }
-            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: low, ext: [0, 1, 2].map(|k| high[k] - low[k]) }) {
-                let cell = CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] };
-                let room = in_units(&cell, me.place);
-                if !hits.iter().any(|hit| meet(hit, &room)) {
-                    left.push(Piece { brick: cell, loose: true, ..*piece });
+            // Which of those cells the other bricks take, marked brick by
+            // brick, and then each cell looked up once. Each cell was
+            // compared with every brick that reaches the block before: in a
+            // sphere of radius 150 in an oak's crown that was thousands of
+            // bricks for each of millions of cells, 3 to 13 s of the join
+            // (docs/performance.md, "Large forms, and the chunked volume").
+            // A cell spans units `2c + place` to `2c + 2 + place`, so a box
+            // reaches the cells from `from` up to `to` as worked out above.
+            let n = [0, 1, 2].map(|k| (high[k] - low[k]) as usize);
+            let mut taken = vec![false; n[0] * n[1] * n[2]];
+            for hit in &hits {
+                let from = [0, 1, 2].map(|k| ((hit.0[k] - me.place[k]).div_euclid(2).max(low[k]) - low[k]) as usize);
+                let to = [0, 1, 2].map(|k| ((hit.1[k] - me.place[k] + 1).div_euclid(2).min(high[k]) - low[k]).max(0) as usize);
+                for z in from[2]..to[2] {
+                    for y in from[1]..to[1] {
+                        let row = n[0] * (y + n[1] * z);
+                        taken[row + from[0]..row + to[0]].fill(true);
+                    }
+                }
+            }
+            // (in the order the cells were gone through before, x fastest)
+            for (c, taken) in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: low, ext: n.map(|v| v as i32) }).zip(taken) {
+                if !taken {
+                    left.push(Piece { brick: CellBrick { special: Special::NONE, mask: CUBE, min: c, ext: [1; 3] }, loose: true, ..*piece });
                 }
             }
         }

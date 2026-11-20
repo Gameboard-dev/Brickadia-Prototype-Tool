@@ -1509,6 +1509,35 @@ margin round them, and the margins overlap.
   hash map and laid again only where the ground they were laid from
   changed. What it needs is to keep them in less memory.
 
+### The join: a table of the cells taken
+
+`give_up_room` in [core/src/blend.rs](../core/src/blend.rs) now marks the
+cells the other forms' bricks take in a table of one flag a cell, over the
+part of the block they reach, brick by brick, and then looks each cell up
+once. The cells are gone through in the same order and the same ones are
+kept, so the pieces are the same, in the same order: their print is
+`20c93bbc6f2487ab` before and after (`cargo run --release -p
+brickloft-core --example large -- join`).
+
+| Join | Before, 16 threads / 1 | After, 16 threads / 1 |
+|---|---|---|
+| Sphere of radius 150 in the oak 3x | 10.8 to 15.0 s / 11.8 to 12.7 s | 184 ms / 197 ms |
+| Sphere of radius 60 in the oak 3x | 58 to 75 ms / 52 to 64 ms | 12 ms / 12 ms |
+
+Both on the busy machine. The test
+`a_large_sphere_in_a_large_tree_is_joined_quickly` builds the first and
+asks the faster of two joins to be under 1.5 s; with the old loop it took
+10.5 s. What is left is mostly making the 3,253,451 pieces, nearly all
+single cubes: the editor joins them by colour, which step 0 found to be
+577 to 686 ms of the frame the join lands in. Joining them into blocks in
+the core would change what the core returns, and is left for the editor's
+round on colouring.
+
+A chunked table (the volume below) was the other way to hold the flags.
+It was not used here: the cells looked at are the part of one block the
+other bricks reach, already a box, filled once and read once in order, and
+a flat array of it is the least work there is.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

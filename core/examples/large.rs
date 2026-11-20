@@ -56,8 +56,23 @@ fn join(ball: f64, runs: usize) {
     let members = [Member { spec: &tree, built: &built, place: [0; 3], grid: 0 }, Member { spec: &sphere, built: &round, place: crown.map(|v| 2 * v), grid: 0 }];
     for threads in [Threads::available(), Threads::ONE] {
         let (ms, pieces) = least(runs, || union_with(&members, threads));
-        println!("join, sphere {ball} in oak 3x, {} threads: {ms:.0} ms, {} pieces", threads.count(), pieces.len());
+        println!("join, sphere {ball} in oak 3x, {} threads: {ms:.0} ms, {} pieces, print {:016x}", threads.count(), pieces.len(), print_of(&pieces));
     }
+}
+
+/// A number that stands for the pieces of a join, in order: the same
+/// number is the same pieces.
+fn print_of(pieces: &[brickloft_core::blend::Piece]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut take = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100000001b3);
+    for p in pieces {
+        take(p.brick.mask as i64);
+        p.brick.min.iter().chain(&p.brick.ext).for_each(|v| take(*v as i64));
+        take(p.member as i64);
+        take(p.from.map_or(-1, |f| f as i64));
+        take(p.loose as i64);
+    }
+    h
 }
 
 fn main() {
