@@ -92,13 +92,16 @@ fn a_bore_has_a_floor_that_faces_up_under_the_ground_s_top() {
 
 /// Sampling only the chunks a stroke reaches is several times quicker than
 /// sampling the whole box again: a bore through ground 384 by 384 cells
-/// and 64 tall. The faster of two, release only.
+/// and 64 tall. On one thread, so that it measures the work and not how
+/// soon threads are given a core on a busy machine (on all of them a
+/// stroke's 16 chunks took 4 ms alone and 50 in a full test run). The
+/// faster of two, release only.
 #[test]
 #[cfg(not(debug_assertions))]
 fn a_stroke_on_a_large_ground_is_sampled_quickly() {
     let hills = ground(|x, y| 40.0 + 10.0 * (x / 23.0).sin() * (y / 29.0).cos(), 0.6);
     let (min, max) = ([-192, -192, 0], [192, 192, 64]);
-    let mut volume = Volume::new(min, max, Opts { threads: Threads::available(), ..Opts::default() });
+    let mut volume = Volume::new(min, max, Opts { threads: Threads::ONE, ..Opts::default() });
     let time = |f: &mut dyn FnMut()| (0..2).map(|_| { let at = std::time::Instant::now(); f(); at.elapsed().as_secs_f64() }).fold(f64::INFINITY, f64::min);
     let whole = time(&mut || volume.sample(&hills));
     let bore = [Stroke { from: DVec3::new(-20.0, 3.5, 30.0), to: DVec3::new(20.0, -2.5, 34.0), radius: 6.0, cut: true }];

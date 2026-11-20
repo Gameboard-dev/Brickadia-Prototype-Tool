@@ -30,6 +30,19 @@ empty and solid space ([performance.md](../performance.md)). A stroke
 rebuilds only the chunks it reaches, on several threads, as a brush touch
 rebuilds only its tiles today.
 
+The volume is built ([core/src/volume.rs](../../core/src/volume.rs),
+[performance.md](../performance.md#the-chunked-volume)): `Volume` samples
+a distance function into chunks of 16 cells on threads, `resample` samples
+again only the chunks a stroke reaches (`Stroke::reach`), `fit` gives the
+bricks the cell-by-cell fitter would, and `tops` the cells that face up,
+a tunnel's floor among them. `ground` makes a height surface a distance
+and `stroked` adds and cuts strokes, round bores for now. A bore through
+ground 384 by 384 samples 16 chunks in 4 ms; what is left is joining the
+cells into bricks, which runs over the whole box (194 ms there) and is to
+be held to the chunks a stroke reached and a margin of them before the
+caves are built on it. Whether a DAG pays is in
+[rendering.md](rendering.md#a-dag-or-hashdag-not-now-2026-11-20): not now.
+
 Water, plants, the edge and the Plates style read upward-facing surfaces
 from the volume instead of one top for each column. A tunnel's floor is
 then a surface of its own, and a cave mouth can take moss or ferns later.

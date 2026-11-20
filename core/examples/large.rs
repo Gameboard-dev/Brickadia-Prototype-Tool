@@ -8,6 +8,7 @@
 //! - `tree3`, `tree6`: an oak three and six times its usual size, as the
 //!   editor builds one (measured, every thread).
 //!
+//! - `lawn`: the step 0 lawn 1000 by 800 touched, as the editor builds it.
 //! - `volume`: the chunked volume on those scenes (docs/plan/rendering.md, "A DAG").
 //!
 //! Each time is the least of `runs` (3 unless given).
@@ -143,6 +144,27 @@ fn volume() {
     show("lawn 1000 by 800 as a volume", &v);
 }
 
+/// The step 0 lawn 1000 by 800 with its first two strokes, built as the
+/// editor builds it, and then touched: a hill, the same lawn again, a dig
+/// as deep as the deepest, each from what was kept of the build before.
+fn lawn(runs: usize) {
+    let corners = [(-500.0, -400.0), (500.0, -400.0), (500.0, 400.0), (-500.0, 400.0)];
+    let touch = |x: f64, y: f64, range: f64, amount: f64| (DVec3::new(x + 0.5, y + 0.5, 0.5), DVec3::new(range, 0.0, amount));
+    let lawn = Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, rise: Some(brickloft_core::grass::USUAL_SIZE.0), pulls: vec![touch(116.5, -88.5, 24.0, -23.5), touch(-113.5, 25.5, 24.0, 27.0)], ..Spec::default() }.snapped();
+    let start = Instant::now();
+    let bricks = build_with(&lawn, true, Threads::available()).unwrap().bricks.len();
+    println!("lawn 1000 by 800: first build {:.0} ms, {bricks} bricks", start.elapsed().as_secs_f64() * 1000.0);
+    for (name, extra) in [("a hill far from the edge", touch(-180.5, -150.5, 14.0, 9.0)), ("a dig as deep as the deepest", touch(90.5, -6.5, 24.0, -23.0))] {
+        let touched = Spec { pulls: [lawn.pulls.clone(), vec![extra]].concat(), ..lawn.clone() };
+        let ms: Vec<f64> = (0..2 * runs).map(|n| {
+            let start = Instant::now();
+            std::hint::black_box(build_with(if n % 2 == 0 { &touched } else { &lawn }, true, Threads::available()).unwrap());
+            start.elapsed().as_secs_f64() * 1000.0
+        }).collect();
+        println!("{name}, and back, each from the build before: {:?} ms", ms.iter().map(|v| v.round() as i64).collect::<Vec<_>>());
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let what = args.first().map_or("all", |s| s.as_str());
@@ -158,6 +180,9 @@ fn main() {
     }
     if matches!(what, "tree6" | "all") {
         tree(6.0, runs);
+    }
+    if what == "lawn" {
+        lawn(runs);
     }
     if what == "volume" {
         volume();

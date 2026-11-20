@@ -980,9 +980,9 @@ A dig that goes deeper than any before it lowers the foot of the whole
 lawn. Every tile's bricks then change, and every tile is laid again.
 That was so at 0b9a5b5 too: the same dig added the same 211,000 bricks.
 Any other touch lays only the tiles it reaches: 9 or 10 of the 600 by
-480 lawn's 672. The lawn 1000 by 800 is too large for its tiles to be
-kept (`grass::kept::MOST_BYTES`), so every touch on it lays them all,
-as before. A non-deepening touch on the smaller lawn is still about
+480 lawn's 672. The lawn 1000 by 800 was too large for its tiles to be
+kept (`grass::kept::MOST_BYTES`), so every touch on it laid them all;
+since [the large lawn](#the-large-lawn) it keeps them too. A non-deepening touch on the smaller lawn is still about
 0.03 s slower than at 0b9a5b5. That time is `spill`'s flood over the
 drained bank, some 100,000 cells at every build.
 
@@ -1583,6 +1583,50 @@ Where the volume is not used, and why:
   within the machine's noise. The passes then cost what they cost.
 - **The lawn.** It is laid column by column, by rule, and never sampled;
   its tiles of 32 cells are already its chunks (see below).
+
+### The large lawn
+
+A lawn is already kept in chunks: tiles of 32 cells square in a hash map,
+each laid again only when the ground it was laid from has changed
+([core/src/grass/kept.rs](../core/src/grass/kept.rs)). What kept the lawn
+1000 by 800 from being kept was memory, and most of it was the tiles'
+pieces of ground: each kept the ground of its own cells and of a margin
+round them, and the margins overlap.
+
+Two changes:
+
+- **A piece of ground for each tile's own cells.** The ground of the last
+  build is kept a tile at a time, and a tile's ground, margin and all, is
+  compared with the pieces of it and its neighbours. A build cuts new
+  pieces for the tiles it lays; a tile it does not lay was found the same
+  over its margin, which holds its own cells, so its piece is still right.
+  The pieces were 152 MB and are 53.
+- **Kept a part at a time, not all or nothing.** A lawn over
+  `kept::MOST_BYTES` gives up the last lawn built whole first (its bricks
+  are the tiles' again), then its tiles, then everything, where it gave up
+  all of them at once (`Lawn::trimmed`). And the limit is 256 MB, from
+  192: the lawn above is 190 MB without the last lawn whole and 243 with
+  it, and one with more water or reeds would not have fitted under 192.
+
+The bricks are the same: the pinned lawn prints, the plated tests and the
+tests that build a lawn touch by touch and compare it with the lawn built
+whole pass unchanged. The touches, built as the editor builds them
+(`cargo run --release -p brickloft-core --example large -- lawn`), each
+from the build before, on the busy machine:
+
+| Touch on the lawn 1000 by 800 | Before | After |
+|---|---|---|
+| A hill far from the edge, and back | 635 to 1,617 ms | 128 to 160 ms |
+| A dig as deep as the deepest, and back | 1,274 to 1,460 ms | 149 to 163 ms |
+| What is kept | nothing (341 MB, over 192) | 243 MB |
+
+`the_largest_lawn_keeps_its_tiles_and_a_touch_lays_only_its_own` checks
+that the lawn is kept, that a touch lays at most 9 of its 1,596 tiles,
+and that it is under a third of the whole lawn's time.
+
+A dig deeper than any before still lowers the foot of the whole lawn and
+lays every tile, as it always has. The editor then gives every brick its
+colour again (step 0: 160 to 240 ms for this lawn), which is the editor's.
 
 ## Progress
 

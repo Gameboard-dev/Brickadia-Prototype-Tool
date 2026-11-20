@@ -486,22 +486,6 @@ fn where_a_touch_on_a_lawn_goes() {
     }
 }
 
-/// What is kept of the step 0 lawn 1000 by 800, and what a touch on it costs kept and not: run by name with `--release -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement, not a check"]
-fn what_the_largest_lawn_keeps() {
-    use std::time::Instant;
-    let lawn = Spec { pulls: vec![touch(116.5, -88.5, 24.0, -23.5, 0.0), touch(-113.5, 25.5, 24.0, 27.0, 0.0)], ..as_measured(1000.0, 800.0) };
-    let touched = Spec { pulls: [lawn.pulls.clone(), vec![touch(-180.5, -150.5, 14.0, 9.0, 0.0)]].concat(), ..lawn.clone() };
-    let mut kept = kept::Lawn::default();
-    laid_from(&mut kept, &lawn, Threads::available());
-    let (all, parts) = kept.parts();
-    println!("kept: {} MB of {} tiles; {parts:?}", all >> 20, kept.tiles.len());
-    let nothing = (0..2).map(|_| { let at = Instant::now(); std::hint::black_box(laid_from(&mut kept::Lawn::default(), &touched, Threads::available())); at.elapsed() }).min().unwrap();
-    let from_kept = (0..4).map(|n| { let at = Instant::now(); std::hint::black_box(laid_from(&mut kept, if n % 2 == 0 { &touched } else { &lawn }, Threads::available())); at.elapsed() }).min().unwrap();
-    println!("a touch from nothing {nothing:?}, from what was kept {from_kept:?}, laying {} tiles", kept.laid);
-}
-
 /// A number that stands for a build's bricks and their parts, in order.
 ///
 /// A reed's leaf and foot are taken as the blades' [`LEAF`] and
@@ -2376,3 +2360,6 @@ fn sand_lies_only_within_the_shore_width_of_water() {
         assert!(counts[0] == 0 && counts[1] < counts[2], "{name}: dry sand at shores 0, 4 and 12: {counts:?}");
     }
 }
+
+/// The lawn 1000 by 800 of step 0: what is kept of it, and its touches.
+mod large;

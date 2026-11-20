@@ -12,15 +12,28 @@
 //! - the ground, with the touches it was made from, so the next ground is
 //!   this one with the heights worked out again where the touches differ
 //!   (`Ground::after`);
-//! - each tile's bricks, with the piece of ground and the reeds they were
-//!   laid from. A tile is laid again unless that piece is, number for
-//!   number, the piece that would be cut for it now.
+//! - each tile's bricks, with the reeds they were laid from, and the
+//!   ground of each tile's own cells as it was at the last build. A tile
+//!   is laid from the ground of its cells and a margin round them, and is
+//!   laid again unless that ground is, number for number, what the pieces
+//!   kept of the tile and its neighbours hold of the same cells.
 //!
 //! What is kept can make a build quicker and can do nothing else. A tile
 //! is laid from the piece of ground kept with it and from nothing more
 //! (`Ground::cut`), in a build from nothing as in any other, so there is
 //! nothing a tile's bricks could depend on that the comparison leaves
-//! out. The other way to know a kept tile is still good was to mark the
+//! out.
+//!
+//! Each tile kept the piece of ground it was laid from, margin and all,
+//! until 2026-11-20. The margins overlap, and on the lawn 1000 by 800 the
+//! pieces were 152 of the 341 MB kept, which was over [`MOST_BYTES`], so
+//! nothing was kept of it and every touch laid all 1,596 tiles again. The
+//! pieces are now a tile's own cells only, cut from each build's ground
+//! for the tiles it laid; a tile it did not lay was found to be the same
+//! ground over its margin, its own cells among them, so its piece is still
+//! the ground of the last build (docs/performance.md, "The large lawn").
+//!
+//! The other way to know a kept tile is still good was to mark the
 //! cells a touch changed and take a tile whose cells were unmarked: less
 //! to compare, and right only as long as every way the ground can change
 //! remembers to mark. Comparing a tile's ground is 4 to 9 microseconds,
@@ -49,8 +62,13 @@ pub(super) const MOST_LAWNS: usize = 4;
 /// The most that is kept of all of them, in bytes. A lawn 600 cells by
 /// 480 is about 45 million: 9 for its ground, 13 for the pieces of ground
 /// its tiles were laid from, and 10 twice over for its 335,000 bricks, by
-/// the tile and joined up.
-pub(super) const MOST_BYTES: usize = 192 << 20;
+/// the tile and joined up. The lawn 1000 by 800 of step 0 is 190 million
+/// without the last lawn whole (see [`Lawn::trimmed`]): 83 its ground, 53
+/// the pieces and 52 its 1.8 million bricks. It was 192 million: that
+/// lawn would fit with 2 to spare, and one with more water or reeds would
+/// not, and lay all its tiles at every touch, ten times as long as from
+/// what is kept. 256 leaves it a third more.
+pub(super) const MOST_BYTES: usize = 256 << 20;
 
 /// For each cell a reed stands in or over, the heights it fills there, in the cells' order.
 pub(super) type Stems = Vec<([i32; 2], Vec<(i32, i32)>)>;
@@ -59,8 +77,6 @@ pub(super) type Stems = Vec<([i32; 2], Vec<(i32, i32)>)>;
 pub(super) struct Tile {
     /// the rule's numbers (`Rule::bits`)
     pub rule: [u64; 8],
-    /// the ground of the tile's cells and of those round them
-    pub cut: Ground,
     /// the reeds over the tile's own cells
     pub stems: Stems,
     pub bricks: Vec<CellBrick>,
@@ -78,6 +94,8 @@ pub(super) struct Lawn {
     pub site: Option<Site>,
     pub ground: Option<Arc<Ground>>,
     pub tiles: HashMap<[i32; 2], Tile>,
+    /// the last build's ground, a tile's own cells at a time, by the tile
+    pub pieces: HashMap<[i32; 2], Ground>,
     /// the tufts a reed may stand at, and the rule they were found by
     pub tufts: Option<([u64; 8], Vec<Tuft>)>,
     /// the water as it stood, the longest a brick might be, and the bricks it was joined into
@@ -91,17 +109,17 @@ pub(super) struct Lawn {
 }
 
 impl Lawn {
-    /// [`Lawn::bytes`], and its parts: the ground, the tiles' pieces of ground, the tiles' bricks, the last lawn's bricks, the water.
+    /// [`Lawn::bytes`], and its parts in MB: the ground, the pieces of ground, the tiles' bricks, the last lawn's bricks, the water.
     #[cfg(test)]
     pub(super) fn parts(&self) -> (usize, [usize; 5]) {
-        let cuts: usize = self.tiles.values().map(|tile| tile.cut.bytes()).sum();
+        let cuts: usize = self.pieces.values().map(Ground::bytes).sum();
         let tiles: usize = self.tiles.values().map(|tile| tile.bricks.len() * 29 + tile.water.len() * 16 + tile.stems.len() * 48).sum();
         (self.bytes(), [self.ground.as_ref().map_or(0, |ground| ground.bytes()) >> 20, cuts >> 20, tiles >> 20, self.last.as_ref().map_or(0, |(_, model)| model.bricks.len() * 29) >> 20, self.pool.as_ref().map_or(0, |(water, _, pool)| water.len() * 16 + pool.len() * 29) >> 20])
     }
 
     /// How many bytes it takes, near enough.
     fn bytes(&self) -> usize {
-        let tiles: usize = self.tiles.values().map(|tile| tile.cut.bytes() + tile.bricks.len() * 29 + tile.water.len() * 16 + tile.stems.len() * 48).sum();
+        let tiles: usize = self.pieces.values().map(Ground::bytes).sum::<usize>() + self.tiles.values().map(|tile| tile.bricks.len() * 29 + tile.water.len() * 16 + tile.stems.len() * 48).sum::<usize>();
         self.ground.as_ref().map_or(0, |ground| ground.bytes()) + tiles + self.last.as_ref().map_or(0, |(_, model)| model.bricks.len() * 29) + self.pool.as_ref().map_or(0, |(water, _, pool)| water.len() * 16 + pool.len() * 29) + self.tufts.as_ref().map_or(0, |(_, tufts)| tufts.len() * 32)
     }
 }
@@ -126,11 +144,7 @@ pub(super) fn with<R>(site: &Site, build: impl FnOnce(&mut Lawn) -> R) -> R {
     };
     let built = build(&mut lawn);
     lawn.used = TURN.fetch_add(1, Ordering::Relaxed);
-    // (a lawn too large to keep whole keeps its ground, or nothing)
-    if lawn.bytes() > MOST_BYTES {
-        (lawn.tiles, lawn.last, lawn.pool) = (HashMap::new(), None, None);
-    }
-    if lawn.bytes() > MOST_BYTES {
+    if !lawn.trimmed() {
         return built;
     }
     let mut kept = store();
@@ -141,6 +155,28 @@ pub(super) fn with<R>(site: &Site, build: impl FnOnce(&mut Lawn) -> R) -> R {
         kept.swap_remove(oldest);
     }
     built
+}
+
+impl Lawn {
+    /// Made to fit in [`MOST_BYTES`], if it can be: the last lawn built
+    /// goes first, then the tiles, then everything. `false` if nothing is
+    /// to be kept.
+    ///
+    /// The last lawn's bricks are the tiles' again, in one list, kept so
+    /// that the same lawn built twice (on letting the mouse go) is the very
+    /// same: without them that build compares every tile and joins them
+    /// up, a tenth of a second on the largest lawn, where without the tiles
+    /// every touch lays the whole lawn. All or nothing was the rule
+    /// before, and the lawn 1000 by 800 kept nothing.
+    pub(super) fn trimmed(&mut self) -> bool {
+        if self.bytes() > MOST_BYTES {
+            self.last = None;
+        }
+        if self.bytes() > MOST_BYTES {
+            (self.tiles, self.pieces, self.pool) = (HashMap::new(), HashMap::new(), None);
+        }
+        self.bytes() <= MOST_BYTES
+    }
 }
 
 /// How many lawns are kept, and how many bytes they take.

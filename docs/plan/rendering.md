@@ -216,6 +216,66 @@ The work in branch B is larger than in branch A, because the window, the
 panel and every drawing call move off three-d. It starts after step 0 and
 can take what branch A learns about visible faces and tiles.
 
+## A DAG or HashDAG: not now (2026-11-20)
+
+The user asked for a DAG or HashDAG to keep memory down, "though it would
+be hard", after chunking, and only if memory or distant drawing needs it.
+A sparse voxel DAG (Kämpe, Sintorn and Assarsson, 2013) stores each
+distinct part of an octree once and points to it from wherever it
+repeats; a HashDAG (Careil, Billeter and Eisemann, 2020) keeps those parts
+in a hash table so that the volume can be edited. Both are made to be
+drawn by casting rays through them.
+
+The chunked volume ([core/src/volume.rs](../../core/src/volume.rs), see
+[performance.md](../performance.md#the-chunked-volume)) measured what a
+DAG would share, on the user's scenes (`cargo run --release -p
+brickloft-core --example large -- volume`). "Unlike" is how many crossed
+chunks differ from every other: a DAG of chunks keeps one of each.
+
+| Scene | Chunks of 16 in its box | Wholly inside | Crossed | Unlike | Memory | A crossed chunk |
+|---|---|---|---|---|---|---|
+| Solid sphere of radius 150, single cells | 8,000 | 2,631 | 1,736 | 1,727 | 20.9 MB | 12.4 KB |
+| The oak 6x, at its brick size 3 | 3,360 | 0 | 1,150 | 1,149 | 26.3 MB | 23.4 KB |
+| Rolling ground 384 by 384 by 64, a bore through it | 2,304 | 1,010 | 854 | 846 | 11.0 MB | 13.2 KB |
+| The lawn 1000 by 800 with its first two strokes, its ground as a volume | 24,528 | 4,561 | 6,579 | 1,523 | 165.4 MB | 25.7 KB |
+
+Of a crossed chunk, 4 KB is a byte a cell for its brick, and the rest is
+the samples of the cells the surface crosses, 16 bytes each. The samples
+are wanted only to fit bricks. A chunk away from the stroke being made can
+drop them and sample them again when a stroke reaches it, 0.27 ms a chunk
+(a bore took 4.3 ms for 16). Without them the lawn as a volume is 26 MB,
+and the caves plan's estimate for a landscape 1000 by 1000 and 200 tall,
+12,000 crossed chunks and some 50 MB, stands. (The lawn's samples are
+also more than they need be: its ground is a height surface made a
+distance by its steepest slope, 2.18, over the whole lawn, which takes
+cells two cells from the surface for crossed. A slope for each chunk would
+halve them.)
+
+What a DAG would save: on curved forms nothing, 0.1 to 0.5% of the
+chunks being alike. On flat ground three quarters, since a flat stretch
+of lawn is the same chunk over and over. A DAG shares smaller parts than
+a chunk too, and would find more on flat ground, and little more on a
+tree, whose leaves repeat nowhere.
+
+Why not now:
+
+- **Memory is not short.** The largest volume measured is 165 MB with its
+  samples and 26 MB without; the machine has gigabytes.
+- **Distant drawing is limited by triangles, not memory.** The card draws
+  2.4 million triangles a millisecond whatever they are stored in (step
+  0). A DAG helps drawing only through a renderer that casts rays through
+  it in a compute shader, a third renderer beside branches A and B, and
+  what the game is given is bricks in any case. Distant tiles drawn
+  simplified (step 5) save the triangles with what is there.
+- **Editing.** The volume samples a stroke's chunks again in milliseconds.
+  A HashDAG edits too, but each edit hashes its nodes again and finds
+  them in the table, and the bricks are still fitted from cells.
+
+When to look again: if a volume's crossed chunks, without their samples,
+come to a gigabyte (about 250,000 of them: a landscape some 4,000 cells
+across with caves through it), or if branch B chooses to draw the far
+field by casting rays.
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the
