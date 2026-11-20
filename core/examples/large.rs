@@ -8,6 +8,8 @@
 //! - `tree3`, `tree6`: an oak three and six times its usual size, as the
 //!   editor builds one (measured, every thread).
 //!
+//! - `volume`: the chunked volume on those scenes (docs/plan/rendering.md, "A DAG").
+//!
 //! Each time is the least of `runs` (3 unless given).
 
 use brickloft_core::blend::{union_with, Member};
@@ -75,6 +77,72 @@ fn print_of(pieces: &[brickloft_core::blend::Piece]) -> u64 {
     h
 }
 
+/// The chunked volume on the scenes: how long a whole sample, a stroke and
+/// a fit take, that the fit is `fit_volume`'s, and what the chunks hold.
+fn volume() {
+    use brickloft_core::fit_volume::{fit_volume, Opts};
+    use brickloft_core::volume::{ground, stroked, Stroke, Volume};
+    let opts = Opts { threads: Threads::available(), ..Opts::default() };
+    let show = |name: &str, volume: &Volume| {
+        let s = volume.stats();
+        println!("{name}: {} chunks in the box, {} solid, {} crossed ({} unlike), {:.1} MB, {:.1} KB a crossed chunk", s.all, s.solid, s.mixed, s.unlike, s.bytes as f64 / 1048576.0, s.bytes as f64 / 1024.0 / s.mixed.max(1) as f64);
+    };
+    let time = |f: &mut dyn FnMut()| (0..3).map(|_| { let at = Instant::now(); f(); at.elapsed().as_secs_f64() * 1000.0 }).fold(f64::INFINITY, f64::min);
+    // rolling ground 384 by 384 and 64 tall, and a bore through it
+    let hills = ground(|x, y| 40.0 + 10.0 * (x / 23.0).sin() * (y / 29.0).cos(), 0.6);
+    let (min, max) = ([-192, -192, 0], [192, 192, 64]);
+    let mut v = Volume::new(min, max, opts);
+    let whole = time(&mut || v.sample(&hills));
+    let bore = [Stroke { from: DVec3::new(-20.0, 3.5, 30.0), to: DVec3::new(20.0, -2.5, 34.0), radius: 6.0, cut: true }];
+    let solid = stroked(&hills, &bore);
+    let (lo, hi) = bore[0].reach();
+    let mut redone = 0;
+    let stroke = time(&mut || redone = v.resample(&solid, lo, hi));
+    let fit = time(&mut || { std::hint::black_box(v.fit()); });
+    let fresh = time(&mut || { std::hint::black_box(fit_volume(&solid, min, max, &opts)); });
+    println!("ground 384 by 384 by 64: sampled whole {whole:.1} ms; a bore samples {redone} chunks in {stroke:.2} ms; fitting the chunks {fit:.1} ms; fit_volume from nothing {fresh:.1} ms; same bricks: {}", v.fit().bricks == fit_volume(&solid, min, max, &opts).bricks);
+    show("ground with a bore", &v);
+    // a solid sphere of radius 150 at single cells
+    let ball = |p: DVec3| (p - DVec3::splat(0.5)).length() - 150.0;
+    let mut v = Volume::new([-152; 3], [153; 3], opts);
+    let t = time(&mut || v.sample(&ball));
+    println!("sphere of radius 150 sampled in {t:.0} ms");
+    show("sphere of radius 150", &v);
+    // the oak six times its size, at the brick size it is built at (3)
+    let built = build_with(&oak(6.0), false, Threads::available()).unwrap();
+    let probe = brickloft_core::spec::Probe::new(&oak(6.0), built.grain).unwrap();
+    let g = built.grain as f64;
+    let f = |p: DVec3| probe.distance(p * g) / g;
+    let (lo, hi) = brickloft_core::shapes::bounds(&built.bricks).unwrap();
+    let (min, max) = (lo.map(|v| v.div_euclid(built.grain) - 2), hi.map(|v| v.div_euclid(built.grain) + 3));
+    let mut v = Volume::new(min, max, opts);
+    let t = time(&mut || v.sample(&f));
+    let fresh = time(&mut || { std::hint::black_box(fit_volume(&f, min, max, &opts)); });
+    println!("oak 6x at size {g}: sampled into chunks {t:.0} ms, fit_volume {fresh:.0} ms; same bricks: {}", v.fit().bricks == fit_volume(&f, min, max, &opts).bricks);
+    show("oak 6x at size 3", &v);
+    // the lawn 1000 by 800 of step 0 with its first two strokes (a dig and a hill), its ground as a height surface
+    let corners = [(-500.0, -400.0), (500.0, -400.0), (500.0, 400.0), (-500.0, 400.0)];
+    let lawn = Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, rise: Some(brickloft_core::grass::USUAL_SIZE.0), pulls: vec![(DVec3::new(117.0, -88.0, 0.5), DVec3::new(24.0, 0.0, -23.5)), (DVec3::new(-113.0, 26.0, 0.5), DVec3::new(24.0, 0.0, 27.0))], ..Spec::default() };
+    let earth = brickloft_core::spec::lawn_ground(&lawn).unwrap();
+    let (lo, hi) = earth.cells();
+    let (mut low, mut high, mut steep) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+    for y in lo[1]..hi[1] {
+        for x in lo[0]..hi[0] {
+            let place = earth.at(x, y).unwrap();
+            (low, high) = (low.min(place.height), high.max(place.height));
+            if let Some(s) = earth.slope(x, y) {
+                steep = steep.max(s.length());
+            }
+        }
+    }
+    let height = |x: f64, y: f64| earth.at(x.floor() as i32, y.floor() as i32).map_or(low, |p| p.height);
+    let f = ground(height, steep.min(4.0));
+    let mut v = Volume::new([lo[0], lo[1], low.floor() as i32 - 2], [hi[0], hi[1], high.ceil() as i32 + 3], opts);
+    let t = time(&mut || v.sample(&f));
+    println!("lawn 1000 by 800: heights {low:.1} to {high:.1}, steepest {steep:.2}; sampled into chunks in {t:.0} ms");
+    show("lawn 1000 by 800 as a volume", &v);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let what = args.first().map_or("all", |s| s.as_str());
@@ -90,5 +158,8 @@ fn main() {
     }
     if matches!(what, "tree6" | "all") {
         tree(6.0, runs);
+    }
+    if what == "volume" {
+        volume();
     }
 }

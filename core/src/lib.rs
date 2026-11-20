@@ -19,6 +19,7 @@
 //! - [`pillar`] lays out a pillar or a colonnade part by part, and the column under an arch's foot
 //! - [`mesh`] stands a mesh from a file in the lattice and fits it
 //! - [`blend`] joins the forms on one grid, or takes one away from another
+//! - [`volume`] a solid sampled into sparse chunks, rebuilt only where it changes: for large forms that change in places
 //! - [`spec`] ties them together: a [`spec::Spec`] in, bricks out
 //! - [`par`] shares a build's work out over the processor's cores
 //! - [`progress`] how far a long build has got, for a progress bar, and a way to stop it
@@ -56,5 +57,6 @@ pub mod spec;
 pub mod studded;
 pub mod surface;
 pub mod tree;
+pub mod volume;
 
 pub use glam::{DVec2, DVec3};

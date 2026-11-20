@@ -1538,6 +1538,52 @@ It was not used here: the cells looked at are the part of one block the
 other bricks reach, already a box, filled once and read once in order, and
 a flat array of it is the least work there is.
 
+### The chunked volume
+
+[core/src/volume.rs](../core/src/volume.rs) holds a solid sampled into
+chunks of 16 cells a side, in a hash map: a chunk wholly outside is not
+kept, one wholly inside is one value, and one the surface crosses keeps
+each cell's brick and the samples of its crossed cells. A chunk is
+classified by the cell-by-cell fitter's own `classify` over the chunk's
+box, which is two of its blocks of 8 each way and lined up with them, so
+it sees the same blocks and asks the solid at the same places. The chunks
+are classified side by side on threads, and `Volume::fit` runs the passes
+that join cells into bricks over all of them at once, so no brick is cut
+at a chunk's face and the bricks are `fit_volume`'s, brick for brick
+(`a_volume_fits_as_the_cell_by_cell_fitter_does`, on a sphere, a thin
+shell, a torus and rolling ground, on one, three and all threads).
+`Volume::resample` samples again only the chunks that meet a box, as a
+stroke does (`Stroke::reach`).
+
+Measured with `cargo run --release -p brickloft-core --example large --
+volume`, on the busy machine, 16 threads:
+
+| Scene | Sampled whole | A stroke | Joining the cells into bricks | `fit_volume` from nothing |
+|---|---|---|---|---|
+| Rolling ground 384 by 384 by 64, a bore 6 across through it | 62 ms | 16 chunks, 4.3 ms | 194 ms | 297 ms |
+| The oak 6x, at its brick size 3 | 1,117 ms | | | 1,856 ms |
+
+A stroke samples in a fifteenth of the time of the whole ground. What is
+left of a stroke is joining the cells into bricks, over the whole box: on
+ground, where the samples are cheap, that is two thirds of a fit. For
+the caves the passes will have to run over the chunks a stroke reached
+and a margin of them, as the lawn lays only its touched tiles; a ramp or
+block may run 80 cells, so the margin is not one chunk, and that is the
+next step. The test `a_stroke_on_a_large_ground_is_sampled_quickly` asks
+a stroke's sampling to be under an eighth of the whole's.
+
+Where the volume is not used, and why:
+
+- **The join.** Its time was cutting one set of bricks by another, and a
+  flat table of the block being cut is less work than a chunked one (see
+  above).
+- **A tree.** A tree is built whole at every change of a setting, and
+  sampling in chunks is the same samples as in blocks: 1,117 ms in chunks
+  against 1,304 ms for the fitter's `classify` in the profile, the same
+  within the machine's noise. The passes then cost what they cost.
+- **The lawn.** It is laid column by column, by rule, and never sampled;
+  its tiles of 32 cells are already its chunks (see below).
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

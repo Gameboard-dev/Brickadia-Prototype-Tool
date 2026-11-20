@@ -28,7 +28,7 @@ pub(crate) const K: usize = 4;
 /// about 60,000 touch the surface, so this is most of the run time saved.
 /// It relies on the solid being a distance function (see `sdf`), which cannot
 /// change faster than 1 per cell.
-const BLOCK: usize = 8;
+pub(crate) const BLOCK: usize = 8;
 
 // "far" answers from `sdf` are only safe to trust across a whole block if a
 // block's half diagonal is less than the margin they are computed with
@@ -114,7 +114,18 @@ pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 
     }
     // (each step's share of a progress bar, as timed on a large tree: see `progress::part`)
     use crate::progress::{part, Stage};
-    let (mut shape, sampled, solid, mut error) = part(0.0, 0.6, Stage::Fitting, || classify(f, min, n, opts));
+    let (shape, sampled, solid, error) = part(0.0, 0.6, Stage::Fitting, || classify(f, min, n, opts));
+    finish(shape, sampled, solid, error, min, n, opts)
+}
+
+/// The passes after each cell has its brick: spikes dropped, ramps
+/// stretched, the rest merged, and the totals made cells. `shape` is the
+/// cells of `min` and `n`'s box, x fastest, and the rest what [`classify`]
+/// returns. Shared with the chunked volume ([`crate::volume`]), which
+/// gives each cell its brick a chunk at a time and must then fit exactly
+/// as this does.
+pub(crate) fn finish(mut shape: Vec<u8>, sampled: Vec<(usize, u64)>, solid: u64, mut error: u64, min: [i32; 3], n: [usize; 3], opts: &Opts) -> Fit {
+    use crate::progress::{part, Stage};
     let max_ext = opts.max_ext.max(1) as usize;
     if opts.wedges {
         error = (error as i64 + drop_spikes(&mut shape, &sampled, n)) as u64;
