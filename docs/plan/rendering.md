@@ -216,6 +216,176 @@ The work in branch B is larger than in branch A, because the window, the
 panel and every drawing call move off three-d. It starts after step 0 and
 can take what branch A learns about visible faces and tiles.
 
+### Branch B's design
+
+Written on 2026-11-20, before the spike. The spike below says whether
+the rest is worth building.
+
+#### What a renderer must do
+
+The editor today draws through three-d objects held in the frame loop
+([editor/src/lib.rs](../../editor/src/lib.rs)): a mesh for each brick look
+for the other forms, `bricks::Bricks` for the form being edited, sets for
+water, glass and ghosts, the floor, the handles, the rings and the
+arrows, the brick carried from the palette, the shadow map, a click's
+pick, the screenshots and the panel. A renderer behind a trait must do
+all of these, and the frame loop must say what to draw as plain data,
+not as three-d objects. The trait, in `editor/src/render/mod.rs`, is
+this, in outline:
+
+```rust
+pub trait Renderer {
+    /// "Vulkan" or "OpenGL", and why this one was chosen, for the panel's line.
+    fn chosen(&self) -> &Chosen;
+    /// A set of bricks on one grid: the form being edited, or one other form.
+    fn set_grid(&mut self, set: SetId, transformation: Mat4);
+    /// A tile's bricks, each with its six visible-face bits, solid and seen through apart.
+    fn set_tile(&mut self, set: SetId, key: tiles::Key, bricks: &[Drawn], faces: &[u8]);
+    fn remove_set(&mut self, set: SetId);
+    /// Cast the shadows again, from the bricks as they now are.
+    fn shadows_due(&mut self);
+    /// Draw a frame: the camera, the overlays and the panel's shapes.
+    fn draw(&mut self, frame: &FrameScene, panel: PanelShapes) -> Result<(), String>;
+    /// What is under a pixel: a handle, an arrow, a ring, or a brick of a set.
+    fn pick(&mut self, pixel: (f32, f32), among: Pickable) -> Option<Hit>;
+    /// The frame as drawn, with or without the panel, for screenshots, GIFs and Claude.
+    fn read_pixels(&mut self, with_panel: bool) -> Vec<[u8; 4]>;
+}
+```
+
+`FrameScene` holds the camera (view, projection, position, viewport),
+the lights (fixed today: the sun, the fill and the ambient light), the
+floor's matrix, the handles (a place, a size and a colour each), the
+rings' and arrows' matrices when shown, and the carried brick. The
+bricks themselves are retained: they are given once and changed by tile,
+because a frame that gave the card every brick again would cost what
+step 0 measured for the first fill, 269 ms.
+
+The brick sets follow branch A's first step, every form through the fast
+path with one matrix a grid: a set is one form's bricks on its grid,
+in tiles, and each brick carries its look, corner, size, colour and the
+six visible-face bits whose format branch A defined (in its section
+"Visible-face bits, shared by both branches"). Seen-through bricks
+(water, ice, glass, ghosts) are a part of the same set, drawn after the
+solid ones.
+
+The OpenGL renderer (`editor/src/render/gl.rs`) is today's code moved
+behind the trait: the three-d objects of the frame loop, `bricks.rs`,
+`material.rs` and the shaders, unchanged. The browser build has only
+this one.
+
+#### The window and its events
+
+The editor already owns its winit window and event loop
+([editor/src/window.rs](../../editor/src/window.rs), `Desk`), and makes the
+OpenGL context from it with three-d's `WindowedContext`. Vulkan needs the
+same window's native handle to make a surface: on Windows its `HWND` and
+`HINSTANCE`, which winit 0.28 gives through `raw-window-handle` 0.5, a crate
+the editor already builds through winit. So `Desk` keeps the window and
+the event loop for both renderers and makes either an OpenGL context or a
+Vulkan surface from it. A hidden editor has no surface at all under
+Vulkan: it draws into images of its own, which Vulkan allows with no
+window (OpenGL needed the hidden window only to have a context).
+
+Two pieces of three-d need a GL context and are not used under Vulkan.
+`FrameInputGenerator::generate` puts a GL context in each `FrameInput`, and
+three-d's `GUI` paints egui with `egui_glow`. So the frame loop is given
+a `Frame` of the editor's own (the events, the times, the viewport and
+the pixel ratio, which is what it reads of `FrameInput`), and the events
+are turned from winit's into three-d's and from three-d's into egui's
+input by two short functions in `editor/src/render/input.rs`, written
+after three-d 0.19's own (MIT). The OpenGL path keeps three-d's `GUI`.
+
+#### The panel under Vulkan
+
+No existing crate fits. `egui-ash-renderer` 0.13, the one maintained,
+is built for egui 0.36 where the editor has 0.34 (from three-d 0.19), and
+it depends on `thiserror`, a procedural macro crate, which the project's
+rules exclude. egui's output is a list of triangle meshes with a clip
+rectangle and a texture each, and a few texture changes a frame; drawing
+it is one pipeline, a vertex and an index buffer filled each frame, the
+font texture and a scissor a mesh. It is written in
+`editor/src/render/vulkan/panel.rs`, with its two shaders in their own
+files, blending in gamma space as `egui_glow` does, so the panel looks the
+same under both renderers.
+
+#### How Vulkan draws the bricks
+
+- **Boxes by mesh shader.** A brick whose look is the whole box (mask
+  `CUBE`) is most bricks of a lawn or a tree. A mesh shader
+  (`VK_EXT_mesh_shader`) reads the brick's numbers and emits only the
+  faces that look towards the camera and whose bit is set: three at
+  most, two triangles each, where today a cube is 24 triangles (four a
+  face, from its middle, for the edge lines). The edge line is worked out
+  in the fragment shader from where the pixel lies on its face, which is
+  what the middle vertex carried. A mesh shader also drops a brick
+  outside the view, and a task shader drops a group of bricks.
+- **Every other look by vertex shader.** Corner masks, rounds, poles and
+  studded pieces keep their mesh from `mesh::look_mesh`, drawn instanced
+  as today, with a face number on each vertex so that the vertex shader
+  collapses a hidden face (branch A's step 2 done the same way).
+- **Without mesh shaders** the boxes take the vertex path too. Mesh
+  shaders are used where present and not required.
+- **Buffers stay mapped** in memory the card reads directly
+  (device-local and host-visible, which the 4060 Ti offers with resizable
+  BAR), so filling a tile is a copy into place.
+- **Transparency.** Seen-through bricks are drawn after the solid ones,
+  as today, culled to their front faces, tested against depth and leaving
+  none. Their tiles are drawn far to near; within a tile they are not
+  sorted. three-d sorts every instance at each camera move (17.7 ms a
+  frame for 150,000 in step 0), so this is faster, and the pictures
+  before and after say whether it looks different.
+- **Shadows.** A 2048 square depth map from the sun, cast again when the
+  bricks change, as today, by the same brick pipelines with the sun as
+  the camera, and sampled with the same filter as three-d's.
+- **Lighting, studs and decals.** The fragment shader is today's
+  [brick.frag](../../editor/src/shaders/brick.frag) with three-d's lighting
+  (`calculate_lighting`), tone mapping and colour mapping written out in
+  GLSL 4.5, so the two renderers give the same colours.
+- **Picking.** A click draws the pickable things once more into a target
+  one pixel large, writing which set and which brick, and reads it back;
+  a click costs the same however many bricks there are.
+- **Overlays.** The floor, the handles (spheres drawn over everything),
+  the rings and the arrows are small meshes made once, drawn with a
+  plain lit pipeline.
+- **Screenshots and GIFs** copy the frame's image to a buffer the
+  processor reads.
+
+#### Choosing the renderer
+
+When the window opens the editor tries Vulkan, unless it runs in a
+browser or `--renderer gl` is given, and uses it if all of these hold:
+
+1. the Vulkan loader is there (`vulkan-1.dll`), loaded at run time by
+   `ash`, so a computer without Vulkan still starts;
+2. a device offers Vulkan 1.3 (dynamic rendering, synchronization 2);
+3. it has a queue that draws and shows on the window's surface, and the
+   surface takes an 8-bit BGRA or RGBA format.
+
+Otherwise it opens OpenGL as today. The panel says which and why in one
+line, such as "Drawn with Vulkan (NVIDIA GeForce RTX 4060 Ti, mesh
+shaders)", "Drawn with OpenGL: no Vulkan loader on this computer", or
+"Drawn with OpenGL, as --renderer gl asked". `--renderer vulkan` that
+cannot be met falls back the same way, and the line says it was asked
+for and why it could not be had.
+
+#### Dependencies
+
+| Crate | Why | Compile cost |
+|---|---|---|
+| `ash` 0.38, `default-features = false`, features `loaded` and `std` | the Vulkan calls, loaded at run time | 18 s once, release or debug, then cached; it brings `libloading` 0.8 and `windows-link`, which the editor builds already |
+| `raw-window-handle` 0.5 | the window's native handle | none: winit 0.28 builds it already |
+
+Measured on 2026-11-20 by building `ash` alone in an empty crate.
+Nothing else is added: no egui renderer (above), no memory allocator
+(`gpu-allocator` 0.28 also brings `thiserror`, and the renderer makes a
+few large allocations that need none), and no shader compiler. The
+shaders are GLSL in their own files under
+`editor/src/render/vulkan/shaders/`, compiled to SPIR-V by `glslc` from
+the Vulkan SDK, with the `.spv` files checked in beside their sources and
+a script to build them again (`build-shaders.sh`), so that building the
+editor needs no SDK.
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the
