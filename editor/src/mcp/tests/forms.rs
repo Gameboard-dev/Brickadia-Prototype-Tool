@@ -285,7 +285,7 @@ fn a_dome_is_glazed_when_asked_and_its_glass_is_told_back() {
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
     let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8] } }), || 0.0).unwrap());
-    assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, ..Glass::USUAL }));
+    assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, ..Glass::DEFAULT }));
     assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0,plain,any,8,1,6,2,1,random,along"), Mode::Pattern, crate::paint::palette("glass")));
     // a dome of radius 20 is too small for octagons, and the windows it has are told back
     assert_eq!(added["forms"][0]["glass_corners_used"].as_i64(), Some(6));
@@ -308,10 +308,10 @@ fn a_dome_is_glazed_when_asked_and_its_glass_is_told_back() {
     assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, 80] } }), || 0.0).is_err());
     // the first few values alone, the rest as glass starts out
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [24] } }), || 0.0).unwrap();
-    assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::USUAL }));
+    assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::DEFAULT }));
     // a glass box's solid floor, the seventh value, 1 or 0
     let floored = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 1] } }), || 0.0).unwrap());
-    assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::USUAL }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1,random,along")));
+    assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::DEFAULT }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1,random,along")));
     // taken off, it is the plain dome in the plain colour
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "none" } }), || 0.0).unwrap();
     assert_eq!((state.forms()[0].0.glass, state.forms()[0].1.mode), (None, Mode::Solid));
@@ -403,7 +403,7 @@ fn a_glazed_ring_and_a_frame_of_poles_fall_back_and_say_why() {
     let why = ring["forms"][0]["glass_set_because"].as_str().unwrap_or_default();
     assert!(why.contains("ring") && why.contains("poles"), "{}", ring["forms"][0]);
     assert_eq!(ring["forms"][0]["settings"]["fill"].as_str(), Some("true"), "{}", ring["forms"][0]["settings"]);
-    assert!(state.spec.fill && state.spec.glass.is_some_and(|g| g.bars == brickloft_core::glass::Bars::Blocks));
+    assert!(state.spec.fill && state.spec.glass.is_some_and(|g| g.frame == brickloft_core::glass::Bars::Blocks));
 }
 
 #[test]

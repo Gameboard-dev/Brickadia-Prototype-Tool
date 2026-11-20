@@ -428,7 +428,7 @@ fn a_texture_chosen_comes_in_its_own_colours_and_leaving_glass_leaves_no_glass()
     let medallions = brickloft_core::pattern::STYLES.iter().position(|s| s.name == "medallions").unwrap();
     let stained = |state: &mut State| {
         state.set_texture(Texture::Glass);
-        state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+        state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
         state.paint.colours = crate::paint::palette("stained glass");
     };
     let solid = |state: &State| state.paint.colours.iter().all(|c| c[3] == 255);

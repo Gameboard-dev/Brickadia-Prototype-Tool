@@ -154,6 +154,17 @@ pub(crate) fn decimal(ui: &mut Ui, value: &mut f64, field: &brickloft_core::sett
     helped(ui, field.help, |ui| ui.add(Slider::new(value, field.low..=field.high).step_by(field.step).logarithmic(field.log).suffix(field.unit).text(field.label)))
 }
 
+/// A pair of whole numbers of a settings table, `[along, across]`, as two
+/// sliders labelled "{label} along" and "{label} across", with the one
+/// help. Returns whether either changed.
+pub(crate) fn pair(ui: &mut Ui, value: &mut [i32; 2], field: &brickloft_core::settings::Field) -> bool {
+    let mut changed = false;
+    for (v, way) in value.iter_mut().zip(["along", "across"]) {
+        changed |= helped(ui, field.help, |ui| ui.add(Slider::new(v, field.low as i32..=field.high as i32).logarithmic(field.log).suffix(field.unit).text(format!("{} {way}", field.label)))).changed();
+    }
+    changed
+}
+
 /// A yes-or-no setting of a settings table as a tick, its label and help from its field.
 pub(crate) fn tick(ui: &mut Ui, value: &mut bool, field: &brickloft_core::settings::Field) -> egui::Response {
     helped(ui, field.help, |ui| ui.checkbox(value, field.label))

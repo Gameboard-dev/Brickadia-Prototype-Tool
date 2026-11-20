@@ -902,10 +902,17 @@ fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
 /// there: every lawn here with reeds had some in low ground away from its
 /// water, near enough the water's level for one (see
 /// `reeds_stand_only_by_water_when_the_water_stands_just_below_the_lawn`).
+/// And again the same day, when the sand came to lie only within the
+/// Shore width of water (`Grass::shore`, 4 for these): it lay wherever the
+/// ground was within 1.2 cells over the water's level, water or none, so
+/// a shallow dry hollow by that level was ringed with a beach, and a flat
+/// by the water was sand as far as it ran. Of both lists, "rough", "a
+/// fall" and "steep hills" are unchanged (see
+/// `sand_lies_only_within_the_shore_width_of_water`).
 #[test]
 fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() {
     // (all five have reeds, and their numbers were taken again when the reeds became small blades, 2026-11-18: lawns without reeds are as they were)
-    let were = [("sculpted", 0x1fac373c411b4522u64), ("rough", 0xb777a425225a5cb8), ("two hollows", 0x688a51bd66833f2), ("tall", 0xf71d43938792e78f), ("closed", 0xaa69f9bb2f7510a9)];
+    let were = [("sculpted", 0x9bca34e9952153bdu64), ("rough", 0xb777a425225a5cb8), ("two hollows", 0x520875f9c43319fe), ("tall", 0x44c56dd7a9bdb3d2), ("closed", 0x526e6b707c46d721)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = false);
@@ -928,7 +935,7 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 /// the bricks they were.
 #[test]
 fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
-    let were = [("sculpted", 0xfef51a78fd991bc0u64), ("two levels", 0xfe1205f2ec5b1beb), ("rough", 0xf97f042d549e4427), ("two hollows", 0x8fe9245a443feb2b), ("tall", 0x3116d5144d128f52), ("large, two levels", 0xd7392ea3c93fff2a), ("closed", 0xe1aae7c447170315), ("a fall", 0x589281888ed7da06), ("steep hills", 0x1a70f3aeb89e6875)];
+    let were = [("sculpted", 0x8a0ba9515e13759bu64), ("two levels", 0x223c559a8952e272), ("rough", 0xf97f042d549e4427), ("two hollows", 0x42bcd76cba33c7d3), ("tall", 0x5129d039300a5335), ("large, two levels", 0x709dbace5a1da7f6), ("closed", 0x56628d79e15ef11d), ("a fall", 0x589281888ed7da06), ("steep hills", 0x1a70f3aeb89e6875)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
@@ -2324,4 +2331,32 @@ fn under_plates_a_river_is_a_stud_wide_at_the_least() {
         }
     }
     assert!(streams > 100, "{streams} cells of streams");
+}
+
+
+/// The sand lies within the Shore width of water, measured as
+/// `Ground::by_water` measures (a square of cells round it), and no
+/// further: at 0 there is no dry sand, and a wider shore has more. Before
+/// it was a setting the sand lay wherever the ground was low enough by the
+/// water's level, with no water near: of these lawns' dry sand, 21 cells
+/// of 617, 28 of 356 and 44 of 420 were more than four cells from any
+/// water, and this failed.
+#[test]
+fn sand_lies_only_within_the_shore_width_of_water() {
+    let lawns = every_lawn();
+    for name in ["two levels", "two hollows", "closed"] {
+        let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
+        let mut counts = Vec::new();
+        for shore in [0, SHORE.2, 12] {
+            let g = crate::spec::lawn_ground(&with(spec.clone(), |g| g.shore = shore).snapped()).unwrap();
+            let (lo, hi) = g.cells();
+            let wet = |x: i32, y: i32| g.at(x, y).is_some_and(|p| p.water.is_some());
+            let sand: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| { let p = g.at(x, y).unwrap(); p.covered && p.skin == SAND && p.water.is_none() }).collect();
+            for &(x, y) in &sand {
+                assert!((y - shore..=y + shore).any(|y| (x - shore..=x + shore).any(|x| wet(x, y))), "{name}: sand at {x}, {y} with no water within {shore}");
+            }
+            counts.push(sand.len());
+        }
+        assert!(counts[0] == 0 && counts[1] < counts[2], "{name}: dry sand at shores 0, 4 and 12: {counts:?}");
+    }
 }

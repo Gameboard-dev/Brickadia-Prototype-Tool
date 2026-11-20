@@ -13,6 +13,8 @@ pub struct Followed {
     pub climate_note: Option<(brickloft_core::grass::land::Climate, String)>,
     /// The River width built, and why it is more than was asked.
     pub river_note: Option<(i32, String)>,
+    /// The Shore width built, and why it is not what was asked.
+    pub shore_note: Option<(i32, String)>,
     /// Whether the Leaves tick changed, so the plants Randomize set follow it ([`State::soften`]).
     pub soft: bool,
 }
@@ -23,14 +25,16 @@ pub struct Followed {
 ///   `colours_set` (colours given with the change, or chosen by the form's
 ///   start), and its pond frozen in Winter and thawed out of it (the
 ///   setting, not the colours, is what the game is told);
-/// - a River width under what a plated style builds, which is `asked`
-///   before it was clamped: set to that, and why said (the user's rule: a
+/// - a River width under what a plated style builds, `asked` being the
+///   settings as asked, before they were held: set to that, and why said (the user's rule: a
 ///   setting that falls back says what was built and why, and its control
 ///   is set to it; the user, 2026-11-20: "To make shores and beds have
 ///   plates, the minimum river width may be increased");
+/// - a Shore width that is not whole studs in a plated style: set to the
+///   nearest that is, and why said, as the River width's;
 /// - another style: the form onto the world's studs ([`on_studs`]);
 /// - the Leaves tick: told, for the caller to change the plants it set.
-pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: i32, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
+pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
     use brickloft_core::grass::land::Climate;
     let mut followed = Followed::default();
     if grass.climate != was.climate {
@@ -42,7 +46,9 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: i32, grass: &
     }
     grass.river = grass.river.max(grass.clamped().river);
     let least = brickloft_core::grass::PLATE_RIVER;
-    followed.river_note = (grass.style.plated() && asked < least).then(|| (grass.river, format!("{asked}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", grass.style.title())));
+    followed.river_note = (grass.style.plated() && asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river, grass.style.title())));
+    grass.shore = grass.clamped().shore;
+    followed.shore_note = (grass.style.plated() && asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: under {} the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore, grass.style.title())));
     if grass.style != was.style {
         *place = studs_of(grass, *place);
     }
@@ -454,14 +460,14 @@ impl State {
     pub fn change_landscape(&mut self, grass: brickloft_core::grass::Grass) {
         let was = self.spec.grass;
         self.spec.grass = grass;
-        self.landscape_followed(&was, grass.river, false);
+        self.landscape_followed(&was, &grass, false);
         self.scene += 1;
     }
 
     /// [`follow_landscape`] for the form being edited, from `was`, its
     /// notes kept to be shown under their controls and told to MCP, and
     /// the plants Randomize set given the Leaves tick if it changed.
-    pub fn landscape_followed(&mut self, was: &brickloft_core::grass::Grass, asked: i32, colours_set: bool) {
+    pub fn landscape_followed(&mut self, was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, colours_set: bool) {
         // (by the menu, which says what the form is now; its spec says so only once it is built, see `State::full_spec`)
         if self.form != Menu::Landscape {
             return;
@@ -482,6 +488,9 @@ impl State {
         }
         if followed.river_note.is_some() {
             self.river_note = followed.river_note.clone();
+        }
+        if followed.shore_note.is_some() {
+            self.shore_note = followed.shore_note.clone();
         }
     }
 
@@ -521,6 +530,13 @@ impl State {
     pub fn river_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
         self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
+    /// Why the Shore width is not what was asked, while it is still the
+    /// width it was set to (see [`follow_landscape`]).
+    pub fn shore_note(&self) -> Option<&str> {
+        let grass = &self.spec.grass;
+        self.shore_note.as_ref().filter(|(at, _)| *at == grass.shore && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
     /// Why a landscape of studded plates is off the world's stud grid, if

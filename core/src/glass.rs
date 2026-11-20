@@ -81,81 +81,8 @@ use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
-/// How a form is glazed: the settings a form carries for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Glass {
-    /// About how wide a pane is, in microbricks: the glass between two
-    /// posts. Along a box's length and breadth, along an arch's depth,
-    /// across a dome's panes, and round a circle's rings.
-    pub width: i32,
-    /// About how tall a pane is: the glass between two rails. Up a box's
-    /// walls, along an arch's curve, and from one ring of a circle to the
-    /// next. A dome's panes are as wide as they are tall, and take the
-    /// width.
-    pub height: i32,
-    /// How wide an upright bar is, in microbricks: a box's posts, an
-    /// arch's ribs, a dome's bars and a circle's spokes.
-    pub post: i32,
-    /// How wide a bar across is: a box's rails, an arch's purlins, the rim
-    /// of a dome, and a circle's rings and rim.
-    pub rail: i32,
-    /// The most corners a dome's windows have, one of [`CORNERS`]: 3
-    /// triangles, 5 pentagons, 6 hexagons (with twelve pentagons), 8
-    /// octagons (with small squares between them). A dome too small for
-    /// windows of so many corners has fewer (see [`tiling::corners_used`]).
-    /// Other forms take no notice of it.
-    pub corners: i32,
-    /// How the frame is built (see [`Bars`]).
-    pub bars: Bars,
-    /// Whether a glass box's bottom face is solid frame, as a greenhouse
-    /// stands on solid ground; `false` glazes all six faces. The user
-    /// asked for "one independent glass inset for each face of the cube.
-    /// Six in total" (2026-11-18), so it starts `false`. Other forms, and
-    /// a box glazed as one window, take no notice of it.
-    pub floor: bool,
-    /// Plain or stained (see [`stained`]). The user asked for stained glass
-    /// as a kind of the Glass texture, and not a texture of its own
-    /// (2026-11-19), so it is a setting here and every glazed form takes
-    /// it. The settings below are the stained kind's, and plain glass
-    /// takes no notice of them.
-    pub kind: Kind,
-    /// What a stained face shows: a picture, coloured pieces, or one of
-    /// the pictures chosen by the seed. A form or a face that cannot carry
-    /// a picture has its pieces coloured (see [`settle`]).
-    pub subject: Subject,
-    /// About how large a piece of stained glass is, in microbricks: a
-    /// quarry's side on a box, the spacing of a round window's rings and
-    /// spokes, the width of a piece along a curve (which is
-    /// [`stained::ALONG_CURVE`] times as long), and the size a picture's
-    /// large parts, its sky or its ground, are cut into. One setting for
-    /// all of these, since each is the same thing to the eye, the size of
-    /// one piece of glass.
-    pub piece: i32,
-    /// How wide the lead is, in microbricks: round every piece of a
-    /// picture, and the bars between coloured pieces. A setting of its own
-    /// and not the plain kind's posts and rails, because lead runs in every
-    /// direction round a piece and has no upright and across; and narrower
-    /// than a bar by default, since lead is thin beside its glass.
-    pub lead: i32,
-    /// How many colours of the stained set coloured pieces are drawn from,
-    /// the first that many (see [`stained::BLUE`]): 4 is the jewel set of
-    /// cobalt, ruby, emerald and amber. A picture draws each of its parts in
-    /// the colour of what it is, and takes no notice of it.
-    pub colours: i32,
-    /// How wide a picture's border is, in microbricks: a band of pieces
-    /// round it, square on a box's face and cut by the angle on a round or
-    /// arched one, as a medieval window has. 0 for none. Coloured pieces
-    /// have none.
-    pub border: i32,
-    /// Which pattern of pieces or which picture: Another moves it on.
-    pub seed: u64,
-    /// How coloured pieces are laid out, random or in stripes (see
-    /// [`Pattern`]). Where Any is asked, the form's own: stripes on a band,
-    /// random pieces elsewhere (see [`pattern_used`]).
-    pub pattern: Pattern,
-    /// Which way stripes run (see [`Direction`]).
-    pub direction: Direction,
-}
+mod settings;
+pub use settings::{Glass, GlassTable};
 
 /// How a glazed form's frame is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,38 +162,6 @@ pub const FRAME: u8 = 0;
 pub const PANE: u8 = 1;
 
 impl Glass {
-    /// How a form is glazed when glass is first chosen. Panes 16 each way,
-    /// a little over half the 30 by 18 of the user's greenhouse, so that a
-    /// dome of radius 30 has some forty of them; posts and rails 2 wide;
-    /// and hexagons. How see-through the panes are is not a setting of the
-    /// glass but the alpha of the panes' colour (see [`intensity`]).
-    ///
-    /// Plain, as glass was before the stained kind. Stained starts with
-    /// pieces of 8, half a plain pane, so that a round window of radius 12
-    /// has three rings of them; a lead of 1, the thinnest that parts every
-    /// two pieces (see [`stained::Picture::lead`]); six colours; and a border
-    /// of 2, a narrow band that leaves the most of a small face to its
-    /// picture.
-    pub const USUAL: Glass = Glass { width: 16, height: 16, post: 2, rail: 2, corners: 6, bars: Bars::Blocks, floor: false, kind: Kind::Plain, subject: Subject::Any, piece: 8, lead: 1, colours: 6, border: 2, seed: 1, pattern: Pattern::Random, direction: Direction::Along };
-
-    /// Each setting brought within what it may be.
-    pub fn clamped(self) -> Glass {
-        let pane = |v: i32| v.clamp(LEAST_PANE, MOST_PANE);
-        let bar = |v: i32| v.clamp(LEAST_FRAME, MOST_FRAME);
-        Glass {
-            width: pane(self.width),
-            height: pane(self.height),
-            post: bar(self.post),
-            rail: bar(self.rail),
-            corners: corners(self.corners),
-            piece: self.piece.clamp(stained::LEAST_PIECE, stained::MOST_PIECE),
-            lead: self.lead.clamp(stained::LEAST_LEAD, stained::MOST_LEAD),
-            colours: self.colours.clamp(stained::LEAST_COLOURS, stained::MOST_COLOURS),
-            border: self.border.clamp(0, stained::MOST_BORDER),
-            ..self
-        }
-    }
-
     /// Whether the glass is stained.
     pub fn stained(&self) -> bool {
         self.kind == Kind::Stained
@@ -664,8 +559,8 @@ fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
     // Poles: designed, not built (docs/plan/glass.md, The frame). The save
     // keeps the word, so a form saved with it opens; it is built as blocks
     // and the setting says so, as every fallback does.
-    if glass.bars == Bars::Poles {
-        glass.bars = Bars::Blocks;
+    if glass.frame == Bars::Poles {
+        glass.frame = Bars::Blocks;
         spec.glass = Some(glass);
         notes.push("A frame of poles is not built yet, so the frame is blocks: Frame is set to Blocks.".to_string());
     }

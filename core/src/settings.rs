@@ -18,7 +18,7 @@
 //! sets other things) stays hand-written beside the control in the panel,
 //! named by the setting's [`Field`].
 //!
-//! The tables: the Landscape's, [`crate::grass::Grass`], the Maze's, [`crate::maze::Maze`], and the Pillar's, [`crate::pillar::Pillar`].
+//! The tables: the Landscape's, [`crate::grass::Grass`], the Maze's, [`crate::maze::Maze`], the Pillar's, [`crate::pillar::Pillar`], the Mosaic's, [`crate::pattern::Mosaic`], and Glass's, [`crate::glass::Glass`].
 //! The tables whose start is the kind's (`by`, see [`settings!`]): the
 //! Furniture's, [`crate::furniture::Furniture`], and the Plant's,
 //! [`crate::tree::Tree`].
@@ -36,6 +36,9 @@ pub enum Kind {
     Seed,
     /// one of a list of words, drawn as a drop-down
     Word,
+    /// two whole numbers in one range, `[along, across]`: two values of the
+    /// save line, `{name}_along` and `{name}_across`, and two sliders
+    Pair,
 }
 
 /// One setting of a table: what the panel, its help and MCP need of it.
@@ -76,15 +79,19 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
     let new: Vec<&str> = new.split(',').collect();
     let words = |w: &str, kind: Kind| if kind == Kind::Word { format!("`{w}`") } else { w.to_string() };
     let mut out = Vec::with_capacity(fields.len());
-    for (k, f) in fields.iter().enumerate() {
+    // (where each setting's values are in the line: a pair has two)
+    let mut k = 0;
+    for f in fields {
         let range = match f.kind {
             Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
+            Kind::Pair => format!(", {} to {} each", f.low, f.high),
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
-        let unset = words(old[k], f.kind);
-        let started = if new[k] == old[k] { String::new() } else { format!(", {} {new_is}", words(new[k], f.kind)) };
-        out.push(format!("{}{range} ({unset} if not given{started}): {}.", f.name, f.mcp));
+        let (name, unset, asked) = if f.kind == Kind::Pair { (names(&[f]).replace(',', " and "), format!("{} and {}", old[k], old[k + 1]), format!("{} and {}", new[k], new[k + 1])) } else { (f.name.to_string(), words(old[k], f.kind), words(new[k], f.kind)) };
+        let started = if asked == unset { String::new() } else { format!(", {asked} {new_is}") };
+        out.push(format!("{name}{range} ({unset} if not given{started}): {}.", f.mcp));
+        k += if f.kind == Kind::Pair { 2 } else { 1 };
     }
     out.join(" ")
 }
@@ -115,8 +122,10 @@ pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) 
             out.push(format!("{}: {}.", f.name, f.mcp));
             continue;
         }
+        // (a table by kind has no pair, so a field's place in the line is its place in the table)
         let range = match f.kind {
             Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
+            Kind::Pair => format!(", {} to {} each", f.low, f.high),
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
@@ -142,6 +151,12 @@ pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) 
     out.join(" ")
 }
 
+/// A table's names in its save line's order, with commas between: each
+/// setting's own, and a pair's two (`{name}_along,{name}_across`).
+pub fn names(fields: &[&Field]) -> String {
+    fields.iter().map(|f| if f.kind == Kind::Pair { format!("{0}_along,{0}_across", f.name) } else { f.name.to_string() }).collect::<Vec<_>>().join(",")
+}
+
 /// A table of settings: see the module's comment, and [`crate::grass::Grass`]
 /// for one written out. Each entry is
 ///
@@ -152,7 +167,9 @@ pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) 
 ///
 /// where `kind` is `whole(low, high)`, `number(low, high)` (a decimal,
 /// which `clamped` holds to its range and sets to its default if it is not
-/// a number), `flag`, `seed` or `word(Type, WORDS)`, and the facts in
+/// a number), `flag`, `seed`, `word(Type, WORDS)` or `pair(low, high)` (two
+/// whole numbers `[along, across]`, saved as `{name}_along` and
+/// `{name}_across`, each held to the range), and the facts in
 /// braces are [`Field`]'s (`label`, `unit`, `log`, `step`, `help`, `mcp`);
 /// any left out are blank. The default is what a setting not given
 /// is, in a save line or from MCP; `new` is written only where a form the
@@ -210,6 +227,10 @@ macro_rules! settings {
             pub fn line(&self) -> String {
                 $crate::report::fields::write(self)
             }
+
+            /// Each setting's value when it is not given, as a constant (the
+            /// same as `Default`), for a start written where a function cannot be called.
+            pub const DEFAULT: $name = $name { $($field: $old,)* };
 
             /// Each setting's facts, by name.
             pub const TABLE: $table = $table {
@@ -349,33 +370,41 @@ macro_rules! settings {
     (@ty flag ()) => { bool };
     (@ty seed ()) => { u64 };
     (@ty word ($t:ty, $words:expr)) => { $t };
+    (@ty pair ($low:expr, $high:expr)) => { [i32; 2] };
     (@kind whole) => { $crate::settings::Kind::Whole };
     (@kind number) => { $crate::settings::Kind::Number };
     (@kind flag) => { $crate::settings::Kind::Flag };
     (@kind seed) => { $crate::settings::Kind::Seed };
     (@kind word) => { $crate::settings::Kind::Word };
+    (@kind pair) => { $crate::settings::Kind::Pair };
     (@low whole ($low:expr, $high:expr)) => { $low as f64 };
     (@low number ($low:expr, $high:expr)) => { $low };
+    (@low pair ($low:expr, $high:expr)) => { $low as f64 };
     (@low $kind:ident ($($arg:tt)*)) => { 0.0 };
     (@high whole ($low:expr, $high:expr)) => { $high as f64 };
     (@high number ($low:expr, $high:expr)) => { $high };
+    (@high pair ($low:expr, $high:expr)) => { $high as f64 };
     (@high $kind:ident ($($arg:tt)*)) => { 0.0 };
     (@clamp $read:ident, $value:expr, [$clamp:path], $old:expr, $($rest:tt)*) => { $clamp(&$read) };
     (@clamp $read:ident, $value:expr, [], $old:expr, whole ($low:expr, $high:expr)) => { $value.clamp($low, $high) };
     (@clamp $read:ident, $value:expr, [], $old:expr, number ($low:expr, $high:expr)) => { if $value.is_finite() { $value.clamp($low, $high) } else { $old } };
+    (@clamp $read:ident, $value:expr, [], $old:expr, pair ($low:expr, $high:expr)) => { $value.map(|v: i32| v.clamp($low, $high)) };
     (@clamp $read:ident, $value:expr, [], $old:expr, $kind:ident ($($arg:tt)*)) => { $value };
     (@visit $v:ident, $name:expr, $place:expr, whole ($low:expr, $high:expr)) => { $v.whole($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, number ($low:expr, $high:expr)) => { $v.number($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, flag ()) => { $v.flag($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, seed ()) => { $v.seed($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, word ($t:ty, $words:expr)) => { $v.word($name, $place, &$words) };
+    (@visit $v:ident, $name:expr, $place:expr, pair ($low:expr, $high:expr)) => { $v.whole(concat!($name, "_along"), &mut $place[0]).and_then(|_| $v.whole(concat!($name, "_across"), &mut $place[1])) };
 }
 pub(crate) use settings;
 
 #[cfg(test)]
 mod tests {
+    use crate::glass::Glass;
     use crate::grass::Grass;
     use crate::maze::Maze;
+    use crate::pattern::Mosaic;
     use crate::pillar::Pillar;
 
     /// Every setting of every table can be told apart and explained: a
@@ -384,7 +413,7 @@ mod tests {
     /// here, not in front of a player (docs/plan/extending.md).
     #[test]
     fn every_setting_of_a_table_has_a_name_of_its_own_help_and_mcp_text() {
-        for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS] {
+        for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS] {
             let mut names: Vec<&str> = fields.iter().map(|f| f.name).collect();
             names.sort();
             names.dedup();
@@ -406,6 +435,9 @@ mod tests {
         assert_eq!(Grass::usual().clamped(), Grass::usual());
         assert_eq!(Maze::default().clamped(), Maze::default());
         assert_eq!(Pillar::default().clamped(), Pillar::default());
+        assert_eq!(Mosaic::default().clamped(), Mosaic::default());
+        assert_eq!(Mosaic::usual().clamped(), Mosaic::usual());
+        assert_eq!(Glass::default().clamped(), Glass::default());
     }
 
     /// The tables whose start is the kind's (`settings!`'s `by`): each

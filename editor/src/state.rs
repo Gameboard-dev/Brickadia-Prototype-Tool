@@ -1010,6 +1010,11 @@ pub struct State {
     /// [`brickloft_core::grass::PLATE_RIVER`] (see [`plates_river`]). Shown
     /// under River width while it is still that width in a plated style.
     pub river_note: Option<(i32, String)>,
+    /// Why a landscape's Shore width is not what was asked, with the width
+    /// it was set to: a plated style's is whole studs (see
+    /// `brickloft_core::grass::settings`). Shown under Shore width while it
+    /// is still that width in a plated style.
+    pub shore_note: Option<(i32, String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1447,6 +1452,7 @@ impl State {
             raised: None,
             climate_note: None,
             river_note: None,
+            shore_note: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -2088,7 +2094,7 @@ impl State {
         let form = self.form;
         let s = &mut self.spec;
         // (cobbles start uneven: all alike, they are a grid of squares)
-        let mosaic = |style: usize, stagger: i32| brickloft_core::pattern::Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger, upright: false, uneven: if brickloft_core::pattern::STYLES[style].name == "cobblestone" { [60, 60] } else { [0; 2] } };
+        let mosaic = |style: usize, stagger: i32| brickloft_core::pattern::Mosaic { style, stagger, uneven: if brickloft_core::pattern::STYLES[style].name == "cobblestone" { [60, 60] } else { [0; 2] }, ..brickloft_core::pattern::Mosaic::usual() };
         // (a hedge is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
         let hedge_plant = Tree { seed: s.tree.seed, ..Tree::of(Kind::Hedge) };
         if walls {
@@ -2120,7 +2126,7 @@ impl State {
             // on a box's, which are 1; and a circle's depth to 3, its pane
             // being 1 of them, which is also the least a round window is
             // built at).
-            s.glass = (to == Texture::Glass).then_some(brickloft_core::glass::Glass::USUAL);
+            s.glass = (to == Texture::Glass).then_some(brickloft_core::glass::Glass::DEFAULT);
             if s.glass.is_some() {
                 match form {
                     Menu::Cube => s.thick = s.thick.max(3.0),

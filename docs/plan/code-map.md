@@ -11,7 +11,7 @@ are in [extending.md](extending.md).
 |---|---|
 | `spec.rs` | `Spec`, a form's settings, and `build`: settings to the right fitter to bricks. `Form` and `Form::facts`, what each form is. |
 | `spec/` | `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError` |
-| `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words) and `Field`, what the editor needs of each |
+| `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words, pairs) and `Field`, what the editor needs of each |
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
 | `report.rs` | measuring a fit, and the report |
 | `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
@@ -23,7 +23,7 @@ are in [extending.md](extending.md).
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
-| `glass.rs`, `pattern.rs`, `mesh.rs` | glazing, the Texture patterns, imported meshes |
+| `glass.rs`, `pattern.rs`, `mesh.rs` | glazing, the Texture patterns, imported meshes; `glass/settings.rs` and `pattern/settings.rs` the Glass and Mosaic tables |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
 | `par.rs`, `progress.rs` | work over threads, progress and cancelling |
 

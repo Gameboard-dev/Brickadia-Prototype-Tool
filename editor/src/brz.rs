@@ -559,7 +559,7 @@ mod tests {
         use brickloft_core::glass::{intensity, Glass, FRAME, PANE};
         use brickloft_core::spec::{build, Form};
         use brickloft_core::DVec3;
-        let glass = Glass::USUAL;
+        let glass = Glass::DEFAULT;
         // the glass's own colours, the panes at the alpha they start at, and then at others: 0 is clear, 166 a little over a third, and opaque glass not seen through
         let colours = crate::paint::palette("glass");
         assert_eq!(colours[PANE as usize][3], crate::paint::PANE_ALPHA);

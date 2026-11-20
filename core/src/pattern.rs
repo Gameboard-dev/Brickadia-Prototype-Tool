@@ -488,46 +488,8 @@ pub fn lay_stones(region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Stones, axi
     whole
 }
 
-/// How a mosaic is laid: the settings a form carries for it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Mosaic {
-    /// which of [`STYLES`]
-    pub style: usize,
-    /// how large the boards, bricks or cobbles of a style that has them
-    /// are: 2 is the usual, 1 half that, 4 twice it (medallions and the
-    /// rug take no notice of it)
-    pub size: i32,
-    /// Whether the pattern has a bevel or a groove, cut one cell into the
-    /// form's top face: for bricks, the top cell of each slopes down to its
-    /// edge all round it (see [`Masonry`]); for planks, a groove between
-    /// one row of boards and the next (see [`lay_tiles`]). Medallions, a
-    /// rug and cobblestone have none.
-    pub bevel: bool,
-    /// whether bricks or cobbles have a tile of mortar between them
-    pub mortar: bool,
-    /// Whether the mortar between bricks or cobbles lies a cell below
-    /// them, so that they stand proud of it with flat tops and upright
-    /// sides (see [`lay_tiles`]). It needs mortar. On bricks it takes the
-    /// place of a bevel: a brick is bevelled or its mortar sunk, not both,
-    /// since both cut the same top cell.
-    pub sunk: bool,
-    /// how far each course of bricks is moved along from the one before,
-    /// as so many hundredths of a brick's length: 0 stacks the bricks in
-    /// columns, 50 is the half-brick step of a running bond, and anything
-    /// below 0 moves every course by an amount of its own
-    pub stagger: i32,
-    /// whether the courses of bricks run up the floor and not across it,
-    /// so that the stagger is from side to side
-    pub upright: bool,
-    /// How unlike one another the bricks or cobbles are, 0 to 100, each
-    /// way: along the courses and across them. At 0 they are all alike
-    /// that way.
-    pub uneven: [i32; 2],
-    /// how many tiles wide the plain border round the edge is
-    pub border: i32,
-    /// which filling: any number, each a different mosaic
-    pub seed: u64,
-}
+mod settings;
+pub use settings::{Mosaic, MosaicTable, STYLE_WORDS};
 
 /// A style of mosaic: a pattern drawn by rule (see [`drawn`]).
 ///

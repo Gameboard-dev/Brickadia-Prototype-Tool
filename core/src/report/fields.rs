@@ -29,12 +29,12 @@
 use super::error::{ReadError, Value};
 use super::text::{number, parse_number};
 use crate::furniture::Furniture;
-use crate::glass::{Glass, BARS, DIRECTIONS, KINDS, PATTERNS, SUBJECTS};
+use crate::glass::Glass;
 use crate::grass::Grass;
 use crate::maze::Maze;
 use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
-use crate::pattern::{Mosaic, Stones, STYLES};
+use crate::pattern::{Mosaic, Stones};
 use crate::pillar::{Pillar, ORDERS};
 use crate::spec::Legs;
 use crate::tree::{Bloom, Pot, Tree, FLOWERS};
@@ -411,7 +411,8 @@ impl Setting for Import {
 /// are bevelled or planks grooved, the border's width, which filling,
 /// whether there is mortar, the stagger, whether the courses are upright,
 /// how uneven they are along and across, and whether the mortar of bricks
-/// or cobblestone is sunk. (Until 2026-11-20 a spare 0 stood before the
+/// or cobblestone is sunk: its table's, in the table's order (see
+/// `crate::pattern::settings`). (Until 2026-11-20 a spare 0 stood before the
 /// last, and planks' grooves were the last value and bricks' bevel the
 /// third: what a version-2 save held. Version 3 was never released, so
 /// its line was made plain: docs/plan/extending.md, rule 15.)
@@ -419,30 +420,16 @@ impl Setting for Mosaic {
     const KEY: &'static str = "mosaic";
     const LEAST: usize = 5;
     fn start(_: &str, _: usize) -> Result<Mosaic, ReadError> {
-        // (the first five are always given; left out, the rest are as MCP documents them: mortar, every course moved by its own amount, level courses, pieces all alike)
-        Ok(Mosaic { style: 0, size: 2, bevel: false, border: 0, seed: 0, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] })
+        // (the first five are always given; left out, the rest are as MCP documents them, the table's defaults)
+        Ok(Mosaic::default())
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        let styles: Vec<(usize, &'static str)> = STYLES.iter().enumerate().map(|(i, s)| (i, s.name)).collect();
-        v.word("style", &mut self.style, &styles)?;
-        v.whole("size", &mut self.size)?;
-        v.flag("bevel", &mut self.bevel)?;
-        v.whole("border", &mut self.border)?;
-        v.seed("seed", &mut self.seed)?;
-        v.flag("mortar", &mut self.mortar)?;
-        v.whole("stagger", &mut self.stagger)?;
-        v.flag("upright", &mut self.upright)?;
-        v.whole("uneven_along", &mut self.uneven[0])?;
-        v.whole("uneven_across", &mut self.uneven[1])?;
-        v.flag("sunk", &mut self.sunk)
+        // (each value in its place, from the table: see `crate::pattern::settings`)
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Mosaic, ReadError> {
-        // (only bricks are bevelled and planks grooved, and only cobblestone and bricks given sunk mortar, whatever a save says; a brick sunk is not bevelled)
-        let name = STYLES.get(self.style).map_or("", |s| s.name);
-        let sunk = self.sunk && matches!(name, "bricks" | "cobblestone");
-        let bevel = self.bevel && (name == "planks" || (name == "bricks" && !sunk));
-        // (sizes from a save, which may be anyone's: kept to what the sliders allow)
-        Ok(Mosaic { size: self.size.clamp(1, 16), border: self.border.clamp(0, 8), stagger: self.stagger.clamp(-1, 100), uneven: self.uneven.map(|u| u.clamp(0, 100)), sunk, bevel, ..self })
+        // (only bricks are bevelled and planks grooved, and only cobblestone and bricks given sunk mortar, whatever a save says, by the table's clamp hooks; sizes kept to what the sliders allow)
+        Ok(self.clamped())
     }
 }
 
@@ -480,7 +467,7 @@ impl Setting for Stones {
 /// stripes' direction (`along`, `across` or `diagonal`). How see-through
 /// the panes are is the alpha of their colour, kept with the colours (the
 /// user, 2026-11-18). Numbers only, so the first chooses nothing: what is left out
-/// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
+/// is as glass starts out ([`Glass::DEFAULT`]), and `glass = 24` is panes 24
 /// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
 /// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
 /// any other value out of range is held to it, as every setting's is.
@@ -488,25 +475,11 @@ impl Setting for Glass {
     const KEY: &'static str = "glass";
     const LEAST: usize = 1;
     fn start(_: &str, _: usize) -> Result<Glass, ReadError> {
-        Ok(Glass::USUAL)
+        Ok(Glass::DEFAULT)
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.whole("width", &mut self.width)?;
-        v.whole("height", &mut self.height)?;
-        v.whole("post", &mut self.post)?;
-        v.whole("rail", &mut self.rail)?;
-        v.whole("corners", &mut self.corners)?;
-        v.word("frame", &mut self.bars, &BARS)?;
-        v.flag("floor", &mut self.floor)?;
-        v.word("kind", &mut self.kind, &KINDS)?;
-        v.word("subject", &mut self.subject, &SUBJECTS)?;
-        v.whole("piece", &mut self.piece)?;
-        v.whole("lead", &mut self.lead)?;
-        v.whole("colours", &mut self.colours)?;
-        v.whole("border", &mut self.border)?;
-        v.seed("seed", &mut self.seed)?;
-        v.word("pattern", &mut self.pattern, &PATTERNS)?;
-        v.word("direction", &mut self.direction, &DIRECTIONS)
+        // (each value in its place, from the table: see `crate::glass::settings`)
+        self.visit(v)
     }
     fn finish(self, line: usize) -> Result<Glass, ReadError> {
         let offered = crate::glass::CORNERS;

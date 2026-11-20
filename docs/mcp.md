@@ -352,7 +352,10 @@ given); and its style, how its ground is built: `blades` (if not
 given), `plates` for the game's studded plates and ramps on
 the stud grid, or the two not yet in the panel, `plates-fringe` (plates
 with blades on the ground by the water) and `plates-tufts` (plates with
-a tuft of blades here and there). A landscape of plates is put on the
+a tuft of blades here and there); then how wide the sand is round ponds
+and streams, 0 to 20 cells from the water (4 if not given), which under
+a plated style is whole studs to the nearest, `shore_set_because`
+saying so when another was asked. A landscape of plates is put on the
 world's stud grid, its place a whole number of studs (10 units) across
 and plates (4 units) up, when it is added, made plates or moved. Ground dug below the lawn's
 level takes the edge down with it, so that the lawn's lowest brick is the

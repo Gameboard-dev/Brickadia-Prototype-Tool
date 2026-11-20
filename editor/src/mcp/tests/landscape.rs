@@ -81,15 +81,33 @@ fn a_plated_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
     let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
-    // (River width is the sixteenth number of the line, and the style its last word)
+    // (River width is the sixteenth number of the line; the style is found by its name)
     line[15] = "50".into();
     let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
     assert_eq!((state.spec.grass.river, blades["forms"][0]["river_set_because"].is_null()), (50, true), "{}", blades["forms"][0]);
-    let last = line.len() - 1;
-    line[last] = "plates".into();
+    let style = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == "style").unwrap();
+    line[style] = "plates".into();
     let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
     assert_eq!(state.spec.grass.river, brickloft_core::grass::PLATE_RIVER);
     assert!(plates["forms"][0]["river_set_because"].as_str().is_some_and(|why| why.contains("50%") && why.contains("150%")), "{}", plates["forms"][0]);
+}
+
+/// A plated landscape's Shore width is whole studs: 7 asked is 5 built,
+/// and `shore_set_because` says so; under Blades 7 is 7, with no note.
+#[test]
+fn a_plated_landscapes_shore_is_whole_studs_and_says_why() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
+    let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
+    let at = |name: &str| brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == name).unwrap();
+    line[at("shore")] = "7".into();
+    let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+    assert_eq!((state.spec.grass.shore, blades["forms"][0]["shore_set_because"].is_null()), (7, true), "{}", blades["forms"][0]);
+    line[at("style")] = "plates".into();
+    let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+    assert_eq!(state.spec.grass.shore, 5);
+    assert!(plates["forms"][0]["shore_set_because"].as_str().is_some_and(|why| why.contains("7 was asked") && why.contains("5 is built")), "{}", plates["forms"][0]);
 }
 
 /// A landscape added at one point is the lawn the editor starts, four

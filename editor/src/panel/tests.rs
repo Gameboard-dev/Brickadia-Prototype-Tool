@@ -346,14 +346,14 @@ fn the_panel_offers_a_subject_on_a_stained_filled_circle_and_a_glass_box() {
     circle.form = Menu::Circle;
     circle.preset();
     (circle.spec.radius, circle.spec.depth, circle.spec.fill) = (16.0, 3, true);
-    circle.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+    circle.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
     let said = panel_text(&mut circle);
     assert!(said.contains("Subject"), "no Subject on a filled circle:\n{said}");
     let mut cube = State::new();
     cube.form = Menu::Cube;
     cube.preset();
     cube.spec.radius = 16.5;
-    cube.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+    cube.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
     let said = panel_text(&mut cube);
     assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
     // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
