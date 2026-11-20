@@ -581,6 +581,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let unblended = state.unblended();
         // (whether this arch may stand on legs, asked of the form as it is built: see `brickloft_core::spec::legs_refused`)
         let legs_refused = (state.form == Menu::Arch).then(|| brickloft_core::spec::legs_refused(&state.full_spec())).flatten();
+        // (and whether it may stand on columns: a filled arch of brick may not, a window may; see `brickloft_core::spec::no_columns`)
+        let no_columns = (state.form == Menu::Arch).then(|| brickloft_core::spec::no_columns(&state.full_spec())).flatten();
         let fallback = state.fallback_note().map(str::to_string);
         let s = &mut state.spec;
         let is_curve = state.form.curve();
@@ -616,7 +618,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                         s.rise = None;
                     }
                 }
-                arch_legs(ui, s, legs_refused, fallback.as_deref());
+                arch_legs(ui, s, legs_refused, no_columns, fallback.as_deref());
             }
             Menu::Arch => {
                 if s.points.len() == 3 {
@@ -1467,8 +1469,12 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// the plinth and the column. Their length is not a setting: they always
 /// reach the floor the view draws, which the editor keeps them at (see
 /// `State::full_spec`). A hedge takes no plinth, impost or column, and a
-/// filled arch, a wall or a window, stands on piers.
-fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, fallback: Option<&str>) {
+/// filled arch of brick, a wall, stands on piers; a window, a filled arch
+/// of glass, stands on columns as an open arch does (the user,
+/// 2026-11-20). Where columns are not offered, a line says why in the
+/// Column list's place (`no_columns`): the list went without a word on a
+/// filled arch, and the user thought it lost.
+fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, no_columns: Option<&'static str>, fallback: Option<&str>) {
     use brickloft_core::pillar::{Order, ORDERS};
     use brickloft_core::spec::{Legs, MOST_PLINTH};
     let mut on = s.legs.is_some();
@@ -1481,13 +1487,15 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
         s.legs = on.then(Legs::default);
     }
     let hedge = s.hedge;
-    let fill = s.fill;
     let Some(legs) = &mut s.legs else { return };
     // Dragging a foot's dot moves that foot alone, so the arch tilts and its
     // legs are refused; the user lost time this way (2026-11-18), so say
     // under the tick how to lift the whole arch.
     ui.label(egui::RichText::new("Move up by selecting the arch itself, not the control points, to reveal pillars").small().weak());
     if hedge {
+        if let Some(why) = no_columns {
+            told(ui.label(why), help("arch_column"));
+        }
         return;
     }
     helped(ui, help("arch_impost"), |ui| ui.checkbox(&mut legs.impost, "Impost (a ledge where it springs)"));
@@ -1499,7 +1507,11 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
         // (from 2: a plinth needs two cells of height to show, architecture.md §2.5)
         helped(ui, help("arch_plinth_height"), |ui| ui.add(Slider::new(&mut legs.plinth, 2..=MOST_PLINTH).logarithmic(true).text("Plinth height")));
     }
-    if fill {
+    if let Some(why) = no_columns {
+        told(ui.label(why), help("arch_column"));
+        if let Some(note) = fallback {
+            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_column"));
+        }
         return;
     }
     let titled = |order: Option<Order>| order.map_or("None (a plain pier)", order_title);
@@ -3046,6 +3058,27 @@ mod tests {
         assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
         // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
         assert!(brickloft_core::glass::glass_box(&cube.full_spec()));
+    }
+
+    /// The user, 2026-11-20: "I'm not seeing any pillar type options for
+    /// the Arch anymore? The dropdown has disappeared." A filled arch of
+    /// brick has no columns, and the list went without a word: it says why
+    /// in its place now. A window, a filled arch of glass, has the list.
+    #[test]
+    fn a_filled_arch_says_why_it_has_no_columns_and_a_window_offers_them() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        (state.spec.thick, state.spec.depth, state.spec.fill) = (8.0, 8, true);
+        state.spec.legs = Some(brickloft_core::spec::Legs::default());
+        let said = panel_text(&mut state);
+        assert!(said.contains("untick Fill") && !said.contains("Column
+"), "a filled arch:
+{said}");
+        state.set_texture(Texture::Glass);
+        let said = panel_text(&mut state);
+        assert!(said.contains("Column") && !said.contains("untick Fill"), "a window:
+{said}");
     }
 
     use std::collections::{BTreeMap, BTreeSet};

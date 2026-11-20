@@ -501,7 +501,7 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
     match (spec.form, solid) {
         (Form::Sphere, _) => sphere(spec, glass, threads),
         (Form::Arch(_) | Form::Spline | Form::Bezier, Solid::Flat { region: region @ (Region::Stroke(stroke) | Region::Legs { band: stroke, .. }), axis, min, max, w0, depth }) => arch(spec, glass, region, stroke, *axis, flat(min, max, w0, depth)),
-        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face),
+        (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec)),
         (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face),
         (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face),
         (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
@@ -1461,16 +1461,19 @@ pub fn head(rise: f64, span: f64) -> Head {
 /// picture where it is large enough (see [`subject_for`]), and otherwise a
 /// grid of quarries, coloured as a mirror image of themselves (see
 /// [`stained_roles`]).
-fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, flat: Flat, face: Option<Subject>) -> Option<Laid> {
+fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, axis: usize, flat: Flat, face: Option<Subject>, columns: Option<(f64, f64, f64)>) -> Option<Laid> {
     let (post, rail) = (glass.post.max(LEAST_FRAME) as f64, glass.rail.max(LEAST_FRAME) as f64);
     let pieces = stroke.pieces();
     let (first, last) = (pieces.first()?.0, pieces.last()?.1);
     // the opening's bottom, its springing (the arch's feet: the curve's lowest points that are not legs) and its sides
-    let bottom = first.y.min(last.y);
     let ends: Vec<DVec3> = pieces.iter().map(|p| p.0).chain([last]).collect();
     let crown = ends.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
     let half = stroke.half();
-    let (left, right) = (first.x.min(last.x) + half, first.x.max(last.x) - half);
+    // (on columns, from one column's inner face to the other's and down to the ground, where the band stops at the springing: see `spec::window_opening`)
+    let (bottom, left, right) = match columns {
+        Some((left, right, bottom)) => (bottom, left, right),
+        None => (first.y.min(last.y), first.x.min(last.x) + half, first.x.max(last.x) - half),
+    };
     // the springing: the lowest place where the band leaves the upright, found from where it turns inward
     let spring = ends.iter().filter(|p| (p.x - first.x).abs() > 0.25 && (p.x - last.x).abs() > 0.25).map(|p| p.y).fold(crown, f64::min).min(crown);
     let middle = (left + right) / 2.0;

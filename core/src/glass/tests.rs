@@ -1295,3 +1295,67 @@ fn a_glazed_ring_is_filled_and_poles_are_blocks_and_each_says_why() {
     let note = settle(&mut both).unwrap();
     assert!(note.contains("poles") && note.contains("ring") && both.fill && both.glass.map(|g| g.bars) == Some(Bars::Blocks), "{note}");
 }
+
+/// An arched window on columns (the user, 2026-11-20: "make it so windows
+/// supports pillars, even when filled, but filled alone does not"): on
+/// each order it builds, every cell one brick's; no glass lies outside the
+/// opening between the columns' inner faces, so none is on or against a
+/// column; the columns, plinths and imposts are frame; and stained glass
+/// is the plain window's shape, cell for cell, where the two agree on what
+/// a cell is.
+#[test]
+fn an_arched_window_stands_on_columns_of_every_order() {
+    use crate::pillar::ORDERS;
+    for (order, name) in ORDERS {
+        let spec = Spec { thick: 8.0, depth: 6, legs: Some(crate::spec::Legs { ground: 0.0, impost: true, plinth: 3, column: Some(order) }), ..arched() };
+        let (left, right, bottom) = crate::spec::window_opening(&Spec { depth: depth(&spec), ..spec.snapped() }).unwrap_or_else(|| panic!("{name}: no opening on columns"));
+        assert!(left < right && bottom == 0.0, "{name}: {left} {right} {bottom}");
+        for glass in [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }] {
+            let built = glazed(Spec { glass: Some(glass), ..spec.clone() });
+            let at = parts(&built);
+            // (the columns are there: frame reaching the ground under each foot, outside the opening)
+            let low_frame = at.iter().filter(|(c, s)| **s == FRAME && c[2] == 5 && ((c[0] as f64) < left || c[0] as f64 >= right)).count();
+            assert!(low_frame > 20, "{name}: no column at the foot ({low_frame} cells)");
+            for (c, s) in &at {
+                if *s != FRAME {
+                    assert!(c[0] as f64 >= left && (c[0] as f64) < right, "{name}, {:?}: glass at {c:?} outside the opening {left}..{right}", glass.kind);
+                }
+            }
+            // (and the glass reaches down between the columns, under the springing)
+            assert!(at.iter().any(|(c, s)| *s != FRAME && c[2] < 20), "{name}, {:?}: no glass between the columns", glass.kind);
+        }
+        // stained, the plain window's shape
+        let plain = laid(&spec);
+        let coloured = laid(&stained(spec.clone(), Subject::Geometric));
+        assert_eq!((plain.min, plain.n), (coloured.min, coloured.n), "{name}");
+        for i in 0..plain.shape.len() {
+            let (a, b, frame_a, frame_b) = (plain.shape[i], coloured.shape[i], plain.part[i] == FRAME, coloured.part[i] == FRAME);
+            if a != 0 && b != 0 && frame_a == frame_b {
+                assert_eq!(a, b, "{name}: cell {i} is shaped otherwise in stained glass");
+            }
+            // (a cell kept in one kind alone is frame there: a bar of the plain kind's, or lead, stands proud of the pane where the other's glass is set back)
+            if a != 0 && b == 0 {
+                assert!(frame_a, "{name}: cell {i} is glass in plain glass and gone in stained");
+            } else if a == 0 && b != 0 {
+                assert!(frame_b, "{name}: cell {i} is glass in stained glass and empty in plain");
+            }
+        }
+    }
+}
+
+/// A filled arch of brick offers no columns, and a column asked of one (a
+/// window's, its glass then taken off) is set to none with the reason, so
+/// that what is said is what is built; a window keeps its column.
+#[test]
+fn a_filled_arch_without_glass_refuses_columns_and_says_why() {
+    let legs = Some(crate::spec::Legs { ground: 0.0, impost: true, plinth: 0, column: Some(crate::pillar::Order::Tuscan) });
+    let window = Spec { thick: 8.0, depth: 6, legs, ..arched() };
+    let mut settled = window.clone();
+    assert_eq!(crate::spec::settle_orders(&mut settled), None);
+    assert!(crate::spec::takes_columns(&window));
+    let mut wall = Spec { glass: None, ..window };
+    assert!(crate::spec::no_columns(&wall).is_some_and(|why| why.contains("Glass")));
+    let note = crate::spec::settle_orders(&mut wall).expect("a filled arch's column said nothing");
+    assert!(note.contains("untick Fill") && note.contains("set to none"), "{note}");
+    assert_eq!(wall.legs.and_then(|l| l.column), None);
+}

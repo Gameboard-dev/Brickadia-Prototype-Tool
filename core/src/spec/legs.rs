@@ -102,13 +102,45 @@ pub fn refused(spec: &Spec) -> Option<&'static str> {
 /// pier already is.
 pub const LEAST_COLUMN: f64 = 6.0;
 
+/// Whether an arch may stand on columns, and not only plain piers: an
+/// arch built as a band, or a filled arch glazed as a window (the user,
+/// 2026-11-20: "make it so windows supports pillars, even when filled, but
+/// filled alone does not"). A filled arch of brick is a wall, standing on
+/// its own band carried down to the floor; a window is an opening framed
+/// by the band, which columns can carry as they carry an arcade's arch.
+/// A hedge stands on hedge.
+pub fn takes_columns(spec: &Spec) -> bool {
+    !spec.hedged() && (!spec.fill || crate::glass::arched_window(spec))
+}
+
+/// Why an arch on legs offers no columns, for the panel to say where the
+/// Column list would be; `None` where it does (see [`takes_columns`]).
+pub fn no_columns(spec: &Spec) -> Option<&'static str> {
+    if spec.hedged() {
+        Some("A hedge arch stands on hedge, not on columns.")
+    } else if !takes_columns(spec) {
+        Some("A filled arch stands on its band carried down to the floor, not on columns: untick Fill for columns, or give it Glass to make it a window, which stands on columns.")
+    } else {
+        None
+    }
+}
+
 /// An arch's column made the order it is built as, and why, where the
 /// arch is too thin for the order asked (see `pillar::settle`): a simpler
-/// order, or none, a plain pier, under [`LEAST_COLUMN`]. `None` where the
+/// order, or none, a plain pier, under [`LEAST_COLUMN`]; and none, a plain
+/// pier, on an arch that takes no columns (see [`takes_columns`]): the
+/// column a window stood on is cleared when the window's glass is taken
+/// off or it is made hedge, so that what the Column list and MCP say is
+/// what is built. Cleared and not kept for when the glass comes back,
+/// since kept it would be a column said and a pier built. `None` where the
 /// column is built as asked, or there is none.
 pub fn settle(spec: &mut Spec) -> Option<String> {
-    let legs = asked(spec).filter(|_| !spec.fill && !spec.hedged())?;
+    let legs = asked(spec)?;
     let order = legs.column?;
+    if let Some(why) = no_columns(spec) {
+        spec.legs = Some(Legs { column: None, ..legs });
+        return Some(format!("{why} The {} column is set to none.", crate::pillar::named(order)));
+    }
     let d = spec.thick.min(spec.depth as f64);
     let size = format!("{} by {}", spec.thick, spec.depth);
     let (built, note) = if d < LEAST_COLUMN {
@@ -181,6 +213,71 @@ impl Stance {
         DVec3::new(u, self.floor() + extend, 0.0)
     }
 
+    /// The opening of an arched window on columns, in its plane: from the
+    /// inner face of the left column to that of the right (`left`, `right`),
+    /// and from the ground, where its sill is, up; and the outline of that
+    /// opening below the head, `poly`, up the left column's side and down
+    /// the right's, stepped in round each plinth and impost, which stand
+    /// out from the leg past the column's face. `None` where the arch is no
+    /// window on columns.
+    ///
+    /// Between the columns' inner faces, and not the band's ends, so that
+    /// the posts and rails, or the picture, fill the space the columns
+    /// leave: a column as thick as the band is thin, on a band thicker than
+    /// it is deep, stands in from the band's inner side.
+    pub fn opening(&self, fill: bool) -> Option<Opening> {
+        let (order, d) = self.column.filter(|_| fill && self.feet.iter().all(|f| f.standing))?;
+        let ground = self.ground;
+        let m = self.margin() as f64;
+        let (tall, out) = (self.impost.0 as f64, self.impost.1 as f64);
+        let middle = (self.feet[0].u + self.feet[1].u) / 2.0;
+        // each side's outline below the head, from the ground up, as (across, up), the across measured inward from the column's axis
+        let side = |foot: &Foot| {
+            let inward = if foot.u < middle { 1.0 } else { -1.0 };
+            let face = |u: f64| if inward > 0.0 { u.ceil() } else { u.floor() };
+            // (the column's widest, its base or its capital, which may stand out past its diameter)
+            let (ua, _) = plane_axes(self.axis);
+            let top = foot.spring.round();
+            let model = Model::column_form(order, false, d, column_axis(self, foot), (ground as i32) + self.plinth, top as i32 - self.impost.0);
+            let widest = model.map_or(column_u(self, foot) + inward * d / 2.0, |m| if inward > 0.0 { m.extent().1[ua] } else { m.extent().0[ua] });
+            let column = face(widest);
+            // (the plinth and the impost, where they stand further in than the column)
+            let further = |u: f64| if inward > 0.0 { u.max(column) } else { u.min(column) };
+            let band = (foot.u + inward * self.half).round();
+            let plinth = further(band + inward * m);
+            let impost = further(band + inward * out);
+            // (Each side a hair inside the column, plinth or impost it runs
+            // along. The window's outline is swollen a little, so that a
+            // cell half in it is kept (see `glass::window`); along the
+            // whole cells of a leg's parts it would take a sliver of each.)
+            let (inside, x, up) = (0.25, |u: f64| u + inward * 0.25, ground + self.plinth as f64);
+            let mut at = Vec::new();
+            if self.plinth > 0 {
+                at.push(DVec2::new(x(plinth), ground));
+                at.push(DVec2::new(x(plinth), up + inside));
+            } else {
+                at.push(DVec2::new(x(column), ground));
+            }
+            at.push(DVec2::new(x(column), up + if self.plinth > 0 { inside } else { 0.0 }));
+            if tall > 0.0 {
+                at.push(DVec2::new(x(column), top - tall - inside));
+                at.push(DVec2::new(x(impost), top - tall - inside));
+                at.push(DVec2::new(x(impost), top));
+            } else {
+                at.push(DVec2::new(x(column), top));
+            }
+            (column, at)
+        };
+        let (left, mut up) = side(&self.feet[0]);
+        let (right, down) = side(&self.feet[1]);
+        let (left, right) = if left < right { (left, right) } else { (right, left) };
+        up.dedup();
+        let mut down = down;
+        down.dedup();
+        down.reverse();
+        Some(Opening { left, right, bottom: ground, up, down })
+    }
+
     /// The rectangles that square the band's end above each standing
     /// foot, in the plane: from the pier's top (the plinth's, for a plain
     /// pier; the springing, for a column) up to `cross`.
@@ -234,13 +331,29 @@ pub(super) fn stance(spec: &Spec, path: &[DVec3], axis: usize) -> Option<Stance>
     let impost = if legs.impost { (((2.0 * half) / 4.0).round().max(1.0) as i32, ((2.0 * half) / 8.0).round().max(1.0) as i32) } else { (0, 0) };
     // A column as thick as the band is thin each way; one under 6 across
     // would be a post (see `pillar::built_as`), which the plain pier is
-    // already, so the pier is built in its place. A filled arch is a wall
-    // or a window, and stands on piers.
+    // already, so the pier is built in its place. A filled arch of brick is
+    // a wall, and stands on piers; a window stands on columns where both
+    // its feet do, its opening between them (see `Stance::opening`).
     let d = (2.0 * half).min(spec.depth as f64);
     let tallest = feet.iter().filter(|f| f.standing).map(|f| f.spring - impost.0 as f64 - ground - plinth as f64).fold(f64::INFINITY, f64::min);
-    let column = legs.column.filter(|_| d >= LEAST_COLUMN && !spec.fill && tallest >= 3.0).map(|order| (order, d));
+    let both = feet.iter().all(|f| f.standing);
+    let column = legs.column.filter(|_| d >= LEAST_COLUMN && takes_columns(spec) && (!spec.fill || both) && tallest >= 3.0).map(|order| (order, d));
     let w0 = path[0][axis].floor() as i32 - (spec.depth - 1) / 2;
     Some(Stance { axis, half, w0, depth: spec.depth, ground, plinth, impost, feet, column, most_cells: spec.most_cells })
+}
+
+/// An arched window's opening on columns (see [`Stance::opening`]).
+#[derive(Clone, Debug)]
+pub(crate) struct Opening {
+    /// the inner faces of the columns, across the arch's plane
+    pub left: f64,
+    pub right: f64,
+    /// the ground, where the sill is
+    pub bottom: f64,
+    /// the outline below the head, up the first foot's side from the ground to the springing
+    pub up: Vec<DVec2>,
+    /// and down the other's, from the springing to the ground
+    pub down: Vec<DVec2>,
 }
 
 /// The cells of a box, `lo..hi` in (across, up, through) of a flat arch
@@ -292,6 +405,7 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
         built.bricks.extend(bricks);
     };
     let ground = stance.ground as i32;
+    let opening = stance.opening(spec.fill);
     for foot in stance.feet.iter().filter(|f| f.standing) {
         let (u0, u1) = ((foot.u - stance.half).round() as i32, (foot.u + stance.half).round() as i32);
         if stance.plinth > 0 {
@@ -316,11 +430,46 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
             let axis = column_axis(stance, foot);
             let lay = Lay { max_ext, wedges: spec.wedges, threads, most_cells: spec.most_cells };
             if let Some(column) = Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay) {
+                let filler = opening.as_ref().map(|opening| between(stance, foot, opening, &column.bricks, (ground + stance.plinth, top - tall), max_ext)).unwrap_or_default();
                 add(column.bricks, None, built);
+                add(filler, None, built);
             }
         }
     }
     added
+}
+
+/// The frame between a window's round column and the straight side of its
+/// opening (see [`Stance::opening`]): in each row of cells across the
+/// column, up it and through the depth, a cube in every cell from the
+/// column's innermost cell to the opening's side. So no glass meets a
+/// curved column: each pane stops at a straight edge of frame, as it does
+/// at the band. The other way, the opening's side following the shaft,
+/// would cut the window's grid of posts and rails round every swelling
+/// and fluting of the shaft, and leave panes a cell wide beside it.
+fn between(stance: &Stance, foot: &Foot, opening: &Opening, column: &[CellBrick], (z0, z1): (i32, i32), max_ext: i32) -> Vec<CellBrick> {
+    let (ua, va) = plane_axes(stance.axis);
+    let middle = (stance.feet[0].u + stance.feet[1].u) / 2.0;
+    let inward = if foot.u < middle { 1 } else { -1 };
+    let side = (if inward > 0 { opening.left } else { opening.right }) as i32;
+    let (w0, w1) = (stance.w0, stance.w0 + stance.depth);
+    // the innermost cell of the column in each row of (up, through)
+    let mut inner: std::collections::HashMap<(i32, i32), i32> = std::collections::HashMap::new();
+    for cell in column.iter().flat_map(|b| b.cells()) {
+        let (u, v, w) = (cell[ua], cell[va], cell[stance.axis]);
+        let at = inner.entry((v, w)).or_insert(u);
+        *at = if inward > 0 { (*at).max(u) } else { (*at).min(u) };
+    }
+    let mut cells = Vec::new();
+    for v in z0..z1 {
+        for w in w0..w1 {
+            let Some(&from) = inner.get(&(v, w)) else { continue };
+            // (left: the cells after the column's, up to the side; right: from the side up to the column's)
+            let (lo, hi) = if inward > 0 { (from + 1, side) } else { (side, from) };
+            cells.extend((lo..hi).map(|u| world(stance.axis, u, v, w)));
+        }
+    }
+    crate::fit_volume::merged(&cells, max_ext, stance.most_cells)
 }
 
 /// Where a column under `foot` stands, in the world's x and y: under the
@@ -339,11 +488,18 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
 /// 6 by 6 did not.
 fn column_axis(stance: &Stance, foot: &Foot) -> DVec2 {
     let across = (stance.w0 as f64 + (stance.w0 + stance.depth) as f64) / 2.0;
-    let half_way = |v: f64| (v - v.floor() - 0.5).abs() < 0.25;
-    let middle = (stance.feet[0].u + stance.feet[1].u) / 2.0;
-    let u = if half_way(foot.u) != half_way(across) { foot.u + if foot.u < middle { -0.5 } else { 0.5 } } else { foot.u };
+    let u = column_u(stance, foot);
     let (ua, _) = plane_axes(stance.axis);
     if ua == 0 { DVec2::new(u, across) } else { DVec2::new(across, u) }
+}
+
+/// Where across the arch's plane the column under `foot` stands: see
+/// [`column_axis`].
+fn column_u(stance: &Stance, foot: &Foot) -> f64 {
+    let across = (stance.w0 as f64 + (stance.w0 + stance.depth) as f64) / 2.0;
+    let half_way = |v: f64| (v - v.floor() - 0.5).abs() < 0.25;
+    let middle = (stance.feet[0].u + stance.feet[1].u) / 2.0;
+    if half_way(foot.u) != half_way(across) { foot.u + if foot.u < middle { -0.5 } else { 0.5 } } else { foot.u }
 }
 
 /// The parts of the legs beside the arch's outline, as a solid to ask

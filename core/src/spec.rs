@@ -25,7 +25,7 @@ pub use cube::sides as cube_sides;
 // An arch's legs to the ground, in a file of their own: what they are, when
 // an arch may have them, and their parts beside its outline.
 mod legs;
-pub use legs::{refused as legs_refused, Legs, LEAST_COLUMN, MOST_PLINTH};
+pub use legs::{no_columns, refused as legs_refused, takes_columns, Legs, LEAST_COLUMN, MOST_PLINTH};
 
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
@@ -1697,6 +1697,17 @@ pub(crate) fn solid_of(spec: &Spec) -> Result<Solid, BuildError> {
     solid(spec, Threads::ONE).map(|(solid, _)| solid)
 }
 
+/// An arched window's opening on columns, for its glazing to fill (see
+/// `legs::Stance::opening`): the inner faces of its columns, and the ground
+/// its sill stands on. `None` for any other form. `spec` is the form as
+/// the lattice has it, as `glass::fit` is given it.
+pub(crate) fn window_opening(spec: &Spec) -> Option<(f64, f64, f64)> {
+    let (solid, path) = solid(spec, Threads::ONE).ok()?;
+    let Solid::Flat { axis, .. } = solid else { return None };
+    let opening = legs::stance(spec, &path, axis)?.opening(spec.fill)?;
+    Some((opening.left, opening.right, opening.bottom))
+}
+
 fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>), BuildError> {
     // (how many points a form needs is one of its facts; each arm asks for them before anything else it does)
     let needs = spec.form.facts().points;
@@ -2221,6 +2232,8 @@ fn planar(
             floor = stance.feet.iter().map(|f| f.spring).fold(f64::INFINITY, f64::min);
         }
     }
+    // (what the outline's box must hold: the band, and a window's opening on columns)
+    let mut flat_reach: Vec<DVec3> = Vec::new();
     let region = if spec.fill {
         let mut poly: Vec<DVec2> = flat.iter().map(|p| p.truncate()).collect();
         if closed {
@@ -2236,6 +2249,15 @@ fn planar(
                 if (poly[k].y - stance.floor() - extend).abs() < 1e-9 {
                     poly[k].y -= extend;
                 }
+            }
+            // A window on columns: the head over the opening between the
+            // columns, down to the ground (see `legs::Stance::opening`).
+            // The band stops at the springing, cut level as it is on
+            // columns, and sits on the imposts, or the capitals.
+            if let Some(opening) = stance.opening(true) {
+                poly = opening.up.iter().copied().chain(poly).chain(opening.down.iter().copied()).collect();
+                // (the box reaches down to the opening's foot, as it reaches a pier's)
+                flat_reach.extend(opening.up.iter().chain(&opening.down).map(|p| p.extend(0.0)));
             }
         }
         // Glazed, a filled arch is a window: the band is its frame and the
@@ -2254,8 +2276,8 @@ fn planar(
         }
     };
     let pad = if spec.fill { 1.0 } else { half + 1.5 };
-    let lo = flat.iter().fold(DVec3::MAX, |a, p| a.min(*p)) - pad;
-    let hi = flat.iter().fold(DVec3::MIN, |a, p| a.max(*p)) + pad;
+    let lo = flat.iter().chain(&flat_reach).fold(DVec3::MAX, |a, p| a.min(*p)) - pad;
+    let hi = flat.iter().chain(&flat_reach).fold(DVec3::MIN, |a, p| a.max(*p)) + pad;
     let (min, max) = (
         [lo.x.floor() as i32, lo.y.floor() as i32],
         [hi.x.ceil() as i32, hi.y.ceil() as i32],

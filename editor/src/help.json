@@ -257,7 +257,7 @@
   "arch_impost": "A small ledge round each pier where the arch springs from it.",
   "arch_plinth": "A block under each pier, a little wider than it.",
   "arch_plinth_height": "How tall each plinth is.",
-  "arch_column": "A column of that order under each foot in place of the plain pier, as wide as the arch is thin. The arch must be 6 thick and deep for a Tuscan, Doric or pier column, 8 for cushion, 12 for Ionic, Corinthian or clustered; flutes from 16. Thinner, it is set to what can be built.",
+  "arch_column": "A column of that order under each foot in place of the plain pier, as wide as the arch is thin. An open arch or a window (a filled arch with Glass) stands on columns, the window glazed down between them; a filled arch of brick, a wall, and a hedge do not. The arch must be 6 thick and deep for a Tuscan, Doric or pier column, 8 for cushion, 12 for Ionic, Corinthian or clustered; flutes from 16. Thinner, it is set to what can be built.",
   "tree_trunk": "yucca: How tall a trunk it stands on, branching into rosettes: a Joshua tree. 0 is a rosette on the ground.\naloe: How tall a trunk it stands on, forking into rosettes: a quiver tree. 0 is a rosette on the ground.",
   "vine_climb": "What it climbs: a wall just behind its dot, or a post at its dot."
 }
