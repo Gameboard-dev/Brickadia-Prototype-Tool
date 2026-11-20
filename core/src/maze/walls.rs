@@ -281,9 +281,9 @@ impl Walls {
     /// between them is the floor if there is one and nothing if not, as
     /// under the rest of the maze. They run along every corridor, through
     /// the room in the middle and the way in. With the way through marked,
-    /// the stones it crosses are in the strip's colour, a trail to follow,
-    /// and no strip is laid: a strip running on across the ground between
-    /// the stones would be a second path.
+    /// the stones keep their colours and the strip is laid between them,
+    /// on the ground of the gaps it crosses: one line, broken only by the
+    /// stones it passes under.
     ///
     /// The stones are laid by the code that lays stepping stones on any
     /// flat form (`pattern::lay_stones`), over the corridors held off the
@@ -391,58 +391,61 @@ impl Walls {
         // is kept further than that from the hedge; should a brick still
         // reach into a cell kept clear, a block is cut into rows of the
         // cells it has outside them and a sloped brick is left out.
-        let allowed = |x: i32, y: i32| index(x, y).is_none_or(|i| clear[i]);
-        let mut kept: Vec<(CellBrick, u8)> = Vec::new();
-        for (brick, number) in laid.into_iter().zip(numbers) {
-            let cells = (0..brick.ext[0] * brick.ext[1]).map(|k| (brick.min[0] + k % brick.ext[0], brick.min[1] + k / brick.ext[0]));
-            if cells.clone().all(|(x, y)| allowed(x, y)) {
-                kept.push((brick, number));
-            } else if brick.mask == CUBE {
-                for y in brick.min[1]..brick.min[1] + brick.ext[1] {
-                    let mut x = brick.min[0];
-                    while x < brick.min[0] + brick.ext[0] {
-                        let run = (x..brick.min[0] + brick.ext[0]).take_while(|x| allowed(*x, y)).count() as i32;
-                        if run > 0 {
-                            kept.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, brick.min[2]], ext: [run, 1, brick.ext[2]] }, number));
-                        }
-                        x += run.max(1);
+        let kept = kept_clear(laid.into_iter().zip(numbers), |x, y| index(x, y).is_none_or(|i| clear[i]));
+        // The stones keep their own colours; the way through is the strip,
+        // laid on the floor in the gaps between them, a cell thick as it is
+        // with no footpath, so that it reads as one line broken only by
+        // the stones it passes under. It was the stones it crossed, in its
+        // colour, and the user judged a trail of yellow stones a bug
+        // (2026-11-20). It is fitted as the strip is with no footpath, over
+        // the strip less every cell a stone's brick covers, even in part (a
+        // sloped brick at a stone's edge), or a hedge's brick in its layer
+        // holds; these are outside it by half a cell, as the hedge's
+        // footprint is to the stones; and a brick that still reaches into
+        // one is cut as a stone's is. It overlaps neither.
+        let mut fit = fit;
+        let mut way: Vec<(CellBrick, u8)> = Vec::new();
+        if let Some(strip) = &self.strip {
+            let floor = self.low + self.floor;
+            let mut taken = vec![false; foot.len()];
+            for b in kept.iter().map(|(b, _)| b).chain(hedge.iter().filter(|b| b.min[2] <= floor && floor < b.min[2] + b.ext[2])) {
+                for k in 0..b.ext[0] * b.ext[1] {
+                    if let Some(i) = index(b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]) {
+                        taken[i] = true;
                     }
                 }
             }
-        }
-        // Which stone each brick is of: the one whose middle is nearest
-        // it, since a stone is the ground nearer its middle than any
-        // other's, drawn in by half the gap. A stone the way through
-        // crosses anywhere, or comes within a gap of, is in the strip's
-        // colour, all of it. (Crossed alone, the strip ran down the gap
-        // between two stones side by side or across the margin at a turn
-        // and marked neither, and a grid maze's trail was in four pieces.)
-        let mut on_way: Vec<bool> = Vec::new();
-        let mut of: Vec<usize> = Vec::new();
-        if let Some(strip) = &self.strip {
-            let stones = crate::pattern::stones(&region, self.min, self.max, &settings);
-            let square = |p: DVec2| ((p.x / settings.size).floor() as i32, (p.y / settings.size).floor() as i32);
-            let mut held: std::collections::HashMap<(i32, i32), Vec<usize>> = std::collections::HashMap::new();
-            for (n, stone) in stones.iter().enumerate() {
-                held.entry(square(stone.at)).or_default().push(n);
-            }
-            on_way = vec![false; stones.len()];
-            for (brick, _) in &kept {
-                let middle = DVec2::new(brick.min[0] as f64 + brick.ext[0] as f64 / 2.0, brick.min[1] as f64 + brick.ext[1] as f64 / 2.0);
-                let (i, j) = square(middle);
-                let nearest = (i - 1..=i + 1).flat_map(|a| (j - 1..=j + 1).map(move |b| (a, b))).filter_map(|key| held.get(&key)).flatten().copied().min_by(|a, b| stones[*a].at.distance(middle).total_cmp(&stones[*b].at.distance(middle)));
-                let n = nearest.unwrap_or(usize::MAX);
-                of.push(n);
-                let crossed = (0..brick.ext[0] * brick.ext[1]).any(|k| strip.eval(DVec3::new((brick.min[0] + k % brick.ext[0]) as f64 + 0.5, (brick.min[1] + k / brick.ext[0]) as f64 + 0.5, 0.0)) < settings.gap);
-                if crossed && n != usize::MAX {
-                    on_way[n] = true;
+            let free = |x: i32, y: i32| index(x, y).is_none_or(|i| !taken[i]);
+            let laid = fit_planar(&|x, y| if free(x.floor() as i32, y.floor() as i32) { strip.eval(DVec3::new(x, y, 0.0)) } else { 0.5 }, self.min, self.max, opts);
+            (fit.solid, fit.error) = (fit.solid + laid.solid, fit.error + laid.error);
+            let pieces = laid.pieces.iter().map(|piece| (CellBrick { special: Special::NONE, mask: prism(piece.mask), min: [piece.x, piece.y, floor], ext: [piece.w, piece.h, 1] }, SOLUTION));
+            way = kept_clear(pieces, free);
+            // (and a cell of the strip that a sloped brick left out leaves
+            // empty is laid as a block, joined to its neighbours: a strip a
+            // cell or two wide, beside a stone, was broken there)
+            let mut laid_on = vec![false; foot.len()];
+            for (b, _) in &way {
+                for k in 0..b.ext[0] * b.ext[1] {
+                    if let Some(i) = index(b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]) {
+                        laid_on[i] = true;
+                    }
                 }
             }
+            let left: Vec<(CellBrick, u8)> = (self.min[1]..self.max[1])
+                .flat_map(|y| (self.min[0]..self.max[0]).map(move |x| (x, y)))
+                .filter(|&(x, y)| free(x, y) && index(x, y).is_some_and(|i| !laid_on[i]) && strip.eval(DVec3::new(x as f64 + 0.5, y as f64 + 0.5, 0.0)) < 0.0)
+                .map(|(x, y)| (CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, floor], ext: [1, 1, 1] }, SOLUTION))
+                .collect();
+            way.extend(crate::pattern::joined(left, opts.max_ext.max(1)));
         }
-        for (n, (brick, number)) in kept.into_iter().enumerate() {
+        for (brick, number) in kept {
             bricks.push(brick);
-            // (the stones' own numbers, 0 to 7, as the path's; the way through's stones the strip's)
-            shades.push(if of.get(n).is_some_and(|s| on_way.get(*s) == Some(&true)) { SOLUTION } else { number + PATH });
+            // (the stones' own numbers, 0 to 7, as the path's)
+            shades.push(number + PATH);
+        }
+        for (brick, shade) in way {
+            bricks.push(brick);
+            shades.push(shade);
         }
         fit
     }
@@ -518,7 +521,7 @@ impl Walls {
             out.3 += fit.error;
         }
         // (the strip before the walls, which may be laid another way: the order of a maze's bricks is floor, footpath, strip, walls)
-        // (With a footpath the way through is the stones the strip crosses, in its colour, and there is no strip: see `footpath`.)
+        // (With a footpath the strip is laid in the gaps between the stones, with them: see `footpath`.)
         let mosaic = mosaic.filter(|mosaic| wrapped(mosaic));
         if let (Some(strip), None) = (&self.strip, self.path) {
             let shade = if self.hedge.is_some() || mosaic.is_some() { SOLUTION } else { PLAIN_SOLUTION };
@@ -647,6 +650,32 @@ pub fn wrapped(mosaic: &Mosaic) -> bool {
 
 /// A flat piece of an outline as the shape of the brick it is when pushed
 /// straight up: each corner of the box filled if the corner under it is.
+/// The bricks of `laid` that reach into no cell `allowed` refuses, with a
+/// block that does cut into rows of the cells it has outside them, and a
+/// sloped brick that does left out: for the footpath's stones and the strip
+/// between them, each kept off what it must not overlap.
+fn kept_clear(laid: impl IntoIterator<Item = (CellBrick, u8)>, allowed: impl Fn(i32, i32) -> bool) -> Vec<(CellBrick, u8)> {
+    let mut kept: Vec<(CellBrick, u8)> = Vec::new();
+    for (brick, number) in laid {
+        let mut cells = (0..brick.ext[0] * brick.ext[1]).map(|k| (brick.min[0] + k % brick.ext[0], brick.min[1] + k / brick.ext[0]));
+        if cells.all(|(x, y)| allowed(x, y)) {
+            kept.push((brick, number));
+        } else if brick.mask == CUBE {
+            for y in brick.min[1]..brick.min[1] + brick.ext[1] {
+                let mut x = brick.min[0];
+                while x < brick.min[0] + brick.ext[0] {
+                    let run = (x..brick.min[0] + brick.ext[0]).take_while(|x| allowed(*x, y)).count() as i32;
+                    if run > 0 {
+                        kept.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, brick.min[2]], ext: [run, 1, brick.ext[2]] }, number));
+                    }
+                    x += run.max(1);
+                }
+            }
+        }
+    }
+    kept
+}
+
 fn prism(mask: u8) -> u8 {
     (0..8u8).fold(0u8, |m, c| m | (mask >> (c & 3) & 1) << c)
 }
