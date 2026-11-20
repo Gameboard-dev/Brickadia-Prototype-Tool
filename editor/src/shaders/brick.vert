@@ -25,7 +25,13 @@ in float rim;
 // across the box the corner is along the axes after k (see mesh.rs,
 // ShapeMesh::decal)
 in vec3 decal;
-// the brick: its lowest corner, its size, and its colour (linear)
+// which side of the unit box the corner's face lies in, numbered as the
+// visible-face bits are (0 the low end of x, 1 its high end, then y, then
+// z), or 6 for a face in none (a slope, a curve)
+in float side;
+// the brick: its lowest corner, its size, and its colour (linear), with in
+// place of its alpha which of its box's six sides can be seen, a bit each
+// (see faces.rs, and docs/plan/rendering.md, "Visible-face bits")
 in vec3 brick_at;
 in vec3 brick_size;
 in vec4 brick_colour;
@@ -39,6 +45,16 @@ void main()
 {
     vec4 world = modelMatrix * vec4(brick_at + position * brick_size, 1.0);
     gl_Position = viewProjection * world;
+    // A face another brick covers: every corner of it put at one point
+    // outside the view, so its triangles have no area and are thrown away
+    // before a pixel is drawn. Each face has corners of its own (see
+    // bricks.rs, `indexed`), so a corner of a hidden face is never one of
+    // a face that shows. (Leaving a brick's hidden faces out of what is
+    // drawn instead would need a mesh for each set of faces, 64 a shape.)
+    int s = int(side + 0.5);
+    if (s < 6 && ((int(brick_colour.a + 0.5) >> s) & 1) == 0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
     pos = world.xyz / world.w;
     // (the mark carried as the other forms' meshes carry it, so that one
     // fragment shader reads both: which, times 10, plus how far along the

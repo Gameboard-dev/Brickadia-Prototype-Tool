@@ -11,6 +11,7 @@ pub mod brz;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crash;
+pub mod faces;
 pub mod floor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gif;
