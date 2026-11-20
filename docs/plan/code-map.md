@@ -19,7 +19,7 @@ are in [extending.md](extending.md).
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` running water (streams and falls between ponds); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
-| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |

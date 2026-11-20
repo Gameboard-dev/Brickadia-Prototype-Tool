@@ -20,7 +20,7 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
 /// little above its size then (rule 10): one that grows past its ceiling
 /// is split by form or concern, and taken off this list when it is.
 const LONG: [(&str, usize); 9] = [
-    ("core/src/tree.rs", 5400),
+    ("core/src/tree.rs", 700),
     ("core/src/spec.rs", 4500),
     ("core/src/grass.rs", 2500),
     ("core/src/pattern.rs", 2800),

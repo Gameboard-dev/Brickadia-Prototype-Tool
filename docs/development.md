@@ -194,9 +194,12 @@ core/src/
   fit_lathe.rs    profiles spun about an axis
   fit_ribbon.rs   bands and tubes lifted out of their plane
   pattern.rs      stepping stones and the tile patterns
-  tree.rs         plants: trees, bushes, flowers and reeds
+  tree.rs         plants: the kinds (PLANTS, a row each) and their trunks
+  tree/           settings.rs (the table), model.rs (the solids, Grown, Model), pine.rs, palm.rs, broadleaf.rs,
+                  garden.rs (bushes and flowers), lay.rs (along a line), and a file per family; tests.rs
   furniture.rs    furniture: a bookcase laid out board by board, with its books; the kinds and their settings
-  furniture/      the other kinds: style.rs (styles and sets), parts.rs (legs, tops, backs), tables.rs, seating.rs,
+  furniture/      settings.rs (the table), kinds.rs (what a seed picks, each kind's own settings), parts.rs (legs,
+                  tops, backs), tables.rs, seating.rs,
                   storage.rs, lights.rs, bed.rs, pots.rs, trellis.rs, pictures.rs
   maze.rs         mazes: the cells, the walls taken out, the way through
   maze/walls.rs   a maze's bricks: fitted walls, textures, hedge, floor
