@@ -1835,11 +1835,36 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 }
 
 /// The jungle (2026-11-20) changed Tropical's planting and no other
-/// climate's: the plants of three landscapes in each of the other three
-/// climates are those they were before it, pinned by their prints.
+/// climate's: the plants of three landscapes in each of the other
+/// climates are those they were before it, pinned by their prints, taken
+/// on `water13` (the fixes of that day, before the jungle was merged).
+/// The temperate climate's seasons and grounds share its flora, so their
+/// prints are its own.
 #[test]
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
-    let were: [(land::Climate, u64, u64); 0] = [];
+    let were: [(land::Climate, u64, u64); 21] = [
+        (land::Climate::Temperate, 1, 0xbc624205ef1f9afd),
+        (land::Climate::Autumn, 1, 0xbc624205ef1f9afd),
+        (land::Climate::Desert, 1, 0x7ebb68352b57cbe2),
+        (land::Climate::Dry, 1, 0xbc624205ef1f9afd),
+        (land::Climate::Meadow, 1, 0xbc624205ef1f9afd),
+        (land::Climate::Mediterranean, 1, 0x565d4d2c09c95b37),
+        (land::Climate::Winter, 1, 0xbc624205ef1f9afd),
+        (land::Climate::Temperate, 2, 0x202d20255eceab12),
+        (land::Climate::Autumn, 2, 0x202d20255eceab12),
+        (land::Climate::Desert, 2, 0xf94172198fa803af),
+        (land::Climate::Dry, 2, 0x202d20255eceab12),
+        (land::Climate::Meadow, 2, 0x202d20255eceab12),
+        (land::Climate::Mediterranean, 2, 0x93d01567398c1d7e),
+        (land::Climate::Winter, 2, 0x202d20255eceab12),
+        (land::Climate::Temperate, 3, 0xf8cb953b6fdd98e9),
+        (land::Climate::Autumn, 3, 0xf8cb953b6fdd98e9),
+        (land::Climate::Desert, 3, 0x1aefcef1533c44bf),
+        (land::Climate::Dry, 3, 0xf8cb953b6fdd98e9),
+        (land::Climate::Meadow, 3, 0xf8cb953b6fdd98e9),
+        (land::Climate::Mediterranean, 3, 0xd08c1685ffabaa38),
+        (land::Climate::Winter, 3, 0xf8cb953b6fdd98e9),
+    ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {
         for (climate, plants) in climates(seed, 70).into_iter().filter(|(c, _)| *c != land::Climate::Tropical) {
@@ -1850,7 +1875,7 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     for (climate, seed, print) in were {
         assert!(got.contains(&(climate, seed, print)), "{climate:?}, seed {seed}: {got:x?}");
     }
-    assert_eq!(got.len(), 9);
+    assert_eq!(got.len(), were.len());
 }
 
 /// The jungle (the user, 2026-11-20): Tropical's landscapes grow in
