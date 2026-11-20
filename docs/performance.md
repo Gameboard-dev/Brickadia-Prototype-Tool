@@ -930,6 +930,69 @@ Shadows are redrawn when the bricks change and at most thirty times a
 second while something is being dragged. Each redrawing draws every
 brick once more, and during a drag the bricks change at every frame.
 
+### A deep dig on a lawn with a sloped edge
+
+After the pond that spills at the edge came in (fixes11, 2026-11-20), a
+touch of the brush that dug deep on the step 0 lawn took 2 to 8 s to
+build on a lawn 600 by 480 and 22 to 36 s on one 1000 by 800. Before,
+the same touches took 0.02 to 0.3 s and 0.17 to 1.1 s.
+
+**Where the time went.** Dug below the lawn's water anywhere, the
+lawn's foot goes down, and the whole sloped edge stands below the
+water's level. All of that water is open to the edge, so all of it
+drains, and from then on every build goes through `spill` in
+[core/src/grass.rs](../core/src/grass.rs). A raise far from the edge
+goes through it too. `spill` keeps each cell it changes, so that the
+next build can put the cell back, and it kept them in a list. Before
+adding a cell it searched the list for it, one entry at a time. Clearing
+the old beach round the whole bank and marking the bank as draining
+changed 117,000 cells on the 600 by 480 lawn. The searches then took
+about 2.4 s, which was nearly all of a build. The commit that brought
+in the beach clearing, 034ae9e, made the list that long. Its parent,
+0d456bc, built a touch in 0.1 to 0.5 s.
+
+**The fix.** Each cell changed is marked in a table of one flag per
+cell, and a cell already marked is not added again. The list keeps the
+same cells in the same order. Each basin's cells carry its number, so
+asking whether a cell is in the basin no longer searches the basin's
+list. Also, the flood under `spill` now stops once every drained cell
+has its spill height and the next cell is higher than all of them.
+Every cell it has not reached is higher too, so it is given an endless
+height, which gives the same answer to every comparison made on it.
+With the machine busy, this halved what was left of `spill`. The
+bricks are the same: the pinned lawn prints, the edge-spill tests and
+the plated tests pass unchanged.
+
+The touches are the first of step 0's brush strokes, in turn a hill and
+a dig 24 to 48 deep, each built from what was kept of the build before
+(`build_with`, as the editor builds). The times are in seconds, release,
+16 threads. The beb2401 times for the larger lawn were taken with the
+machine partly busy.
+
+| Lawn | Touch | 0b9a5b5 | beb2401 | Now |
+|---|---|---|---|---|
+| 600 by 480 | a dig that lowers the foot (all tiles laid) | 0.09 to 0.30 | 4.5 to 8.3 | 0.11 to 0.31 |
+| 600 by 480 | any other touch, after the first dig | 0.020 to 0.026 | 2.9 to 6.5 | 0.048 to 0.059 |
+| 1000 by 800 | a dig that lowers the foot | 0.25 to 1.14 | 25 to 36 | 0.29 to 0.87 |
+| 1000 by 800 | any other touch, after the first dig | 0.17 to 0.25 | 22 to 32 | 0.23 to 0.24 |
+
+A dig that goes deeper than any before it lowers the foot of the whole
+lawn. Every tile's bricks then change, and every tile is laid again.
+That was so at 0b9a5b5 too: the same dig added the same 211,000 bricks.
+Any other touch lays only the tiles it reaches: 9 or 10 of the 600 by
+480 lawn's 672. The lawn 1000 by 800 is too large for its tiles to be
+kept (`grass::kept::MOST_BYTES`), so every touch on it lays them all,
+as before. A non-deepening touch on the smaller lawn is still about
+0.03 s slower than at 0b9a5b5. That time is `spill`'s flood over the
+drained bank, some 100,000 cells at every build.
+
+The test `a_deep_touch_on_a_large_lawn_is_quick` builds such a dig from
+what was kept, the faster of two. It asks under 0.5 s for a dig as deep
+as the deepest and under 1.5 s for a deeper one. It took 2.19 s at
+beb2401 and takes 0.05 and 0.29 s now.
+`a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches`
+checks the tiles on the same lawn.
+
 ### Frames a second
 
 With the lawn in view and nothing changing, the window draws at the
