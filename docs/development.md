@@ -173,6 +173,10 @@ In a section drawing, `#` is brick and form, `O` is brick outside the form,
 
 ## Layout of the code
 
+The full map, with checklists of what a change touches, is
+[plan/code-map.md](plan/code-map.md); the rules for adding code are
+[plan/extending.md](plan/extending.md).
+
 ```
 core/src/
   curves.rs       curves, flattened to polylines
@@ -199,19 +203,20 @@ core/src/
   blend.rs        joined forms fitted as one solid where they meet
   par.rs          sharing work out over threads
   report.rs       measuring a fit; the report format
+  settings.rs     the settings! macro: a form's settings as one table (grass/settings.rs is the Landscape's)
   report/         a form's save text: text.rs (spec_text and parse_spec), fields.rs (each comma setting
                   listed once, for writing, reading and naming), error.rs (ReadError, what reading can fail with)
   surface.rs      the surface survey and section drawings
 editor/src/
   lib.rs          the frame loop: events, fit, draw
-  state.rs        the workspace: forms, dots, dragging, grids, undo
-  panel.rs        the settings panel
-  help.json       the explanation shown for each control in the panel, by name
+  state.rs        the workspace: forms, their starts; state/ a file per form's own work and per concern (see plan/code-map.md)
+  panel.rs        the settings panel and its shared helpers; panel/ a file per form's controls
+  help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
   brz.rs          the prefab file, and the clipboard
   mesh.rs         a triangle mesh for each brick shape
   material.rs     the bricks' shader, with edge lines
-  mcp.rs          the listener Claude drives the editor through (see mcp.md)
+  mcp.rs          the listener Claude drives the editor through (see mcp.md); mcp/tools.rs what each tool does
   mcp_tools.json  the tools it offers: names, descriptions and schemas
   paint.rs        colouring a form
   ruler.rs        the rulers

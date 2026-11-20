@@ -1,0 +1,82 @@
+# Code map
+
+For an agent starting cold: what each module is for, and the files a
+common change touches. Search for a name before reading a long file, and
+read long files by the ranges a search gives. The rules for adding code
+are in [extending.md](extending.md).
+
+## core (no window, no game file format; everything testable from the command line)
+
+| Module | What it is |
+|---|---|
+| `spec.rs` | `Spec`, a form's settings, and `build`: settings to the right fitter to bricks. `Form` and `Form::facts`, what each form is. |
+| `spec/` | `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError` |
+| `settings.rs` | the `settings!` macro: a form's settings as one table (see below) and `Field`, what the editor needs of each |
+| `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
+| `report.rs` | measuring a fit, and the report |
+| `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
+| `fit_*.rs` | the fitters: cell by cell, flat outlines, round, pyramid, stacked, lathe |
+| `blend.rs`, `blend/` | joined forms fitted as one where they meet |
+| `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
+| `grass/` | `settings.rs` its settings table; `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `furniture.rs`, `furniture/` | furniture: the kinds and their settings, a file per family |
+| `maze.rs`, `pillar.rs`, `glass.rs`, `pattern.rs`, `mesh.rs` | the Maze and Pillar forms, glazing, the Texture patterns, imported meshes |
+| `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
+| `par.rs`, `progress.rs` | work over threads, progress and cancelling |
+
+## editor
+
+| Module | What it is |
+|---|---|
+| `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
+| `state.rs` | `State`, the workspace; `Menu`, the forms of the menu; each form's start (`preset_settings`, `usual_*`) |
+| `state/` | a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
+| `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `tick`), the colours |
+| `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
+| `help.json` | the panel's help for each control not in a settings table, by name |
+| `mcp.rs` | the MCP server: the socket, the protocol, the tools list (`mcp_tools.json`, with each table's text put in) |
+| `mcp/tools.rs` | `apply`: what each tool does |
+| `mcp/tests.rs`, `mcp/tests/` | the protocol's tests; the tools' by form |
+| `paint.rs`, `palette.rs` | colouring a form; the brick palette |
+| `brz.rs`, `store.rs`, `send.rs`, `gif.rs` | the game's prefab file, saved forms, reports and screenshots, GIFs |
+| `bricks.rs`, `tiles.rs`, `mesh.rs`, `material.rs`, `shaders/` | drawing: instanced bricks, tiles of ground, brick meshes, the shader (in its own files) |
+| `camera.rs`, `floor.rs`, `ruler.rs`, `window.rs` | the view |
+
+## Checklists
+
+**A Landscape setting.** One entry at the end of the table in
+`core/src/grass/settings.rs`: its doc, kind and range, save default, a new
+lawn's, label, help and MCP text. The save line, `Default`, `usual`,
+`clamped`, the help and the MCP sentence follow from it. Then:
+1. the code that uses it (`core/src/grass.rs`, `grass/land.rs`, ...);
+2. one line in `editor/src/panel/landscape.rs`, `slider(ui, &mut g.x, &T.x)` or `tick(...)`, where it belongs, with any hook beside it;
+3. if a line written before it should read as other than its default: `start` and `finish` of `impl Setting for Grass` in `core/src/report/fields.rs`;
+4. the save tests in `core/src/report/text.rs` (the `Grass { .. }` literals and the version line);
+5. `docs/features.md` (Landscape) and `docs/mcp.md` (the `grass` paragraph).
+
+**A setting of another form** (no table yet): the field, `Default` and
+`clamped` in the form's core module; its place in `values` in
+`core/src/report/fields.rs`; the control in `editor/src/panel/<form>.rs`;
+`help.json`; the setting's paragraph in `editor/src/mcp_tools.json`;
+`docs/features.md` and `docs/mcp.md`; the save tests in `report/text.rs`.
+
+**A plant kind.** A `Kind` variant and a row of `PLANTS` in
+`core/src/tree.rs` (the compiler and `tree`'s tests name what is missing);
+how it is grown, in `tree.rs` or a file of its family in `tree/`; its title
+and its setting labels in `editor/src/panel/plant.rs` (`plant_title` and
+the `match`es by kind); its help lines in `help.json` (`tree_*`, a line per
+kind); `docs/features.md`; a pinned print if it is planted by Randomize.
+
+**A form.** A `Form` variant and its facts in `core/src/spec.rs`, its builder,
+and its save word in `core/src/report/text.rs`; a `Menu` entry in
+`editor/src/state.rs` (each `match` on `Menu` is exhaustive, so the compiler
+lists the places), its start in `preset_settings`, its own work in
+`state/<form>.rs`; its controls in `panel/<form>.rs`, called from
+`panel::show`; its colours in `paint.rs`; the `form` list and its paragraph
+in `mcp_tools.json`; `docs/features.md`, `docs/mcp.md`.
+
+**An MCP tool.** An entry in `editor/src/mcp_tools.json` (with
+`readOnlyHint` if it changes nothing); its arm in `apply` in
+`editor/src/mcp/tools.rs`; a test in `editor/src/mcp/tests/`; a row in the
+tools table of `docs/mcp.md`.

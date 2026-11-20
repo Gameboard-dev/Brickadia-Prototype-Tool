@@ -125,6 +125,168 @@ panel line, help and MCP text, which a table can hold once. The prose of
 `features.md` and `mcp.md` is written for a reader and is not generated;
 a table can at most give its numbers a test.
 
+## Step 2: the long files split
+
+Moving code only, one commit per file, the tests passing after each.
+A function moved is made `pub(super)` where another file of the module
+calls it; nothing else changed.
+
+| Before | Lines | After | Lines |
+|---|---|---|---|
+| `editor/src/panel.rs` | 3,194 | `panel.rs` (show, shared helpers, colours) | 1,256 |
+| | | `panel/landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs` | 228, 542, 141, 77, 88, 86, 399 |
+| | | `panel/tests.rs` | 414 |
+| `editor/src/state.rs` | 8,339 | `state.rs` (State, Menu, starts, the rest) | 2,397 |
+| | | `state/landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs` (by form) | 571, 79, 90, 224 |
+| | | `state/build.rs`, `handles.rs`, `joins.rs`, `history.rs`, `search.rs` (by concern) | 498, 846, 327, 162, 185 |
+| | | `state/tests.rs` and `state/tests/landscape.rs`, `forms.rs`, `handles.rs`, `build.rs`, `joins.rs` | 482; 697, 611, 524, 409, 319 |
+| `editor/src/mcp.rs` | 2,696 | `mcp.rs` (server, protocol) | 674 |
+| | | `mcp/tools.rs` (`apply` and its helpers) | 810 |
+| | | `mcp/tests.rs` and `mcp/tests/landscape.rs`, `forms.rs` | 268; 112, 844 |
+
+`state.rs` stays over 1,500 lines: what is left is `State` itself (290
+lines), `new`, the starts of the forms that have no file of their own
+(furniture, maze, pillar, about 70 lines), and many small methods shared
+by every form. A further split (the paint and draw methods, `Menu`) is
+possible but not by form. The core's long files (`tree.rs`, `spec.rs`,
+`grass.rs`, `pattern.rs`) were not split this round.
+
+## Step 3: settings tables, the design and the Landscape pilot
+
+### What the macro takes
+
+`settings!` in [core/src/settings.rs](../../core/src/settings.rs) takes
+the struct's doc and attributes, its name, the name of its table type, the
+words for a new form's defaults in MCP's text, and one entry per setting,
+in the order of the save line:
+
+```rust
+/// How curvy its edge is, 0 for straight between the dots with square
+/// corners to 100 (see [`USUAL_CURVY`]).
+curvy: whole(0, 100) = 0, new USUAL_CURVY => {
+    label: "Curviness", unit: "%",
+    help: "How curvy the edge is: 0% straight between the dots with square corners; higher rounds the corners, the edge passing inside them, and past 30% the edge wobbles naturally, by the seed. The dots stay on the edge.",
+    mcp: "how curvy the edge is, straight between the points with square corners at 0, rounded towards the smooth curve the points pull towards by 30, which passes inside the corners, and wobbling up to 6 in and out past it, by the seed; get_workspace's `landscape_edge` gives where the edge is at each point",
+}
+```
+
+The kind is `whole(low, high)`, `flag`, `seed` or `word(Type, WORDS)`.
+`= 0` is the save default, what a line written before the setting reads
+as; `new USUAL_CURVY` is what the editor starts a new form with. A range
+that is not two constants names a function after `clamp`, which takes the
+table as read (`river, ..., clamp river_kept`). The facts in braces are
+the fields of `Field`; any left out are blank, and a setting with no
+control (`landscape`, `facing`, set by Randomize) has no label.
+
+### What it generates
+
+- the struct, with each entry's doc comment on its field;
+- `Default` (the save defaults) and `usual()` (a new form's);
+- `clamped()`, each whole number held to its range or by its `clamp`;
+- `visit`, the values in order for the save line's writer, reader and
+  error names (`report/fields.rs` calls it from `Setting::values`);
+- `line()`, the values as a save writes them;
+- `TABLE`, a `Field` per setting by name, and `FIELDS`, the same in order;
+- `mcp_text()`, MCP's sentence for each value: its name, range, the value
+  if not given and a new form's where it differs, then its own sentence.
+
+The editor draws a whole number with `panel::slider` and a tick with
+`panel::tick`, each taking the value and its `Field`; the panel's line
+for a setting is `slider(ui, &mut g.curvy, &T.curvy)`. The MCP server
+puts `Grass::mcp_text()` and the list of names into `mcp_tools.json` at
+`@grass_values@` and `@grass_names@` the first time the tools are listed.
+`help.json` no longer holds the 25 Landscape settings' help.
+
+### Hooks
+
+What a setting does beyond its control stays hand-written in
+`panel/landscape.rs`, beside the one-line control, and names the setting's
+`Field` for its help: the Style and Climate drop-downs (each sets other
+things when changed and has a note), River width (its note when a plated
+style raises it, through `note_line`, the one helper every fallback note
+now uses), Leaves can be walked through (re-softens the plants already
+set), and the controls shown only in some cases (`if g.island`,
+`if bladed`). In the save line, a value that a line written before it
+reads as other than its default is still `start` and `finish` of `impl
+Setting for Grass` (the three plant densities).
+
+### Why a macro and not a list walked at run time
+
+Each setting keeps its own field and type, so reading a save, clamping
+and drawing cost what the hand-written code cost; the `Field`s are
+`const` data. `macro_rules!` needs no dependency and no procedural macro
+crate. A table walked at run time would need the struct's fields behind
+a trait object or an accessor per field, which is the code the macro
+removes and slower besides.
+
+### What changed in the text
+
+The help is moved word for word from `help.json` into the table, and the
+panel's labels, ranges, units and scales are the ones the panel had (an
+egui `Slider` given `.logarithmic(false)` and `.suffix("")` is the slider
+given neither). The MCP text of `grass` changed in its arrangement, which
+the table makes uniform:
+
+1. One sentence per value, in the order of the save line, each starting
+   with its name, its range (`0 to 100`, `1 or 0`) and the value it has if
+   not given. Before, some were grouped (`thick and lean`, `river and
+   pond`, `bushes, flowers and fungi`, `foliage`, `landscape` and
+   `facing`) and some had no default stated.
+2. Every value now gives a new lawn's value where it differs, as `rough`,
+   `river`, `pond`, `depth` and `curvy` did: `cliffs` and `reeds` gain
+   "2 for a lawn the editor starts". Before, `reeds` said only "1 if not
+   given". (`State::usual_landscape` said MCP's lawn has neither unless
+   asked; the sentence says what the editor's has.)
+3. `facing` gains its range, -1 to 359; `seed`, `landscape`, `raised`,
+   `frozen`, `climate` and `style` gain their value if not given.
+4. The sentences on the brush's touches, on ground dug below the lawn's
+   level and on the stud grid, which sat between values, follow the list.
+
+Nothing in the text was dropped: each sentence of the old paragraph is in
+a value's `mcp`, or in the paragraph's fixed text in `mcp_tools.json`.
+
+### What adding a Landscape setting costs
+
+| Place | Before | After |
+|---|---|---|
+| field, doc, save default, new default, range | `grass.rs` (struct, `Default`, `clamped`) and `state.rs` (`usual_landscape`): 4 places | the table entry |
+| save line | `report/fields.rs` `values`: 1 line | the table entry (its order) |
+| panel label, range, unit, scale | `panel/landscape.rs`: 1 to 4 lines | `slider(ui, &mut g.x, &T.x)`: 1 line, plus any hook |
+| help | `help.json`: 1 entry | the table entry |
+| MCP | `mcp_tools.json`: the name in the list and 1 to 4 sentences; a hand-written place in `mcp/tools.rs` if read there | the table entry |
+| save tests | `report/text.rs`: 4 items | 4 items (unchanged) |
+| docs | `features.md`, `mcp.md` | `features.md`, `mcp.md` (unchanged) |
+| **files, places** | **8 files, 11 places** | **5 files, 6 places** (`grass/settings.rs`, `panel/landscape.rs`, `report/text.rs`, `features.md`, `mcp.md`) |
+
+A setting's facts (name, range, two defaults, label, help, MCP sentence)
+are now typed once, in about eight lines of one entry. The pilot moved
+the 25 Landscape entries out of `help.json`, the struct, `Default` and
+`clamped` out of `grass.rs` (110 lines), and the 27 lines of `values`;
+the table and the macro are 218 and 227 lines.
+
+### What resisted
+
+- **The save line's history.** What a line written before a setting reads
+  as is its save default when it is one value, but the three plant
+  densities read as the line's foliage value: that is still `start` and
+  `finish` in `report/fields.rs`, beside the doc that tells the line's
+  history. A table cannot hold "the value of another field".
+- **`features.md` and `mcp.md`.** They are prose for a reader, grouped by
+  what a player does and not by the save line; the table does not write
+  them. A test could check that each names every setting's label.
+- **The drop-downs.** Style shows only the styles offered, Climate every
+  climate, and each sets other things when changed; the table gives them
+  their label and help, and the rest stays a hook.
+- **What MCP does beyond the setting.** `add_form` and `update_form` in
+  `mcp/tools.rs` still repeat, inline, what the panel does when Climate,
+  Style, River width and Leaves change. That is behaviour, not a
+  setting's facts; the next step is to call the `State` methods from both
+  (extending.md, rule 8).
+- **The other forms.** Not converted, as agreed: the pilot is to be
+  reviewed first. The Plant's settings differ by kind (a count is a pine's
+  tiers and a palm's fronds), which needs a label and help per kind in its
+  table; the Furniture's by kind as well.
+
 ## The steps
 
 Each step leaves the editor's behaviour the same, and the tests prove it: the
