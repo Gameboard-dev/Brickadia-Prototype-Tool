@@ -183,7 +183,9 @@ core/src/
   sdf.rs          solids as distance functions
   shapes.rs       the nine brick shapes as corner masks
   orient.rs       corner mask -> the game's asset, orientation and size
-  spec.rs         a form's settings -> the right fitter -> bricks
+  spec.rs         a form's settings -> the right fitter -> bricks: Spec and build
+  spec/           form.rs (what each form is), solid.rs (the solid a form is), fitters.rs (which fitter,
+                  and the fit), faces.rs (patterns on a form's faces), grown.rs (plant and lawn models), tests.rs
   spec/cube.rs    the cube: a box with its sides on the lattice
   spec/error.rs   BuildError, why a form could not be built
   fit_volume.rs   cell by cell
@@ -193,7 +195,8 @@ core/src/
   fit_stack.rs    round tubes as pipes
   fit_lathe.rs    profiles spun about an axis
   fit_ribbon.rs   bands and tubes lifted out of their plane
-  pattern.rs      stepping stones and the tile patterns
+  pattern.rs      the tile patterns laid on a form; pattern/ settings.rs (the Mosaic's table), stones.rs,
+                  drawn.rs (bricks, cobblestone, planks), figured.rs (medallions, the rug), tests.rs
   tree.rs         plants: the kinds (PLANTS, a row each) and their trunks
   tree/           settings.rs (the table), model.rs (the solids, Grown, Model), pine.rs, palm.rs, broadleaf.rs,
                   garden.rs (bushes and flowers), lay.rs (along a line), and a file per family; tests.rs
@@ -212,7 +215,7 @@ core/src/
   surface.rs      the surface survey and section drawings
 editor/src/
   lib.rs          the frame loop: events, fit, draw
-  state.rs        the workspace: forms, their starts; state/ a file per form's own work and per concern (see plan/code-map.md)
+  state.rs        the workspace; state/ menu.rs (the menu, each form's start), a file per form's own work and per concern (see plan/code-map.md)
   panel.rs        the settings panel and its shared helpers; panel/ a file per form's controls
   help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
