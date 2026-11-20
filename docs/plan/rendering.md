@@ -276,6 +276,54 @@ come to a gigabyte (about 250,000 of them: a landscape some 4,000 cells
 across with caves through it), or if branch B chooses to draw the far
 field by casting rays.
 
+## Visible-face bits, shared by both branches
+
+Each brick instance given to the card carries six bits saying which faces
+of its box can be seen. A set bit means the face is drawn, and a clear bit
+means it is hidden.
+
+| bit | face of the box |
+|-----|-----------------|
+| 0 | low end of axis 0 (x), looking towards −x |
+| 1 | high end of axis 0, looking towards +x |
+| 2 | low end of axis 1 (y), looking towards −y |
+| 3 | high end of axis 1, looking towards +y |
+| 4 | low end of axis 2 (z, up in `core`): the underside |
+| 5 | high end of axis 2: the top |
+
+The axes are those of the brick's box on the lattice, as the vertex shader
+is given it (`brick_at` and `brick_size`, from `CellBrick::min` and `ext`),
+before the form's matrix turns it. They are not the axes of the piece's own
+turned frame: a wedge turned on its side still has bit 5 for the top of its
+box.
+
+A face is every triangle of the shape's mesh that lies in that side of the
+unit box and looks out of it. A slope, a curved side, and a part's face
+inside a composed piece belong to no side and are always drawn.
+
+A face is hidden only when opaque corner-mask bricks whose opposite faces
+lie in the same plane cover it wholly between them. A mask covers a side of
+its box when the four corners on that side are among the corners it holds
+(`brickloft_core::shapes::shape_info`). The inner corner holds seven
+corners though its mask names three. See-through bricks never hide a face
+and are never hidden. Special pieces never hide a face: rounds, poles,
+octagons, composed plates and studded pieces. Their own faces can be hidden
+by a covering neighbour, since a stud is a mark on the face and not raised
+geometry. A brick with no bit set is left out of the buffers.
+
+The OpenGL renderer carries the bits in the alpha of `brick_colour`, as a
+float from 0 to 63. A composed piece is drawn as several parts. A part's
+side that lies on its brick's side takes the brick's bit; any other side of
+the part is always drawn. The bits are worked out per tile when the tile is
+laid out, in `editor/src/faces.rs`, against the bricks of the tile and of
+the tiles beside it.
+
+In the OpenGL renderer they are off unless `BRICKLOFT_FACE_BITS=1`: the
+vertex shader still works every corner of a collapsed face, so they save
+only the bricks they leave out, and working them out on the window's
+thread made brushing slower (docs/performance.md, "Branch A, fewer
+triangles"). `faces::bits` and `faces::Index` are what a renderer calls.
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the

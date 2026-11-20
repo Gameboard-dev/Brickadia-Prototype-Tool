@@ -1628,6 +1628,143 @@ A dig deeper than any before still lowers the foot of the whole lawn and
 lays every tile, as it always has. The editor then gives every brick its
 colour again (step 0: 160 to 240 ms for this lawn), which is the editor's.
 
+### Branch A, step 1: only the work a change asks for
+
+Measured on 2026-11-20 as step 0 was (release, hidden, 1920 by 1080,
+`BRICKLOFT_FRAME_TIMES`), with the step 0 scripts. What changed:
+
+- The form being edited is kept by tile as it was built, before it is
+  coloured (`tiles::Parts`), and only the tiles whose built bricks
+  changed are coloured (`state::Painter`, `State::own_painter`); all of
+  them where the paint changed. A brick's colour goes by the brick, its
+  shade and the paint alone, so a tile coloured alone is coloured as it
+  would be with the whole (the test
+  `colouring_a_tile_at_a_time_is_colouring_the_whole`).
+- The tiles are compared as the bricks come, and a tile is copied only
+  from its first brick that differs: taking the lawn of 130,000 bricks
+  (`how_long_taking_a_lawn_is`) went from 2.0 ms to 0.8.
+- A form that grows keeps its tiles' side up to twice the most tiles, so
+  a touch that grows a lawn past a tile's edge no longer makes every tile
+  new.
+- The coloured tiles are given to the card 6 ms' worth a frame
+  (`OWN_FILL_MS`), not all in one frame.
+- `State::painted` colours only the forms whose set is made again, and
+  puts each brick straight into a list sized for them all, with no list
+  of its own for each brick.
+- How far a lawn grew and where its edge is are asked of the ground the
+  build kept (`brickloft_core::grass::Model::kept_ground`), and the lawn
+  is no longer laid out again for them.
+- What a join leaves of the bricks it cut is coloured and joined up on
+  the join's own thread (`loose_joined`), not in the frame the join
+  arrives in. (A form of more than 256 colours had its 257th colour
+  drawn in its first; fixed on the way.)
+
+| Scene | Before: brushing median / 1% | After | Before: touch to screen median | After | Before: the large change's frame | After |
+|---|---|---|---|---|---|---|
+| Blades, 600 by 480 | 8.0 / 143 | 7.9 / 29 | 138 | 67 | | |
+| Blades, 1000 by 800 | 21.4 / 523 | 19.0 / 22 | 1,097 | 491 | 400 to 500 ms a touch | 60 to 180 ms where a build changes most tiles |
+| Smooth union, sphere r 150 in oak 3x | | | | | 690 to 850 ms, the join arriving | 85 to 105 ms |
+
+Still and flying are unchanged, as they should be: step 1 changes no
+drawing.
+
+What is left, and why:
+
+- **The lawn's build itself got slower** after step 0, in the core: on
+  2026-11-20, after the water13 merge, a touch that digs a large lawn
+  deep is a build of 2 to 5 s for the Blades lawn 600 by 480 and 18 to 21
+  s for the one 1000 by 800 (step 0: 0.14 to 0.66 s), and such a touch
+  changes the bricks of most tiles (26 to 36 of 36 to 44 tiles), so the
+  touch to screen's "most" is the build's. It is not in this branch.
+- A build that changes most tiles of the lawn 1000 by 800 still costs one
+  frame 60 to 180 ms: sorting it into tiles 27 to 47 ms, colouring 19 to
+  31, taking the build 11, and up to 108 in Other, not yet found.
+- The union's join arriving costs 85 to 105 ms: colouring the joined
+  pieces 24 to 34 ms, and the other forms' sets through three-d's
+  `InstancedMesh`, 13 to 18 ms making them and 37 to 47 filling them,
+  which step 5 of the plan removes.
+
+### Branch A, fewer triangles: indexed shapes, cubes of 24 corners, face bits
+
+Measured on 2026-11-20 as step 0 was (release, hidden, 1920 by 1080,
+`BRICKLOFT_FRAME_TIMES`, paced), with step 0's scripts, from
+`brickloft-notes/opt-gl23/`. Other agents built and ran editors on the
+same machine during the runs, so single figures can be off: the first
+"before" run of the Blades lawn 1000 by 800 gave the card 34.7 ms, and
+the same exe run again 14.9, as step 0 found. The "before" below is the
+second run where there are two. Three changes, measured one at a time:
+
+- **Indexed** (`bricks::indexed`): each shape of the edited form drawn by
+  index, each corner once. A cube was 72 corners, one for each corner of
+  its 24 triangles, and is 30.
+- **Face bits** (`faces.rs`): six bits a brick for the faces no opaque
+  neighbour covers wholly, worked out per tile against its tile and the
+  tiles beside it. The vertex shader collapses the others, and a brick
+  with none showing is left out. Format in
+  [plan/rendering.md](plan/rendering.md#visible-face-bits-shared-by-both-branches).
+- **Cubes of 24 corners** (`bricks::quads`): a cube's face is two
+  triangles of its four corners, not four triangles from its middle, and
+  `brick.frag` works out the face's rim from where across it the pixel
+  is. The card's vertex work goes by corners, not triangles (the Vulkan
+  branch's spike found the same, plan/rendering.md, "What the spike
+  found"). This build also draws every other form through `bricks.rs`
+  (step 4, below), which changes only the scenes of more than one form.
+
+| Scene | Before: still / flying | Indexed | Indexed + face bits | Cubes of 24 corners, bits off | Before: brushing / touch | Indexed | + face bits | Cubes of 24 |
+|---|---|---|---|---|---|---|---|---|
+| Oak, 6 times its size | 5.9 / 6.6 (card 5.9) | 5.7 / 5.1 | 8.1 / 7.3 | 7.3 / 8.2 | | | | |
+| Pine, 6 times its size | 7.7 / 3.2 | 2.4 / 3.0 | 2.6 / 1.9 | 2.6 / 2.4 | | | | |
+| Blades, 1000 by 800 | 14.9 / 15.0 | 11.1 / 11.1 | 8.4 / 8.4 | **7.0 / 7.1** | 21.6 / 132 ms 1%, touch 1,175 median | 15.3 / 144, 493 | 13.8 / 428 | 10.7 / 89, 2,693 |
+| Blades, 600 by 480 | 6.6 / 6.6 | 5.1 / 5.1 | 5.8 / 6.1 | 4.7 / 5.0 | 21.1 / 114, 306 | 7.1 / 42, 230 | 11.5 / 247, 464 | 6.2 / 37, 191 |
+| Smooth union, sphere r 150 in oak 3x | 4.4 / 4.6 | 3.7 / 3.1 | 5.0 / 4.8 | 3.7 / 4.1 | | | | |
+| Lawn 300 by 240 | 4.4 / 4.4 | | | 1.6 / 1.6 | 7.1 / 67, 84 | | | 5.6 / 49, 45 |
+| Oak 6x on Blades 1000 by 800 | 20.2 / 20.1 | | | **9.2 / 9.9** | | | | |
+
+Frames are the median of max(processor, card) in ms; brushing is median
+/ slowest 1%, then the touch to screen's median in ms. The large lawn's
+touch to screen is the core's build, 2 to 5 s for a deep dig (see
+"Branch A, step 1"), and varies run to run with what else ran.
+
+What it says:
+
+- **Indexing saves most**: the large lawn's card from 14.9 ms to 11.1,
+  the oak on the lawn from 20 to 9 with the cubes of 24 corners. The
+  lawn is 7.0 ms now, the oak on it 9.2: both inside a frame with room.
+- **The face bits hide 52% of the lawn's faces and 45% of the oak's,
+  and leave out 6 to 8% of bricks** (`faces::tests::how_long_the_bits_take`),
+  and took the large lawn's card from 11.1 ms to 8.4. But the vertex
+  shader still works every corner of a collapsed face, so the gain is
+  what the bricks left out save, and the oak gained nothing. They cost
+  the processor at each change: some 3 ms a tile of 16,000 bricks to
+  index and 4 to 10 to work out, on the window's thread with the
+  machine shared, and as much again for the tiles beside it, and brushing's
+  slowest 1% went from 143 ms to 428 on the large lawn. So they are off
+  (`BRICKLOFT_FACE_BITS=1` turns them on) until they are worked out on
+  another thread. The Vulkan branch's mesh shaders read the same bits,
+  and there they pay: a face that is hidden is never emitted.
+- **The pictures are the same** to within 0.1 to 0.5% of their pixels
+  by more than 8 levels of 255 (the cubes' edge lines round a little
+  differently), and to within 0.01 to 0.09% with the face bits on:
+  `brickloft-notes/opt-gl23/{before,faces,after}-SCENE-VIEW.png`.
+
+### Branch A, step 4: every form through the fast path
+
+The other forms' solid bricks are drawn as the edited form's are: a
+`bricks::Bricks` for each form, its grid's turn and its place one matrix,
+its bricks kept by tile (`tiles::Tiles`) so that a change gives the card
+only the tiles it changed, and studs drawn by the shader. They were
+three-d's `InstancedMesh`, one for each shape holding every form's bricks
+with a matrix each. A click on one says its form by its set (`Owner`).
+
+| Scene | Before | After |
+|---|---|---|
+| Oak 6x on Blades 1000 by 800, still / flying (lawn another form) | 20.2 / 20.1 | 9.2 / 9.9 |
+| Union r 150, the frame the join arrives: filling the other forms | 37 to 47 ms (step 1) | 23 ms |
+
+Not done: the bricks seen through (water, glass, a form taken away) are
+still three-d's `InstancedMesh`, which sorts every instance again at
+every move of the camera (17.7 ms a frame for 150,000).
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

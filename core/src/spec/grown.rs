@@ -103,6 +103,21 @@ pub fn lawn(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Model>> {
     Some(crate::grass::Model::new(&spec.grass, foot, height, spec.radius, &lay, spec.max_ext, Threads::available()))
 }
 
+/// The ground of the lawn a spec describes, as its last build left it
+/// (see [`crate::grass::Model::kept_ground`]): `None` if it is not kept,
+/// or is no patch of grass. Asked of a lawn just built, it is that build's
+/// ground, which [`lawn`] lays the whole lawn out again for where the lawn
+/// is too large to keep whole.
+pub fn kept_lawn_ground(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Ground>> {
+    if spec.form != Form::Landscape {
+        return None;
+    }
+    let spec = spec.snapped();
+    let foot = *spec.points.first()?;
+    let (lay, _) = tree_lay(&spec, foot).ok()?;
+    crate::grass::Model::kept_ground(&spec.grass, foot, spec.radius, &lay)
+}
+
 /// The ground under the lawn a spec describes, without its bricks: how
 /// high each cell of it is, how it slopes, and where water stands and
 /// runs (see [`crate::grass::Ground`]). `None` for a spec that is no

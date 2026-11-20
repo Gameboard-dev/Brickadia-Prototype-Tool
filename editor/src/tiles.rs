@@ -85,7 +85,15 @@ impl Tiles {
     /// The side of a tile for a form of `bricks` bricks whose lowest
     /// corners are in the cells from `lo` to before `hi`: the least that
     /// divides it into no more tiles than its bricks earn it (see [`EACH`]).
-    fn side_for(lo: [i32; 2], hi: [i32; 2], bricks: usize) -> i32 {
+    ///
+    /// Or the side held, `was`, where it is half that and divides the form
+    /// into no more than twice as many tiles: a form that has grown keeps
+    /// its tiles a while longer. (A form that has shrunk takes the larger
+    /// side at once, which it then keeps if it grows again.) A side that
+    /// changes makes every tile another tile, all given to the card again:
+    /// a touch that grew the Blades lawn 1000 by 800 past a tile's edge
+    /// filled every brick of it again, 50 to 95 ms in that frame.
+    fn side_for(lo: [i32; 2], hi: [i32; 2], bricks: usize, was: i32) -> i32 {
         let most = (bricks / EACH).clamp(1, MOST);
         if most == 1 {
             return WHOLE;
@@ -96,6 +104,9 @@ impl Tiles {
         while count(side) > most && count(side) > 4 {
             side *= 2;
         }
+        if was != WHOLE && was == side / 2 && count(was) <= 2 * most {
+            return was;
+        }
         side
     }
 
@@ -105,50 +116,7 @@ impl Tiles {
     /// taken for another build, which costs a tile's bricks given to the
     /// card once more and nothing else.
     pub fn take(&mut self, bricks: impl Iterator<Item = Drawn> + Clone) -> Changed {
-        // (once through them for how many there are and how far they reach, which the tiles' size goes by)
-        let (mut count, mut lo, mut hi) = (0, [i32::MAX; 2], [i32::MIN; 2]);
-        for (b, ..) in bricks.clone() {
-            count += 1;
-            (lo, hi) = ([lo[0].min(b.min[0]), lo[1].min(b.min[1])], [hi[0].max(b.min[0] + 1), hi[1].max(b.min[1] + 1)]);
-        }
-        let side = Tiles::side_for(lo, hi, count);
-        let mut changed = Changed::default();
-        if side != self.side {
-            // (tiles of another size are other tiles: all that were held are gone)
-            changed.gone = std::mem::take(&mut self.held).into_keys().collect();
-            self.side = side;
-        }
-        // Each brick to its tile. A build lays its bricks a tile at a
-        // time, so the next brick is nearly always of the tile the last
-        // was: that tile is kept in hand, and the table of tiles is
-        // looked in only when the tile changes. Looked in for every
-        // brick, taking a lawn of 130,000 bricks was 6 to 7 ms, and so
-        // it is 3.5 (`how_long_taking_a_lawn_is`, below).
-        let mut now: BTreeMap<Key, Vec<Drawn>> = BTreeMap::new();
-        let mut hand: Option<(Key, Vec<Drawn>)> = None;
-        for drawn in bricks {
-            let key = if side == WHOLE { [0, 0] } else { [drawn.0.min[0].div_euclid(side), drawn.0.min[1].div_euclid(side)] };
-            match &mut hand {
-                Some((held, tile)) if *held == key => tile.push(drawn),
-                _ => {
-                    // (A tile new to this taking is given the room it filled the last time, which is near what it will fill now: grown as its bricks came, taking 130,000 bricks was 2.5 ms, and so it is 2.0.)
-                    let room = || Vec::with_capacity(self.held.get(&key).map_or(0, |was| was.len() + was.len() / 16));
-                    if let Some((held, tile)) = hand.replace((key, now.remove(&key).unwrap_or_else(room))) {
-                        now.insert(held, tile);
-                    }
-                    hand.as_mut().unwrap().1.push(drawn);
-                }
-            }
-        }
-        if let Some((held, tile)) = hand {
-            now.insert(held, tile);
-        }
-        changed.gone.extend(self.held.keys().filter(|key| !now.contains_key(*key)).copied());
-        changed.now = now.iter().filter(|(key, bricks)| self.held.get(*key) != Some(*bricks)).map(|(key, _)| *key).collect();
-        // (a tile gone and come again in one go, as when the size changed, is one that is new)
-        changed.gone.retain(|key| !changed.now.contains(key));
-        self.held = now;
-        changed
+        sort(&mut self.side, &mut self.held, bricks, |drawn| [drawn.0.min[0], drawn.0.min[1]], false)
     }
 
     /// The bricks held for a tile.
@@ -156,10 +124,156 @@ impl Tiles {
         self.held.get(key).map_or(&[], |bricks| bricks)
     }
 
+    /// The tiles held.
+    pub fn keys(&self) -> impl Iterator<Item = &Key> {
+        self.held.keys()
+    }
+
     /// How many bricks are held in all.
     pub fn count(&self) -> usize {
         self.held.values().map(|bricks| bricks.len()).sum()
     }
+}
+
+/// One brick of the form being edited as it was built, as [`Parts`]
+/// keeps it: the brick, and its shade of the form's pattern (0 where it
+/// has none).
+pub type Part = (CellBrick, u8);
+
+/// The bricks of the form being edited as they were built, before they
+/// are coloured, kept by tile as [`Tiles`] keeps them coloured.
+///
+/// [`Tiles`] colours every brick of the form, and then finds the tiles
+/// whose coloured bricks changed: on the Blades lawn 1000 by 800, 1.57
+/// million bricks, a touch of the brush spent 160 to 240 ms colouring and
+/// 42 ms sorting into tiles to find the four tiles it had changed (step 0
+/// in docs/performance.md). A brick's colour is a matter of the brick, its
+/// shade and how the form is painted, and of nothing else of the build
+/// (`state::Painter`), so the tiles are found from the bricks as built,
+/// and only those found changed are coloured, where the painting is the
+/// same; all of them where it is not.
+///
+/// The other way was to have the build say which tiles it changed: a lawn
+/// knows (`brickloft_core::grass::kept`), but no other form does, and a
+/// lawn too large to keep lays every tile again. Comparing the bricks
+/// costs a copy of each and a comparison, 10 to 20 ms for the lawn above.
+#[derive(Default)]
+pub struct Parts {
+    side: i32,
+    held: BTreeMap<Key, Vec<Part>>,
+}
+
+impl Parts {
+    /// Take the form's bricks as built, with their shades (as many as the
+    /// bricks, or none), and say which tiles differ from what was held;
+    /// with `fresh`, every tile there is now, whether it differs or not,
+    /// since it is to be coloured again.
+    pub fn take(&mut self, bricks: &[CellBrick], shades: &[u8], fresh: bool) -> Changed {
+        let shade = |n: usize| shades.get(n).copied().unwrap_or(0);
+        sort(&mut self.side, &mut self.held, bricks.iter().enumerate().map(|(n, b)| (*b, shade(n))), |part| [part.0.min[0], part.0.min[1]], fresh)
+    }
+
+    /// The bricks held for a tile.
+    pub fn of(&self, key: &Key) -> &[Part] {
+        self.held.get(key).map_or(&[], |bricks| bricks)
+    }
+
+    /// The tiles held.
+    pub fn keys(&self) -> impl Iterator<Item = &Key> {
+        self.held.keys()
+    }
+}
+
+/// Sort `items` into tiles of the side their number and reach earns them,
+/// in place of those `held`, and say which tiles differ from what was held
+/// (every tile there is now, with `fresh`). `corner` is the cell an item's
+/// lowest corner is in, which its tile goes by. `side` is the side of the
+/// tiles held.
+fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<T>>, items: impl Iterator<Item = T> + Clone, corner: impl Fn(&T) -> [i32; 2], fresh: bool) -> Changed {
+    // (once through them for how many there are and how far they reach, which the tiles' size goes by)
+    let (mut count, mut lo, mut hi) = (0, [i32::MAX; 2], [i32::MIN; 2]);
+    for item in items.clone() {
+        let at = corner(&item);
+        count += 1;
+        (lo, hi) = ([lo[0].min(at[0]), lo[1].min(at[1])], [hi[0].max(at[0] + 1), hi[1].max(at[1] + 1)]);
+    }
+    let side = Tiles::side_for(lo, hi, count, *side_held);
+    let mut changed = Changed::default();
+    if side != *side_held {
+        // (tiles of another size are other tiles: all that were held are gone)
+        changed.gone = std::mem::take(held).into_keys().collect();
+        *side_held = side;
+    }
+    // Each item to its tile, compared as it comes with the item the tile
+    // held in its place. A tile is copied out only from its first item
+    // that differs, so a tile that is as it was is the list it was, kept,
+    // and a large form a touch changed in a few tiles is read once and
+    // written in those few. Copied whole and compared after, taking the
+    // lawn of 130,000 bricks below was 2.0 ms, and so it is 0.8
+    // (`how_long_taking_a_lawn_is`); the 1.77 million of the Blades lawn
+    // 1000 by 800 took 25 to 34 ms a touch.
+    //
+    // A build lays its bricks a tile at a time, so the next item is
+    // nearly always of the tile the last was: that tile is kept in hand,
+    // and the table of tiles is looked in only when the tile changes.
+    // Looked in for every brick, taking a lawn of 130,000 bricks was 6 to
+    // 7 ms, and so it is 3.5 (`how_long_taking_a_lawn_is`, below).
+    enum Fill<T> {
+        /// as many items as these have been the tile's own, in order
+        Same(usize),
+        New(Vec<T>),
+    }
+    let empty: &[T] = &[];
+    let mut now: BTreeMap<Key, Fill<T>> = BTreeMap::new();
+    let mut hand: Option<(Key, Fill<T>, &[T])> = None;
+    for item in items {
+        let key = if side == WHOLE { [0, 0] } else { corner(&item).map(|c| c.div_euclid(side)) };
+        if hand.as_ref().is_none_or(|(at, ..)| *at != key) {
+            let was = held.get(&key).map_or(empty, |was| was.as_slice());
+            if let Some((at, fill, _)) = hand.replace((key, now.remove(&key).unwrap_or(Fill::Same(0)), was)) {
+                now.insert(at, fill);
+            }
+        }
+        let (_, fill, was) = hand.as_mut().unwrap();
+        match fill {
+            Fill::Same(n) if was.get(*n) == Some(&item) => *n += 1,
+            Fill::Same(n) => {
+                // (Given the room the tile filled the last time, which is near what it will fill now: grown as its bricks came, taking 130,000 bricks was 2.5 ms, and so it is 2.0.)
+                let mut tile = Vec::with_capacity(was.len() + was.len() / 16);
+                tile.extend_from_slice(&was[..*n]);
+                tile.push(item);
+                *fill = Fill::New(tile);
+            }
+            Fill::New(tile) => tile.push(item),
+        }
+    }
+    if let Some((at, fill, _)) = hand {
+        now.insert(at, fill);
+    }
+    changed.gone.extend(held.keys().filter(|key| !now.contains_key(*key)).copied());
+    let mut kept = BTreeMap::new();
+    for (key, fill) in now {
+        let tile = match fill {
+            Fill::Same(n) => {
+                let mut was = held.remove(&key).unwrap_or_default();
+                // (a tile that ended early has lost its last items: changed)
+                if n < was.len() || fresh {
+                    changed.now.push(key);
+                }
+                was.truncate(n);
+                was
+            }
+            Fill::New(tile) => {
+                changed.now.push(key);
+                tile
+            }
+        };
+        kept.insert(key, tile);
+    }
+    // (a tile gone and come again in one go, as when the size changed, is one that is new)
+    changed.gone.retain(|key| !changed.now.contains(key));
+    *held = kept;
+    changed
 }
 
 #[cfg(test)]
@@ -247,6 +361,62 @@ mod tests {
         assert!(!changed.now.is_empty() && changed.gone.is_empty());
         // (a touch 40 across with a blade's reach round it lies in four tiles at most, of the lawn's six or more)
         assert!(changed.now.len() <= 4 && given * 10 <= after.len() * 7, "{} of {} tiles changed: {given} of {} bricks to give the card again", changed.now.len(), all.now.len(), after.len());
+    }
+
+    /// Parts taken one build after another are the parts each build
+    /// sorted into tiles afresh, of the side held: each tile holds every
+    /// brick whose corner is in it, in the build's order, and nothing
+    /// else. Changed are the tiles whose bricks differ from what they held,
+    /// and no others; gone, those that held bricks and hold none.
+    #[test]
+    fn parts_taken_one_build_after_another_are_the_parts_sorted_afresh() {
+        let built = |touches: &[(f64, f64)]| -> (Vec<CellBrick>, Vec<u8>) {
+            let drawn = lawn(touches);
+            (drawn.iter().map(|d| d.0).collect(), drawn.iter().map(|d| d.1[0]).collect())
+        };
+        let mut parts = Parts::default();
+        let mut were: BTreeMap<Key, Vec<Part>> = BTreeMap::new();
+        let builds = [vec![(-150.5, 40.5)], vec![(-150.5, 40.5), (90.5, -60.5)], vec![(-150.5, 40.5), (90.5, -60.5)], vec![(90.5, -60.5)], vec![(90.5, -60.5), (-60.5, -30.5), (150.5, 50.5)]];
+        for (n, touches) in builds.iter().enumerate() {
+            let (bricks, shades) = built(touches);
+            let changed = parts.take(&bricks, &shades, false);
+            let side = parts.side;
+            let mut afresh: BTreeMap<Key, Vec<Part>> = BTreeMap::new();
+            for (b, shade) in bricks.iter().zip(&shades) {
+                afresh.entry([b.min[0].div_euclid(side), b.min[1].div_euclid(side)]).or_default().push((*b, *shade));
+            }
+            assert!(parts.held == afresh, "build {n}: not the parts sorted afresh");
+            let differ: Vec<Key> = afresh.iter().filter(|(key, tile)| were.get(*key) != Some(*tile)).map(|(key, _)| *key).collect();
+            let gone: Vec<Key> = were.keys().filter(|key| !afresh.contains_key(*key)).copied().collect();
+            assert_eq!((&changed.now, &changed.gone), (&differ, &gone), "build {n}");
+            // (the same build again changes nothing; the first touch's lawn, taken back, a few tiles)
+            assert!(n != 2 || differ.is_empty());
+            assert!(n != 3 || (1..=4).contains(&differ.len()), "{} tiles", differ.len());
+            were = afresh;
+        }
+        // fresh, every tile is said to have changed, and what is held is the same
+        let (bricks, shades) = built(&builds[4]);
+        let changed = parts.take(&bricks, &shades, true);
+        assert!(changed.now.len() == were.len() && changed.gone.is_empty() && parts.held == were);
+    }
+
+    /// A form grown past what its tiles' side divides into the most tiles
+    /// keeps that side, up to twice as many tiles: a side changed is every
+    /// tile given to the card again.
+    #[test]
+    fn a_form_grown_a_little_keeps_its_tiles() {
+        let mut tiles = Tiles::default();
+        let field_of = |across: i32, along: i32, each: i32| -> Vec<Drawn> { (0..along * LEAST).flat_map(|y| (0..across * LEAST).flat_map(move |x| (0..each).map(move |z| (CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, z], ext: [1; 3] }, [1, 2, 3], [false; 3])))).collect() };
+        // 8 by 8 tiles of the least side, with the bricks for the most and no more
+        let each = (MOST as i32 * EACH as i32 + 64 * LEAST * LEAST - 1) / (64 * LEAST * LEAST);
+        tiles.take(field_of(8, 8, each).into_iter());
+        assert_eq!((tiles.side, tiles.keys().count()), (LEAST, 64));
+        // a row of tiles more is more than the most, and is kept at the least side
+        let grown = field_of(8, 9, each);
+        let changed = tiles.take(grown.iter().copied());
+        assert_eq!((tiles.side, changed.now.len(), changed.gone.len()), (LEAST, 8, 0));
+        // fresh, the same bricks would be tiles twice the side
+        assert_eq!(Tiles::default().take(grown.iter().copied()).now.len(), 4 * 5);
     }
 
     /// Not a test: how long taking a large lawn's bricks is. Run by name with `--release -- --ignored --nocapture`.
