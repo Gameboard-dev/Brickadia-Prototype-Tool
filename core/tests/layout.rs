@@ -19,10 +19,8 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
 /// The files over 1,500 lines on 2026-11-20, each held to a ceiling a
 /// little above its size then (rule 10): one that grows past its ceiling
 /// is split by form or concern, and taken off this list when it is.
-const LONG: [(&str, usize); 8] = [
-    ("core/src/spec.rs", 4500),
+const LONG: [(&str, usize); 6] = [
     ("core/src/grass.rs", 2500),
-    ("core/src/pattern.rs", 2800),
     ("core/src/grass/tests.rs", 2400),
     ("core/src/glass.rs", 2100),
     ("core/src/fit_planar.rs", 1800),

@@ -1,0 +1,190 @@
+//! The Plant's and the Landscape's models from a spec: a plant's line,
+//! the touches of the brush, the lawn and its ground, a landscape's area
+//! (moved out of `spec.rs` by concern, 2026-11-20).
+
+use super::*;
+
+/// Where a hedge, a stand of reeds or a patch of grass lies (see
+/// [`crate::tree::Lay`]), from its foot, and the same line in space for
+/// drawing and for points to take hold of.
+///
+/// With two points or more the line is the smooth curve through them, as
+/// a spline's is, closed if the form is. Grass's added points are the
+/// touches of a brush on its ground (see [`crate::tree::Sculpt`]) and
+/// leave its line alone: each is where it touched, and in place of how far
+/// it was pulled, its range, whether it flattens (anything but 0), and its
+/// amount. (A hedge or reeds were once bent further by points added to
+/// their line. Added points were removed from every form but a lawn's
+/// ground, because they gave bad results everywhere else.)
+///
+/// With one point it is straight along x, `stretch.x` times its radius
+/// (half its thickness) each way: what a hedge was before it had a line, and what
+/// MCP still asks for by giving a hedge or reeds one point. A length tied
+/// to the thickness lengthens a hedge as it is widened: a hedge 240 long
+/// made 160 thick was 1,600 long and three quarters of a million bricks,
+/// each change of the slider back took seconds, and past a point the build
+/// was refused and the giant stood. So a line has a length of its own,
+/// which the thickness does not touch.
+pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), BuildError> {
+    use crate::tree::{Kind, Lay, Tree};
+    let level = |p: DVec3| DVec3::new(p.x, p.y, foot.z);
+    let grass = spec.form == Form::Landscape;
+    if !grass && !Tree::lies_along(spec.tree.kind) {
+        // (a cherry's `closed`, which a tree has no other use for, is whether its fallen petals lie under it)
+        return Ok((Lay { closed: spec.tree.kind == Kind::Cherry && spec.closed, ..Lay::default() }, Vec::new()));
+    }
+    let path: Vec<DVec3> = if spec.points.len() < 2 {
+        let long = spec.radius * spec.stretch.x.clamp(1.0, MAX_SPAN);
+        vec![foot - DVec3::X * long, foot + DVec3::X * long]
+    } else {
+        let through: Vec<DVec3> = spec.points.iter().map(|p| level(*p)).collect();
+        let closed = spec.closed && through.len() > 2;
+        // (`protrude`, which a plant has no other use for: straight from point to point, with a corner at each)
+        if spec.protrude { through } else { catmull_rom(&through, closed)? }
+    };
+    let closed = spec.closed && spec.points.len() > 2;
+    // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
+    let lay = if grass {
+        let lawn = spec.grass.clamped();
+        // (the smooth curve the dots pull towards, which Curviness rounds a landscape's outline to, see `rounded`; its straight outline is `path`)
+        let curve: Vec<DVec3> = if spec.protrude && spec.closed && spec.points.len() > 2 && lawn.curvy > 0 { rounded(&spec.points.iter().map(|p| level(*p) - foot).collect::<Vec<_>>()) } else { Vec::new() };
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| lawn.protrude as f64 / 100.0), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE, depth: Some(lawn.depth as f64) }
+    } else {
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
+    };
+    Ok((lay, path))
+}
+
+/// What a touch of a brush on grass has in the middle number of its
+/// added point: this if it flattens, [`SHARP`] more if its edge is sharp
+/// (see [`crate::tree::Sculpt`]). A touch saved before there were sharp
+/// edges has this or 0, and is what it was.
+pub const FLATTENS: f64 = 16.0;
+/// See [`FLATTENS`].
+pub const SHARP: f64 = 32.0;
+
+/// The touches on a patch of grass's ground, as its added points have them.
+pub(super) fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
+    // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did)
+    spec.pulls.iter().map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y % SHARP != 0.0, sharp: by.y >= SHARP, amount: by.z }).collect()
+}
+
+/// The plant a spec describes, as the solid its bricks were fitted to:
+/// for whoever needs to know which part of it a brick is (see
+/// `tree::Model::shade`). `None` for a spec that is no plant, or one
+/// built at a brick size other than 1, whose bricks are not where this
+/// solid is.
+pub fn plant(spec: &Spec) -> Option<std::sync::Arc<crate::tree::Model>> {
+    let spec = spec.snapped();
+    // (nor a plant in a pot, which is laid out as furniture is: see `solid_as_made`)
+    if spec.form != Form::Tree || spec.grain > 1 || spec.tree.kind.plant().category == crate::tree::Category::Potted {
+        return None;
+    }
+    let foot = *spec.points.first()?;
+    let (lay, _) = tree_lay(&spec, foot).ok()?;
+    let height = spec.rise.unwrap_or(crate::tree::Tree::usual_size(spec.tree.kind).0);
+    Some(std::sync::Arc::new(crate::tree::Model::laid(&spec.tree, foot, height, spec.radius, &lay)))
+}
+
+/// The lawn a spec describes, as it was laid out: its bricks, which part
+/// each is, and the ground under them (see [`crate::grass`]). `None` for
+/// a spec that is no patch of grass.
+///
+/// As [`plant`] is for the other plants, and for the same askers: what a
+/// brick of a lawn is made of in the game's file goes by its part.
+pub fn lawn(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Model>> {
+    if spec.form != Form::Landscape {
+        return None;
+    }
+    let spec = spec.snapped();
+    let foot = *spec.points.first()?;
+    let (lay, _) = tree_lay(&spec, foot).ok()?;
+    let height = spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0);
+    Some(crate::grass::Model::new(&spec.grass, foot, height, spec.radius, &lay, spec.max_ext, Threads::available()))
+}
+
+/// The ground under the lawn a spec describes, without its bricks: how
+/// high each cell of it is, how it slopes, and where water stands and
+/// runs (see [`crate::grass::Ground`]). `None` for a spec that is no
+/// patch of grass. A millisecond or two, where the bricks are several.
+pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
+    if spec.form != Form::Landscape {
+        return None;
+    }
+    let spec = spec.snapped();
+    let foot = *spec.points.first()?;
+    let (lay, _) = tree_lay(&spec, foot).ok()?;
+    // (held to the room its build is: the ground keeps a cell for every
+    // cell it covers, and the reach a lawn may ask for (`MAX_SPAN`) is a
+    // ground of billions of them, which Randomize asked for before any
+    // build could refuse it)
+    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius, spec.most_cells).ok()?;
+    Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
+}
+
+/// The smooth closed curve a landscape's dots pull towards: the uniform
+/// cubic B-spline of the outline, eight places to a side. It rounds each
+/// corner off inside the outline, and passes near the dots without going
+/// through them, which is what rounding a corner is; the Catmull-Rom curve
+/// the spline form uses passes through every dot and bulges out between
+/// them, keeping every corner and adding to it.
+/// <https://en.wikipedia.org/wiki/B-spline#Cubic_B-Splines>
+pub(super) fn rounded(dots: &[DVec3]) -> Vec<DVec3> {
+    let n = dots.len();
+    (0..n)
+        .flat_map(|i| {
+            let [a, b, c, d] = [dots[(i + n - 1) % n], dots[i], dots[(i + 1) % n], dots[(i + 2) % n]];
+            (0..8).map(move |k| {
+                let t = k as f64 / 8.0;
+                let (t2, t3) = (t * t, t * t * t);
+                (a * (1.0 - t).powi(3) + b * (3.0 * t3 - 6.0 * t2 + 4.0) + c * (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) + d * t3) / 6.0
+            })
+        })
+        .collect()
+}
+
+/// A Landscape spec as an area inside its dots, as every landscape is
+/// since 2026-11-19 (the user: "a landscape is always an area, never a
+/// strip along a line"): one saved before, a strip reaching `radius` to
+/// each side of a line or an outline reaching `radius` past its dots, has
+/// dots round the area it covered, and no reach (see
+/// `crate::grass::legacy_outline`), as has one whose outline was the
+/// smooth curve through its dots (`protrude` false), which Curviness does
+/// not draw. Its touches are where they were, so its ground is the ground
+/// it had. Any other spec is left as it is, as is one of a single point:
+/// no save had one, and it is a place to lay a new lawn round (the editor's
+/// `lay_lawn`), which made an area here would be a speck the size of a
+/// form's usual reach. (MCP's add_form reads its settings through
+/// [`crate::report::parse_spec`] before it lays the lawn.)
+pub fn landscape_area(spec: &mut Spec) {
+    if spec.form != Form::Landscape || spec.points.len() < 2 {
+        return;
+    }
+    if spec.closed && spec.points.len() > 2 && spec.radius <= 0.0 && spec.protrude {
+        return;
+    }
+    let foot = spec.points[0];
+    let Ok((lay, _)) = tree_lay(spec, foot) else { return };
+    let outline = crate::grass::legacy_outline(&lay.run, lay.closed, spec.radius.max(0.0), foot);
+    if outline.len() >= 3 {
+        (spec.points, spec.radius, spec.closed, spec.protrude, spec.grass.curvy) = (outline, 0.0, true, true, 0);
+    }
+}
+
+/// How high the ground of a patch of grass is at a place, over the floor
+/// it lies on: for whoever flattens it to the height it has somewhere.
+pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
+    let Some(foot) = spec.points.first().copied() else { return 0.0 };
+    crate::tree::ground(&grass_touches(spec, foot), at - foot)
+}
+
+/// Whether a lawn along `lay`, its blades `height` long and reaching
+/// `spread` to each side of its line, is within the cells a build may
+/// have: refused as too large if not.
+pub(super) fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64, most: i64) -> Result<(), BuildError> {
+    let reach = (spread + height / 2.0) as i64 + 8;
+    let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    // (a floating island's underside hangs as far again under it as its share of the narrower width says)
+    let hangs = lay.island.map_or(0, |share| (share * ((run.1 - run.0).truncate().min_element() + 2.0 * spread)) as i64);
+    check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8 + hangs], most)
+}
