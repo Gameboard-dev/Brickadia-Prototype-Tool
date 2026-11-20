@@ -678,12 +678,17 @@ fn edge_from(points: &[DVec3], i: usize, g: &brickloft_core::grass::Ground) -> D
     way * t + DVec3::Z * height
 }
 
+/// How far past the size a new landscape is to be its starting dots are
+/// spread: see [`lay_lawn`].
+const LAWN_SPREAD: f64 = 1.1;
+
 /// A landscape is the area inside its dots (the user, 2026-11-19: never a
-/// strip along a line): given one point, four dots round it, 144 by 96,
-/// the size a new lawn has been since it sloped at its edge (see
-/// `brickloft_core::grass::USUAL_SIZE`). One given a reach, as MCP may
-/// give one, is the strip or the outline it describes, made an area by
-/// its dots (`brickloft_core::spec::landscape_area`).
+/// strip along a line): given one point, four dots round it, 158 by 106
+/// apart, so that its edge, rounded inside them, makes it 144 by 96, the
+/// size a new lawn is to be (see `brickloft_core::grass::USUAL_SIZE`).
+/// One given a reach, as MCP may give one, is the strip or the outline it
+/// describes, made an area by its dots
+/// (`brickloft_core::spec::landscape_area`).
 pub(crate) fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
@@ -692,7 +697,8 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
             spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
             spec.closed = false;
         } else {
-            let (wide, deep) = (brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1, brickloft_core::grass::USUAL_SIZE.1);
+            // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20)
+            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * LAWN_SPREAD).round(), (brickloft_core::grass::USUAL_SIZE.1 * LAWN_SPREAD).round());
             spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
             (spec.closed, spec.protrude) = (true, true);
         }
@@ -5396,6 +5402,21 @@ mod tests {
         assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("Fill is ticked")), "{:?}", state.glass_note());
     }
 
+    /// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly
+    /// wider"). Its rounded edge runs inside the four dots it starts with,
+    /// so with the dots 144 by 96 apart it was 131 by 87; the dots are
+    /// spread so that what is built is the size.
+    #[test]
+    fn a_new_landscape_is_about_144_by_96() {
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        state.refresh(|| 0.0);
+        let (lo, hi) = state.bounds.expect("a lawn with no bricks");
+        let size = [hi[0] - lo[0], hi[1] - lo[1]];
+        assert!((size[0] - 144).abs() <= 2 && (size[1] - 96).abs() <= 2, "{size:?}");
+    }
+
     #[test]
     fn reset_puts_back_the_sizes_and_choices_as_well_as_the_dots() {
         let mut state = State::new();
@@ -6629,19 +6650,21 @@ mod tests {
         state.preset();
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         let (lo, hi) = state.bounds.unwrap();
-        // (Its dots 144 by 96 apart. Rounded, as a new lawn starts since
+        // (Its dots 158 by 106 apart, a tenth past the 144 by 96 it is to be
+        // (the user, 2026-11-20). Rounded, as a new lawn starts since
         // 2026-11-19, the edge comes in from them, most at the corners and
-        // 4 at the middles of its sides, see `brickloft_core::spec::rounded`.
-        // Square, it is 144 by 96 from its outline to its outline, which runs
-        // through the middles of cells: one cell more each way of bricks.)
-        assert!((125..=135).contains(&(hi[0] - lo[0])) && (83..=91).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
+        // 4 at the middles of its sides, see `brickloft_core::spec::rounded`:
+        // about 144 by 96. Square, it is 158 by 106 from its outline to its
+        // outline, which runs through the middles of cells: one cell more
+        // each way of bricks.)
+        assert!((140..=148).contains(&(hi[0] - lo[0])) && (92..=100).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
         let mut square = State::new();
         square.form = Menu::Landscape;
         square.preset();
         square.spec.grass.curvy = 0;
         assert!(square.refresh(|| 0.0) && square.problem.is_none());
         let (lo, hi) = square.bounds.unwrap();
-        assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (145, 97), "a new lawn made square from {lo:?} to {hi:?}");
+        assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (159, 107), "a new lawn made square from {lo:?} to {hi:?}");
         // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
         let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
         // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
