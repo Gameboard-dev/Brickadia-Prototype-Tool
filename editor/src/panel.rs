@@ -1,7 +1,7 @@
 //! The side panel: every setting of the form that is not a handle in the view.
 
 use crate::paint::{Mode, MODES};
-use crate::state::{Cut, Lock, Menu, State, ARCHES, SPLINES};
+use crate::state::{Cut, Lock, Menu, State, Texture, ARCHES, SPLINES};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
 
@@ -1172,70 +1172,20 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = &glass_note {
         told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("glass_subject"));
     }
-    if walls && choice != before {
-        // a maze's walls: hedge or not, and a pattern or none; and their colours with them, as a tree's kind brings its own
-        s.maze.hedge = choice == hedge;
-        s.stones = None;
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
-        // (a hedge is thicker than a wall need be, and no thinner than a hedge can be; and it is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
-        if s.maze.hedge {
-            s.thick = s.thick.max(brickloft_core::maze::USUAL_HEDGE);
-            s.tree = brickloft_core::tree::Tree { seed: s.tree.seed, ..brickloft_core::tree::Tree::of(brickloft_core::tree::Kind::Hedge) };
-        }
-        let own = state.paint.mode == Mode::Pattern && !sets(before).iter().any(|set| state.paint.colours == *set);
-        if !own {
-            (state.paint.mode, state.paint.colours) = (Mode::Pattern, sets(choice)[0].clone());
-        }
-    } else if choice != before {
-        // An arch built as hedge: no thinner or less deep than a hedge can
-        // be, and grown as the Plant form's hedge starts out, as a maze's
-        // is. (The solid is thickened to that when it is built in any
-        // case; the sliders are moved so that they say what is built.)
-        s.hedge = choice == hedge;
-        // Glass, as it starts out. Its frame is the form's wall and its
-        // panes a sheet at the middle of it, so a wall no thicker than the
-        // pane leaves the frame flush with the glass: the slider is moved
-        // up to the least that stands the frame proud on both faces (4 on
-        // a sphere or an arch, whose panes are 2 thick; 3 on a box's, which
-        // are 1; and a circle's depth to 3, its pane being 1 of them, which
-        // is also the least a round window is built at).
-        s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
-        if s.glass.is_some() {
-            match state.form {
-                Menu::Cube => s.thick = s.thick.max(3.0),
-                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_WINDOW),
-                _ => s.thick = s.thick.max(4.0),
-            }
-        }
-        if s.hedge {
-            let (thick, deep) = brickloft_core::spec::hedge_size(s);
-            (s.thick, s.depth) = (thick, deep as i32);
-            s.tree = brickloft_core::tree::Tree { seed: s.tree.seed, ..brickloft_core::tree::Tree::of(brickloft_core::tree::Kind::Hedge) };
-        }
-        s.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-        // (`then` and not `then_some`, which works its value out whether or not it is wanted: with the stepping stones chosen that was 1 - 2, and the editor stopped)
-        // (cobbles start uneven: all alike, they are a grid of squares)
-        s.mosaic = (choice >= 2 && choice != hedge && choice != glassy).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
-        // A pattern is its colours, and each has colours of its
-        // own to start in (a rug's reds and golds, a floor of
-        // planks' browns). They are brought in with the pattern
-        // unless the player has colours of their own for one:
-        // the pattern's colouring already chosen, in colours
-        // that are none of the last pattern's sets.
-        let own = state.paint.mode == Mode::Pattern && !crate::paint::palettes(named(before)).iter().any(|set| state.paint.colours == *set);
-        if choice != 0 && !own {
-            (state.paint.mode, state.paint.colours) = (Mode::Pattern, crate::paint::palette(named(choice)).to_vec());
-        }
-        // Back to none, the form goes back to the plain colouring it had
-        // before any texture, unless the colours are the player's own. It
-        // kept the texture's colouring, which with no texture to colour by
-        // paints every brick the texture's first colour (a brick wall's
-        // mortar, a rug's ground): the form looked as if the texture had
-        // been half taken off.
-        if choice == 0 && !own && state.paint.mode == Mode::Pattern {
-            state.paint = crate::paint::Paint::default();
-        }
+    // The form takes the new texture, after going back to how it was
+    // before the one it leaves, and the new texture's colours: see
+    // `State::set_texture`, which MCP's choice of colours goes by too.
+    if choice != before {
+        let to = match choice {
+            0 => Texture::None,
+            1 => Texture::Stones,
+            n if n == hedge => Texture::Hedge,
+            n if n == glassy => Texture::Glass,
+            n => Texture::Mosaic(n - 2),
+        };
+        state.set_texture(to);
     }
+    let s = &mut state.spec;
     // another pattern, in the next of its sets of colours
     let mut another = None;
     if (walls && s.maze.hedge) || (arch && s.hedge) {
