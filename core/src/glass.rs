@@ -1300,21 +1300,35 @@ fn plain(pane: bool) -> u8 {
 /// the pane's, are fitted with sloped shapes ([`Faces::Sloped`]), as the
 /// roof of the user's greenhouse is laid with wedges.
 ///
-/// Stained, the band is laid in the same way with the panes a piece wide
-/// along the depth and [`stained::ALONG_CURVE`] pieces long round the
-/// curve, and the bars the lead's width: pieces stretched along the curve,
+/// Stained, the frame is the plain greenhouse's, ribs, purlins and all,
+/// cell for cell, and the stained kind's own lead lies in the pane:
+/// the pieces a piece wide along the depth and [`stained::ALONG_CURVE`]
+/// pieces long round the curve, and the lead between them the lead's width
+/// (two at the least across the curve): pieces stretched along the curve,
 /// so that a colour changes mostly along the straight depth and seldom
 /// round the curve, and the lead between them follows the curve as a rib
 /// does (the user, 2026-11-19: colour changes are kept from running across
 /// a curve, "to maintain curvature"). Each piece is one colour, by its
-/// place between the purlins and between the ribs. Every cell is fitted as
-/// it would be in plain glass, frame or glass, before any colour is chosen.
+/// place between the lead and the bars across the curve and along it.
+///
+/// The lead was laid as ribs and purlins of the whole wall, a piece apart,
+/// which on a thick band stood each strip of glass at the bottom of a
+/// slot as deep as the frame is proud of the pane: seen at any slant, the
+/// slots' walls hid the glass, and only where the eye looked straight
+/// down them, about the middle of the depth, was any colour seen (the
+/// user, 2026-11-20, on a greenhouse thickened to stand on columns: "The
+/// glass renders at the midpoint depth"). Lead in a window is a came
+/// about the glass, not a wall; and a stained form is to keep the plain
+/// form's frame (docs/plan/glass.md, Stained glass), which the slots did
+/// not.
 fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize, flat: Flat) -> Option<Laid> {
     let stained = glass.stained();
+    // (the frame of the plain kind, whatever kind this is: see above)
+    let frame = Glass { kind: Kind::Plain, ..glass };
     // (stained: stripes along the curve, stripes across it, or random pieces; see `pattern_used`)
     let striped = (stained && pattern_used(spec) == Pattern::Striped).then_some(glass.direction);
-    let laid_as = if stained { glass.as_pieces(stained::ALONG_CURVE) } else { glass };
-    let rail = laid_as.rail.max(CURVED_FRAME) as f64;
+    let laid_as = glass.as_pieces(stained::ALONG_CURVE);
+    let rail = frame.rail.max(CURVED_FRAME) as f64;
     let half_pane = (CURVED_PANE / 2.0).min(stroke.half());
     // how far along the band's middle each of its pieces starts
     let pieces = stroke.pieces();
@@ -1325,17 +1339,7 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
     }
     let length = along.last().copied().unwrap_or(0.0);
     // the purlins' middles; one bar the whole length where no pane fits between the feet
-    let purlins = if length < 2.0 * rail + 1.0 {
-        Vec::new()
-    } else {
-        match striped {
-            // (stripes along the curve: no lead across it but at the feet)
-            Some(Direction::Along | Direction::Diagonal) => vec![rail / 2.0, length - rail / 2.0],
-            // (stripes across the curve: lead a piece apart round it)
-            Some(Direction::Across) => middles(length, rail, glass.piece as f64),
-            None => middles(length, rail, laid_as.height as f64),
-        }
-    };
+    let purlins = if length < 2.0 * rail + 1.0 { Vec::new() } else { middles(length, rail, frame.height as f64) };
     // how far along the band a place is, `None` off its ends
     let at = |p: DVec3| {
         let hit = stroke.nearest(p);
@@ -1347,11 +1351,7 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
         }
         at(p).map_or(f64::INFINITY, |s| from_nearest(&purlins, s) - rail / 2.0)
     };
-    let ribs = match striped {
-        // (stripes across the curve: lead along the depth only at its two ends)
-        Some(Direction::Across) => (0..flat.depth.max(0)).map(|w| w < laid_as.post || w >= flat.depth - laid_as.post).collect(),
-        _ => bars(flat.depth, laid_as.post, laid_as.width, laid_as.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width, laid_as.least())),
-    };
+    let ribs = bars(flat.depth, frame.post, frame.width, frame.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, frame.post, frame.width, frame.least()));
     // (the arch's whole outline: its band, run on down its piers, and the rectangles that square it above them; see `spec::legs`)
     let wall = |p: DVec3| region.eval(DVec2::new(p.x, p.y));
     let sheet = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane);
@@ -1359,12 +1359,47 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
     if !stained {
         return pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces)), |(rib, inner), w| if ribs[w] { rib.map(|c| (c, FRAME)) } else { inner.map(|(c, pane)| (c, plain(pane))) });
     }
-    // each slice's place between the ribs, and each cell's between the purlins, to colour the pieces by
-    let between_ribs: Vec<u64> = ribs.iter().scan((0u64, true), |(count, was), &rib| { if *was && !rib { *count += 1; } *was = rib; Some(*count) }).collect();
-    let between_purlins = |p: DVec3| at(p).map_or(0, |s| purlins.partition_point(|m| *m < s) as u64);
-    pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces), between_purlins(cell.middle)), |(rib, inner, purlin), w| {
+    // The lead in the pane: across the curve a piece's length apart (or a
+    // stripe's, striped across it; none, striped along it, where the
+    // purlins at the feet bound each stripe), and along it a piece's width
+    // apart (none, striped across it, where the ribs at the ends bound
+    // each stripe).
+    let lead_rail = laid_as.rail.max(CURVED_FRAME) as f64;
+    let lead_purlins = match striped {
+        _ if length < 2.0 * lead_rail + 1.0 => Vec::new(),
+        Some(Direction::Along | Direction::Diagonal) => Vec::new(),
+        Some(Direction::Across) => middles(length, lead_rail, glass.piece as f64),
+        None => middles(length, lead_rail, laid_as.height as f64),
+    };
+    let lead_ribs = match striped {
+        Some(Direction::Across) => vec![false; flat.depth.max(0) as usize],
+        _ => bars(flat.depth, laid_as.post, laid_as.width, laid_as.least()).map_or_else(|| vec![false; flat.depth.max(0) as usize], |_| barred(flat.depth, laid_as.post, laid_as.width, laid_as.least())),
+    };
+    let leaded = |p: DVec3| !lead_purlins.is_empty() && at(p).is_some_and(|s| from_nearest(&lead_purlins, s) < lead_rail / 2.0);
+    // The lead lies in the pane's cells, and not in the wall about them:
+    // lead of the whole wall stood the glass of a thick band at the bottom
+    // of a slot. Its cells are laid against a sheet a cell thicker than the
+    // pane on each face, so that where the pane's face crosses a cell the
+    // lead's is shaped otherwise (fuller): a ramp of the pane stretched
+    // along its prism then stops at the lead, where laid against the pane's
+    // own sheet it ran on over the lead and the next piece in one piece's
+    // colour (`Laid::finish` stretches ramps whatever their colour).
+    let lead_wall = |p: DVec3| wall(p).max(stroke.nearest(p).d - half_pane - LEAD_PROUD);
+    // Each slice's place between the lead along the depth, and each cell's
+    // between the lead across the curve, to colour the pieces by. By the
+    // lead alone: a rib or a purlin of the frame that crosses a piece is a
+    // bar laid over one piece of glass, which is one colour either side of
+    // it, as a stripe is, so that the colour still changes seldom round the
+    // curve.
+    let between_ribs: Vec<u64> = lead_ribs.iter().scan((0u64, true), |(count, was), &lead| { if *was && !lead { *count += 1; } *was = lead; Some(*count) }).collect();
+    let between_purlins = |p: DVec3| at(p).map_or(0, |s| lead_purlins.partition_point(|m| *m < s) as u64);
+    pushed(axis, flat, spec.most_cells, |_, cell| (cell.against(&wall, faces), cell.told(&wall, &sheet, &bar, faces), between_purlins(cell.middle), leaded(cell.middle), cell.against(&lead_wall, faces)), |(rib, inner, purlin, lead, came), w| {
         if ribs[w] {
             return rib.map(|c| (c, FRAME));
+        }
+        // (the lead, where the cell is the pane's and not a bar of the frame's)
+        if (lead_ribs[w] || *lead) && inner.is_some_and(|(_, pane)| pane) {
+            return came.map(|c| (c, FRAME));
         }
         // (a piece's colour: by its place between the purlins and the ribs, or a stripe's by its place along whichever runs across it)
         let colour = match striped {
@@ -1375,6 +1410,10 @@ fn arch(spec: &Spec, glass: Glass, region: &Region, stroke: &Stroke, axis: usize
         inner.map(|(c, pane)| (c, if pane { colour } else { FRAME }))
     })
 }
+
+/// How much thicker, on each face, the sheet a stained greenhouse's lead
+/// is laid against is than its pane's, in cells: see [`arch`].
+const LEAD_PROUD: f64 = 1.0;
 
 /// How the bars of an arched window's head are laid: down from its
 /// springing line in a grid, and in its head one of two ways.

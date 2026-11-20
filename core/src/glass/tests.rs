@@ -1180,48 +1180,62 @@ fn a_stained_forms_ramps_are_the_plain_forms() {
     }
 }
 
-/// Shape first, exactly: a stained greenhouse whose lead lies where a plain
-/// one's bars do (pieces 8 wide and 24 long round the curve, lead 2,
-/// against panes 8 by 24 and bars 2) is the plain greenhouse brick for
-/// brick, the same places, sizes and shapes in the same order; only the
-/// colours differ. It failed while a stained form's ramps were stretched
-/// only over cells of one colour: there a long ramp crossing a colour's
-/// edge was cut into one-cell steps.
+/// Shape first, on any band and on columns: a stained greenhouse has the
+/// plain greenhouse's frame, every cell of the plain one's frame frame and
+/// shaped as it is in plain glass, and every cell the two kinds share as
+/// glass shaped alike; and the stained kind's lead lies about the pane,
+/// not in the wall. So on bands 4, 6 and 12 thick, and on piers and
+/// columns of every order.
+///
+/// The lead was a rib or a purlin of the whole wall a piece apart, and a
+/// thick band stood each strip of glass at the bottom of a slot as deep as
+/// the frame is proud of the pane, hidden by the slot's walls at any slant
+/// but straight down them (the user, 2026-11-20: a greenhouse made thick
+/// enough for columns, stained, had its glass seen "at the midpoint
+/// depth"). Each kind of stained greenhouse is tried: random pieces, and
+/// stripes along and across its curve.
 #[test]
-fn a_stained_greenhouse_is_the_plain_one_brick_for_brick() {
-    for (half, thick) in [(20.5, 4.0), (30.5, 6.0)] {
-        let spec = Spec { points: vec![DVec3::new(-half, 0.5, 0.5), DVec3::new(half, 0.5, 0.5)], thick, ..greenhouse() };
-        let plain = glazed(Spec { glass: Some(Glass { width: 8, height: 8 * stained::ALONG_CURVE, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
-        let coloured = glazed(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec });
-        let sorted = |built: &Built| {
-            let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
-            all.sort();
-            all
-        };
-        let (a, b) = (sorted(&plain), sorted(&coloured));
-        let missing = a.iter().filter(|x| b.binary_search(x).is_err()).count();
-        assert_eq!(a, b, "half {half}, thick {thick}: {missing} of the plain greenhouse's {} bricks are not in the stained one", a.len());
-        assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+fn a_stained_greenhouse_is_the_plain_ones_frame_on_any_band_and_on_columns() {
+    use crate::pillar::ORDERS;
+    // (no legs; and on legs, plain piers and each order of column)
+    let columns = std::iter::once(None).chain(ORDERS.iter().map(|o| Some(o.0))).map(Some);
+    let mut tried = 0;
+    for (thick, depth, column) in [(4.0, 60, None), (6.0, 60, None), (12.0, 60, None), (12.0, 90, None)].into_iter().chain(columns.map(|c| (12.0, 90, c))) {
+        let legs = column.map(|column| crate::spec::Legs { ground: 0.0, column, ..crate::spec::Legs::default() });
+        let spec = Spec { points: vec![DVec3::new(-20.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], thick, depth, legs, ..greenhouse() };
+        let plain = laid(&spec);
+        for glass in [stained(spec.clone(), Subject::Geometric), striped(stained(spec.clone(), Subject::Geometric), Direction::Along), striped(stained(spec.clone(), Subject::Geometric), Direction::Across)] {
+            let name = format!("{thick} thick, {depth} deep, on {column:?}, {:?}", glass.glass.map(|g| g.direction));
+            let coloured = laid(&glass);
+            assert_eq!((plain.min, plain.n), (coloured.min, coloured.n), "{name}: another box");
+            let mut colours = HashSet::new();
+            let [nx, ny, _] = plain.n;
+            for i in 0..plain.shape.len() {
+                let (a, b, frame_a, frame_b) = (plain.shape[i], coloured.shape[i], plain.part[i] == FRAME, coloured.part[i] == FRAME);
+                if a != 0 && frame_a {
+                    assert_eq!((b, frame_b), (a, true), "{name}: cell {i} of the plain frame is not the stained one's");
+                }
+                if a != 0 && b != 0 && !frame_a && !frame_b {
+                    assert_eq!(a, b, "{name}: cell {i}, glass in both, is shaped otherwise");
+                }
+                if b != 0 && !frame_b {
+                    colours.insert(coloured.part[i]);
+                }
+                // (the lead: in the roof, over the springing, no further from the band's middle than the pane's half and a cell, and the half cell a fitted face may reach)
+                let c = [i % nx, i / nx % ny, i / (nx * ny)].map(|v| v as i32);
+                let at = DVec2::new((plain.min[0] + c[0]) as f64 + 0.5, (plain.min[2] + c[2]) as f64 + 0.5);
+                if b != 0 && frame_b && !(a != 0 && frame_a) && at.y > 31.0 {
+                    let off = (at.distance(DVec2::new(0.0, 30.5)) - 20.5).abs();
+                    assert!(off <= CURVED_PANE / 2.0 + LEAD_PROUD + 1.0, "{name}: lead at {at:?} stands {off:.2} off the band's middle");
+                }
+            }
+            assert!(colours.len() >= 3, "{name}: {colours:?}");
+            tried += 1;
+        }
+        // and built whole, on its legs, every cell one brick's
+        parts(&glazed(stained(spec, Subject::Geometric)));
     }
-}
-
-/// Stripes across a greenhouse's curve leave its bricks as a plain one's
-/// with its bars in the same places: lead a piece apart round the curve,
-/// and along the depth only at its two ends, is plain glass with panes a
-/// piece tall and wider than the depth, brick for brick; only the colours
-/// differ, and each stripe is one colour, never the colour of the next.
-#[test]
-fn a_greenhouse_striped_across_is_the_plain_one_brick_for_brick() {
-    let spec = greenhouse();
-    let plain = glazed(Spec { glass: Some(Glass { width: MOST_PANE, height: 8, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
-    let coloured = glazed(striped(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec }, Direction::Across));
-    let sorted = |built: &Built| {
-        let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
-        all.sort();
-        all
-    };
-    assert_eq!(sorted(&plain), sorted(&coloured));
-    assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+    assert_eq!(tried, 3 * (4 + 1 + ORDERS.len()));
 }
 
 /// Diagonal stripes are for a flat window: asked for on a band, they are
