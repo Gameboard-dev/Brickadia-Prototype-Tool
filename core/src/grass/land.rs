@@ -419,12 +419,25 @@ pub struct Planted {
 }
 
 /// Which plants a landscape grows: each climate its own kinds, and only
-/// those (the user, 2026-11-19).
+/// those (the user, 2026-11-19); and its ground's colours, which the editor
+/// gives each climate (the user, 2026-11-20: "there should just be one
+/// climate dropdown", where the ground's colours were a list of their own
+/// and a Tropical ground grew cherry trees). The temperate flora grows in
+/// four seasons and grounds of its own: a meadow, dry grassland, autumn
+/// and winter, which were sets of the ground's colours alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Climate {
     /// the trees, bushes and flowers of a garden in the north, and fungi in the woods' shade
     #[default]
     Temperate,
+    /// the temperate flora on a meadow's lighter, yellower grass
+    Meadow,
+    /// the temperate flora on dry grassland
+    Dry,
+    /// the temperate flora in its autumn colours, where a kind has them
+    Autumn,
+    /// the temperate flora under snow, its pond frozen
+    Winter,
     /// cypress and date palm, with yucca, agave and the bushes of a dry coast
     Mediterranean,
     /// cacti, yucca and the Joshua tree
@@ -433,14 +446,26 @@ pub enum Climate {
     Tropical,
 }
 
-/// The climates, with the words a save writes them by.
-pub const CLIMATES: [(Climate, &str); 4] = [(Climate::Temperate, "temperate"), (Climate::Mediterranean, "mediterranean"), (Climate::Desert, "desert"), (Climate::Tropical, "tropical")];
+/// The climates, with the words a save writes them by, in the order the
+/// list shows them: Temperate first, as the usual, then by name, as every
+/// list is to be.
+pub const CLIMATES: [(Climate, &str); 8] = [(Climate::Temperate, "temperate"), (Climate::Autumn, "autumn"), (Climate::Desert, "desert"), (Climate::Dry, "dry"), (Climate::Meadow, "meadow"), (Climate::Mediterranean, "mediterranean"), (Climate::Tropical, "tropical"), (Climate::Winter, "winter")];
+
+/// The words a save or MCP may name a climate by: its own, and `lawn`, the
+/// name of the temperate ground's colours when they were a list of their
+/// own (the others' names are their climates' words). Written by its own
+/// word alone, the first.
+pub const CLIMATE_WORDS: [(Climate, &str); 9] = [CLIMATES[0], CLIMATES[1], CLIMATES[2], CLIMATES[3], CLIMATES[4], CLIMATES[5], CLIMATES[6], CLIMATES[7], (Climate::Temperate, "lawn")];
 
 impl Climate {
     /// Its name in a menu.
     pub fn title(self) -> &'static str {
         match self {
             Climate::Temperate => "Temperate",
+            Climate::Meadow => "Meadow",
+            Climate::Dry => "Dry grassland",
+            Climate::Autumn => "Autumn",
+            Climate::Winter => "Winter",
             Climate::Mediterranean => "Mediterranean",
             Climate::Desert => "Desert",
             Climate::Tropical => "Tropical",
@@ -512,10 +537,12 @@ impl Climate {
     fn flora(self) -> Flora {
         use Kind::*;
         match self {
-            Climate::Temperate => Flora { low: &[Birch, Cherry, Oak, Beech], high: &[Pine, ScotsPine, Birch], wet: &[Willow], bushes: &[Boxwood, Hydrangea], flowers: &[Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed], together: &[(Tulip, Daffodil), (Daisy, Peony), (Petunia, Bed), (Boxwood, Hydrangea), (Sunflower, Daisy)] },
+            // (the seasons and grounds of the temperate climate grow its flora; the editor colours each by its season)
+            Climate::Temperate | Climate::Meadow | Climate::Dry | Climate::Autumn | Climate::Winter => Flora { low: &[Birch, Cherry, Oak, Beech], high: &[Pine, ScotsPine, Birch], wet: &[Willow], bushes: &[Boxwood, Hydrangea], flowers: &[Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed], together: &[(Tulip, Daffodil), (Daisy, Peony), (Petunia, Bed), (Boxwood, Hydrangea), (Sunflower, Daisy)] },
             Climate::Mediterranean => Flora { low: &[Cypress, DatePalm, Cypress], high: &[Cypress], wet: &[DatePalm], bushes: &[Agave, Yucca, PricklyPear, Boxwood], flowers: &[Sunflower, Daisy, Petunia], together: &[(Agave, Yucca), (Sunflower, Daisy), (Boxwood, Agave)] },
             Climate::Desert => Flora { low: &[Saguaro, Yucca, Candelabra, Saguaro], high: &[Saguaro, Yucca], wet: &[Yucca], bushes: &[OrganPipe, PricklyPear, Agave, Yucca], flowers: &[Barrel, Aloe], together: &[(Barrel, PricklyPear), (Agave, Aloe), (OrganPipe, Barrel)] },
-            Climate::Tropical => Flora { low: &[Palm, DatePalm, Palm], high: &[Palm], wet: &[Palm], bushes: &[Hydrangea, Aloe], flowers: &[Petunia, Sunflower], together: &[(Hydrangea, Petunia), (Aloe, Petunia)] },
+            // (no sunflower, a plant of temperate fields (the user, 2026-11-20); the petunia is the one flower among the kinds that is from the tropics)
+            Climate::Tropical => Flora { low: &[Palm, DatePalm, Palm], high: &[Palm], wet: &[Palm], bushes: &[Hydrangea, Aloe], flowers: &[Petunia], together: &[(Hydrangea, Petunia), (Aloe, Petunia)] },
         }
     }
 }

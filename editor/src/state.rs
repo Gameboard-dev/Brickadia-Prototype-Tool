@@ -448,7 +448,8 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
     let pattern = |colours: Vec<crate::paint::Rgba>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
     match form {
         Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
-        Menu::Landscape => pattern(palette("grass").to_vec()),
+        // (its climate's ground: see `paint::grass_set_of`)
+        Menu::Landscape => pattern(crate::paint::palettes("grass").swap_remove(crate::paint::grass_set_of(spec.grass.climate))),
         Menu::Furniture => pattern(furniture_paint(&spec.furniture).to_vec()),
         // (its parts in stone a shade apart: see `brickloft_core::pillar::SHAFT`)
         Menu::Pillar => pattern(palette("pillar").to_vec()),
@@ -1108,6 +1109,11 @@ pub struct State {
     /// put back when it is left (see [`Raised`]). Forgotten when another
     /// form is edited, or the form is started again.
     pub raised: Option<Raised>,
+    /// Why a landscape's ground changed colour: the colours were the
+    /// player's own, and a change of climate made them the climate's (see
+    /// `paint::climate_colours`), with the climate it was said for: shown
+    /// under the Climate list while the climate is still that one.
+    pub climate_note: Option<(brickloft_core::grass::land::Climate, String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1542,6 +1548,7 @@ impl State {
             touch_anchor: None,
             camera_up: DVec3::Z,
             raised: None,
+            climate_note: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -1977,7 +1984,8 @@ impl State {
         let replaced = before - self.others.len();
         // and those that belong on this ground are set down
         let ground = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())).ok_or("the lawn has no ground")?;
-        let season = crate::paint::palettes("grass").iter().position(|colours| self.paint.mode == crate::paint::Mode::Pattern && self.paint.colours == *colours).unwrap_or(0);
+        // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
+        let season = crate::paint::grass_set_of(self.spec.grass.climate);
         let mut plants = Vec::new();
         self.spec.grass.foliage = density.clamp(0, 100);
         let climate = self.spec.grass.climate;
@@ -3134,6 +3142,23 @@ impl State {
         self.preset();
         // (after the form's own start, which gives a plant, a lawn or a maze its colours: the same, for those)
         self.paint = usual_paint(self.form, &self.full_spec()).unwrap_or_default();
+    }
+
+    /// Give the landscape being edited a climate, as the Climate list does:
+    /// what Randomize plants, its ground's colours (the player's own
+    /// replaced, with a note: see `paint::climate_colours`), and its pond
+    /// frozen in Winter and thawed out of it (the setting, not the colours,
+    /// is what the game is told). One list for all three (the user,
+    /// 2026-11-20), where the colours were a list of their own.
+    pub fn set_climate(&mut self, climate: brickloft_core::grass::land::Climate) {
+        let was = self.spec.grass.climate;
+        if let Some((paint, own)) = crate::paint::climate_colours(&self.paint, was, climate) {
+            self.paint = paint;
+            self.climate_note = own.then(|| (climate, format!("The ground was in colours of your own; it is now in the {} climate's.", climate.title())));
+        }
+        self.spec.grass.climate = climate;
+        self.spec.grass.frozen = climate == brickloft_core::grass::land::Climate::Winter;
+        self.scene += 1;
     }
 
     /// The texture the form being edited is built in, as the Texture list
@@ -5465,6 +5490,86 @@ mod tests {
         state.spec.fill = false;
         state.refresh(|| 0.0);
         assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("Fill is ticked")), "{:?}", state.glass_note());
+    }
+
+    /// One Climate list (the user, 2026-11-20: "there should just be one
+    /// climate dropdown"): a climate sets the ground's colours and what
+    /// Randomize plants; Autumn and Winter plant the temperate kinds, in
+    /// their season's colours where a kind has them, Winter under a frozen
+    /// pond and with no flowers; Tropical never plants a sunflower or a
+    /// cherry; colours of the player's own are replaced, with a note; and a
+    /// lawn saved with a climate and a set of colours opens as one climate.
+    #[test]
+    fn one_climate_list_sets_the_ground_and_the_plants() {
+        use brickloft_core::grass::land::Climate;
+        use brickloft_core::tree::Kind;
+        let sets = crate::paint::palettes("grass");
+        let lawn = || {
+            let mut state = State::new();
+            state.form = Menu::Landscape;
+            state.preset();
+            state.refresh(|| 0.0);
+            state
+        };
+        let temperate = [Kind::Birch, Kind::Cherry, Kind::Oak, Kind::Beech, Kind::Pine, Kind::ScotsPine, Kind::Willow, Kind::Boxwood, Kind::Hydrangea, Kind::Tulip, Kind::Daffodil, Kind::Daisy, Kind::Peony, Kind::Sunflower, Kind::Petunia, Kind::Bed, Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle, Kind::Bracket];
+        for (climate, set) in [(Climate::Autumn, 3), (Climate::Winter, 4), (Climate::Tropical, 7)] {
+            let mut state = lawn();
+            state.set_climate(climate);
+            assert_eq!((state.paint.colours.clone(), state.spec.grass.frozen), (sets[set].clone(), climate == Climate::Winter), "{climate:?}");
+            assert!(state.climate_note.is_none(), "{climate:?}: the lawn's own colours are no colours of the player's");
+            let made = state.randomize_lawn(2, 100).unwrap();
+            let kinds: Vec<Kind> = made.plants.iter().map(|p| p.0).collect();
+            assert!(!kinds.is_empty(), "{climate:?}: nothing planted");
+            if climate == Climate::Tropical {
+                assert!(!kinds.iter().any(|k| matches!(k, Kind::Sunflower | Kind::Cherry)), "{climate:?}: {kinds:?}");
+                continue;
+            }
+            let grows = |k: &Kind| temperate.contains(k);
+            assert!(kinds.iter().all(grows), "{climate:?}: {kinds:?}");
+            // (a beech or a birch in its autumn set; a pine under snow)
+            let mut seen = 0;
+            for item in state.others.iter().filter(|o| o.spec.form == Form::Tree) {
+                let sets_of = crate::paint::palettes(brickloft_core::tree::KINDS[item.spec.tree.kind as usize].1);
+                // (as `plant_form` chooses a season's set, for the kinds that have one)
+                let seasonal: &[usize] = match (climate, item.spec.tree.kind) {
+                    (Climate::Autumn, Kind::Beech | Kind::Birch) => &[1],
+                    (Climate::Autumn, Kind::Oak) => &[1, 2],
+                    (Climate::Autumn, Kind::Willow) => &[2],
+                    (Climate::Autumn, Kind::Cherry) => &[5],
+                    (Climate::Winter, Kind::Pine | Kind::ScotsPine) => &[1],
+                    (Climate::Winter, Kind::Cherry | Kind::Hydrangea) => &[2],
+                    _ => &[],
+                };
+                if !seasonal.is_empty() {
+                    assert!(seasonal.iter().any(|set| item.paint.colours == sets_of[*set]), "{climate:?}: a {:?} out of season", item.spec.tree.kind);
+                    seen += 1;
+                }
+            }
+            assert!(seen > 0, "{climate:?}: no tree of a season's colours was planted, or this tests nothing");
+            if climate == Climate::Winter {
+                assert!(!kinds.iter().any(|k| k.plant().category == brickloft_core::tree::Category::Flower), "flowers under snow: {kinds:?}");
+            }
+        }
+        // the player's own colours, replaced with a note
+        let mut state = lawn();
+        state.paint.colours[1] = [1, 2, 3, 255];
+        state.set_climate(Climate::Desert);
+        assert_eq!(state.paint.colours, sets[6]);
+        assert!(state.climate_note.as_ref().is_some_and(|(c, note)| *c == Climate::Desert && note.contains("own")));
+        // a lawn saved with its colours in the Winter set and its climate temperate opens as Winter, frozen; one in colours of its own keeps its climate
+        let mut saved = lawn().full_spec();
+        saved.grass.climate = Climate::Temperate;
+        let winter = Paint { mode: crate::paint::Mode::Pattern, colours: sets[4].clone(), ..Paint::default() };
+        let mut own = winter.clone();
+        own.colours[0] = [9, 9, 9, 255];
+        let desert = Spec { grass: brickloft_core::grass::Grass { climate: Climate::Desert, ..saved.grass }, ..saved.clone() };
+        let text = crate::store::describe(&[(saved, winter, [0; 3]), (desert, own, [0; 3])]);
+        let read = crate::store::forms_in(&text).unwrap();
+        assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen), (Climate::Winter, true));
+        assert_eq!(read[1].0.grass.climate, Climate::Desert);
+        // and an old colour set's name is a climate's word
+        let old = brickloft_core::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50,0,100,100,1,lawn").unwrap();
+        assert_eq!(old.grass.climate, Climate::Temperate);
     }
 
     /// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly

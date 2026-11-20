@@ -1170,6 +1170,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 crate::state::lay_lawn(&mut spec);
             }
             stained_start(None, &mut spec, settings);
+            // (a Winter landscape's pond frozen, as choosing Winter freezes it in the panel)
+            if form == crate::state::Menu::Landscape && spec.grass.climate == brickloft_core::grass::land::Climate::Winter {
+                spec.grass.frozen = true;
+            }
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -1195,9 +1199,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
-            } else if let Some(ground) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
-                // (a landscape's ground in its new climate's colours, as the panel does it)
+            } else if let Some((ground, _)) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
+                // (a landscape's ground in its new climate's colours, and its pond frozen in Winter and thawed out of it, as the panel does it)
                 *paint = ground;
+                spec.grass.frozen = spec.grass.climate == brickloft_core::grass::land::Climate::Winter;
             } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
                 // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
                 *paint = own;
@@ -1596,10 +1601,10 @@ mod tests {
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
             assert_eq!(state.paint.colours, sets[crate::paint::grass_set_of(climate)], "{word}");
         }
-        // colours of the user's own, or another of grass's sets, are kept
-        for chosen in [sets[4].clone(), (0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>()] {
+        // colours of the user's own, or another of grass's sets, are replaced by the new climate's, the user's own said to be (the user, 2026-11-20: one climate list)
+        for (chosen, own) in [(sets[4].clone(), false), ((0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>(), true)] {
             let paint = crate::paint::Paint { colours: chosen, ..state.paint.clone() };
-            assert!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).is_none());
+            assert_eq!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).map(|(p, o)| (p.colours, o)), Some((sets[6].clone(), own)));
         }
         // each climate's greens unlike another's, and unlike the leaves of the plants it grows (the second colour of each kind's first set)
         let far = |a: [u8; 4], b: [u8; 4]| (0..3).map(|k| (a[k] as f64 - b[k] as f64).powi(2)).sum::<f64>().sqrt();

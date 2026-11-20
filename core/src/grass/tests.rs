@@ -1409,11 +1409,17 @@ fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)>
 fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
     use crate::tree::{Category, Kind};
     use Kind::*;
-    let own: [(land::Climate, &[Kind]); 4] = [
-        (land::Climate::Temperate, &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket]),
+    let temperate: &[Kind] = &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket];
+    let own: [(land::Climate, &[Kind]); 8] = [
+        (land::Climate::Temperate, temperate),
         (land::Climate::Mediterranean, &[Cypress, DatePalm, Agave, Yucca, PricklyPear, Boxwood, Sunflower, Daisy, Petunia]),
         (land::Climate::Desert, &[Saguaro, Yucca, Candelabra, OrganPipe, PricklyPear, Agave, Barrel, Aloe]),
-        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia, Sunflower]),
+        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia]),
+        // (the temperate climate's seasons and grounds grow its flora)
+        (land::Climate::Meadow, temperate),
+        (land::Climate::Dry, temperate),
+        (land::Climate::Autumn, temperate),
+        (land::Climate::Winter, temperate),
     ];
     let (mut fungi, mut brackets) = (0, 0);
     for seed in 1..=4u64 {

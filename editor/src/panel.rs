@@ -2216,12 +2216,9 @@ fn another_trellis(state: &mut State) {
 /// meant for other things, until the lawn became the Landscape form.
 fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::grass::{LEAST_HEIGHT, LEAST_SLOPE, MOST_CLIFFS, MOST_SLOPE, MOST_WATER, USUAL_SIZE};
-    let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
-    if let Some(n) = named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")) {
-        // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
-        state.spec.grass.frozen = names[n] == "Winter";
-        state.scene += 1;
-    }
+    // (No list of the ground's colour sets: the Climate list sets them,
+    // further down, with the plants, as the user asked, 2026-11-20. The
+    // colours are still changed by hand in the palette.)
     // (why the ground is not as deep as the brush dug it, said under Max depth: see `State::depth_note`)
     let held = state.depth_note();
     let s = &mut state.spec;
@@ -2289,12 +2286,10 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         })
     });
     if climate != was {
-        // (its ground in the climate's colours at once, unless the user chose others: see `paint::climate_colours`)
-        if let Some(paint) = crate::paint::climate_colours(&state.paint, was, climate) {
-            state.paint = paint;
-        }
-        state.spec.grass.climate = climate;
-        state.scene += 1;
+        state.set_climate(climate);
+    }
+    if let Some((_, note)) = state.climate_note.as_ref().filter(|(said, _)| *said == state.spec.grass.climate) {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_climate"));
     }
     let g = &mut state.spec.grass;
     helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut g.foliage, 0..=100).suffix("%").text("Trees")));

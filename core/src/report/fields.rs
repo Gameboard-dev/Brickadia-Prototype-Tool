@@ -328,7 +328,7 @@ impl Setting for Grass {
         v.whole("river", &mut self.river)?;
         v.whole("pond", &mut self.pond)?;
         v.flag("soft", &mut self.soft)?;
-        v.word("climate", &mut self.climate, &crate::grass::land::CLIMATES)?;
+        v.word("climate", &mut self.climate, &crate::grass::land::CLIMATE_WORDS)?;
         v.whole("bushes", &mut self.bushes)?;
         v.whole("flowers", &mut self.flowers)?;
         v.whole("fungi", &mut self.fungi)?;
