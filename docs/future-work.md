@@ -167,8 +167,8 @@ flowers and a bed of them, a single flower head, reeds and grass, each
 grown by its own method ([algorithm.md](algorithm.md), section 7.10).
 What remains:
 
-- **More plants still.** A lily, a fern, a cactus and a bamboo have rules
-  of their own that are not written. A hedge still cannot fork or meet
+- **More plants still.** A lily and a fern other than the tree fern have
+  rules of their own that are not written. A hedge still cannot fork or meet
   another at a tee.
 - **Hedge on other forms.** An arch can be built as hedge, grown over
   its distance function ([algorithm.md](algorithm.md), section 7.10). A
@@ -186,7 +186,7 @@ What remains:
   from one kind of petal. A dahlia was built from it and taken out: sixty
   petals four cells wide were confetti from above at 48 cells across. It
   would read at twice the size, so it could be offered above some spread.
-  A camellia, a lily and an orchid are not written.
+  A camellia and a lily are not written.
 - **A rose from straight above.** From the side and at three quarters
   the rose shows separate cupped petals. From straight above it shows
   arcs of petal with dark gaps between them and no clear spiral in its

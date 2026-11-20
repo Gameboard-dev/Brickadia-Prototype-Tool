@@ -973,7 +973,9 @@ save made before stained glass opens as plain glass.
 **Plant** grows a tree, a bush or a flower: a pine, a palm or an oak; a
 beech; a boxwood bush, a hedge or a hydrangea; peonies, sunflowers,
 tulips or petunias; a stand of reeds; a cactus or a succulent; a
-mushroom or a bracket fungus; a climbing vine; or a plant in a pot. They are one
+mushroom or a bracket fungus; a climbing vine; the jungle's kapok,
+banana, tree fern, bamboo, liana, monstera, elephant ear, hibiscus, bird
+of paradise, heliconia and orchid; or a plant in a pot. They are one
 form with a **Kind** because they are set and coloured the same way: a
 height, a spread, three settings and a seed. Each kind is grown by a
 method of its own, from the facts of how that plant grows: how they are
@@ -1220,6 +1222,43 @@ it. **Climbs** sets what it climbs: a wall just behind its dot, where it
 lies flat against the wall's face, or a wooden post at its dot, round
 which it winds and leans out.
 
+### Jungle plants
+
+Eleven plants of the tropical forest, grown at their real heights beside
+a player 25 cells tall:
+
+| Plant | Category | Height in a landscape (cells) | What it is |
+|---|---|---|---|
+| Kapok | Tree | 100 to 190 | a tall bole, level limbs and a wide flat crown, with plank buttresses flaring at its foot (**Bare** leaves it without leaves) |
+| Banana | Tree | 40 to 62 | a soft trunk under big paddle leaves, some torn (**A bunch of bananas** hangs fruit under the crown) |
+| Tree fern | Tree | 42 to 75 | a thin trunk with a crown of arching fronds |
+| Bamboo | Tree | 60 to 95 | a clump of tall canes with a ring at each node and sprays of leaves |
+| Liana | Tree | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
+| Monstera | Bush | 16 to 30 | big leaves split from the edge |
+| Elephant ear | Bush | 18 to 34 | huge heart-shaped leaves on long stalks |
+| Hibiscus | Bush | 24 to 40 | a shrub with big open flowers |
+| Bird of paradise | Flower | 16 to 26 | paddle leaves and orange and blue flowers shaped like a bird's head |
+| Heliconia | Flower | 20 to 40 | red or yellow bracts like lobster claws |
+| Orchid | Flower | 7 to 11 | a spray of flowers clinging to a trunk |
+
+The kapok is kept the size of the other trees, since a real one would be
+about 800 cells tall. The orchid and the liana grow against one face of
+their box, which is set against a trunk: alone, they stand against an
+imaginary one. Trunks, canes, stalks, roots and liana stems stop a player
+in the game; leaves, fronds, bracts and flowers do not. Every leaf green
+is bluer than a lawn's and lighter than the tropical ground, so the
+plants stand apart from every climate's ground.
+
+In a Tropical landscape, Randomize plants them in layers: a canopy of
+kapoks (at least a third of the trees) and palms whose crowns may
+overlap, an understorey of bananas, tree ferns and bamboo under and
+between the crowns (a plant stands under a crown only if it is at most
+half the tree's height), dense ground plants that may stand under crowns
+too, lianas on the taller kapoks and orchids on kapoks and palms, set
+into the bark of the trunk they climb. Lianas follow the Trees slider
+and orchids the Flowers slider. No kind takes more than its share of its
+group, and a jungle has room for 150 plants.
+
 ### Potted
 
 The Potted category holds the plants in pots: a **Potted plant**, a
@@ -1401,7 +1440,8 @@ brush:
   shade of the trees they live with, with brackets on large trunks),
   Mediterranean (cypress and date palm, yucca, agave, prickly pear),
   Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
-  (coconut and date palms). The ground takes the climate's colours as
+  (a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo,
+  ground plants, lianas and orchids; see [Jungle plants](#jungle-plants)). The ground takes the climate's colours as
   soon as it is chosen: sand over sand-toned soil and red sandstone in the
   desert, a dry olive green and pale limestone by the Mediterranean, a
   deep dark green in the tropics, and the Lawn colours in the temperate.
