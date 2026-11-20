@@ -322,9 +322,9 @@ The form `landscape` is a lawn, which was the Plant form's grass until
 2026-11-18. It is the area inside its `points`, which are its edge
 (three or more, `closed` true), with `rise` the length of its blades.
 Given one point, it is the lawn the editor starts, 144 by 96 round it.
-A `radius` given is a reach past its points, as a lawn saved before
-2026-11-19 had, and it is made the area that describes, with points of
-its own round it. `grass` holds its own settings in order:
+A `radius` given is a reach past its points, and it is made the area
+that describes, with points of its own round it. `grass` holds its own
+settings in order, and any left out are as said here:
 the seed, how thick the blades grow and how far they lean (0 to 100
 each), how far below the lawn water stands (0 to 40, 0 for none), how
 readily steep ground is a cliff (0 to 3), 1 or 0 for raised ponds, how
@@ -335,30 +335,26 @@ which landscape, and the way its fall faces in degrees, -1 for none
 yet), and 1 or 0 for ground that slopes down to the floor at its outline
 (1 if not given) with how steeply, as a grade of 25 to 1000 (50, one down
 for two across; 100 is 45 degrees, the steepest a player walks up, and
-1000 near vertical); then how rough raised and dug ground is, 0 to 100 (0 if
-not given, 40 for a lawn the editor starts); then how wide its rivers
-and streams are and how large `randomize_lawn` digs its ponds, as
-percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
-starts); and 1 or 0 for the plants `randomize_lawn` sets having leaves
+1000 near vertical); then how rough raised and dug ground is, 0 to 100 (40 if
+not given); then how wide its rivers and streams are and how large
+`randomize_lawn` digs its ponds, as percentages of 50 to 300 (150 if
+not given); and 1 or 0 for the plants `randomize_lawn` sets having leaves
 to walk through (1 if not given); then its climate (`temperate`,
 `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or
-`winter`, and `lawn` for temperate, the old name of its ground's colours;
-the ground takes the new climate's colours at once, whatever it had,
+`winter`; the ground takes the new climate's colours at once, whatever it had,
 unless `colour` is given, and `winter` freezes the pond) and how thickly it plants
-bushes, flowers and fungi (0 to 100, the foliage value, which is the
-trees', if not given); then 1 or 0 for a floating island (0 if not given)
-and how far its rocky underside hangs, 10 to 150 per cent of its
-narrower width (50 if not given); how deep its ground may be dug, 4 to
-80 (80 if not given, 24 for a lawn the editor starts), which caps how far
-it grows outward when lowered; how curvy its edge is, 0 to 100 (0 if
-not given, 50 for a lawn the editor starts); and its style, how its
-ground is built: `blades` (if not given, and for every lawn saved before
-there was a choice), `plates` for the game's studded plates and ramps on
+bushes, flowers and fungi (0 to 100, 50 if not given); then 1 or 0 for
+a floating island (0 if not given) and how far its rocky underside hangs,
+10 to 150 per cent of its narrower width (50 if not given); how deep its
+ground may be dug, 4 to 80 (24 if not given), which caps how far it
+grows outward when lowered; how curvy its edge is, 0 to 100 (50 if not
+given); and its style, how its ground is built: `blades` (if not
+given), `plates` for the game's studded plates and ramps on
 the stud grid, or the two not yet in the panel, `plates-fringe` (plates
 with blades on the ground by the water) and `plates-tufts` (plates with
 a tuft of blades here and there). A landscape of plates is put on the
 world's stud grid, its place a whole number of studs (10 units) across
-and plates (4 units) up, when it is added, changed or moved. Ground dug below the lawn's
+and plates (4 units) up, when it is added, made plates or moved. Ground dug below the lawn's
 level takes the edge down with it, so that the lawn's lowest brick is the
 edge's foot. With the slope on, the bank goes on past the outline down to
 the deepest bed, and the landscape grows outward by it, (deepest + 2) /
@@ -680,8 +676,8 @@ is the space between two rails.
 | `direction` | which way stripes run: `along` or `across` a band's curve; on a flat window `along` upright, `across` level, or `diagonal` at 45 degrees. A band asked for `diagonal` is striped `along`, and `glass_set_because` says why |
 
 Left out, the values are 16, 16, 2, 2, 6, `blocks`, 0, `plain`, `any`, 8,
-1, 6, 2, 1, `random` and `along`, so a save or a call made before stained glass is plain
-glass.
+1, 6, 2, 1, `random` and `along`, so a line that stops at the floor is
+plain glass.
 
 Stained glass shows a picture on a flat face at least 24 microbricks
 across in its shorter direction: a filled circle, a filled arch, a

@@ -280,7 +280,7 @@ pub(super) fn workspace(state: &State) -> Value {
             } else {
                 None
             };
-            json!({
+            let mut told = json!({
                 "index": index,
                 "being_edited": index == 0,
                 "settings": settings,
@@ -307,16 +307,14 @@ pub(super) fn workspace(state: &State) -> Value {
                 "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
                 "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
                 "not_built_because": problem,
-                // (the order chosen made the one it is built as, where the form was too thin for it, and why: see `State::settle_orders`)
-                "order_set_because": if index == 0 { state.fallback_note() } else { None },
-                // (the glass set to what is built, where it could not be built as chosen, and why: a picture where none can be drawn, a spline that cannot be glazed; see `brickloft_core::glass::settle`)
-                "glass_set_because": if index == 0 { state.glass_note() } else { None },
-                // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge; and why its ground is not as deep as the brush dug it, see `State::depth_note`)
+                // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge)
                 "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
-                "depth_held_because": if index == 0 { state.depth_note() } else { None },
-                // (a plated landscape's River width raised to the narrowest it builds, and why: see `state::plates_river`)
-                "river_set_because": if index == 0 { state.river_note() } else { None },
-            })
+            });
+            // (why a setting of the form being edited fell back or is held back, each note the panel shows: see `State::NOTES`)
+            for (name, note) in State::NOTES {
+                told[name] = json!(if index == 0 { note(state) } else { None });
+            }
+            told
         })
         .collect();
     // (a setting of this computer and not of any form: see `State::most_cells`)
@@ -518,12 +516,11 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 crate::state::lay_lawn(&mut spec);
             }
             stained_start(None, &mut spec, settings);
-            // (a Winter landscape's pond frozen, as choosing Winter freezes it in the panel)
-            if form == crate::state::Menu::Landscape && spec.grass.climate == brickloft_core::grass::land::Climate::Winter {
-                spec.grass.frozen = true;
-            }
-            // (a plated landscape's rivers a stud wide at the least, as the panel sets them, and why said back: see `state::plates_river`)
-            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(spec.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
+            // (a landscape's settings as the panel's would have them, from a lawn's start: a Winter pond frozen, a plated lawn on the studs and its rivers wide enough for plates, see `state::follow_landscape`)
+            let asked = river_asked(settings).unwrap_or(spec.grass.river);
+            let started = brickloft_core::grass::Grass::default();
+            let landscape = form == crate::state::Menu::Landscape;
+            let followed = if landscape { crate::state::follow_landscape(&started, asked, &mut spec.grass, &mut Paint::default(), &mut [0; 3], true) } else { Default::default() };
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -533,9 +530,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let own = crate::state::own_paint(None, &spec, &Paint::default());
             // (set down where it is asked to be, so that it is joined to what it is set in as it is built: see `State::add_form_at`)
             state.add_form_at(spec, place);
-            // (a landscape of studded plates on the world's stud grid, as the panel puts it: see `state::on_studs`)
+            // (where it was set down, onto the studs if it is plated)
             state.place = state.on_studs(state.place);
-            state.river_note = river;
+            state.keep_notes(&started, &followed);
             if let Some(paint) = paint.or(own) {
                 state.paint = paint;
             }
@@ -546,34 +543,32 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let was = spec.clone();
             *spec = changed(spec, settings)?;
             stained_start(Some(&was), spec, settings);
-            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(was.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
             }
-            if let Some(colour) = arguments.get("colour") {
-                *paint = recoloured(paint, colour)?;
-            } else if let Some((ground, _)) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
-                // (a landscape's ground in its new climate's colours, and its pond frozen in Winter and thawed out of it, as the panel does it)
-                *paint = ground;
-                spec.grass.frozen = spec.grass.climate == brickloft_core::grass::land::Climate::Winter;
-            } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
-                // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
+            // (colours given win; else those a form takes on becoming what it now is, in one order with `add_form` and the panel)
+            let own = match arguments.get("colour") {
+                Some(colour) => Some(recoloured(paint, colour)?),
+                None => crate::state::own_paint(Some(&was), spec, paint),
+            };
+            let colours_set = own.is_some();
+            if let Some(own) = own {
                 *paint = own;
             }
             if let Some(to) = arguments.get("place") {
-                *place = placed(to)?;
+                // (a place given is on the studs if the form is a plated landscape, as a move in the panel puts it)
+                *place = crate::state::on_studs(spec, placed(to)?);
             }
-            // (and a landscape of studded plates onto the world's studs: see `state::on_studs`)
-            *place = crate::state::on_studs(spec, *place);
-            // (a landscape's plants follow its Leaves tick, as they do in the panel: see `State::soften_plants`)
+            // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
+            let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, river_asked(settings).unwrap_or(was.grass.river), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
             let (lawn, soft) = (*place, spec.grass.soft);
-            if spec.form == brickloft_core::spec::Form::Landscape && was.grass.soft != soft {
+            if followed.soft {
                 crate::state::State::soften(&mut forms, lawn, soft);
             }
             state.open(forms);
-            if river.is_some() && at == 0 {
-                state.river_note = river;
+            if at == 0 {
+                state.keep_notes(&was.grass, &followed);
             }
         }
         // One dot of a form, as the mouse moves one: a point the form is

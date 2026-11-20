@@ -26,11 +26,9 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
             }
         })
     });
+    // (onto the world's studs, so that its plates line up with studded bricks beside it, and its rivers wide enough for plates: see `state::follow_landscape`)
     if style != was {
-        state.spec.grass.style = style;
-        // (onto the world's studs, so that its plates line up with studded bricks beside it: see `state::on_studs`)
-        state.place = state.on_studs(state.place);
-        state.scene += 1;
+        state.change_landscape(Grass { style, ..state.spec.grass });
     }
     if let Some(note) = state.studs_note() {
         note_line(ui, note, T.style.help);
@@ -97,8 +95,7 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // landscape, so pressing again is how to see another. How thickly it
     // plants and which landscape it made are saved with the lawn.
     // What it plants (the user, 2026-11-19): a climate, each with its own
-    // kinds, and how thickly each group grows, in place of one Foliage
-    // density, which a lawn saved with one gives all four.
+    // kinds, and how thickly each group grows.
     let was = state.spec.grass.climate;
     let mut climate = was;
     helped(ui, T.climate.help, |ui| {
@@ -111,7 +108,7 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if climate != was {
         state.set_climate(climate);
     }
-    if let Some((_, note)) = state.climate_note.as_ref().filter(|(said, _)| *said == state.spec.grass.climate) {
+    if let Some(note) = state.colours_note().map(str::to_string) {
         note_line(ui, note, T.climate.help);
     }
     let g = &mut state.spec.grass;
@@ -120,11 +117,10 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     slider(ui, &mut g.flowers, &T.flowers);
     slider(ui, &mut g.fungi, &T.fungi);
     // (the user, 2026-11-19: wider rivers and larger ponds. River width widens the streams of raised ponds at once, and Randomize's river when it next makes one)
-    let g = &mut state.spec.grass;
-    slider(ui, &mut g.river, &T.river);
     // (a plated style's rivers a stud wide at the least: a narrower width asked for is set to it, and why is said under the slider)
-    if let Some(note) = crate::state::plates_river(g) {
-        state.river_note = Some((state.spec.grass.river, note));
+    let mut grass = state.spec.grass;
+    if slider(ui, &mut grass.river, &T.river).changed() {
+        state.change_landscape(grass);
     }
     if let Some(note) = state.river_note().map(str::to_string) {
         note_line(ui, note, T.river.help);
@@ -132,8 +128,9 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     let g = &mut state.spec.grass;
     slider(ui, &mut g.pond, &T.pond);
     // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
-    if tick(ui, &mut g.soft, &T.soft).changed() {
-        state.soften_plants();
+    let mut grass = state.spec.grass;
+    if tick(ui, &mut grass.soft, &T.soft).changed() {
+        state.change_landscape(grass);
     }
     let mut pressed = false;
     ui.horizontal(|ui| {

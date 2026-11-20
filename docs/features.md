@@ -994,8 +994,7 @@ the **Subject** is set to **Geometric**, and a line under it says what
 was built and why: a face under 24 microbricks across, or a form with no
 flat face for a picture (a dome, a band, a ring). The line stays until
 the form's size or the Subject changes. MCP tells the same as
-`glass_set_because`, and the subject drawn as `glass_subject_used`. A
-save made before stained glass opens as plain glass.
+`glass_set_because`, and the subject drawn as `glass_subject_used`.
 
 ## Plants
 
@@ -1410,7 +1409,7 @@ brush:
   its dots move out with it, so that they are always its real edge. The
   grown slope is landscape like the rest: the brush raises and lowers it,
   and Randomize and its plants may use it. **Max depth**, 4 to 80
-  microbricks (24 for a new lawn, 80 for one saved before the setting),
+  microbricks (24 for a new lawn),
   is as deep as the brush and Randomize may dig, and so caps how far the
   landscape grows: no further than Max depth over the slope. Dug deeper,
   the ground stops at Max depth, and a note under the slider says how
@@ -1451,8 +1450,7 @@ brush:
   all changing round the hill; the higher the setting, the more. Level
   ground stays level, and cliffs stand where the brush made the ground
   steep, as they do when smooth. It goes by the lawn's seed, so the same
-  seed is the same ground. A new lawn starts at 40%; one saved before the
-  setting opens at 0%, as it was.
+  seed is the same ground. A new lawn starts at 40%.
 - **Slope down to the ground at the edges**, ticked for a new lawn,
   brings the ground down to the floor at the outline, so raised ground
   meets the world on a bank and does not stand on a wall of soil.
@@ -1521,8 +1519,7 @@ brush:
   ponds Randomize digs: the waterfall's lower pond, the tarns on their
   hills and the meres in the low ground, each wider and as deep as
   before. The pond on the waterfall's table stays as it was, so that the
-  fall still has its lip. A new lawn starts at 150% each; one saved before
-  the settings opens at 100%.
+  fall still has its lip. A new lawn starts at 150% each.
 - **Leaves can be walked through in the game**, ticked for a new lawn,
   is one tick for every plant Randomize sets on the landscape, apart from
   each Plant form's own: their leaves, needles, petals and mushroom caps
@@ -1571,8 +1568,7 @@ written solid.
 
 **Style**, at the top of the Landscape panel, is how the ground is built
 (the user, 2026-11-20). **Blades** is the ground described above, and
-what a new landscape and every landscape saved before there was a choice
-are. **Studded plates** builds the ground of the game's studded plates
+what a new landscape is. **Studded plates** builds the ground of the game's studded plates
 on the stud grid instead, with its ramps between their levels, in about
 a fourteenth of the bricks:
 

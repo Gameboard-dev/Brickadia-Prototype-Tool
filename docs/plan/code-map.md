@@ -46,14 +46,14 @@ are in [extending.md](extending.md).
 ## Checklists
 
 **A Landscape setting.** One entry at the end of the table in
-`core/src/grass/settings.rs`: its doc, kind and range, save default, a new
-lawn's, label, help and MCP text. The save line, `Default`, `usual`,
-`clamped`, the help and the MCP sentence follow from it. Then:
+`core/src/grass/settings.rs`: its doc, kind and range, default (and a new
+lawn's only where it differs, with the reason), label, help and MCP text.
+The save line, `Default`, `usual`, `clamped`, the help and the MCP
+sentence follow from it. Then:
 1. the code that uses it (`core/src/grass.rs`, `grass/land.rs`, ...);
-2. one line in `editor/src/panel/landscape.rs`, `slider(ui, &mut g.x, &T.x)` or `tick(...)`, where it belongs, with any hook beside it;
-3. if a line written before it should read as other than its default: `start` and `finish` of `impl Setting for Grass` in `core/src/report/fields.rs`;
-4. the save tests in `core/src/report/text.rs` (the `Grass { .. }` literals and the version line);
-5. `docs/features.md` (Landscape) and `docs/mcp.md` (the `grass` paragraph).
+2. one line in `editor/src/panel/landscape.rs`, `slider(ui, &mut g.x, &T.x)` or `tick(...)`, where it belongs, with any hook beside it (a change that sets other things goes in `state::follow_landscape`, a note in `State::NOTES`);
+3. the save tests in `core/src/report/text.rs` (the `Grass { .. }` literals and the version line);
+4. `docs/features.md` (Landscape) and `docs/mcp.md` (the `grass` paragraph).
 
 **A setting of another form** (no table yet): the field, `Default` and
 `clamped` in the form's core module; its place in `values` in

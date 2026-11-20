@@ -278,47 +278,20 @@ impl Setting for Pot {
     }
 }
 
-/// A lawn (the Landscape form): which lawn, how thickly its blades grow
-/// and how far they lean (0 to 100), how far below it water stands, how
-/// readily steep ground is a cliff, whether it has raised ponds, how
-/// thickly reeds stand round its water (0 to 10), whether its water is
-/// ice, whether its blades are walked through, what Randomize last made
-/// of it (how thickly it planted, the landscape's number, and the way its
-/// fall faces in degrees, -1 for none yet), and whether its ground slopes
-/// down to the floor at its outline and how steeply, as a grade of 25 to
-/// 100. The last two were added on 2026-11-18, after the rest: a line
-/// written before them reads as sloping at the usual grade. Then how rough
-/// its ground is, 0 to 100 (2026-11-19), which a line written before it
-/// reads as 0, the smooth ground it had. Then how wide its rivers and
-/// streams are and how large Randomize's ponds, as percentages of what
-/// they were before there were settings (2026-11-19), 100 for a line
-/// written before them. Then whether the plants Randomize sets on it have
-/// leaves to walk through, on for a line written before it. Then its
-/// climate, by word, and how thickly it plants bushes, flowers and fungi:
-/// a line written before them is temperate and plants each group as
-/// thickly as its one density, which is now the trees'. Then whether it is
-/// a floating island, and how far its underside hangs as a percentage of
-/// its narrower width: no island for a line written before them.
-/// Then how deep its ground may be dug, in cells, and how curvy its edge
-/// is, 0 to 100 (2026-11-19): 80 and 0 for a line written before them,
-/// which cut no pond it had and keep its edge as it was. Then how its
-/// ground is dressed, by word (2026-11-20): blades for a line written
-/// before it, which is the ground it had.
+/// A lawn (the Landscape form): its values are its table's, in the table's
+/// order (see `crate::grass::settings`). A value left out, as MCP may leave
+/// the later ones out, is the table's default for it.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
     fn start(_: &str, _: usize) -> Result<Grass, ReadError> {
-        // (the three densities added after Foliage density as not given, so that `finish` can give them its value)
-        Ok(Grass { bushes: -1, flowers: -1, fungi: -1, ..Grass::default() })
+        Ok(Grass::default())
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        // (each value in its place, from the table: see `crate::grass::settings`)
         self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
-        // (a line written with one density for all its plants gives it to each group)
-        let given = |d: i32| if d < 0 { self.foliage } else { d };
-        Ok(Grass { bushes: given(self.bushes), flowers: given(self.flowers), fungi: given(self.fungi), ..self }.clamped())
+        Ok(self.clamped())
     }
 }
 

@@ -472,7 +472,7 @@ tree = pine,1,60,15,50,1,100,50,1,1").unwrap().tree;
         let short = parse_spec("form = furniture
 furniture = bookcase,7,3,4,17,40,5,0,1,35").unwrap().furniture;
         assert_eq!(short, crate::furniture::Furniture { seed: 7, board: 3, shelves: 4, spacing: 17, bay: 40, plinth: 5, back: false, moulding: true, books: 35, ..crate::furniture::Furniture::of(crate::furniture::Kind::Bookcase) });
-        // a bench saved before the cushion width and bevel were added (fifteen values) has the usual width and flat cushions; one with them has its own
+        // a bench line stopping before the cushion width and bevel, as MCP may send one, has the usual width and flat cushions; one with them has its own
         let before = parse_spec("form = furniture
 furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1").unwrap().furniture;
         assert_eq!((before.span, before.bevel, before.second, before.extra), (crate::furniture::USUAL_SPAN, false, 2, true));

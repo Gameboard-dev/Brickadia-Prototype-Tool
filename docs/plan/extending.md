@@ -7,15 +7,16 @@ possible. Each says why, and where the code shows it. A rule marked
 **test** fails `cargo test` when broken; the rest rely on review.
 
 1. **A setting is written once, in its form's table.** Its name, kind,
-   range, both defaults, label, help and MCP sentence are one entry; the
+   range, default (and a new form's, where it differs for a reason the
+   entry gives), label, help and MCP sentence are one entry; the
    struct, `Default`, `usual`, `clamped`, the save line, the panel's
    label and range, the help and the MCP text come from it. Why: copies
    drift, and nothing checks them against each other. See
    `core/src/grass/settings.rs`. (Forms without a table yet: see the
    code map's checklist, and convert the form before adding to it.)
 2. **A new setting goes at the end of its table.** The order is the save
-   line's, and a save written before must open unchanged. Why: a value
-   moved to another place still round-trips, so no test sees it. See
+   line's, and MCP may send a line that stops early. Why: a value moved
+   to another place still round-trips, so no test sees it. See
    `every_setting_is_read_from_its_place_in_a_version_3_line` in
    `core/src/report/text.rs`.
 3. **Every table setting has an MCP sentence, help if it has a control,
@@ -39,15 +40,18 @@ possible. Each says why, and where the code shows it. A rule marked
    `editor/src/panel/landscape.rs`.
 7. **A fallback note goes through the one helper.** A setting that falls
    back says what was built and why, and its control is set to it; the
-   panel shows the note with `note` in `editor/src/panel.rs`, in its one
-   colour. **Test:** `the_rules_of_extending_md_that_a_test_can_check` in
+   panel shows the note with `note_line` in `editor/src/panel.rs`, in its
+   one colour, and MCP's `get_workspace` tells it under its name in
+   `State::NOTES` (`editor/src/state/build.rs`), the one list of notes. **Test:** `the_rules_of_extending_md_that_a_test_can_check` in
    `core/tests/layout.rs` (the note's colour is written once). Why: a
    note drawn by hand in each place drifts in colour, wording and help.
 8. **What a change sets beyond itself is done once, for the panel and
-   MCP alike.** Put it in a `State` method (`set_climate`, `on_studs`,
-   `soften_plants`) and call it from both; never write it again inline
-   in `mcp/tools.rs`. Why: four Landscape settings are done twice today
-   (consolidation.md, other repeated patterns).
+   MCP alike.** For the Landscape it is `follow_landscape` in
+   `editor/src/state/landscape.rs` (Climate, Style, River width, Leaves),
+   which the panel reaches through `State::change_landscape` and MCP's
+   `add_form` and `update_form` call directly; never write it again
+   inline in `mcp/tools.rs`. Why: the two copies drifted (MCP froze a
+   Winter pond only when no colours were given).
 9. **A form's own code goes in the file of that form:**
    `state/<form>.rs`, `panel/<form>.rs`, `mcp/tests/<form>.rs`, and in
    the core the form's module and its directory. Shared behaviour goes in
@@ -75,3 +79,12 @@ possible. Each says why, and where the code shows it. A rule marked
     procedural macro crate, no new dependency without a measured reason.
     Measure a clean and an incremental release build before and after a
     structural change.
+15. **No compatibility path for an unreleased format.** A save format
+    that no release has written (version 3 until a release ships it) is
+    changed in place: no reader rule for its older lines, no default kept
+    only for them, no old word read as a new one. Once a format is
+    released, a change to it gets one migration, isolated in one function
+    that turns an old line into today's, and a test of it. Why: every
+    such rule is read and kept by each agent that passes, for saves that
+    nobody has (the user, 2026-11-20: "don't sacrifice cleaning up the
+    codebase for the sake of compatibility with older save formats").

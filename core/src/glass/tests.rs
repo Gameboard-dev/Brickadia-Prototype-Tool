@@ -1022,11 +1022,11 @@ fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
     }
 }
 
-/// A save made before stained glass, its glass line ending at the floor,
-/// opens as plain glass, as it was built; and a stained form's settings are
-/// read back from their places.
+/// A glass line that stops at the floor or before, as MCP may send one, is
+/// plain glass, the rest as glass starts out; and a stained form's settings
+/// are read from their places.
 #[test]
-fn an_older_save_opens_as_plain_glass() {
+fn a_short_glass_line_is_plain_glass() {
     use crate::report::parse_spec;
     for old in ["glass = 16,16,2,2,6,blocks,0", "glass = 20,12,1,3,8,poles,1", "glass = 24"] {
         let glass = parse_spec(old).unwrap().glass.unwrap();

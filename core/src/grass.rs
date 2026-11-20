@@ -61,9 +61,7 @@ pub const FOAM: u8 = 13;
 /// greens, which was right while every ground was green; a desert's blades
 /// are sand (the user, 2026-11-19), and its reeds came out sand-coloured
 /// with them, which the user called a bug. A reed by water is green in any
-/// climate, so it has colours of its own. A set of colours saved before
-/// these, fourteen long, gives them the blades' greens as before (see
-/// `pattern::colour_of`, which goes round a short set: 14 is 1, 15 is 2).
+/// climate, so it has colours of its own.
 pub const REED_LEAF: u8 = 14;
 pub const REED_FOOT: u8 = 15;
 
@@ -116,8 +114,7 @@ pub const MOST_SLOPE: i32 = 1000;
 /// so it changes no landscape from Randomize, and holds the growth of a new
 /// lawn at the usual one in two to 48 cells a side. 80 is as deep as a
 /// landscape 160 across can stand over its foot at one in one; 4, a cell
-/// under the usual water, a lawn with puddles and no ponds. A lawn saved
-/// before there was a setting reads 80, so that none of its ponds is cut.
+/// under the usual water, a lawn with puddles and no ponds.
 pub const DEPTH: (i32, i32, i32) = (4, 80, 24);
 
 /// How curvy a new landscape's edge is ([`Grass::curvy`], 0 to 100). Up to
@@ -141,10 +138,10 @@ pub const WOBBLE: f64 = 6.0;
 pub const USUAL_ROUGH: i32 = 40;
 
 /// The least and most of [`Grass::river`] and [`Grass::pond`], and what a
-/// new lawn starts at; 100 is the width and size they had before there were
-/// settings, which a lawn saved before them keeps.
+/// lawn starts at; 100 is the base width and size, which the percentages
+/// are of.
 ///
-/// A new lawn starts at 150: the user asked for wider rivers and larger
+/// A lawn starts at 150: the user asked for wider rivers and larger
 /// ponds (2026-11-19), and half as wide again is a stream of five cells of
 /// water, which a player crosses in a jump and not a step, and a river
 /// whose hollows overlap into one water twice as wide as before. Under 50
@@ -1694,8 +1691,8 @@ impl Ground {
     fn after(kept: Option<Ground>, grass: &Grass, base: DVec3, spread: f64, lay: &Lay, threads: Threads, margin: Option<usize>) -> (Ground, [[i32; 2]; 2]) {
         // (A landscape is an area inside its dots, reaching no further: its
         // reach to each side of a line is kept only for a lawn built from a
-        // spec that has one, as a save written before 2026-11-19 is opened
-        // by its outline, see `crate::spec::landscape_area`.)
+        // spec that has one, which a save or MCP makes an outline first, see
+        // `crate::spec::landscape_area`.)
         // (and a filled outline's reach of half a cell or less is none: a form's snapped radius is half a cell at the least)
         let spread = if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) };
         let stand = DVec3::new(base.x, base.y, base.z.floor());

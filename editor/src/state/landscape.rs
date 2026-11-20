@@ -2,6 +2,54 @@
 
 use super::*;
 
+/// What a change of a landscape's own settings sets beyond itself: worked
+/// out here once, for the panel ([`State::change_landscape`]) and MCP's
+/// `add_form` and `update_form` alike (docs/plan/extending.md, rule 8).
+/// Each had its own copy, and they drifted: MCP froze a Winter pond only
+/// when no colours were given with the change.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Followed {
+    /// The climate, and why the ground's colours of the player's own were replaced by its.
+    pub climate_note: Option<(brickloft_core::grass::land::Climate, String)>,
+    /// The River width built, and why it is more than was asked.
+    pub river_note: Option<(i32, String)>,
+    /// Whether the Leaves tick changed, so the plants Randomize set follow it ([`State::soften`]).
+    pub soft: bool,
+}
+
+/// What follows when a landscape's settings change from `was` to `grass`
+/// (the caller's to call for a landscape only):
+/// - another climate: its ground in that climate's colours, unless
+///   `colours_set` (colours given with the change, or chosen by the form's
+///   start), and its pond frozen in Winter and thawed out of it (the
+///   setting, not the colours, is what the game is told);
+/// - a River width under what a plated style builds, which is `asked`
+///   before it was clamped: set to that, and why said (the user's rule: a
+///   setting that falls back says what was built and why, and its control
+///   is set to it; the user, 2026-11-20: "To make shores and beds have
+///   plates, the minimum river width may be increased");
+/// - another style: the form onto the world's studs ([`on_studs`]);
+/// - the Leaves tick: told, for the caller to change the plants it set.
+pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: i32, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
+    use brickloft_core::grass::land::Climate;
+    let mut followed = Followed::default();
+    if grass.climate != was.climate {
+        if let Some((ground, own)) = (!colours_set).then(|| crate::paint::climate_colours(paint, was.climate, grass.climate)).flatten() {
+            *paint = ground;
+            followed.climate_note = own.then(|| (grass.climate, format!("The ground was in colours of your own; it is now in the {} climate's.", grass.climate.title())));
+        }
+        grass.frozen = grass.climate == Climate::Winter;
+    }
+    grass.river = grass.river.max(grass.clamped().river);
+    let least = brickloft_core::grass::PLATE_RIVER;
+    followed.river_note = (grass.style.plated() && asked < least).then(|| (grass.river, format!("{asked}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", grass.style.title())));
+    if grass.style != was.style {
+        *place = studs_of(grass, *place);
+    }
+    followed.soft = grass.soft != was.soft;
+    followed
+}
+
 /// Where a form standing at `place` (in units) stands once a landscape of
 /// studded plates is on the world's stud grid: its own cells' stud grid
 /// (cell multiples of 5, see `brickloft_core::grass::style`) at whole
@@ -12,28 +60,16 @@ use super::*;
 /// on the form's own grid, so that moving a landscape is the same bricks
 /// wherever it stands, as moving any form is; a grid taken from where it
 /// stands would lay other blocks, and so other ramps, each time it moved.
-/// A River width under what a plated style builds set to that, and what
-/// was asked and why, said (the user's rule: a setting that falls back
-/// says what was built and why, and its control is set to it); `None` if
-/// it was not under it. The user, 2026-11-20: "To make shores and beds
-/// have plates, the minimum river width may be increased."
-pub fn plates_river(grass: &mut brickloft_core::grass::Grass) -> Option<String> {
-    let asked = grass.river;
-    grass.river = grass.river.max(grass.clamped().river);
-    river_asked(asked, grass)
-}
-
-/// Why a landscape's River width is not `asked`, if `asked` is under the
-/// narrowest its style builds: a lawn's settings read from a line are
-/// clamped already (`Grass::clamped`), so the MCP says what it was asked
-/// from the line it was given.
-pub fn river_asked(asked: i32, grass: &brickloft_core::grass::Grass) -> Option<String> {
-    let least = brickloft_core::grass::PLATE_RIVER;
-    (grass.style.plated() && asked < least).then(|| format!("{asked}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", grass.style.title()))
-}
-
 pub fn on_studs(spec: &Spec, place: [i32; 3]) -> [i32; 3] {
-    if spec.form != Form::Landscape || !spec.grass.style.plated() {
+    if spec.form != Form::Landscape {
+        return place;
+    }
+    studs_of(&spec.grass, place)
+}
+
+/// [`on_studs`] for a landscape of the settings `grass`.
+fn studs_of(grass: &brickloft_core::grass::Grass, place: [i32; 3]) -> [i32; 3] {
+    if !grass.style.plated() {
         return place;
     }
     let step = [2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::PLATE];
@@ -406,20 +442,47 @@ impl State {
     }
 
     /// Give the landscape being edited a climate, as the Climate list does:
-    /// what Randomize plants, its ground's colours (the player's own
-    /// replaced, with a note: see `paint::climate_colours`), and its pond
-    /// frozen in Winter and thawed out of it (the setting, not the colours,
-    /// is what the game is told). One list for all three (the user,
-    /// 2026-11-20), where the colours were a list of their own.
+    /// what Randomize plants, its ground's colours and its pond, in one
+    /// list (the user, 2026-11-20). See [`follow_landscape`].
     pub fn set_climate(&mut self, climate: brickloft_core::grass::land::Climate) {
-        let was = self.spec.grass.climate;
-        if let Some((paint, own)) = crate::paint::climate_colours(&self.paint, was, climate) {
-            self.paint = paint;
-            self.climate_note = own.then(|| (climate, format!("The ground was in colours of your own; it is now in the {} climate's.", climate.title())));
-        }
-        self.spec.grass.climate = climate;
-        self.spec.grass.frozen = climate == brickloft_core::grass::land::Climate::Winter;
+        self.change_landscape(brickloft_core::grass::Grass { climate, ..self.spec.grass });
+    }
+
+    /// Give the landscape being edited the settings `grass`, with what the
+    /// change sets beyond itself ([`follow_landscape`]): what the panel
+    /// does when a setting with a hook changes.
+    pub fn change_landscape(&mut self, grass: brickloft_core::grass::Grass) {
+        let was = self.spec.grass;
+        self.spec.grass = grass;
+        self.landscape_followed(&was, grass.river, false);
         self.scene += 1;
+    }
+
+    /// [`follow_landscape`] for the form being edited, from `was`, its
+    /// notes kept to be shown under their controls and told to MCP, and
+    /// the plants Randomize set given the Leaves tick if it changed.
+    pub fn landscape_followed(&mut self, was: &brickloft_core::grass::Grass, asked: i32, colours_set: bool) {
+        // (by the menu, which says what the form is now; its spec says so only once it is built, see `State::full_spec`)
+        if self.form != Menu::Landscape {
+            return;
+        }
+        let followed = follow_landscape(was, asked, &mut self.spec.grass, &mut self.paint, &mut self.place, colours_set);
+        self.keep_notes(was, &followed);
+        if followed.soft {
+            self.soften_plants();
+        }
+    }
+
+    /// Keep the notes a change of the landscape being edited gave
+    /// ([`Followed`]): its climate's whenever the climate changed (none if
+    /// its colours were not the player's), its river's when there is one.
+    pub fn keep_notes(&mut self, was: &brickloft_core::grass::Grass, followed: &Followed) {
+        if self.spec.grass.climate != was.climate {
+            self.climate_note = followed.climate_note.clone();
+        }
+        if followed.river_note.is_some() {
+            self.river_note = followed.river_note.clone();
+        }
     }
 
     /// Make the form a lawn as it starts out: its settings and its usual
@@ -441,33 +504,39 @@ impl State {
         self.paint = usual_paint(Menu::Landscape, &self.spec).unwrap_or_default();
     }
 
-    /// Why a landscape's ground is not as deep as the brush dug it: dug
-    /// deeper than its **Max depth**, it stands at that depth, and the
-    /// landscape grows no further than that depth over the slope (the
-    /// user's rule, 2026-11-19: a setting that holds back what was asked
-    /// says what was built and why). `None` while nothing is held back.
     /// [`on_studs`] for the form being edited, whose spec says what it is
     /// only once it is built (`State::full_spec`): the menu says now.
     pub fn on_studs(&self, place: [i32; 3]) -> [i32; 3] {
         on_studs(&Spec { form: self.form_for(self.form), grass: self.spec.grass, ..Spec::default() }, place)
     }
 
-    /// Why a landscape of studded plates is off the world's stud grid, if
-    /// it is: one saved or placed before it was plated, standing a few units
-    /// off. Said beside Style (the user's rule, 2026-11-19: a setting that
-    /// is not as asked says so), and a move puts it right.
+    /// Why the ground's colours are not the player's own any more, while
+    /// the climate is still the one that replaced them (see [`follow_landscape`]).
+    pub fn colours_note(&self) -> Option<&str> {
+        self.climate_note.as_ref().filter(|(said, _)| *said == self.spec.grass.climate && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
     /// Why the River width is not what was asked, while it is still the
-    /// width it was set to (see [`plates_river`]).
+    /// width it was set to (see [`follow_landscape`]).
     pub fn river_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
         self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
+    /// Why a landscape of studded plates is off the world's stud grid, if
+    /// it is: one placed before it was plated, standing a few units off.
+    /// Said beside Style (the user's rule, 2026-11-19: a setting that is
+    /// not as asked says so), and a move puts it right.
     pub fn studs_note(&self) -> Option<String> {
         let at = self.on_studs(self.place);
         (at != self.place).then(|| format!("Its plates are on its own grid, {} off the world's studs (each stud 10 units across, each plate 4 up), so they do not line up with studded bricks laid beside it. Move it a little and it goes onto the studs.", describe_off(self.place, at)))
     }
 
+    /// Why a landscape's ground is not as deep as the brush dug it: dug
+    /// deeper than its **Max depth**, it stands at that depth, and the
+    /// landscape grows no further than that depth over the slope (the
+    /// user's rule, 2026-11-19: a setting that holds back what was asked
+    /// says what was built and why). `None` while nothing is held back.
     pub fn depth_note(&self) -> Option<String> {
         let (grown, dug, _) = self.reach.as_ref().filter(|_| self.form == Menu::Landscape)?;
         let (grown, dug) = (*grown, *dug);

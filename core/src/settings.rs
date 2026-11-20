@@ -1,8 +1,8 @@
 //! A form's settings as one table, each setting written once.
 //!
-//! A setting's facts (its name, its range, the value an older save reads
-//! as and the value a new form starts with, its label and help in the
-//! panel and its sentence for MCP) were typed by hand in eleven places
+//! A setting's facts (its name, its range, the value it has when not
+//! given and, where it differs, the value a new form starts with in the
+//! editor, its label and help in the panel and its sentence for MCP) were typed by hand in eleven places
 //! across eight files (docs/plan/consolidation.md, step 1). [`settings!`]
 //! takes them from one entry and writes the struct, its `Default`, its
 //! `usual` (a new form's), its `clamped`, its save line's values in order,
@@ -52,14 +52,11 @@ pub struct Field {
     pub help: &'static str,
     /// its sentence in MCP's description of the setting, after its name, range and defaults
     pub mcp: &'static str,
-    /// what a line that stops before it gives it, where that is not a value of
-    /// its own ("" for its `Default`'s value)
-    pub unset: &'static str,
 }
 
 impl Field {
     /// A field with nothing said, for an entry to fill in with `..Field::BLANK`.
-    pub const BLANK: Field = Field { name: "", kind: Kind::Whole, low: 0, high: 0, label: "", unit: "", log: false, help: "", mcp: "", unset: "" };
+    pub const BLANK: Field = Field { name: "", kind: Kind::Whole, low: 0, high: 0, label: "", unit: "", log: false, help: "", mcp: "" };
 }
 
 /// MCP's sentences for a table's values, one to a value in the order a
@@ -78,7 +75,7 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
-        let unset = if f.unset.is_empty() { words(old[k], f.kind) } else { f.unset.to_string() };
+        let unset = words(old[k], f.kind);
         let started = if new[k] == old[k] { String::new() } else { format!(", {} {new_is}", words(new[k], f.kind)) };
         out.push(format!("{}{range} ({unset} if not given{started}): {}.", f.name, f.mcp));
     }
@@ -90,12 +87,14 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
 ///
 /// ```text
 /// /// its doc comment, kept on the field
-/// name: kind = save default, new usual default [, clamp function] => { Field's other facts }
+/// name: kind = default [, new editor's default] [, clamp function] => { Field's other facts }
 /// ```
 ///
 /// where `kind` is `whole(low, high)`, `flag`, `seed` or `word(Type, WORDS)`,
 /// and the facts in braces are [`Field`]'s (`label`, `unit`, `log`, `help`,
-/// `mcp`, `unset`); any left out are blank. The entries' order is the
+/// `mcp`); any left out are blank. The default is what a setting not given
+/// is, in a save line or from MCP; `new` is written only where a form the
+/// editor starts differs, for a reason the entry's doc gives. The entries' order is the
 /// order of the save line, which must not change: add a setting at the end.
 /// A `clamp` function takes the whole table, as it was read, and returns
 /// the value, for a range that is not two constants.
@@ -105,7 +104,7 @@ macro_rules! settings {
         pub struct $name:ident, table $table:ident, new is $new_is:literal {
             $(
                 $(#[$fmeta:meta])*
-                $field:ident: $kind:ident $(($($arg:tt)*))? = $old:expr, new $new:expr $(, clamp $clamp:path)? => { $($key:ident: $value:expr),* $(,)? }
+                $field:ident: $kind:ident $(($($arg:tt)*))? = $old:expr $(, new $new:expr)? $(, clamp $clamp:path)? => { $($key:ident: $value:expr),* $(,)? }
             )*
         }
     ) => {
@@ -115,7 +114,7 @@ macro_rules! settings {
         }
 
         impl Default for $name {
-            /// The value of each setting that a save line stopping before it reads as.
+            /// Each setting's value when it is not given: in a save line, or by MCP.
             fn default() -> $name {
                 $name { $($field: $old,)* }
             }
@@ -127,9 +126,9 @@ macro_rules! settings {
         }
 
         impl $name {
-            /// What a new one is in the editor: each setting's `new` value.
+            /// What a new one is in the editor: each setting's `new` value, or its default.
             pub fn usual() -> $name {
-                $name { $($field: $new,)* }
+                $name { $($field: $crate::settings::settings!(@new $old $(, $new)?),)* }
             }
 
             /// The same settings, each within what it may be: one read from a
@@ -171,6 +170,8 @@ macro_rules! settings {
             }
         }
     };
+    (@new $old:expr) => { $old };
+    (@new $old:expr, $new:expr) => { $new };
     (@ty whole ($low:expr, $high:expr)) => { i32 };
     (@ty flag ()) => { bool };
     (@ty seed ()) => { u64 };
@@ -218,7 +219,7 @@ mod tests {
     }
 
     /// The table's two sets of defaults are within its ranges, so that a
-    /// new form and an old save are what `clamped` keeps.
+    /// new form and a setting not given are what `clamped` keeps.
     #[test]
     fn a_tables_defaults_are_within_its_ranges() {
         assert_eq!(Grass::default().clamped(), Grass::default());

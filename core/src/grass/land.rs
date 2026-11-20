@@ -452,12 +452,6 @@ pub enum Climate {
 /// list is to be.
 pub const CLIMATES: [(Climate, &str); 8] = [(Climate::Temperate, "temperate"), (Climate::Autumn, "autumn"), (Climate::Desert, "desert"), (Climate::Dry, "dry"), (Climate::Meadow, "meadow"), (Climate::Mediterranean, "mediterranean"), (Climate::Tropical, "tropical"), (Climate::Winter, "winter")];
 
-/// The words a save or MCP may name a climate by: its own, and `lawn`, the
-/// name of the temperate ground's colours when they were a list of their
-/// own (the others' names are their climates' words). Written by its own
-/// word alone, the first.
-pub const CLIMATE_WORDS: [(Climate, &str); 9] = [CLIMATES[0], CLIMATES[1], CLIMATES[2], CLIMATES[3], CLIMATES[4], CLIMATES[5], CLIMATES[6], CLIMATES[7], (Climate::Temperate, "lawn")];
-
 impl Climate {
     /// Its name in a menu.
     pub fn title(self) -> &'static str {
@@ -475,9 +469,7 @@ impl Climate {
 }
 
 /// How thickly a landscape plants each group, 0 for none to 100: its
-/// Trees, Bushes, Flowers and Fungi sliders (the user, 2026-11-19, in
-/// place of one Foliage density, which a lawn saved before them gives all
-/// four).
+/// Trees, Bushes, Flowers and Fungi sliders (the user, 2026-11-19).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Density {
     pub trees: i32,

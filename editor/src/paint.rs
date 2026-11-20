@@ -955,24 +955,6 @@ pub fn climate_colours(paint: &Paint, was: brickloft_core::grass::land::Climate,
     (was != now).then(|| (Paint { mode: Mode::Pattern, colours: sets[grass_set_of(now)].clone(), ..paint.clone() }, own))
 }
 
-/// The climate a landscape saved before its colours were its climate's
-/// opens as (the user, 2026-11-20): the one whose ground its colours are
-/// in, where they are one of grass's sets (a lawn saved in the Winter set
-/// opens as Winter, its pond frozen, as the set froze it); otherwise its
-/// own climate, its colours kept. `spec` is changed only for a landscape.
-pub fn one_climate(spec: &mut brickloft_core::spec::Spec, paint: &Paint) {
-    use brickloft_core::grass::land::{Climate, CLIMATES};
-    if spec.form != brickloft_core::spec::Form::Landscape || paint.mode != Mode::Pattern {
-        return;
-    }
-    let sets = palettes("grass");
-    let Some(climate) = CLIMATES.iter().map(|c| c.0).find(|c| sets[grass_set_of(*c)] == paint.colours) else { return };
-    spec.grass.climate = climate;
-    if climate == Climate::Winter {
-        spec.grass.frozen = true;
-    }
-}
-
 /// The colours a mosaic of a style starts in.
 pub fn palette(style: &str) -> Vec<Rgba> {
     palettes(style).swap_remove(0)
@@ -1129,10 +1111,9 @@ mod tests {
     /// Reeds are green by the water in every climate, a desert's sand
     /// included: the user found them sand-coloured with the desert's blades
     /// (2026-11-19) and called it a bug. In the first five sets they keep
-    /// the blades' greens, and a set saved before reeds had colours of
-    /// their own, fourteen long, gives them the blades' greens as it did.
+    /// the blades' greens.
     #[test]
-    fn reeds_are_green_in_every_climate_and_as_they_were_in_old_sets() {
+    fn reeds_are_green_in_every_climate() {
         use brickloft_core::grass::{REED_FOOT, REED_LEAF};
         use brickloft_core::grass::land::CLIMATES;
         use brickloft_core::tree::{LEAF, LEAF_DARK};
@@ -1148,8 +1129,6 @@ mod tests {
         }
         for set in &sets[..5] {
             assert_eq!((of(set, REED_LEAF), of(set, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
-            let old: Vec<Rgba> = set[..14].to_vec();
-            assert_eq!((of(&old, REED_LEAF), of(&old, REED_FOOT)), (of(set, LEAF), of(set, LEAF_DARK)));
         }
     }
 

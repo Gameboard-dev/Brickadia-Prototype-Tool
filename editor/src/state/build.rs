@@ -324,6 +324,21 @@ impl State {
         }
     }
 
+    /// Every note the editor gives where a setting falls back or is held
+    /// back, by the name MCP's `get_workspace` tells it under for the form
+    /// being edited; the panel shows each under its setting's control with
+    /// `panel::note_line`. One list, so that a note added is told to Claude
+    /// as it is shown to the player, where each was added to `workspace` by
+    /// hand and two (the studs' and the colours') never were.
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 6] = [
+        ("order_set_because", |s| s.fallback_note().map(str::to_string)),
+        ("glass_set_because", |s| s.glass_note().map(str::to_string)),
+        ("depth_held_because", State::depth_note),
+        ("river_set_because", |s| s.river_note().map(str::to_string)),
+        ("off_studs_because", State::studs_note),
+        ("colours_set_because", |s| s.colours_note().map(str::to_string)),
+    ];
+
     /// The note of [`State::fallback`], while the width and the order are
     /// still those it was said for; a note of glass's is
     /// [`State::glass_note`].

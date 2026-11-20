@@ -107,6 +107,8 @@ mod tests {
         let corners = [(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)];
         let mut spec = Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, z)).collect(), radius: 4.0, rise: Some(4.0), closed: true, protrude: true, stretch: DVec3::ONE, pulls: vec![(DVec3::new(0.5, 0.5, z), DVec3::new(22.0, 0.0, -12.0))], ..Spec::default() };
         spec.grass.edge = edge;
+        // (square, its outline the cells counted below: a rounded edge has fewer)
+        spec.grass.curvy = 0;
         spec
     }
 

@@ -3,10 +3,18 @@ use crate::spec::{build, build_with, Form, Spec};
 use std::sync::Arc;
 use crate::tree::{ground, Sculpt};
 
+/// The lawn the pinned prints and counts here were taken with: smooth,
+/// straight-edged, rivers and ponds at their base size, dug to 80 cells.
+/// These were the table's defaults until 2026-11-20, when the defaults
+/// kept only for older saves became a new lawn's (docs/plan/consolidation.md).
+fn pinned() -> Grass {
+    Grass { rough: 0, river: 100, pond: 100, depth: DEPTH.1, curvy: 0, ..Grass::default() }
+}
+
 /// Grass through `points`, reaching `spread` to each side, as a spec.
 fn along(points: &[(f64, f64)], spread: f64, closed: bool) -> Spec {
     let (height, _) = USUAL_SIZE;
-    Spec { form: Form::Landscape, points: points.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: spread, rise: Some(height), closed, stretch: DVec3::ONE, grass: Grass::default(), ..Spec::default() }
+    Spec { form: Form::Landscape, points: points.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: spread, rise: Some(height), closed, stretch: DVec3::ONE, grass: pinned(), ..Spec::default() }
 }
 
 /// The lawn `spec` with its own settings changed by `change`.
@@ -477,12 +485,12 @@ fn every_lawn() -> Vec<(String, Spec)> {
     all.push(("two hollows".into(), two_hollows()));
     all.push(("tall".into(), with(Spec { rise: Some(40.0), ..sized(120.0, 90.0, 12) }, |g| g.reeds = 5)));
     all.push(("large, two levels".into(), with(sized(300.0, 240.0, 40), |g| (g.raised, g.reeds, g.seed, g.water) = (true, 7, 5, 2))));
-    all.push(("closed".into(), Spec { grass: Grass { reeds: 4, ..Grass::default() }, pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }));
+    all.push(("closed".into(), Spec { grass: Grass { reeds: 4, ..pinned() }, pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }));
     // (and with cliffs: a fall, and hills steep enough for soil and for rock with ponds on and among them)
     all.push(("a fall".into(), fall()));
     // (and rough ground, raised and dug, with raised ponds: see `roughened`)
     all.push(("rugged".into(), with(sculpted(), |g| (g.rough, g.raised, g.cliffs) = (80, true, 2))));
-    all.push(("steep hills".into(), Spec { grass: Grass { raised: true, reeds: 5, seed: 9, cliffs: 3, ..Grass::default() }, pulls: vec![touch(-28.0, 0.0, 26.0, 30.0, 0.0), touch(-28.0, 0.0, 9.0, -9.0, 0.0), touch(25.0, 2.0, 24.0, 16.0, 0.0), touch(25.0, -20.0, 14.0, -12.0, SHARP), touch(-2.0, 22.0, 12.0, 6.0, SHARP + FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }));
+    all.push(("steep hills".into(), Spec { grass: Grass { raised: true, reeds: 5, seed: 9, cliffs: 3, ..pinned() }, pulls: vec![touch(-28.0, 0.0, 26.0, 30.0, 0.0), touch(-28.0, 0.0, 9.0, -9.0, 0.0), touch(25.0, 2.0, 24.0, 16.0, 0.0), touch(25.0, -20.0, 14.0, -12.0, SHARP), touch(-2.0, 22.0, 12.0, 6.0, SHARP + FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }));
     all
 }
 
@@ -495,7 +503,7 @@ fn touch(x: f64, y: f64, range: f64, amount: f64, how: f64) -> (DVec3, DVec3) {
 
 /// A lawn 120 by 80 with a table 16 high in its west half, cut with a sharp edge so that its sides are cliffs; a hollow on the table near its east edge; and a hollow in the low ground to the east. Raised ponds are on and cliffs are at their middle setting, so the upper hollow's water goes over the cliff to the lower.
 fn fall() -> Spec {
-    Spec { grass: Grass { raised: true, reeds: 3, seed: 3, cliffs: 2, ..Grass::default() }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
+    Spec { grass: Grass { raised: true, reeds: 3, seed: 3, cliffs: 2, ..pinned() }, pulls: vec![touch(-31.0, 0.0, 30.0, 16.0, SHARP), touch(-18.0, 0.0, 9.0, -8.0, 0.0), touch(22.0, 2.0, 17.0, -9.0, 0.0)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
 }
 
 /// The cells of a build that hold water, white water among them, and the stones that lie in it: a stone in the shallows where a stream comes into a pond may lie right across it, as one in a real stream does, and the water is no less one water for that.
@@ -690,7 +698,7 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
 #[test]
 fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
     // two hills, one twice as high as the other, each with a hollow in its top, and a hollow in the low ground between them
-    let lawn = Spec { grass: Grass { raised: true, reeds: 0, seed: 4, ..Grass::default() }, pulls: vec![touch(-38.0, 0.0, 30.0, 26.0, 0.0), touch(-38.0, 0.0, 12.0, -18.0, 0.0), touch(38.0, 0.0, 30.0, 13.0, 0.0), touch(38.0, 0.0, 12.0, -15.0, 0.0), touch(0.0, 22.0, 14.0, -8.0, 0.0)], ..along(&[(-75.0, -40.0), (75.0, -40.0), (75.0, 40.0), (-75.0, 40.0)], 4.0, true) };
+    let lawn = Spec { grass: Grass { raised: true, reeds: 0, seed: 4, ..pinned() }, pulls: vec![touch(-38.0, 0.0, 30.0, 26.0, 0.0), touch(-38.0, 0.0, 12.0, -18.0, 0.0), touch(38.0, 0.0, 30.0, 13.0, 0.0), touch(38.0, 0.0, 12.0, -15.0, 0.0), touch(0.0, 22.0, 14.0, -8.0, 0.0)], ..along(&[(-75.0, -40.0), (75.0, -40.0), (75.0, 40.0), (-75.0, 40.0)], 4.0, true) };
     let built = build(&lawn).unwrap();
     let level = |tops: &std::collections::BTreeSet<i32>| *tops.iter().next_back().unwrap_or_else(|| panic!("a hollow is dry"));
     // (the water over the middle of each hollow)
@@ -1015,7 +1023,7 @@ fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
 
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
 fn plain(long: f64, wide: f64) -> Spec {
-    Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..Grass::default() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
+    Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..pinned() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
 }
 
 /// Not a test: landscapes of several seeds at three sizes, written as spec files to the folder named by `LAND_OUT`, to be drawn with the `form_picture` example. Run by name with `-- --ignored --nocapture`.
@@ -1161,7 +1169,7 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
 /// flattening touch: a slab, which with its edge sloped is a table with a
 /// bank all round.
 fn slab(high: f64) -> Spec {
-    Spec { protrude: true, grass: Grass { reeds: 0, cliffs: 2, water: 3, ..Grass::default() }, pulls: vec![touch(0.0, 0.0, 300.0, high, FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
+    Spec { protrude: true, grass: Grass { reeds: 0, cliffs: 2, water: 3, ..pinned() }, pulls: vec![touch(0.0, 0.0, 300.0, high, FLATTENS)], ..along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true) }
 }
 
 /// How far the middle of cell `(x, y)` is inside the outline of the lawn `spec` ([`inside`]), and the touches' own height there.
@@ -1444,7 +1452,7 @@ fn wet_and_streams(spec: &Spec) -> (usize, usize) {
 /// The user, 2026-11-19: rivers and streams wider, ponds larger, by two
 /// sliders. River width widens the streams from raised ponds at once and
 /// Randomize's river; Pond size enlarges Randomize's ponds; each landscape
-/// still has its fall; and a lawn saved before them is as it was.
+/// still has its fall; and a line that leaves them out has the usual.
 #[test]
 fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
     // a stream from a raised pond: wider water, half as wide again and more
@@ -1463,9 +1471,9 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
         let usual = made(100, 100);
         assert!(small < usual && usual < rivers && usual < ponds && ponds.max(rivers) < both && 2 * both > 3 * usual, "seed {seed}: wet cells {small} small, {usual} usual, {rivers} wide rivers, {ponds} large ponds, {both} both");
     }
-    // a line written before the settings reads as 100 each, the lawn it was
+    // a line that stops before them, as MCP may send one, has each at the table's default
     let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50").unwrap();
-    assert_eq!((read.grass.river, read.grass.pond, read.grass.rough), (100, 100, 0));
+    assert_eq!((read.grass.river, read.grass.pond, read.grass.rough), (RIVER.2, RIVER.2, USUAL_ROUGH));
 }
 
 /// The plants of four landscapes, one in each climate, each planted at `density` in every group.
@@ -1588,12 +1596,10 @@ fn plants_grow_in_drifts_clumps_and_groves_of_their_kind() {
     assert!(trees >= 24 && groves * 2 >= trees, "{groves} of {trees} trees nearest one of their own kind");
 }
 
-/// A lawn saved with one Foliage density gives it to all four groups, in the temperate climate; a lawn saved with all four keeps each.
+/// A lawn's four densities and its climate are saved and read back, each its own.
 #[test]
-fn one_density_saved_is_every_groups() {
-    let old = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,35,0,-1,1,50").unwrap().grass;
-    assert_eq!((old.foliage, old.bushes, old.flowers, old.fungi, old.climate), (35, 35, 35, 35, land::Climate::Temperate));
-    let new = Grass { foliage: 10, bushes: 20, flowers: 30, fungi: 40, climate: land::Climate::Desert, ..Grass::default() };
+fn each_groups_density_is_saved() {
+    let new = Grass { foliage: 10, bushes: 20, flowers: 30, fungi: 40, climate: land::Climate::Desert, ..pinned() };
     let spec = Spec { grass: new, ..plain(40.0, 40.0) };
     assert_eq!(crate::report::parse_spec(&crate::report::spec_text(&spec)).unwrap().grass, new);
 }
@@ -1662,7 +1668,7 @@ fn a_floating_island_hangs_a_rocky_underside_as_far_as_its_protrusion_says() {
 /// A landscape 120 by 80 inside four dots, as the editor lays one now: no reach past them.
 fn area(curvy: i32) -> Spec {
     let corners = [(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)];
-    Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: 0.0, rise: Some(5.0), closed: true, protrude: true, stretch: DVec3::ONE, grass: Grass { reeds: 0, cliffs: 2, curvy, depth: DEPTH.2, ..Grass::default() }, ..Spec::default() }
+    Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), radius: 0.0, rise: Some(5.0), closed: true, protrude: true, stretch: DVec3::ONE, grass: Grass { reeds: 0, cliffs: 2, curvy, depth: DEPTH.2, ..pinned() }, ..Spec::default() }
 }
 
 /// The user, 2026-11-19: lowering the ground grew the landscape on a
@@ -1731,12 +1737,13 @@ fn curviness_rounds_the_corners_and_then_wobbles_the_edge() {
     assert!(g.grown() == 0.0 && g.foot().is_none());
 }
 
-/// A landscape saved before 2026-11-19 as a strip along a line, or as an
-/// outline with a reach past it, opens as the same area inside dots of its
-/// own: the cells it covers are the cells it covered, but for a few at its
-/// edge where a long straight side stands for a staircase of short ones.
+/// A landscape given as a strip along a line, or as an outline with a
+/// reach past it (another form's points made a landscape, or MCP's), is
+/// read as the same area inside dots of its own: the cells it covers are
+/// the cells the strip covered, but for a few at its edge where a long
+/// straight side stands for a staircase of short ones.
 #[test]
-fn an_old_strip_opens_as_the_same_area() {
+fn a_strip_is_read_as_the_same_area() {
     let old = |text: &str| crate::report::parse_spec(text).unwrap();
     for (name, text) in [
         ("a strip", "form = landscape\npoints = -30.5,0.5,0.5; 0.5,0.5,0.5; 30.5,0.5,0.5\nradius = 20\nprotrude = false\nrise = 5"),
@@ -1747,7 +1754,7 @@ fn an_old_strip_opens_as_the_same_area() {
         // (and few enough dots to drag: see `legacy_outline`)
         assert!(opened.closed && opened.radius == 0.0 && (4..=24).contains(&opened.points.len()), "{name}: {} dots, {:?}", opened.points.len(), opened.points);
         // what it covered, read as it was: the same text, its reach and line kept
-        let mut was = Spec { form: Form::Landscape, ..Spec::default() };
+        let mut was = Spec { form: Form::Landscape, grass: opened.grass, ..Spec::default() };
         for line in text.lines() {
             let (key, value) = line.split_once(" = ").unwrap();
             match key {
@@ -2264,10 +2271,10 @@ fn under_plates_the_water_of_a_block_of_water_stands_at_a_whole_plate() {
 fn under_plates_a_river_is_a_stud_wide_at_the_least() {
     let (least, ..) = RIVER;
     for style in [style::Style::Plates, style::Style::PlatesFringe, style::Style::PlatesTufts] {
-        assert_eq!(Grass { style, river: least, ..Grass::default() }.clamped().river, PLATE_RIVER, "{style:?}");
-        assert_eq!(Grass { style, river: 250, ..Grass::default() }.clamped().river, 250, "{style:?}");
+        assert_eq!(Grass { style, river: least, ..pinned() }.clamped().river, PLATE_RIVER, "{style:?}");
+        assert_eq!(Grass { style, river: 250, ..pinned() }.clamped().river, 250, "{style:?}");
     }
-    assert_eq!(Grass { river: least, ..Grass::default() }.clamped().river, least);
+    assert_eq!(Grass { river: least, ..pinned() }.clamped().river, least);
     let mut streams = 0;
     for (name, spec) in plated_lawns(style::Style::Plates).into_iter().filter(|(_, spec)| spec.grass.raised) {
         let (narrow, wide) = (with(spec.clone(), |g| g.river = least), with(spec.clone(), |g| g.river = PLATE_RIVER));

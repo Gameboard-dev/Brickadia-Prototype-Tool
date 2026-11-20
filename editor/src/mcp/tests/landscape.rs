@@ -94,17 +94,18 @@ fn a_plated_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
 }
 
 /// A landscape added at one point is the lawn the editor starts, four
-/// dots 144 by 96 round it (its edge square, as MCP's lawn starts: see `state::lay_lawn`), and an old strip, a line and a reach, the
-/// area it covered. (Read through a save's text before it was laid,
-/// the one point and a form's usual reach were taken for an old strip,
-/// and the lawn was a speck 33 by 17 with 22 dots.)
+/// dots 158 by 106 round it (its edge rounded inside them, as the
+/// editor's lawn starts: see `state::lay_lawn`), and a strip, a line and
+/// a reach, the area it covers. (Read through a save's text before it
+/// was laid, the one point and a form's usual reach were taken for a
+/// strip, and the lawn was a speck 33 by 17 with 22 dots.)
 #[test]
 fn a_landscape_added_at_one_point_is_the_lawn_the_editor_starts() {
     let mut state = State::new();
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap();
     let p = &state.spec.points;
     let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
-    assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (144.0, 96.0), "{p:?}");
+    assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (158.0, 106.0), "{p:?}");
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[-30.5, 0.5, 0.5], [0.5, 0.5, 0.5], [30.5, 0.5, 0.5]], "radius": 20, "protrude": false } }), || 0.0).unwrap();
     let p = &state.spec.points;
     let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);

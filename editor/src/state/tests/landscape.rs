@@ -44,8 +44,7 @@ fn alt_click_adds_a_point_to_no_form_but_grass() {
 /// Randomize plants; Autumn and Winter plant the temperate kinds, in
 /// their season's colours where a kind has them, Winter under a frozen
 /// pond and with no flowers; Tropical never plants a sunflower or a
-/// cherry; colours of the player's own are replaced, with a note; and a
-/// lawn saved with a climate and a set of colours opens as one climate.
+/// cherry; and colours of the player's own are replaced, with a note.
 #[test]
 fn one_climate_list_sets_the_ground_and_the_plants() {
     use brickloft_core::grass::land::Climate;
@@ -103,20 +102,12 @@ fn one_climate_list_sets_the_ground_and_the_plants() {
     state.set_climate(Climate::Desert);
     assert_eq!(state.paint.colours, sets[6]);
     assert!(state.climate_note.as_ref().is_some_and(|(c, note)| *c == Climate::Desert && note.contains("own")));
-    // a lawn saved with its colours in the Winter set and its climate temperate opens as Winter, frozen; one in colours of its own keeps its climate
+    // a lawn is saved and opened in its own climate and colours, whichever set they are
     let mut saved = lawn().full_spec();
     saved.grass.climate = Climate::Temperate;
     let winter = Paint { mode: crate::paint::Mode::Pattern, colours: sets[4].clone(), ..Paint::default() };
-    let mut own = winter.clone();
-    own.colours[0] = [9, 9, 9, 255];
-    let desert = Spec { grass: brickloft_core::grass::Grass { climate: Climate::Desert, ..saved.grass }, ..saved.clone() };
-    let text = crate::store::describe(&[(saved, winter, [0; 3]), (desert, own, [0; 3])]);
-    let read = crate::store::forms_in(&text).unwrap();
-    assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen), (Climate::Winter, true));
-    assert_eq!(read[1].0.grass.climate, Climate::Desert);
-    // and an old colour set's name is a climate's word
-    let old = brickloft_core::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50,0,100,100,1,lawn").unwrap();
-    assert_eq!(old.grass.climate, Climate::Temperate);
+    let read = crate::store::forms_in(&crate::store::describe(&[(saved.clone(), winter.clone(), [0; 3])])).unwrap();
+    assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen, &read[0].1.colours), (Climate::Temperate, saved.grass.frozen, &winter.colours));
 }
 
 /// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly

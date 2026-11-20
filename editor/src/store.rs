@@ -134,10 +134,7 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
         // (as many as a paint may have: four was the most until a pattern could have eight, and a form in a pattern's eight colours could then be copied and not pasted)
         let colours = colours.filter(|c| c.len() <= crate::paint::MOST_COLOURS).ok_or("a form's colours cannot be read")?;
         let paint = Paint { mode: saved_mode(mode).ok_or("a form's colouring is not one this editor has")?, colours, axis: axis.min(2), width: width.clamp(1, 1000) as i32 };
-        // (a lawn whose colours and climate were two choices opens as one climate: see `paint::one_climate`)
-        let mut spec = read_form(spec)?;
-        crate::paint::one_climate(&mut spec, &paint);
-        forms.push((spec, paint, place));
+        forms.push((read_form(spec)?, paint, place));
     }
     Ok(forms)
 }
@@ -437,9 +434,9 @@ mod tests {
         state.form = crate::state::Menu::Landscape;
         state.preset();
         let sets = crate::paint::palettes("grass");
-        // (sixteen since reeds had colours of their own, 2026-11-19; a lawn saved with fourteen keeps fourteen, and its reeds the blades' greens)
+        // (sixteen since reeds had colours of their own, 2026-11-19)
         assert!(sets.iter().all(|set| set.len() == 16) && state.paint.colours == sets[0]);
-        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200, 255]).collect(), sets[2].to_vec(), sets[6][..14].to_vec()] {
+        for colours in [sets[4][..8].to_vec(), (0..8).map(|n| [n * 30, 10, 200, 255]).collect(), sets[2].to_vec()] {
             state.paint.colours = colours.clone();
             assert_eq!(unpack(describe(&state.forms()).as_bytes(), false).unwrap()[0].1.colours, colours);
         }

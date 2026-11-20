@@ -35,74 +35,77 @@ settings! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Grass, table GrassTable, new is "for a lawn the editor starts" {
         /// which lawn: any number, each other blades and stones on the same ground
-        seed: seed = 1, new 1 => {
+        seed: seed = 1 => {
             help: "Which lawn: other blades and stones on the same ground. Each whole number is a different one.",
             mcp: "which lawn: any whole number, each other blades and stones on the same ground",
         }
         /// how thickly the blades grow, 0 to 100
-        thick: whole(0, 100) = 70, new 70 => {
+        thick: whole(0, 100) = 70 => {
             label: "How thick it grows", unit: "%",
             help: "How thickly the blades grow, 0 to 100%.",
             mcp: "how thickly the blades grow",
         }
         /// how far the blades lean downwind, 0 to 100
-        lean: whole(0, 100) = 30, new 30 => {
+        lean: whole(0, 100) = 30 => {
             label: "Lean", unit: "%",
             help: "How far the blades lean, 0 to 100%.",
             mcp: "how far the blades lean",
         }
         /// how far below the lawn water stands, 0 for none, to [`MOST_WATER`]
-        water: whole(0, MOST_WATER) = 3, new 3 => {
+        water: whole(0, MOST_WATER) = 3 => {
             label: "Water stands this far below it",
             help: "How far below the lawn water stands in a hollow, 0 to 40 microbricks. 0 is no water.",
             mcp: "how far below the lawn water stands, 0 for none. The ground may be dug below the lawn's level: a hollow deeper than `water` is a pond, with sand at its bank, stones on its bed, water to the level, and reeds round it as thickly as `reeds` says",
         }
-        /// how readily steep ground is a cliff, 0 for never to [`MOST_CLIFFS`]
+        /// How readily steep ground is a cliff, 0 for never to [`MOST_CLIFFS`].
+        /// A lawn the editor starts has cliffs at the middle setting, where its
+        /// ground is made steep; one from MCP has none unless asked, since a
+        /// program describes the ground it wants and cliffs are a choice it
+        /// makes (`State::usual_landscape`).
         cliffs: whole(0, MOST_CLIFFS) = 0, new 2 => {
             label: "Cliffs",
             help: "How readily steep ground is bare soil and rock, 0 to 3. At 0 grass grows on any slope.",
             mcp: "how readily steep ground is a cliff, 0 for never: past a first steepness the ground is bare soil and past a second it is rock in ledges, at 52 and 68 degrees for 1, 45 and 61 for 2, 36 and 53 for 3",
         }
         /// whether a hollow on raised ground holds a pond of its own, with a stream and falls from it
-        raised: flag = false, new false => {
+        raised: flag = false => {
             label: "Raised ponds, with streams and waterfalls",
             help: "A hollow on raised ground holds a pond of its own, with a stream down to lower water. Unticked, all the water stands at one height.",
             mcp: "raised ponds: a hollow on raised ground holds a pond of its own, each at the height its own rim gives it, and a stream runs downhill from it to the nearest water that stands lower, going over any cliff on the way as a waterfall with white water where it lands (the levels follow the sculpted ground; none is typed)",
         }
-        /// how thickly reeds stand round the water, 0 to 10
+        /// How thickly reeds stand round the water, 0 to 10: a few from MCP, a
+        /// few more in a lawn the editor starts, as with `cliffs`.
         reeds: whole(0, 10) = 1, new 2 => {
             label: "Reeds round the water",
             help: "How thickly reeds stand round a pond, 0 to 10.",
             mcp: "how thickly small stands of curving reeds stand round a pond",
         }
         /// whether its water is written as ice in the game
-        frozen: flag = false, new false => {
+        frozen: flag = false => {
             label: "Frozen pond (ice to stand on)",
             help: "The pond's water is ice that a player can stand on. Choosing the Winter climate ticks it, and any other unticks it.",
             mcp: "its water is written as ice, with collision on",
         }
         /// whether its blades are written to be walked through in the game
-        passable: flag = true, new true => {
+        passable: flag = true => {
             label: "Blades can be walked through in the game",
             help: "Players walk through the blades in the game and stand on the soil.",
             mcp: "1 writes its blades with collision off so a player walks through them onto the soil, and 0 makes them solid",
         }
-        /// Randomize: how thickly it plants trees, 0 to 100 (its Foliage density
-        /// until 2026-11-19, which planted all; a lawn saved then gives it to
-        /// the other three groups as well)
-        foliage: whole(0, 100) = 50, new 50 => {
+        /// Randomize: how thickly it plants trees, 0 to 100
+        foliage: whole(0, 100) = 50 => {
             label: "Trees", unit: "%",
             help: "How thickly Randomize plants trees, in groves of one kind.",
             mcp: "how thickly randomize_lawn plants trees, kept with the lawn so that the next call goes on from it",
         }
         /// Randomize: which landscape it made last, 0 for none yet
-        landscape: seed = 0, new 0 => {
+        landscape: seed = 0 => {
             mcp: "which landscape randomize_lawn made last, 0 for none, kept so that the next call goes on from it",
         }
         /// Randomize: which way its fall faces, in degrees round from the x
         /// axis, or -1 until the first press, which takes the view's. Kept so
         /// that another press composes for the same view (the user, 2026-11-18).
-        facing: whole(-1, 359) = -1, new -1, clamp facing_kept => {
+        facing: whole(-1, 359) = -1, clamp facing_kept => {
             mcp: "the way its fall faces, in degrees round from x, -1 for none yet; randomize_lawn sets it and keeps it for the next call",
         }
         /// Whether its ground slopes down to the floor at its outline (see
@@ -111,105 +114,102 @@ settings! {
         /// that it no longer seems to hover (2026-11-18). Until then the
         /// ground kept its height to the outline, and raised ground ended in
         /// a skin of soil two cells thick standing in the air.
-        edge: flag = true, new true => {
+        edge: flag = true => {
             label: "Slope down to the ground at the edges",
             help: "The ground slopes down to the floor at the outline, so a raised lawn meets the world on a bank. Unticked, it keeps its height to the edge.",
             mcp: "its ground slopes down to the floor at its outline, so that raised ground meets the world on a bank and does not stand on a wall of soil; 0 keeps the ground at its height to the outline",
         }
         /// How steep that slope is, as a grade: cells down for every hundred
         /// across, [`LEAST_SLOPE`] to [`MOST_SLOPE`].
-        slope: whole(LEAST_SLOPE, MOST_SLOPE) = USUAL_SLOPE, new USUAL_SLOPE => {
+        slope: whole(LEAST_SLOPE, MOST_SLOPE) = USUAL_SLOPE => {
             label: "Edge slope", unit: "%", log: true,
             help: "How steep the bank at the edge is: 50% is 1 down for 2 across, 100% is 45 degrees, 1000% near vertical. Above 100% a player cannot walk up it. Steeper, lowering the ground grows the landscape by less.",
             mcp: "how steep that bank is, in cells down for every hundred across, so 50 is one in two, 100 is 45 degrees (the steepest a player walks up) and 1000 near vertical; the bank reaches in from the outline as far as the ground is high divided by the slope",
         }
         /// How rough raised and dug ground is, 0 for smooth to 100 for rugged
-        /// (see [`roughened`]). 0 for a lawn saved before there was a setting,
-        /// which is the ground it was; [`USUAL_ROUGH`] for a new one.
-        rough: whole(0, 100) = 0, new USUAL_ROUGH => {
+        /// (see [`roughened`]); [`USUAL_ROUGH`] unless given.
+        rough: whole(0, 100) = USUAL_ROUGH => {
             label: "Roughness", unit: "%",
             help: "How rough raised and dug ground is: 0% is smooth slopes, higher breaks them into terraces of uneven steps with lumps and dips. Level ground stays level.",
             mcp: "how rough raised and dug ground is, breaking a hill's flanks into terraces of uneven steps with lumps and dips; level ground stays level",
         }
-        /// How wide its rivers and streams are, as a percentage of the width
-        /// they had before there was a setting ([`RIVER`]): the streams from
-        /// raised ponds at once, and Randomize's river when it next makes one.
-        river: whole(RIVER.0, RIVER.1) = 100, new RIVER.2, clamp river_kept => {
+        /// How wide its rivers and streams are, as a percentage of their base
+        /// width ([`RIVER`]): the streams from raised ponds at once, and
+        /// Randomize's river when it next makes one.
+        river: whole(RIVER.0, RIVER.1) = RIVER.2, clamp river_kept => {
             label: "River width", unit: "%",
-            help: "How wide rivers and streams are: 100% as they always were. Streams from raised ponds change at once; Randomize's river on the next press. Under Studded plates 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
-            mcp: "how wide rivers and streams are, as a percentage of what they were before there was a setting; a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
+            help: "How wide rivers and streams are: 150% is a stream of five cells of water. Streams from raised ponds change at once; Randomize's river on the next press. Under Studded plates 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
+            mcp: "how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
         }
-        /// How large the ponds Randomize digs are, as a percentage of the size
-        /// they had before there was a setting ([`RIVER`]).
-        pond: whole(RIVER.0, RIVER.1) = 100, new RIVER.2 => {
+        /// How large the ponds Randomize digs are, as a percentage of their
+        /// base size ([`RIVER`]).
+        pond: whole(RIVER.0, RIVER.1) = RIVER.2 => {
             label: "Pond size", unit: "%",
-            help: "How large the ponds Randomize digs are: 100% as they always were. Used on the next press.",
-            mcp: "how large the ponds randomize_lawn digs are, as a percentage of what they were before there was a setting",
+            help: "How large the ponds Randomize digs are, as a share of a base size. Used on the next press.",
+            mcp: "how large the ponds randomize_lawn digs are, as a percentage of a base size",
         }
         /// Whether the leaves, needles, petals and mushroom caps of every plant
         /// Randomize sets on it are written to be walked through in the game,
         /// their trunks, stems (a mushroom's too) and stumps solid: each plant's own **Leaves can
-        /// be walked through** set from here (the user, 2026-11-19). On for a
-        /// new lawn and for one saved before there was a setting.
-        soft: flag = true, new true => {
+        /// be walked through** set from here (the user, 2026-11-19).
+        soft: flag = true => {
             label: "Leaves can be walked through in the game",
             help: "Players walk through the leaves, needles, petals and mushroom caps of every plant Randomize sets on this landscape. Trunks, stems (a mushroom's too) and stumps stay solid. Plants you have changed keep their own tick.",
             mcp: "the plants randomize_lawn sets are written with their leaves, needles, petals and mushroom caps walked through, their trunks, stems (a mushroom's too) and stumps solid; changing it changes the plants it set that have not been changed since",
         }
         /// Randomize: which plants it grows (see [`land::Climate`])
-        climate: word(land::Climate, land::CLIMATE_WORDS) = land::Climate::Temperate, new land::Climate::Temperate => {
+        climate: word(land::Climate, land::CLIMATES) = land::Climate::Temperate => {
             label: "Climate",
             help: "The ground's colours and which plants Randomize grows, in one choice. Temperate: broadleaf trees and pines, bushes, flowers, fungi under the trees, on a lawn. Meadow and Dry grassland: the same plants on paler or drier grass. Autumn: the same, its trees in autumn colours. Winter: the same under snow, with no flowers, and the pond frozen. Mediterranean: cypress and date palm, yucca, agave, on olive green. Desert: cacti, yucca and Joshua trees, on sand. Tropical: a jungle in layers, kapok and palms over bananas, tree ferns and bamboo, dense ground plants (monstera, elephant ears, hibiscus, heliconias, birds of paradise), and orchids and lianas on the trunks, on dark green. Colours you set yourself are replaced by the climate's, and a line says so; change them again in the colours after.",
-            mcp: "`temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter` (and `lawn`, the old name of the temperate ground's colours): which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call. A lawn saved with its colours in one of the ground's sets opens as that set's climate",
+            mcp: "`temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call",
         }
         /// Randomize: how thickly it plants bushes, flowers and fungi, 0 to 100
-        bushes: whole(0, 100) = 50, new 50 => {
-            label: "Bushes", unit: "%", unset: "the foliage value",
+        bushes: whole(0, 100) = 50 => {
+            label: "Bushes", unit: "%",
             help: "How thickly Randomize plants bushes, in clumps and short rows of one kind.",
             mcp: "how thickly randomize_lawn plants bushes",
         }
-        flowers: whole(0, 100) = 50, new 50 => {
-            label: "Flowers", unit: "%", unset: "the foliage value",
+        flowers: whole(0, 100) = 50 => {
+            label: "Flowers", unit: "%",
             help: "How thickly Randomize plants flowers, in drifts of one kind with the kinds that grow beside it.",
             mcp: "how thickly randomize_lawn plants flowers",
         }
-        fungi: whole(0, 100) = 50, new 50 => {
-            label: "Fungi", unit: "%", unset: "the foliage value",
+        fungi: whole(0, 100) = 50 => {
+            label: "Fungi", unit: "%",
             help: "How thickly Randomize grows fungi in the shade of the trees they live with, and brackets on large trunks. Only trees that host them have any.",
             mcp: "how thickly randomize_lawn grows fungi",
         }
         /// Whether it is a floating island: under its ground, in place of the
         /// slope at its edge, a rocky underside of lumps and ridges hanging to
         /// a craggy point or several (see [`underside`]). The user, 2026-11-19.
-        island: flag = false, new false => {
+        island: flag = false => {
             label: "Floating island",
             help: "Makes the landscape a floating island: in place of the slope at its edge, a rocky underside of lumps and ridges hanging to a craggy point or several, shaped by the seed. It floats on purpose, so its edge is not brought down to the ground.",
             mcp: "a floating island, a rocky underside of lumps, ridges and hanging tips in place of the slope at its edge, which floats on purpose and is not brought down to the ground",
         }
         /// How far a floating island's underside hangs down, as a percentage
         /// of the island's narrower width: [`PROTRUDE`]'s least to its most.
-        protrude: whole(PROTRUDE.0, PROTRUDE.1) = PROTRUDE.2, new PROTRUDE.2 => {
+        protrude: whole(PROTRUDE.0, PROTRUDE.1) = PROTRUDE.2 => {
             label: "Protrusion", unit: "%",
             help: "How far the floating island's underside hangs down, as a share of the island's narrower width.",
             mcp: "how far that underside hangs, as a percentage of the island's narrower width",
         }
         /// How deep under its level its ground may be dug, in cells: [`DEPTH`].
-        depth: whole(DEPTH.0, DEPTH.1) = DEPTH.1, new DEPTH.2 => {
+        depth: whole(DEPTH.0, DEPTH.1) = DEPTH.2 => {
             label: "Max depth",
             help: "How deep the ground may be dug below the landscape's level, by the brush and Randomize. Digging grows the landscape outward by its slope down to the deepest ground, so this also caps how far it grows. Dug deeper, the ground stops here, and a note below says so.",
             mcp: "how deep the ground may be dug, which caps how far the landscape grows outward when lowered (no further than depth over the slope); dug deeper, the ground stops at it, and get_workspace's `depth_held_because` says so",
         }
         /// How curvy its edge is, 0 for straight between the dots with square
         /// corners to 100 (see [`USUAL_CURVY`]).
-        curvy: whole(0, 100) = 0, new USUAL_CURVY => {
+        curvy: whole(0, 100) = USUAL_CURVY => {
             label: "Curviness", unit: "%",
             help: "How curvy the edge is: 0% straight between the dots with square corners; higher rounds the corners, the edge passing inside them, and past 30% the edge wobbles naturally, by the seed. The dots stay on the edge.",
             mcp: "how curvy the edge is, straight between the points with square corners at 0, rounded towards the smooth curve the points pull towards by 30, which passes inside the corners, and wobbling up to 6 in and out past it, by the seed; get_workspace's `landscape_edge` gives where the edge is at each point",
         }
         /// How its ground is dressed: blades of grass, or studded plates on the
-        /// stud grid (see [`style`]). Blades for a lawn saved before there was
-        /// a choice, and for a new one.
-        style: word(style::Style, style::STYLES) = style::Style::Blades, new style::Style::Blades => {
+        /// stud grid (see [`style`]); blades unless given.
+        style: word(style::Style, style::STYLES) = style::Style::Blades => {
             label: "Style",
             help: "How the ground is built. Blades: microbricks with blades of grass, as every landscape was. Studded plates: the game's studded plates on the stud grid, whole plates tall, with its ramps between their levels, a stud of flat at the top of each and a microbrick wedge at its foot; grey plates and ramps on rock. Ponds, streams, their sand and beds are plates too, each water surface on a whole plate; microbricks remain only where the outline cuts a stud or water falls. Reeds, stones and plants stand on the plates. A plated landscape moves a stud at a time, so its plates line up with any studded brick beside it. About a fourteenth of the bricks of Blades.",
             mcp: "how its ground is built: `blades`, or `plates`, the game's studded plates on the stud grid with its ramps between their levels, a microbrick wedge at each ramp's foot and on a hill's outer corners, and grey ramps and wedges on rock; the ponds and streams, their sand and beds in plates too, each water surface on a whole plate, and microbricks only where the outline cuts a stud or water falls; reeds, stones and plants stand on the plates. Two more not yet in the panel: `plates-fringe` (blades on the grass of the shore) and `plates-tufts` (tufts here and there)",
