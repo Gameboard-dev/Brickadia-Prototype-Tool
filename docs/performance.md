@@ -1418,6 +1418,97 @@ now, but that once still lays the lawn out again on the window's thread,
   18 ms where the median is 6, are single frames of the processor's, in
   Other or the panel, and not the card.
 
+## Large forms, and the chunked volume
+
+Step 0 left three slow things in the core: the Smooth union of a large
+sphere in an oak three times its size (2.9 to 3.8 s in the editor), large
+trees (0.55 to 2.0 s), and every touch on a lawn too large to keep (0.23
+to 0.87 s). This section is where their time went, measured before
+anything was changed, what was changed, and the chunked volume that came
+of it.
+
+### Where the time went
+
+Timers were put round each stage for the purpose and taken out again. The
+forms are the step 0 scenes, built as the editor builds them
+([core/examples/large.rs](../core/examples/large.rs), `cargo run --release
+-p brickloft-core --example large -- join`). The machine was running two
+other agents' builds throughout, at 100% load, so every time is two to
+four times what an idle desktop gives; the shares are what count.
+
+**The Smooth union of a sphere of radius 150 in the oak three times its
+size** took 10.8 s on 16 threads and 12.7 s on one. Of that:
+
+| Stage | 16 threads | 1 thread |
+|---|---|---|
+| Fitting the join afresh (`refit`: the zone, its samples, the fit) | 0 | 0 |
+| Giving up room (`give_up_room`) | 13,063 ms | 16,788 ms |
+| The rest (boxes, order, copying the pieces) | about 60 ms | about 140 ms |
+
+None of it is sampling a distance function. A tree's bricks carry the
+colour of the part they are of, so a tree is joined by cutting alone, as a
+pattern is (`clusters` in [core/src/blend.rs](../core/src/blend.rs)): no
+zone is fitted. The sphere is built at brick size 3, as 2,440 bricks, most
+of them large blocks; the oak at size 2, as 151,794. The sphere is the
+joined form, so it gives up the room it shares with the oak. Each of its
+blocks that an oak brick reaches is gone through cell by cell over the part
+the oak reaches, and each cell was compared with every oak brick that
+reaches the block, which is thousands of them for a block in the crown.
+The sphere is 14 million cells. The result is 3,253,451 pieces, nearly all
+of them single cubes left for the editor to join by colour.
+
+The sphere of radius 60 took 52 to 58 ms, 37 to 45 of them giving up room.
+
+**Large trees.** The oak three times its size (brick size 2, 151,794
+bricks) and six times (brick size 3, 384,049 bricks), measured:
+
+| Stage | 3x, 16 threads | 3x, 1 thread | 6x, 16 threads | 6x, 1 thread |
+|---|---|---|---|---|
+| Growing the tree and filing its parts (the solid) | 80 | 81 | 138 | 129 |
+| Choosing each cell's brick (`classify`): sampling | 544 | 3,257 | 1,304 | 9,504 |
+| Dropping spikes | 4 | 4 | 10 | 13 |
+| Stretching ramps | 38 | 141 | 304 | 2,786 |
+| Merging | 13 | 12 | 31 | 32 |
+| Colouring | 56 | 221 | 156 | 883 |
+| Whole build | 739 | 3,719 | 1,947 | 13,352 |
+
+The surface cells sampled were 575,807 and 1,426,394: 64 samples each, at
+about 100 ns a sample. Sampling is 70 to 88% of a tree's time, and nearly
+all of it is at cells the surface passes through. The blocks of 8 cells
+already skip the empty and solid space round a tree with one sample each.
+
+**The lawn 1000 by 800** (the step 0 lawn with its first two strokes, a
+dig that drains the sloped edge and a hill), kept whole for the purpose,
+past `kept::MOST_BYTES`:
+
+| What is kept | MB |
+|---|---|
+| The ground, with the touches it was made from | 83 |
+| Each tile's piece of ground, with a margin round it | 152 |
+| The tiles' bricks | 52 |
+| The last lawn built, all its bricks again | 52 |
+| The water | 0 |
+| All of it, 1,596 tiles | 341 |
+
+A hill touched far from the edge took 1.21 s laid from nothing, which is
+what the editor does now since nothing is kept, and 117 ms from what was
+kept, laying 8 tiles. Keeping pays tenfold. The tiles' pieces of ground
+are the largest part: each tile keeps the ground of its cells and of a
+margin round them, and the margins overlap.
+
+### What the profile says for chunks
+
+- The join's time is the cutting of one set of bricks by another, not
+  sampling. What it lacked is a table of which cells the other form's
+  bricks take: with one, each cell is one look-up.
+- A tree's time is its samples at the surface. Chunks save nothing on a
+  build from nothing: the 8-cell blocks already skip the empty and solid
+  space, and every setting of a tree (seed, size, kind) grows a new tree,
+  so there is no part of the old one to keep.
+- The lawn is already in chunks: its tiles are 32 cells square, kept in a
+  hash map and laid again only where the ground they were laid from
+  changed. What it needs is to keep them in less memory.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

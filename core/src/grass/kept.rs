@@ -91,6 +91,14 @@ pub(super) struct Lawn {
 }
 
 impl Lawn {
+    /// [`Lawn::bytes`], and its parts: the ground, the tiles' pieces of ground, the tiles' bricks, the last lawn's bricks, the water.
+    #[cfg(test)]
+    pub(super) fn parts(&self) -> (usize, [usize; 5]) {
+        let cuts: usize = self.tiles.values().map(|tile| tile.cut.bytes()).sum();
+        let tiles: usize = self.tiles.values().map(|tile| tile.bricks.len() * 29 + tile.water.len() * 16 + tile.stems.len() * 48).sum();
+        (self.bytes(), [self.ground.as_ref().map_or(0, |ground| ground.bytes()) >> 20, cuts >> 20, tiles >> 20, self.last.as_ref().map_or(0, |(_, model)| model.bricks.len() * 29) >> 20, self.pool.as_ref().map_or(0, |(water, _, pool)| water.len() * 16 + pool.len() * 29) >> 20])
+    }
+
     /// How many bytes it takes, near enough.
     fn bytes(&self) -> usize {
         let tiles: usize = self.tiles.values().map(|tile| tile.cut.bytes() + tile.bricks.len() * 29 + tile.water.len() * 16 + tile.stems.len() * 48).sum();
