@@ -1813,6 +1813,7 @@ fn a_studded_plate_is_never_joined_to_a_plain_cube_of_its_colour() {
     assert_eq!(joined.len(), 3, "{joined:?}");
     // (and two plain cubes still are)
     assert_eq!(crate::pattern::joined(vec![(cube, LEAF), (CellBrick { min: [10, 0, 0], ..cube }, LEAF)], 100).len(), 1);
+}
 
 /// A number that stands for a landscape's plants, in order: each one's
 /// kind, place, size, seed and settings.
