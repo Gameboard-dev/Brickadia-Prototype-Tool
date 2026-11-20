@@ -900,12 +900,23 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
     // The beach round the lawn's own level, where the water drains: the sand
     // reached from a drained cell through drained cells and dry sand is soil
     // again (a beach is laid again round each basin's own level, below).
+    // Not sand within the Shore width of water that stands: that is another
+    // water's beach, and a wide shore joins the beaches of a whole lawn into
+    // one, which the spread cleared to the last cell (shore 10 and 20 on
+    // seed 3 had none). (Looked for in the square round the cell, which
+    // finds water at once by any beach: sand farther from water than the
+    // Shore width is gone already, see `Ground::after`.)
+    let reach = shore.max(0);
+    let wet_near = |made: &Ground, c: usize| {
+        let (x, y) = ((c % n[0]) as i32, (c / n[0]) as i32);
+        (y - reach..=y + reach).filter(|y| *y >= 0 && *y < n[1] as i32).any(|y| (x - reach..=x + reach).filter(|x| *x >= 0 && *x < n[0] as i32).any(|x| made.flags[y as usize * n[0] + x as usize] & WET != 0))
+    };
     let mut cleared = vec![false; cells];
     let mut front: Vec<usize> = (0..cells).filter(|c| drained[*c]).collect();
     front.iter().for_each(|c| cleared[*c] = true);
     while let Some(c) = front.pop() {
         for m in around4(c).flatten() {
-            if !cleared[m] && (drained[m] || made.skin[m] == SAND) && made.flags[m] & WET == 0 {
+            if !cleared[m] && (drained[m] || (made.skin[m] == SAND && !wet_near(made, m))) && made.flags[m] & WET == 0 {
                 cleared[m] = true;
                 front.push(m);
             }
