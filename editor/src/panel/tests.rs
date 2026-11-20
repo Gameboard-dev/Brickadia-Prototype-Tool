@@ -1,0 +1,414 @@
+//! Tests of the side panel.
+
+use super::plant::{kind_in, plant_title};
+use super::*;
+#[test]
+fn a_plants_settings_are_explained_for_the_kind_it_is() {
+    use brickloft_core::tree::{Kind, KINDS};
+    // each kind has a line of its own for what every plant has, and is told nothing of another kind
+    // (but the plants in pots, which have settings of their own: see `pot`)
+    // (and the climbing vine, which is in Potted but grown as a plant is, with a plant's settings)
+    for (kind, name) in KINDS.into_iter().filter(|(kind, _)| kind.plant().category != brickloft_core::tree::Category::Potted || *kind == Kind::Vine) {
+        for about in [help("tree_count"), help("tree_fullness"), help("tree_bend"), help("tree_spread")] {
+            let said = for_kind(about, kind);
+            assert!(said != about && !said.contains('\n') && !said.contains(": "), "{name}: {said:?}");
+        }
+    }
+    assert_eq!(for_kind(help("tree_count"), Kind::Pine), "How many tiers of boughs the tree has.");
+    assert_eq!(for_kind(help("tree_count"), Kind::ScotsPine), "How many main limbs leave its stem.");
+    assert_eq!(for_kind(help("tree_bend"), Kind::DatePalm), "How far its trunk leans.");
+    // an extra only for the kinds that have one, each its own
+    assert!(for_kind(help("tree_extras"), Kind::Palm).contains("coconuts") && for_kind(help("tree_extras"), Kind::Cherry).contains("blossom"));
+    // every name in the lists is a kind, so that none is written for a plant that is not there
+    for about in [help("tree_count"), help("tree_fullness"), help("tree_bend"), help("tree_spread"), help("tree_extras")] {
+        for line in about.lines() {
+            let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
+            assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{kinds}");
+        }
+    }
+}
+
+#[test]
+fn a_pieces_settings_are_explained_for_the_kind_it_is() {
+    use brickloft_core::furniture::{settings, Field, KINDS};
+    // Each setting a kind has, and its seed, which every kind has, has a
+    // line of its own in the explanation for it. (The coffee table had
+    // no seed line, and its seed explained every kind's.)
+    for (kind, name) in KINDS {
+        let mut about = vec![("furniture_seed", help("furniture_seed"))];
+        for setting in settings(kind) {
+            let key = match setting.field {
+                Field::Count => "furniture_count",
+                Field::Choice => "furniture_choice",
+                Field::Second => "furniture_second",
+                Field::Extra => "furniture_extra",
+                Field::Span => "furniture_span",
+                Field::Bevel => "furniture_bevel",
+                // (one sentence for every kind that has them)
+                Field::Shine => continue,
+            };
+            about.push((key, help(key)));
+        }
+        for (key, text) in about {
+            let said = for_name(text, name);
+            assert!(said != text && !said.contains('\n'), "{key} has no line for {name}: {said:?}");
+        }
+    }
+    // and every name in those lines is a kind
+    for key in ["furniture_seed", "furniture_count", "furniture_choice", "furniture_second", "furniture_extra", "furniture_span", "furniture_bevel"] {
+        for line in help(key).lines() {
+            let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
+            assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{key}: {kinds}");
+        }
+    }
+}
+
+/// The Plant form's two lists (the user, 2026-11-18): the categories
+/// with kinds, by name; each one's kinds by name; and a change of
+/// category takes the kind last used there, or the first of the list.
+#[test]
+fn the_plant_categories_and_their_kinds_are_listed_by_name() {
+    use brickloft_core::tree::{Category, Kind};
+    let with_kinds: Vec<&str> = Category::ALL.into_iter().filter(|c| c.kinds().next().is_some()).map(Category::title).collect();
+    let listed: Vec<&str> = in_order(&with_kinds, 0).into_iter().map(|n| with_kinds[n]).collect();
+    // (Fungi is listed since phase 8 brought it kinds: it was left out while it had none)
+    assert_eq!(listed, ["Bush", "Cacti & succulents", "Flower", "Fungi", "Potted", "Tree"]);
+    let potted: Vec<&str> = Category::Potted.kinds().map(plant_title).collect();
+    let listed: Vec<&str> = in_order(&potted, 0).into_iter().map(|n| potted[n]).collect();
+    assert_eq!(listed, ["Climbing vine", "Hanging basket", "Potted plant", "Trellis", "Window box"]);
+    let fungi: Vec<&str> = Category::Fungi.kinds().map(plant_title).collect();
+    let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
+    assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
+    assert_eq!(Category::Succulent.kinds().count(), 8, "the nine the user chose, the yucca among them, less the echeveria (2026-11-19)");
+    assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent), kind_in(&[], Category::Fungi)), (Kind::Bamboo, Kind::Boxwood, Kind::Agave, Kind::Bracket));
+    assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Tree), Kind::Willow);
+    assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Flower), Kind::Daisy);
+}
+
+#[test]
+fn every_plant_maze_and_flower_has_the_name_it_had() {
+    // (the names were lists in the order of the core's enums: the same names, now by kind)
+    use brickloft_core::tree::KINDS;
+    let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
+    assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine", "Kapok tree", "Banana", "Tree fern", "Bamboo", "Monstera", "Elephant ear", "Bird of paradise", "Heliconia", "Hibiscus", "Orchid", "Liana"]);
+    assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
+}
+
+#[test]
+// (the windowless way of running egui that this test uses has newer names in egui; the old ones are what the version three_d carries still has in common with them)
+#[allow(deprecated)]
+fn the_panel_draws_every_pattern_on_every_curve_without_panicking() {
+    // the panel drawn with no window, as it is every frame, for each form with each pattern chosen
+    let styles = brickloft_core::pattern::STYLES.len();
+    for form in Menu::OFFERED.into_iter().filter(|form| form.curve()) {
+        for choice in 0..styles + 2 {
+            let mut state = State::new();
+            state.form = form;
+            state.preset();
+            state.refresh(|| 0.0);
+            state.spec.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
+            state.spec.mosaic = (choice >= 2).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] });
+            if choice != 0 {
+                state.paint.mode = Mode::Pattern;
+                state.paint.colours = crate::paint::palette(if choice == 1 { "stepping stones" } else { brickloft_core::pattern::STYLES[choice - 2].name }).to_vec();
+            }
+            let context = egui::Context::default();
+            for _ in 0..3 {
+                state.refresh(|| 0.0);
+                let _ = context.run(egui::RawInput::default(), |context| {
+                    egui::SidePanel::left("panel").show(context, |ui| {
+                        show(ui, &mut state);
+                    });
+                });
+                let _ = state.painted();
+            }
+        }
+    }
+}
+
+#[test]
+#[allow(deprecated)]
+fn the_panel_draws_a_maze_of_every_texture_without_panicking() {
+    // as above, for a maze of each kind with each thing its walls may be made of: none, each pattern, and hedge
+    let styles = brickloft_core::pattern::STYLES.len();
+    for kind in brickloft_core::maze::KINDS {
+        for choice in (0..styles + 3).filter(|choice| *choice != 1) {
+            let mut state = State::new();
+            state.form = Menu::Maze;
+            state.preset();
+            // (small, so that the hedge is quick)
+            (state.spec.radius, state.spec.thick, state.spec.rise) = (60.0, 6.0, Some(14.0));
+            state.spec.maze = brickloft_core::maze::Maze { kind: kind.0, rings: 3, hedge: choice == styles + 2, floor: 1, solution: true, ..state.spec.maze };
+            state.spec.mosaic = (2..styles + 2).contains(&choice).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: [0; 2] });
+            state.paint.colours = crate::paint::maze_palettes(crate::paint::maze_texture(&state.spec))[0].clone();
+            let context = egui::Context::default();
+            for _ in 0..3 {
+                state.refresh(|| 0.0);
+                assert_eq!(state.problem, None, "{} with texture {choice}", kind.1);
+                let _ = context.run(egui::RawInput::default(), |context| {
+                    egui::SidePanel::left("panel").show(context, |ui| {
+                        show(ui, &mut state);
+                    });
+                });
+                let _ = state.painted();
+            }
+            // every colour number the maze's bricks have is one of its colours, and the way through has the last of the walls' (of a hedge's, before its footpath's eight)
+            let most = *state.built.shades.iter().max().unwrap() as usize;
+            let way = state.paint.colours.len() - 1 - if state.spec.maze.hedge { 8 } else { 0 };
+            assert_eq!(most, way, "{} with texture {choice}: the way through is colour {most} of {}", kind.1, state.paint.colours.len());
+        }
+    }
+}
+
+
+#[test]
+fn drop_downs_list_random_and_none_first_and_the_rest_by_name() {
+    fn shown<'a>(names: &[&'a str], kept: usize) -> Vec<&'a str> {
+        in_order(names, kept).into_iter().map(|n| names[n]).collect()
+    }
+    assert_eq!(shown(&["Whole", "Dome", "Segment"], 0), ["Dome", "Segment", "Whole"]);
+    // (case is not counted, so the Texture list's "none" is pinned as None is)
+    assert_eq!(shown(&["none", "stepping stones", "medallions", "rug", "planks", "bricks", "cobblestone", "hedge"], 0), ["none", "bricks", "cobblestone", "hedge", "medallions", "planks", "rug", "stepping stones"]);
+    assert_eq!(shown(&["Zed", "None", "alpha", "Random", "Beta"], 0), ["Random", "None", "alpha", "Beta", "Zed"]);
+    // a furniture setting's first choice is the seed's pick, Random by another name, and stays first
+    assert_eq!(shown(&["Random", "Knobs", "Bars", "None"], 1), ["Random", "None", "Bars", "Knobs"]);
+    assert_eq!(shown(&["The seed picks", "Ivy", "Clematis", "Climbing rose", "Wisteria", "A bare trellis"], 1), ["The seed picks", "A bare trellis", "Clematis", "Climbing rose", "Ivy", "Wisteria"]);
+    // every entry once, whatever is kept, and an empty list is no trouble
+    for kept in 0..6 {
+        let mut order = in_order(&["b", "a", "None", "c", "Random"], kept);
+        order.sort();
+        assert_eq!(order, [0, 1, 2, 3, 4]);
+    }
+    assert!(in_order(&[], 3).is_empty());
+}
+
+#[test]
+// (the windowless way of running egui, as in the tests below)
+#[allow(deprecated)]
+fn a_line_explains_itself_over_its_label_as_well_as_its_control() {
+    // A slider with a name, laid out as the panel lays one out, and the
+    // pointer then put on the name. The slider alone does not count as
+    // hovered there, so an explanation hung on it said nothing over the
+    // name (the bug). The area over the whole line does.
+    let context = egui::Context::default();
+    let mut value = 5.0;
+    let mut pointer = None;
+    let mut seen = None;
+    for _ in 0..4 {
+        let mut input = egui::RawInput::default();
+        if let Some(at) = pointer {
+            input.events.push(egui::Event::PointerMoved(at));
+        }
+        let _ = context.run(input, |context| {
+            egui::SidePanel::left("panel").show(context, |ui| {
+                let line = ui.horizontal(|ui| {
+                    let slider = ui.add(Slider::new(&mut value, 0.0..=10.0).text("A long name for the slider"));
+                    mark(ui);
+                    slider
+                });
+                let explained = explain_line(ui, &line.response, "what it does").expect("tooltips are on unless switched off");
+                seen = Some((line.inner.rect, line.inner.hovered(), explained.hovered()));
+            });
+        });
+        // On the name, the last thing in the slider's rectangle. (egui
+        // widens the slider's rectangle to take in its name, but not its
+        // hovering: `Slider::ui` joins the response of the line round
+        // the slider, which does not count as hovered under the name.)
+        let (slider, _, _) = seen.unwrap();
+        pointer = Some(egui::pos2(slider.right() - 20.0, slider.center().y));
+    }
+    let (_, slider_hovered, line_hovered) = seen.unwrap();
+    assert!(!slider_hovered, "the slider now counts its name as its own: the area over the line may no longer be needed");
+    assert!(line_hovered, "the pointer on a slider's name is not seen by the line's explanation");
+}
+
+#[test]
+#[allow(deprecated)]
+fn with_tooltips_off_there_is_no_mark_and_nothing_is_explained() {
+    let context = egui::Context::default();
+    let mut state = State::new();
+    for on in [true, false] {
+        state.tooltips = on;
+        let _ = context.run(egui::RawInput::default(), |context| {
+            egui::SidePanel::left("panel").show(context, |ui| {
+                show(ui, &mut state);
+                assert_eq!(tooltips_on(ui.ctx()), on);
+                assert_eq!(mark(ui).is_some(), on);
+                let line = ui.horizontal(|ui| ui.label("a setting"));
+                assert_eq!(explain_line(ui, &line.response, "what it does").is_some(), on);
+            });
+        });
+    }
+}
+
+#[test]
+// (the windowless way of running egui, as in the tests above)
+#[allow(deprecated)]
+fn a_colour_button_opens_its_wheel_on_a_click_and_its_menu_on_a_right_click() {
+    // A colour button clicked, and some frames after; then the same for
+    // a right click. The wheel shut in the frame it opened (the bug),
+    // because the copy-and-paste menu shared its pop-up's id.
+    for (button, opened) in [(egui::PointerButton::Primary, "the colour wheel"), (egui::PointerButton::Secondary, "the copy-and-paste menu")] {
+        let context = egui::Context::default();
+        // (wholly clear, which a colour multiplied by its alpha would lose: drawing the button and opening it changes nothing of it)
+        let mut colour = [10, 20, 30, 0];
+        let mut at = None;
+        let mut open = Vec::new();
+        for frame in 0..8 {
+            let mut input = egui::RawInput::default();
+            if let Some(rect) = at {
+                let pos = egui::Rect::center(&rect);
+                input.events.push(egui::Event::PointerMoved(pos));
+                if frame == 3 || frame == 4 {
+                    input.events.push(egui::Event::PointerButton { pos, button, pressed: frame == 3, modifiers: Default::default() });
+                }
+            }
+            let _ = context.run(input, |context| {
+                egui::SidePanel::left("panel").show(context, |ui| at = Some(colour_button(ui, &mut colour).rect));
+            });
+            open.push(egui::Popup::is_any_open(&context));
+        }
+        assert_eq!(open, [false, false, false, false, true, true, true, true], "{opened} did not open, or did not stay open");
+        assert_eq!(colour, [10, 20, 30, 0], "{opened} changed the colour");
+    }
+}
+
+/// "Sliders go up to" starts at 1000 and takes any number from 20 to
+/// what the core builds (25,000, the user's ceiling, 2026-11-18): it
+/// was held to 1000, so an oak at the top of its height slider was 1000
+/// tall at the most. The dots are dragged as far as the sliders go.
+#[test]
+#[allow(deprecated)]
+fn sliders_go_up_to_any_size_the_core_builds() {
+    let context = egui::Context::default();
+    let mut state = State::new();
+    assert_eq!(state.max_size, 1000.0);
+    for (asked, kept) in [(20_000.0, 20_000.0), (2000.0, 2000.0), (40_000.0, brickloft_core::spec::MAX_SPAN), (5.0, 20.0)] {
+        state.max_size = asked;
+        let _ = context.run(egui::RawInput::default(), |context| {
+            egui::SidePanel::left("panel").show(context, |ui| show(ui, &mut state));
+        });
+        assert_eq!(state.max_size, kept, "asked for {asked}");
+    }
+    state.max_size = 3000.0;
+    assert_eq!(state.handle_limit(), 3000.0);
+    state.max_size = brickloft_core::spec::MAX_SPAN;
+    assert_eq!(state.handle_limit(), brickloft_core::spec::MAX_SPAN / 2.0);
+}
+
+/// Every piece of text the panel drew in a frame, one string.
+fn drawn_text(output: &egui::FullOutput) -> String {
+    fn of(shape: &egui::Shape, into: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                into.push_str(text.galley.text());
+                into.push('\n');
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| of(s, into)),
+            _ => {}
+        }
+    }
+    let mut into = String::new();
+    output.shapes.iter().for_each(|clipped| of(&clipped.shape, &mut into));
+    into
+}
+
+/// The panel drawn for a few frames with no window, and what it said in the last.
+#[allow(deprecated)]
+fn panel_text(state: &mut State) -> String {
+    let context = egui::Context::default();
+    let mut said = String::new();
+    for _ in 0..3 {
+        state.refresh(|| 0.0);
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 20000.0))), ..Default::default() };
+        let output = context.run(input, |context| {
+            egui::SidePanel::left("panel").show(context, |ui| {
+                show(ui, state);
+            });
+        });
+        said = drawn_text(&output);
+    }
+    said
+}
+
+/// The user, 2026-11-20: "The filled circle needs to support 'Subject'
+/// for Stained Glass. The Cube should also support it." The core
+/// offered it there, but the panel asked the core of the spec it edits,
+/// whose form is never set (it is the arch every spec starts as; the
+/// form built is put in by `State::full_spec`): to the core a filled
+/// circle was a filled arch of one point, with no face, and a glass box
+/// an arch, with none either.
+#[test]
+fn the_panel_offers_a_subject_on_a_stained_filled_circle_and_a_glass_box() {
+    use brickloft_core::glass::{Glass, Kind};
+    let mut circle = State::new();
+    circle.form = Menu::Circle;
+    circle.preset();
+    (circle.spec.radius, circle.spec.depth, circle.spec.fill) = (16.0, 3, true);
+    circle.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+    let said = panel_text(&mut circle);
+    assert!(said.contains("Subject"), "no Subject on a filled circle:\n{said}");
+    let mut cube = State::new();
+    cube.form = Menu::Cube;
+    cube.preset();
+    cube.spec.radius = 16.5;
+    cube.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+    let said = panel_text(&mut cube);
+    assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
+    // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
+    assert!(brickloft_core::glass::glass_box(&cube.full_spec()));
+}
+
+/// A tube arch takes legs (the user, 2026-11-20: "It can still apply,
+/// with straight round tubes to the ground"), and says in place of the
+/// plinth, impost and column that its legs are tubes.
+#[test]
+fn a_tube_arch_offers_legs_and_says_its_legs_are_tubes() {
+    let mut state = State::new();
+    state.form = Menu::Arch;
+    state.preset();
+    state.spec.tube = true;
+    state.spec.legs = Some(brickloft_core::spec::Legs::default());
+    let said = panel_text(&mut state);
+    assert!(said.contains("legs are tubes") && !said.contains("Plinth") && !said.contains("Impost"), "{said}");
+    assert_eq!(brickloft_core::spec::legs_refused(&state.full_spec()), None);
+}
+
+/// The user, 2026-11-20: "I'm not seeing any pillar type options for
+/// the Arch anymore? The dropdown has disappeared." A filled arch of
+/// brick has no columns, and the list went without a word: it says why
+/// in its place now. A window, a filled arch of glass, has the list.
+#[test]
+fn a_filled_arch_says_why_it_has_no_columns_and_a_window_offers_them() {
+    let mut state = State::new();
+    state.form = Menu::Arch;
+    state.preset();
+    (state.spec.thick, state.spec.depth, state.spec.fill) = (8.0, 8, true);
+    state.spec.legs = Some(brickloft_core::spec::Legs::default());
+    let said = panel_text(&mut state);
+    assert!(said.contains("untick Fill") && !said.contains("Column
+"), "a filled arch:
+{said}");
+    state.set_texture(Texture::Glass);
+    let said = panel_text(&mut state);
+    assert!(said.contains("Column") && !said.contains("untick Fill"), "a window:
+{said}");
+}
+
+use std::collections::{BTreeMap, BTreeSet};
+
+#[test]
+fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
+    let written: BTreeMap<String, String> = serde_json::from_str(include_str!("../help.json")).expect("help.json is not a list of names and sentences");
+    // the names this file asks for: whatever follows `help("`, up to the next quote
+    // (in this file, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
+    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
+    assert!(asked.len() > 50, "only {} names were found: the search for them is broken", asked.len());
+    for name in &asked {
+        assert!(written.get(*name).is_some_and(|text| !text.trim().is_empty()), "help.json has no explanation named {name}");
+    }
+    for name in written.keys() {
+        assert!(asked.contains(name.as_str()), "help.json has an explanation named {name} that no control asks for");
+    }
+    assert_eq!(super::help("form"), written["form"]);
+}
