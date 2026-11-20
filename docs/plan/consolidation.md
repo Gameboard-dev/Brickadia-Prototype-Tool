@@ -442,3 +442,18 @@ slider and the Cells double list keep their hand-written behaviour
 (rings resize the maze; doubling is a list), with the table's label and
 help. The MCP text changed in arrangement only: each value says its
 range and its value when not given, in the save line's order.
+### Build times, round 2
+
+Release builds of the editor (`time_build.py`, brickloft-notes/consolidate19):
+our two crates from clean, then incremental after touching an editor
+file and `core/src/grass.rs`.
+
+| Build | ours | editor | core |
+|---|---|---|---|
+| bc623cb (before) | 49.4 | 19.9 | 48.9 |
+| c88c716 | 48.8 | 20.7 | 49.5 |
+| c88c716, again | 48.0 | 20.9 | 51.1 |
+
+Within the run-to-run spread (seconds, as in round 1): no measurable
+cost. Nothing at run time changed but what the side effects do (the
+River width raised on a change rather than every frame).
