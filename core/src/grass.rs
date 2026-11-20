@@ -1360,16 +1360,51 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
             heap.push(Reverse((key(made.high[c]), c)));
         }
     }
-    while let Some(Reverse((_, c))) = heap.pop() {
+    // (Only as far as it matters. The flood goes up by height (the cells
+    // come off the heap lowest first, and none is given a height under the
+    // one it was reached from), and all that is asked of it past the
+    // drained cells' own spill heights is whether a cell is under or over
+    // one of them. So once every drained cell has its height and the next
+    // cell off the heap is over the highest of them, every cell not yet
+    // reached is over it too, and is given an endless height, which
+    // answers every such question as its own would have. On a deep-dug
+    // lawn 600 by 480 with a sloped edge the flood was 40 to 90 ms a
+    // build over its 645,000 cells, most of it the high ground the water
+    // never reaches; see docs/performance.md.)
+    let mut left = drained.iter().filter(|d| **d).count();
+    let mut highest = f64::NEG_INFINITY;
+    for c in (0..cells).filter(|c| drained[*c] && !fill[*c].is_nan()) {
+        (left, highest) = (left - 1, highest.max(fill[c]));
+    }
+    while let Some(Reverse((k, c))) = heap.pop() {
+        // (a key is the height rounded to 1/1024: one under it is under the height)
+        if left == 0 && (k - 1) as f64 / 1024.0 > highest {
+            for (c, fill) in fill.iter_mut().enumerate() {
+                if fill.is_nan() && covered(made, c) {
+                    *fill = f64::INFINITY;
+                }
+            }
+            break;
+        }
         for m in around4(c).flatten() {
             if covered(made, m) && fill[m].is_nan() {
                 fill[m] = made.high[m].max(fill[c]);
                 heap.push(Reverse((key(fill[m]), m)));
+                if drained[m] {
+                    (left, highest) = (left - 1, highest.max(fill[m]));
+                }
             }
         }
     }
-    let note = |made: &Ground, c: usize, changed: &mut Vec<Spilled>| {
-        if !changed.iter().any(|s| s.c as usize == c) {
+    // (Each cell changed is kept once, as it was before the first change,
+    // in the order first changed. Which cells are kept is marked cell by
+    // cell: looked for in the list instead, a cell at a time, it was the
+    // whole of a build's time once the bank round a deep-dug landscape
+    // drained, 117,000 cells and 2 to 5 seconds a touch on a lawn 600 by
+    // 480, see docs/performance.md.)
+    let mut noted = vec![false; cells];
+    let note = |made: &Ground, c: usize, changed: &mut Vec<Spilled>, noted: &mut [bool]| {
+        if !std::mem::replace(&mut noted[c], true) {
             changed.push(Spilled { c: c as u32, top: made.top[c], level: made.level[c], over: made.over[c], flags: made.flags[c], skin: made.skin[c] });
         }
     };
@@ -1389,7 +1424,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
     }
     let sand: Vec<usize> = (0..cells).filter(|c| cleared[*c] && made.skin[*c] == SAND).collect();
     for c in sand {
-        note(made, c, &mut changed);
+        note(made, c, &mut changed, &mut noted);
         made.skin[c] = TRUNK;
     }
     // (for each cell of water laid here, its basin's spill height: the ground beside it is by that water only on the basin's side of the rim)
@@ -1399,18 +1434,21 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
     // hollow of drained cells: on a sloped edge the hollow runs on down the
     // bank to the foot, which spills at its own height, the lowest.)
     let under = |c: usize| drained[c] && !fill[c].is_nan() && fill[c] - made.high[c] > 1e-6;
-    let mut seen = vec![false; cells];
+    // (which basin each cell is in, by number: asked of every cell beside a
+    // basin as its lip is looked for, where looking in the basin's list of
+    // cells was a search as long as the basin for each)
+    let mut basin_of = vec![u32::MAX; cells];
     for start in 0..cells {
-        if !under(start) || seen[start] {
+        if !under(start) || basin_of[start] != u32::MAX {
             continue;
         }
         let mut basin = vec![start];
-        seen[start] = true;
+        basin_of[start] = start as u32;
         let mut k = 0;
         while k < basin.len() {
             for m in around4(basin[k]).flatten() {
-                if under(m) && !seen[m] {
-                    seen[m] = true;
+                if under(m) && basin_of[m] == u32::MAX {
+                    basin_of[m] = start as u32;
                     basin.push(m);
                 }
             }
@@ -1423,7 +1461,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
         // height (the flood reached it from outside, and the basin over
         // it), on the way out: beside the edge of what is covered, or
         // beside ground that drains on out without climbing back to it.
-        let in_basin = |c: usize| basin.contains(&c);
+        let in_basin = |c: usize| basin_of[c] == start as u32;
         let outward = |c: usize| around4(c).any(|m| m.is_none_or(|m| !covered(made, m) || fill[m] < spill_at - 1e-6));
         let lip = basin.iter().flat_map(|c| around4(*c).flatten()).find(|c| !in_basin(*c) && covered(made, *c) && (made.high[*c] - spill_at).abs() < 1e-6 && outward(*c));
         // the water's top: the lip's soil top (or, with no lip, where soil at the spill height would be)
@@ -1458,7 +1496,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
                     if !reached[m] && cleared[m] && made.flags[m] & WET == 0 && inside(m) && made.high[m] <= level + 1.2 {
                         reached[m] = true;
                         next.push(m);
-                        note(made, m, &mut changed);
+                        note(made, m, &mut changed, &mut noted);
                         made.skin[m] = SAND;
                         made.flags[m] &= !DRAIN;
                         (made.level[m], made.over[m]) = (surface, surface);
@@ -1468,7 +1506,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
             front = next;
         }
         for &c in &wet {
-            note(made, c, &mut changed);
+            note(made, c, &mut changed, &mut noted);
             made.flags[c] = (made.flags[c] | WET | POOL) & !DRAIN;
             (made.level[c], made.over[c]) = (surface, surface);
             made.skin[c] = if made.high[c] <= level - 1.5 { BED } else { SAND };
@@ -1508,7 +1546,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
                 if made.flags[m] & WET != 0 || (m != c && !level_with(made, m)) {
                     continue;
                 }
-                note(made, m, &mut changed);
+                note(made, m, &mut changed, &mut noted);
                 made.top[m] = made.top[m].min(surface - 1);
                 made.flags[m] = (made.flags[m] | WET | POOL | STREAM) & !(DRAIN | REED);
                 (made.level[m], made.over[m]) = (surface, surface);
@@ -1536,7 +1574,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
                 if m != c && (!covered(made, m) || made.flags[m] & WET != 0 || fill[m] >= spill_at - 1e-6) {
                     continue;
                 }
-                note(made, m, &mut changed);
+                note(made, m, &mut changed, &mut noted);
                 let level = made.top[m] + 1;
                 made.flags[m] = (made.flags[m] | WET | POOL | ROCKY | STREAM) & !(DRAIN | REED);
                 (made.level[m], made.over[m]) = (level, from.max(level));
@@ -1563,7 +1601,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
                     if c == end || !covered(made, c) || made.flags[c] & WET != 0 || made.top[c] > landed + 1 {
                         continue;
                     }
-                    note(made, c, &mut changed);
+                    note(made, c, &mut changed, &mut noted);
                     made.flags[c] = (made.flags[c] | WET | POOL | FOAMS | STREAM) & !(DRAIN | REED);
                     (made.level[c], made.over[c]) = (landed + 1, landed + 1);
                     made.skin[c] = SAND;
@@ -1583,7 +1621,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
             if bottom >= surface {
                 continue;
             }
-            note(made, out, &mut changed);
+            note(made, out, &mut changed, &mut noted);
             made.flags[out] = (made.flags[out] | COVERED | WET | POOL | ROCKY | FOAMS | STREAM) & !(DRAIN | REED);
             made.top[out] = bottom;
             (made.level[out], made.over[out]) = (bottom + 1, surface);
@@ -1635,7 +1673,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
         match by {
             Some(w) if made.level[w] == made.level[c] && made.flags[c] & DRAIN == 0 => {}
             Some(w) => {
-                note(made, c, &mut changed);
+                note(made, c, &mut changed, &mut noted);
                 if made.flags[c] & DRAIN != 0 {
                     made.flags[c] &= !DRAIN;
                     made.skin[c] = TRUNK;
@@ -1643,7 +1681,7 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
                 (made.level[c], made.over[c]) = (made.level[w], made.level[w]);
             }
             None if made.flags[c] & DRAIN == 0 => {
-                note(made, c, &mut changed);
+                note(made, c, &mut changed, &mut noted);
                 made.flags[c] |= DRAIN;
             }
             None => {}

@@ -934,6 +934,85 @@ fn a_touch_on_a_large_lawn_is_quicker_from_what_was_kept() {
     assert!(kept * 2 < whole, "a touch took {kept:?} from what was kept and {whole:?} from nothing");
 }
 
+/// The lawn of the step 0 measurements (2026-11-20, `brickloft-notes/measure14`):
+/// a landscape `long` by `wide` with square corners and every setting as
+/// a new landscape has it (its height given, as a build takes it when it
+/// is not), its edge sloped down to the floor. Dug below
+/// the lawn's water anywhere, its whole sloped edge is the lawn's water
+/// open to the edge, which drains (see `spill`).
+fn as_measured(long: f64, wide: f64) -> Spec {
+    let corners = [(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)];
+    Spec { form: Form::Landscape, points: corners.iter().map(|(x, y)| DVec3::new(x + 0.5, y + 0.5, 0.5)).collect(), closed: true, rise: Some(USUAL_SIZE.0), ..Spec::default() }.snapped()
+}
+
+/// The step 0 brush's first strokes on the 600 by 480 lawn, as the editor
+/// keeps them: a dig 23.5 deep, which lowers the foot and drains the
+/// sloped edge, and a hill.
+fn brushed_as_measured() -> Spec {
+    Spec { pulls: vec![touch(116.5, -88.5, 24.0, -23.5, 0.0), touch(-113.5, 25.5, 24.0, 27.0, 0.0)], ..as_measured(600.0, 480.0) }
+}
+
+/// The user, 2026-11-20: since the pond that spills at the edge came in, a
+/// touch that dug deep on a lawn 600 by 480 took 2 to 5 seconds where it
+/// had taken 0.14 to 0.66, and 18 to 21 on one 1000 by 800. Once the sloped
+/// edge drained, every build after went through `spill`, and its list of
+/// the cells it changed was searched a cell at a time, some 117,000 cells.
+/// From what was kept, a dig as deep as the deepest is quick, and one that
+/// is deeper, and so lowers the foot of every tile and lays them all, is
+/// not much slower. Each the faster of two, so that a test run alongside
+/// on the same cores does not count. Timed only where the build is
+/// optimised.
+#[test]
+fn a_deep_touch_on_a_large_lawn_is_quick() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let lawn = brushed_as_measured();
+    let as_deep = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -23.0, 0.0)]].concat(), ..lawn.clone() };
+    let deeper = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -26.0, 0.0)]].concat(), ..lawn.clone() };
+    let mut kept = kept::Lawn::default();
+    for (name, touched, most) in [("as deep", &as_deep, 0.5), ("deeper", &deeper, 1.5)] {
+        laid_from(&mut kept, &lawn, Threads::available());
+        let took = (0..2).map(|_| {
+            let started = std::time::Instant::now();
+            std::hint::black_box(laid_from(&mut kept, touched, Threads::available()));
+            let took = started.elapsed().as_secs_f64();
+            laid_from(&mut kept, &lawn, Threads::available());
+            took
+        }).fold(f64::INFINITY, f64::min);
+        assert!(took < most, "a dig {name} took {took:.2} s");
+    }
+}
+
+/// A touch far from the edge and from any water lays only the tiles it
+/// reaches, and changes no other's bricks, on a lawn whose sloped edge
+/// drains (so that `spill` works over the whole of it at every build).
+#[test]
+fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
+    let lawn = brushed_as_measured();
+    // (a hill 14 in range in the lawn's south-west, well clear of the two touches before and of the edge)
+    let (at, range) = (DVec3::new(-180.5, -150.5, 0.5), 14.0);
+    let touched = Spec { pulls: [lawn.pulls.clone(), vec![(at, DVec3::new(range, 0.0, 9.0))]].concat(), ..lawn.clone() };
+    let mut kept = kept::Lawn::default();
+    let before = laid_from(&mut kept, &lawn, Threads::available());
+    let all = kept.laid;
+    let after = laid_from(&mut kept, &touched, Threads::available());
+    assert!((1..=9).contains(&kept.laid), "a touch laid {} of {all} tiles", kept.laid);
+    // (and the bricks: those of the tiles out of its reach, a blade's reach of 7 past its range, are the very bricks they were)
+    let tiles = |model: &Model| {
+        let mut tiles: std::collections::BTreeMap<[i32; 2], Vec<(CellBrick, u8)>> = std::collections::BTreeMap::new();
+        for (b, s) in model.bricks.iter().zip(&model.shades).filter(|(_, s)| **s != WATER) {
+            tiles.entry([b.min[0].div_euclid(TILE), b.min[1].div_euclid(TILE)]).or_default().push((*b, *s));
+        }
+        tiles
+    };
+    let (before, after) = (tiles(&before), tiles(&after));
+    assert!(before.keys().eq(after.keys()), "{} tiles before and {} after", before.len(), after.len());
+    let reached = |tile: &[i32; 2]| (0..2).all(|k| at[k] + range + 7.0 > (tile[k] * TILE) as f64 && at[k] - range - 7.0 < ((tile[k] + 1) * TILE) as f64);
+    let changed: Vec<&[i32; 2]> = before.keys().filter(|tile| after[*tile] != before[*tile]).collect();
+    assert!(!changed.is_empty() && changed.iter().all(|tile| reached(tile)), "the tiles changed were {changed:?}, of {}", before.len());
+}
+
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
 fn plain(long: f64, wide: f64) -> Spec {
     Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..Grass::default() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
