@@ -32,6 +32,99 @@ No document maps the code. [architecture.md](architecture.md) is the
 blueprint of the pillar work. An agent learns which module does what by
 reading them.
 
+## Step 1: where a setting is written
+
+Measured at `15a1d9a`. The save line is already one list per comma
+setting: since the core audit, each setting's `values` in
+[report/fields.rs](../../core/src/report/fields.rs) visits its values in
+order, once, to write, to read and to name them in an error. The
+repetition is in what surrounds it.
+
+### The Landscape, place by place
+
+A Landscape setting is a value of `grass`, 27 of them. Adding one, as
+Curviness was added on 2026-11-19, meant writing it in these places:
+
+| Place | File | What is written there | Per setting |
+|---|---|---|---|
+| the field and its doc comment | core `grass.rs` (`Grass`) | name, type, meaning, range in words | 2 to 6 lines |
+| the save default | core `grass.rs` (`impl Default`) | the value an older line reads as | 1 item |
+| the new lawn's default | editor `state.rs` (`usual_landscape`) | the value the editor starts with, where it differs (8 of 27) | 1 item |
+| the range | core `grass.rs` (`clamped`) | low and high, or a rule (`facing`, `river`) | 1 item |
+| the save line | core `report/fields.rs` (`values`) | the save word and its place in the line | 1 line |
+| the save line's prose | core `report/fields.rs` (doc of `impl Setting for Grass`) | when it was added and what an older line reads as | 1 to 3 lines |
+| the save tests | core `report/text.rs` | the field in three whole `Grass { .. }` literals and one literal line | 4 items |
+| the panel control | editor `panel.rs` (`landscape`) | label, range again, unit, slider or tick, help key, when shown | 1 to 4 lines |
+| the help | editor `help.json` | the tooltip | 1 entry |
+| the MCP schema | editor `mcp_tools.json` (`add_form`, `- grass:`) | the name in the field list, then range, default and meaning in prose | 1 name, 1 to 4 sentences |
+| the MCP parsing | editor `mcp.rs` | nothing per setting: a `grass` value is read as a save line; River width alone is found by its place, 15, written by hand (`river_asked`) | 0 (1 for River width) |
+| the MCP side effects | editor `mcp.rs` (`add_form`, `update_form`) | what the panel does on a change, done again: Climate, Style, Leaves, River width | 4 to 10 lines for each such setting |
+| the user's docs | `docs/features.md` (Landscape, 296 lines) | the label in bold, range, what it does | a paragraph |
+| the MCP docs | `docs/mcp.md` (the `grass` paragraph, 50 lines) | name, range, both defaults, meaning, a third time in prose | 1 to 3 lines |
+
+So the facts of one setting (its name, range, two defaults, label and
+meaning) are typed by hand in 11 places across 8 files. The range alone
+is written four times (doc comment, `clamped`, the panel's slider, the MCP
+text) and five for a value whose range is also in `mcp.md`. The meaning is
+written five times: doc comment, help, MCP text, `features.md`,
+`mcp.md`. The places that must agree are not checked against each other
+except by the save round trip.
+
+By kind, for the Landscape:
+
+| Kind | Settings | Panel | Examples |
+|---|---|---|---|
+| slider (`whole`) | 17 | 16 sliders; `facing` has none (Randomize sets it) | Curviness, Water, Roughness, River width; Edge slope is logarithmic |
+| tick (`flag`) | 6 | 6 ticks, 3 shown only in some cases | Raised ponds; Slope down to the ground (hidden for an island); Blades can be walked through (hidden for plates) |
+| drop-down (`word`) | 2 | 2, each with an effect when changed and a fallback note | Style (onto the studs), Climate (colours, frozen pond) |
+| seed (`seed`) | 2 | 1 seed row; `landscape` is shown as a label and set by Randomize | Seed |
+
+Five Landscape settings have behaviour of their own beside the plain
+control: Style, Climate and River width set other things when changed and
+say why under the control (the fallback rule); Leaves can be walked
+through re-softens the plants already set; Protrusion, Edge slope and the
+blade ticks are shown only in some cases.
+
+### Every form
+
+| Setting | Form | Values | Kinds (whole, flag, word, seed, other) | Panel controls | `help.json` keys | MCP text (chars) |
+|---|---|---|---|---|---|---|
+| `grass` | Landscape | 27 | 17, 6, 2, 2, 0 | 17 sliders, 6 ticks, 2 drop-downs, a seed | 32 | 7,542 |
+| `tree` | Plant | 12 | 7, 3, 1, 1, 0 | 11 sliders, 25 ticks, 4 drop-downs, a seed (labels by kind) | 13 | 7,534 |
+| `pot` | Plant (potted) | 7 | 7, 0, 0, 0, 0 | 5 sliders, 1 tick, 1 drop-down | 9 | 1,850 |
+| `bloom` | Plant (flower) | 5 | 2, 2, 1, 0, 0 | in the tree's | 5 | 1,280 |
+| `furniture` | Furniture | 17 | 10, 5, 1, 1, 0 | 9 sliders, 6 ticks, 2 drop-downs, a seed | 21 | 4,993 |
+| `maze` | Maze | 10 | 5, 3, 1, 1, 0 | 6 sliders, 2 ticks, 2 drop-downs, a seed | 12 | 2,928 |
+| `pillar` | Pillar | 10 | 2, 6, 1, 0, 1 | 3 sliders, 7 ticks, 2 drop-downs | 13 | 1,475 |
+| `legs` | Arch | 4 | 1, 1, 1, 0, 1 | 1 slider, 2 ticks, 1 drop-down | 8 (`arch_`) | 1,358 |
+| `glass` | any glazed form | 16 | 9, 1, 5, 1, 0 | in `show` and `texture` | 17 | 7,572 |
+| `mosaic`, `stones` | Texture | 12, 4 | 6, 4, 1, 1, 0; 0, 0, 0, 1, 3 | 19 sliders, 6 ticks, 6 drop-downs (`texture`) | 15 (`pattern_`, `stone_`) | 2,362; 500 |
+| `import` | Imported | 6 | 3, 0, 2, 0, 1 | in `show` | 12 | 1,708 |
+
+The form-wide settings (`radius`, `rise`, `thick`, `closed` and the
+other one-word keys of `spec_text`) are a fourth case: each is a line of
+its own in `spec_text` and an arm of `parse_spec`, a field of `Spec`, and
+a short paragraph of the MCP text, and the panel's `show` (621 lines)
+draws them for every form.
+
+### Other repeated patterns
+
+| Pattern | Copies | Lines | Where |
+|---|---|---|---|
+| a slider or tick line, `helped(ui, help("…"), \|ui\| ui.add(Slider::new(&mut x, lo..=hi).suffix("%").text("…")))` | 94 sliders, 76 ticks and 34 drop-downs, in 192 `helped` lines | 192 | `panel.rs`, every form |
+| a fallback note: a field on `State`, a `*_note` method, an amber label in the panel, a field in the MCP reply | 6 notes (river, studs, depth, climate, glass, arch fallback) | about 120 | `state.rs` (34 `_note` lines), `panel.rs` (11 amber labels), `mcp.rs` (10) |
+| what a change to a Landscape setting also does, done once for the panel and again for MCP | 4 settings | about 45 in `mcp.rs` | `mcp.rs` `add_form` and `update_form` against `State::set_climate`, `on_studs`, `soften_plants`, `plates_river` |
+| a form's new defaults apart from its save defaults | 4 forms | about 80 | `State::usual_landscape`, `usual_tree`, `usual_furniture`, `usual_maze` against each `Default` |
+| whole literals of a setting in the save tests | 3 for the Landscape, 2 or 3 for each other form | about 40 | `report/text.rs` |
+| a setting's values described in prose apart from its fields | 4 for each comma setting | about 230 for the Landscape alone | doc of `impl Setting` in `fields.rs` (25 lines), `mcp_tools.json`, `mcp.md` (50), `features.md` |
+| `Menu::Landscape` and `Form::Landscape` tested by hand | 54 | 54 | `state.rs` 46, `panel.rs` 5, `mcp.rs` 8 |
+
+What decides step 3: the save line needs nothing more, since `values`
+already lists it once. The gain is in the doc comment, defaults, ranges,
+panel line, help and MCP text, which a table can hold once. The prose of
+`features.md` and `mcp.md` is written for a reader and is not generated;
+a table can at most give its numbers a test.
+
 ## The steps
 
 Each step leaves the editor's behaviour the same, and the tests prove it: the
