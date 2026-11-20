@@ -393,11 +393,11 @@ pub fn usual_sizes(form: Menu, spec: &mut Spec, given: impl Fn(&str) -> bool) {
                 spec.stretch = DVec3::new(wide / deep, 1.0, 1.0);
             }
         }
-        // (its reach to each side of its line, and its blades' length)
+        // (its blades' length; it reaches no further than its dots, see `lay_lawn`)
         Menu::Landscape => {
-            let (height, reach) = brickloft_core::grass::USUAL_SIZE;
+            let (height, _) = brickloft_core::grass::USUAL_SIZE;
             if !given("radius") {
-                spec.radius = reach;
+                spec.radius = 0.0;
             }
             if !given("rise") {
                 spec.rise = Some(height);
@@ -555,13 +555,69 @@ fn lay_line(spec: &mut Spec) -> bool {
 /// enough for a usual hill in its middle under the slope at its edge: see
 /// `brickloft_core::grass::USUAL_SIZE`), or as long as its stretch says,
 /// as MCP gives it.
-fn lay_lawn(spec: &mut Spec) {
+///
+/// Where a landscape's edge is from its point `i`, of `points`, on its
+/// ground `g`: along the way out of its outline at that point (between
+/// the two sides that meet there), at the last covered cell, from outside
+/// all it can reach inwards to its middle, and at the ground's height
+/// there. Nothing for an outline of
+/// fewer than three points, or where no cell along the way is covered.
+///
+/// Found by stepping along the way a half cell at a time, from the grown
+/// slope's foot and the most the edge wobbles past it, which is a few
+/// hundred cells asked of a table at most, once a build. (Worked out from
+/// the outline, the edge would be the rounding, the wobble and the slope
+/// done again here, and a second rule for one edge to keep the same as
+/// the first.)
+fn edge_from(points: &[DVec3], i: usize, g: &brickloft_core::grass::Ground) -> DVec3 {
+    let p = points;
+    if p.len() < 3 || i >= p.len() {
+        return DVec3::ZERO;
+    }
+    // (the outline's turn: anticlockwise has its outside on the right of each side)
+    let area: f64 = (0..p.len()).map(|k| { let (a, b) = (p[k], p[(k + 1) % p.len()]); a.x * b.y - b.x * a.y }).sum();
+    let out = |a: DVec3, b: DVec3| { let d = (b - a).truncate().normalize_or_zero(); let n = brickloft_core::DVec2::new(d.y, -d.x); if area >= 0.0 { n } else { -n } };
+    let (before, after) = (p[(i + p.len() - 1) % p.len()], p[(i + 1) % p.len()]);
+    let way = (out(before, p[i]) + out(p[i], after)).normalize_or_zero().extend(0.0);
+    let middle = p.iter().fold(DVec3::ZERO, |a, q| a + *q) / p.len() as f64;
+    let (outmost, inmost) = (g.grown() + brickloft_core::grass::WOBBLE + 2.0, (p[i] - middle).truncate().length());
+    let covered = |t: f64| { let at = p[i] + way * t; g.at(at.x.floor() as i32, at.y.floor() as i32).is_some_and(|place| place.covered) };
+    // (in half cells, from outside in: the first covered is the edge)
+    let steps = ((outmost + inmost) * 2.0).ceil() as i32;
+    let Some(t) = (0..=steps).map(|k| outmost - k as f64 * 0.5).find(|t| covered(*t)) else { return DVec3::ZERO };
+    // (On its point, or at the grown slope's foot, where the edge found is
+    // within a cell of either: whether a cell is covered goes by its middle,
+    // so the last covered step may be up to a cell off the line the edge
+    // follows, and a dot a cell off its point on a landscape nobody changed
+    // reads as moved.)
+    let t = if covered(0.0) && t.abs() < 1.0 { 0.0 } else if (t - g.grown()).abs() < 1.0 { g.grown() } else { t };
+    // (and as high as the ground is there: at the foot of the slope grown round a dug landscape, which is as deep as it was dug, drawn at the lawn's level it stood that far above its edge)
+    let at = p[i] + way * t;
+    let height = g.at(at.x.floor() as i32, at.y.floor() as i32).map_or(0.0, |place| place.height);
+    way * t + DVec3::Z * height
+}
+
+/// A landscape is the area inside its dots (the user, 2026-11-19: never a
+/// strip along a line): given one point, four dots round it, 144 by 96,
+/// the size a new lawn has been since it sloped at its edge (see
+/// `brickloft_core::grass::USUAL_SIZE`). One given a reach, as MCP may
+/// give one, is the strip or the outline it describes, made an area by
+/// its dots (`brickloft_core::spec::landscape_area`).
+pub(crate) fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
-        let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { brickloft_core::grass::USUAL_LINE };
-        spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
+        if spec.radius > 0.0 {
+            let long = if spec.stretch.x > 1.0 { spec.radius * spec.stretch.x } else { brickloft_core::grass::USUAL_LINE };
+            spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
+            spec.closed = false;
+        } else {
+            let (wide, deep) = (brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1, brickloft_core::grass::USUAL_SIZE.1);
+            spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
+            (spec.closed, spec.protrude) = (true, true);
+        }
     }
     spec.stretch = DVec3::ONE;
+    brickloft_core::spec::landscape_area(spec);
 }
 
 /// A plant of `kind` as the editor starts one: its settings and its usual
@@ -820,6 +876,17 @@ pub struct State {
     /// not vanish the frame after the setting changed, and goes once the
     /// player changes either.
     pub fallback: Option<(String, f64, Option<brickloft_core::pillar::Order>)>,
+    /// A landscape as last built: how far it grew past its dots, how deep
+    /// the brush digs it before Max depth holds it up (see
+    /// `brickloft_core::grass::Ground::grown` and `dug`), and how far from
+    /// each of its points its edge is, where its dot is shown (see
+    /// [`State::grown_out`]). Noted once a build, and not asked of the lawn
+    /// as the dots are drawn, each frame: asked while the lawn was being
+    /// built again behind the window, it was built a second time on the
+    /// window's thread, which nothing was kept for (see
+    /// `brickloft_core::grass::kept::with`). `None` for any other form, or
+    /// one not yet built.
+    reach: Option<(f64, f64, Vec<DVec3>)>,
     /// where the last report went, or why it could not be made
     pub report_note: String,
     /// A notice to be read, as its heading and its text: shown over the view
@@ -1287,6 +1354,7 @@ impl State {
             build_ms: 0.0,
             problem: None,
             fallback: None,
+            reach: None,
             report_note: String::new(),
             alert: None,
             deleting: None,
@@ -1401,6 +1469,7 @@ impl State {
         // its bricks are current: nothing to rebuild until it is changed
         // (unless it has none yet, and was waiting its turn to be built: then it is built as the form being edited is)
         self.built_from = (!item.owed).then_some(wanted);
+        self.note_reach();
         self.scene += 1;
     }
 
@@ -3028,7 +3097,7 @@ impl State {
     /// MCP's lawn has neither unless asked: see `mcp_tools.json`.
     pub fn usual_landscape(&mut self) {
         let s = &mut self.spec;
-        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, rough: brickloft_core::grass::USUAL_ROUGH, river: brickloft_core::grass::RIVER.2, pond: brickloft_core::grass::RIVER.2, ..Default::default() };
+        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, rough: brickloft_core::grass::USUAL_ROUGH, river: brickloft_core::grass::RIVER.2, pond: brickloft_core::grass::RIVER.2, depth: brickloft_core::grass::DEPTH.2, curvy: brickloft_core::grass::USUAL_CURVY, ..Default::default() };
         usual_sizes(Menu::Landscape, s, |_| false);
         // (the range a lawn's touch saved without one is given: what every form starts with)
         s.pull_reach = Spec::default().pull_reach;
@@ -3404,9 +3473,35 @@ impl State {
         true
     }
 
+    /// Note how far a landscape just built grew and how deep it is dug
+    /// (see [`State::reach`]): the lawn it was built from is the one kept,
+    /// so asking costs nothing. (Not for a build that failed: its lawn was
+    /// never made, and asking would make it.)
+    fn note_reach(&mut self) {
+        self.reach = self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
+            let lawn = brickloft_core::spec::lawn(spec)?;
+            let g = &lawn.ground;
+            Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, g)).collect()))
+        });
+    }
+
+    /// Why a landscape's ground is not as deep as the brush dug it: dug
+    /// deeper than its **Max depth**, it stands at that depth, and the
+    /// landscape grows no further than that depth over the slope (the
+    /// user's rule, 2026-11-19: a setting that holds back what was asked
+    /// says what was built and why). `None` while nothing is held back.
+    pub fn depth_note(&self) -> Option<String> {
+        let (grown, dug, _) = self.reach.as_ref().filter(|_| self.form == Menu::Landscape)?;
+        let (grown, dug) = (*grown, *dug);
+        let most = self.spec.grass.clamped().depth;
+        let grows = if grown > 0.0 { format!(", and the landscape grows no further than {grown:.0} past its dots") } else { String::new() };
+        (dug > most as f64).then(|| format!("The brush digs {dug:.0} below the level; Max depth is {most}, so the ground stops at {most}{grows}. Raise Max depth to dig deeper."))
+    }
+
     /// Note the form being edited as its bricks show it, if they are of
     /// what it now is: what a Cancel puts it back to (see [`State::cancel`]).
     fn note_shown(&mut self) {
+        self.note_reach();
         let now = (self.full_spec(), self.paint.clone(), self.place);
         if self.built_from.as_ref() == Some(&fitted(self.most_cells, &now.0)) && self.problem.is_none() && self.shown.as_ref() != Some(&now) {
             self.shown = Some(now);
@@ -3872,7 +3967,8 @@ impl State {
     fn dots(&self) -> Vec<(Handle, DVec3)> {
         let p = &self.spec.points;
         // (a Bricks form's point is not read, and has no dot: its bricks are where they are)
-        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q)).collect();
+        // (a landscape's dots where its edge is, the foot of the slope grown round it: see `State::grown_out`)
+        let mut all: Vec<(Handle, DVec3)> = p.iter().enumerate().filter(|_| !self.is_bricks()).map(|(i, q)| (Handle::Point(i), *q + self.grown_out(i))).collect();
         // a touch on grass's ground, the only added points there are, is shown on the ground as that touch left it at its middle: for a push, as high as it pushed
         all.extend(self.spec.pulls.iter().enumerate().map(|(i, (at, by))| (Handle::Pull(i), *at + DVec3::Z * by.z)));
         let standing = self.standing();
@@ -3931,7 +4027,7 @@ impl State {
                     // both at once). The box stays centred on its point.
                     all.push((Handle::Side(1), foot + DVec3::X * self.spec.radius * self.spec.stretch.x + half));
                     all.push((Handle::Side(3), foot + DVec3::Y * self.spec.radius + half));
-                } else {
+                } else if self.form == Menu::Plant {
                     all.push((Handle::Radius, foot + across * self.spec.radius + half));
                 }
             }
@@ -4200,7 +4296,7 @@ impl State {
     /// its drag plane.
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
         let place = |state: &State| match handle {
-            Handle::Point(i) => state.spec.points.get(i).copied(),
+            Handle::Point(i) => state.spec.points.get(i).map(|p| *p + state.grown_out(i)),
             Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),
             _ => None,
         };
@@ -4426,6 +4522,9 @@ impl State {
         let (hit, at) = if matches!(handle, Handle::Move | Handle::Bricks) { (hit, at) } else { (hit - standing, at - standing) };
         match handle {
             Handle::Point(i) => {
+                // (a landscape's dot is shown at its grown edge, and the point it stands for is that far in)
+                let out = self.grown_out(i);
+                let hit = hit - out;
                 let mut to = DVec3::new(step(hit.x), step(hit.y), step(hit.z));
                 if let Lock::Axis(a) = self.lock {
                     to[a] = self.spec.points[i][a]; // exactly, whatever rounding did
@@ -4536,6 +4635,36 @@ impl State {
         // only when asked (see `panel::brush`).
         self.touched = None;
         Some(Handle::Pull(self.spec.pulls.len() - 1))
+    }
+
+    /// How far from a landscape's point `i` its dot is shown: on its edge
+    /// as last built, along the way out of the outline at that point.
+    /// Nothing for any other form.
+    ///
+    /// The user, 2026-11-19: the dots should follow the landscape's extent,
+    /// "what you see and drag is the landscape's real edge". The edge moves
+    /// off the points two ways: out, by the slope that lowering the ground
+    /// grows round the landscape (see `brickloft_core::grass::banked`), and
+    /// in or out, where Curviness rounds a corner or wobbles the edge. The
+    /// points themselves stay where the outline is, and the dots are drawn
+    /// and dragged at the edge; the other way, keeping the points at the
+    /// grown edge, would move the outline in as the landscape grew, and
+    /// the bank with it, so that the ground the user sculpted inside it
+    /// jumped whenever a touch dug deeper (the bank goes through the lawn's
+    /// level at the outline however far it grows).
+    pub fn grown_out(&self, i: usize) -> DVec3 {
+        if self.form != Menu::Landscape {
+            return DVec3::ZERO;
+        }
+        // (the lawn as last built: see `State::reach`)
+        self.reach.as_ref().and_then(|(_, _, out)| out.get(i).copied()).unwrap_or(DVec3::ZERO)
+    }
+
+    /// A landscape's edge as last built, for MCP: how far it grew past its
+    /// points, and where each point's dot is (see [`State::grown_out`]).
+    pub fn landscape_edge(&self) -> Option<(f64, Vec<DVec3>)> {
+        let (grown, _, _) = self.reach.as_ref().filter(|_| self.form == Menu::Landscape)?;
+        Some((*grown, (0..self.spec.points.len()).map(|i| self.spec.points[i] + self.grown_out(i)).collect()))
     }
 
     /// Whether the form being edited is a lawn.
@@ -6046,6 +6175,89 @@ mod tests {
         state
     }
 
+    /// The user, 2026-11-19: a landscape is an area, starts rounded, and
+    /// its dots are its real edge, foot of the slope included; the ground
+    /// grown round it by digging is ground the brush shapes, where a click
+    /// once made a dot that did nothing.
+    #[test]
+    fn a_landscapes_dots_are_its_edge_and_its_grown_ground_takes_the_brush() {
+        use brickloft_core::grass::{DEPTH, USUAL_CURVY};
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        assert!(state.refresh(|| 0.0));
+        let s = &state.spec;
+        assert!(s.points.len() == 4 && s.closed && s.radius == 0.0 && s.grass.curvy == USUAL_CURVY && s.grass.depth == DEPTH.2, "{:?}", s.points);
+        assert!(!state.dots().iter().any(|(h, _)| *h == Handle::Radius), "a reach dot on a landscape");
+        let middle = s.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / 4.0;
+        let lawn = |state: &State| brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+        // (each dot on the edge: its cell covered, or the cell in from it, which goes by its middle; and the cell a cell and a half on out from the corner not)
+        let on_edge = |state: &State| {
+            let g = lawn(state);
+            let covered = |at: DVec3| g.at(at.x.floor() as i32, at.y.floor() as i32).is_some_and(|p| p.covered);
+            state.dots().into_iter().filter(|(h, _)| matches!(h, Handle::Point(_))).all(|(_, at)| { let out = DVec3::new((at.x - middle.x).signum(), (at.y - middle.y).signum(), 0.0).normalize(); (covered(at) || covered(at - out)) && !covered(at + out * 1.5) })
+        };
+        // rounded, as it starts: the dots on its edge, inside its corners
+        assert!(on_edge(&state) && (0..4).all(|i| (state.spec.points[i] + state.grown_out(i) - middle).truncate().length() < (state.spec.points[i] - middle).truncate().length() - 10.0));
+        // square, and nothing dug: the dots on the points
+        state.spec.grass.curvy = 0;
+        assert!(state.refresh(|| 0.0));
+        assert!((0..4).all(|i| state.grown_out(i) == DVec3::ZERO));
+        // dug 12 in its middle: grown, and each dot that far out from its corner, outwards, on the edge
+        state.spec.pulls.push((middle, DVec3::new(30.0, 0.0, -12.0)));
+        assert!(state.refresh(|| 0.0));
+        let grown = brickloft_core::spec::lawn(&fitted(state.most_cells, &state.full_spec())).unwrap().ground.grown();
+        assert!(grown > 20.0 && on_edge(&state));
+        for (i, (h, at)) in state.dots().into_iter().filter(|(h, _)| matches!(h, Handle::Point(_))).enumerate() {
+            let point = state.spec.points[i];
+            // (and down at the foot of the slope, as deep under the level as the deepest ground: the slope's run less its knee, see `brickloft_core::grass::banked`)
+            let foot = grown * brickloft_core::grass::USUAL_SLOPE as f64 / 100.0 - 2.0;
+            assert!(h == Handle::Point(i) && ((at - point).truncate().length() - grown).abs() <= 1.0 && (at - middle).truncate().length() > (point - middle).truncate().length() && foot >= 12.0 && (at.z - (point.z - foot)).abs() <= 1.0, "dot {i} at {at} for its point at {point}, grown {grown}");
+        }
+        // dragging a dot moves its point by as much, and the dot stays that far out
+        let (before, shown) = (state.spec.points[0], state.dots().into_iter().find(|(h, _)| *h == Handle::Point(0)).unwrap().1);
+        let to = shown + DVec3::new(-6.0, 0.0, 0.0);
+        state.drag(Handle::Point(0), to + DVec3::Z * 50.0, -DVec3::Z, -DVec3::Z);
+        assert!((state.spec.points[0].x - (before.x - 6.0)).abs() <= 1.0 && (state.spec.points[0].y - before.y).abs() <= 1.0, "the point went from {before} to {}", state.spec.points[0]);
+        // Alt + click on the grown ground, past the dots' outline: a touch that digs it
+        assert!(state.refresh(|| 0.0));
+        let ring = state.spec.points[1] + (state.grown_out(1) * 0.5).truncate().extend(0.0);
+        let (x, y) = (ring.x.floor() as i32, ring.y.floor() as i32);
+        let was = lawn(&state).at(x, y).unwrap();
+        assert!(was.covered, "the grown ground at {x}, {y} is no landscape");
+        let handle = state.add_pull(ring + state.standing()).expect("no touch on the grown ground");
+        assert_eq!(handle, Handle::Pull(1));
+        // (dug 10 there: the bank holds the grown ground some 4 under the level, and the touch takes it under that)
+        state.spec.pulls[1].1 = DVec3::new(8.0, 0.0, -10.0);
+        assert!(state.refresh(|| 0.0));
+        assert!(lawn(&state).at(x, y).unwrap().height < was.height - 2.0, "the touch did nothing to the grown ground");
+        // and rounded again, grown: the dots still on the edge
+        state.spec.grass.curvy = 60;
+        assert!(state.refresh(|| 0.0) && on_edge(&state));
+    }
+
+    /// The user's rule, 2026-11-19: a setting that holds back what was
+    /// asked says what was built and why. Dug deeper than Max depth, the
+    /// ground stops at it, and the panel and MCP say so until the dig or
+    /// the setting changes.
+    #[test]
+    fn a_dig_past_max_depth_is_said_and_not_silent() {
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / 4.0;
+        state.spec.pulls.push((middle, DVec3::new(30.0, 0.0, -20.0)));
+        assert!(state.refresh(|| 0.0) && state.depth_note().is_none());
+        state.spec.pulls[0].1.z = -40.0;
+        assert!(state.refresh(|| 0.0));
+        let note = state.depth_note().expect("dug 40 with a Max depth of 24, and nothing said");
+        assert!(note.contains("40") && note.contains("24"), "{note}");
+        let told: serde_json::Value = serde_json::from_str(&crate::mcp::apply(&mut state, "get_workspace", &serde_json::json!({}), || 0.0).unwrap()).unwrap();
+        assert_eq!(told["forms"][0]["depth_held_because"].as_str(), Some(note.as_str()));
+        state.spec.grass.depth = 40;
+        assert!(state.refresh(|| 0.0) && state.depth_note().is_none());
+    }
+
     /// A new lawn is wide enough for a usual hill in its middle under the
     /// slope at its edge, and for a waterfall from Randomize: the user
     /// chose a wider new lawn once its edge sloped (2026-11-18), where the
@@ -6058,10 +6270,21 @@ mod tests {
         state.preset();
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         let (lo, hi) = state.bounds.unwrap();
-        // (144 by 96 from its outline to its outline, which runs through the middles of cells: one cell more each way of bricks)
-        assert_eq!((hi[0] - lo[0], hi[1] - lo[1], state.spec.grass.edge, state.spec.grass.slope), (145, 97, true, USUAL_SLOPE), "a new lawn from {lo:?} to {hi:?}");
+        // (Its dots 144 by 96 apart. Rounded, as a new lawn starts since
+        // 2026-11-19, the edge comes in from them, most at the corners and
+        // 4 at the middles of its sides, see `brickloft_core::spec::rounded`.
+        // Square, it is 144 by 96 from its outline to its outline, which runs
+        // through the middles of cells: one cell more each way of bricks.)
+        assert!((125..=135).contains(&(hi[0] - lo[0])) && (83..=91).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
+        let mut square = State::new();
+        square.form = Menu::Landscape;
+        square.preset();
+        square.spec.grass.curvy = 0;
+        assert!(square.refresh(|| 0.0) && square.problem.is_none());
+        let (lo, hi) = square.bounds.unwrap();
+        assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (145, 97), "a new lawn made square from {lo:?} to {hi:?}");
         // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
-        let middle = state.spec.points[1];
+        let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
         // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
         let mut hill = Spec { pulls: vec![(middle, DVec3::new(24.0, 0.0, 20.0))], ..state.full_spec() };
         assert_eq!(hill.grass.rough, brickloft_core::grass::USUAL_ROUGH);
@@ -6073,12 +6296,14 @@ mod tests {
             let raw = brickloft_core::spec::grass_ground(&hill, DVec3::new(x as f64 + 0.5, y as f64 + 0.5, middle.z));
             if raw >= 0.5 {
                 cells += 1;
-                assert_eq!(ground.at(x, y).unwrap().height, raw, "the hill at {x}, {y}");
+                // (to a hundredth: rounded, the lawn's sides are 4 nearer its middle, and the bank's ease into level ground, see `brickloft_core::grass::edged`, takes under a thousandth off the hill's top; the bricks go by whole cells)
+                assert!((ground.at(x, y).unwrap().height - raw).abs() < 0.01, "the hill at {x}, {y}: {} where the touch makes {raw}", ground.at(x, y).unwrap().height);
             }
         }
-        assert!(cells > 1000 && ground.at(middle.x.floor() as i32, middle.y.floor() as i32).unwrap().height == 20.0);
+        assert!(cells > 1000 && (ground.at(middle.x.floor() as i32, middle.y.floor() as i32).unwrap().height - 20.0).abs() < 0.01);
         // the strip a new lawn was, 100 by 40, flattens that hill to 10 and a little under
-        let strip = Spec { radius: 20.0, points: vec![middle - DVec3::X * 30.0, middle, middle + DVec3::X * 30.0], ..hill.clone() };
+        // (open, as the strip was, with no Curviness, which only an area's edge has; built from the spec, the strip's reach is honoured as a save from before opens it, see `brickloft_core::spec::landscape_area`)
+        let strip = Spec { radius: 20.0, closed: false, protrude: false, points: vec![middle - DVec3::X * 30.0, middle, middle + DVec3::X * 30.0], grass: brickloft_core::grass::Grass { curvy: 0, ..hill.grass }, ..hill.clone() };
         let top = brickloft_core::spec::lawn_ground(&strip).unwrap().at(middle.x.floor() as i32, middle.y.floor() as i32).unwrap().height;
         assert!(top <= 10.0, "the old strip held the hill at {top}");
         // and Randomize has room for its waterfall on it
@@ -6189,7 +6414,8 @@ mod tests {
         // one step: Ctrl + Z puts back the flat lawn with no plants, and Ctrl + Y the landscape, with the bricks its plants had
         state.record();
         assert!(state.undo() && state.forms() == before && state.others.is_empty());
-        assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > 50), "made again, {} plants are waiting to be built over", state.owed());
+        // (a fungus as above: a bracket on a trunk is a few dozen bricks, as it was when it was built behind the window)
+        assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > if fungus(o) { 0 } else { 50 }), "made again, {} plants are waiting to be built over", state.owed());
         // The same seed is the same landscape, though the view has turned since: the fall faces the way it did for the first press
         let facing = state.spec.grass.facing;
         assert!(facing >= 0 && facing % 5 == 0, "a fall facing {facing}");
