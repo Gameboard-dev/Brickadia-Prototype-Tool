@@ -18,6 +18,14 @@ fn river_kept(g: &Grass) -> i32 {
     g.river.clamp(if g.style.plated() { PLATE_RIVER } else { RIVER.0 }, RIVER.1)
 }
 
+/// [`Grass::shore`] held: under a plated style, whole studs (five cells)
+/// to the nearest, so that the sand is whole blocks of plates; why is said
+/// where another width was asked (`State::shore_note`).
+fn shore_kept(g: &Grass) -> i32 {
+    let shore = g.shore.clamp(SHORE.0, SHORE.1);
+    if g.style.plated() { (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD } else { shore }
+}
+
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
     /// what Randomize last made of it. Its blades' length is the form's
@@ -213,6 +221,16 @@ settings! {
             label: "Style",
             help: "How the ground is built. Blades: microbricks with blades of grass, as every landscape was. Studded plates: the game's studded plates on the stud grid, whole plates tall, with its ramps between their levels, a stud of flat at the top of each and a microbrick wedge at its foot; grey plates and ramps on rock. Ponds, streams, their sand and beds are plates too, each water surface on a whole plate; microbricks remain only where the outline cuts a stud or water falls. Reeds, stones and plants stand on the plates. A plated landscape moves a stud at a time, so its plates line up with any studded brick beside it. About a fourteenth of the bricks of Blades.",
             mcp: "how its ground is built: `blades`, or `plates`, the game's studded plates on the stud grid with its ramps between their levels, a microbrick wedge at each ramp's foot and on a hill's outer corners, and grey ramps and wedges on rock; the ponds and streams, their sand and beds in plates too, each water surface on a whole plate, and microbricks only where the outline cuts a stud or water falls; reeds, stones and plants stand on the plates. Two more not yet in the panel: `plates-fringe` (blades on the grass of the shore) and `plates-tufts` (tufts here and there)",
+        }
+        /// How wide the sand is round ponds and streams, in cells from the
+        /// water: [`SHORE`]. It rises a little away from the water (see
+        /// `shore_rise`), so a bank steeper than that ends it sooner.
+        /// The user, 2026-11-20: "they can both be set wider (wider shores,
+        /// wider rivers)".
+        shore: whole(SHORE.0, SHORE.1) = SHORE.2, clamp shore_kept => {
+            label: "Shore width",
+            help: "How wide the sand is round ponds and streams, in microbricks from the water. A steep bank ends it sooner: the sand rises only gently from the water. Under Studded plates it is whole studs, five microbricks each: another width is set to the nearest, and a line says why.",
+            mcp: "how wide the sand is round ponds and streams, in cells from the water; it rises gently from the water, so a steep bank ends it sooner. Under a plated style it is whole studs (multiples of 5) to the nearest: another width given is set to that, and get_workspace's `shore_set_because` says what was asked and why",
         }
     }
 }

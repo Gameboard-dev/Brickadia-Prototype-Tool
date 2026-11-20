@@ -150,6 +150,12 @@ pub const USUAL_ROUGH: i32 = 40;
 /// fall's lower pond takes the low side of the lawn.
 pub const RIVER: (i32, i32, i32) = (50, 300, 150);
 
+/// The least and most of [`Grass::shore`], and what it starts at, in cells
+/// from the water: four was the beach every pond had before it was a
+/// setting, and twenty, four studs, is wider than a lawn's usual pond is
+/// across.
+pub const SHORE: (i32, i32, i32) = (0, 20, 4);
+
 /// The least River width in a plated style (the user, 2026-11-20: "To make
 /// shores and beds have plates, the minimum river width may be
 /// increased"). A stream's water is the cells whose middles are less than
@@ -691,12 +697,14 @@ struct Site {
     seed: u32,
     /// how the ground is dressed: a plated ground's tops are its plates' (see [`plated`])
     style: style::Style,
+    /// how wide the sand is round the water ([`Grass::shore`])
+    shore: i32,
 }
 
 impl Site {
-    fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, style: style::Style) -> Site {
+    fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, style }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, style: grass.style, shore: grass.shore }
     }
 }
 
@@ -751,9 +759,14 @@ struct Spilled {
 /// the lip to the world's floor.
 const ISLAND_FALL: i32 = 8;
 
-/// How wide, at the most, the beach [`spill`] lays round a pond's new
-/// level is, in cells from the water.
-const BEACH: usize = 4;
+/// How high over its water a shore [`Grass::shore`] cells wide reaches,
+/// in cells: a beach rises gently, three tenths of a cell for each cell
+/// across, so the usual four reach 1.2 over the water, as the sand always
+/// did. Without the rise a wider shore would stop where a bank climbs 1.2
+/// over the water, and be no wider on any slope.
+fn shore_rise(shore: i32) -> f64 {
+    1.2 * (shore as f64 / 4.0)
+}
 
 /// The lawn's own water in hollows open to the landscape's edge, which
 /// drains away (see [`DRAIN`]), standing instead at the lowest point of
@@ -805,9 +818,10 @@ const BEACH: usize = 4;
 ///
 /// `floor` is the lawn's level as a cell's floor; `still`, the top of the
 /// lawn's own water; `drained`, the cells whose water drains to the edge;
-/// `foot`, the landscape's foot as a cell's floor (`None` for an island).
+/// `foot`, the landscape's foot as a cell's floor (`None` for an island);
+/// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
 /// Returns what it changed (see [`Made::spilled`]).
-fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>) -> Vec<Spilled> {
+fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
@@ -961,14 +975,14 @@ fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Opti
             continue;
         }
         // (the beach at the new level: the cleared ground the water reaches, inside the rim, as high as a beach is over its water)
-        // (and no more than BEACH cells from the water, by steps side by side: along a bank the band of that height runs on round the whole landscape)
+        // (and no more than the Shore width from the water, by steps side by side: along a bank the band of that height runs on round the whole landscape)
         let mut reached = is_wet.clone();
         let mut front: Vec<usize> = wet.clone();
-        for _ in 0..BEACH {
+        for _ in 0..shore {
             let mut next = Vec::new();
             for c in front {
                 for m in around4(c).flatten() {
-                    if !reached[m] && cleared[m] && made.flags[m] & WET == 0 && inside(m) && made.high[m] <= level + 1.2 {
+                    if !reached[m] && cleared[m] && made.flags[m] & WET == 0 && inside(m) && made.high[m] <= level + shore_rise(shore) {
                         reached[m] = true;
                         next.push(m);
                         note(made, m, &mut changed, &mut noted);
@@ -1317,7 +1331,7 @@ impl Ground {
         // (and no deeper than the landscape may be dug, see `Grass::depth`)
         let most = lay.depth.unwrap_or(f64::INFINITY);
         let sculpted = |p: DVec3| bumpy(ground(&lay.mounds, p), p).max(-most);
-        let site = Site::of(base, spread, lay, seed, grass.style);
+        let site = Site::of(base, spread, lay, seed, grass);
         // The table: as far round the dots as the landscape may grow. Where
         // the edge slopes, lowering the ground grows it outward by the bank
         // down to the deepest ground (see `banked`), and that is at most
@@ -1552,6 +1566,8 @@ impl Ground {
         // the cells a touch that differs reaches, in the whole table, and the box of them
         let marked = |i: usize, j: usize| core_of(i, j).is_some_and(|c| core_touched.marked[c]);
         let (from, to) = if still { ([core_touched.lo[0] + ring, core_touched.lo[1] + ring], [core_touched.hi[0] + ring, core_touched.hi[1] + ring]) } else { ([0, 0], n) };
+        // (how high over the water the sand reaches, see `shore_rise`; how far from it, after the rows)
+        let rise = shore_rise(grass.shore);
         // Each row on its own: a cell's ground depends on nothing but where it is.
         let rows: Vec<Vec<(f64, i32, i32, i32, u8, u8, f32, i32)>> = threads.map(to[1] - from[1], least(to[0] - from[0], n[0]), |row| {
             let j = from[1] + row;
@@ -1584,7 +1600,7 @@ impl Ground {
                     // the very edge it may come up to the surface, and a rim of mud round the sand is no bank.)
                     let skin = if wet && by.is_none() && here <= level - 1.5 {
                         BED
-                    } else if here <= level + 1.2 {
+                    } else if here <= level + rise {
                         SAND
                     } else {
                         TRUNK
@@ -1660,6 +1676,63 @@ impl Ground {
             // (and the water that drains stands instead at its hollow's rim, and falls over it: see `spill`, after the cliffs, which set the soil's top it lays on)
             spills = (0..cells).map(|c| drained[c] && made.flags[c] & POOL != 0).collect();
         }
+        // The shore: dry sand only within the Shore width of water
+        // (`Grass::shore`), by the same square of cells round it as
+        // `Ground::by_water`. The rows put sand wherever the ground is low
+        // enough by the water's level (`shore_rise`), which on flat ground
+        // would be a band of sand as wide as the flat; how far the water is
+        // is not known in a row, so it is held here. Over the cells worked
+        // out and those within the width of them, whose water may have come
+        // nearer or gone; at those not worked out the rows' answer is asked
+        // again of the water, so that a lawn built touch by touch is the
+        // lawn built whole.
+        let mut shore_changed: Option<[[usize; 2]; 2]> = None;
+        if let Some(waters) = waters.as_ref() {
+            let reach = grass.shore.max(0) as usize;
+            let (a, b) = ([from[0].saturating_sub(reach), from[1].saturating_sub(reach)], [(to[0] + reach).min(n[0]), (to[1] + reach).min(n[1])]);
+            if a[0] < b[0] && a[1] < b[1] {
+                // Whether water is within reach along each row, from a running
+                // count of wet cells (https://en.wikipedia.org/wiki/Prefix_sum),
+                // over the rows within reach of those held; a cell is then
+                // within reach if any of those rows within reach of it is.
+                let (top_row, end_row, wide) = (a[1].saturating_sub(reach), (b[1] + reach).min(n[1]), b[0] - a[0]);
+                let (x0, x1) = (a[0].saturating_sub(reach), (b[0] + reach).min(n[0]));
+                let mut along = vec![false; wide * (end_row - top_row)];
+                let mut sums = vec![0u32; x1 - x0 + 1];
+                for j in top_row..end_row {
+                    for i in x0..x1 {
+                        sums[i - x0 + 1] = sums[i - x0] + (made.flags[j * n[0] + i] & WET != 0) as u32;
+                    }
+                    for i in a[0]..b[0] {
+                        along[(j - top_row) * wide + i - a[0]] = sums[(i + reach + 1).min(x1) - x0] > sums[i.saturating_sub(reach).max(x0) - x0];
+                    }
+                }
+                for j in a[1]..b[1] {
+                    for i in a[0]..b[0] {
+                        let c = j * n[0] + i;
+                        if made.flags[c] & (WET | DRAIN) != 0 {
+                            continue;
+                        }
+                        // (the rows' answer: theirs where they worked the cell out, and asked again of the water where they did not)
+                        let worked = !still || (i >= from[0] && i < to[0] && j >= from[1] && j < to[1] && marked(i, j));
+                        let sandy = if worked {
+                            made.skin[c] == SAND
+                        } else {
+                            let p = DVec3::new((lo[0] + i as i32) as f64 + 0.5 - stand.x, (lo[1] + j as i32) as f64 + 0.5 - stand.y, 0.0);
+                            made.high[c] <= waters.level(p, shaped(i, j)).level + rise
+                        };
+                        let near = sandy && (j.saturating_sub(reach)..(j + reach + 1).min(end_row)).any(|y| along[(y - top_row) * wide + i - a[0]]);
+                        let skin = if near { SAND } else { TRUNK };
+                        if made.skin[c] != skin && !worked {
+                            let [lo_c, hi_c] = shore_changed.get_or_insert([[i, j], [i + 1, j + 1]]);
+                            *lo_c = [lo_c[0].min(i), lo_c[1].min(j)];
+                            *hi_c = [hi_c[0].max(i + 1), hi_c[1].max(j + 1)];
+                        }
+                        made.skin[c] = skin;
+                    }
+                }
+            }
+        }
         // The cliffs: what each cell's steepness makes of it, for the
         // cells worked out. (And for no others, though a cell's steepness
         // goes by the heights of the cells beside it: the box of cells
@@ -1718,7 +1791,7 @@ impl Ground {
                 }
             }
         }
-        let spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32)) };
+        let spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore) };
         made.watered = waters.is_some();
         made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
         // (a plated ground's foot on a whole plate, the plate under it: its columns of plates go down to it)
@@ -1730,6 +1803,10 @@ impl Ground {
         made.dug = if lay.depth.is_some() { deepest(&was, &far_core, grown) } else { deep } as f32;
         made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring: room, under, waters, deep, reeded: Vec::new(), spilled }));
         let mut redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
+        // (and the cells whose sand the shore changed outside them, see above)
+        if let Some([a, b]) = shore_changed {
+            redone = if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] { [[lo[0] + a[0] as i32, lo[1] + a[1] as i32], [lo[0] + b[0] as i32, lo[1] + b[1] as i32]] } else { [[redone[0][0].min(lo[0] + a[0] as i32), redone[0][1].min(lo[1] + a[1] as i32)], [redone[1][0].max(lo[0] + b[0] as i32), redone[1][1].max(lo[1] + b[1] as i32)]] };
+        }
         if grass.style.plated() {
             plated::lay_out(&mut made, seed);
             // (and the cells whose surface or column the plates changed,
@@ -2080,7 +2157,7 @@ impl Model {
     /// one (see [`kept`]): the same bricks in the same order as
     /// [`Model::fresh`] makes from nothing, for less work.
     pub fn new(grass: &Grass, base: DVec3, height: f64, spread: f64, lay: &Lay, longest: i32, threads: Threads) -> Arc<Model> {
-        let site = Site::of(base, spread, lay, seed_of(grass), grass.style);
+        let site = Site::of(base, spread, lay, seed_of(grass), grass);
         kept::with(&site, |lawn| Model::laid(lawn, grass, base, height, spread, lay, longest, threads))
     }
 
@@ -2102,7 +2179,7 @@ impl Model {
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
         let (gap, lean, downwind) = (3.4 - 1.9 * grass.thick as f64 / 100.0, grass.lean as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
-        let site = Site::of(base, spread, lay, seed, grass.style);
+        let site = Site::of(base, spread, lay, seed, &grass);
         if lawn.site.as_ref() != Some(&site) {
             *lawn = kept::Lawn::default();
             lawn.site = Some(site.clone());

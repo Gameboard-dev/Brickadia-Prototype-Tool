@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// The Mosaic's settings table, for its controls' labels, ranges and help.
+const M: &brickloft_core::pattern::MosaicTable = &brickloft_core::pattern::Mosaic::TABLE;
+/// Glass's settings table, likewise.
+const G: &brickloft_core::glass::GlassTable = &brickloft_core::glass::Glass::TABLE;
+
 /// How the form's faces are laid: one texture in place of plain brick, or
 /// none. The patterns of `brickloft_core::pattern`, under the name a
 /// player looks for them by. (Not Materials, as it was called for a day:
@@ -110,7 +115,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // or was taken off (a spline that cannot be glazed, now none): see
     // `State::glass_note`.
     if let Some(note) = &glass_note {
-        note_line(ui, note, help("glass_subject"));
+        note_line(ui, note, G.subject.help);
     }
     // The form takes the new texture, after going back to how it was
     // before the one it leaves, and the new texture's colours: see
@@ -144,7 +149,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         helped(ui, help("stone_size"), |ui| ui.add(Slider::new(&mut laid.size, brickloft_core::pattern::LEAST_STONE..=largest.min(100.0)).logarithmic(true).step_by(0.5).text("Stone size")));
         helped(ui, help("stone_gap"), |ui| ui.add(Slider::new(&mut laid.gap, brickloft_core::pattern::LEAST_GAP..=8.0).step_by(0.5).text("Gap")));
         helped(ui, help("stone_uneven"), |ui| ui.add(Slider::new(&mut laid.uneven, 0.0..=1.0).step_by(0.05).text("Uneven")));
-        if seed_row(ui, &mut laid.seed, help("pattern_seed")) {
+        if seed_row(ui, &mut laid.seed, M.seed.help) {
             another = Some(laid.seed);
         }
     }
@@ -157,8 +162,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // (whether the box is a glass box, which has a floor to make solid, or one window, which has none)
     let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(&now);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
-        use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
-        use brickloft_core::glass::{Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
+        use brickloft_core::glass::stained::PICTURES;
+        use brickloft_core::glass::{Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_WINDOW, PICTURE_FROM, SUBJECTS};
         if held {
             let what = if boxed { "A glazed wall" } else { "A window" };
             told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
@@ -168,8 +173,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // glass is laid on takes both, a sphere's stained glass being its
         // plain panes coloured.
         let kind_name = |kind: Kind| if kind == Kind::Stained { "Stained Glass" } else { "Plain" };
-        helped(ui, help("glass_kind"), |ui| {
-            ComboBox::from_label("Kind").selected_text(kind_name(glass.kind)).show_ui(ui, |ui| {
+        helped(ui, G.kind.help, |ui| {
+            ComboBox::from_label(G.kind.label).selected_text(kind_name(glass.kind)).show_ui(ui, |ui| {
                 ui.selectable_value(&mut glass.kind, Kind::Plain, kind_name(Kind::Plain));
                 ui.selectable_value(&mut glass.kind, Kind::Stained, kind_name(Kind::Stained));
             })
@@ -188,12 +193,12 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // lead, below, and these would change nothing there.
         if !stained || ball {
             // (a dome's panes are as tall as they are wide, so it has the width alone)
-            helped(ui, help("glass_width"), |ui| ui.add(Slider::new(&mut glass.width, LEAST_PANE..=MOST_PANE).text("Pane width")));
+            slider(ui, &mut glass.width, &G.width);
             if !ball {
-                helped(ui, help("glass_height"), |ui| ui.add(Slider::new(&mut glass.height, LEAST_PANE..=MOST_PANE).text("Pane height")));
+                slider(ui, &mut glass.height, &G.height);
             }
-            helped(ui, help("glass_post"), |ui| ui.add(Slider::new(&mut glass.post, LEAST_FRAME..=MOST_FRAME).text("Post width")));
-            helped(ui, help("glass_rail"), |ui| ui.add(Slider::new(&mut glass.rail, LEAST_FRAME..=MOST_FRAME).text("Rail width")));
+            slider(ui, &mut glass.post, &G.post);
+            slider(ui, &mut glass.rail, &G.rail);
             // Said where it applies, since there the slider moves and the bar
             // does not: a bar at an angle to the grid is 2 at the least (a
             // dome's posts, an arch's rails, a circle's both).
@@ -212,8 +217,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     Subject::Floral => "Floral",
                     Subject::Geometric => "Geometric",
                 };
-                helped(ui, help("glass_subject"), |ui| {
-                    ComboBox::from_label("Subject").selected_text(named(glass.subject)).show_ui(ui, |ui| {
+                helped(ui, G.subject.help, |ui| {
+                    ComboBox::from_label(G.subject.label).selected_text(named(glass.subject)).show_ui(ui, |ui| {
                         // (alphabetical, as every list is to be, with Any first: it is the usual, and not a subject of its own)
                         for (subject, _) in SUBJECTS {
                             ui.selectable_value(&mut glass.subject, subject, named(subject));
@@ -230,7 +235,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 }
             } else {
                 let what = if ball { "Each pane is one colour, in the plain dome's frame." } else if s.fill { "Coloured pieces: this form has no flat face for a picture." } else { "Coloured pieces: a picture would cut across the curve." };
-                told(ui.label(what), help("glass_subject"));
+                told(ui.label(what), G.subject.help);
             }
             // How coloured pieces are laid out, under Geometric (the user,
             // 2026-11-19): random, or in stripes. Shown as what is built;
@@ -239,8 +244,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             if subject_used == Some(Subject::Geometric) {
                 let named = |pattern: Pattern| if pattern == Pattern::Striped { "Striped" } else { "Random" };
                 let mut pattern = pattern_used;
-                helped(ui, help("glass_pattern"), |ui| {
-                    ComboBox::from_label("Pattern").selected_text(named(pattern)).show_ui(ui, |ui| {
+                helped(ui, G.pattern.help, |ui| {
+                    ComboBox::from_label(G.pattern.label).selected_text(named(pattern)).show_ui(ui, |ui| {
                         ui.selectable_value(&mut pattern, Pattern::Random, named(Pattern::Random));
                         ui.selectable_value(&mut pattern, Pattern::Striped, named(Pattern::Striped));
                     })
@@ -261,8 +266,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                         (Direction::Across, false) => "Level",
                         (Direction::Diagonal, _) => "Diagonal",
                     };
-                    helped(ui, help("glass_direction"), |ui| {
-                        ComboBox::from_label("Direction").selected_text(named(glass.direction)).show_ui(ui, |ui| {
+                    helped(ui, G.direction.help, |ui| {
+                        ComboBox::from_label(G.direction.label).selected_text(named(glass.direction)).show_ui(ui, |ui| {
                             for direction in [Direction::Along, Direction::Across, Direction::Diagonal].into_iter().filter(|d| !band || *d != Direction::Diagonal) {
                                 ui.selectable_value(&mut glass.direction, direction, named(direction));
                             }
@@ -273,16 +278,16 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
             if !ball {
-                helped(ui, help("glass_piece"), |ui| ui.add(Slider::new(&mut glass.piece, LEAST_PIECE..=MOST_PIECE).text("Piece size")));
-                helped(ui, help("glass_lead"), |ui| ui.add(Slider::new(&mut glass.lead, LEAST_LEAD..=MOST_LEAD).text("Lead width")));
+                slider(ui, &mut glass.piece, &G.piece);
+                slider(ui, &mut glass.lead, &G.lead);
             }
             // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone; the border for a picture alone)
             if !picture {
-                helped(ui, help("glass_colours"), |ui| ui.add(Slider::new(&mut glass.colours, LEAST_COLOURS..=MOST_COLOURS).text("Colours")));
+                slider(ui, &mut glass.colours, &G.colours);
             } else {
-                helped(ui, help("glass_border"), |ui| ui.add(Slider::new(&mut glass.border, 0..=MOST_BORDER).text("Border")));
+                slider(ui, &mut glass.border, &G.border);
             }
-            if seed_row(ui, &mut glass.seed, help("glass_seed")) {
+            if seed_row(ui, &mut glass.seed, G.seed.help) {
                 another = Some(glass.seed);
             }
         }
@@ -297,8 +302,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             let slider = Slider::new(&mut step, 0..=CORNERS.len() - 1)
                 .custom_formatter(|n, _| CORNERS.get(n as usize).map_or(String::new(), |c| c.to_string()))
                 .custom_parser(|typed| typed.trim().parse::<i32>().ok().and_then(|c| CORNERS.iter().position(|&o| o == c)).map(|n| n as f64))
-                .text("Corners per window");
-            if helped(ui, help("glass_corners"), |ui| ui.add(slider)).changed() {
+                .text(G.corners.label);
+            if helped(ui, G.corners.help, |ui| ui.add(slider)).changed() {
                 glass.corners = CORNERS[step];
             }
             if let Some(used) = used.filter(|used| *used != glass.corners) {
@@ -315,7 +320,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // the user asked when colours were given an alpha, 2026-11-18.)
         // (a box glazed as one window has no floor, so there the tick is greyed and keeps its value for when the box is large enough)
         if state.form == Menu::Cube {
-            helped(ui, help("glass_floor"), |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, "Solid floor")));
+            helped(ui, G.floor.help, |ui| ui.add_enabled(boxed, egui::Checkbox::new(&mut glass.floor, G.floor.label)));
         }
     }
     if let Some(laid) = s.mosaic.as_mut().filter(|_| choice >= 2 && choice != hedge && choice != glassy) {
@@ -323,23 +328,22 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         let style = named(choice);
         let masonry = matches!(style, "bricks" | "cobblestone");
         if style == "planks" || masonry {
-            helped(ui, help("pattern_size"), |ui| ui.add(Slider::new(&mut laid.size, 1..=8).text("Size")));
+            slider(ui, &mut laid.size, &M.size);
         }
         if masonry {
             // how unlike one another the pieces are, each way (see `brickloft_core::pattern::Masonry`)
-            helped(ui, help("pattern_uneven_along"), |ui| ui.add(Slider::new(&mut laid.uneven[0], 0..=100).suffix("%").text("Uneven along")));
-            helped(ui, help("pattern_uneven_across"), |ui| ui.add(Slider::new(&mut laid.uneven[1], 0..=100).suffix("%").text("Uneven across")));
-            helped(ui, help("pattern_mortar"), |ui| ui.checkbox(&mut laid.mortar, "Mortar between"));
+            pair(ui, &mut laid.uneven, &M.uneven);
+            tick(ui, &mut laid.mortar, &M.mortar);
         }
         // The depth each of these styles has, off unless asked for (see
         // `brickloft_core::pattern::Mosaic::bevel` and `sunk`). Each is
         // offered only where it would do something: sunk mortar needs
         // mortar, and grooves boards three microbricks broad or more.
         if style == "cobblestone" && laid.mortar {
-            helped(ui, help("pattern_sunk"), |ui| ui.checkbox(&mut laid.sunk, "Mortar sunk"));
+            tick(ui, &mut laid.sunk, &M.sunk);
         }
         if style == "planks" && laid.size >= 3 {
-            helped(ui, help("pattern_grooved"), |ui| ui.checkbox(&mut laid.bevel, "Grooved"));
+            tick(ui, &mut laid.bevel, &M.bevel);
         }
         if style == "bricks" {
             // (not on a maze's walls, where either would take a cell off the wall's face)
@@ -366,14 +370,15 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 laid.stagger = if uneven { -1 } else { 50 };
             }
             if !uneven {
-                helped(ui, help("pattern_stagger"), |ui| ui.add(Slider::new(&mut laid.stagger, 0..=50).suffix("%").text("Stagger")));
+                // (to 50 only: a stagger past half a brick is the same bond the other way)
+                helped(ui, M.stagger.help, |ui| ui.add(Slider::new(&mut laid.stagger, 0..=50).suffix(M.stagger.unit).text(M.stagger.label)));
             }
-            helped(ui, help("pattern_upright"), |ui| ui.checkbox(&mut laid.upright, "Courses upright"));
+            tick(ui, &mut laid.upright, &M.upright);
         }
         if matches!(style, "medallions" | "rug") && !walls {
-            helped(ui, help("pattern_border"), |ui| ui.add(Slider::new(&mut laid.border, 0..=6).text("Border")));
+            slider(ui, &mut laid.border, &M.border);
         }
-        if seed_row(ui, &mut laid.seed, help("pattern_seed")) {
+        if seed_row(ui, &mut laid.seed, M.seed.help) {
             another = Some(laid.seed);
         }
     }

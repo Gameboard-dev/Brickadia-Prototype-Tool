@@ -182,7 +182,7 @@ fn an_impost_stands_out_at_the_springing() {
 /// every cell of the walls frame or glass with nothing held twice.
 #[test]
 fn a_glazed_arch_on_legs_has_glazed_walls() {
-    let glass = crate::glass::Glass::USUAL;
+    let glass = crate::glass::Glass::DEFAULT;
     let spec = Spec { glass: Some(glass), ..arch(ArchType::Round, 6.0, 40, Some(legs())) };
     let built = build(&spec).unwrap();
     assert!(cells(&built.bricks).values().all(|n| *n == 1));
@@ -199,7 +199,7 @@ fn a_glazed_arch_on_legs_has_glazed_walls() {
 #[test]
 fn a_filled_glazed_arch_on_legs_is_a_window() {
     for kind in [ArchType::Round, ArchType::Elliptical] {
-        let glass = crate::glass::Glass::USUAL;
+        let glass = crate::glass::Glass::DEFAULT;
         let spec = Spec { glass: Some(glass), fill: true, ..arch(kind, 4.0, 1, Some(legs())) };
         let built = build(&spec).unwrap();
         let held = cells(&built.bricks);

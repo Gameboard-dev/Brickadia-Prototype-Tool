@@ -1517,6 +1517,15 @@ brush:
   hills and the meres in the low ground, each wider and as deep as
   before. The pond on the waterfall's table stays as it was, so that the
   fall still has its lip. A new lawn starts at 150% each.
+- **Shore width**, 0 to 20 microbricks, 4 for a new lawn, is how far the
+  sand reaches from ponds and streams. The sand rises gently from the
+  water, about a third of a microbrick for each microbrick across, so a
+  steep bank ends it sooner and a flat one lets it run the full width.
+  At 0 there is no dry sand, only the wet margin. Under Studded plates
+  it is whole studs, 0, 5, 10, 15 or 20: another width is set to the
+  nearest, and a line under the slider says what was asked and why.
+  Reeds keep to the water's edge, four microbricks out at the most,
+  however wide the sand.
 - **Leaves can be walked through in the game**, ticked for a new lawn,
   is one tick for every plant Randomize sets on the landscape, apart from
   each Plant form's own: their leaves, needles, petals and mushroom caps

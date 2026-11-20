@@ -94,12 +94,12 @@ const TOOLS: &str = include_str!("mcp_tools.json");
 fn tools_text() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
-        use brickloft_core::{grass::Grass, maze::Maze, pillar::Pillar};
+        use brickloft_core::{glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar};
         // (each put inside a JSON string, so escaped as one)
         let quoted = |text: &str| serde_json::to_string(text).map(|s| s[1..s.len() - 1].to_string()).unwrap_or_default();
-        let names = |fields: &[&brickloft_core::settings::Field]| quoted(&fields.iter().map(|f| f.name).collect::<Vec<_>>().join(","));
+        let names = |fields: &[&brickloft_core::settings::Field]| quoted(&brickloft_core::settings::names(fields));
         let mut text = TOOLS.to_string();
-        for (form, fields, values) in [("grass", Grass::FIELDS, Grass::mcp_text()), ("maze", Maze::FIELDS, Maze::mcp_text()), ("pillar", Pillar::FIELDS, Pillar::mcp_text())] {
+        for (form, fields, values) in [("grass", Grass::FIELDS, Grass::mcp_text()), ("maze", Maze::FIELDS, Maze::mcp_text()), ("pillar", Pillar::FIELDS, Pillar::mcp_text()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_text()), ("glass", Glass::FIELDS, Glass::mcp_text())] {
             text = text.replace(&format!("@{form}_names@"), &names(fields)).replace(&format!("@{form}_values@"), &quoted(&values));
         }
         text

@@ -127,6 +127,14 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     let g = &mut state.spec.grass;
     slider(ui, &mut g.pond, &T.pond);
+    // (the user, 2026-11-20: wider shores. A plated style's is whole studs: another width asked for is set to the nearest, and why is said under the slider)
+    let mut grass = state.spec.grass;
+    if slider(ui, &mut grass.shore, &T.shore).changed() {
+        state.change_landscape(grass);
+    }
+    if let Some(note) = state.shore_note().map(str::to_string) {
+        note_line(ui, note, T.shore.help);
+    }
     // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
     let mut grass = state.spec.grass;
     if tick(ui, &mut grass.soft, &T.soft).changed() {

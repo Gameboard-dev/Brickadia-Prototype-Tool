@@ -520,3 +520,61 @@ file and `core/src/grass.rs`.
 Within the run-to-run spread (seconds, as in round 1): no measurable
 cost. Nothing at run time changed but what the side effects do (the
 River width raised on a change rather than every frame).
+
+## Round 4, part B (2026-11-20): the Shore width, the Mosaic's and Glass's tables
+
+### The Shore width (step 5)
+
+A Landscape setting, `shore`, 0 to 20 cells of sand from the water,
+usual 4. It took one table entry (`core/src/grass/settings.rs`, 10 lines
+with its clamp hook's 8), and in `core/src/grass.rs` the range constant
+(`SHORE`, 6 lines), the rise (`shore_rise`, 8 lines, in place of `BEACH`),
+the shore held to its width after the rows (55 lines), `Site`'s field
+(2) and `spill`'s argument (4). The editor: the slider and its note in
+`editor/src/panel/landscape.rs` (9 lines), the snap and note in
+`follow_landscape` (2), `State::shore_note` (7), the note's field and
+its keeping (11, in `state.rs` and `state/landscape.rs`), one line of
+`State::NOTES`, and MCP's `asked` (`mcp/tools.rs`, which reads every
+setting that falls back from the line; it was `river_asked`).
+`follow_landscape` now takes the settings as asked, not the River width
+alone, so the next setting that falls back costs its own two lines.
+
+What it does: the rows put sand where the ground is no more than
+`1.2 * shore / 4` over the water's level (1.2 at 4, as before), and a
+pass after them keeps it only within `shore` cells of water, by the
+square of cells `Ground::by_water` uses, found a row and then a column
+at a time from running counts (no cost by the width). Before, sand lay
+wherever the ground was low enough, water or none; the pinned prints of
+six lawns changed for that, and `sand_lies_only_within_the_shore_width_of_water`
+fails without the pass. Under Plates it is whole studs to the nearest
+(the clamp hook), with `shore_set_because`.
+
+Reeds stay within `BY_WATER` (4) of water at any shore: they grow in the
+wet margin, which a wider beach does not widen, and `BY_WATER` sets the
+margin every tile is cut with, which a setting of 20 would make five
+times as wide for every lawn.
+
+### The Mosaic's table (step 3)
+
+`core/src/pattern/settings.rs` (122 lines). The macro's new kind
+`pair(low, high)`, `[i32; 2]` saved as `{name}_along,{name}_across`,
+with `Kind::Pair`, `settings::names` and a two-slider `panel::pair`.
+The styles' words are a `const` list made from `STYLES` when compiled
+(`STYLE_WORDS`). Bevel and sunk are clamp hooks (only bricks and planks
+are bevelled, only bricks and cobblestone sunk). `report/fields.rs`'s
+mosaic shrank from 30 lines to 12; ten help entries left `help.json`;
+the MCP paragraph's per-setting sentences come from the table. Ranges
+unified with the panel's: Size 1 to 8 (a save held it to 16) and Border
+0 to 6 (a save held it to 8). The editor's new mosaic is `Mosaic::usual()`
+(seed 1) with its style's stagger and unevenness.
+
+### Glass's table (step 3)
+
+`core/src/glass/settings.rs` (164 lines). The field `bars` is `frame`, its
+save word. `Glass::USUAL` is gone: the macro makes `pub const DEFAULT`
+for every table, and the 38 uses read `Glass::DEFAULT`. `corners` is a
+clamp hook; the 4-and-7 refusal stays in `finish`. The MCP paragraph
+was rewritten: the forms' behaviour stays hand-written, and each
+setting's sentence (16) is the table's, put in at `@glass_values@`.
+Fifteen help entries left `help.json` (221 lines to 181 with the
+mosaic's); glass.rs 1,986 to 1,881 lines; `report/fields.rs` 558 to 531.

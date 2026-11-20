@@ -94,16 +94,22 @@ pub(super) fn stained_start(was: Option<&Spec>, spec: &mut Spec, settings: &Map<
     }
 }
 
-/// The River width a landscape's `grass` setting asks for, before it is
-/// clamped: its value at River width's place, given as a line or a list.
-pub(super) fn river_asked(changes: &Map<String, Value>) -> Option<i32> {
-    let at = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == brickloft_core::grass::Grass::TABLE.river.name)?;
-    let word = match changes.get("grass")? {
-        Value::String(line) => line.split(',').nth(at)?.trim().to_string(),
-        Value::Array(list) => list.get(at).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
-        _ => return None,
+/// A landscape's settings as its `grass` setting asks for them, before
+/// they are held: the River width and the Shore width at their places in
+/// the line or the list, which `state::follow_landscape` says were asked
+/// when it sets them otherwise; the rest, and any not given, as `grass`.
+pub(super) fn asked(changes: &Map<String, Value>, grass: &brickloft_core::grass::Grass) -> brickloft_core::grass::Grass {
+    use brickloft_core::grass::Grass;
+    let whole = |field: &brickloft_core::settings::Field| -> Option<i32> {
+        let at = Grass::FIELDS.iter().position(|f| f.name == field.name)?;
+        let word = match changes.get("grass")? {
+            Value::String(line) => line.split(',').nth(at)?.trim().to_string(),
+            Value::Array(list) => list.get(at).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
+            _ => return None,
+        };
+        word.parse::<f64>().ok().map(|v| v.round() as i32)
     };
-    word.parse::<f64>().ok().map(|v| v.round() as i32)
+    Grass { river: whole(&Grass::TABLE.river).unwrap_or(grass.river), shore: whole(&Grass::TABLE.shore).unwrap_or(grass.shore), ..*grass }
 }
 
 pub(super) fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
@@ -501,10 +507,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             stained_start(None, &mut spec, settings);
             // (a landscape's settings as the panel's would have them, from a lawn's start: a Winter pond frozen, a plated lawn on the studs and its rivers wide enough for plates, see `state::follow_landscape`)
-            let asked = river_asked(settings).unwrap_or(spec.grass.river);
+            let asked = asked(settings, &spec.grass);
             let started = brickloft_core::grass::Grass::default();
             let landscape = form == crate::state::Menu::Landscape;
-            let followed = if landscape { crate::state::follow_landscape(&started, asked, &mut spec.grass, &mut Paint::default(), &mut [0; 3], true) } else { Default::default() };
+            let followed = if landscape { crate::state::follow_landscape(&started, &asked, &mut spec.grass, &mut Paint::default(), &mut [0; 3], true) } else { Default::default() };
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -545,7 +551,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 *place = crate::state::on_studs(spec, placed(to)?);
             }
             // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
-            let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, river_asked(settings).unwrap_or(was.grass.river), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
+            let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, &asked(settings, &was.grass), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
             let (lawn, soft) = (*place, spec.grass.soft);
             if followed.soft {
                 crate::state::State::soften(&mut forms, lawn, soft);

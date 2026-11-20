@@ -4,12 +4,12 @@ use crate::spec::build_with;
 use std::collections::{HashMap, HashSet};
 
 fn glazed(spec: Spec) -> Built {
-    build_with(&Spec { glass: Some(spec.glass.unwrap_or(Glass::USUAL)), ..spec }, true, Threads::ONE).unwrap()
+    build_with(&Spec { glass: Some(spec.glass.unwrap_or(Glass::DEFAULT)), ..spec }, true, Threads::ONE).unwrap()
 }
 
 /// A hollow sphere of radius 30 with a wall 4 through, about a cell's middle.
 fn ball(corners: i32) -> Spec {
-    Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 4.0, glass: Some(Glass { corners, ..Glass::USUAL }), ..Spec::default() }
+    Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 4.0, glass: Some(Glass { corners, ..Glass::DEFAULT }), ..Spec::default() }
 }
 
 fn dome(corners: i32) -> Spec {
@@ -18,22 +18,22 @@ fn dome(corners: i32) -> Spec {
 
 /// A round arch 41 across and 60 deep, its band 4 thick: a greenhouse.
 fn greenhouse() -> Spec {
-    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 4.0, depth: 60, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 4.0, depth: 60, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// A box 80 long, 30 wide and 24 tall with walls 3 through: a glass room.
 fn room() -> Spec {
-    Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 12.0)], radius: 40.0, stretch: DVec3::new(1.0, 0.375, 0.3), thick: 3.0, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 12.0)], radius: 40.0, stretch: DVec3::new(1.0, 0.375, 0.3), thick: 3.0, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// A solid box 61 by 3 by 41: one window, through its 3.
 fn window() -> Spec {
-    Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// A round window of radius 20, standing up, 3 deep: a filled circle facing y.
 fn rose() -> Spec {
-    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 20.0, depth: 3, fill: true, plane: 1, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 20.0, depth: 3, fill: true, plane: 1, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// Which part each cell is, by the bricks that hold it.
@@ -192,7 +192,7 @@ fn panes_are_within_the_limits() {
 /// rails as wide as asked.
 #[test]
 fn a_window_has_panes_and_bars_of_the_sizes_asked() {
-    let built = glazed(Spec { glass: Some(Glass { width: 10, height: 20, post: 3, rail: 1, ..Glass::USUAL }), ..window() });
+    let built = glazed(Spec { glass: Some(Glass { width: 10, height: 20, post: 3, rail: 1, ..Glass::DEFAULT }), ..window() });
     let mut wide: Vec<i32> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == PANE).map(|(b, _)| b.ext[0]).collect();
     let mut tall: Vec<i32> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == PANE).map(|(b, _)| b.ext[2]).collect();
     for sizes in [&mut wide, &mut tall] {
@@ -301,7 +301,7 @@ fn a_smaller_dome_has_windows_of_fewer_corners() {
 /// middle until the user asked for "one independent glass inset for each
 /// face of the cube. Six in total" (2026-11-18).
 fn glass_cube() -> Spec {
-    Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 15.0)], radius: 15.0, fill: true, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Cube, points: vec![DVec3::new(0.0, 0.0, 15.0)], radius: 15.0, fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// For each face of a glazed box, low x, high x, low y and so on, whether
@@ -333,7 +333,7 @@ fn a_glazed_box_is_a_hollow_box_of_six_glazed_faces() {
         let hollow = glazed(Spec { fill: false, ..spec.clone() });
         assert_eq!((&solid.bricks, &solid.shades), (&hollow.bricks, &hollow.shades), "{name}: solid and hollow glazed differently");
         for floor in [false, true] {
-            let built = glazed(Spec { glass: Some(Glass { floor, ..Glass::USUAL }), ..spec.clone() });
+            let built = glazed(Spec { glass: Some(Glass { floor, ..Glass::DEFAULT }), ..spec.clone() });
             let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
             let at = parts(&built);
             // (how far in a cell is from the nearer face along each axis)
@@ -490,7 +490,7 @@ fn a_symmetric_form_is_glazed_symmetrically() {
         assert!(mirrored(&glazed(room()), axis), "glass box across {axis}");
         assert!(mirrored(&glazed(glass_cube()), axis), "glass cube across {axis}");
     }
-    let floored = glazed(Spec { glass: Some(Glass { floor: true, ..Glass::USUAL }), ..room() });
+    let floored = glazed(Spec { glass: Some(Glass { floor: true, ..Glass::DEFAULT }), ..room() });
     assert!(mirrored(&floored, 0) && mirrored(&floored, 1) && !mirrored(&floored, 2));
     for axis in 0..3 {
         assert!(mirrored(&glazed(window()), axis), "window across {axis}");
@@ -518,17 +518,17 @@ fn glazing_is_the_same_every_time_and_on_any_number_of_threads() {
 fn glass_on_another_form_changes_nothing() {
     let band = Spec { form: Form::Revolve, points: vec![DVec3::new(0.5, 0.5, 0.5), DVec3::new(6.5, 0.5, 6.5), DVec3::new(3.5, 0.5, 12.5)], thick: 3.0, ..Spec::default() };
     let plain = build_with(&band, true, Threads::ONE).unwrap();
-    let glassy = build_with(&Spec { glass: Some(Glass::USUAL), ..band }, true, Threads::ONE).unwrap();
+    let glassy = build_with(&Spec { glass: Some(Glass::DEFAULT), ..band }, true, Threads::ONE).unwrap();
     assert_eq!((plain.bricks, plain.shades), (glassy.bricks, glassy.shades));
 }
 
 #[test]
 fn glass_is_saved_and_read_back() {
     use crate::report::{parse_spec, spec_text};
-    for glass in [Glass::USUAL, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, bars: Bars::Poles, floor: true, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::USUAL }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }, Glass { corners: 5, floor: true, ..Glass::USUAL }] {
+    for glass in [Glass::DEFAULT, Glass { width: 40, height: 12, post: 1, rail: 3, corners: 8, frame: Bars::Poles, floor: true, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, piece: 12, lead: 3, colours: 4, border: 0, seed: 12345678901234567890, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern: Pattern::Striped, direction: Direction::Across, ..Glass::DEFAULT }, Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }, Glass { corners: 5, floor: true, ..Glass::DEFAULT }] {
         let spec = Spec { glass: Some(glass), ..dome(6) };
         let text = spec_text(&spec);
-        let frame = if glass.bars == Bars::Poles { "poles" } else { "blocks" };
+        let frame = if glass.frame == Bars::Poles { "poles" } else { "blocks" };
         let kind = if glass.stained() { "stained" } else { "plain" };
         let subject = SUBJECTS.iter().find(|w| w.0 == glass.subject).unwrap().1;
         let pattern = PATTERNS.iter().find(|w| w.0 == glass.pattern).unwrap().1;
@@ -541,10 +541,10 @@ fn glass_is_saved_and_read_back() {
     assert!(!spec_text(&Spec::default()).contains("glass"));
     assert_eq!(parse_spec("glass = none").unwrap().glass, None);
     // left out, a value is as glass starts out; past its range, it is held to it
-    assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, bars: Bars::Blocks, floor: false, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 16,16,2,2,9,poles").unwrap().glass, Some(Glass { corners: 8, bars: Bars::Poles, ..Glass::USUAL }));
-    assert_eq!(parse_spec("glass = 16,16,2,2,6,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::USUAL }));
+    assert_eq!(parse_spec("glass = 24").unwrap().glass, Some(Glass { width: 24, ..Glass::DEFAULT }));
+    assert_eq!(parse_spec("glass = 1,200,9,0,1").unwrap().glass, Some(Glass { width: LEAST_PANE, height: MOST_PANE, post: MOST_FRAME, rail: LEAST_FRAME, corners: 3, frame: Bars::Blocks, floor: false, ..Glass::DEFAULT }));
+    assert_eq!(parse_spec("glass = 16,16,2,2,9,poles").unwrap().glass, Some(Glass { corners: 8, frame: Bars::Poles, ..Glass::DEFAULT }));
+    assert_eq!(parse_spec("glass = 16,16,2,2,6,blocks,1").unwrap().glass, Some(Glass { floor: true, ..Glass::DEFAULT }));
     // corners of 4 and 7, which the slider no longer offers, are refused, and the message says what may be
     for corners in [4, 7] {
         let refused = parse_spec(&format!("glass = 16,16,2,2,{corners}")).unwrap_err().to_string();
@@ -728,7 +728,7 @@ fn a_sphere_without_glass_is_unchanged() {
 
 /// An arched window: a round arch 41 across on legs to the ground, filled and glazed, 3 deep.
 fn arched() -> Spec {
-    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// Plain glass is built as it was before stained glass was added as a
@@ -767,20 +767,20 @@ fn plain_glass_is_unchanged() {
 /// The same form's glass made stained, with `subject` and the usual
 /// stained settings otherwise.
 fn stained(spec: Spec, subject: Subject) -> Spec {
-    let glass = spec.glass.unwrap_or(Glass::USUAL);
+    let glass = spec.glass.unwrap_or(Glass::DEFAULT);
     Spec { glass: Some(Glass { kind: Kind::Stained, subject, ..glass }), ..spec }
 }
 
 /// A spline lying flat across y, through five points: a curved band 4
 /// thick and 20 deep, glazed.
 fn spline_band() -> Spec {
-    Spec { form: Form::Spline, points: vec![DVec3::new(-30.5, 0.5, 0.5), DVec3::new(-15.5, 0.5, 18.5), DVec3::new(0.5, 0.5, 24.5), DVec3::new(15.5, 0.5, 18.5), DVec3::new(30.5, 0.5, 0.5)], thick: 4.0, depth: 20, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Spline, points: vec![DVec3::new(-30.5, 0.5, 0.5), DVec3::new(-15.5, 0.5, 18.5), DVec3::new(0.5, 0.5, 24.5), DVec3::new(15.5, 0.5, 18.5), DVec3::new(30.5, 0.5, 0.5)], thick: 4.0, depth: 20, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// A closed spline lying flat across y, filled: a window of its outline,
 /// about 50 across and 40 tall.
 fn spline_window() -> Spec {
-    Spec { form: Form::Spline, points: vec![DVec3::new(-25.5, 0.5, 0.5), DVec3::new(25.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 30.5), DVec3::new(0.5, 0.5, 40.5), DVec3::new(-20.5, 0.5, 30.5)], closed: true, fill: true, thick: 2.0, depth: 3, glass: Some(Glass::USUAL), ..Spec::default() }
+    Spec { form: Form::Spline, points: vec![DVec3::new(-25.5, 0.5, 0.5), DVec3::new(25.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 30.5), DVec3::new(0.5, 0.5, 40.5), DVec3::new(-20.5, 0.5, 30.5)], closed: true, fill: true, thick: 2.0, depth: 3, glass: Some(Glass::DEFAULT), ..Spec::default() }
 }
 
 /// The cells of a glazed form as `glass::lay` leaves them, before they are
@@ -822,7 +822,7 @@ fn offered() -> Vec<(&'static str, Spec, Vec<Subject>)> {
 
 /// The same form with its glass's pieces in stripes running `direction`.
 fn striped(spec: Spec, direction: Direction) -> Spec {
-    let glass = spec.glass.unwrap_or(Glass::USUAL);
+    let glass = spec.glass.unwrap_or(Glass::DEFAULT);
     Spec { glass: Some(Glass { pattern: Pattern::Striped, direction, ..glass }), ..spec }
 }
 
@@ -1083,7 +1083,7 @@ fn a_stained_domes_panes_are_each_one_colour() {
 #[test]
 fn no_glass_lies_outside_a_glazed_arch() {
     let kinds = [ArchType::Round, ArchType::Pointed, ArchType::Triangular, ArchType::Elliptical, ArchType::Catenary, ArchType::Conic];
-    let glasses = [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }, Glass { kind: Kind::Stained, subject: Subject::Floral, ..Glass::USUAL }];
+    let glasses = [Glass::DEFAULT, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::DEFAULT }, Glass { kind: Kind::Stained, subject: Subject::Floral, ..Glass::DEFAULT }];
     for kind in kinds {
         for (half, rise) in [(20.5, None), (30.5, Some(12.0)), (12.5, Some(30.0))] {
             for thick in [2.0, 4.0, 6.0] {
@@ -1267,7 +1267,7 @@ fn neighbouring_stripes_are_never_one_colour() {
     for direction in [Direction::Along, Direction::Across, Direction::Diagonal] {
         let built = glazed(striped(stained(Spec { radius: 30.0, ..rose() }, Subject::Geometric), direction));
         let colours: HashSet<u8> = built.shades.iter().filter(|s| **s != FRAME).copied().collect();
-        assert_eq!(colours.len(), Glass::USUAL.colours as usize, "{direction:?}: {colours:?}");
+        assert_eq!(colours.len(), Glass::DEFAULT.colours as usize, "{direction:?}: {colours:?}");
     }
     // (the order itself is tested in `stained::tests::stripes_use_every_colour_in_no_fixed_order`)
 }
@@ -1284,16 +1284,16 @@ fn a_glazed_ring_is_filled_and_poles_are_blocks_and_each_says_why() {
     let note = settle(&mut settled).expect("a ring glazed says nothing");
     assert!(settled.fill && note.contains("ring") && note.contains("Fill is ticked"), "{note}");
     assert_eq!(settle(&mut settled.clone()), None, "settled once, it says nothing more");
-    let poles = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..greenhouse() };
+    let poles = Spec { glass: Some(Glass { frame: Bars::Poles, ..Glass::DEFAULT }), ..greenhouse() };
     let mut settled = poles.clone();
     let note = settle(&mut settled).expect("poles say nothing");
-    assert_eq!(settled.glass.map(|g| g.bars), Some(Bars::Blocks));
+    assert_eq!(settled.glass.map(|g| g.frame), Some(Bars::Blocks));
     assert!(note.contains("poles") && note.contains("Blocks"), "{note}");
     // (built as blocks either way: the same bricks)
     assert_eq!(glazed(poles).bricks, glazed(greenhouse()).bricks);
-    let mut both = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..ring };
+    let mut both = Spec { glass: Some(Glass { frame: Bars::Poles, ..Glass::DEFAULT }), ..ring };
     let note = settle(&mut both).unwrap();
-    assert!(note.contains("poles") && note.contains("ring") && both.fill && both.glass.map(|g| g.bars) == Some(Bars::Blocks), "{note}");
+    assert!(note.contains("poles") && note.contains("ring") && both.fill && both.glass.map(|g| g.frame) == Some(Bars::Blocks), "{note}");
 }
 
 /// An arched window on columns (the user, 2026-11-20: "make it so windows
@@ -1310,7 +1310,7 @@ fn an_arched_window_stands_on_columns_of_every_order() {
         let spec = Spec { thick: 8.0, depth: 6, legs: Some(crate::spec::Legs { ground: 0.0, impost: true, plinth: 3, column: Some(order) }), ..arched() };
         let (left, right, bottom) = crate::spec::window_opening(&Spec { depth: depth(&spec), ..spec.snapped() }).unwrap_or_else(|| panic!("{name}: no opening on columns"));
         assert!(left < right && bottom == 0.0, "{name}: {left} {right} {bottom}");
-        for glass in [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }] {
+        for glass in [Glass::DEFAULT, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::DEFAULT }] {
             let built = glazed(Spec { glass: Some(glass), ..spec.clone() });
             let at = parts(&built);
             // (the columns are there: frame reaching the ground under each foot, outside the opening)
