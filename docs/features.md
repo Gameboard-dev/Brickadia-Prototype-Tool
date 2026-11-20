@@ -1476,6 +1476,60 @@ collision off, so a player walks through the grass and stands on the
 soil. Untick it for solid blades. Grass that has been turned or flipped is
 written solid.
 
+### Style: blades or studded plates
+
+**Style**, at the top of the Landscape panel, is how the ground is built
+(the user, 2026-11-20). **Blades** is the ground described above, and
+what a new landscape and every landscape saved before there was a choice
+are. **Studded plates** builds the ground of the game's studded plates
+on the stud grid instead, with its ramps between their levels, in about
+a fourteenth of the bricks:
+
+- **Plates.** The ground is cut into squares a stud across (5
+  microbricks), on the landscape's own stud grid. Each square is one
+  column of plates whose top is a whole number of plates up (2
+  microbricks each), the height of the ground there taken down to the
+  plate under it. The top plate is green, one of the three greens for
+  each level, so that a terrace is one green and is laid in few bricks;
+  under it is soil. Columns side by side join into the largest bricks
+  they fill.
+- **Ramps.** Where the ground steps down a plate or two, a ramp runs
+  from the upper square over the terrace below: its studded flat is the
+  upper square, and its slope covers the terrace to the next step. A
+  wide terrace has a long, gentle ramp and a narrow one a short, steep
+  one. At most four studs long and three plates tall; steeper ground
+  stays a step of plates. Ramps side by side join into one wide ramp.
+- **Corners.** Where two terraces meet in an inside corner, the game's
+  inner corner ramp takes the place of the two ramps that would cross.
+  The game has no outer corner ramp, so where a hill's corner leaves a
+  square notch between two ramps' sides, a microbrick outer corner wedge
+  fills it, sized to the two ramps and carrying both their slopes.
+- **The foot of a ramp.** The game's ramp ends in a lip a microbrick
+  tall, half a plate. A microbrick wedge a stud long and a microbrick
+  tall on the plate below carries the slope down that last step, so a
+  slope meets the plate under it with no step.
+- **Rock.** A cliff of rock is grey plates in beds, under a ledge plate.
+  Its faces are, by turns, grey ramps two or three studs long and several
+  plates tall, some starting a plate under the top; microbrick wedges of
+  rock a stud across leaning on the foot of the face; and plain steps.
+  Bare soil is brown plates.
+- **Water and plants.** The water, its sand and bed, the reeds, the
+  streams and the falls are laid in microbricks as in Blades, and so is
+  the ground beside them, its grass two green microbricks over the soil.
+  Plants, reeds and stones stand on the plates: Randomize and the brush
+  work as they do in Blades, and the plates follow the ground they shape.
+- **The panel.** **Blade length**, **How thick it grows**, **Lean** and
+  **Blades can be walked through** are for blades and are hidden.
+- **Where it stands.** A landscape of plates moves a stud across and a
+  plate up at a time, so its plates line up with any studded brick laid
+  beside it; choosing the style puts it on the nearest stud. A landscape
+  standing off the studs, from a save or the MCP, says so beside the
+  drop-down, and moving it puts it on them.
+
+Two more styles are read from a save or the MCP, and the panel does not
+offer them yet: `plates-fringe`, plates with blades on the ground by the
+water, and `plates-tufts`, plates with a tuft of blades here and there.
+
 ## Furniture
 
 **Furniture** builds a piece of furniture from boards and boxes: a

@@ -306,6 +306,32 @@ fn bricks_box(bricks: &[CellBrick]) -> Option<Bounds> {
     (!bricks.is_empty()).then(|| ([0, 1, 2].map(|i| lo(i).unwrap()), [0, 1, 2].map(|i| hi(i).unwrap())))
 }
 
+/// Where a form standing at `place` (in units) stands once a landscape of
+/// studded plates is on the world's stud grid: its own cells' stud grid
+/// (cell multiples of 5, see `brickloft_core::grass::style`) at whole
+/// studs from the world's origin, 10 units, and its plates at whole plates
+/// up, 4, each to the nearest. Any other form where it was.
+///
+/// The form's place and not its plates is what moves: the plates are laid
+/// on the form's own grid, so that moving a landscape is the same bricks
+/// wherever it stands, as moving any form is; a grid taken from where it
+/// stands would lay other blocks, and so other ramps, each time it moved.
+pub fn on_studs(spec: &Spec, place: [i32; 3]) -> [i32; 3] {
+    if spec.form != Form::Landscape || !spec.grass.style.plated() {
+        return place;
+    }
+    let step = [2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::PLATE];
+    [0, 1, 2].map(|k| (place[k] as f64 / step[k] as f64).round() as i32 * step[k])
+}
+
+/// How far `place` is from `at`, in units, for a message: "3 units along x
+/// and 2 up".
+fn describe_off(place: [i32; 3], at: [i32; 3]) -> String {
+    let names = ["along x", "along y", "up"];
+    let parts: Vec<String> = (0..3).filter(|k| place[*k] != at[*k]).map(|k| format!("{} unit{} {}", (place[k] - at[k]).abs(), if (place[k] - at[k]).abs() == 1 { "" } else { "s" }, names[k])).collect();
+    parts.join(" and ")
+}
+
 /// A form in the workspace that is not the one being edited: what it is,
 /// how it is coloured, and the bricks last built from it.
 pub struct Item {
@@ -3494,6 +3520,21 @@ impl State {
     /// landscape grows no further than that depth over the slope (the
     /// user's rule, 2026-11-19: a setting that holds back what was asked
     /// says what was built and why). `None` while nothing is held back.
+    /// [`on_studs`] for the form being edited, whose spec says what it is
+    /// only once it is built (`State::full_spec`): the menu says now.
+    pub fn on_studs(&self, place: [i32; 3]) -> [i32; 3] {
+        on_studs(&Spec { form: self.form_for(self.form), grass: self.spec.grass, ..Spec::default() }, place)
+    }
+
+    /// Why a landscape of studded plates is off the world's stud grid, if
+    /// it is: one saved or placed before it was plated, standing a few units
+    /// off. Said beside Style (the user's rule, 2026-11-19: a setting that
+    /// is not as asked says so), and a move puts it right.
+    pub fn studs_note(&self) -> Option<String> {
+        let at = self.on_studs(self.place);
+        (at != self.place).then(|| format!("Its plates are on its own grid, {} off the world's studs (each stud 10 units across, each plate 4 up), so they do not line up with studded bricks laid beside it. Move it a little and it goes onto the studs.", describe_off(self.place, at)))
+    }
+
     pub fn depth_note(&self) -> Option<String> {
         let (grown, dug, _) = self.reach.as_ref().filter(|_| self.form == Menu::Landscape)?;
         let (grown, dug) = (*grown, *dug);
@@ -4313,6 +4354,10 @@ impl State {
         let limit = (self.handle_limit() * 2.0) as i32;
         let from = self.place;
         self.place = [0, 1, 2].map(|k| (self.place[k] + by[k]).clamp(-limit, limit));
+        // (a landscape of studded plates moves a stud across and a plate up
+        // at a time, to the nearest, so that its plates stay on the world's
+        // stud grid: see `on_studs`)
+        self.place = self.on_studs(self.place);
         // Stacked, it is clear of them and joined to none. Otherwise joined
         // to what it now overlaps; and a joined form goes a whole
         // microbrick at a time, to stay on the cells of the form it joins:
@@ -7522,5 +7567,38 @@ mod tests {
         copying.spec.blend = Some(2.0);
         copying.patience_ms = 0.0;
         assert_eq!(copying.painted_whole(), joined);
+    }
+}
+
+#[cfg(test)]
+mod studs_tests {
+    use super::*;
+    use brickloft_core::grass::style::Style;
+
+    /// A landscape of studded plates stands on the world's stud grid, a
+    /// stud (10 units) across and a plate (4) up, to the nearest; any other
+    /// form, and a landscape of blades, where it was put.
+    #[test]
+    fn a_plated_landscape_stands_on_the_studs() {
+        let lawn = Spec { form: Form::Landscape, ..Spec::default() };
+        let plates = Spec { grass: brickloft_core::grass::Grass { style: Style::Plates, ..lawn.grass }, ..lawn.clone() };
+        assert_eq!(on_studs(&plates, [14, -16, 7]), [10, -20, 8]);
+        assert_eq!(on_studs(&plates, [20, 30, -4]), [20, 30, -4]);
+        assert_eq!(on_studs(&lawn, [14, -16, 7]), [14, -16, 7]);
+        assert_eq!(on_studs(&Spec { form: Form::Sphere, ..plates.clone() }, [14, -16, 7]), [14, -16, 7]);
+        // and moved, it goes a stud at a time and stays on them
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        state.spec.grass.style = Style::Plates;
+        state.place = state.on_studs(state.place);
+        state.grab = Some(DVec3::ZERO);
+        for by in [[3, 0, 0], [4, 0, 0], [3, 7, 1], [0, 0, 2]] {
+            state.move_by(by, DVec3::ZERO);
+            assert!(state.place[0] % 10 == 0 && state.place[1] % 10 == 0 && state.place[2] % 4 == 0, "{:?}", state.place);
+        }
+        assert!(state.studs_note().is_none());
+        state.place = [3, 0, 0];
+        assert!(state.studs_note().is_some_and(|note| note.contains("3 units along x")));
     }
 }

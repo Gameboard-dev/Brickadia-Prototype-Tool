@@ -3642,6 +3642,108 @@ its own place on the grid of tufts. They were drawn in turn from one run
 of numbers, which gives a tuft another shape whenever a tuft before it
 changes, and makes one part of a lawn depend on all of it.
 
+##### Studded plates
+
+The Studded plates style (`grass::style`, `grass::plated`) builds the
+ground of the game's studded plates and ramps. It is laid out over the
+whole ground after the ground itself, in under a millisecond, and its
+tables are kept with the ground, so a tile lays its share as it lays its
+soil.
+
+**Blocks.** The ground is cut into blocks a stud (5 cells) across on the
+form's own stud grid, cell multiples of 5. A block whose 25 cells are all
+dry soil, clear of water, sand, reeds, streams and falls and two cells or
+more over any water, is a plate block: one column of plates, its top the
+mean of its cells' tops taken down to a whole plate. Any other block is
+margin, laid cell by cell as Blades lays it, so the shore, the streams
+and the falls are what they were. Down and not to the nearest, because a
+ramp over a terrace runs from the level above to a lip a cell over the
+terrace: with levels taken down it is half a cell over the ground it
+stands for on average, and with levels rounded a cell and a half. A
+block is rock where a fifth of its cells are rock, and bare soil where a
+third are bare: a cliff's steep cells are a band a cell or two wide along
+its face, so at a half or a third a rock face showed as the brown sides
+of grass blocks.
+
+**Ramps.** From each grass block that steps down a plate or two to the
+next block along x or y, a ramp is proposed down that way. Its length is
+the terrace it runs down onto, from the step to the terrace's far edge,
+where the next step is: so a gentle slope, with wide terraces, has long
+gentle ramps, and a steep one short steep ones. A terrace one block wide
+is too short for a ramp's slope, so the ramp takes the next terrace as
+well and falls two levels. At most four studs, the longest the community's
+terrain tool (`heightmap2brz --rampify`) lays: a longer ramp a plate tall
+slopes at under 4 degrees and covers level ground with speckle. At most
+three plates tall, 45 degrees over two studs; steeper ground stays a step
+of plates. The ramp's studded flat is the upper block, its slope the
+blocks after it, and it lands on the last. Ramps are placed a way at a
+time, each where its slope's blocks are still free; one whose flat block
+is already another's flat (a hill's corner block, wanted by a ramp along
+x and one along y) is laid as its slope alone, a microbrick wedge of the
+same profile on a lip a cell tall.
+
+**Corners.** Where the ramp down along x from beside a corner block and
+the one down along y from its other side would cross, from one level to
+one foot, the game's inner corner (`PB_DefaultRampInnerCorner`) takes
+their place: its two flats are the two upper edges, a stud wide, and its
+valley the blocks between. Where a ramp along x and one along y run down
+from one block, the lower terrace leaves a square notch between their
+open sides. There is no outer corner ramp in the game, so the notch is
+filled by a microbrick outer corner wedge (the hip) on a lip a cell
+tall, sized to the two ramps' slopes in whole studs. Its surface falls as
+the further of the two ways does, so its two faces carry on the two
+ramps' slopes exactly. A stepped plate there would leave both ramps'
+triangular sides open, and two ramps cannot meet in a mitre, their ends
+being square.
+
+**The lip.** The game's ramp ends in a lip a cell tall, half a plate, so a
+ramp landing on the plate below would leave a half-plate step. On the
+block each slope lands on, an apron carries it down: a microbrick wedge
+a stud long and a cell tall, a valley where slopes land from two sides
+and a hip where only a corner does. For a ramp a plate tall and two
+studs long the apron is exactly the slope continued; for a steeper ramp
+it is a gentler toe. Sinking the ramp a plate leaves a dip a cell deep in
+front of it instead, and a ramp a cell shorter is no size the game makes.
+
+**Rock.** A block of rock is a column of grey plates in beds two plates
+thick under a ledge plate; a block of grass or soil beside rock is grey
+under its top plate, a lip of turf on the face. Where a block stands two
+plates or more over its neighbour and either is rock, the face is, by a
+throw of its own: a grey ramp down it, two studs long or three where the
+ground under it runs on level, as tall as the face up to six plates and
+a plate under the top one time in three; a microbrick wedge of rock a
+stud across, from a plate tall to all but a plate of the face, leaning
+on its foot; or a plain step. The pieces are a stud or more across and
+several plates tall, so the crags read at the scale of the plates.
+
+**The surface.** Each cell's top is set to the plates' surface: a plate's
+top, or a slope's height at the cell's middle, to the nearest cell, and
+half way to the cell under it. Plants, reeds and stones stand on the top,
+so a plant stands on a plate, and on a slope within half a cell of it.
+Cells under a ramp, a wedge or an apron are marked, and no reed stands
+on them or leans over them: a reed's blades are a cell wide and would
+stand in the slope or over a gap. The ground's own tops are kept, and the
+next build starts from them, so that a touch works on the ground and not
+on its plates; the cells whose surface or column changed are the ones
+whose reeds are asked again.
+
+**Laying.** A tile lays the columns and pieces whose first cell is in it,
+so a column or a ramp reaching into the next tile is laid whole by one.
+A tile's columns are joined into the largest boxes of whole studs and
+plates, a colour at a time, greedily from the top down as the water is;
+its ramps side by side with one length, height and turn into one wider
+ramp. The microbrick wedges and lips go into the tile's microbricks and
+are joined with them. `pattern::joined` keys on a brick's corners and
+colour, so it never joins a brick that is one of the game's pieces: a
+studded plate joined to a plain cube of its colour would gain or lose
+its studs.
+
+The landscape of the styles prototype (Randomize seed 4 on 180 by 120,
+rough 40, river and pond 150%, Cliffs 2, no plants) is 57,435 bricks
+in Blades and 4,170 in Studded plates, 0.073 of them; with blades by
+the water 7,481, and with tufts here and there 5,992. The microbrick
+styles prototype's Plates, green caps with no ramps, was 0.15.
+
 ##### Tiles
 
 The lawn is built in tiles of 32 cells by 32. A tile's bricks follow

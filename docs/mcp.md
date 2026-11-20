@@ -348,8 +348,15 @@ trees', if not given); then 1 or 0 for a floating island (0 if not given)
 and how far its rocky underside hangs, 10 to 150 per cent of its
 narrower width (50 if not given); how deep its ground may be dug, 4 to
 80 (80 if not given, 24 for a lawn the editor starts), which caps how far
-it grows outward when lowered; and how curvy its edge is, 0 to 100 (0 if
-not given, 50 for a lawn the editor starts). Ground dug below the lawn's
+it grows outward when lowered; how curvy its edge is, 0 to 100 (0 if
+not given, 50 for a lawn the editor starts); and its style, how its
+ground is built: `blades` (if not given, and for every lawn saved before
+there was a choice), `plates` for the game's studded plates and ramps on
+the stud grid, or the two not yet in the panel, `plates-fringe` (plates
+with blades on the ground by the water) and `plates-tufts` (plates with
+a tuft of blades here and there). A landscape of plates is put on the
+world's stud grid, its place a whole number of studs (10 units) across
+and plates (4 units) up, when it is added, changed or moved. Ground dug below the lawn's
 level takes the edge down with it, so that the lawn's lowest brick is the
 edge's foot. With the slope on, the bank goes on past the outline down to
 the deepest bed, and the landscape grows outward by it, (deepest + 2) /

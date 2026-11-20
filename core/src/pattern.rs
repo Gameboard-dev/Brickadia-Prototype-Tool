@@ -1982,7 +1982,11 @@ fn lay_tiles(fit: Fit, region: &(dyn Fn(DVec2) -> f64 + Sync), settings: &Mosaic
 /// along an axis with the same extent across it, and the shape is the
 /// same all the way along that axis: a sloped brick may be lengthened
 /// along its ridge and not across its slope, which would change the
-/// slope. Each axis is taken in turn.
+/// slope. Each axis is taken in turn. A brick that is one of the game's
+/// pieces (a studded plate, a ramp, a round brick: `special`) is never
+/// joined, to another or to a plain brick: its corners alone do not say
+/// what it is, and a studded plate joined to a plain cube of its colour
+/// would have gained or lost its studs.
 pub fn joined(bricks: Vec<(CellBrick, u8)>, limit: i32) -> Vec<(CellBrick, u8)> {
     let mut bricks = bricks;
     for along in 0..3 {
@@ -1994,11 +1998,11 @@ pub fn joined(bricks: Vec<(CellBrick, u8)>, limit: i32) -> Vec<(CellBrick, u8)> 
             _ => (0, 1),
         };
         // (those that may join are side by side once sorted so: alike in all but where they start along the axis)
-        bricks.sort_by_key(|(brick, colour)| (brick.mask, *colour, brick.min[a], brick.min[b], brick.ext[a], brick.ext[b], brick.min[along]));
+        bricks.sort_by_key(|(brick, colour)| (brick.special, brick.mask, *colour, brick.min[a], brick.min[b], brick.ext[a], brick.ext[b], brick.min[along]));
         let mut out: Vec<(CellBrick, u8)> = Vec::with_capacity(bricks.len());
         for (brick, colour) in bricks {
             match out.last_mut() {
-                Some((last, shade)) if *shade == colour && last.mask == brick.mask && even(brick.mask) && last.min[a] == brick.min[a] && last.min[b] == brick.min[b] && last.ext[a] == brick.ext[a] && last.ext[b] == brick.ext[b] && last.min[along] + last.ext[along] == brick.min[along] && last.ext[along] + brick.ext[along] <= limit => last.ext[along] += brick.ext[along],
+                Some((last, shade)) if *shade == colour && last.mask == brick.mask && brick.special.is_none() && last.special.is_none() && even(brick.mask) && last.min[a] == brick.min[a] && last.min[b] == brick.min[b] && last.ext[a] == brick.ext[a] && last.ext[b] == brick.ext[b] && last.min[along] + last.ext[along] == brick.min[along] && last.ext[along] + brick.ext[along] <= limit => last.ext[along] += brick.ext[along],
                 _ => out.push((brick, colour)),
             }
         }

@@ -2240,6 +2240,29 @@ fn another_trellis(state: &mut State) {
 /// meant for other things, until the lawn became the Landscape form.
 fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::grass::{LEAST_HEIGHT, LEAST_SLOPE, MOST_CLIFFS, MOST_SLOPE, MOST_WATER, USUAL_SIZE};
+    // How its ground is dressed (the user, 2026-11-20): blades, or the
+    // game's studded plates and ramps on the stud grid. A drop-down of its
+    // own at the top, since it changes what much of the panel under it
+    // means. Only the two the user has asked for; the hybrids are read
+    // from a save or the MCP and drawn as such, and shown here by name.
+    let was = state.spec.grass.style;
+    let mut style = was;
+    helped(ui, help("grass_style"), |ui| {
+        ComboBox::from_label("Style").selected_text(style.title()).show_ui(ui, |ui| {
+            for each in brickloft_core::grass::style::OFFERED {
+                ui.selectable_value(&mut style, each, each.title());
+            }
+        })
+    });
+    if style != was {
+        state.spec.grass.style = style;
+        // (onto the world's studs, so that its plates line up with studded bricks beside it: see `state::on_studs`)
+        state.place = state.on_studs(state.place);
+        state.scene += 1;
+    }
+    if let Some(note) = state.studs_note() {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_style"));
+    }
     let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
     if let Some(n) = named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")) {
         // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
@@ -2249,8 +2272,10 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // (why the ground is not as deep as the brush dug it, said under Max depth: see `State::depth_note`)
     let held = state.depth_note();
     let s = &mut state.spec;
+    // (the blades' own controls only where there are blades: Studded plates has none, and its plants are set by Randomize)
+    let bladed = s.grass.style.bladed();
     let mut height = s.rise.unwrap_or(USUAL_SIZE.0);
-    if helped(ui, help("grass_blades"), |ui| ui.add(Slider::new(&mut height, LEAST_HEIGHT..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Blade length"))).changed() {
+    if bladed && helped(ui, help("grass_blades"), |ui| ui.add(Slider::new(&mut height, LEAST_HEIGHT..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Blade length"))).changed() {
         s.rise = Some(height);
     }
     // (No reach to each side: a landscape is the area inside its dots, the
@@ -2290,11 +2315,15 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     let g = &mut s.grass;
     // (see `brz::stuff_of`)
     helped(ui, help("grass_frozen"), |ui| ui.checkbox(&mut g.frozen, "Frozen pond (ice to stand on)"));
-    helped(ui, help("grass_passable"), |ui| ui.checkbox(&mut g.passable, "Blades can be walked through in the game"));
+    if bladed {
+        helped(ui, help("grass_passable"), |ui| ui.checkbox(&mut g.passable, "Blades can be walked through in the game"));
+    }
     ui.label("Drag its yellow dots to lay it out: they are its edge.");
     let g = &mut s.grass;
-    helped(ui, help("grass_thick"), |ui| ui.add(Slider::new(&mut g.thick, 0..=100).suffix("%").text("How thick it grows")));
-    helped(ui, help("grass_lean"), |ui| ui.add(Slider::new(&mut g.lean, 0..=100).suffix("%").text("Lean")));
+    if bladed {
+        helped(ui, help("grass_thick"), |ui| ui.add(Slider::new(&mut g.thick, 0..=100).suffix("%").text("How thick it grows")));
+        helped(ui, help("grass_lean"), |ui| ui.add(Slider::new(&mut g.lean, 0..=100).suffix("%").text("Lean")));
+    }
     seed_row(ui, &mut g.seed, help("grass_seed"));
     // A landscape from one press: beside the seed's Another, which goes
     // on meaning other blades on the same ground. Each press is the next
