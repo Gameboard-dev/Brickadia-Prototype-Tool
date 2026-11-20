@@ -30,7 +30,7 @@
 //!
 //! Their studs are not modelled: the top is marked with a stud for every
 //! stud across it, the underside with an inlet for each, and a ramp's slope
-//! is dotted, as the game textures its faces (see the editor's
+//! carries a fine speckle, as the game textures its faces (see the editor's
 //! `mesh::special_mesh` and shaders/brick.frag). The brick is one box.
 //! A ramp is not one shape stretched: its flat is a stud and its lip a cell
 //! whatever its size, so a mesh of a unit box scaled to the brick would

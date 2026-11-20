@@ -301,7 +301,9 @@ impl Setting for Pot {
 /// its narrower width: no island for a line written before them.
 /// Then how deep its ground may be dug, in cells, and how curvy its edge
 /// is, 0 to 100 (2026-11-19): 80 and 0 for a line written before them,
-/// which cut no pond it had and keep its edge as it was.
+/// which cut no pond it had and keep its edge as it was. Then how its
+/// ground is dressed, by word (2026-11-20): blades for a line written
+/// before it, which is the ground it had.
 impl Setting for Grass {
     const KEY: &'static str = "grass";
     const LEAST: usize = 1;
@@ -335,7 +337,8 @@ impl Setting for Grass {
         v.flag("island", &mut self.island)?;
         v.whole("protrude", &mut self.protrude)?;
         v.whole("depth", &mut self.depth)?;
-        v.whole("curvy", &mut self.curvy)
+        v.whole("curvy", &mut self.curvy)?;
+        v.word("style", &mut self.style, &crate::grass::style::STYLES)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         // (a line written with one density for all its plants gives it to each group)

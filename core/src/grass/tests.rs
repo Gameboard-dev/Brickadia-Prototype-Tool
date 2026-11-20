@@ -1678,3 +1678,139 @@ fn an_old_strip_opens_as_the_same_area() {
         assert!(before.len() > 1000 && differ * 25 < before.len(), "{name}: {differ} of {} cells differ", before.len());
     }
 }
+
+// The plated styles (see `plated` and `style`).
+
+/// The lawns with the most to them, in a plated style: hills and hollows,
+/// a fall over cliffs of rock, rugged ground with raised ponds, and steep
+/// hills.
+fn plated_lawns(style: style::Style) -> Vec<(String, Spec)> {
+    every_lawn().into_iter().filter(|(name, _)| ["sculpted", "two levels", "a fall", "rugged", "steep hills", "closed"].contains(&name.as_str())).map(|(name, spec)| (name, with(spec, |g| g.style = style))).collect()
+}
+
+/// Whether the point `p` is inside the shape of `b`, exactly: a piece of
+/// the game's by its own shape at its size, a microbrick by its corners.
+fn holds(b: &CellBrick, p: DVec3) -> bool {
+    let t = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+    if t.iter().any(|v| !(0.0..1.0).contains(v)) {
+        return false;
+    }
+    if b.special.is_none() { crate::shapes::inside_shape(crate::shapes::shape_info(b.mask).unwrap(), t[0], t[1], t[2]) } else { b.special.inside_sized(b.ext, t) }
+}
+
+#[test]
+fn a_plated_lawn_is_studded_bricks_on_the_stud_grid_whole_plates_tall_with_the_games_ramps() {
+    for style in [style::Style::Plates, style::Style::PlatesFringe, style::Style::PlatesTufts] {
+        for (name, spec) in plated_lawns(style) {
+            let built = build(&spec).unwrap();
+            // (no two bricks in one cell: a ramp's apron sits on the plate it lands on, and nothing overlaps it)
+            cells_of(&built);
+            let (mut plates, mut ramps, mut corners) = (0, 0, 0);
+            for b in built.bricks.iter().filter(|b| !b.special.is_none()) {
+                let piece = b.special.piece().unwrap();
+                assert!(piece.studded(), "{name}, {style:?}: a {} in a lawn", piece.name());
+                // on the stud grid across and whole plates up, from the form's own origin
+                assert!((0..2).all(|k| b.min[k].rem_euclid(crate::studded::STUD) == 0 && b.ext[k] % crate::studded::STUD == 0) && b.min[2].rem_euclid(crate::studded::PLATE) == 0 && b.ext[2] % crate::studded::PLATE == 0, "{name}, {style:?}: {b:?} is off the grid");
+                // a size the game makes the piece at
+                let size = b.special.local_size(b.ext);
+                assert!(b.special.asset(b.ext).is_some() && size[0] >= if piece == crate::special::Piece::Studded { 5 } else { 10 } && size[1] >= if piece == crate::special::Piece::RampCorner { 10 } else { 5 } && size[2] >= 2, "{name}, {style:?}: {b:?} is no size of the game's");
+                match piece {
+                    crate::special::Piece::Studded => plates += 1,
+                    crate::special::Piece::Ramp => ramps += 1,
+                    _ => corners += 1,
+                }
+            }
+            assert!(plates > 50 && ramps > 10, "{name}, {style:?}: {plates} plates, {ramps} ramps, {corners} corners");
+            // and every brick within the most a brick may be
+            assert!(built.bricks.iter().all(|b| b.ext.iter().all(|e| *e >= 1 && *e <= spec.max_ext)), "{name}, {style:?}");
+        }
+    }
+}
+
+#[test]
+fn a_plated_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
+    for style in [style::Style::Plates, style::Style::PlatesTufts] {
+        for (name, spec) in plated_lawns(style) {
+            let spec = spec.snapped();
+            let mut lawn = kept::Lawn::default();
+            for (k, pulls) in comings_and_goings(&spec.pulls).into_iter().enumerate() {
+                let now = Spec { pulls, ..spec.clone() };
+                let threads = [Threads::ONE, Threads::forced(3), Threads::available()][k % 3];
+                let (from_kept, whole) = (laid_from(&mut lawn, &now, threads), fresh_of(&now, Threads::ONE));
+                assert!(from_kept.bricks == whole.bricks && from_kept.shades == whole.shades, "{name}, {style:?}, step {k}: other bricks from what was kept ({} and {})", from_kept.bricks.len(), whole.bricks.len());
+                assert!(same_ground(&from_kept.ground, &whole.ground) && from_kept.ground.plated.base == whole.ground.plated.base && from_kept.ground.plated.kind == whole.ground.plated.kind, "{name}, {style:?}, step {k}: another ground");
+            }
+        }
+    }
+}
+
+#[test]
+fn on_a_plated_lawn_the_ground_is_at_its_top_and_nothing_is_over_it() {
+    // what is ground and not water, stones, reeds or blades
+    let ground_part = |s: u8| [TRUNK, SAND, LEAF, LEAF_DARK, LEAF_LIGHT, CLIFF, ROCK, ROCK_DARK, ROCK_LIGHT, LEDGE].contains(&s);
+    for (name, spec) in plated_lawns(style::Style::Plates) {
+        let built = build(&spec).unwrap();
+        let ground = crate::spec::lawn_ground(&spec.snapped()).unwrap();
+        let mut near: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
+        for (n, b) in built.bricks.iter().enumerate().filter(|(n, _)| ground_part(built.shades[*n])) {
+            for y in b.min[1]..b.min[1] + b.ext[1] {
+                for x in b.min[0]..b.min[0] + b.ext[0] {
+                    near.entry([x, y]).or_default().push(n);
+                }
+            }
+        }
+        let (lo, hi) = ground.cells();
+        let mut checked = 0;
+        for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
+            let Some(place) = ground.at(x, y).filter(|p| p.covered && p.water.is_none()) else { continue };
+            let solid = |z: f64| near.get(&[x, y]).is_some_and(|bricks| bricks.iter().any(|n| holds(&built.bricks[*n], DVec3::new(x as f64 + 0.5, y as f64 + 0.5, z))));
+            // The ground under its top, at the cell's middle, and none over
+            // it: a plant set on the top stands on the ground, neither in it
+            // nor over a gap. Over a slope, within half a cell: the top is
+            // the slope's height at the middle of the cell, to the nearest.
+            assert!(solid(place.top as f64 - 0.5) && !solid(place.top as f64 + 0.51), "{name}: at {x}, {y} the top is {} and the ground {} ({:?}, its block's column to {:?})", place.top, (place.top - 6..place.top + 6).filter(|z| solid(*z as f64 + 0.5)).map(|z| z.to_string()).collect::<Vec<_>>().join(" "), place, ground.index(x, y).map(|c| ground.plated.base[c]));
+            checked += 1;
+        }
+        assert!(checked > 1000, "{name}: {checked}");
+    }
+}
+
+#[test]
+fn the_plants_of_a_plated_landscape_stand_on_its_plates() {
+    for seed in 1..=3u64 {
+        let lawn = land::settings(&with(plain(180.0, 120.0), |g| g.style = style::Style::Plates));
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+        let ground = crate::spec::lawn_ground(&spec).unwrap();
+        let plants = land::planting(&ground, seed, land::Density::all(100), land::Climate::Temperate);
+        assert!(plants.len() > 10, "seed {seed}: {} plants", plants.len());
+        for plant in plants.iter().filter(|p| p.lift == 0) {
+            let place = ground.at(plant.cell[0], plant.cell[1]).unwrap();
+            assert!(place.covered && place.water.is_none() && place.cliff == 0 && plant.top == place.top, "seed {seed}: {plant:?} stands on {place:?}");
+        }
+        // and on the stud grid's plates: most where a plate block is, at a whole plate
+        let on_plates = plants.iter().filter(|p| p.top.rem_euclid(crate::studded::PLATE) == 0).count();
+        assert!(on_plates * 2 > plants.len(), "seed {seed}: {on_plates} of {} plants at a whole plate", plants.len());
+    }
+}
+
+#[test]
+fn a_style_is_saved_and_a_lawn_saved_before_there_were_styles_opens_as_blades() {
+    assert_eq!(Grass::default().style, style::Style::Blades);
+    let line = |grass: &str| crate::report::text::parse_spec(&format!("form = landscape\ngrass = {grass}\n")).map(|spec| spec.grass.style);
+    assert_eq!(line("31,72,18,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60").unwrap(), style::Style::Blades);
+    for (style, word) in style::STYLES {
+        assert_eq!(line(&format!("31,72,18,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60,{word}")).unwrap(), style);
+        assert_eq!(word.parse::<style::Style>().unwrap(), style);
+    }
+    assert!(line("31,72,18,6,2,1,7,1,0,44,5,135,0,80,65,220,75,0,desert,30,70,10,1,85,30,60,cubes").is_err());
+}
+
+#[test]
+fn a_studded_plate_is_never_joined_to_a_plain_cube_of_its_colour() {
+    let studded = CellBrick { mask: CUBE, special: Special::new(crate::special::Piece::Studded, crate::shapes::UPRIGHT), min: [0, 0, 0], ext: [5, 5, 2] };
+    let cube = CellBrick { mask: CUBE, special: Special::NONE, min: [5, 0, 0], ext: [5, 5, 2] };
+    let joined = crate::pattern::joined(vec![(studded, LEAF), (cube, LEAF), (CellBrick { min: [10, 0, 0], ..studded }, LEAF)], 100);
+    assert_eq!(joined.len(), 3, "{joined:?}");
+    // (and two plain cubes still are)
+    assert_eq!(crate::pattern::joined(vec![(cube, LEAF), (CellBrick { min: [10, 0, 0], ..cube }, LEAF)], 100).len(), 1);
+}

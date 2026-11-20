@@ -22,7 +22,8 @@
 //! Words `key=value` among them set the lawn's own settings before
 //! Randomize: `rough=60`, `river=250`, `pond=250`, `climate=desert`,
 //! `bushes=80`, `flowers=80`, `fungi=80`, `island=1`, `protrude=80`,
-//! `curvy=50`, `depth=24` (see `settings`). `foliage` is the trees'
+//! `curvy=50`, `depth=24`, `style=plates` (one of
+//! `brickloft_core::grass::style::STYLES`) (see `settings`). `foliage` is the trees'
 //! density; the others are 50 unless given, but Curviness, 0 (square
 //! corners, as the four dots are laid), and Max depth, 80. `dip=16` digs a
 //! hollow that deep in the middle of the lawn, 30 microbricks across,
@@ -147,7 +148,8 @@ fn settings(grass: &mut Grass, word: &str) {
         "protrude" => grass.protrude = number(),
         "curvy" => grass.curvy = number(),
         "depth" => grass.depth = number(),
+        "style" => grass.style = value.parse().unwrap_or_else(|why| panic!("{why}")),
         "climate" => grass.climate = brickloft_core::grass::land::CLIMATES.iter().find(|c| c.1 == value).unwrap_or_else(|| panic!("no climate {value}")).0,
-        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi, climate, island, protrude, curvy or depth"),
+        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi, climate, island, protrude, curvy, depth or style"),
     }
 }

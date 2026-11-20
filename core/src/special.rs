@@ -339,7 +339,8 @@ impl Profile {
         matches!(self, Profile::Studded | Profile::Ramp | Profile::RampCorner | Profile::RampFlat | Profile::CornerFlat | Profile::RampLip | Profile::CornerLip)
     }
 
-    /// Whether its sloped faces carry the game's dotted texture: a ramp's slope.
+    /// Whether its sloped faces carry the game's speckled texture (a fine
+    /// grain of specks, see the editor's brick.frag): a ramp's slope.
     pub fn dotted(self) -> bool {
         matches!(self, Profile::Ramp | Profile::RampCorner | Profile::RampSlope | Profile::RampValley)
     }

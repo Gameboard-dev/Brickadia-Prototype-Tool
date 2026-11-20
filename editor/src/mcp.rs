@@ -1158,6 +1158,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let own = crate::state::own_paint(None, &spec, &Paint::default());
             // (set down where it is asked to be, so that it is joined to what it is set in as it is built: see `State::add_form_at`)
             state.add_form_at(spec, place);
+            // (a landscape of studded plates on the world's stud grid, as the panel puts it: see `state::on_studs`)
+            state.place = state.on_studs(state.place);
             if let Some(paint) = paint.or(own) {
                 state.paint = paint;
             }
@@ -1183,6 +1185,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if let Some(to) = arguments.get("place") {
                 *place = placed(to)?;
             }
+            // (and a landscape of studded plates onto the world's studs: see `state::on_studs`)
+            *place = crate::state::on_studs(spec, *place);
             // (a landscape's plants follow its Leaves tick, as they do in the panel: see `State::soften_plants`)
             let (lawn, soft) = (*place, spec.grass.soft);
             if spec.form == brickloft_core::spec::Form::Landscape && was.grass.soft != soft {
