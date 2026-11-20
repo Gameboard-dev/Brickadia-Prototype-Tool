@@ -409,17 +409,11 @@ two caps touch; each mushroom's stage is its own, and the fly agaric's
 and porcini's bend is not read. Three settings of a few kinds are lines of their
 own, written in a save only for a kind that has them, so a save of any
 other plant reads as it did: `trunk` for a yucca or aloe and `vine` for
-a vine. The `fungus` line, how fungi stood, was taken out on 2026-11-19:
-a save's is read and set aside (a clump or a fairy ring opens as a
-troop), and a client sending `fungus` is refused, told to send the count. `{"tree": "aloe", "trunk":
+a vine. `{"tree": "aloe", "trunk":
 80}` is a quiver tree; `{"tree": "flyagaric,1,30,12"}` a
 troop of twelve; `{"tree": "vine", "vine": "post"}` a vine round a
 post. A word that is no group or way of climbing is refused, naming
-those there are. The fungi `mushroom`, `parasol`, `inkcap`, `puffball`
-and `morel`, taken out on 2026-11-19, are refused with the kind to send
-instead (`porcini`, or `chanterelle` for a morel), and so is the
-succulent `echeveria`, taken out the same day (send `aloe`); a save
-naming one still opens, with that kind in its place. A daisy, daffodil, tulip, peony, petunia or bed sent a
+those there are, as is a kind that is not one. A daisy, daffodil, tulip, peony, petunia or bed sent a
 `rise` under 20, or a sunflower under 32, is built as small flowers, as
 the user builds them.
 

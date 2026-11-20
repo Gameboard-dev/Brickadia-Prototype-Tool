@@ -348,3 +348,81 @@ the open branches (the jungle plants, the shore in plates) are merged, and
 run before or beside the rendering work of [rendering.md](rendering.md),
 which changes other files (`lib.rs`, `bricks.rs`, `tiles.rs` and the
 shaders).
+
+## Round 2 (2026-11-20): compatibility removed, side effects once, the Maze's table
+
+The user, 2026-11-20: "A lot of our changes to brickloft have not been
+released yet, so don't sacrifice cleaning up the codebase for the sake
+of compatibility with older save formats." Save format version 3 was
+never released (v0.3.0 predates it, and any other version is refused),
+so every rule kept inside it for its older lines served saves nobody
+has. `VERSION` stays 3. The rule is now extending.md, rule 15.
+
+### Compatibility paths removed
+
+| Path | Where it was | Now |
+|---|---|---|
+| The three plant densities read from an older line's foliage value | `report/fields.rs` `start` and `finish` for `Grass`; the table's `unset` | a value left out is the table's default, 50 |
+| `Default` apart from `usual()` only for older saves: rough 0, river and pond 100, depth 80, curvy 0 | `grass/settings.rs` | one default each: 40, 150, 150, 24, 50 |
+| "0 for a lawn saved before there was a setting" | the table's docs, `grass.rs` (`DEPTH`, `RIVER`) | gone |
+| The 14-colour palette round trip | `store.rs` test, `paint.rs` test, `grass.rs` doc | gone; any length still round-trips |
+| Opening an old lawn as the climate its colours match | `paint::one_climate`, called by `store::forms_in` | gone: a lawn opens in its own climate and colours |
+| The `lawn` alias for Temperate | `land::CLIMATE_WORDS` | gone; the table reads `land::CLIMATES` |
+| A missing style word read as Blades | the docs of `style.rs` and the table | the default is Blades, which needs no rule |
+| Kinds taken out read as the nearest kept kind (`mushroom`, `parasol`, `inkcap`, `puffball`, `morel`, `echeveria`) | `tree::RETIRED`, `tree::READ_KINDS`, `Tree::start`; MCP's refusal naming the kind to send | refused as any unknown kind, naming those there are |
+| The `fungus` line, read and set aside | `report/text.rs`, `tree::OLD_GROUPS`; MCP's refusal | an unknown key |
+| Old words refused with where they went: `bezier`, `arch parabolic`, `tree = grass`, `furniture = potted` (and basket, windowbox, trellis) | `report/text.rs` `moved`, `ReadError::Moved` | refused as unknown words, naming those there are |
+| Comments on lines written before the bench's cushions and before stained glass | `report/fields.rs` | gone; a short line from MCP still keeps the rest as the kind starts |
+
+Kept, and why:
+
+- **A line may stop early.** MCP sends `oak` alone and `glass = 24`;
+  values left out are the kind's start. That is the reader's general
+  rule, not a rule for old saves.
+- **A strip made an area** (`spec::landscape_area`). It is also how
+  another form's dots become a landscape (`state::lay_lawn`) and how
+  MCP's `radius` is read, so it stays; its docs no longer speak of old saves.
+- **The mosaic line's spare `0` and its bevel split between two places.**
+  Free to change now; left for the mosaic's table (step 3), which
+  rewrites that line anyway.
+
+The pinned lawn prints were taken with the old defaults, so the grass
+tests build them from `pinned()` (rough 0, river and pond 100, depth 80,
+curvy 0): every pinned print and planting passes unchanged.
+
+### Defaults made one, and one kept
+
+| Setting | Was (MCP, a save) | Was (editor) | Now |
+|---|---|---|---|
+| rough | 0 | 40 | 40 |
+| river, pond | 100 | 150 | 150 |
+| depth | 80 | 24 | 24 |
+| curvy | 0 | 50 | 50 |
+| cliffs | 0 | 2 | kept: 0 and 2 |
+| reeds | 1 | 2 | kept: 1 and 2 |
+
+Cliffs and reeds keep MCP's smaller start: a program describes the
+ground it wants and cliffs are a choice it makes (`State::usual_landscape`).
+The others differed only because an older save had to read as it was.
+A lawn MCP adds at one point now has the editor's rounded edge, four
+dots 158 by 106 round it (the test says so).
+
+### One set of side effects
+
+`state::follow_landscape` is what a Landscape change sets beyond itself:
+another climate's colours (unless colours were given or chosen) and its
+pond frozen or thawed; a River width under what a plated style builds,
+raised, with its note; the form onto the studs when its style changes;
+and the Leaves tick, for the caller to give the plants it set. The panel
+reaches it through `State::change_landscape` (and `set_climate`), MCP's
+`add_form` and `update_form` call it. Unified on the way:
+
+- MCP froze a Winter pond only when no `colour` was given; now always.
+- MCP put an updated plated lawn on the studs at every change; now when
+  its style changes or a place is given, as the panel does.
+- The panel raised a narrow River width every frame; now when the width
+  or the style changes.
+
+`State::NOTES` lists every fallback note by its MCP name;
+`get_workspace` tells each for the form being edited. Two were shown in
+the panel and never told: `off_studs_because` and `colours_set_because`.

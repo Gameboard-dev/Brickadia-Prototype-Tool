@@ -2,7 +2,7 @@
 //! docs/plan/plants.md Part 2 (2026-11-18), the yucca among them, and the
 //! yucca and aloe grown up on trunks into a Joshua tree and a quiver tree.
 //! The echeveria was one of the nine, and was taken out on 2026-11-19: its
-//! spoon leaves did not show in microbricks (see `tree::RETIRED`).
+//! spoon leaves did not show in microbricks.
 //!
 //! Four builders cover them, each kept to what tells the plant from the
 //! others at the sizes the editor builds (plants.md 2.1.1):

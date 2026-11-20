@@ -4,7 +4,7 @@
 //! mushroom, morel, parasol, puffball and shaggy ink cap were built and
 //! taken out on the user's seeing them in the editor (2026-11-19): they
 //! lacked distinct shapes and a structure that pleases when placed in the
-//! game. A save naming one reads as a kept kind (see `tree::RETIRED`).
+//! game.
 //!
 //! Each starts at about its real size beside a player, who stands 25
 //! microbricks tall (measured by the user, docs/plan/README.md "The
@@ -36,12 +36,6 @@
 use super::{across, vogel, Base, Grown, Part, Shape, Tree, EXTRA, LEAF, LEAF_LIGHT, STAR, TOP, TRUNK};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
-
-/// The words a save wrote for how fungi stood, before the setting was
-/// taken out (2026-11-19): every fungus now stands in a troop, or alone
-/// when there is one. A save's `fungus` line is read and then ignored, so
-/// a save with a clump or a fairy ring opens as a troop.
-pub const OLD_GROUPS: [&str; 4] = ["single", "troop", "clump", "ring"];
 
 /// One mushroom of a troop: where its stem stands, how far its top is
 /// carried sideways from over its foot (where its cap's middle is), how

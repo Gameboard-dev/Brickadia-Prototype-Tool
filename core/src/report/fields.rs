@@ -221,21 +221,12 @@ impl Setting for Tree {
     const KEY: &'static str = "tree";
     const LEAST: usize = 1;
     fn start(first: &str, line: usize) -> Result<Tree, ReadError> {
-        // (grass is a form of its own, with settings of its own: told so, and not that there is no such plant)
-        if first == "grass" {
-            return Err(ReadError::Moved { line, setting: "tree", word: first.to_string(), now: "a lawn is the Landscape form: `form = landscape`, with its settings in `grass`" });
-        }
-        // (a kind taken out reads as the kept kind nearest it: see `tree::RETIRED`)
-        if let Some((kind, _)) = crate::tree::RETIRED.iter().find(|r| r.1 == first) {
-            return Ok(Tree::of(*kind));
-        }
         Ok(Tree::of(word_of(&crate::tree::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
         // (a u8, read as any whole number and held to what lights there are by `clamped`)
         let mut lights = self.lights as i32;
-        // (read by its own word or a retired one, written by its own: see `tree::READ_KINDS`)
-        v.word("kind", &mut self.kind, &crate::tree::READ_KINDS)?;
+        v.word("kind", &mut self.kind, &crate::tree::KINDS)?;
         v.seed("seed", &mut self.seed)?;
         v.whole("fullness", &mut self.fullness)?;
         v.whole("count", &mut self.count)?;
@@ -329,10 +320,6 @@ impl Setting for Furniture {
     const KEY: &'static str = "furniture";
     const LEAST: usize = 1;
     fn start(first: &str, line: usize) -> Result<Furniture, ReadError> {
-        // (the plants in pots are the Plant form's now: told so, and not that there is no such piece)
-        if ["potted", "basket", "windowbox", "trellis"].contains(&first) {
-            return Err(ReadError::Moved { line, setting: "furniture", word: first.to_string(), now: "plants in pots are the Plant form's Potted category: `form = tree` with `tree = potted` (or basket, windowbox, trellis) and the pot in `pot`" });
-        }
         Ok(Furniture::of(word_of(&crate::furniture::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
@@ -351,7 +338,6 @@ impl Setting for Furniture {
         v.whole("second", &mut self.second)?;
         v.flag("extra", &mut self.extra)?;
         v.flag("shine", &mut self.shine)?;
-        // (a bench's cushion width and bevel, added after shine in 2026-11-19: a line without them keeps `Furniture::of`'s)
         v.whole("span", &mut self.span)?;
         v.flag("bevel", &mut self.bevel)
     }
@@ -560,12 +546,9 @@ impl Setting for Stones {
 /// (1 or 0); then the stained kind's: the kind (`plain` or `stained`),
 /// the subject, the piece size, the lead's width, how many colours, the
 /// border's width, the seed, the pattern (`random` or `striped`) and the
-/// stripes' direction (`along`, `across` or `diagonal`). A save made before stained glass ends at
-/// the floor, and its glass is plain, as it was built (the user,
-/// 2026-11-19). How see-through the panes are is the alpha of their colour,
-/// kept with the colours (the user, 2026-11-18). A save made while it was
-/// a sixth value here is refused: that value is read as the frame, which
-/// no number is, and the format is unreleased, so no rule is kept for it. Numbers only, so the first chooses nothing: what is left out
+/// stripes' direction (`along`, `across` or `diagonal`). How see-through
+/// the panes are is the alpha of their colour, kept with the colours (the
+/// user, 2026-11-18). Numbers only, so the first chooses nothing: what is left out
 /// is as glass starts out ([`Glass::USUAL`]), and `glass = 24` is panes 24
 /// wide and as tall as usual, in the usual frame. Corners of 4 or 7, which
 /// the slider once offered, are refused (see [`crate::glass::CORNERS`]);
@@ -584,7 +567,6 @@ impl Setting for Glass {
         v.whole("corners", &mut self.corners)?;
         v.word("frame", &mut self.bars, &BARS)?;
         v.flag("floor", &mut self.floor)?;
-        // (the stained kind's, added after the rest so that a save made before it reads as plain glass, as it was built)
         v.word("kind", &mut self.kind, &KINDS)?;
         v.word("subject", &mut self.subject, &SUBJECTS)?;
         v.whole("piece", &mut self.piece)?;

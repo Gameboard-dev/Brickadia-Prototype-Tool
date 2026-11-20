@@ -1205,9 +1205,7 @@ Eight kinds, the most distinct of the thirteen in the plan: the saguaro,
 the organ pipe, the barrel and the candelabra euphorbia, each a ribbed
 column; the prickly pear's flat pads; and the agave, aloe and yucca, each
 a rosette. The echeveria was taken out on 2026-11-19, because its small
-spoon leaves did not show in microbricks; a save that names one opens
-with an aloe in its place, the nearest kept kind, a rosette of fleshy
-leaves of a pot plant's size. Ribs are as many as a stem's girth can show, a cell
+spoon leaves did not show in microbricks. Ribs are as many as a stem's girth can show, a cell
 deep, and a stem too thin for them is smooth. The saguaro is drawn
 thicker than life so that its ribs show. **Trunk**, on the yucca and the
 aloe, stands the rosette on a trunk that forks into smaller rosettes: a
@@ -1217,8 +1215,7 @@ Joshua tree or a quiver tree.
 
 The fly agaric, porcini, chanterelle and bracket fungus. The field
 mushroom, morel, parasol, puffball and shaggy ink cap were taken out on
-2026-11-19 for want of distinct shapes; a save that names one opens with
-a porcini in its place (a chanterelle for a morel). A fungus is one
+2026-11-19 for want of distinct shapes. A fungus is one
 alone when **How many** is 1, and otherwise a troop scattered over the
 ground, a few closer together here and there, with no cap touching
 another. Each cap follows its mushroom's height. The dot sets how widely
@@ -1357,8 +1354,8 @@ so a corner's dot sits in from where the square corner was; past that
 the edge wobbles in and out by up to six microbricks, by the seed. A new
 lawn starts at 50%, rounded and a little irregular. (Until 2026-11-19 a lawn was a strip **Reach to
 each side** wide along a line of dots, or a filled outline with ticks for
-that and for sharp corners. A save from before opens as the same area
-inside dots of its own round it.)
+that and for sharp corners. A strip given to MCP, or another form's
+dots made a landscape, is the same area inside dots of its own round it.)
 **Blade length** is how long its blades are, **How thick it grows** and
 **Lean** how thickly they grow and how far they lean, and **Seed** which
 blades and stones it has on the same ground. Its ground is shaped with a

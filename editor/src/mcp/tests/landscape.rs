@@ -45,9 +45,8 @@ fn a_landscapes_ground_takes_its_climates_colours() {
 fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
     let mut state = State::new();
     let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
-    // (grass is no plant any more: it is told where a lawn is now)
-    let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap_err();
-    assert!(refused.contains("form = landscape"), "{refused}");
+    // (grass is no plant: a lawn is the Landscape form)
+    assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "grass", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).is_err());
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
     let said: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 7, "foliage": 40 }), || 0.0).unwrap()).unwrap();
     let made = &said["landscape"];

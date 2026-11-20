@@ -124,22 +124,6 @@ pub(super) fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec,
             }
             _ => setting_text(value).map_err(|e| format!("{key}: {e}"))?,
         };
-        // A kind taken out is refused here, with what to send instead. A
-        // save that names one opens as the nearest kept kind (see
-        // `brickloft_core::tree::RETIRED`), but a client asking for one now
-        // means a plant it would not get.
-        // (how fungi stood was taken out on 2026-11-19: every fungus is a troop, of as many as its count)
-        if key == "fungus" {
-            return Err("fungus: how fungi stand was taken out on 2026-11-19. A fungus is one alone when its count is 1 and otherwise a troop, spread to fit: send the count in `tree` instead, as `\"tree\": \"porcini,1,50,8\"` for eight".into());
-        }
-        if key == "tree" {
-            let first = value.split(',').next().unwrap_or("").trim();
-            if let Some((kind, _)) = brickloft_core::tree::RETIRED.iter().find(|r| r.1 == first) {
-                // (with the kinds kept beside it, so a client can choose another of them)
-                let kept: Vec<&str> = kind.plant().category.kinds().map(|k| k.plant().word).collect();
-                return Err(format!("tree: `{first}` was taken out on 2026-11-19; send `{}` instead (the {} kept are {})", kind.plant().word, kind.plant().category.title().to_lowercase(), kept.join(", ")));
-            }
-        }
         text += &format!("{key} = {value}\n");
     }
     // A form of a mesh says which mesh by its name in the imports folder, and nothing reaches here that is not a name

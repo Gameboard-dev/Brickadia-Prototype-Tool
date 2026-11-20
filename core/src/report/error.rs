@@ -69,10 +69,6 @@ pub enum ReadError {
     /// [`crate::spec::MOST_POINTS`] and [`crate::spec::MOST_TOUCHES`]):
     /// found once every line is read.
     TooMany { what: &'static str, found: usize, most: usize },
-    /// A word that named something which is now elsewhere or gone: grass,
-    /// which is the Landscape form, and the like. `now` says where it is,
-    /// so that a tool that sends the old word is told what to send.
-    Moved { line: usize, setting: &'static str, word: String, now: &'static str },
     /// A Bricks form's `bricks` line that cannot be read: `why` says which
     /// brick and what is wrong with it (see `crate::bricks::read`).
     Bricks { line: usize, why: String },
@@ -93,7 +89,6 @@ impl ReadError {
             | ReadError::OutOfRange { line, .. }
             | ReadError::NotOneOf { line, .. }
             | ReadError::Mesh { line, .. }
-            | ReadError::Moved { line, .. }
             | ReadError::Bricks { line, .. } => Some(*line),
             ReadError::TooMany { .. } => None,
         }
@@ -153,7 +148,6 @@ impl fmt::Display for ReadError {
             }
             ReadError::Mesh { error, .. } => write!(f, "import: {error}"),
             ReadError::TooMany { what, found, most } => write!(f, "a form takes at most {most} {what}, and this one has {found}"),
-            ReadError::Moved { setting, word, now, .. } => write!(f, "{setting} `{word}` is no longer one: {now}"),
         }
     }
 }

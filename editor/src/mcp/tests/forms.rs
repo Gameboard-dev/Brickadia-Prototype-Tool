@@ -41,15 +41,14 @@ fn bricks_are_placed_and_changed_and_refused_with_why() {
     assert!(apply(&mut state, "list_bricks", &json!({ "index": 1 }), || 0.0).unwrap_err().contains("not a Bricks form"));
 }
 
-/// The plants in pots left Furniture for the Plant form's Potted
-/// category (the user, 2026-11-18): asked for as furniture, each is
-/// refused with where it went, and as a plant it is made.
+/// The plants in pots are the Plant form's Potted category (the user,
+/// 2026-11-18): asked for as furniture, each is no piece of furniture,
+/// and as a plant it is made.
 #[test]
-fn a_plant_in_a_pot_asked_for_as_furniture_is_told_where_it_went() {
+fn a_plant_in_a_pot_is_a_plant() {
     let mut state = State::new();
     for kind in ["potted", "basket", "windowbox", "trellis"] {
-        let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": kind } }), || 0.0).unwrap_err();
-        assert!(refused.contains("Potted category") && refused.contains("tree = potted"), "{kind}: {refused}");
+        assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": kind } }), || 0.0).is_err(), "{kind}");
         apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": kind } }), || 0.0).unwrap_or_else(|e| panic!("{kind}: {e}"));
         assert!(state.problem.is_none() && !state.built.bricks.is_empty(), "{kind}");
     }
@@ -125,17 +124,14 @@ fn a_form_added_with_no_points_stands_where_the_editor_would_put_it() {
     }
 }
 
-/// The Bézier form and the Parabolic arch went on 2026-11-18: the one is
-/// Spline's Bézier mode, `spline pulled`, and the other the Conic arch at
-/// weight 1. Asked for by their old names, they are refused with the new.
+/// Spline's Bézier mode, `spline pulled`, and the Conic arch, whose
+/// weight 1 is a parabola; `bezier` and `arch parabolic` are no forms.
 #[test]
-fn a_bezier_and_a_parabolic_arch_are_refused_with_what_to_send_instead() {
+fn a_bezier_spline_and_a_conic_arch_are_added() {
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     let mut state = State::new();
-    let bezier = apply(&mut state, "add_form", &json!({ "settings": { "form": "bezier" } }), || 0.0).unwrap_err();
-    assert!(bezier.contains("form = spline pulled"), "{bezier}");
-    let parabolic = apply(&mut state, "add_form", &json!({ "settings": { "form": "arch parabolic" } }), || 0.0).unwrap_err();
-    assert!(parabolic.contains("form = arch conic"), "{parabolic}");
+    assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "bezier" } }), || 0.0).is_err());
+    assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch parabolic" } }), || 0.0).is_err());
     // the Bézier mode, with a pull for each point, and told as what it is
     let pulled = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "spline pulled", "points": [[-7.5, 0.5, 0.5], [0.5, 0.5, 12.5], [8.5, 0.5, 0.5]], "weights": [1, 3, 1] } }), || 0.0).unwrap());
     assert_eq!((pulled["forms"][0]["settings"]["form"].as_str(), state.form, state.pulled), (Some("spline pulled"), crate::state::Menu::Spline, true));
@@ -470,12 +466,11 @@ fn phase_8s_plants_go_there_and_back_over_mcp() {
     let opened = crate::store::forms_in(&crate::store::describe(&state.forms())).unwrap();
     assert_eq!(opened.iter().map(|form| form.0.tree).collect::<Vec<_>>(), state.forms().iter().map(|form| form.0.tree).collect::<Vec<_>>());
     let ring = state.forms().iter().position(|form| form.0.tree.kind == Kind::Porcini).unwrap();
-    let refused = apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "ring" } }), || 0.0).unwrap_err();
-    assert!(refused.contains("taken out") && refused.contains("count"), "{refused}");
-    // a kind taken out (2026-11-19) is refused, naming the kind to send instead
-    for (old, now) in [(json!("mushroom,3"), "porcini"), (json!(["morel", 2]), "chanterelle"), (json!("echeveria,4"), "aloe")] {
+    assert!(apply(&mut state, "update_form", &json!({ "index": ring, "settings": { "fungus": "ring" } }), || 0.0).is_err());
+    // a kind taken out (2026-11-19) is no kind, and the kinds there are are named
+    for old in [json!("mushroom,3"), json!(["morel", 2]), json!("echeveria,4")] {
         let refused = apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": old } }), || 0.0).unwrap_err();
-        assert!(refused.contains("taken out") && refused.contains(&format!("`{now}`")), "{refused}");
+        assert!(refused.contains("`porcini`"), "{refused}");
     }
 }
 

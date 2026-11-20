@@ -494,34 +494,23 @@ fn a_new_kinds_settings_survive_a_save() {
         let text = spec_text(&spec);
         assert_eq!(parse_spec(&text).unwrap().tree, tree, "{text}");
     }
-    // a save's line of how fungi stood, taken out, is read and set aside: a clump or a fairy ring opens as a troop
-    for old in OLD_GROUPS {
-        assert_eq!(parse_spec(&format!("tree = chanterelle,3,40,6\nfungus = {old}")).unwrap().tree, Tree { seed: 3, fullness: 40, count: 6, ..Tree::of(Kind::Chanterelle) });
-    }
-    assert!(!spec_text(&spec_of(Tree::of(Kind::FlyAgaric), 7.0, 3.0)).contains("fungus ="));
+    // how fungi stood was taken out: no such line
+    assert!(parse_spec("tree = chanterelle,3,40,6\nfungus = ring").is_err());
     // the lines are written for the kinds that have them only
     let oak = spec_text(&spec_of(Tree::of(Kind::Oak), 30.0, 10.0));
     assert!(!oak.contains("trunk =") && !oak.contains("fungus =") && !oak.contains("vine ="));
-    assert!(parse_spec("tree = chanterelle\nfungus = heap").is_err() && parse_spec("tree = vine\nvine = fence").is_err());
+    assert!(parse_spec("tree = vine\nvine = fence").is_err());
 }
 
 /// The six kinds the user took out (2026-11-19), five fungi and the
-/// echeveria, are gone from the lists, and a save that names one still
-/// opens, as the kept kind nearest it, with the rest of its settings (a
-/// count held to what the kept kind may have), and is written back by
-/// that kind's word.
+/// echeveria, are gone from the lists, and a line that names one is
+/// refused (version 3 was never released: no save names one).
 #[test]
-fn a_save_naming_a_kind_taken_out_opens_as_the_nearest_kept_one() {
-    use crate::report::{parse_spec, spec_text};
-    for (kind, word) in RETIRED {
+fn a_kind_taken_out_is_refused() {
+    for word in ["mushroom", "parasol", "inkcap", "puffball", "morel", "echeveria"] {
         assert!(!KINDS.iter().any(|k| k.1 == word), "{word} is still offered");
-        let spec = parse_spec(&format!("form = tree\ntree = {word},7,30,4,20\nfungus = ring\npoints = 0.5,0.5,0\nrise = 8\nradius = 3")).unwrap();
-        let (least, most) = Tree::count_range(kind);
-        assert_eq!(spec.tree, Tree { seed: 7, fullness: 30, count: 4.clamp(least, most), bend: 20, ..Tree::of(kind) }, "{word}");
-        assert!(spec_text(&spec).contains(&format!("tree = {},7,", kind.plant().word)));
-        assert!(!build(&spec).unwrap().bricks.is_empty());
+        assert!(crate::report::parse_spec(&format!("form = tree\ntree = {word},7")).is_err(), "{word} was read");
     }
-    assert_eq!(RETIRED.map(|r| r.0), [Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Porcini, Kind::Chanterelle, Kind::Aloe]);
     assert_eq!(Category::Succulent.kinds().collect::<Vec<_>>(), [Kind::Yucca, Kind::Saguaro, Kind::OrganPipe, Kind::Barrel, Kind::Candelabra, Kind::PricklyPear, Kind::Agave, Kind::Aloe]);
     assert_eq!(Category::Fungi.kinds().collect::<Vec<_>>(), [Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle, Kind::Bracket]);
 }

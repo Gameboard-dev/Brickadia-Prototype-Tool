@@ -58,7 +58,6 @@ mod potted;
 pub use potted::{least_box, too_small, usual_box, Pot, BARE, MOST_POT_HEIGHT, MOST_SLATS};
 mod succulent;
 mod fungus;
-pub use fungus::OLD_GROUPS;
 mod small;
 mod vine;
 pub use vine::{Climb, CLIMBS};
@@ -130,7 +129,7 @@ pub enum Kind {
     Trellis,
     // The cacti and succulents (docs/plan/plants.md Part 2): the nine the
     // user chose of the thirteen (2026-11-18), the yucca among them above,
-    // less the echeveria, taken out on 2026-11-19 (see [`RETIRED`]).
+    // less the echeveria, taken out on 2026-11-19.
     /// a saguaro: one ribbed column with upturned arms
     Saguaro,
     /// an organ pipe cactus: many ribbed stems from the ground
@@ -147,7 +146,7 @@ pub enum Kind {
     Aloe,
     // The fungi (Part 3): the four the user kept on seeing them in the
     // editor (2026-11-19). The field mushroom, morel, parasol, puffball and
-    // shaggy ink cap were taken out then (see [`RETIRED`]).
+    // shaggy ink cap were taken out then.
     /// the fly agaric: a red cap with white warts
     FlyAgaric,
     /// a porcini: a brown bun on a fat stem
@@ -349,7 +348,7 @@ pub const PLANTS: [Plant; 50] = {
         // (an agave is half again as wide as it is tall; an aloe about as wide)
         row(Kind::Agave, "agave", Succulent, (50, 30, 40), (8, 60), (40.0, 32.0), 34, false, Plain(succulent::agave)),
         row(Kind::Aloe, "aloe", Succulent, (40, 20, 30), (8, 40), (30.0, 18.0), 35, false, Plain(succulent::aloe)),
-        // (no kind has 36, which the echeveria had: see `RETIRED`)
+        // (no kind has 36, which the echeveria had)
         // The fungi, about their real size beside a player 25 tall, a
         // microbrick being about 7 cm (see `fungus`): 6 to 8 tall, ankle to
         // shin, with caps 3 to 7 across. plants.md 3.2 had them 12 to 40
@@ -388,36 +387,6 @@ pub const PLANTS: [Plant; 50] = {
         Plant { least_height: ORCHID_LEAST, ..row(Kind::Orchid, "orchid", Flower, (60, 6, 40), (1, 12), (10.0, 5.0), 56, false, Plain(jungle::orchid)) },
         row(Kind::Liana, "liana", Tree, (60, 7, 60), (1, 16), (90.0, 24.0), 57, false, Plain(jungle::liana)),
     ]
-};
-
-/// Words of kinds taken out, each with the kept kind a save that names it
-/// is read as: the field mushroom, parasol, shaggy ink cap and puffball as
-/// the porcini, the morel as the chanterelle. The user took them out on
-/// seeing them in the editor (2026-11-19): they "lack the distinct shapes
-/// and aesthetically pleasing structure for in-game placement". A save
-/// that names one still opens, with a mushroom in its place; a client
-/// asking for one over MCP is refused with what to send instead.
-///
-/// The echeveria went the same day, because "they don't show up well in
-/// microbrick form": its spoon leaves are a few cells long, and its tight
-/// rosette a lump. It is read as the aloe and not the agave: the aloe is
-/// the nearer plant, a rosette of fleshy leaves of a pot plant's size
-/// (30 tall where the agave is 40, and the echeveria 10), and one of its
-/// sets of colours, the zebra haworthia, is the small rosette an
-/// echeveria's owner would choose next. The agave is a large garden
-/// plant of broad toothed grey leaves.
-pub const RETIRED: [(Kind, &str); 6] = [(Kind::Porcini, "mushroom"), (Kind::Porcini, "parasol"), (Kind::Porcini, "inkcap"), (Kind::Porcini, "puffball"), (Kind::Chanterelle, "morel"), (Kind::Aloe, "echeveria")];
-
-/// [`KINDS`] and then [`RETIRED`]: the words a save's kind is read by. A
-/// kind is written by its first word here, which is its own.
-pub const READ_KINDS: [(Kind, &str); 56] = {
-    let mut words = [(Kind::Pine, ""); 56];
-    let mut i = 0;
-    while i < KINDS.len() + RETIRED.len() {
-        words[i] = if i < KINDS.len() { KINDS[i] } else { RETIRED[i - KINDS.len()] };
-        i += 1;
-    }
-    words
 };
 
 /// The kinds on offer, with the names they are written and read by: the

@@ -40,16 +40,6 @@ fn form_name(form: Form) -> String {
     }
 }
 
-/// Where a form or arch type that is gone went, for the refusal of a save
-/// or an MCP call that names it: `bezier` and `arch parabolic`, gone on
-/// 2026-11-18 (docs/plan/architecture.md §3).
-fn moved(word: &str, kind: &str) -> Option<&'static str> {
-    match (word, kind) {
-        ("bezier", _) => Some("a Bézier curve is the Spline form's Bézier mode: `form = spline pulled`, with its pulls in `weights`"),
-        ("arch", "parabolic") => Some("a parabolic arch is the Conic arch at weight 1: `form = arch conic`, its points a foot, a control point twice the rise above the middle of the feet, and the other foot, and `weights = 1; 1; 1`"),
-        _ => None,
-    }
-}
 
 /// A number as a save writes it: as Rust does, and `inf` and `-inf` for the endless.
 pub(super) fn number(v: f64) -> String {
@@ -198,9 +188,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 let mut words = value.split_whitespace();
                 let (word, kind) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
                 let unknown = |field: &'static str, word: &str, words: Vec<&'static str>| ReadError::UnknownWord { line, setting: "form", field, word: word.to_string(), words };
-                if let Some(now) = moved(word, kind) {
-                    return Err(ReadError::Moved { line, setting: "form", word: value.to_string(), now });
-                }
+
                 spec.form = match FORMS.into_iter().find(|f| f.facts().word == word) {
                     Some(Form::Arch(_)) => Form::Arch(ARCH_WORDS.iter().find(|w| w.1 == kind).ok_or_else(|| unknown("arch type", kind, ARCH_WORDS.map(|w| w.1).to_vec()))?.0),
                     Some(Form::Spline) if kind == PULLED => Form::Bezier,
@@ -281,12 +269,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 spec.tree = crate::tree::Tree { bloom, pot, trunk, climb, ..fields::read(value, line)? };
             }
             "trunk" => spec.tree.trunk = whole("trunk", value)?.clamp(0, 100) as i32,
-            // (how fungi stood, taken out on 2026-11-19: a save's word is read and set aside, every fungus now a troop)
-            "fungus" => {
-                if !crate::tree::OLD_GROUPS.contains(&value) {
-                    return Err(ReadError::UnknownWord { line, setting: "fungus", field: "group", word: value.to_string(), words: crate::tree::OLD_GROUPS.to_vec() });
-                }
-            }
+
             "vine" => spec.tree.climb = crate::tree::CLIMBS.iter().find(|c| c.1 == value).map(|c| c.0).ok_or_else(|| ReadError::UnknownWord { line, setting: "vine", field: "climb", word: value.to_string(), words: crate::tree::CLIMBS.map(|c| c.1).to_vec() })?,
             "bloom" => spec.tree.bloom = fields::read(value, line)?,
             "pot" => spec.tree.pot = fields::read(value, line)?,
@@ -504,14 +487,12 @@ furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,12,1").unwrap().furniture;
         assert_eq!(parse_spec("form = spline").unwrap().form, Form::Spline);
     }
 
-    /// The Bézier form and the Parabolic arch, gone on 2026-11-18, are
-    /// refused with where they went, and not read as something else.
+    /// A form, an arch type or a spline mode that is not one is refused,
+    /// naming those there are, and not read as something else.
     #[test]
-    fn the_bezier_form_and_the_parabolic_arch_are_refused_with_where_they_went() {
-        let bezier = parse_spec("form = bezier\npoints = 0,0,0; 4,0,8; 8,0,0").unwrap_err();
-        assert!(matches!(&bezier, ReadError::Moved { line: 1, setting: "form", .. }) && bezier.to_string().contains("form = spline pulled"), "{bezier}");
-        let parabolic = parse_spec("form = arch parabolic").unwrap_err();
-        assert!(matches!(&parabolic, ReadError::Moved { line: 1, .. }) && parabolic.to_string().contains("form = arch conic"), "{parabolic}");
+    fn a_form_that_is_not_one_is_refused() {
+        assert!(matches!(parse_spec("form = bezier\npoints = 0,0,0; 4,0,8; 8,0,0").unwrap_err(), ReadError::UnknownWord { line: 1, setting: "form", .. }));
+        assert!(parse_spec("form = arch parabolic").unwrap_err().to_string().contains("`conic`"));
         assert!(parse_spec("form = spline through").unwrap_err().to_string().contains("`pulled`"));
     }
 
@@ -671,9 +652,8 @@ stones = 6.5,1.5,0.25,99
         let pulled = |form: &str, n: usize| parse_spec(&format!("pulls = {}\n{form}", pulls(n)));
         // (the lawn's form after its pulls: the limit is the lawn's all the same)
         assert!(pulled("form = landscape", crate::spec::MOST_TOUCHES).is_ok() && pulled("form = landscape", crate::spec::MOST_TOUCHES + 1).is_err());
-        // and grass is no plant: it is the Landscape form, and the reader says so
-        let grass = parse_spec("form = tree\ntree = grass").unwrap_err().to_string();
-        assert!(grass.contains("form = landscape"), "{grass}");
+        // and grass is no plant: it is the Landscape form
+        assert!(parse_spec("form = tree\ntree = grass").is_err());
         // one added point on any other form is refused, naming its line; none at all is what every other form's save has
         for form in ["form = spline", "form = sphere", "form = circle", "form = arch round", "form = cube", "form = revolve", "form = tree\ntree = hedge", "form = tree\ntree = reeds", "form = tree"] {
             assert_eq!(pulled(form, 1), Err(ReadError::PullsOffGrass { line: 1 }), "{form}");
