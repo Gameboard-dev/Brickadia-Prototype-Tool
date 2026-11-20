@@ -518,12 +518,15 @@ pub fn run_form(launch: launch::Launch) {
                     // and not Shift: Shift picks forms.)
                     state.stack = modifiers.ctrl || modifiers.command;
                     let (origin, dir) = (camera.position_at_pixel(*position), camera.view_direction_at_pixel(*position));
+                    // (which way is up the screen, for a touch of the lawn's brush: see `state::raised_by`)
+                    state.camera_up = d(camera.up());
                     state.drag(dragging.unwrap(), d(origin), d(dir), d(camera.view_direction()));
                     *handled = true;
                 }
                 Event::MouseRelease { button: MouseButton::Left, .. } => {
                     // (a touch of the lawn's brush just made is let go of: taken hold of again, it is dragged by its dot)
                     state.held_touch = None;
+                    state.touch_anchor = None;
                     // a form only moved is the same form: there is no better fit to look for
                     let let_go = dragging.take();
                     // (a spline stretched long is given dots along its long spans: see `State::fill_spline`)

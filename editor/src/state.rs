@@ -1094,6 +1094,16 @@ pub struct State {
     /// button is let go (`lib.rs`): after that the touch is dragged by its
     /// dot, which stands at its height.
     pub held_touch: Option<(usize, f64)>,
+    /// A touch of the brush being dragged up or down: its number, the
+    /// place the drag is measured from, and its height there (see
+    /// `drag_alone`). Kept from the drag's first movement to the button's
+    /// letting go, so that a drag goes by the hand's whole travel and not
+    /// by the touch's height as it changes.
+    pub touch_anchor: Option<(usize, DVec3, f64)>,
+    /// The camera's up, as the window last drew it: which way is up the
+    /// screen, for a touch of the brush dragged up or down (see
+    /// `raised_by`). The world's up until the window says otherwise.
+    pub camera_up: DVec3,
     /// What the texture last chosen changed of the form being edited, to
     /// put back when it is left (see [`Raised`]). Forgotten when another
     /// form is edited, or the form is started again.
@@ -1228,6 +1238,50 @@ pub type DrawnFrom = (Spec, Paint, [i32; 3], bool, usize, bool, Option<u64>, Opt
 /// How far along the line through `from` in direction `a` the ray from
 /// `origin` along `dir` comes nearest it; `None` if the ray runs along the
 /// line or meets it implausibly far off. Both directions are of length one.
+/// How far a touch of the lawn's brush is raised by a drag from `anchor`
+/// to where the cursor's ray now is (from `origin` along `dir`), the camera
+/// looking along `view` with `up` its own up: by the cursor's travel up the
+/// screen, measured in the plane through `anchor` that faces the camera,
+/// and divided by how far up the screen a step straight up goes there.
+///
+/// The user, 2026-11-20: "When the camera is looking straight down,
+/// dragging down raises the land rather than lowering it." The touch was
+/// raised to the point of its upright line nearest the cursor's ray, which
+/// has the dot follow the cursor where the camera looks across the ground.
+/// Looking down, the upright line is seen end on: what is seen of it, in
+/// perspective, runs out from the middle of the view, so below the middle
+/// a drag down the screen went up it. Measured up the screen, a drag down
+/// lowers the ground in every view. Where an upright step is foreshortened
+/// to under half its length (a view more than 60 degrees below level), the
+/// travel is divided by a half and no less: the step goes as far as the
+/// hand does, or twice as far, and the ground is never flung by the small
+/// movements of a nearly end-on line, which the line's own nearest point
+/// was.
+///
+/// In a view across the ground this is the line's nearest point, as the
+/// dot followed it before, to within the perspective across the dot's
+/// height; there the dot still sits under the cursor.
+fn raised_by(anchor: DVec3, origin: DVec3, dir: DVec3, view: DVec3, up: DVec3) -> Option<f64> {
+    let facing = view.normalize_or_zero();
+    // (the camera's up, square to the way it looks: its screen's upward)
+    let screen_up = (up - facing * up.dot(facing)).normalize_or_zero();
+    let across = dir.dot(facing);
+    if screen_up == DVec3::ZERO || across.abs() < 1e-9 {
+        return None;
+    }
+    let t = (anchor - origin).dot(facing) / across;
+    // (behind the eye, or as far off as a drag in a plane is never flung)
+    if t <= 0.0 || t > 4.0 * (anchor - origin).length().max(15.0) {
+        return None;
+    }
+    let travel = (origin + dir * t - anchor).dot(screen_up);
+    Some(travel / DVec3::Z.dot(screen_up).max(LEAST_UPRIGHT))
+}
+
+/// The least an upright step is taken to go up the screen, for every step
+/// of its own length: see [`raised_by`].
+const LEAST_UPRIGHT: f64 = 0.5;
+
 fn along_line(from: DVec3, a: DVec3, origin: DVec3, dir: DVec3) -> Option<f64> {
     // the nearest points of two lines: https://en.wikipedia.org/wiki/Skew_lines#Nearest_points
     let (w, b) = (from - origin, a.dot(dir));
@@ -1485,6 +1539,8 @@ impl State {
             auto_best: false,
             brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
             held_touch: None,
+            touch_anchor: None,
+            camera_up: DVec3::Z,
             raised: None,
             touched: None,
             best_note: String::new(),
@@ -4578,10 +4634,11 @@ impl State {
         // Everything else is done within the form's grid: the cursor's ray
         // is taken into the grid first, and then moves the form, or a dot
         // of it, as it would on a level one.
-        let (origin, dir, view) = if !on_own_grid(&self.spec) {
-            (origin, dir, view)
+        let up = self.camera_up;
+        let (origin, dir, view, up) = if !on_own_grid(&self.spec) {
+            (origin, dir, view, up)
         } else {
-            (into_grid(&self.spec, origin), turned_way(self.spec.grid, dir, true), turned_way(self.spec.grid, view, true))
+            (into_grid(&self.spec, origin), turned_way(self.spec.grid, dir, true), turned_way(self.spec.grid, view, true), turned_way(self.spec.grid, up, true))
         };
         let before = place(self);
         // A form that has been turned is dragged as it was before the turn:
@@ -4589,13 +4646,13 @@ impl State {
         // form as fitted. Not a move of the whole form, which is the same
         // whichever way it faces.
         let turn = brickloft_core::spec::Turn::of(&self.spec.snapped());
-        let (origin, dir, view) = if turn.is_none() || matches!(handle, Handle::Move | Handle::Bricks | Handle::Face(_)) {
-            (origin, dir, view)
+        let (origin, dir, view, up) = if turn.is_none() || matches!(handle, Handle::Move | Handle::Bricks | Handle::Face(_)) {
+            (origin, dir, view, up)
         } else {
             let standing = self.standing();
-            (turn.back(origin - standing) + standing, turn.back_way(dir), turn.back_way(view))
+            (turn.back(origin - standing) + standing, turn.back_way(dir), turn.back_way(view), turn.back_way(up))
         };
-        self.drag_alone(handle, origin, dir, view);
+        self.drag_alone(handle, origin, dir, view, up);
         // The dots near the one dragged go with it, by less the further off
         // they are, and by `follow` of its own movement at most: a run of
         // points is then moved as a shape, not one point at a time out of a
@@ -4621,7 +4678,7 @@ impl State {
     }
 
     /// [`State::drag`], for the one dot alone.
-    fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+    fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3, up: DVec3) {
         // (a side of a placed brick, along its axis, as a cube's side is)
         if let Handle::Face(side) = handle {
             self.resize_brick(side, origin, dir);
@@ -4653,17 +4710,24 @@ impl State {
                 }
                 return;
             }
-            let Some(up) = along_line(from + self.standing(), DVec3::Z, origin, dir) else { return };
-            // A touch of Elevation just made is held where the grass was
-            // clicked, not by its dot, which stands at its foot: it goes
-            // up or down by as far as the cursor has from the click. Taken
-            // from the dot, the first movement of the mouse would have
-            // raised the ground by the height of the grass clicked on,
-            // before the hand had gone either way. A dot taken hold of is
-            // where the cursor is, and is followed as it always was.
-            let grip = self.held_touch.filter(|(held, _)| *held == i).map_or(0.0, |(_, above)| above);
+            // Where the drag is measured from, kept from its start: a touch
+            // of Elevation just made, where the grass was clicked, at 0 (and
+            // not its dot, which stands at its foot: taken from the dot, the
+            // first movement of the mouse would have raised the ground by
+            // the height of the grass clicked on, before the hand had gone
+            // either way); a dot taken hold of, where it is, at its height.
+            let anchor = match self.touch_anchor.filter(|(held, ..)| *held == i) {
+                Some((_, at, amount)) => (at, amount),
+                None => {
+                    let grip = self.held_touch.filter(|(held, _)| *held == i).map(|(_, above)| (from + self.standing() + DVec3::Z * above, 0.0));
+                    let held = grip.unwrap_or((from + self.standing() + DVec3::Z * by.z, by.z));
+                    self.touch_anchor = Some((i, held.0, held.1));
+                    held
+                }
+            };
+            let Some(raised) = raised_by(anchor.0, origin, dir, view, up) else { return };
             let floor = from.z.floor() - from.z;
-            let amount = snap(up - grip).clamp(-self.handle_limit(), self.handle_limit());
+            let amount = snap(anchor.1 + raised).clamp(-self.handle_limit(), self.handle_limit());
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
@@ -4871,6 +4935,7 @@ impl State {
         // (A flattening touch is dragged by its dot, as it always was: it
         // starts on the ground, where its dot is.)
         self.held_touch = (self.brush.action == Action::Elevation).then_some((self.spec.pulls.len() - 1, clicked.z - on.z));
+        self.touch_anchor = None;
         // The brush stays the brush: the panel's sliders set what the next
         // touch will be, and change no touch already made. A touch just
         // made, or one dragged, used to become the one the sliders changed,
@@ -5668,6 +5733,7 @@ mod tests {
         assert_eq!(state.spec.pulls[0].1, DVec3::new(20.0, 0.0, 6.0));
         // (the button let go: taken hold of again, the touch is dragged by its dot)
         state.held_touch = None;
+        state.touch_anchor = None;
         // A sharp edge is the brush's, for touches still to be made: ticked, the touch already made is as it was, and the next has it (32 in its middle number, and 48 if it flattens).
         {
             let mut sharp = State::new();
@@ -5704,6 +5770,7 @@ mod tests {
         let hollow = state.add_pull(clicked).unwrap();
         drag_from_click(&mut state, hollow, clicked, -4.0);
         state.held_touch = None;
+        state.touch_anchor = None;
         assert_eq!(state.spec.pulls[1].1, DVec3::new(10.0, 0.0, -4.0));
         state.brush.action = Action::Flatten;
         let flank = brickloft_core::spec::grass_ground(&state.spec, DVec3::new(2.0, 4.0, 0.5));
@@ -5723,6 +5790,7 @@ mod tests {
         }
         state.lift = false;
         state.held_touch = None;
+        state.touch_anchor = None;
         let stroke = &state.spec.pulls[had - 1..];
         assert!(stroke.len() >= 13 && stroke.len() <= 17, "{} touches in a stroke of 60", stroke.len());
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
@@ -5747,6 +5815,46 @@ mod tests {
     /// clicked (`clicked`, a place in the view), by `by`, while the button
     /// is still down: seen from the side, the cursor's ray level with
     /// where it is to be.
+    /// The user, 2026-11-20: "When the camera is looking straight down,
+    /// dragging down raises the land rather than lowering it." A touch of
+    /// the brush made below the middle of a view straight down, and dragged
+    /// down the screen, lowers the ground, and up raises it; and the same
+    /// in a view at a slant, where the dot still follows the cursor. Each
+    /// drag is the cursor's ray from the eye through a place on the screen,
+    /// the screen's up being the camera's.
+    #[test]
+    fn a_touch_dragged_down_the_screen_lowers_the_ground_in_every_view() {
+        // (the eye, which way it looks and its up; the touch; how far down the screen; the height it should come to, if exact)
+        let straight_down = (DVec3::new(10.5, 40.5, 120.0), -DVec3::Z, DVec3::Y);
+        let slant = DVec3::new(-1.0, 0.0, -1.0).normalize();
+        let tilted = (DVec3::new(70.5, 3.5, 70.0), slant, DVec3::new(-1.0, 0.0, 1.0).normalize());
+        for (name, (eye, view, up), exact) in [("straight down", straight_down, false), ("at a slant", tilted, true)] {
+            for down in [8.0, -8.0] {
+                let mut state = State::new();
+                state.form = Menu::Landscape;
+                state.preset();
+                state.refresh(|| 0.0);
+                state.brush = Brush { range: 20.0, action: Action::Elevation, sharp: false };
+                state.camera_up = up;
+                // (below the middle of the straight-down view: where the touch's own upright line runs down the screen)
+                let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+                let handle = state.add_pull(clicked).unwrap();
+                // the cursor moved down the screen: its ray through a place that far down from the click, in the plane facing the eye
+                let to = clicked - (up - view * up.dot(view)).normalize() * down;
+                for k in 1..=4 {
+                    let at = clicked.lerp(to, k as f64 / 4.0);
+                    state.drag(handle, eye, (at - eye).normalize(), view);
+                }
+                let height = state.spec.pulls[0].1.z;
+                assert!(height * down < 0.0, "{name}: dragged {down} down the screen, the touch went to {height}");
+                if exact {
+                    // (at 45 degrees an upright step goes up the screen by 0.71 of itself, so the touch follows the cursor at 1.41 of its travel)
+                    assert!((height + down * std::f64::consts::SQRT_2).abs() <= 1.0, "{name}: {height}");
+                }
+            }
+        }
+    }
+
     fn drag_from_click(state: &mut State, handle: Handle, clicked: DVec3, by: f64) {
         let to = clicked + DVec3::Z * by;
         let eye = DVec3::new(to.x, to.y - 300.0, to.z);
@@ -5794,6 +5902,7 @@ mod tests {
         assert_eq!(lowered.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, -5.0))]);
         // let go, and taken hold of again by its dot, it follows the dot
         state.held_touch = None;
+        state.touch_anchor = None;
         let dot = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
         let eye = DVec3::new(dot.x, dot.y - 300.0, dot.z - 2.0);
         state.drag(handle, eye, DVec3::Y, DVec3::Y);
@@ -5828,7 +5937,7 @@ mod tests {
         // x = the dot's own is seen edge on. The cursor a hair to the side of
         // the dot met that plane 117 cells beyond it.
         let origin = at + DVec3::new(1.0, -50.0, 0.0);
-        state.drag_alone(Handle::Point(0), origin, DVec3::new(-0.006, 1.0, 0.1).normalize(), DVec3::Y);
+        state.drag_alone(Handle::Point(0), origin, DVec3::new(-0.006, 1.0, 0.1).normalize(), DVec3::Y, DVec3::Z);
         let moved = state.spec.points[0] - before;
         assert_eq!(moved.x, 0.0, "the dot left its plane");
         assert!(moved.y.abs() <= 1.0 && (moved.z - 5.0).abs() <= 1.0, "the dot moved by {moved:?}");
