@@ -48,10 +48,18 @@ scenes the user finds slow. It runs the release build hidden
 5. the card's own time, from OpenGL timer queries (`GL_TIME_ELAPSED`);
 6. the shadow map, when it is redrawn.
 
-The scenes are: a default Landscape (Blades) with plants; the same in Plates;
-the 86,000 brick lawn of performance.md; an oak at six times its usual size
-(384,049 bricks); and a scene of several million microbricks made from
-several of these side by side. For each scene it records the median frame
+The scenes are the three the user named as slow on 2026-11-20:
+
+1. a very large pine, and a very large oak (an oak at six times its usual
+   size is 384,049 bricks);
+2. a very large Landscape, stretched out, in Blades and in Plates;
+3. a Smooth union with a large tree.
+
+Beside them, for comparison with what performance.md measured: the 86,000
+brick lawn, and a scene of several million microbricks made from several of
+the above side by side. The Smooth union may be slow in building the join
+rather than in drawing it; step 0 says which, and a slow join is fixed in the
+core whichever branch is kept. For each scene it records the median frame
 and the slowest 1% of frames, still and while flying, and the time from a
 brush touch to its bricks on the screen. The numbers go into performance.md,
 and both branches are judged against them.
