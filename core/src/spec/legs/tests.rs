@@ -322,3 +322,63 @@ fn the_users_thick_arch_stands_on_smooth_columns() {
     let analysis = crate::report::analyse_probe(&probe, &built).unwrap();
     assert!(analysis.extra < 0.05 * analysis.form_volume, "{} of {} measured as extra", analysis.extra, analysis.form_volume);
 }
+
+/// A round-tube arch on legs (the user, 2026-11-20: "It can still apply,
+/// with straight round tubes to the ground"): each foot carries on straight
+/// down to the floor as the same tube. Both reach the ground; below the
+/// springing each leg is upright, every layer of it the same cells as the
+/// one above moved down; it meets the curve with no gap and no cell held
+/// twice; and the arch is its own mirror image, as without legs. Feet at
+/// different heights and a tilted grid are still refused; a plinth, an
+/// impost or a column asked of it is set to none, with the reason.
+#[test]
+fn a_tube_arch_stands_on_straight_tubes_to_the_ground() {
+    for kind in [ArchType::Round, ArchType::Pointed] {
+        for (thick, wedges) in [(4.0, false), (6.0, true)] {
+            let spec = Spec { tube: true, wedges, ..arch(kind, thick, 4, Some(legs())) };
+            assert!(refused(&spec).is_none(), "{kind:?}");
+            let built = build(&spec).unwrap();
+            let at = cells(&built.bricks);
+            assert!(at.values().all(|n| *n == 1), "{kind:?} {thick}: a cell held twice");
+            let held: HashSet<[i32; 3]> = at.into_keys().collect();
+            assert_eq!(held.iter().map(|c| c[2]).min(), Some(0), "{kind:?} {thick}: not down to the ground");
+            // each leg, layer by layer up to under its foot: the same cells as the layer above, and never none
+            let (lo, hi) = (held.iter().map(|c| c[0]).min().unwrap(), held.iter().map(|c| c[0]).max().unwrap());
+            for side in [lo, hi] {
+                let near = |c: &&[i32; 3]| (c[0] - side).abs() <= thick as i32;
+                let layer = |z: i32| { let mut l: Vec<[i32; 2]> = held.iter().filter(near).filter(|c| c[2] == z).map(|c| [c[0], c[1]]).collect(); l.sort(); l };
+                let first = layer(0);
+                assert!(!first.is_empty(), "{kind:?} {thick}: no leg at {side}");
+                for z in 1..26 {
+                    assert_eq!(layer(z), first, "{kind:?} {thick}: the leg at {side} is not upright at {z}");
+                }
+            }
+            // the tube with its legs is joined: every cell of it reached from the ground through cells side by side
+            let mut seen = HashSet::new();
+            let mut todo: Vec<[i32; 3]> = held.iter().filter(|c| c[2] == 0).copied().collect();
+            while let Some(c) = todo.pop() {
+                if !seen.insert(c) {
+                    continue;
+                }
+                for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
+                    let n = [c[0] + d[0], c[1] + d[1], c[2] + d[2]];
+                    if held.contains(&n) && !seen.contains(&n) {
+                        todo.push(n);
+                    }
+                }
+            }
+            assert_eq!(seen.len(), held.len(), "{kind:?} {thick}: a gap between the curve and a leg");
+            // its own mirror image
+            let mirrored = Spec { symmetric: true, ..spec.clone() };
+            let held: HashSet<[i32; 3]> = cells(&build(&mirrored).unwrap().bricks).into_keys().collect();
+            let (lo, hi) = (held.iter().map(|c| c[0]).min().unwrap(), held.iter().map(|c| c[0]).max().unwrap());
+            assert!(held.iter().all(|c| held.contains(&[lo + hi - c[0], c[1], c[2]])), "{kind:?} {thick}: not its own mirror image");
+        }
+    }
+    let mut uneven = Spec { tube: true, ..arch(ArchType::Round, 4.0, 4, Some(legs())) };
+    uneven.points[1].z = 24.5;
+    assert!(refused(&uneven).is_some());
+    let mut parts = Spec { tube: true, ..arch(ArchType::Round, 4.0, 4, Some(Legs { plinth: 3, impost: true, column: Some(Order::Doric), ..legs() })) };
+    let note = settle(&mut parts).expect("a tube's plinth said nothing");
+    assert!(note.contains("tubes") && parts.legs == Some(legs()), "{note}");
+}

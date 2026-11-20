@@ -926,6 +926,10 @@ pub fn grass_set_of(climate: brickloft_core::grass::land::Climate) -> usize {
     use brickloft_core::grass::land::Climate;
     match climate {
         Climate::Temperate => 0,
+        Climate::Meadow => 1,
+        Climate::Dry => 2,
+        Climate::Autumn => 3,
+        Climate::Winter => 4,
         Climate::Mediterranean => 5,
         Climate::Desert => 6,
         Climate::Tropical => 7,
@@ -933,19 +937,40 @@ pub fn grass_set_of(climate: brickloft_core::grass::land::Climate) -> usize {
 }
 
 /// A landscape's colours when its climate goes from `was` to `now`: the new
-/// climate's ground, if its colours are still the ground of the climate it
-/// had; `None`, to keep them, if not.
+/// climate's ground, always, and whether the colours it replaces were the
+/// player's own (in none of the ground's sets), for the panel to say so;
+/// `None` where the climate is the same.
 ///
-/// Only then, because anything else is a choice the user made: one of
-/// grass's other sets (Autumn, Winter, which also freezes the pond), or
-/// colours of their own. Recolouring those on a change of climate would
-/// throw the choice away, where keeping them costs only a ground that does
-/// not follow the climate until the user picks the climate's set or changes
-/// the climate back. A lawn saved before there were climates is temperate
-/// and keeps the colours it was saved with.
-pub fn climate_colours(paint: &Paint, was: brickloft_core::grass::land::Climate, now: brickloft_core::grass::land::Climate) -> Option<Paint> {
+/// Always, since the user's word (2026-11-20): "there should just be one
+/// climate dropdown". The ground's colours and the plants were two lists,
+/// and a ground in Tropical's colours grew Temperate's cherry trees.
+/// Keeping colours of the player's own on a change of climate was the
+/// other way: it would leave a ground of one climate under the plants of
+/// another with nothing said, where replacing them leaves the two always
+/// of one climate, and the note says what was replaced. The colours are
+/// still the player's to change by hand after.
+pub fn climate_colours(paint: &Paint, was: brickloft_core::grass::land::Climate, now: brickloft_core::grass::land::Climate) -> Option<(Paint, bool)> {
     let sets = palettes("grass");
-    (was != now && paint.mode == Mode::Pattern && paint.colours == sets[grass_set_of(was)]).then(|| Paint { colours: sets[grass_set_of(now)].clone(), ..paint.clone() })
+    let own = paint.mode != Mode::Pattern || !sets.contains(&paint.colours);
+    (was != now).then(|| (Paint { mode: Mode::Pattern, colours: sets[grass_set_of(now)].clone(), ..paint.clone() }, own))
+}
+
+/// The climate a landscape saved before its colours were its climate's
+/// opens as (the user, 2026-11-20): the one whose ground its colours are
+/// in, where they are one of grass's sets (a lawn saved in the Winter set
+/// opens as Winter, its pond frozen, as the set froze it); otherwise its
+/// own climate, its colours kept. `spec` is changed only for a landscape.
+pub fn one_climate(spec: &mut brickloft_core::spec::Spec, paint: &Paint) {
+    use brickloft_core::grass::land::{Climate, CLIMATES};
+    if spec.form != brickloft_core::spec::Form::Landscape || paint.mode != Mode::Pattern {
+        return;
+    }
+    let sets = palettes("grass");
+    let Some(climate) = CLIMATES.iter().map(|c| c.0).find(|c| sets[grass_set_of(*c)] == paint.colours) else { return };
+    spec.grass.climate = climate;
+    if climate == Climate::Winter {
+        spec.grass.frozen = true;
+    }
 }
 
 /// The colours a mosaic of a style starts in.
@@ -1113,7 +1138,8 @@ mod tests {
         use brickloft_core::tree::{LEAF, LEAF_DARK};
         let sets = palettes("grass");
         let of = |colours: &Vec<Rgba>, shade: u8| Paint { mode: Mode::Pattern, colours: colours.clone(), axis: 2, width: 2 }.shade(shade).unwrap();
-        for (climate, _) in CLIMATES {
+        // (in the climates of their own ground: the temperate's seasons keep reeds in the season's leaves, as below)
+        for (climate, _) in CLIMATES.into_iter().filter(|(c, _)| grass_set_of(*c) == 0 || grass_set_of(*c) >= 5) {
             let set = &sets[grass_set_of(climate)];
             for shade in [REED_LEAF, REED_FOOT] {
                 let [r, g, b, _] = of(set, shade);

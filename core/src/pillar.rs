@@ -765,6 +765,11 @@ impl Model {
         Some(Model::laid(Model::column_slabs(order, square, d, axis, z0, z1)?, Vec::new(), 0, 1, axis.x, lay))
     }
 
+    /// The box the form reaches to, low and high corners, in cells.
+    pub fn extent(&self) -> (DVec3, DVec3) {
+        (self.lo, self.hi)
+    }
+
     /// [`Model::column`]'s form alone, with no bricks: to ask where it is
     /// (see `spec::Probe`), without laying it again.
     pub fn column_form(order: Order, square: bool, d: f64, axis: DVec2, z0: i32, z1: i32) -> Option<Model> {

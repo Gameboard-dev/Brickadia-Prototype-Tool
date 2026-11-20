@@ -134,7 +134,10 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
         // (as many as a paint may have: four was the most until a pattern could have eight, and a form in a pattern's eight colours could then be copied and not pasted)
         let colours = colours.filter(|c| c.len() <= crate::paint::MOST_COLOURS).ok_or("a form's colours cannot be read")?;
         let paint = Paint { mode: saved_mode(mode).ok_or("a form's colouring is not one this editor has")?, colours, axis: axis.min(2), width: width.clamp(1, 1000) as i32 };
-        forms.push((read_form(spec)?, paint, place));
+        // (a lawn whose colours and climate were two choices opens as one climate: see `paint::one_climate`)
+        let mut spec = read_form(spec)?;
+        crate::paint::one_climate(&mut spec, &paint);
+        forms.push((spec, paint, place));
     }
     Ok(forms)
 }

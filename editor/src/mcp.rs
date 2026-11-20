@@ -740,6 +740,37 @@ fn degrees_from_grid([x, y, z, w]: [f64; 4]) -> [f64; 3] {
 /// after the form's own settings in the text a saved form is kept in, where
 /// a later line wins, and the whole is read by the parser that reads a
 /// save: there is one reader of settings, and it has its checks already.
+/// A band (a greenhouse, a curved wall) made stained over MCP with its
+/// subject left out starts as the panel starts one: Geometric, Striped,
+/// Along (the user, 2026-11-19; see `brickloft_core::glass::stained_start`).
+/// It was Any, Random, Along, which on a band is built striped along all
+/// the same, but read back as random, unlike the panel's (the user,
+/// 2026-11-20). Only where the glass was not stained before and the
+/// `glass` setting names no subject, its ninth value: a subject or
+/// pattern asked for is kept, and so is a stained band's own.
+fn stained_start(was: Option<&Spec>, spec: &mut Spec, settings: &Map<String, Value>) {
+    let names_subject = settings.get("glass").is_some_and(|value| match value {
+        Value::Array(values) => values.len() > 8,
+        Value::String(text) => text.split(',').count() > 8,
+        _ => false,
+    });
+    let newly = !was.and_then(|was| was.glass).is_some_and(|g| g.stained());
+    if let Some(glass) = spec.glass.filter(|g| g.stained() && newly && !names_subject) {
+        spec.glass = Some(brickloft_core::glass::stained_start(spec, glass));
+    }
+}
+
+/// The River width a landscape's `grass` setting asks for, before it is
+/// clamped: its sixteenth number, given as a line or a list.
+fn river_asked(changes: &Map<String, Value>) -> Option<i32> {
+    let word = match changes.get("grass")? {
+        Value::String(line) => line.split(',').nth(15)?.trim().to_string(),
+        Value::Array(list) => list.get(15).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
+        _ => return None,
+    };
+    word.parse::<f64>().ok().map(|v| v.round() as i32)
+}
+
 fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     if changes.len() > 64 {
         return Err("too many settings at once".into());
@@ -948,6 +979,8 @@ fn workspace(state: &State) -> Value {
                 // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge; and why its ground is not as deep as the brush dug it, see `State::depth_note`)
                 "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
                 "depth_held_because": if index == 0 { state.depth_note() } else { None },
+                // (a plated landscape's River width raised to the narrowest it builds, and why: see `state::plates_river`)
+                "river_set_because": if index == 0 { state.river_note() } else { None },
             })
         })
         .collect();
@@ -1149,6 +1182,13 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if form == crate::state::Menu::Landscape {
                 crate::state::lay_lawn(&mut spec);
             }
+            stained_start(None, &mut spec, settings);
+            // (a Winter landscape's pond frozen, as choosing Winter freezes it in the panel)
+            if form == crate::state::Menu::Landscape && spec.grass.climate == brickloft_core::grass::land::Climate::Winter {
+                spec.grass.frozen = true;
+            }
+            // (a plated landscape's rivers a stud wide at the least, as the panel sets them, and why said back: see `state::plates_river`)
+            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(spec.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -1160,6 +1200,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.add_form_at(spec, place);
             // (a landscape of studded plates on the world's stud grid, as the panel puts it: see `state::on_studs`)
             state.place = state.on_studs(state.place);
+            state.river_note = river;
             if let Some(paint) = paint.or(own) {
                 state.paint = paint;
             }
@@ -1169,15 +1210,18 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let (spec, paint, place) = &mut forms[at];
             let was = spec.clone();
             *spec = changed(spec, settings)?;
+            stained_start(Some(&was), spec, settings);
+            let river = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::state::river_asked(river_asked(settings).unwrap_or(was.grass.river), &spec.grass)).flatten().map(|note| (spec.grass.river, note));
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
             }
             if let Some(colour) = arguments.get("colour") {
                 *paint = recoloured(paint, colour)?;
-            } else if let Some(ground) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
-                // (a landscape's ground in its new climate's colours, as the panel does it)
+            } else if let Some((ground, _)) = (spec.form == brickloft_core::spec::Form::Landscape).then(|| crate::paint::climate_colours(paint, was.grass.climate, spec.grass.climate)).flatten() {
+                // (a landscape's ground in its new climate's colours, and its pond frozen in Winter and thawed out of it, as the panel does it)
                 *paint = ground;
+                spec.grass.frozen = spec.grass.climate == brickloft_core::grass::land::Climate::Winter;
             } else if let Some(own) = crate::state::own_paint(Some(&was), spec, paint) {
                 // (the colours a form takes on becoming what it now is, in one order with `add_form` and the panel)
                 *paint = own;
@@ -1193,6 +1237,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 crate::state::State::soften(&mut forms, lawn, soft);
             }
             state.open(forms);
+            if river.is_some() && at == 0 {
+                state.river_note = river;
+            }
         }
         // One dot of a form, as the mouse moves one: a point the form is
         // drawn through, or a touch of a lawn's brush. The
@@ -1578,10 +1625,10 @@ mod tests {
             apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
             assert_eq!(state.paint.colours, sets[crate::paint::grass_set_of(climate)], "{word}");
         }
-        // colours of the user's own, or another of grass's sets, are kept
-        for chosen in [sets[4].clone(), (0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>()] {
+        // colours of the user's own, or another of grass's sets, are replaced by the new climate's, the user's own said to be (the user, 2026-11-20: one climate list)
+        for (chosen, own) in [(sets[4].clone(), false), ((0..14).map(|n| [n * 15, 80, 40, 255]).collect::<Vec<_>>(), true)] {
             let paint = crate::paint::Paint { colours: chosen, ..state.paint.clone() };
-            assert!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).is_none());
+            assert_eq!(crate::paint::climate_colours(&paint, Climate::Temperate, Climate::Desert).map(|(p, o)| (p.colours, o)), Some((sets[6].clone(), own)));
         }
         // each climate's greens unlike another's, and unlike the leaves of the plants it grows (the second colour of each kind's first set)
         let far = |a: [u8; 4], b: [u8; 4]| (0..3).map(|k| (a[k] as f64 - b[k] as f64).powi(2)).sum::<f64>().sqrt();
@@ -2095,6 +2142,71 @@ mod tests {
         assert_eq!((state.spec.glass, state.paint.mode), (None, Mode::Solid));
     }
 
+    /// The fallbacks of 2026-11-20 over MCP, said as `glass_set_because`
+    /// and set: a ring given glass is filled, and a frame of poles, not
+    /// built yet, is blocks, with the save field still read.
+    /// A curved band given just `stained` over MCP starts as the panel
+    /// starts one, Geometric, Striped, Along; a round window and a band
+    /// whose subject is named keep what they are given.
+    #[test]
+    fn a_band_made_stained_over_mcp_starts_striped_along_its_curve() {
+        use brickloft_core::glass::{Direction, Pattern, Subject};
+        let mut state = State::new();
+        let green = json!({ "form": "arch round", "points": [[-20.5, 0.5, 0.5], [20.5, 0.5, 0.5]], "thick": 4, "depth": 40 });
+        let mut settings = green.clone();
+        settings["glass"] = json!([16, 16, 2, 2, 6, "blocks", 0, "stained"]);
+        apply(&mut state, "add_form", &json!({ "settings": settings }), || 0.0).unwrap();
+        let glass = state.spec.glass.unwrap();
+        assert_eq!((glass.subject, glass.pattern, glass.direction), (Subject::Geometric, Pattern::Striped, Direction::Along));
+        // plain, then made stained by update_form: the same
+        let mut plain = green.clone();
+        plain["glass"] = json!("16");
+        apply(&mut state, "add_form", &json!({ "settings": plain }), || 0.0).unwrap();
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "16,16,2,2,6,blocks,0,stained" } }), || 0.0).unwrap();
+        let glass = state.spec.glass.unwrap();
+        assert_eq!((glass.subject, glass.pattern), (Subject::Geometric, Pattern::Striped));
+        // a subject named is kept
+        let mut named = green;
+        named["glass"] = json!([16, 16, 2, 2, 6, "blocks", 0, "stained", "any"]);
+        apply(&mut state, "add_form", &json!({ "settings": named }), || 0.0).unwrap();
+        assert_eq!(state.spec.glass.map(|g| g.subject), Some(Subject::Any));
+        // a round window is no band, and starts as stained glass does
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained"] } }), || 0.0).unwrap();
+        assert_eq!(state.spec.glass.map(|g| (g.subject, g.pattern)), Some((Subject::Any, Pattern::Random)));
+    }
+
+    /// The user, 2026-11-20: "To make shores and beds have plates, the
+    /// minimum river width may be increased." A River width under the
+    /// narrowest a plated style builds, asked for over MCP, is set to it
+    /// and said why, as `river_set_because`; in Blades it is kept.
+    #[test]
+    fn a_plated_landscapes_river_too_narrow_is_set_to_a_stud_and_says_why() {
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let made = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape" } }), || 0.0).unwrap());
+        let mut line: Vec<String> = made["forms"][0]["settings"]["grass"].as_str().unwrap().split(',').map(str::to_string).collect();
+        // (River width is the sixteenth number of the line, and the style its last word)
+        line[15] = "50".into();
+        let blades = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+        assert_eq!((state.spec.grass.river, blades["forms"][0]["river_set_because"].is_null()), (50, true), "{}", blades["forms"][0]);
+        let last = line.len() - 1;
+        line[last] = "plates".into();
+        let plates = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": line.join(",") } }), || 0.0).unwrap());
+        assert_eq!(state.spec.grass.river, brickloft_core::grass::PLATE_RIVER);
+        assert!(plates["forms"][0]["river_set_because"].as_str().is_some_and(|why| why.contains("50%") && why.contains("150%")), "{}", plates["forms"][0]);
+    }
+
+    #[test]
+    fn a_glazed_ring_and_a_frame_of_poles_fall_back_and_say_why() {
+        let mut state = State::new();
+        let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let ring = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": false, "plane": 1, "glass": [16, 16, 2, 2, 6, "poles"] } }), || 0.0).unwrap());
+        let why = ring["forms"][0]["glass_set_because"].as_str().unwrap_or_default();
+        assert!(why.contains("ring") && why.contains("poles"), "{}", ring["forms"][0]);
+        assert_eq!(ring["forms"][0]["settings"]["fill"].as_str(), Some("true"), "{}", ring["forms"][0]["settings"]);
+        assert!(state.spec.fill && state.spec.glass.is_some_and(|g| g.bars == brickloft_core::glass::Bars::Blocks));
+    }
+
     #[test]
     fn an_arch_is_built_as_hedge_when_asked_and_stays_hedge_through_undo_copy_and_save() {
         use brickloft_core::tree::{Kind, Tree};
@@ -2319,7 +2431,7 @@ mod tests {
     }
 
     /// A landscape added at one point is the lawn the editor starts, four
-    /// dots 144 by 96 round it, and an old strip, a line and a reach, the
+    /// dots 144 by 96 round it (its edge square, as MCP's lawn starts: see `state::lay_lawn`), and an old strip, a line and a reach, the
     /// area it covered. (Read through a save's text before it was laid,
     /// the one point and a form's usual reach were taken for an old strip,
     /// and the lawn was a speck 33 by 17 with 22 dots.)

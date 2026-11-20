@@ -10,16 +10,47 @@
 //! The ground is cut into blocks of a stud, [`STUD`] cells a side, on the
 //! stud grid of the form's own cells (cell multiples of 5 from its origin;
 //! the editor keeps a plated landscape's place on the world's stud grid,
-//! so that its plates line up with any studded brick a player lays). A
-//! block whose 25 cells are all dry grass, bare soil or rock, clear of
-//! water, sand, reeds, streams and falls, is a *plate block*: one column
-//! of the game's studded brick, its top a whole number of plates
-//! ([`PLATE`] cells) up, at the mean of its cells' heights taken down to
-//! the plate under it. Any other block is *margin*, laid cell by cell as
-//! Blades lays it, so the shore, the streams and the falls are what they
-//! were. Plants, reeds, stones and the margin's microbricks stand on the
-//! ground's `top`, which this sets to the plates' surface: a plant on a
-//! plate stands on the plate.
+//! so that its plates line up with any studded brick a player lays). Each
+//! block is one column of the game's studded brick, its top a whole number
+//! of plates ([`PLATE`] cells) up, and is one of these (the user,
+//! 2026-11-20, of the shore, the banks and the beds, which were
+//! microbricks: studded plates on the stud grid, with each water surface
+//! on a whole plate):
+//!
+//! - **Water**, where more than half its cells hold water: its water
+//!   stands at the level most of it stood at, taken down to a whole plate,
+//!   and its column, the bed, is a plate under that at least, at the mean
+//!   of its cells' heights taken down to the plate under it. Mud or sand on
+//!   top, as most of the bed under its water was; water in every cell from
+//!   the bed to the surface. Where a stream runs aslant and two blocks of
+//!   its water meet only at a corner, the block beside both with more water
+//!   in it is water as well, so the water runs on from block to block.
+//! - **Dry ground**: grass, bare soil, rock or sand, by most of its cells
+//!   (sand where more than half are sand, a bed or water's edge; rock where
+//!   a fifth are rock; bare soil where a third are bare), at the mean of
+//!   its cells' heights taken down to the plate under it, and no lower than
+//!   any water beside it, so that the water is held in. The cells of water
+//!   it had are dry, and of its block's ground. A block of dry ground with
+//!   sand, a bank or water in it is the *shore*, which the fringe's blades
+//!   grow on.
+//! - **Margin**, laid cell by cell as Blades lays it, where plates cannot
+//!   stand for the ground: a block the landscape's outline cuts, whose
+//!   cells outside it have no ground, and a block with falling water in it
+//!   (round a stream's fall, the spill's fall at the edge, and a stream's
+//!   step of two cells or more), whose water reaches up to the cell it
+//!   falls from and is no level surface. A block of water beside margin
+//!   lower than its water, or beside no ground, is margin as well, as its
+//!   water was held in before.
+//!
+//! A ground's tables are set to the blocks' (each cell's top to its
+//! block's surface, its water, its flags and its skin to its block's), and
+//! what they were is kept to be put back before the next build. Plants,
+//! reeds, stones and the margin's microbricks stand on the ground's `top`:
+//! a plant on a plate stands on the plate, and a reed or a stone in a
+//! block of water on its bed.
+//!
+//! So that a stream's bed is whole plates, a plated style builds its
+//! streams [`super::PLATE_RIVER`] wide at the least.
 //!
 //! Down in plates and not rounded to the nearest: a ramp laid over a
 //! terrace runs from the level above to its lip a cell over the terrace's
@@ -104,17 +135,43 @@ use crate::special::Piece;
 use crate::studded::{LIP, PLATE, STUD};
 use std::collections::BTreeMap;
 
-/// A cell laid one by one, as Blades lays it: by water, sand, a stream,
-/// a fall, or anywhere a block has such a cell.
+/// A cell laid one by one, as Blades lays it: in a block with falling
+/// water in it, or one the landscape's outline cuts (see the top of this
+/// file).
 pub(super) const MARGIN: u8 = 0;
-/// A cell of a plate block of grass, of bare soil, or of rock.
+/// A cell of a plate block of grass, of bare soil, of rock, or of sand.
 pub(super) const GRASS: u8 = 1;
 pub(super) const SOIL: u8 = 2;
 pub(super) const ROCKS: u8 = 3;
-/// Which of those a cell's kind is, and a mark beside it on a cell under a
-/// ramp, a wedge or an apron, whose top is a slope's (see `Ground::on_piece`).
+pub(super) const SAND_BLOCK: u8 = 4;
+/// A cell of a block of water: a column of plates for its bed, and the
+/// water over it to a whole plate.
+pub(super) const WATER: u8 = 5;
+/// Which of those a cell's kind is; a mark beside it on a cell under a
+/// ramp, a wedge or an apron, whose top is a slope's (see
+/// `Ground::on_piece`); and one on a cell of a dry block by the water, a
+/// block that has sand, a bank or water in it, which the fringe's blades
+/// grow on.
 pub(super) const KIND: u8 = 7;
 pub(super) const PIECE: u8 = 8;
+pub(super) const SHORE: u8 = 16;
+
+/// Whether a block of kind `kind` is dry ground that ramps and a cliff's
+/// crags may be laid on: grass, bare soil or rock, and not sand, water or
+/// the margin.
+fn dry(kind: u8) -> bool {
+    matches!(kind, GRASS | SOIL | ROCKS)
+}
+
+/// What a cell of kind `kind` is as `Place::cliff` has it: 0 for ground
+/// grass grows on (and sand, and a bed), 1 for bare soil, 2 for rock.
+pub(super) fn cliff_of(kind: u8) -> u8 {
+    match kind & KIND {
+        SOIL => 1,
+        ROCKS => 2,
+        _ => 0,
+    }
+}
 
 /// The most studs a ramp is long. Four is the longest the community's
 /// own terrain tool lays the game's ramps (`heightmap2brz --rampify`,
@@ -138,17 +195,20 @@ const MOST_CRAG: i32 = 6 * PLATE;
 const WAYS: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /// The plate style's own tables beside the ground's, all empty in Blades:
-/// for each cell what its block is ([`MARGIN`] to [`ROCKS`]) and the top of
+/// for each cell what its block is ([`MARGIN`] to [`WATER`]) and the top of
 /// its block's column of plates (under any ramp or wedge on it; the cell's
 /// own `top` for a margin cell); the ground's tops as they were before
 /// they were set to the plates' surface, which the next build starts from;
-/// and the ramps, wedges and aprons, as bricks with their parts, in the
-/// order of their first cells.
+/// the cells whose water, flags or skin the blocks changed, as they were,
+/// which are put back before the next build as the tops are (see
+/// `Ground::after`); and the ramps, wedges and aprons, as bricks with their
+/// parts, in the order of their first cells.
 #[derive(Clone, Default)]
 pub(super) struct Plated {
     pub kind: Vec<u8>,
     pub base: Vec<i32>,
     pub raw: Vec<i32>,
+    pub undo: Vec<Spilled>,
     pub pieces: Vec<(CellBrick, u8)>,
 }
 
@@ -198,6 +258,11 @@ impl Blocks {
     /// The level of block `b` if it is a plate block of grass.
     fn grass(&self, b: [i32; 2]) -> Option<i32> {
         self.at(b).filter(|k| self.kind[*k] == GRASS).map(|k| self.level[k])
+    }
+
+    /// The block cell `(x, y)` is in.
+    fn of_cell(&self, x: i32, y: i32) -> Option<usize> {
+        self.at([x.div_euclid(STUD), y.div_euclid(STUD)])
     }
 
     fn free(&self, b: [i32; 2]) -> bool {
@@ -315,34 +380,129 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
     let first = [lo[0].div_euclid(STUD), lo[1].div_euclid(STUD)];
     let last = [(lo[0] + n[0] as i32 - 1).div_euclid(STUD), (lo[1] + n[1] as i32 - 1).div_euclid(STUD)];
     let nb = [(last[0] - first[0] + 1).max(0) as usize, (last[1] - first[1] + 1).max(0) as usize];
-    // A cell a plate may cover: covered, dry, soil and not sand or a bed,
-    // with no stream or fall by it, and two cells or more over any water
-    // beside it, so that a block taken down to its plate stays dry.
+    // What each block is (see the top of this file). A cell a plate could
+    // cover before there were plates of sand and water: covered, dry, soil
+    // and not sand or a bed, with no stream or fall by it, and two cells or
+    // more over any water beside it. A dry block with any other cell is by
+    // the water, a SHORE, which the fringe's blades grow on.
     let plain = |c: usize| g.flags[c] & (COVERED | WET | ROCKY | STREAM) == COVERED && g.skin_of(c) == TRUNK && g.beside(c).is_none_or(|level| raw[c] >= level + 2);
+    // (Falling water: round a stream's fall, which `Waters` marks ROCKY,
+    // the spill's fall, and a stream's step of two cells or more. A
+    // column of falling water reaches up to the cell it falls from, which
+    // a block of water standing at one level cannot be.)
+    let falling = |c: usize| g.flags[c] & WET != 0 && (g.flags[c] & ROCKY != 0 || g.over[c] > g.level[c] + 1);
+    let block_cells = |b: [i32; 2]| (0..STUD).flat_map(move |j| (0..STUD).map(move |i| (b[0] * STUD + i, b[1] * STUD + j)));
+    // the cells beside a block's four sides, outside it
+    let ring = |b: [i32; 2]| (0..STUD).flat_map(move |i| [[b[0] * STUD + i, b[1] * STUD - 1], [b[0] * STUD + i, b[1] * STUD + STUD], [b[0] * STUD - 1, b[1] * STUD + i], [b[0] * STUD + STUD, b[1] * STUD + i]]);
+    let whole = (STUD * STUD) as usize;
     let mut blocks = Blocks { first, n: nb, kind: vec![MARGIN; nb[0] * nb[1]], level: vec![0; nb[0] * nb[1]], claim: vec![0; nb[0] * nb[1]] };
-    for (k, b) in blocks.all().into_iter().enumerate() {
-        let (mut sum, mut rock, mut soil, mut all) = (0i64, 0, 0, true);
-        for (x, y) in (0..STUD).flat_map(|j| (0..STUD).map(move |i| (b[0] * STUD + i, b[1] * STUD + j))) {
-            match g.index(x, y).filter(|c| plain(*c)) {
-                Some(c) => {
-                    sum += raw[c] as i64;
-                    rock += (g.face[c] == 2) as i32;
-                    soil += (g.face[c] == 1) as i32;
-                }
-                None => all = false,
+    let all = blocks.all();
+    // A block the outline cuts, or with falling water in it, is margin;
+    // one more than half of whose cells hold water is water; any other is
+    // dry ground (GRASS until it is known which ground, below).
+    let mut wet = vec![0usize; all.len()];
+    for (k, b) in all.iter().enumerate() {
+        let mut cut = false;
+        for (x, y) in block_cells(*b) {
+            match g.index(x, y).filter(|c| g.flags[*c] & COVERED != 0 && !falling(*c)) {
+                Some(c) => wet[k] += (g.flags[c] & WET != 0) as usize,
+                None => cut = true,
             }
         }
-        if !all {
-            continue;
+        if !cut {
+            blocks.kind[k] = if wet[k] * 2 > whole { WATER } else { GRASS };
         }
-        // (Rock where a fifth of the block is, and bare soil where a third
-        // is bare. A cliff's steep cells are a band along its face, a cell
-        // or two of the blocks they cross, and the column of the block
-        // above the face is what is seen of it: taken by a half or a third,
-        // a face of rock was the brown sides of grass blocks, with grey
-        // only where the face was widest.)
-        blocks.kind[k] = if rock * 5 >= STUD * STUD { ROCKS } else if (rock + soil) * 3 >= STUD * STUD { SOIL } else { GRASS };
-        blocks.level[k] = ((sum as f64 / (STUD * STUD) as f64).floor() as i32).div_euclid(PLATE) * PLATE;
+    }
+    // (Where a stream runs aslant, its blocks of water may meet only at
+    // their corners, which is no way for water to run: of the two blocks
+    // beside both, the one with more water in it is water as well.)
+    let k_of = |i: usize, j: usize| j * nb[0] + i;
+    for j in 0..nb[1].saturating_sub(1) {
+        for i in 0..nb[0].saturating_sub(1) {
+            let q = [k_of(i, j), k_of(i + 1, j), k_of(i, j + 1), k_of(i + 1, j + 1)];
+            for (a, d, b, c) in [(q[0], q[3], q[1], q[2]), (q[1], q[2], q[0], q[3])] {
+                if blocks.kind[a] == WATER && blocks.kind[d] == WATER && blocks.kind[b] != WATER && blocks.kind[c] != WATER {
+                    if let Some(k) = [b, c].into_iter().filter(|k| blocks.kind[*k] == GRASS && wet[*k] > 0).max_by_key(|k| wet[*k]) {
+                        blocks.kind[k] = WATER;
+                    }
+                }
+            }
+        }
+    }
+    // The surface of each block of water: the level most of its water
+    // stands at (the lower of two as common), taken down to a whole plate,
+    // so that the plates beside it, which are that high at least (below),
+    // hold it in. Where the ground beside it is laid cell by cell and is
+    // lower than that, or there is no ground, the block is laid cell by
+    // cell as well, as its water was held in before; and so on, until no
+    // block of water is beside such ground.
+    let mut surface = vec![i32::MIN; all.len()];
+    loop {
+        let mut more = false;
+        for (k, b) in all.iter().enumerate() {
+            if blocks.kind[k] != WATER {
+                continue;
+            }
+            let mut levels: Vec<i32> = block_cells(*b).filter_map(|(x, y)| g.index(x, y)).filter(|c| g.flags[*c] & WET != 0).map(|c| g.level[c]).collect();
+            levels.sort_unstable();
+            let most = levels.chunk_by(|a, b| a == b).max_by_key(|run| (run.len(), std::cmp::Reverse(run[0]))).map_or(i32::MIN, |run| run[0]);
+            let w = most.div_euclid(PLATE) * PLATE;
+            let leaks = ring(*b).any(|[x, y]| match g.index(x, y).filter(|c| g.flags[*c] & COVERED != 0) {
+                None => true,
+                Some(c) => blocks.of_cell(x, y).is_none_or(|n| blocks.kind[n] == MARGIN) && g.flags[c] & WET == 0 && raw[c] < w,
+            });
+            if leaks {
+                blocks.kind[k] = MARGIN;
+                more = true;
+            } else {
+                surface[k] = w;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    // (a level taken up to a whole plate)
+    let up = |level: i32| -(-level).div_euclid(PLATE) * PLATE;
+    let mut by_water = vec![false; all.len()];
+    for (k, b) in all.iter().enumerate() {
+        let (mut sum, mut rock, mut soil, mut sand) = (0i64, 0, 0, 0);
+        for (x, y) in block_cells(*b) {
+            let Some(c) = g.index(x, y) else { continue };
+            sum += raw[c] as i64;
+            rock += (g.face[c] == 2 || g.flags[c] & ROCKY != 0) as i32;
+            soil += (g.face[c] == 1) as i32;
+            sand += (g.flags[c] & WET != 0 || matches!(g.skin_of(c), SAND | BED)) as i32;
+            by_water[k] |= !plain(c);
+        }
+        let mean = ((sum as f64 / whole as f64).floor() as i32).div_euclid(PLATE) * PLATE;
+        match blocks.kind[k] {
+            // A block of water: its bed a plate under its surface at least.
+            WATER => blocks.level[k] = mean.min(surface[k] - PLATE),
+            // Dry ground, of sand where more than half of it is sand, the
+            // water's edge or a bed, and otherwise as the plates were
+            // before: rock where a fifth of the block is, and bare soil
+            // where a third is bare. (A cliff's steep cells are a band
+            // along its face, a cell or two of the blocks they cross, and
+            // the column of the block above the face is what is seen of
+            // it: taken by a half or a third, a face of rock was the brown
+            // sides of grass blocks, with grey only where the face was
+            // widest.) Its level no lower than any water beside it, a
+            // block's or a cell's laid cell by cell.
+            GRASS => {
+                let held = ring(*b).filter_map(|[x, y]| {
+                    let (c, n) = (g.index(x, y)?, blocks.of_cell(x, y)?);
+                    match blocks.kind[n] {
+                        WATER => Some(surface[n]),
+                        MARGIN if g.flags[c] & WET != 0 => Some(up(g.level[c])),
+                        _ => None,
+                    }
+                });
+                blocks.level[k] = held.fold(mean, i32::max);
+                blocks.kind[k] = if sand as usize * 2 > whole { SAND_BLOCK } else if rock * 5 >= STUD * STUD { ROCKS } else if (rock + soil) * 3 >= STUD * STUD { SOIL } else { GRASS };
+            }
+            _ => {}
+        }
     }
     let step = |a: [i32; 2], way: usize, j: i32| [a[0] + WAYS[way][0] * j, a[1] + WAYS[way][1] * j];
     // Each ramp that could run down from each block, each way: how many
@@ -383,14 +543,38 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
     let mut base = raw.clone();
     let mut top = raw.clone();
     let mut kind = vec![MARGIN; cells];
-    for b in blocks.all() {
-        let k = blocks.at(b).unwrap();
+    // and each cell's water, flags and skin as its block makes them: (cell, level, over, flags, skin)
+    let mut made: Vec<(usize, i32, i32, u8, u8)> = Vec::new();
+    for (k, b) in all.iter().enumerate() {
         if blocks.kind[k] == MARGIN {
             continue;
         }
-        for (x, y) in (0..STUD).flat_map(|j| (0..STUD).map(move |i| (b[0] * STUD + i, b[1] * STUD + j))) {
-            let c = g.index(x, y).unwrap();
-            (kind[c], base[c], top[c]) = (blocks.kind[k], blocks.level[k], blocks.level[k]);
+        let own: Vec<usize> = block_cells(*b).map(|(x, y)| g.index(x, y).unwrap()).collect();
+        if blocks.kind[k] == WATER {
+            // Water from its bed to its surface in every cell: a bed of mud
+            // where most of its water was over mud, and of sand where over
+            // sand; a stream's where most of it was a stream's.
+            let w = surface[k];
+            let had = || own.iter().copied().filter(|c| g.flags[*c] & WET != 0);
+            let skin = if had().filter(|c| g.skin[*c] == BED).count() * 2 > wet[k] { BED } else { SAND };
+            let stream = if had().filter(|c| g.flags[*c] & STREAM != 0).count() * 2 > wet[k] { STREAM } else { 0 };
+            for &c in &own {
+                let foams = if g.flags[c] & WET != 0 { g.flags[c] & FOAMS } else { 0 };
+                made.push((c, w, w, (g.flags[c] & !(DRAIN | ROCKY | REED | STREAM | FOAMS)) | WET | POOL | stream | foams, skin));
+                (kind[c], base[c], top[c]) = (WATER, blocks.level[k], blocks.level[k]);
+            }
+            continue;
+        }
+        // Dry ground: no water in it; sand all through a block of sand and
+        // soil under any other; and by the water, the water's level taken
+        // down to a whole plate, as the water beside it is.
+        let mark = if by_water[k] { SHORE } else { 0 };
+        for &c in &own {
+            let level = if by_water[k] { g.level[c].div_euclid(PLATE) * PLATE } else { g.level[c] };
+            let over = if by_water[k] { level } else { g.over[c] };
+            let skin = if blocks.kind[k] == SAND_BLOCK { SAND } else if matches!(g.skin[c], SAND | BED) { TRUNK } else { g.skin[c] };
+            made.push((c, level, over, g.flags[c] & !(WET | FOAMS), skin));
+            (kind[c], base[c], top[c]) = (blocks.kind[k] | mark, blocks.level[k], blocks.level[k]);
         }
     }
     // Set the column and the surface over the cells of the blocks from `a`
@@ -533,10 +717,10 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
     // under it is: the steep cells of a face are a band a cell or two wide,
     // and fall in either.
     for a in blocks.all() {
-        let Some(ka) = blocks.at(a).filter(|k| blocks.kind[*k] != MARGIN) else { continue };
+        let Some(ka) = blocks.at(a).filter(|k| dry(blocks.kind[*k])) else { continue };
         for way in 0..4 {
             let b = step(a, way, 1);
-            let Some(kb) = blocks.at(b).filter(|k| blocks.kind[*k] != MARGIN && blocks.claim[*k] == 0) else { continue };
+            let Some(kb) = blocks.at(b).filter(|k| dry(blocks.kind[*k]) && blocks.claim[*k] == 0) else { continue };
             if blocks.claim[ka] != 0 {
                 break;
             }
@@ -551,7 +735,7 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
                 let high = if throw(1) < 0.35 && up - PLATE - down >= 2 * PLATE { up - PLATE } else { up };
                 let foot = down.max(high - MOST_CRAG);
                 let c = step(a, way, 2);
-                let long = if throw(2) < 0.4 && blocks.at(c).is_some_and(|k| blocks.kind[k] != MARGIN && blocks.claim[k] == 0 && blocks.level[k] == down) { 3 } else { 2 };
+                let long = if throw(2) < 0.4 && blocks.at(c).is_some_and(|k| dry(blocks.kind[k]) && blocks.claim[k] == 0 && blocks.level[k] == down) { 3 } else { 2 };
                 let end = step(a, way, long - 1);
                 for j in 0..long {
                     let k = blocks.at(step(a, way, j)).unwrap();
@@ -624,7 +808,15 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
     }
     // (in the order of their first cells, by row and then column, as `Plated::within` needs)
     pieces.sort_by_key(|(b, _)| (b.min[1], b.min[0], b.min[2]));
-    g.plated = Plated { kind, base, raw, pieces };
+    // (the cells the blocks changed, with what they were, put back before the next build)
+    let mut undo = Vec::new();
+    for (c, level, over, flags, skin) in made {
+        if (g.level[c], g.over[c], g.flags[c], g.skin[c]) != (level, over, flags, skin) {
+            undo.push(Spilled { c: c as u32, top: raw[c], level: g.level[c], over: g.over[c], flags: g.flags[c], skin: g.skin[c] });
+            (g.level[c], g.over[c], g.flags[c], g.skin[c]) = (level, over, flags, skin);
+        }
+    }
+    g.plated = Plated { kind, base, raw, undo, pieces };
     g.top = top;
 }
 
@@ -753,6 +945,11 @@ impl Rule<'_> {
                         GRASS => TRUNK,
                         // bare soil in beds two plates thick, of its own tone and a darker
                         SOIL => if hash(z.div_euclid(2 * PLATE), 0, 41, self.seed) < 0.45 { CLIFF } else { TRUNK },
+                        // (sand, and a bed of mud or sand under water, on soil, or on rock beside rock)
+                        SAND_BLOCK if z >= top - PLATE => SAND,
+                        WATER if z >= top - PLATE => g.skin[c],
+                        SAND_BLOCK | WATER if by_rock => grey(z, self.seed),
+                        SAND_BLOCK | WATER => TRUNK,
                         _ if z >= top - PLATE => LEDGE,
                         _ => grey(z, self.seed),
                     };

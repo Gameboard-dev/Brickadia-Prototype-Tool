@@ -1,7 +1,7 @@
 //! The side panel: every setting of the form that is not a handle in the view.
 
 use crate::paint::{Mode, MODES};
-use crate::state::{Cut, Lock, Menu, State, ARCHES, SPLINES};
+use crate::state::{Cut, Lock, Menu, State, Texture, ARCHES, SPLINES};
 use three_d::egui::{self, Color32, ComboBox, Slider, Ui};
 
 
@@ -581,6 +581,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         let unblended = state.unblended();
         // (whether this arch may stand on legs, asked of the form as it is built: see `brickloft_core::spec::legs_refused`)
         let legs_refused = (state.form == Menu::Arch).then(|| brickloft_core::spec::legs_refused(&state.full_spec())).flatten();
+        // (and whether it may stand on columns: a filled arch of brick may not, a window may; see `brickloft_core::spec::no_columns`)
+        let no_columns = (state.form == Menu::Arch).then(|| brickloft_core::spec::no_columns(&state.full_spec())).flatten();
         let fallback = state.fallback_note().map(str::to_string);
         let s = &mut state.spec;
         let is_curve = state.form.curve();
@@ -616,7 +618,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                         s.rise = None;
                     }
                 }
-                arch_legs(ui, s, legs_refused, fallback.as_deref());
+                arch_legs(ui, s, legs_refused, no_columns, fallback.as_deref());
             }
             Menu::Arch => {
                 if s.points.len() == 3 {
@@ -923,7 +925,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if state.spec.mosaic.is_some() && state.spec.grain == 0 {
             // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
             ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
-        } else if brickloft_core::glass::glazed(&state.spec) {
+        } else if brickloft_core::glass::glazed(&state.full_spec()) {
             // (nor is glass, at any brick size: see `brickloft_core::glass`)
             ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
         } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
@@ -1108,12 +1110,22 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         ui.set_width(ui.available_width());
         // (why the glass was set to what is built, where it could not be built as chosen, and what a stained form is drawn in: asked before the spec is borrowed)
         let glass_note = state.glass_note().map(str::to_string);
-        let subject_used = brickloft_core::glass::subject_used(&state.spec);
-        let pictures = brickloft_core::glass::takes_pictures(&state.spec);
-        let pictures_room = brickloft_core::glass::picture_fits(&state.spec);
+        // Asked of the form as it is built, and not of `state.spec`, whose
+        // form is never set: it is the arch every spec starts as, and the
+        // form built is put in by `State::full_spec`. Asked of that arch, a
+        // filled circle had no face and a glass box was no box, so neither
+        // was offered a Subject (the user, 2026-11-20), and a dome's corners
+        // and a box's floor were never told either. One spec cloned a
+        // frame, where the core asked of the editor's spec would need the
+        // editor's menu.
+        let as_built = state.full_spec();
+        let subject_used = brickloft_core::glass::subject_used(&as_built);
+        let pictures = brickloft_core::glass::takes_pictures(&as_built);
+        let pictures_room = brickloft_core::glass::picture_fits(&as_built);
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
-        let band = brickloft_core::glass::band(&state.spec);
-        let pattern_used = brickloft_core::glass::pattern_used(&state.spec);
+        let band = brickloft_core::glass::band(&as_built);
+        let pattern_used = brickloft_core::glass::pattern_used(&as_built);
+        let built_as = as_built.form;
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
     // One pattern in place of solid brick, or none: see
@@ -1169,70 +1181,20 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = &glass_note {
         told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("glass_subject"));
     }
-    if walls && choice != before {
-        // a maze's walls: hedge or not, and a pattern or none; and their colours with them, as a tree's kind brings its own
-        s.maze.hedge = choice == hedge;
-        s.stones = None;
-        s.mosaic = (choice >= 2 && choice != hedge).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: 50, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
-        // (a hedge is thicker than a wall need be, and no thinner than a hedge can be; and it is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
-        if s.maze.hedge {
-            s.thick = s.thick.max(brickloft_core::maze::USUAL_HEDGE);
-            s.tree = brickloft_core::tree::Tree { seed: s.tree.seed, ..brickloft_core::tree::Tree::of(brickloft_core::tree::Kind::Hedge) };
-        }
-        let own = state.paint.mode == Mode::Pattern && !sets(before).iter().any(|set| state.paint.colours == *set);
-        if !own {
-            (state.paint.mode, state.paint.colours) = (Mode::Pattern, sets(choice)[0].clone());
-        }
-    } else if choice != before {
-        // An arch built as hedge: no thinner or less deep than a hedge can
-        // be, and grown as the Plant form's hedge starts out, as a maze's
-        // is. (The solid is thickened to that when it is built in any
-        // case; the sliders are moved so that they say what is built.)
-        s.hedge = choice == hedge;
-        // Glass, as it starts out. Its frame is the form's wall and its
-        // panes a sheet at the middle of it, so a wall no thicker than the
-        // pane leaves the frame flush with the glass: the slider is moved
-        // up to the least that stands the frame proud on both faces (4 on
-        // a sphere or an arch, whose panes are 2 thick; 3 on a box's, which
-        // are 1; and a circle's depth to 3, its pane being 1 of them, which
-        // is also the least a round window is built at).
-        s.glass = (choice == glassy).then_some(brickloft_core::glass::Glass::USUAL);
-        if s.glass.is_some() {
-            match state.form {
-                Menu::Cube => s.thick = s.thick.max(3.0),
-                Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_WINDOW),
-                _ => s.thick = s.thick.max(4.0),
-            }
-        }
-        if s.hedge {
-            let (thick, deep) = brickloft_core::spec::hedge_size(s);
-            (s.thick, s.depth) = (thick, deep as i32);
-            s.tree = brickloft_core::tree::Tree { seed: s.tree.seed, ..brickloft_core::tree::Tree::of(brickloft_core::tree::Kind::Hedge) };
-        }
-        s.stones = (choice == 1).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
-        // (`then` and not `then_some`, which works its value out whether or not it is wanted: with the stepping stones chosen that was 1 - 2, and the editor stopped)
-        // (cobbles start uneven: all alike, they are a grid of squares)
-        s.mosaic = (choice >= 2 && choice != hedge && choice != glassy).then(|| brickloft_core::pattern::Mosaic { style: choice - 2, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger: -1, upright: false, uneven: if named(choice) == "cobblestone" { [60, 60] } else { [0; 2] } });
-        // A pattern is its colours, and each has colours of its
-        // own to start in (a rug's reds and golds, a floor of
-        // planks' browns). They are brought in with the pattern
-        // unless the player has colours of their own for one:
-        // the pattern's colouring already chosen, in colours
-        // that are none of the last pattern's sets.
-        let own = state.paint.mode == Mode::Pattern && !crate::paint::palettes(named(before)).iter().any(|set| state.paint.colours == *set);
-        if choice != 0 && !own {
-            (state.paint.mode, state.paint.colours) = (Mode::Pattern, crate::paint::palette(named(choice)).to_vec());
-        }
-        // Back to none, the form goes back to the plain colouring it had
-        // before any texture, unless the colours are the player's own. It
-        // kept the texture's colouring, which with no texture to colour by
-        // paints every brick the texture's first colour (a brick wall's
-        // mortar, a rug's ground): the form looked as if the texture had
-        // been half taken off.
-        if choice == 0 && !own && state.paint.mode == Mode::Pattern {
-            state.paint = crate::paint::Paint::default();
-        }
+    // The form takes the new texture, after going back to how it was
+    // before the one it leaves, and the new texture's colours: see
+    // `State::set_texture`, which MCP's choice of colours goes by too.
+    if choice != before {
+        let to = match choice {
+            0 => Texture::None,
+            1 => Texture::Stones,
+            n if n == hedge => Texture::Hedge,
+            n if n == glassy => Texture::Glass,
+            n => Texture::Mosaic(n - 2),
+        };
+        state.set_texture(to);
     }
+    let s = &mut state.spec;
     // another pattern, in the next of its sets of colours
     let mut another = None;
     if (walls && s.maze.hedge) || (arch && s.hedge) {
@@ -1256,14 +1218,16 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         }
     }
     // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
-    let used = brickloft_core::glass::corners_used(s);
+    // (asked of the form as built, as above, and as it is after this frame's choice: the spec edited, given the form it is built as)
+    let now = brickloft_core::spec::Spec { form: built_as, tube: s.tube && state.form != Menu::Cube, ..s.clone() };
+    let used = brickloft_core::glass::corners_used(&now);
     // (a box glazed as one window is at least 3 through, as a round window is deep, and so is each wall of a glass box: said where its sizes ask for less, since it is built so)
-    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(s);
+    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(&now);
     // (whether the box is a glass box, which has a floor to make solid, or one window, which has none)
-    let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(s);
+    let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(&now);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
-        use brickloft_core::glass::{Bars, Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
+        use brickloft_core::glass::{Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
         if held {
             let what = if boxed { "A glazed wall" } else { "A window" };
             told(ui.label(format!("{what} is at least {LEAST_WINDOW} thick.")), help("glass_window_depth"));
@@ -1410,18 +1374,11 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 ui.label(format!("{used} corners at this size."));
             }
         }
-        // How the frame is built. Blocks before Poles: alphabetical, which is also the order they were made in.
-        let named = |bars: Bars| if bars == Bars::Poles { "Poles" } else { "Blocks" };
-        helped(ui, help("glass_frame"), |ui| {
-            ComboBox::from_label("Frame").selected_text(named(glass.bars)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut glass.bars, Bars::Blocks, named(Bars::Blocks));
-                ui.selectable_value(&mut glass.bars, Bars::Poles, named(Bars::Poles));
-            })
-            .response
-        });
-        if glass.bars == Bars::Poles {
-            ui.label("Poles are not built yet: the frame is laid as blocks.");
-        }
+        // (How the frame is built: Blocks, the one way that is built. The
+        // Frame list offered Poles as well, which were built as blocks; it
+        // is gone until poles are built (the user, 2026-11-20), since a list
+        // of one choice chooses nothing. A save or MCP asking for poles is
+        // set to blocks with a note: see `brickloft_core::glass::settle`.)
         // (How see-through the panes are is the alpha of their colour, the
         // second, below; the Transparency slider that was here is gone, as
         // the user asked when colours were given an alpha, 2026-11-18.)
@@ -1519,8 +1476,12 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
 /// the plinth and the column. Their length is not a setting: they always
 /// reach the floor the view draws, which the editor keeps them at (see
 /// `State::full_spec`). A hedge takes no plinth, impost or column, and a
-/// filled arch, a wall or a window, stands on piers.
-fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, fallback: Option<&str>) {
+/// filled arch of brick, a wall, stands on piers; a window, a filled arch
+/// of glass, stands on columns as an open arch does (the user,
+/// 2026-11-20). Where columns are not offered, a line says why in the
+/// Column list's place (`no_columns`): the list went without a word on a
+/// filled arch, and the user thought it lost.
+fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, no_columns: Option<&'static str>, fallback: Option<&str>) {
     use brickloft_core::pillar::{Order, ORDERS};
     use brickloft_core::spec::{Legs, MOST_PLINTH};
     let mut on = s.legs.is_some();
@@ -1533,13 +1494,24 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
         s.legs = on.then(Legs::default);
     }
     let hedge = s.hedge;
-    let fill = s.fill;
+    // (a tube's legs are tubes: no plinth, impost or column, said in their place; see `brickloft_core::spec::tube_parts`)
+    let tube = brickloft_core::spec::tube_parts(s);
     let Some(legs) = &mut s.legs else { return };
     // Dragging a foot's dot moves that foot alone, so the arch tilts and its
     // legs are refused; the user lost time this way (2026-11-18), so say
     // under the tick how to lift the whole arch.
     ui.label(egui::RichText::new("Move up by selecting the arch itself, not the control points, to reveal pillars").small().weak());
     if hedge {
+        if let Some(why) = no_columns {
+            told(ui.label(why), help("arch_column"));
+        }
+        return;
+    }
+    if let Some(why) = tube {
+        told(ui.label(why), help("arch_legs"));
+        if let Some(note) = fallback {
+            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_legs"));
+        }
         return;
     }
     helped(ui, help("arch_impost"), |ui| ui.checkbox(&mut legs.impost, "Impost (a ledge where it springs)"));
@@ -1551,7 +1523,11 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
         // (from 2: a plinth needs two cells of height to show, architecture.md §2.5)
         helped(ui, help("arch_plinth_height"), |ui| ui.add(Slider::new(&mut legs.plinth, 2..=MOST_PLINTH).logarithmic(true).text("Plinth height")));
     }
-    if fill {
+    if let Some(why) = no_columns {
+        told(ui.label(why), help("arch_column"));
+        if let Some(note) = fallback {
+            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_column"));
+        }
         return;
     }
     let titled = |order: Option<Order>| order.map_or("None (a plain pier)", order_title);
@@ -2300,12 +2276,9 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = state.studs_note() {
         told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_style"));
     }
-    let (sets, names) = (crate::paint::palettes("grass"), crate::paint::tree_palette_names("grass"));
-    if let Some(n) = named_sets(ui, &mut state.paint, &sets, names, help("tree_colours")) {
-        // (the Winter set freezes its pond, and any other thaws it: the setting, not the colours, is what the game is told)
-        state.spec.grass.frozen = names[n] == "Winter";
-        state.scene += 1;
-    }
+    // (No list of the ground's colour sets: the Climate list sets them,
+    // further down, with the plants, as the user asked, 2026-11-20. The
+    // colours are still changed by hand in the palette.)
     // (why the ground is not as deep as the brush dug it, said under Max depth: see `State::depth_note`)
     let held = state.depth_note();
     let s = &mut state.spec;
@@ -2379,12 +2352,10 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         })
     });
     if climate != was {
-        // (its ground in the climate's colours at once, unless the user chose others: see `paint::climate_colours`)
-        if let Some(paint) = crate::paint::climate_colours(&state.paint, was, climate) {
-            state.paint = paint;
-        }
-        state.spec.grass.climate = climate;
-        state.scene += 1;
+        state.set_climate(climate);
+    }
+    if let Some((_, note)) = state.climate_note.as_ref().filter(|(said, _)| *said == state.spec.grass.climate) {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_climate"));
     }
     let g = &mut state.spec.grass;
     helped(ui, help("grass_foliage"), |ui| ui.add(Slider::new(&mut g.foliage, 0..=100).suffix("%").text("Trees")));
@@ -2395,6 +2366,14 @@ fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     let g = &mut state.spec.grass;
     let (least, most, _) = brickloft_core::grass::RIVER;
     helped(ui, help("grass_river"), |ui| ui.add(Slider::new(&mut g.river, least..=most).suffix("%").text("River width")));
+    // (a plated style's rivers a stud wide at the least: a narrower width asked for is set to it, and why is said under the slider)
+    if let Some(note) = crate::state::plates_river(g) {
+        state.river_note = Some((state.spec.grass.river, note));
+    }
+    if let Some(note) = state.river_note().map(str::to_string) {
+        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("grass_river"));
+    }
+    let g = &mut state.spec.grass;
     helped(ui, help("grass_pond"), |ui| ui.add(Slider::new(&mut g.pond, least..=most).suffix("%").text("Pond size")));
     // (the user, 2026-11-19: one tick for every plant the landscape sets, apart from each Plant form's own; the plants already set follow it)
     if helped(ui, help("grass_soft"), |ui| ui.checkbox(&mut g.soft, "Leaves can be walked through in the game")).changed() {
@@ -3094,6 +3073,105 @@ mod tests {
         assert_eq!(state.handle_limit(), 3000.0);
         state.max_size = brickloft_core::spec::MAX_SPAN;
         assert_eq!(state.handle_limit(), brickloft_core::spec::MAX_SPAN / 2.0);
+    }
+
+    /// Every piece of text the panel drew in a frame, one string.
+    fn drawn_text(output: &egui::FullOutput) -> String {
+        fn of(shape: &egui::Shape, into: &mut String) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    into.push_str(text.galley.text());
+                    into.push('\n');
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| of(s, into)),
+                _ => {}
+            }
+        }
+        let mut into = String::new();
+        output.shapes.iter().for_each(|clipped| of(&clipped.shape, &mut into));
+        into
+    }
+
+    /// The panel drawn for a few frames with no window, and what it said in the last.
+    #[allow(deprecated)]
+    fn panel_text(state: &mut State) -> String {
+        let context = egui::Context::default();
+        let mut said = String::new();
+        for _ in 0..3 {
+            state.refresh(|| 0.0);
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 20000.0))), ..Default::default() };
+            let output = context.run(input, |context| {
+                egui::SidePanel::left("panel").show(context, |ui| {
+                    show(ui, state);
+                });
+            });
+            said = drawn_text(&output);
+        }
+        said
+    }
+
+    /// The user, 2026-11-20: "The filled circle needs to support 'Subject'
+    /// for Stained Glass. The Cube should also support it." The core
+    /// offered it there, but the panel asked the core of the spec it edits,
+    /// whose form is never set (it is the arch every spec starts as; the
+    /// form built is put in by `State::full_spec`): to the core a filled
+    /// circle was a filled arch of one point, with no face, and a glass box
+    /// an arch, with none either.
+    #[test]
+    fn the_panel_offers_a_subject_on_a_stained_filled_circle_and_a_glass_box() {
+        use brickloft_core::glass::{Glass, Kind};
+        let mut circle = State::new();
+        circle.form = Menu::Circle;
+        circle.preset();
+        (circle.spec.radius, circle.spec.depth, circle.spec.fill) = (16.0, 3, true);
+        circle.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+        let said = panel_text(&mut circle);
+        assert!(said.contains("Subject"), "no Subject on a filled circle:\n{said}");
+        let mut cube = State::new();
+        cube.form = Menu::Cube;
+        cube.preset();
+        cube.spec.radius = 16.5;
+        cube.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+        let said = panel_text(&mut cube);
+        assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
+        // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
+        assert!(brickloft_core::glass::glass_box(&cube.full_spec()));
+    }
+
+    /// A tube arch takes legs (the user, 2026-11-20: "It can still apply,
+    /// with straight round tubes to the ground"), and says in place of the
+    /// plinth, impost and column that its legs are tubes.
+    #[test]
+    fn a_tube_arch_offers_legs_and_says_its_legs_are_tubes() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        state.spec.tube = true;
+        state.spec.legs = Some(brickloft_core::spec::Legs::default());
+        let said = panel_text(&mut state);
+        assert!(said.contains("legs are tubes") && !said.contains("Plinth") && !said.contains("Impost"), "{said}");
+        assert_eq!(brickloft_core::spec::legs_refused(&state.full_spec()), None);
+    }
+
+    /// The user, 2026-11-20: "I'm not seeing any pillar type options for
+    /// the Arch anymore? The dropdown has disappeared." A filled arch of
+    /// brick has no columns, and the list went without a word: it says why
+    /// in its place now. A window, a filled arch of glass, has the list.
+    #[test]
+    fn a_filled_arch_says_why_it_has_no_columns_and_a_window_offers_them() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        (state.spec.thick, state.spec.depth, state.spec.fill) = (8.0, 8, true);
+        state.spec.legs = Some(brickloft_core::spec::Legs::default());
+        let said = panel_text(&mut state);
+        assert!(said.contains("untick Fill") && !said.contains("Column
+"), "a filled arch:
+{said}");
+        state.set_texture(Texture::Glass);
+        let said = panel_text(&mut state);
+        assert!(said.contains("Column") && !said.contains("untick Fill"), "a window:
+{said}");
     }
 
     use std::collections::{BTreeMap, BTreeSet};

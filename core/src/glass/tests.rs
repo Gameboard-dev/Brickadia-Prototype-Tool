@@ -996,7 +996,7 @@ fn a_greenhouse_changes_colour_less_round_its_curve_than_along_its_depth() {
 #[test]
 fn a_picture_where_none_can_be_drawn_falls_back_and_says_why() {
     let small = stained(Spec { radius: 8.0, ..rose() }, Subject::Floral);
-    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve"), ("ring", stained(Spec { fill: false, thick: 6.0, ..rose() }, Subject::Floral), "ring")] {
+    for (name, spec, says) in [("small round window", small, "at least 24"), ("dome", stained(dome(6), Subject::Floral), "geodesic"), ("greenhouse", stained(greenhouse(), Subject::Floral), "curve")] {
         let mut settled = spec.clone();
         let note = settle(&mut settled).unwrap_or_else(|| panic!("{name}: nothing said"));
         assert!(note.contains(says) && note.contains("Geometric"), "{name}: {note}");
@@ -1180,48 +1180,62 @@ fn a_stained_forms_ramps_are_the_plain_forms() {
     }
 }
 
-/// Shape first, exactly: a stained greenhouse whose lead lies where a plain
-/// one's bars do (pieces 8 wide and 24 long round the curve, lead 2,
-/// against panes 8 by 24 and bars 2) is the plain greenhouse brick for
-/// brick, the same places, sizes and shapes in the same order; only the
-/// colours differ. It failed while a stained form's ramps were stretched
-/// only over cells of one colour: there a long ramp crossing a colour's
-/// edge was cut into one-cell steps.
+/// Shape first, on any band and on columns: a stained greenhouse has the
+/// plain greenhouse's frame, every cell of the plain one's frame frame and
+/// shaped as it is in plain glass, and every cell the two kinds share as
+/// glass shaped alike; and the stained kind's lead lies about the pane,
+/// not in the wall. So on bands 4, 6 and 12 thick, and on piers and
+/// columns of every order.
+///
+/// The lead was a rib or a purlin of the whole wall a piece apart, and a
+/// thick band stood each strip of glass at the bottom of a slot as deep as
+/// the frame is proud of the pane, hidden by the slot's walls at any slant
+/// but straight down them (the user, 2026-11-20: a greenhouse made thick
+/// enough for columns, stained, had its glass seen "at the midpoint
+/// depth"). Each kind of stained greenhouse is tried: random pieces, and
+/// stripes along and across its curve.
 #[test]
-fn a_stained_greenhouse_is_the_plain_one_brick_for_brick() {
-    for (half, thick) in [(20.5, 4.0), (30.5, 6.0)] {
-        let spec = Spec { points: vec![DVec3::new(-half, 0.5, 0.5), DVec3::new(half, 0.5, 0.5)], thick, ..greenhouse() };
-        let plain = glazed(Spec { glass: Some(Glass { width: 8, height: 8 * stained::ALONG_CURVE, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
-        let coloured = glazed(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec });
-        let sorted = |built: &Built| {
-            let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
-            all.sort();
-            all
-        };
-        let (a, b) = (sorted(&plain), sorted(&coloured));
-        let missing = a.iter().filter(|x| b.binary_search(x).is_err()).count();
-        assert_eq!(a, b, "half {half}, thick {thick}: {missing} of the plain greenhouse's {} bricks are not in the stained one", a.len());
-        assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+fn a_stained_greenhouse_is_the_plain_ones_frame_on_any_band_and_on_columns() {
+    use crate::pillar::ORDERS;
+    // (no legs; and on legs, plain piers and each order of column)
+    let columns = std::iter::once(None).chain(ORDERS.iter().map(|o| Some(o.0))).map(Some);
+    let mut tried = 0;
+    for (thick, depth, column) in [(4.0, 60, None), (6.0, 60, None), (12.0, 60, None), (12.0, 90, None)].into_iter().chain(columns.map(|c| (12.0, 90, c))) {
+        let legs = column.map(|column| crate::spec::Legs { ground: 0.0, column, ..crate::spec::Legs::default() });
+        let spec = Spec { points: vec![DVec3::new(-20.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], thick, depth, legs, ..greenhouse() };
+        let plain = laid(&spec);
+        for glass in [stained(spec.clone(), Subject::Geometric), striped(stained(spec.clone(), Subject::Geometric), Direction::Along), striped(stained(spec.clone(), Subject::Geometric), Direction::Across)] {
+            let name = format!("{thick} thick, {depth} deep, on {column:?}, {:?}", glass.glass.map(|g| g.direction));
+            let coloured = laid(&glass);
+            assert_eq!((plain.min, plain.n), (coloured.min, coloured.n), "{name}: another box");
+            let mut colours = HashSet::new();
+            let [nx, ny, _] = plain.n;
+            for i in 0..plain.shape.len() {
+                let (a, b, frame_a, frame_b) = (plain.shape[i], coloured.shape[i], plain.part[i] == FRAME, coloured.part[i] == FRAME);
+                if a != 0 && frame_a {
+                    assert_eq!((b, frame_b), (a, true), "{name}: cell {i} of the plain frame is not the stained one's");
+                }
+                if a != 0 && b != 0 && !frame_a && !frame_b {
+                    assert_eq!(a, b, "{name}: cell {i}, glass in both, is shaped otherwise");
+                }
+                if b != 0 && !frame_b {
+                    colours.insert(coloured.part[i]);
+                }
+                // (the lead: in the roof, over the springing, no further from the band's middle than the pane's half and a cell, and the half cell a fitted face may reach)
+                let c = [i % nx, i / nx % ny, i / (nx * ny)].map(|v| v as i32);
+                let at = DVec2::new((plain.min[0] + c[0]) as f64 + 0.5, (plain.min[2] + c[2]) as f64 + 0.5);
+                if b != 0 && frame_b && !(a != 0 && frame_a) && at.y > 31.0 {
+                    let off = (at.distance(DVec2::new(0.0, 30.5)) - 20.5).abs();
+                    assert!(off <= CURVED_PANE / 2.0 + LEAD_PROUD + 1.0, "{name}: lead at {at:?} stands {off:.2} off the band's middle");
+                }
+            }
+            assert!(colours.len() >= 3, "{name}: {colours:?}");
+            tried += 1;
+        }
+        // and built whole, on its legs, every cell one brick's
+        parts(&glazed(stained(spec, Subject::Geometric)));
     }
-}
-
-/// Stripes across a greenhouse's curve leave its bricks as a plain one's
-/// with its bars in the same places: lead a piece apart round the curve,
-/// and along the depth only at its two ends, is plain glass with panes a
-/// piece tall and wider than the depth, brick for brick; only the colours
-/// differ, and each stripe is one colour, never the colour of the next.
-#[test]
-fn a_greenhouse_striped_across_is_the_plain_one_brick_for_brick() {
-    let spec = greenhouse();
-    let plain = glazed(Spec { glass: Some(Glass { width: MOST_PANE, height: 8, post: 2, rail: 2, ..Glass::USUAL }), ..spec.clone() });
-    let coloured = glazed(striped(Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, piece: 8, lead: 2, ..Glass::USUAL }), ..spec }, Direction::Across));
-    let sorted = |built: &Built| {
-        let mut all: Vec<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().map(|b| (b.mask, b.min, b.ext)).collect();
-        all.sort();
-        all
-    };
-    assert_eq!(sorted(&plain), sorted(&coloured));
-    assert!(coloured.shades.iter().filter(|s| **s != FRAME).collect::<HashSet<_>>().len() >= 3);
+    assert_eq!(tried, 3 * (4 + 1 + ORDERS.len()));
 }
 
 /// Diagonal stripes are for a flat window: asked for on a band, they are
@@ -1256,4 +1270,92 @@ fn neighbouring_stripes_are_never_one_colour() {
         assert_eq!(colours.len(), Glass::USUAL.colours as usize, "{direction:?}: {colours:?}");
     }
     // (the order itself is tested in `stained::tests::stripes_use_every_colour_in_no_fixed_order`)
+}
+
+/// The fallbacks of 2026-11-20, each made and said (the user's rule: "If
+/// it falls back, a clear fallback message must be shown and why, and it
+/// must actually set the correct [setting]"): a ring glazed has its Fill
+/// ticked, since a ring takes no glass; a frame of poles, not built yet,
+/// is set to blocks; and both at once are both said, in one note.
+#[test]
+fn a_glazed_ring_is_filled_and_poles_are_blocks_and_each_says_why() {
+    let ring = Spec { fill: false, thick: 6.0, ..rose() };
+    let mut settled = ring.clone();
+    let note = settle(&mut settled).expect("a ring glazed says nothing");
+    assert!(settled.fill && note.contains("ring") && note.contains("Fill is ticked"), "{note}");
+    assert_eq!(settle(&mut settled.clone()), None, "settled once, it says nothing more");
+    let poles = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..greenhouse() };
+    let mut settled = poles.clone();
+    let note = settle(&mut settled).expect("poles say nothing");
+    assert_eq!(settled.glass.map(|g| g.bars), Some(Bars::Blocks));
+    assert!(note.contains("poles") && note.contains("Blocks"), "{note}");
+    // (built as blocks either way: the same bricks)
+    assert_eq!(glazed(poles).bricks, glazed(greenhouse()).bricks);
+    let mut both = Spec { glass: Some(Glass { bars: Bars::Poles, ..Glass::USUAL }), ..ring };
+    let note = settle(&mut both).unwrap();
+    assert!(note.contains("poles") && note.contains("ring") && both.fill && both.glass.map(|g| g.bars) == Some(Bars::Blocks), "{note}");
+}
+
+/// An arched window on columns (the user, 2026-11-20: "make it so windows
+/// supports pillars, even when filled, but filled alone does not"): on
+/// each order it builds, every cell one brick's; no glass lies outside the
+/// opening between the columns' inner faces, so none is on or against a
+/// column; the columns, plinths and imposts are frame; and stained glass
+/// is the plain window's shape, cell for cell, where the two agree on what
+/// a cell is.
+#[test]
+fn an_arched_window_stands_on_columns_of_every_order() {
+    use crate::pillar::ORDERS;
+    for (order, name) in ORDERS {
+        let spec = Spec { thick: 8.0, depth: 6, legs: Some(crate::spec::Legs { ground: 0.0, impost: true, plinth: 3, column: Some(order) }), ..arched() };
+        let (left, right, bottom) = crate::spec::window_opening(&Spec { depth: depth(&spec), ..spec.snapped() }).unwrap_or_else(|| panic!("{name}: no opening on columns"));
+        assert!(left < right && bottom == 0.0, "{name}: {left} {right} {bottom}");
+        for glass in [Glass::USUAL, Glass { kind: Kind::Stained, subject: Subject::Geometric, ..Glass::USUAL }] {
+            let built = glazed(Spec { glass: Some(glass), ..spec.clone() });
+            let at = parts(&built);
+            // (the columns are there: frame reaching the ground under each foot, outside the opening)
+            let low_frame = at.iter().filter(|(c, s)| **s == FRAME && c[2] == 5 && ((c[0] as f64) < left || c[0] as f64 >= right)).count();
+            assert!(low_frame > 20, "{name}: no column at the foot ({low_frame} cells)");
+            for (c, s) in &at {
+                if *s != FRAME {
+                    assert!(c[0] as f64 >= left && (c[0] as f64) < right, "{name}, {:?}: glass at {c:?} outside the opening {left}..{right}", glass.kind);
+                }
+            }
+            // (and the glass reaches down between the columns, under the springing)
+            assert!(at.iter().any(|(c, s)| *s != FRAME && c[2] < 20), "{name}, {:?}: no glass between the columns", glass.kind);
+        }
+        // stained, the plain window's shape
+        let plain = laid(&spec);
+        let coloured = laid(&stained(spec.clone(), Subject::Geometric));
+        assert_eq!((plain.min, plain.n), (coloured.min, coloured.n), "{name}");
+        for i in 0..plain.shape.len() {
+            let (a, b, frame_a, frame_b) = (plain.shape[i], coloured.shape[i], plain.part[i] == FRAME, coloured.part[i] == FRAME);
+            if a != 0 && b != 0 && frame_a == frame_b {
+                assert_eq!(a, b, "{name}: cell {i} is shaped otherwise in stained glass");
+            }
+            // (a cell kept in one kind alone is frame there: a bar of the plain kind's, or lead, stands proud of the pane where the other's glass is set back)
+            if a != 0 && b == 0 {
+                assert!(frame_a, "{name}: cell {i} is glass in plain glass and gone in stained");
+            } else if a == 0 && b != 0 {
+                assert!(frame_b, "{name}: cell {i} is glass in stained glass and empty in plain");
+            }
+        }
+    }
+}
+
+/// A filled arch of brick offers no columns, and a column asked of one (a
+/// window's, its glass then taken off) is set to none with the reason, so
+/// that what is said is what is built; a window keeps its column.
+#[test]
+fn a_filled_arch_without_glass_refuses_columns_and_says_why() {
+    let legs = Some(crate::spec::Legs { ground: 0.0, impost: true, plinth: 0, column: Some(crate::pillar::Order::Tuscan) });
+    let window = Spec { thick: 8.0, depth: 6, legs, ..arched() };
+    let mut settled = window.clone();
+    assert_eq!(crate::spec::settle_orders(&mut settled), None);
+    assert!(crate::spec::takes_columns(&window));
+    let mut wall = Spec { glass: None, ..window };
+    assert!(crate::spec::no_columns(&wall).is_some_and(|why| why.contains("Glass")));
+    let note = crate::spec::settle_orders(&mut wall).expect("a filled arch's column said nothing");
+    assert!(note.contains("untick Fill") && note.contains("set to none"), "{note}");
+    assert_eq!(wall.legs.and_then(|l| l.column), None);
 }
