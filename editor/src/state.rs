@@ -680,13 +680,19 @@ fn edge_from(points: &[DVec3], i: usize, g: &brickloft_core::grass::Ground) -> D
 }
 
 /// How far past the size a new landscape is to be its starting dots are
-/// spread: see [`lay_lawn`].
+/// spread, where its edge is rounded: see [`lay_lawn`].
 const LAWN_SPREAD: f64 = 1.1;
+
+/// The Curviness from which a landscape's corners are wholly rounded (see
+/// `brickloft_core::grass::Grass::curvy`): below it they round off by
+/// degrees, and the dots are spread by as much less.
+const ROUNDED_FROM: f64 = 30.0;
 
 /// A landscape is the area inside its dots (the user, 2026-11-19: never a
 /// strip along a line): given one point, four dots round it, 158 by 106
-/// apart, so that its edge, rounded inside them, makes it 144 by 96, the
-/// size a new lawn is to be (see `brickloft_core::grass::USUAL_SIZE`).
+/// apart where its edge is rounded, so that its edge, rounded inside them,
+/// makes it 144 by 96, the size a new lawn is to be (see
+/// `brickloft_core::grass::USUAL_SIZE`); 144 by 96 where it is square.
 /// One given a reach, as MCP may give one, is the strip or the outline it
 /// describes, made an area by its dots
 /// (`brickloft_core::spec::landscape_area`).
@@ -698,8 +704,9 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
             spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
             spec.closed = false;
         } else {
-            // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20)
-            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * LAWN_SPREAD).round(), (brickloft_core::grass::USUAL_SIZE.1 * LAWN_SPREAD).round());
+            // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20. By less where the edge is less rounded, and not at all where it is square, as MCP's lawn starts: a square edge runs through the dots.)
+            let spread = 1.0 + (LAWN_SPREAD - 1.0) * (spec.grass.curvy as f64 / ROUNDED_FROM).clamp(0.0, 1.0);
+            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread).round());
             spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
             (spec.closed, spec.protrude) = (true, true);
         }
@@ -3992,8 +3999,9 @@ impl State {
             self.spec.glass = full.glass;
             // (a glazed ring's Fill, ticked: see `brickloft_core::glass::settle`)
             self.spec.fill = full.fill;
+            // (the column, and a tube's plinth and impost, which it has none of: see `brickloft_core::spec::legs::settle`; not the ground, which the editor keeps)
             if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
-                legs.column = settled.column;
+                (legs.column, legs.impost, legs.plinth) = (settled.column, settled.impost, settled.plinth);
             }
             let (width, order) = self.order_and_width();
             // (a note of glass's is kept with what it was said for: see `glass_note`)

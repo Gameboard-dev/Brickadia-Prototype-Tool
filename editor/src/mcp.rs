@@ -2386,7 +2386,7 @@ mod tests {
     }
 
     /// A landscape added at one point is the lawn the editor starts, four
-    /// dots 158 by 106 round it (which build it about 144 by 96), and an old strip, a line and a reach, the
+    /// dots 144 by 96 round it (its edge square, as MCP's lawn starts: see `state::lay_lawn`), and an old strip, a line and a reach, the
     /// area it covered. (Read through a save's text before it was laid,
     /// the one point and a form's usual reach were taken for an old strip,
     /// and the lawn was a speck 33 by 17 with 22 dots.)
@@ -2396,7 +2396,7 @@ mod tests {
         apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap();
         let p = &state.spec.points;
         let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
-        assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (158.0, 106.0), "{p:?}");
+        assert!(p.len() == 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0), span(1)) == (144.0, 96.0), "{p:?}");
         apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": [[-30.5, 0.5, 0.5], [0.5, 0.5, 0.5], [30.5, 0.5, 0.5]], "radius": 20, "protrude": false } }), || 0.0).unwrap();
         let p = &state.spec.points;
         let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
