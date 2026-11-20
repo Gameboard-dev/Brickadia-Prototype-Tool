@@ -9,21 +9,23 @@ are in [extending.md](extending.md).
 
 | Module | What it is |
 |---|---|
-| `spec.rs` | `Spec`, a form's settings, and `build`: settings to the right fitter to bricks. `Form` and `Form::facts`, what each form is. |
-| `spec/` | `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError` |
+| `spec.rs` | `Spec`, a form's settings, and `build` and its passes: brick size, mirrors, symmetry, settling |
+| `spec/` | `form.rs` what each form is (`Form`, `FORMS`, `Form::facts`); `solid.rs` the solid a form is (`Solid`, `Probe`, its curve, mirror, a hedge's or a strip's band); `fitters.rs` which fitter a solid goes to, and the fit; `faces.rs` tile patterns on a form's flat faces and a box's sides; `grown.rs` the Plant's and the Landscape's models from a spec; `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError`; `tests.rs` |
 | `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words, pairs) and `Field`, what the editor needs of each |
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
 | `report.rs` | measuring a fit, and the report |
 | `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
-| `fit_*.rs` | the fitters: cell by cell, flat outlines, round, pyramid, stacked, lathe |
+| `fit_*.rs` | the fitters: cell by cell, flat outlines (its tests in `fit_planar/tests.rs`), round, pyramid, stacked, lathe |
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
-| `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` running water (streams and falls between ponds); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
+| `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` the water (streams and falls between ponds, where water stands and drains, `spill`, and its bricks, `pooled`); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
 | `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
-| `glass.rs`, `pattern.rs`, `mesh.rs` | glazing, the Texture patterns, imported meshes; `glass/settings.rs` and `pattern/settings.rs` the Glass and Mosaic tables |
+| `glass.rs`, `glass/` | glazing: `settings.rs` its table; `forms.rs` how each form is glazed (box, greenhouse, windows, dome); `stained.rs` stained glass; `tiling.rs` a dome's windows |
+| `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
+| `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
 | `par.rs`, `progress.rs` | work over threads, progress and cancelling |
 
@@ -32,9 +34,9 @@ are in [extending.md](extending.md).
 | Module | What it is |
 |---|---|
 | `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
-| `state.rs` | `State`, the workspace; `Menu`, the forms of the menu; each form's start (`preset_settings`, `usual_*`) |
-| `state/` | a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
-| `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `tick`), the colours |
+| `state.rs` | `State`, the workspace, and what every form shares: picking, adding, painting, loading a spec |
+| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
+| `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `pair`, `tick`, `note_line`), the colours |
 | `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
 | `help.json` | the panel's help for each control not in a settings table, by name |
 | `mcp.rs` | the MCP server: the socket, the protocol, the tools list (`mcp_tools.json`, with each table's text put in) |
@@ -47,17 +49,20 @@ are in [extending.md](extending.md).
 
 ## Checklists
 
-**A Landscape setting.** One entry at the end of the table in
-`core/src/grass/settings.rs`: its doc, kind and range, default (and a new
-lawn's only where it differs, with the reason), label, help and MCP text.
-The save line, `Default`, `usual`, `clamped`, the help and the MCP
+**A setting of a form with a table** (the Landscape, Maze, Pillar,
+Mosaic, Glass, Furniture and Plant). One entry at the end of the form's
+table, `core/src/<form>/settings.rs` (the Landscape's is
+`grass/settings.rs`): its doc, kind and range, default (and a new
+form's only where it differs, with the reason), label, help and MCP
+text. The save line, `Default`, `usual`, `clamped`, the help and the MCP
 sentence follow from it. Then:
-1. the code that uses it (`core/src/grass.rs`, `grass/land.rs`, ...);
-2. one line in `editor/src/panel/landscape.rs`, `slider(ui, &mut g.x, &T.x)` or `tick(...)`, where it belongs, with any hook beside it (a change that sets other things goes in `state::follow_landscape`, a note in `State::NOTES`);
-3. the save tests in `core/src/report/text.rs` (the `Grass { .. }` literals and the version line);
-4. `docs/features.md` (Landscape) and `docs/mcp.md` (the `grass` paragraph).
+1. the code that uses it (for the Landscape `core/src/grass.rs`, `grass/land.rs`, ...);
+2. one line in `editor/src/panel/<form>.rs`, `slider(ui, &mut g.x, &T.x)` or `tick(...)`, where it belongs, with any hook beside it (for the Landscape a change that sets other things goes in `state::follow_landscape`, a note in `State::NOTES`);
+3. the save tests in `core/src/report/text.rs` (the literals and the version line);
+4. `docs/features.md`, which names its control's label, and `docs/mcp.md`: a plain table's rows there are written from the table by `BRICKLOFT_WRITE_DOCS=1 cargo test -p brickloft-core --test layout`, and a table by kind's setting is named in its form's paragraph. `the_docs_hold_every_setting_of_every_table` fails until both are done.
 
-**A setting of another form** (no table yet): the field, `Default` and
+**A setting with no table** (the stepping stones, an arch's legs, a
+flower's `bloom` and a `pot`): the field, `Default` and
 `clamped` in the form's core module; its place in `values` in
 `core/src/report/fields.rs`; the control in `editor/src/panel/<form>.rs`;
 `help.json`; the setting's paragraph in `editor/src/mcp_tools.json`;
@@ -72,7 +77,7 @@ help for fullness, count, bend and extras in `core/src/tree/settings.rs`,
 and in `help.json` for the spread and the trunk (`tree_spread`,
 `tree_trunk`); `docs/features.md`; a pinned print if it is planted by Randomize.
 
-**A form.** A `Form` variant and its facts in `core/src/spec.rs`, its builder,
+**A form.** A `Form` variant and its facts in `core/src/spec/form.rs`, its builder,
 and its save word in `core/src/report/text.rs`; a `Menu` entry in
 `editor/src/state.rs` (each `match` on `Menu` is exhaustive, so the compiler
 lists the places), its start in `preset_settings`, its own work in

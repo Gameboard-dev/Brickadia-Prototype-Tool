@@ -27,11 +27,19 @@ possible. Each says why, and where the code shows it. A rule marked
 4. **Every `help.json` entry is asked for, and every name asked for is
    written.** **Test:** `every_explanation_asked_for_is_written_and_every_one_written_is_used`
    in `editor/src/panel/tests.rs`. Why: dead help is read and trusted.
-5. **Help and MCP text come from the table, never copied.** The panel
-   draws a table setting with `slider`, `decimal` or `tick` in `editor/src/panel.rs`,
-   which take the label and help from its `Field`; the MCP text is put
-   into `mcp_tools.json` from `mcp_text` when the tools are listed. Why:
-   the same sentence in two files is two sentences a month later.
+5. **Help, MCP text and the docs' rows come from the table, never
+   copied.** The panel draws a table setting with `slider`, `decimal`,
+   `pair` or `tick` in `editor/src/panel.rs`, which take the label and
+   help from its `Field`; the MCP text is put into `mcp_tools.json` from
+   `mcp_text` when the tools are listed; docs/mcp.md's rows for a plain
+   table are its `mcp_lines`, written between `<!-- rows of NAME -->` and
+   `<!-- end of rows -->` by `BRICKLOFT_WRITE_DOCS=1 cargo test -p
+   brickloft-core --test layout`. **Test:**
+   `the_docs_hold_every_setting_of_every_table` in `core/tests/layout.rs`
+   (the rows are the tables', a table by kind's names are in mcp.md, each
+   control's label is in features.md). Why: the same sentence in two
+   files is two sentences a month later; mcp.md's Mosaic border said 0
+   to 8 after the table made it 0 to 6.
 6. **Behaviour of a setting's own is a hook beside its control, not a
    second copy of the control.** A note when it falls back, a control
    shown only in some cases, a change that sets other things: written in
@@ -47,7 +55,8 @@ possible. Each says why, and where the code shows it. A rule marked
    note drawn by hand in each place drifts in colour, wording and help.
 8. **What a change sets beyond itself is done once, for the panel and
    MCP alike.** For the Landscape it is `follow_landscape` in
-   `editor/src/state/landscape.rs` (Climate, Style, River width, Leaves),
+   `editor/src/state/landscape.rs` (Climate, Style, River width, Shore
+   width, Leaves),
    which the panel reaches through `State::change_landscape` and MCP's
    `add_form` and `update_form` call directly; never write it again
    inline in `mcp/tools.rs`. Why: the two copies drifted (MCP froze a
@@ -61,6 +70,7 @@ possible. Each says why, and where the code shows it. A rule marked
     form or concern.** **Test:** `core/tests/layout.rs` holds each file
     over 1,500 lines to a ceiling a little above its size on 2026-11-20;
     one growing past it must be split, and a new file may not pass 1,500.
+    Four are left on it, each for a reason in consolidation.md (Round 5).
     Why: long files are what costs a new agent its context.
 11. **Other languages stay in their own files.** Shaders in
     `editor/src/shaders/`, help in `help.json`, tool schemas in

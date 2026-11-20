@@ -649,7 +649,8 @@ usual 4. It took one table entry (`core/src/grass/settings.rs`, 10 lines
 with its clamp hook's 8), and in `core/src/grass.rs` the range constant
 (`SHORE`, 6 lines), the rise (`shore_rise`, 8 lines, in place of `BEACH`),
 the shore held to its width after the rows (55 lines), `Site`'s field
-(2) and `spill`'s argument (4). The editor: the slider and its note in
+(2), `spill`'s argument (4) and, found later from the pictures, the guard
+that keeps the drain's sand clearing off another water's beach (12). The editor: the slider and its note in
 `editor/src/panel/landscape.rs` (9 lines), the snap and note in
 `follow_landscape` (2), `State::shore_note` (7), the note's field and
 its keeping (11, in `state.rs` and `state/landscape.rs`), one line of
@@ -697,3 +698,145 @@ was rewritten: the forms' behaviour stays hand-written, and each
 setting's sentence (16) is the table's, put in at `@glass_values@`.
 Fifteen help entries left `help.json` (221 lines to 181 with the
 mosaic's); glass.rs 1,986 to 1,881 lines; `report/fields.rs` 558 to 531.
+
+## Round 5 (2026-11-20): the last splits, the docs from the tables
+
+### The long files split (step 4, last)
+
+| File | Lines | Moved to |
+|---|---|---|
+| `core/src/spec.rs` | 4,344 to 963 | `spec/form.rs` 162 (what each form is), `solid.rs` 711 (the solid a form is), `fitters.rs` 483 (which fitter, and the fit), `faces.rs` 426 (tile patterns on a form's faces), `grown.rs` 190 (the Plant's and the Landscape's models), `tests.rs` 1,447 |
+| `core/src/pattern.rs` | 2,636 to 608 | `pattern/stones.rs` 443, `drawn.rs` 364 (bricks, cobblestone, planks), `figured.rs` 683 (the medallions and the rug), `tests.rs` 560 |
+| `core/src/glass.rs` | 1,881 to 1,038 | `glass/forms.rs` 850, how each form is glazed |
+| `core/src/fit_planar.rs` | 1,702 to 1,398 | `fit_planar/tests.rs` 303 |
+| `core/src/grass.rs` | 2,479 to 1,955 | `grass/water.rs`, 434 to 958: `spill` and what it keeps, `pooled` |
+| `editor/src/state.rs` | 2,403 to 1,999 | `state/menu.rs` 413: `Menu`, the `usual_*` starts, `State::preset` |
+
+The code only moved, by the scripts `split.py` and `split2.py` in
+brickloft-notes/consolidate22, as in round 4: `pub(super)` on items,
+struct fields and the methods of inherent impls, never on those of a
+trait impl. No range moved held a trait impl. The build gave no warning.
+
+Four files stay on the long list of `core/tests/layout.rs`:
+
+- `grass.rs` (1,955, ceiling 2,050). Most of what is left is `Ground`'s
+  `impl`, 740 lines, and most of that is one function, `Ground::after`,
+  which lays a lawn out row by row. Splitting it further means cutting
+  that function, not moving code.
+- `grass/tests.rs` (2,362, ceiling 2,400). The tests stand in the order
+  they were written. Plated lawns, climates, ponds at the edge and plated
+  water are mixed together, so a split by concern means sorting 157
+  tests by hand, in a file an agent reads by test name.
+- `editor/src/state.rs` (1,999, ceiling 2,100): `State`'s 300 lines of
+  fields and the methods every form shares. The menu was its one
+  concern of its own.
+- `editor/src/gif.rs` (1,932): one concern, the GIF encoder. It was
+  not part of this work.
+
+### The docs from the tables
+
+docs/mcp.md's rows for the five plain tables (the Landscape, Maze,
+Pillar, Mosaic and Glass) are now written from the tables: each row is
+the sentence MCP's tools list gives (`mcp_lines`, the macro's
+`mcp_text` before it is joined), between `<!-- rows of NAME -->` and
+`<!-- end of rows -->`. The test `the_docs_hold_every_setting_of_every_table`
+(`core/tests/layout.rs`) fails when the rows differ from the tables, and
+`BRICKLOFT_WRITE_DOCS=1` writes them. The same test checks the rest:
+each setting of the two tables by kind (the Plant, the Furniture) is
+named in mcp.md, and each control's label is in features.md.
+
+A check alone would have been simpler to build. Generating is simpler
+for whoever adds a setting, who then writes nothing in mcp.md, and a
+check cannot see a sentence that has drifted. mcp.md's Mosaic border
+still said 0 to 8 after the table made it 0 to 6. The tables by kind
+are only checked: mcp.md tells their values kind by kind, in paragraphs,
+not one row to a value. features.md is only checked because it is
+prose by the panel's labels. The first run of the check found `girth`
+and `hang` not named in mcp.md; they are now.
+
+What this cost: `mcp_lines` and `mcp_lines_by_kind` in
+`core/src/settings.rs` (the old functions, returning their lines
+unjoined; 12 lines more in the macro), and 60 lines of test. In mcp.md
+the Mosaic's, Pillar's and Glass's hand-written tables, the Landscape's
+30-line sentence of ranges and defaults, and the two "Left out, the
+values are ..." lists gave way to the generated rows. The Maze gained
+a table.
+
+### Tidying
+
+- The Shore's cost (round 4, part B) now counts the `spill` guard's 12
+  lines.
+- `Bloom` and `Pot` still have no table, because the change is not
+  quick. Each would need its panel controls changed to `slider`, its
+  help entries, its `mcp_tools.json` paragraph and mcp.md's pot table
+  moved into a table, and a clamp hook (a bloom's turn wraps round;
+  a pot's plant runs from `BARE`, -1). That is the size of the Glass
+  table's work.
+- extending.md and code-map.md were read against the code. Rule 5 now
+  covers `pair` and the docs' rows, rule 8 names the Shore width, and
+  rule 10 says what is left on the long list. The code map's rows for
+  `spec`, `pattern`, `glass`, `grass/water.rs` and `state/menu.rs`,
+  and the panel's helpers (`pair`, `note_line`), were updated. Its first
+  checklist is for any form with a table, the no-table checklist names
+  what it covers, and a form's facts are in `spec/form.rs`.
+
+### Build times, round 5
+
+Release builds of the editor (`time_build.py`, brickloft-notes/consolidate22):
+our two crates from clean, then incremental after touching an editor
+file and `core/src/grass.rs`.
+
+| Build | ours | editor | core |
+|---|---|---|---|
+| 8af9dfe (before) | 48.4 | 19.7 | 48.9 |
+| 62c6110 | 46.3 | 17.8 | 46.0 |
+
+No measurable cost; the run time is unchanged, since only code moved
+and the docs test reads files.
+
+## What the five rounds changed
+
+For the user, in short. Measured from `82926c1` (step 1, before any
+change) to this round's last commit.
+
+| | Before | After |
+|---|---|---|
+| Files over 1,500 lines | 12 (the longest `state.rs`, 8,339) | 4 (the longest `grass/tests.rs`, 2,362) |
+| Rust files in `core` and `editor` | 146 | 204 |
+| Rust lines | 95,052 | 96,601 |
+| Forms whose settings are one table | 0 | 7 (Landscape, Maze, Pillar, Mosaic, Glass, Furniture, Plant) |
+| A new setting of such a form | 8 files, 11 places | 4 files, 5 places: the table entry, one panel line, the save tests, features.md (mcp.md is written by the test) |
+| `help.json` | 265 lines | 168 lines |
+| Release build of our two crates (ours, editor, core; seconds) | 56.9, 27.8, 48.8 | 46.3, 17.8, 46.0 |
+
+The Rust line count grew because the rounds added things: the Shore
+width, the macro (with its arms by kind, pairs and `also`), the tables'
+tests, and the docs test. The code that moved is the same code. Run time
+is unchanged, since the tables are constants and the controls are the
+same widgets. Builds are no slower; the runs differ by 10 to 15 seconds
+from one to the next, so the shorter times are not a gain to count on.
+
+Also changed:
+
+- Saves: no compatibility path for the unreleased version 3 (rule 15).
+- One copy of each side effect: `follow_landscape` serves the panel and
+  MCP.
+- One helper for a fallback note, and `State::NOTES`, the one list of
+  notes.
+- `docs/plan/code-map.md` and `docs/plan/extending.md`. Tests in four
+  places check the rules: the long files, no GLSL in Rust, the note's colour, the
+  docs (`core/tests/layout.rs`); each table's names, help and MCP text
+  (`core/src/settings.rs`); the help asked for (`panel/tests.rs`); the
+  save line's order (`report/text.rs`).
+
+What was left, and why:
+
+- `Bloom` and `Pot`, two save lines of the Plant, have no table; see
+  above.
+- The plant panel's labels for each kind stay a `match` in
+  `panel/plant.rs`. A table of them would be about 150 short lines in
+  `core`, which nothing there reads.
+- Four long files; see above.
+- A Landscape given as a strip (a `radius` past a line) is still read as
+  the area it covers (`grass::legacy_outline`). MCP still accepts that
+  form of input, so it is not only a path for old saves, and it stayed.
