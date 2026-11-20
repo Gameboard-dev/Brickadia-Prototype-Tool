@@ -920,6 +920,8 @@ pub struct State {
     /// `brickloft_core::grass::kept::with`). `None` for any other form, or
     /// one not yet built.
     reach: Option<(f64, f64, Vec<DVec3>)>,
+    /// what `reach` was noted for: the spec built from, and whether it was built without a problem
+    reach_from: Option<(Option<Spec>, bool)>,
     /// where the last report went, or why it could not be made
     pub report_note: String,
     /// A notice to be read, as its heading and its text: shown over the view
@@ -1388,6 +1390,7 @@ impl State {
             problem: None,
             fallback: None,
             reach: None,
+            reach_from: None,
             report_note: String::new(),
             alert: None,
             deleting: None,
@@ -3521,7 +3524,16 @@ impl State {
     /// so asking costs nothing. (Not for a build that failed: its lawn was
     /// never made, and asking would make it.)
     fn note_reach(&mut self) {
-        self.reach = self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
+        // Once for each build. `note_shown` is called at every frame in
+        // which nothing is new, and a lawn too large to be kept whole
+        // (`brickloft_core::grass::kept`, over 192 MB: a lawn 1000 cells by
+        // 800 is) was laid out again on the window's thread to be asked,
+        // 100 to 130 ms at every frame (docs/performance.md, "Step 0").
+        if self.reach_from.as_ref().is_some_and(|(from, fine)| *from == self.built_from && *fine == self.problem.is_none()) {
+            return;
+        }
+        self.reach_from = Some((self.built_from.clone(), self.problem.is_none()));
+        self.reach =self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
             let lawn = brickloft_core::spec::lawn(spec)?;
             let g = &lawn.ground;
             Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, g)).collect()))
@@ -6682,6 +6694,31 @@ mod tests {
             let all = state.painted().len();
             println!("oak moved a cell: move {:?}, painted {:?} ({all} bricks)", moved, t.elapsed());
         }
+    }
+
+    /// A frame with nothing new asks nothing of a lawn too large to be
+    /// kept whole (`brickloft_core::grass::kept`). How far it grew and how
+    /// deep it is dug (`note_reach`) were asked of the lawn at every such
+    /// frame, and a lawn that large was laid out again to answer: 100 to
+    /// 130 ms a frame for one 1000 cells by 800, measured in step 0
+    /// (docs/performance.md), where it should be nothing.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_frame_with_nothing_new_lays_no_large_lawn_out_again() {
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        // (a lawn of this size as the panel starts one is some 1.5 million bricks, over what is kept whole)
+        let (w, h) = (1400.0, 1100.0);
+        state.spec.points = vec![DVec3::new(-w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5), DVec3::new(-w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5)];
+        state.refresh(|| 0.0);
+        assert!(state.built.bricks.len() > 1_000_000 && state.reach.is_some(), "{} bricks", state.built.bricks.len());
+        let at = std::time::Instant::now();
+        for _ in 0..5 {
+            assert!(!state.refresh_behind(|| 0.0));
+        }
+        // (laid out again, each is a lawn's build, a tenth of a second and more)
+        assert!(at.elapsed() < std::time::Duration::from_millis(50), "five frames with nothing new took {:?}", at.elapsed());
     }
 
     /// Not a test: what a touch of the brush costs from the build to the

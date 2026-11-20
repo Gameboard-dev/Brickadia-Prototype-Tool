@@ -84,6 +84,17 @@ pub fn on() -> bool {
     *ON.get_or_init(|| cfg!(not(target_arch = "wasm32")) && std::env::var_os("BRICKLOFT_FRAME_TIMES").is_some())
 }
 
+/// Whether a hidden editor that is timed draws its frames as fast as it
+/// can, and not sixty a second (see `window::Desk::render_loop`): set by
+/// `BRICKLOFT_FRAME_TIMES_UNPACED`, with timing on. A card given a frame
+/// every 16.7 ms and little to draw in it runs at a lower clock, and its
+/// timer queries then measure the slower card: paced, a frame says what
+/// the card takes as it runs at 60 frames a second; unpaced, what it can
+/// do flat out.
+pub fn unpaced() -> bool {
+    on() && std::env::var_os("BRICKLOFT_FRAME_TIMES_UNPACED").is_some()
+}
+
 /// Note what work done on another thread took, `what` being `build` or
 /// `join`: written on the line of the frame that next ends. Nothing is
 /// kept while timing is off.
@@ -184,9 +195,20 @@ impl Timing {
         self.open = Some(card);
     }
 
+    /// The end of what [`Timing::card_begin`] began timing. The commands so
+    /// far are sent to the card at once (`glFlush`): a query's end that
+    /// waits in the driver's queue is not reached until something sends
+    /// it, and a hidden editor, which never swaps buffers, sends nothing
+    /// while it waits for its next frame. Without it the panel, the last
+    /// thing drawn, was timed at up to a whole frame's wait, 16 to 30 ms.
+    /// A flush does not wait for the card, so the processor's times stay
+    /// as they were.
     pub fn card_end(&mut self) {
         if self.open.take().is_some() {
-            unsafe { self.context.end_query(three_d::context::TIME_ELAPSED) };
+            unsafe {
+                self.context.end_query(three_d::context::TIME_ELAPSED);
+                self.context.flush();
+            }
         }
     }
 
@@ -253,14 +275,16 @@ impl Timing {
         let gl = self.context.clone();
         while let Some(front) = self.waiting.front() {
             let came = front.queries.iter().flatten().all(|q| unsafe { gl.get_query_parameter_u32(*q, three_d::context::QUERY_RESULT_AVAILABLE) } != 0);
-            // (a card that never answers is not waited on for ever: after a dozen frames the line is written without)
+            // (a dozen frames ahead of the card, the processor waits for the oldest: drawing flat out, a hidden
+            // editor never swaps buffers, which is where a window's processor waits, and would run on ahead)
             if !came && self.waiting.len() < 12 {
                 break;
             }
             let mut line = self.waiting.pop_front().unwrap();
             for (k, query) in line.queries.iter().enumerate() {
                 if let Some(q) = *query {
-                    line.card[k] = if came { (unsafe { gl.get_query_parameter_u64(q, three_d::context::QUERY_RESULT) }) as f64 / 1e6 } else { f64::NAN };
+                    // (waits, if it has not come)
+                    line.card[k] = (unsafe { gl.get_query_parameter_u64(q, three_d::context::QUERY_RESULT) }) as f64 / 1e6;
                     self.spare.push(q);
                 }
             }
