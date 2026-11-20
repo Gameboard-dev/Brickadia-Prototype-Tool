@@ -363,10 +363,8 @@ impl Setting for Maze {
     }
 }
 
-/// A pillar: its order, then whether it is square (a pilaster), fluted,
-/// on a base (Doric), Composite (Corinthian), on a pedestal and under an
-/// entablature (1 or 0 each), the shafts of a clustered pier, how many
-/// stand in a row and the clear space between them in diameters.
+/// A pillar: its values are its table's, in the table's order (see
+/// `crate::pillar::settings`).
 impl Setting for Pillar {
     const KEY: &'static str = "pillar";
     const LEAST: usize = 1;
@@ -374,16 +372,7 @@ impl Setting for Pillar {
         Ok(Pillar { order: word_of(&ORDERS, first, line, Self::KEY, "order")?, ..Pillar::default() })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.word("order", &mut self.order, &ORDERS)?;
-        v.flag("square", &mut self.square)?;
-        v.flag("fluted", &mut self.fluted)?;
-        v.flag("base", &mut self.base)?;
-        v.flag("composite", &mut self.composite)?;
-        v.flag("pedestal", &mut self.pedestal)?;
-        v.flag("entablature", &mut self.entablature)?;
-        v.whole("shafts", &mut self.shafts)?;
-        v.whole("count", &mut self.count)?;
-        v.number("spacing", &mut self.spacing)
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Pillar, ReadError> {
         Ok(self.clamped())

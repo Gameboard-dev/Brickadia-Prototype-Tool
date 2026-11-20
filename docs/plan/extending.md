@@ -28,7 +28,7 @@ possible. Each says why, and where the code shows it. A rule marked
    written.** **Test:** `every_explanation_asked_for_is_written_and_every_one_written_is_used`
    in `editor/src/panel/tests.rs`. Why: dead help is read and trusted.
 5. **Help and MCP text come from the table, never copied.** The panel
-   draws a table setting with `slider` or `tick` in `editor/src/panel.rs`,
+   draws a table setting with `slider`, `decimal` or `tick` in `editor/src/panel.rs`,
    which take the label and help from its `Field`; the MCP text is put
    into `mcp_tools.json` from `mcp_text` when the tools are listed. Why:
    the same sentence in two files is two sentences a month later.

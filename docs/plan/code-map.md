@@ -11,7 +11,7 @@ are in [extending.md](extending.md).
 |---|---|
 | `spec.rs` | `Spec`, a form's settings, and `build`: settings to the right fitter to bricks. `Form` and `Form::facts`, what each form is. |
 | `spec/` | `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError` |
-| `settings.rs` | the `settings!` macro: a form's settings as one table (see below) and `Field`, what the editor needs of each |
+| `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words) and `Field`, what the editor needs of each |
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
 | `report.rs` | measuring a fit, and the report |
 | `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
@@ -22,7 +22,8 @@ are in [extending.md](extending.md).
 | `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds and their settings, a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
-| `pillar.rs`, `glass.rs`, `pattern.rs`, `mesh.rs` | the Pillar form, glazing, the Texture patterns, imported meshes |
+| `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
+| `glass.rs`, `pattern.rs`, `mesh.rs` | glazing, the Texture patterns, imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
 | `par.rs`, `progress.rs` | work over threads, progress and cancelling |
 
@@ -33,7 +34,7 @@ are in [extending.md](extending.md).
 | `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
 | `state.rs` | `State`, the workspace; `Menu`, the forms of the menu; each form's start (`preset_settings`, `usual_*`) |
 | `state/` | a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
-| `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `tick`), the colours |
+| `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `tick`), the colours |
 | `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
 | `help.json` | the panel's help for each control not in a settings table, by name |
 | `mcp.rs` | the MCP server: the socket, the protocol, the tools list (`mcp_tools.json`, with each table's text put in) |

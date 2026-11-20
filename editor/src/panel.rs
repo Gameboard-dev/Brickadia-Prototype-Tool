@@ -146,7 +146,12 @@ pub(crate) fn note_line(ui: &mut Ui, text: impl Into<egui::RichText>, help: &str
 /// [`Field`](brickloft_core::settings::Field), so that none is written a
 /// second time here.
 pub(crate) fn slider(ui: &mut Ui, value: &mut i32, field: &brickloft_core::settings::Field) -> egui::Response {
-    helped(ui, field.help, |ui| ui.add(Slider::new(value, field.low..=field.high).logarithmic(field.log).suffix(field.unit).text(field.label)))
+    helped(ui, field.help, |ui| ui.add(Slider::new(value, field.low as i32..=field.high as i32).logarithmic(field.log).suffix(field.unit).text(field.label)))
+}
+
+/// A decimal setting of a settings table as a slider, in steps of its field's `step`.
+pub(crate) fn decimal(ui: &mut Ui, value: &mut f64, field: &brickloft_core::settings::Field) -> egui::Response {
+    helped(ui, field.help, |ui| ui.add(Slider::new(value, field.low..=field.high).step_by(field.step).logarithmic(field.log).suffix(field.unit).text(field.label)))
 }
 
 /// A yes-or-no setting of a settings table as a tick, its label and help from its field.

@@ -44,6 +44,9 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
+mod settings;
+pub use settings::{Pillar, PillarTable};
+
 /// Which pillar. The user chose eight when phase 8 began (2026-11-18):
 /// Papyrus was dropped, and Composite is a setting on Corinthian
 /// ([`Pillar::composite`]), not an order of its own. The Solomonic
@@ -80,46 +83,6 @@ pub const ORDERS: [(Order, &str); 7] = [
     (Order::Cushion, "cushion"),
 ];
 
-/// A pillar's settings, kept in `Spec::pillar`. Its diameter is twice the
-/// form's `radius` and its height the form's `rise` (`None` for the
-/// order's own, see [`natural_height`]).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Pillar {
-    pub order: Order,
-    /// A square section: the order's pilaster. Pier, Tuscan, Doric, Ionic
-    /// and Corinthian only, since every order has its pilaster; the others
-    /// take no notice of it.
-    pub square: bool,
-    /// Flutes on a Doric, Ionic or Corinthian shaft (from 16 across; see [`flutes`]).
-    pub fluted: bool,
-    /// A base under a Doric column, which then has the Roman proportion of
-    /// 8 diameters: Roman Doric as a setting, not an order (architecture.md §1.1).
-    pub base: bool,
-    /// Corinthian: Ionic scrolls over its leaves, the Composite capital
-    /// (the user, 2026-11-18).
-    pub composite: bool,
-    /// A pedestal a third of the column's height.
-    pub pedestal: bool,
-    /// An entablature a quarter of the column's height: architrave, frieze
-    /// and cornice, running across the tops of a colonnade.
-    pub entablature: bool,
-    /// Clustered: shafts round the core, 4 or 8 (8 from 24 across).
-    pub shafts: i32,
-    /// How many pillars stand in a row along x: a colonnade.
-    pub count: i32,
-    /// The clear space between two pillars of a colonnade, in lower
-    /// diameters: the classical intercolumniation, so that a row keeps its
-    /// look as the pillars are made larger. 2.25 is Vitruvius's eustyle,
-    /// the spacing he thought best (III.3.6).
-    pub spacing: f64,
-}
-
-impl Default for Pillar {
-    fn default() -> Self {
-        Pillar { order: Order::Tuscan, square: false, fluted: true, base: false, composite: false, pedestal: false, entablature: false, shafts: 4, count: 1, spacing: 2.25 }
-    }
-}
-
 /// The most pillars in a row.
 pub const MOST_COUNT: i32 = 16;
 /// The least and most spacing of a colonnade, in diameters: from Vitruvius's
@@ -128,16 +91,6 @@ pub const MOST_COUNT: i32 = 16;
 pub const SPACING: (f64, f64) = (0.5, 6.0);
 
 impl Pillar {
-    /// Each value within what it may be.
-    pub fn clamped(self) -> Pillar {
-        Pillar {
-            shafts: if self.shafts >= 8 { 8 } else { 4 },
-            count: self.count.clamp(1, MOST_COUNT),
-            spacing: if self.spacing.is_finite() { self.spacing.clamp(SPACING.0, SPACING.1) } else { 2.25 },
-            ..self
-        }
-    }
-
     /// Whether the order has a square form, its pilaster.
     pub fn squares(order: Order) -> bool {
         matches!(order, Order::Pier | Order::Tuscan | Order::Doric | Order::Ionic | Order::Corinthian)

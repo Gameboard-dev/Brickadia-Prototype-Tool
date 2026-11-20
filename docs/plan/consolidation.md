@@ -442,6 +442,26 @@ slider and the Cells double list keep their hand-written behaviour
 (rings resize the maze; doubling is a list), with the table's label and
 help. The MCP text changed in arrangement only: each value says its
 range and its value when not given, in the save line's order.
+
+## Round 3 (2026-11-20): the remaining tables, the files split, the Shore width
+
+### The Pillar's table (step 3, second of six)
+
+`core/src/pillar/settings.rs` holds the Pillar's ten settings, 87
+lines. Its spacing is a decimal, so the macro took a fifth kind,
+`number(low, high)`: an `f64` read and written by `Values::number`, held
+to its range by `clamped` and set to its default when it is not a number
+(as the hand-written `clamped` did), and drawn by the panel's `decimal`,
+a slider in steps of the field's new `step`. `Field::low` and `high` are
+`f64` for every kind (a whole number's slider casts them back). Before,
+a pillar setting was written in `pillar.rs` (struct, `Default`,
+`clamped`: 1,534 to 1,487 lines, so it leaves the long-file list),
+`report/fields.rs` (`values`), `help.json` (10 entries gone, 231 to 221),
+`panel/pillar.rs` (labels and help by hand; 88 to 92 lines, the table's
+import and `T`) and `mcp_tools.json`. The Order list and the Shafts list
+(four or eight) keep their hand-written drop-downs with the table's label
+and help; the order's thin note keeps its own help.
+
 ### Build times, round 2
 
 Release builds of the editor (`time_build.py`, brickloft-notes/consolidate19):

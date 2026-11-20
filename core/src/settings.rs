@@ -18,13 +18,15 @@
 //! sets other things) stays hand-written beside the control in the panel,
 //! named by the setting's [`Field`].
 //!
-//! The tables: the Landscape's, [`crate::grass::Grass`], and the Maze's, [`crate::maze::Maze`].
+//! The tables: the Landscape's, [`crate::grass::Grass`], the Maze's, [`crate::maze::Maze`], and the Pillar's, [`crate::pillar::Pillar`].
 
 /// What a setting is: how it is written in a save and drawn in the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// a whole number in a range, drawn as a slider
     Whole,
+    /// a decimal number in a range, drawn as a slider in steps of its `step`
+    Number,
     /// yes or no, written 1 or 0, drawn as a tick
     Flag,
     /// which one of many: any whole number from 0, drawn as a seed row
@@ -39,9 +41,11 @@ pub struct Field {
     /// its name: the field's own, and its name in MCP's list of values
     pub name: &'static str,
     pub kind: Kind,
-    /// the ends of a whole number's range; 0 for the other kinds
-    pub low: i32,
-    pub high: i32,
+    /// the ends of a number's range (a whole number's are whole); 0 for the other kinds
+    pub low: f64,
+    pub high: f64,
+    /// what a decimal number's slider moves by, or 0 for any value
+    pub step: f64,
     /// its label in the panel, or "" for a setting with no control (one Randomize sets)
     pub label: &'static str,
     /// what a slider shows after its number: "%" or ""
@@ -56,7 +60,7 @@ pub struct Field {
 
 impl Field {
     /// A field with nothing said, for an entry to fill in with `..Field::BLANK`.
-    pub const BLANK: Field = Field { name: "", kind: Kind::Whole, low: 0, high: 0, label: "", unit: "", log: false, help: "", mcp: "" };
+    pub const BLANK: Field = Field { name: "", kind: Kind::Whole, low: 0.0, high: 0.0, step: 0.0, label: "", unit: "", log: false, help: "", mcp: "" };
 }
 
 /// MCP's sentences for a table's values, one to a value in the order a
@@ -71,7 +75,7 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
     let mut out = Vec::with_capacity(fields.len());
     for (k, f) in fields.iter().enumerate() {
         let range = match f.kind {
-            Kind::Whole => format!(", {} to {}", f.low, f.high),
+            Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
             Kind::Flag => ", 1 or 0".to_string(),
             Kind::Seed | Kind::Word => String::new(),
         };
@@ -90,9 +94,11 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
 /// name: kind = default [, new editor's default] [, clamp function] => { Field's other facts }
 /// ```
 ///
-/// where `kind` is `whole(low, high)`, `flag`, `seed` or `word(Type, WORDS)`,
-/// and the facts in braces are [`Field`]'s (`label`, `unit`, `log`, `help`,
-/// `mcp`); any left out are blank. The default is what a setting not given
+/// where `kind` is `whole(low, high)`, `number(low, high)` (a decimal,
+/// which `clamped` holds to its range and sets to its default if it is not
+/// a number), `flag`, `seed` or `word(Type, WORDS)`, and the facts in
+/// braces are [`Field`]'s (`label`, `unit`, `log`, `step`, `help`, `mcp`);
+/// any left out are blank. The default is what a setting not given
 /// is, in a save line or from MCP; `new` is written only where a form the
 /// editor starts differs, for a reason the entry's doc gives. The entries' order is the
 /// order of the save line, which must not change: add a setting at the end.
@@ -135,7 +141,7 @@ macro_rules! settings {
             /// file or sent by another program may say anything.
             pub fn clamped(self) -> $name {
                 let read = self;
-                $name { $($field: $crate::settings::settings!(@clamp read, read.$field, [$($clamp)?], $kind ($($($arg)*)?)),)* }
+                $name { $($field: $crate::settings::settings!(@clamp read, read.$field, [$($clamp)?], $old, $kind ($($($arg)*)?)),)* }
             }
 
             /// Its values in the order a save writes them (see `report::fields`).
@@ -173,21 +179,27 @@ macro_rules! settings {
     (@new $old:expr) => { $old };
     (@new $old:expr, $new:expr) => { $new };
     (@ty whole ($low:expr, $high:expr)) => { i32 };
+    (@ty number ($low:expr, $high:expr)) => { f64 };
     (@ty flag ()) => { bool };
     (@ty seed ()) => { u64 };
     (@ty word ($t:ty, $words:expr)) => { $t };
     (@kind whole) => { $crate::settings::Kind::Whole };
+    (@kind number) => { $crate::settings::Kind::Number };
     (@kind flag) => { $crate::settings::Kind::Flag };
     (@kind seed) => { $crate::settings::Kind::Seed };
     (@kind word) => { $crate::settings::Kind::Word };
-    (@low whole ($low:expr, $high:expr)) => { $low };
-    (@low $kind:ident ($($arg:tt)*)) => { 0 };
-    (@high whole ($low:expr, $high:expr)) => { $high };
-    (@high $kind:ident ($($arg:tt)*)) => { 0 };
-    (@clamp $read:ident, $value:expr, [$clamp:path], $($rest:tt)*) => { $clamp(&$read) };
-    (@clamp $read:ident, $value:expr, [], whole ($low:expr, $high:expr)) => { $value.clamp($low, $high) };
-    (@clamp $read:ident, $value:expr, [], $kind:ident ($($arg:tt)*)) => { $value };
+    (@low whole ($low:expr, $high:expr)) => { $low as f64 };
+    (@low number ($low:expr, $high:expr)) => { $low };
+    (@low $kind:ident ($($arg:tt)*)) => { 0.0 };
+    (@high whole ($low:expr, $high:expr)) => { $high as f64 };
+    (@high number ($low:expr, $high:expr)) => { $high };
+    (@high $kind:ident ($($arg:tt)*)) => { 0.0 };
+    (@clamp $read:ident, $value:expr, [$clamp:path], $old:expr, $($rest:tt)*) => { $clamp(&$read) };
+    (@clamp $read:ident, $value:expr, [], $old:expr, whole ($low:expr, $high:expr)) => { $value.clamp($low, $high) };
+    (@clamp $read:ident, $value:expr, [], $old:expr, number ($low:expr, $high:expr)) => { if $value.is_finite() { $value.clamp($low, $high) } else { $old } };
+    (@clamp $read:ident, $value:expr, [], $old:expr, $kind:ident ($($arg:tt)*)) => { $value };
     (@visit $v:ident, $name:expr, $place:expr, whole ($low:expr, $high:expr)) => { $v.whole($name, $place) };
+    (@visit $v:ident, $name:expr, $place:expr, number ($low:expr, $high:expr)) => { $v.number($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, flag ()) => { $v.flag($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, seed ()) => { $v.seed($name, $place) };
     (@visit $v:ident, $name:expr, $place:expr, word ($t:ty, $words:expr)) => { $v.word($name, $place, &$words) };
@@ -198,6 +210,7 @@ pub(crate) use settings;
 mod tests {
     use crate::grass::Grass;
     use crate::maze::Maze;
+    use crate::pillar::Pillar;
 
     /// Every setting of every table can be told apart and explained: a
     /// name of its own (its save word), help where it has a control, and
@@ -205,7 +218,7 @@ mod tests {
     /// here, not in front of a player (docs/plan/extending.md).
     #[test]
     fn every_setting_of_a_table_has_a_name_of_its_own_help_and_mcp_text() {
-        for fields in [Grass::FIELDS, Maze::FIELDS] {
+        for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS] {
             let mut names: Vec<&str> = fields.iter().map(|f| f.name).collect();
             names.sort();
             names.dedup();
@@ -213,7 +226,7 @@ mod tests {
             for f in fields {
                 assert!(!f.mcp.trim().is_empty(), "{} has no MCP text", f.name);
                 assert!(f.label.is_empty() || !f.help.trim().is_empty(), "{} has a control and no help", f.name);
-                assert!(f.kind != crate::settings::Kind::Whole || f.low < f.high, "{}'s range is empty", f.name);
+                assert!(!matches!(f.kind, crate::settings::Kind::Whole | crate::settings::Kind::Number) || f.low < f.high, "{}'s range is empty", f.name);
                 assert!(!f.mcp.ends_with('.'), "{}'s MCP text ends in a full stop, which mcp_text adds", f.name);
             }
         }
@@ -226,5 +239,6 @@ mod tests {
         assert_eq!(Grass::default().clamped(), Grass::default());
         assert_eq!(Grass::usual().clamped(), Grass::usual());
         assert_eq!(Maze::default().clamped(), Maze::default());
+        assert_eq!(Pillar::default().clamped(), Pillar::default());
     }
 }
