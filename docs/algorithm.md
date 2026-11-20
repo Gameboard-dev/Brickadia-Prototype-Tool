@@ -363,10 +363,15 @@ brick multiplies those by the box's size in studs:
 So a box of more than 255 studs along a side is drawn as boxes of 255,
 with a line between them; the game's longest brick is 800 studs. The
 fragment shader then draws one stud's mark for each stud across the face,
-as for the round bricks. A ramp's slope is dotted: two small domes a stud
-each way, laid out from the pixel's place in the world along the slope
-and across it, since a dot's place on a slope is not compared by eye with
-the brick's edge as a stud's is.
+as for the round bricks. A ramp's slope carries a speckle, as the game's
+does: a flat decal of tiny light and dark specks. Its grain is three
+squares to a microbrick each way, two squares in five holding a speck at
+a place of its own, so that the specks scatter and do not form a grid. It
+is laid out from the pixel's place in the world along the slope and
+across it, so it holds still as the camera moves and runs on from one
+ramp to the next; a speck's place is not compared by eye with the brick's
+edge as a stud's is. It fades out as a grain square nears a pixel, so
+that a far slope is its plain colour and not a moire.
 
 A ramp is not one shape stretched. Its flat is a stud deep and its lip a
 microbrick tall at every size, and the slope takes the rest of its length

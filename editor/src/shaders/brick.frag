@@ -13,7 +13,7 @@ in vec3 pos;
 in vec4 col;
 // x is 0 on the rim of the face and 1 at its middle (see mesh.rs), plus
 // ten times the mark of a studded brick's face (3 its top's studs, 4 its
-// underside's inlets, 5 a ramp's dots); y and col.a carry where across the
+// underside's inlets, 5 a ramp's speckle); y and col.a carry where across the
 // face a pixel is, in studs: for a studded brick, y and col.a times 255;
 // for a round brick's end, which has no mark in x, y is its mark times
 // ten plus the first place and col.a half the second (see brick.vert,
@@ -29,6 +29,21 @@ layout (location = 0) out vec4 outColor;
 float outside(float edge, float w, float blur)
 {
     return smoothstep(w - 0.5 * blur, w + 0.5 * blur, edge);
+}
+
+// Three numbers from 0 to 1 for a grain square of the ramp's speckle,
+// from its whole-number place: an integer hash (the PCG-style mix of
+// Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 2020), and
+// not fract(sin()), which loses its bits for places thousands of cells
+// out and draws the same speck in rows there.
+vec3 speckHash(vec2 p)
+{
+    uvec3 v = uvec3(ivec3(int(p.x), int(p.y), 0x2f6b));
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return vec3(v) * (1.0 / 4294967295.0);
 }
 
 void main()
@@ -56,23 +71,39 @@ void main()
     vec3 shading = normal;
     float shade = 1.0;
     if (studded > 4.5) {
-        // A ramp's slope, dotted as the game's is: small round bumps,
-        // two to a stud each way. The dots are laid out from where the
-        // pixel is in the world, along the slope's width and down it, and
-        // not from the brick's corner, which the slope's face does not
-        // carry: a dot's place on a slope is not something an eye checks
-        // against the brick's edge, as a stud's is.
+        // A ramp's slope: the game's fine speckle, a sand-blasted plastic
+        // of tiny light and dark specks (the user, 2026-11-20: "tiny dots,
+        // not circles, ... just a decal like fuzzy static"). A flat decal:
+        // it changes the colour and not the normal, as a texture would, so
+        // the slope is lit as one plane. The game's slope face has looping
+        // UVs a stud across (its ramp generator), and its texture holds
+        // the speckle; three grain squares a cell, fifteen a stud, fine
+        // enough to read as grain from a player's height. Six were tried
+        // first, and their specks were under a pixel even close up.
+        const float SPECKS = 3.0;
+        // Laid out from where the pixel is in the world, along the slope's
+        // width and down it: stable as the camera moves, and seamless from
+        // one ramp to the next, where a frame from the brick's corner would
+        // shift at each brick's edge. (The face's corner is not carried on
+        // the slope; nothing on it is checked against the brick's edge, as
+        // a stud is.)
         vec3 across = abs(normal.z) < 0.999 ? normalize(cross(normal, vec3(0.0, 0.0, 1.0))) : vec3(1.0, 0.0, 0.0);
         vec3 down = cross(normal, across);
-        vec2 at = vec2(dot(pos, across), dot(pos, down)) / 2.5;
-        vec2 d = fract(at) - 0.5;
+        vec2 at = vec2(dot(pos, across), dot(pos, down)) * SPECKS;
+        vec2 grain = floor(at);
+        vec3 h = speckHash(grain);
+        // A speck in two grain squares of five, two fifths of a square across
+        // at a place of its own inside it, so they are dots scattered and
+        // not a grid; light or dark by a throw of its own, by up to an
+        // eighth. Under them the squares' own faint mottle, a twentieth.
+        vec2 d = fract(at) - (0.3 + 0.4 * h.xy);
         float blur = max(fwidth(at.x), fwidth(at.y));
-        // (faded out as a dot nears a pixel, as the studs are)
-        float strength = 1.0 - smoothstep(0.25, 0.5, blur);
-        float r = length(d);
-        float bump = 1.0 - smoothstep(0.22 - 0.5 * blur, 0.22 + 0.5 * blur, r);
-        // a raised dome: tilted out from its middle, most at its edge
-        shading = normalize(normal + 0.9 * strength * bump * (d.x * across + d.y * down) / 0.22);
+        float dot_ = (1.0 - smoothstep(0.2 - 0.5 * blur, 0.2 + 0.5 * blur, length(d))) * step(h.z, 0.4);
+        float light = speckHash(grain + vec2(17.0, 41.0)).x;
+        float speck = dot_ * (light < 0.5 ? -0.16 : 0.13) + 0.05 * (h.z - 0.5);
+        // Faded out as a grain square nears a pixel, so that far off the
+        // specks average to the plain colour and do not shimmer into moire.
+        shade = 1.0 + speck * (1.0 - smoothstep(0.3, 0.6, blur));
     } else if (mark > 0.0) {
         // where across the end, in studs, and where within this stud's square, from its middle (-0.5 to 0.5)
         vec2 at = studded > 0.5 ? vec2(uvs.y, col.a * 255.0) : vec2(uvs.y - 10.0 * mark, col.a * 2.0);

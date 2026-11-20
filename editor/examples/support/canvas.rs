@@ -149,8 +149,8 @@ impl Canvas {
     /// plate, in parts: see `brickloft_core::special::each_drawn`), each
     /// with the studs of a studded brick's top raised on it and the inlets
     /// under it darkened, a stud's mark for every stud across, as the
-    /// editor's shader draws them. A ramp's dots are left out: at the
-    /// scale of these pictures they are under a pixel.
+    /// editor's shader draws them. A ramp's speckle is left out: at the
+    /// scale of these pictures its specks are under a pixel.
     pub fn brick(&mut self, brick: &brickloft_core::shapes::CellBrick, min: DVec3) {
         let ext = DVec3::from_array(brick.ext.map(|v| v as f64));
         brickloft_core::special::each_drawn(brick, |look, lo, share| {

@@ -59,7 +59,7 @@ pub const MARKED_ACROSS: f32 = 2.0;
 
 /// The marks of a studded brick's faces (see [`ShapeMesh::decal`]): its
 /// top's studs and its underside's inlets, each plus the world axis the
-/// face looks along, and a ramp's dotted slope. In the shaders they are
+/// face looks along, and a ramp's speckled slope. In the shaders they are
 /// the tens of the rim's number: 3, 4 and 5.
 pub const STUD_TOP: f32 = 30.0;
 pub const STUD_UNDER: f32 = 40.0;

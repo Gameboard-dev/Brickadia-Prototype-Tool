@@ -1652,9 +1652,10 @@ resized by whole studs across and whole plates up.
   a lip a microbrick tall at its low end. Made longer, the flat stays a
   stud deep and the slope takes the rest, so a longer ramp is gentler;
   made taller, it is steeper. Its flat carries studs, its whole underside
-  inlets, and its slope the game's dotted plastic.
+  inlets, and its slope the game's speckle: a fine grain of tiny light
+  and dark specks, like sand-blasted plastic.
 - **The inner corner** is two ramps at right angles: flat in an L a stud
-  wide along two sides, studded, and in the quarter between them a dotted
+  wide along two sides, studded, and in the quarter between them a speckled
   valley falling to the lip at the far corner.
 
 The user's two examples, a landscape of 99 studded plates and the two
