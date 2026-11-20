@@ -210,15 +210,20 @@ pub fn fall_of(ground: &Ground) -> Option<i32> {
 /// The first tries keep within 25 degrees of it and the later ones go
 /// round, so a patch with room one way only still gets its fall. `None`
 /// leaves the way to the seed.
-pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
+///
+/// No touches for a patch too small for any; an error for a lawn whose
+/// ground could not be made, one over the most cells as its build is
+/// ([`crate::spec::try_lawn_ground`]).
+pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape, crate::spec::BuildError> {
     let lawn = settings(lawn);
     let flat = Spec { pulls: Vec::new(), ..lawn.clone() }.snapped();
     let none = Landscape { pulls: Vec::new(), ponds: 0, fall: None, tries: 0 };
-    let Some(ground) = crate::spec::lawn_ground(&flat) else { return none };
+    // (a lawn with no ground says why: one over the most cells is not "too small", see `try_lawn_ground`)
+    let ground = crate::spec::try_lawn_ground(&flat)?;
     let patch = Patch::of(&ground);
-    let Some(floor) = flat.points.first().map(|p| p.z) else { return none };
+    let Some(floor) = flat.points.first().map(|p| p.z) else { return Ok(none) };
     if patch.cells < 1.0 {
-        return none;
+        return Ok(none);
     }
     let water = flat.grass.water.max(1) as f64;
     // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
@@ -235,14 +240,14 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Landscape {
         let fall = crate::spec::lawn_ground(&Spec { pulls: pulls.clone(), ..flat.clone() }).as_ref().and_then(fall_of);
         let made = Landscape { pulls, ponds, fall: fall.filter(|tall| *tall >= TALL), tries };
         if made.fall.is_some() {
-            return made;
+            return Ok(made);
         }
         // (kept if it is the tallest so far, to have something to give a patch no fall fits on)
         if best.as_ref().is_none_or(|was| fall.unwrap_or(0) > was.fall.unwrap_or(0)) || best.is_none() {
             best = Some(Landscape { fall: None, ..made });
         }
     }
-    best.unwrap_or(none)
+    Ok(best.unwrap_or(none))
 }
 
 /// How much wider a landscape's river is and how much larger its ponds

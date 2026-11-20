@@ -108,18 +108,26 @@ pub fn lawn(spec: &Spec) -> Option<std::sync::Arc<crate::grass::Model>> {
 /// runs (see [`crate::grass::Ground`]). `None` for a spec that is no
 /// patch of grass. A millisecond or two, where the bricks are several.
 pub fn lawn_ground(spec: &Spec) -> Option<crate::grass::Ground> {
+    try_lawn_ground(spec).ok()
+}
+
+/// [`lawn_ground`], with why there is none: a lawn over
+/// [`Spec::most_cells`] is [`BuildError::TooLarge`], as its build is, so
+/// that Randomize can say so and not that the lawn is too small (the
+/// user's 8-times landscape, 2026-11-20).
+pub fn try_lawn_ground(spec: &Spec) -> Result<crate::grass::Ground, BuildError> {
     if spec.form != Form::Landscape {
-        return None;
+        return Err("only a Landscape has ground".into());
     }
     let spec = spec.snapped();
-    let foot = *spec.points.first()?;
-    let (lay, _) = tree_lay(&spec, foot).ok()?;
+    let foot = *spec.points.first().ok_or(BuildError::NeedsPoints { needs: 1, has: 0 })?;
+    let (lay, _) = tree_lay(&spec, foot)?;
     // (held to the room its build is: the ground keeps a cell for every
     // cell it covers, and the reach a lawn may ask for (`MAX_SPAN`) is a
     // ground of billions of them, which Randomize asked for before any
     // build could refuse it)
-    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius, spec.most_cells).ok()?;
-    Some(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
+    lawn_room(&lay, spec.rise.unwrap_or(crate::grass::USUAL_SIZE.0), spec.radius, spec.most_cells)?;
+    Ok(crate::grass::Ground::new(&spec.grass.clamped(), foot, spec.radius, &lay, Threads::available()))
 }
 
 /// The smooth closed curve a landscape's dots pull towards: the uniform
@@ -181,10 +189,34 @@ pub fn grass_ground(spec: &Spec, at: DVec3) -> f64 {
 /// Whether a lawn along `lay`, its blades `height` long and reaching
 /// `spread` to each side of its line, is within the cells a build may
 /// have: refused as too large if not.
+///
+/// A lawn is laid out and not fitted, so nothing holds a cell of its box:
+/// what it holds is its ground, a few tables of one number a cell of its
+/// area, and its bricks. It is counted, as a tree is before it is grown,
+/// as a box half as long and half as wide as its line, as tall as its
+/// blades and a little more.
+///
+/// A floating island's underside is counted by what it is laid in, and
+/// not by the box it hangs in. It hangs at most `D` (its share of the
+/// narrower width) under the lawn, and is laid as rock in level beds
+/// three cells thick, a piece to a cell of each bed, joined in each bed
+/// into rows, the tone changing only from one square of 16 cells to the
+/// next (`blades::Rule::underside`, `pattern::joined`): at most a brick
+/// to a row of a square in each bed, $`D/48`$ a cell, and a piece or two
+/// a cell where a column's first bed and its soil start at its own height.
+/// It is counted at $`D/16`$ cells of height, three times that. Counted
+/// by its box it was `D` cells of height, which refused the user's island
+/// stretched to 8 times (2026-11-20; 1,170 by 780, `D` 390): 96 million
+/// cells, where it holds 69 MB of ground and 480,000 bricks of rock (1.6
+/// million in all), built in 2 s. Counted so it is 8.8 million. The
+/// largest island 32 million allows, about 1,880 by 1,260 at the usual
+/// protrusion or 1,320 by 880 at the most, held 4.2 and 2.8 million bricks
+/// and 161 and 84 MB of ground, built in 5 s; the largest plain lawn it
+/// allows, 3,800 by 2,600 or so, holds over 500 MB of ground alone, so
+/// the island is not the heavier.
 pub(super) fn lawn_room(lay: &crate::tree::Lay, height: f64, spread: f64, most: i64) -> Result<(), BuildError> {
     let reach = (spread + height / 2.0) as i64 + 8;
     let run = lay.run.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    // (a floating island's underside hangs as far again under it as its share of the narrower width says)
-    let hangs = lay.island.map_or(0, |share| (share * ((run.1 - run.0).truncate().min_element() + 2.0 * spread)) as i64);
+    let hangs = lay.island.map_or(0, |share| (share * ((run.1 - run.0).truncate().min_element() + 2.0 * spread) / 16.0).ceil() as i64);
     check_size(&[(run.1.x - run.0.x) as i64 / 2 + reach, (run.1.y - run.0.y) as i64 / 2 + reach, height as i64 + 8 + hangs], most)
 }

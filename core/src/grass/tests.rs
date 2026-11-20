@@ -1072,7 +1072,7 @@ fn landscapes_to_look_at() {
     for (name, long, wide) in [("small", 80.0, 60.0), ("middling", 180.0, 120.0), ("large", 300.0, 240.0)] {
         for seed in 1..=10u64 {
             let lawn = land::settings(&plain(long, wide));
-            let made = land::compose(&lawn, seed, None);
+            let made = land::compose(&lawn, seed, None).unwrap();
             let spec = Spec { pulls: made.pulls.clone(), ..lawn };
             let ground = crate::spec::lawn_ground(&spec).unwrap();
             let plants = land::planting(&ground, seed, land::Density::all(60), land::Climate::Temperate);
@@ -1088,7 +1088,7 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
     for (name, long, wide, seeds) in [("small", 80.0, 60.0, 1..=8u64), ("middling", 180.0, 120.0, 1..=8), ("large", 300.0, 240.0, 1..=3)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
-            let made = land::compose(&lawn, seed, None);
+            let made = land::compose(&lawn, seed, None).unwrap();
             // always a fall, of six cells or more; touches within what a lawn takes; ponds by the rule (one for every 9,000 cells and one more, from two to six)
             let tall = made.fall.unwrap_or_else(|| panic!("{name}, seed {seed}: no waterfall after {} tries", made.tries + 1));
             // (the patch reaches four cells past its outline each way)
@@ -1107,11 +1107,11 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
             let (low, high) = places.iter().filter(|p| p.covered).fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.height), high.max(p.height)));
             assert!(high >= 9.0 && low <= -5.0, "{name}, seed {seed}: the ground is from {low} to {high}");
             // the same seed is the same landscape, and another seed another
-            assert_eq!(land::compose(&lawn, seed, None), made, "{name}, seed {seed}");
-            assert!(land::compose(&lawn, seed + 100, None).pulls != made.pulls);
+            assert_eq!(land::compose(&lawn, seed, None).unwrap(), made, "{name}, seed {seed}");
+            assert!(land::compose(&lawn, seed + 100, None).unwrap().pulls != made.pulls);
             // whatever touches the lawn had, and whatever its other settings: only its outline and its water are read
             let other = with(Spec { pulls: vec![touch(3.0, 3.0, 9.0, 5.0, 0.0)], rise: Some(9.0), ..lawn.clone() }, |g| (g.thick, g.lean) = (90, 5));
-            assert_eq!(land::compose(&other, seed, None).pulls, made.pulls);
+            assert_eq!(land::compose(&other, seed, None).unwrap().pulls, made.pulls);
             if seed == 1 {
                 // and built, it is the same bricks on one thread and on five
                 let (one, five) = (build_with(&spec, true, Threads::ONE).unwrap(), build_with(&spec, true, Threads::forced(5)).unwrap());
@@ -1120,12 +1120,12 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
         }
     }
     // a patch with no room for a fall is given touches all the same, and is said to have none; one that is no lawn at all is given nothing
-    let tiny = land::compose(&plain(12.0, 12.0), 1, None);
+    let tiny = land::compose(&plain(12.0, 12.0), 1, None).unwrap();
     assert!(tiny.fall.is_none() && !tiny.pulls.is_empty(), "{tiny:?}");
     // (A patch 20 across, 28 with its reach to each side, is the least that has one where the ground keeps its height to the outline.
     // Where it slopes down there at one in two, it is a patch 36 across: at 32 one seed in six has a fall, and at 28 none, since the table must stand a bank's width in from the outline, see `land::laid_out`.)
-    assert!((1..=6).all(|seed| land::compose(&with(plain(20.0, 20.0), |g| g.edge = false), seed, None).fall.is_some()));
-    assert!((1..=6).all(|seed| land::compose(&plain(36.0, 36.0), seed, None).fall.is_some()));
+    assert!((1..=6).all(|seed| land::compose(&with(plain(20.0, 20.0), |g| g.edge = false), seed, None).unwrap().fall.is_some()));
+    assert!((1..=6).all(|seed| land::compose(&plain(36.0, 36.0), seed, None).unwrap().fall.is_some()));
 }
 
 /// Given the way the view looks, the fall is composed facing it: uphill
@@ -1140,14 +1140,14 @@ fn the_fall_faces_the_view_it_was_composed_for() {
     let mut all = 0;
     for seed in 1..=10u64 {
         for facing in [0, 90, 200, 315] {
-            let made = land::compose(&lawn, seed, Some(facing));
+            let made = land::compose(&lawn, seed, Some(facing)).unwrap();
             assert!(made.fall.is_some(), "seed {seed} facing {facing}: no fall");
             // the table is the second touch and the lower pond the fourth (see `laid_out`)
             let way = (made.pulls[1].0 - made.pulls[3].0).truncate();
             let around = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0][made.tries as usize];
             let off = (way.y.atan2(way.x).to_degrees() - (facing as f64 + around)).rem_euclid(360.0);
             assert!(off.min(360.0 - off) < 6.0, "seed {seed} facing {facing}: uphill is {:.0} degrees, after {} tries", way.y.atan2(way.x).to_degrees(), made.tries);
-            assert_eq!(land::compose(&lawn, seed, Some(facing)), made);
+            assert_eq!(land::compose(&lawn, seed, Some(facing)).unwrap(), made);
             near += (made.tries <= 4) as usize;
             all += 1;
         }
@@ -1161,7 +1161,7 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
     use crate::tree::Kind;
     for seed in 1..=5u64 {
         let lawn = land::settings(&plain(180.0, 120.0));
-        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
         let ground = crate::spec::lawn_ground(&spec).unwrap();
         let plants = land::planting(&ground, seed, land::Density::all(100), land::Climate::Temperate);
         let tree = |kind: Kind| kind.plant().category == crate::tree::Category::Tree;
@@ -1329,7 +1329,7 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
     for (long, wide, seeds) in [(80.0, 60.0, 1..=4u64), (180.0, 120.0, 1..=4)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
-            let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
             let g = crate::spec::lawn_ground(&spec).unwrap();
             held_in(&g).unwrap_or_else(|why| panic!("{long} by {wide}, seed {seed}: {why}"));
             let (lo, hi) = g.cells();
@@ -1356,7 +1356,7 @@ fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
     lawns.push(("a stream".into(), with(two_hollows(), |g| g.raised = true)));
     for (long, wide, seed) in [(80.0, 60.0, 1u64), (80.0, 60.0, 2), (180.0, 120.0, 1), (180.0, 120.0, 3), (180.0, 120.0, 5)] {
         let lawn = land::settings(&plain(long, wide));
-        lawns.push((format!("Randomize {long} by {wide}, seed {seed}"), Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }));
+        lawns.push((format!("Randomize {long} by {wide}, seed {seed}"), Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }));
     }
     for (name, spec) in lawns {
         for edge in [true, false] {
@@ -1501,7 +1501,7 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
     for seed in 1..=4u64 {
         let made = |river: i32, pond: i32| {
             let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.river, g.pond) = (river, pond)));
-            let made = land::compose(&lawn, seed, None);
+            let made = land::compose(&lawn, seed, None).unwrap();
             assert!(made.fall.is_some(), "seed {seed}, river {river}, pond {pond}: no fall");
             wet_and_streams(&Spec { pulls: made.pulls, ..lawn }).0
         };
@@ -1520,7 +1520,7 @@ fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)>
         .iter()
         .map(|&(climate, _)| {
             let lawn = land::settings(&plain(180.0, 120.0));
-            let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
             let ground = crate::spec::lawn_ground(&spec).unwrap();
             (climate, land::planting(&ground, seed, land::Density::all(density), climate))
         })
@@ -1584,7 +1584,7 @@ fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
     assert!(fungi >= 6 && brackets >= 1, "{fungi} fungi, {brackets} brackets over four temperate landscapes");
     // a group at 0 is none of it
     let lawn = land::settings(&plain(180.0, 120.0));
-    let spec = Spec { pulls: land::compose(&lawn, 2, None).pulls, ..lawn }.snapped();
+    let spec = Spec { pulls: land::compose(&lawn, 2, None).unwrap().pulls, ..lawn }.snapped();
     let ground = crate::spec::lawn_ground(&spec).unwrap();
     let of = |d: land::Density| land::planting(&ground, 2, d, land::Climate::Temperate);
     let count = |plants: &[land::Planted], category: Category| plants.iter().filter(|p| p.kind.plant().category == category).count();
@@ -1619,7 +1619,7 @@ fn plants_grow_in_drifts_clumps_and_groves_of_their_kind() {
         }
         // (the trees of a large lawn, 300 by 240, which has room for groves: a lawn 180 by 120 has four or five trees of 60 cells and more, each a grove's width from the next)
         let lawn = land::settings(&plain(300.0, 240.0));
-        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
         let large = land::planting(&crate::spec::lawn_ground(&spec).unwrap(), seed, land::Density::all(100), land::Climate::Temperate);
         let tall: Vec<&land::Planted> = large.iter().filter(|p| p.kind.plant().category == Category::Tree).collect();
         for n in 0..tall.len() {
@@ -1911,7 +1911,7 @@ fn on_a_plated_lawn_the_ground_is_at_its_top_and_nothing_is_over_it() {
 fn the_plants_of_a_plated_landscape_stand_on_its_plates() {
     for seed in 1..=3u64 {
         let lawn = land::settings(&with(plain(180.0, 120.0), |g| g.style = style::Style::Plates));
-        let spec = Spec { pulls: land::compose(&lawn, seed, None).pulls, ..lawn }.snapped();
+        let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
         let ground = crate::spec::lawn_ground(&spec).unwrap();
         let plants = land::planting(&ground, seed, land::Density::all(100), land::Climate::Temperate);
         assert!(plants.len() > 10, "seed {seed}: {} plants", plants.len());
@@ -2211,7 +2211,7 @@ fn no_water_falls_where_no_water_reaches_the_edge() {
 fn plated_with_water() -> Vec<(String, Spec)> {
     let mut all = plated_lawns(style::Style::Plates);
     let lawn = land::settings(&with(plain(180.0, 120.0), |g| g.style = style::Style::Plates));
-    all.push(("a landscape".into(), Spec { pulls: land::compose(&lawn, 2, None).pulls, ..lawn }));
+    all.push(("a landscape".into(), Spec { pulls: land::compose(&lawn, 2, None).unwrap().pulls, ..lawn }));
     all.push(("the user's pond".into(), with(dug_to_the_edge(50), |g| g.style = style::Style::Plates)));
     all.into_iter().map(|(name, spec)| (name, spec.snapped())).collect()
 }
