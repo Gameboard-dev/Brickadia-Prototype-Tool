@@ -29,6 +29,7 @@ pub mod palette;
 pub mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod places;
+pub mod render;
 pub mod ruler;
 pub mod send;
 pub mod settings;
@@ -349,6 +350,8 @@ pub fn run_form(launch: launch::Launch) {
     let mut shown_gap = f64::NAN;
 
     let mut state = State::new();
+    // which renderer draws the view, and why, for the panel (see `render::choose`)
+    state.renderer_line = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::probe).line();
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;

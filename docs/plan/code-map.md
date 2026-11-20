@@ -45,6 +45,7 @@ are in [extending.md](extending.md).
 | `paint.rs`, `palette.rs` | colouring a form; the brick palette |
 | `brz.rs`, `store.rs`, `send.rs`, `gif.rs` | the game's prefab file, saved forms, reports and screenshots, GIFs |
 | `bricks.rs`, `tiles.rs`, `mesh.rs`, `material.rs`, `shaders/` | drawing: instanced bricks, tiles of ground, brick meshes, the shader (in its own files) |
+| `render/` | which renderer draws the view and why (`choose`, the panel's line), the `Renderer` trait both are to implement; `render/vulkan/` the Vulkan renderer, so far its probe of the card (the drawing is in `examples/vulkan_spike.rs` until it moves here) |
 | `camera.rs`, `floor.rs`, `ruler.rs`, `window.rs` | the view |
 
 ## Checklists
