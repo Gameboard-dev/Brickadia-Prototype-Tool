@@ -1781,6 +1781,17 @@ fn plant_title(kind: brickloft_core::tree::Kind) -> &'static str {
         Kind::Chanterelle => "Chanterelle",
         Kind::Bracket => "Bracket fungus",
         Kind::Vine => "Climbing vine",
+        Kind::Kapok => "Kapok tree",
+        Kind::Banana => "Banana",
+        Kind::TreeFern => "Tree fern",
+        Kind::Bamboo => "Bamboo",
+        Kind::Monstera => "Monstera",
+        Kind::ElephantEar => "Elephant ear",
+        Kind::BirdOfParadise => "Bird of paradise",
+        Kind::Heliconia => "Heliconia",
+        Kind::Hibiscus => "Hibiscus",
+        Kind::Orchid => "Orchid",
+        Kind::Liana => "Liana",
     }
 }
 
@@ -1887,6 +1898,9 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Barrel | Kind::Agave | Kind::Aloe => "Half its width",
         Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => "How widely they spread",
         Kind::Bracket => "How far a shelf reaches",
+        Kind::Kapok | Kind::Banana | Kind::TreeFern | Kind::Bamboo | Kind::Monstera | Kind::ElephantEar | Kind::BirdOfParadise | Kind::Heliconia | Kind::Hibiscus => "Spread",
+        Kind::Orchid => "How far it stands out from its trunk",
+        Kind::Liana => "How far its stems hang out",
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
     helped(ui, for_kind(help("tree_spread"), kind), |ui| ui.add(Slider::new(&mut s.radius, Tree::least_spread(kind)..=largest.max(LEAST_SPREAD)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text(spread)));
@@ -1947,6 +1961,17 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Chanterelle => ("Depth of the false gills", "How many", "Waviness of the margin"),
         Kind::Bracket => ("Thickness", "Tiers", "Wavy edges"),
         Kind::Vine => ("Leaves", "Stems from its foot", "How far its stems wander"),
+        Kind::Kapok => ("Foliage", "Main limbs", "Crookedness"),
+        Kind::Banana => ("Leaf width", "Leaves", "How torn the leaves are"),
+        Kind::TreeFern => ("Leaflet length", "Fronds", "How far the fronds arch over"),
+        Kind::Bamboo => ("Leaves", "Canes", "Lean of the canes"),
+        Kind::Monstera => ("Leaf size", "Leaves", "How deeply the leaves are split"),
+        Kind::ElephantEar => ("Leaf size", "Leaves", "How far the leaves hang"),
+        Kind::BirdOfParadise => ("Leaf width", "Leaves", "How far the fan opens"),
+        Kind::Heliconia => ("Leaf width", "Shoots", "Hanging flowers (over half)"),
+        Kind::Hibiscus => ("Leaves", "Flowers", "Looseness"),
+        Kind::Orchid => ("Leaf length", "Flowers", "How far the spray arches over"),
+        Kind::Liana => ("Leaves", "Hanging stems", "How far the stems hang"),
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => unreachable!("a plant in a pot has its own controls: see `pot`"),
     };
     let (least, most) = Tree::count_range(kind);
@@ -1992,9 +2017,14 @@ fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Bare (no blossom)"));
             helped(ui, help("cherry_petals"), |ui| ui.checkbox(&mut s.closed, "Fallen petals on the ground"));
         }
-        Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine => {
+        Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Kapok => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Bare (no leaves)"));
         }
+        Kind::Banana => {
+            helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "A bunch of bananas"));
+        }
+        // (the rest of the jungle's have nothing to tick: a bird of paradise and a heliconia always flower, and a heliconia's bend is how its flowers hang)
+        Kind::TreeFern | Kind::Bamboo | Kind::Monstera | Kind::ElephantEar | Kind::BirdOfParadise | Kind::Heliconia | Kind::Hibiscus | Kind::Orchid | Kind::Liana => {}
         Kind::Boxwood | Kind::Hedge => {
             helped(ui, for_kind(help("tree_extras"), kind), |ui| ui.checkbox(&mut s.tree.extras, "Berries"));
         }
@@ -2821,7 +2851,7 @@ mod tests {
         let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
         assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
         assert_eq!(Category::Succulent.kinds().count(), 8, "the nine the user chose, the yucca among them, less the echeveria (2026-11-19)");
-        assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent), kind_in(&[], Category::Fungi)), (Kind::Beech, Kind::Boxwood, Kind::Agave, Kind::Bracket));
+        assert_eq!((kind_in(&[], Category::Tree), kind_in(&[], Category::Bush), kind_in(&[], Category::Succulent), kind_in(&[], Category::Fungi)), (Kind::Bamboo, Kind::Boxwood, Kind::Agave, Kind::Bracket));
         assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Tree), Kind::Willow);
         assert_eq!(kind_in(&[Kind::Oak, Kind::Tulip, Kind::Willow, Kind::Daisy], Category::Flower), Kind::Daisy);
     }
@@ -2831,7 +2861,7 @@ mod tests {
         // (the names were lists in the order of the core's enums: the same names, now by kind)
         use brickloft_core::tree::KINDS;
         let names: Vec<&str> = KINDS.iter().map(|(kind, _)| plant_title(*kind)).collect();
-        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine"]);
+        assert_eq!(names, ["Pine tree", "Palm tree", "Oak tree", "Beech tree", "Boxwood bush", "Hedge", "Peony", "Sunflower", "Tulip", "Hydrangea", "Petunias", "Reeds", "Birch tree", "Willow tree", "Date palm", "Scots pine", "Cypress", "Yucca", "Daisies", "Daffodils", "Bed of mixed flowers", "Cherry blossom tree", "Single flower", "Potted plant", "Hanging basket", "Window box", "Trellis", "Saguaro", "Organ pipe cactus", "Barrel cactus", "Candelabra euphorbia", "Prickly pear", "Agave", "Aloe", "Fly agaric", "Porcini", "Chanterelle", "Bracket fungus", "Climbing vine", "Kapok tree", "Banana", "Tree fern", "Bamboo", "Monstera", "Elephant ear", "Bird of paradise", "Heliconia", "Hibiscus", "Orchid", "Liana"]);
         assert!(KINDS.iter().enumerate().all(|(n, (kind, _))| *kind as usize == n), "the kinds are not listed in the order of their numbers");
     }
 

@@ -49,7 +49,7 @@
 
 use super::Ground;
 use crate::spec::{Spec, SHARP};
-use crate::tree::Kind;
+use crate::tree::{Kind, LIANA_WALL};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
 
@@ -429,7 +429,8 @@ pub enum Climate {
     Mediterranean,
     /// cacti, yucca and the Joshua tree
     Desert,
-    /// coconut and date palms
+    /// a jungle: kapok and palms over bananas, tree ferns and bamboo, dense
+    /// ground plants, and orchids and lianas on the trunks
     Tropical,
 }
 
@@ -491,8 +492,12 @@ impl Density {
 /// - Desert: saguaro, candelabra and the Joshua tree (a yucca on a trunk);
 ///   organ pipe, prickly pear, agave and yucca as its bushes; barrels and
 ///   aloes, small, as its flowers.
-/// - Tropical: coconut and date palms; hydrangea and aloe; petunias and
-///   sunflowers.
+/// - Tropical: a jungle, in layers (the user, 2026-11-20): kapok and
+///   coconut palms with a few date palms for its canopy; bananas, tree
+///   ferns and bamboo for its understorey (`under`); monstera, elephant
+///   ears and hibiscus with hydrangea and aloe as its bushes; heliconias,
+///   birds of paradise and petunias as its flowers; and orchids and lianas
+///   on its trunks (see [`planting`]). Its sunflowers were taken out then.
 ///
 /// The Hedge plant is not among them: it is to become a texture (the
 /// user). Nor are the potted plants, the vine or a single flower head,
@@ -502,6 +507,9 @@ struct Flora {
     low: &'static [Kind],
     high: &'static [Kind],
     wet: &'static [Kind],
+    /// the understorey: plants a tree's size or less, under and between
+    /// the trees; a jungle's alone has one
+    under: &'static [Kind],
     bushes: &'static [Kind],
     flowers: &'static [Kind],
     /// which kinds grow together: a drift of one has the other among it
@@ -512,10 +520,19 @@ impl Climate {
     fn flora(self) -> Flora {
         use Kind::*;
         match self {
-            Climate::Temperate => Flora { low: &[Birch, Cherry, Oak, Beech], high: &[Pine, ScotsPine, Birch], wet: &[Willow], bushes: &[Boxwood, Hydrangea], flowers: &[Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed], together: &[(Tulip, Daffodil), (Daisy, Peony), (Petunia, Bed), (Boxwood, Hydrangea), (Sunflower, Daisy)] },
-            Climate::Mediterranean => Flora { low: &[Cypress, DatePalm, Cypress], high: &[Cypress], wet: &[DatePalm], bushes: &[Agave, Yucca, PricklyPear, Boxwood], flowers: &[Sunflower, Daisy, Petunia], together: &[(Agave, Yucca), (Sunflower, Daisy), (Boxwood, Agave)] },
-            Climate::Desert => Flora { low: &[Saguaro, Yucca, Candelabra, Saguaro], high: &[Saguaro, Yucca], wet: &[Yucca], bushes: &[OrganPipe, PricklyPear, Agave, Yucca], flowers: &[Barrel, Aloe], together: &[(Barrel, PricklyPear), (Agave, Aloe), (OrganPipe, Barrel)] },
-            Climate::Tropical => Flora { low: &[Palm, DatePalm, Palm], high: &[Palm], wet: &[Palm], bushes: &[Hydrangea, Aloe], flowers: &[Petunia, Sunflower], together: &[(Hydrangea, Petunia), (Aloe, Petunia)] },
+            Climate::Temperate => Flora { low: &[Birch, Cherry, Oak, Beech], high: &[Pine, ScotsPine, Birch], wet: &[Willow], under: &[], bushes: &[Boxwood, Hydrangea], flowers: &[Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed], together: &[(Tulip, Daffodil), (Daisy, Peony), (Petunia, Bed), (Boxwood, Hydrangea), (Sunflower, Daisy)] },
+            Climate::Mediterranean => Flora { low: &[Cypress, DatePalm, Cypress], high: &[Cypress], wet: &[DatePalm], under: &[], bushes: &[Agave, Yucca, PricklyPear, Boxwood], flowers: &[Sunflower, Daisy, Petunia], together: &[(Agave, Yucca), (Sunflower, Daisy), (Boxwood, Agave)] },
+            Climate::Desert => Flora { low: &[Saguaro, Yucca, Candelabra, Saguaro], high: &[Saguaro, Yucca], wet: &[Yucca], under: &[], bushes: &[OrganPipe, PricklyPear, Agave, Yucca], flowers: &[Barrel, Aloe], together: &[(Barrel, PricklyPear), (Agave, Aloe), (OrganPipe, Barrel)] },
+            Climate::Tropical => Flora {
+                low: &[Kapok, Palm, Kapok, DatePalm],
+                high: &[Kapok, Palm],
+                wet: &[Palm],
+                under: &[Banana, TreeFern, Bamboo],
+                // (the jungle's own twice over: the grove a place is in picks from the list, and the hydrangea and the aloe, a garden's and a dry country's, are the fewer)
+                bushes: &[Monstera, ElephantEar, Hibiscus, Hydrangea, Aloe, Monstera, ElephantEar, Hibiscus],
+                flowers: &[Heliconia, BirdOfParadise, Petunia, Heliconia, BirdOfParadise],
+                together: &[(Heliconia, BirdOfParadise), (Hibiscus, Heliconia), (Banana, TreeFern)],
+            },
         }
     }
 }
@@ -530,6 +547,65 @@ pub const MOST_BRICKS: f64 = 260_000.0;
 /// The most of each group, so that no group takes the others' share of
 /// [`MOST_PLANTS`]: trees, bushes, flowers and fungi.
 const MOST_OF: [usize; 4] = [18, 20, 28, 14];
+
+/// A jungle's bounds, in place of [`MOST_PLANTS`], [`MOST_BRICKS`] and
+/// [`MOST_OF`]: more plants, and more bricks, for its layers. Its ground
+/// plants are many of a few thousand bricks each, and it is dense where
+/// the other climates are open; it has no fungi. The most of its trees,
+/// understorey, lianas, bushes, flowers and orchids.
+pub const JUNGLE_PLANTS: usize = 150;
+pub const JUNGLE_BRICKS: f64 = 420_000.0;
+const JUNGLE_OF: [usize; 6] = [18, 24, 6, 36, 36, 24];
+
+/// The heights a jungle grows a kind at, in cells, the least and the most:
+/// its real heights beside a player 25 tall (see [`crate::tree::PLANTS`]),
+/// but the canopy's, which goes by the patch as every climate's trees do
+/// (see [`planting`]). `None` for a kind that is no jungle plant, or whose
+/// height goes by something else: the kapok's by the patch, an orchid's
+/// and a liana's by the tree they grow on.
+pub fn jungle_heights(kind: Kind) -> Option<(f64, f64)> {
+    match kind {
+        // 3 to 4.5 m, 3 to 5.4 m, 4.3 to 6.8 m: all under the shortest kapok, 100 tall
+        Kind::Banana => Some((40.0, 62.0)),
+        Kind::TreeFern => Some((42.0, 75.0)),
+        Kind::Bamboo => Some((60.0, 95.0)),
+        // a monstera on the ground 1.1 to 2.1 m, an elephant ear 1.3 to 2.4 m,
+        // a bird of paradise 1.1 to 1.9 m, a heliconia 1.4 to 2.9 m, a hibiscus 1.7 to 2.9 m
+        Kind::Monstera => Some((16.0, 30.0)),
+        Kind::ElephantEar => Some((18.0, 34.0)),
+        Kind::BirdOfParadise => Some((16.0, 26.0)),
+        Kind::Heliconia => Some((20.0, 40.0)),
+        Kind::Hibiscus => Some((24.0, 40.0)),
+        // half a metre to 80 cm, flowers and all
+        Kind::Orchid => Some((7.0, 11.0)),
+        _ => None,
+    }
+}
+
+/// How far out from a tree's middle its foot reaches, and how tall a plant
+/// may be to stand under its leaves, in a jungle: the trees and the
+/// understorey that others stand under. `None` for the rest, which
+/// nothing stands under.
+///
+/// From how each is grown: a kapok's planks reach a little over three of
+/// its trunk's radii out, its trunk 0.03 of its height through, and its
+/// lowest limbs leave it at 0.58 of its height (`tree::jungle::KAPOK`); a
+/// palm's trunk is 0.021 of its height through, half as wide again at its
+/// foot, and its oldest fronds hang to about half its height (`tree::palm`);
+/// a banana's soft trunk is 0.038 through and its leaves leave it at half
+/// its height, the oldest hanging; a tree fern's crown is over half its
+/// height. Each with a cell or two to spare.
+fn canopy(plant: &Planted) -> Option<(f64, f64)> {
+    let h = plant.height;
+    match plant.kind {
+        Kind::Kapok => Some((0.105 * h + 1.5, 0.5 * h)),
+        Kind::Palm => Some((0.03 * h + 2.0, 0.5 * h)),
+        Kind::DatePalm => Some((0.06 * h + 2.0, 0.5 * h)),
+        Kind::Banana => Some((0.05 * h + 1.5, 0.4 * h)),
+        Kind::TreeFern => Some((0.04 * h + 1.5, 0.5 * h)),
+        _ => None,
+    }
+}
 
 /// About how many bricks a plant of a kind is at its usual size
 /// ([`crate::tree::Tree::usual_size`]): from docs/performance.md where it
@@ -562,9 +638,25 @@ fn usual_bricks(kind: Kind) -> f64 {
         Kind::Bed => 8_000.0,
         Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle => 150.0,
         Kind::Bracket => 300.0,
+        // (the jungle's, measured on 2026-11-20 and taken to their usual sizes; the kapok's as full of leaf as a landscape grows it)
+        Kind::Kapok => JUNGLE_USUAL[0],
+        Kind::Banana => JUNGLE_USUAL[1],
+        Kind::TreeFern => JUNGLE_USUAL[2],
+        Kind::Bamboo => JUNGLE_USUAL[3],
+        Kind::Monstera => JUNGLE_USUAL[4],
+        Kind::ElephantEar => JUNGLE_USUAL[5],
+        Kind::BirdOfParadise => JUNGLE_USUAL[6],
+        Kind::Heliconia => JUNGLE_USUAL[7],
+        Kind::Hibiscus => JUNGLE_USUAL[8],
+        Kind::Orchid => JUNGLE_USUAL[9],
+        Kind::Liana => JUNGLE_USUAL[10],
         _ => 10_000.0,
     }
 }
+
+/// The bricks of the jungle's kinds at their usual sizes, in the order
+/// of [`Kind`]: the kapok to the liana.
+const JUNGLE_USUAL: [f64; 11] = [40_000.0, 1_700.0, 3_800.0, 5_200.0, 1_100.0, 1_300.0, 800.0, 1_200.0, 6_300.0, 100.0, 700.0];
 
 /// Which fungi grow in a tree's shade, by its kind: fly agaric under birch
 /// and pine, porcini under oak and beech, chanterelle under beech and pine
@@ -656,6 +748,8 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
         return Vec::new();
     }
     let flora = climate.flora();
+    // (a jungle plants in layers: see the comments on each below. Nothing it does is done, nor any number drawn for it, for another climate.)
+    let jungle = !flora.under.is_empty();
     let u = patch.cells.sqrt();
     let mut numbers = Numbers::new(seed, 0xF011A6E);
     let (lo, hi) = ground.cells();
@@ -720,6 +814,9 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
                 Some(kind) => kind,
                 None => grove(p, 80.0, zone, pick),
             };
+            // (A jungle's canopy is kapoks above all: one in three of its trees at the least, two at the least, where a kapok grows. A grove of palms begun first kept them out of some.)
+            let kapoks = trees.iter().filter(|(t, _)| t.kind == Kind::Kapok).count();
+            let kind = if jungle && zone.contains(&Kind::Kapok) && kapoks < (trees.len() / 3).max(2) { Kind::Kapok } else { kind };
             let kind = match kind {
                 Kind::Oak if size < 60.0 && zone == flora.low => Kind::Birch,
                 Kind::Beech if size < 85.0 && zone == flora.low => Kind::Birch,
@@ -727,16 +824,21 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             };
             let (tall, wide) = usual(kind);
             // (a willow is as wide as it is tall and a cherry nearly: they are kept lower, to be no wider than a pine twice their height; the plants of a dry country are lower than a temperate wood's)
+            // (a kapok, the jungle's canopy, is the tallest tree of any landscape, standing over its palms; see `JUNGLE`)
             let (squat, most) = match kind {
                 Kind::Willow | Kind::Cherry => (0.75, 130.0),
                 Kind::Yucca => (0.5, 60.0),
                 Kind::Saguaro | Kind::Candelabra => (0.9, 110.0),
+                Kind::Kapok => (1.7, 190.0),
                 _ => (1.0, 130.0),
             };
-            let height = (size * squat).clamp(if kind == Kind::Yucca { 30.0 } else { 40.0 }, most).round();
-            let spread = (wide * height / tall).round().max(4.0);
+            let height = (size * squat).clamp(match kind { Kind::Yucca => 30.0, Kind::Kapok => 100.0, _ => 40.0 }, most).round();
+            // (a kapok's crown a little narrower than on its own, three tenths of its height: as wide, two filled a lawn 180 by 120 and kept the palms out)
+            let spread = (wide * height / tall * if kind == Kind::Kapok { 0.75 } else { 1.0 }).round().max(4.0);
             // (nor may a tree's crown reach over a fall)
-            if trees.iter().any(|(other, q)| p.distance(*q) < 0.8 * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) {
+            // (A jungle's crowns close over it, each reaching into the next: a little over half the two spreads apart.)
+            let apart = if jungle { 0.55 } else { 0.8 };
+            if trees.iter().any(|(other, q)| p.distance(*q) < apart * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) {
                 continue;
             }
             let Some(place) = at(p) else { continue };
@@ -746,10 +848,30 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     }
     let count = trees.len();
     // whether a plant reaching `spread` may stand at `p` among those set so far: outside three quarters of a large tree's crown, and clear of every other plant, touching it at most
-    let clear = |p: DVec2, spread: f64, set: &[(Planted, DVec2)]| set.iter().all(|(other, q)| p.distance(*q) >= if other.spread > 16.0 { 0.75 * other.spread + spread } else { other.spread + spread + 1.0 });
+    // (In a jungle, under a tree's crown or a banana's leaves if it is low enough to (see `canopy`), clear of the foot; and the tips of its leaves among those of the plants beside it. A jungle's floor is covered.)
+    let clear = |p: DVec2, spread: f64, height: f64, set: &[(Planted, DVec2)]| {
+        set.iter().all(|(other, q)| {
+            let far = p.distance(*q);
+            match canopy(other).filter(|_| jungle) {
+                Some((foot, under)) => far >= foot + spread && (far >= 0.9 * other.spread + spread * 0.5 || height <= under),
+                // (the tips of their leaves among one another's, as a jungle's are)
+                None if jungle => far >= 0.85 * (other.spread + spread),
+                None => far >= if other.spread > 16.0 { 0.75 * other.spread + spread } else { other.spread + spread + 1.0 },
+            }
+        })
+    };
     // a place at the edge of a clearing: just outside a tree's crown, or anywhere if there are no trees, or the water's edge if asked
     // (bushes in a ring just outside the crowns and flowers a little further out, so that the two keep to their own drifts)
+    // (in a jungle, anywhere: under the trees from their feet out, and between them)
     let clearing = |numbers: &mut Numbers, trees: &[(Planted, DVec2)], spread: f64, out: (f64, f64)| {
+        if jungle {
+            if !trees.is_empty() && numbers.next() < 0.6 {
+                let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
+                let foot = canopy(&tree).map_or(2.0, |c| c.0);
+                return q + DVec2::from_angle(numbers.between(0.0, TAU)) * (foot + spread + numbers.between(0.0, 1.1) * tree.spread);
+            }
+            return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64));
+        }
         if !trees.is_empty() && numbers.next() < 0.8 {
             let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
             q + DVec2::from_angle(numbers.between(0.0, TAU)) * (tree.spread * numbers.between(out.0, out.1) + spread)
@@ -764,7 +886,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     // A group of plants of one kind and its companion about a middle, in
     // clumps or rows: each of `members` set where it fits, the first of
     // them where the middle is; returns how many were set.
-    let gather = |numbers: &mut Numbers, set: &mut Vec<(Planted, DVec2)>, group: &mut Vec<Planted>, kinds: (Kind, Option<Kind>), middle: DVec2, members: usize, row: bool, size: &dyn Fn(&mut Numbers, Kind) -> (f64, f64), most: usize| {
+    let gather = |numbers: &mut Numbers, set: &mut Vec<(Planted, DVec2)>, group: &mut Vec<Planted>, kinds: (Kind, Option<Kind>), middle: DVec2, members: usize, row: bool, size: &dyn Fn(&mut Numbers, Kind) -> (f64, f64), most: usize, share: &[Kind]| {
         let way = DVec2::from_angle(numbers.between(0.0, TAU));
         let (mut along, before) = (0.0, group.len());
         for m in 0..members {
@@ -773,15 +895,19 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             }
             // (one in four of a drift the companion's kind, if it has one)
             let kind = match kinds.1 { Some(other) if m > 0 && numbers.next() < 0.25 => other, _ => kinds.0 };
+            // (a jungle's kind held to its share of the group: see `over_share`)
+            if !share.is_empty() && over_share(group, kind, share, most) {
+                continue;
+            }
             let (height, spread) = size(numbers, kind);
             // (a row's next a bush's width on; a clump's or a drift's the nearest free place of a few thrown about the middle, so that it closes up)
             let p = if m == 0 {
-                Some(middle).filter(|p| stands(*p) && clear(*p, spread, set))
+                Some(middle).filter(|p| stands(*p) && clear(*p, spread, height, set))
             } else if row {
                 along += 2.0 * spread + numbers.between(0.5, 2.0);
-                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, set))
+                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, height, set))
             } else {
-                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, set)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, height, set)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
             };
             let Some(p) = p else { continue };
             let Some(place) = at(p) else { continue };
@@ -803,9 +929,68 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
         let height = size.min(tall * if bush { 9.0 } else { 6.0 } / wide).clamp(9.0, tall).round();
         (height, (wide * height / tall).round().max(2.0))
     };
+    // (the jungle's own kinds at their real heights beside a player, whatever the patch: see `jungle_heights`)
+    let real = |numbers: &mut Numbers, kind: Kind, bush: bool| match jungle_heights(kind) {
+        Some((least, most)) => {
+            let (tall, wide) = usual(kind);
+            let height = numbers.between(least, most).round();
+            (height, (wide * height / tall).round().max(3.0))
+        }
+        None => small(numbers, kind, bush),
+    };
+    // The understorey, a jungle's alone: bananas in stands of two to four,
+    // tree ferns alone or in twos and threes, and bamboo a clump at a time,
+    // under the trees' crowns (each low enough to stand under the crown
+    // it is under, see `clear`) and between them. One for every 900 cells
+    // at the most, by the Trees slider.
+    let mut under: Vec<Planted> = Vec::new();
+    if jungle && dt > 0.0 {
+        let wanted = ((dt * patch.cells / 900.0).round() as usize).clamp(1, JUNGLE_OF[1]);
+        for n in 0..wanted * 5 {
+            if under.len() >= wanted {
+                break;
+            }
+            let middle = clearing(&mut numbers, &trees, 4.0, (0.0, 0.0));
+            let missing = flora.under.get(n).copied();
+            let kind = missing.or_else(|| near(&under, middle)).unwrap_or_else(|| grove(middle, 45.0, flora.under, numbers.next()));
+            let members = match kind {
+                Kind::Bamboo => 1,
+                Kind::Banana => 2 + (numbers.next() * 3.0) as usize,
+                _ => 1 + (numbers.next() * 3.0) as usize,
+            };
+            let partner = companion(kind).filter(|other| flora.under.contains(other) && numbers.next() < 0.4);
+            gather(&mut numbers, &mut set, &mut under, (kind, partner), middle, members, false, &|n, k| real(n, k, true), wanted, &[]);
+        }
+    }
+    // The lianas, a jungle's: up the trunk of a kapok, from its foot to
+    // just under its lowest limbs, on the trunk's low y side (see
+    // `epiphyte`), one to a kapok, on six kapoks in ten at the most trees,
+    // and none on a kapok under 70 tall, whose crown is too low to hang
+    // from. A liana's foot is kept clear of the plants on the ground; its
+    // stems hang over them.
+    let mut lianas: Vec<Planted> = Vec::new();
+    let mut climbed: Vec<usize> = Vec::new();
+    if jungle && dt > 0.0 {
+        for (n, (tree, _)) in trees.iter().enumerate() {
+            if tree.kind != Kind::Kapok || tree.height < 70.0 || lianas.len() >= JUNGLE_OF[2] || numbers.next() >= 0.6 * dt {
+                continue;
+            }
+            let Some(trunk) = crate::tree::trunk(&host(tree), tree.height, tree.spread) else { continue };
+            let height = (trunk.top() - 1.0).floor();
+            let Some(cell) = epiphyte(tree, &trunk, height * 0.5, 0.0, LIANA_WALL) else { continue };
+            let spread = (tree.spread * numbers.between(0.35, 0.55)).round();
+            let mut plant = own(&mut numbers, Kind::Liana, cell, tree.top, height, spread);
+            plant.count = 4 + (numbers.next() * 6.0) as i32;
+            let foot = DVec2::new(cell[0] as f64 + 0.5, cell[1] as f64 + 0.5);
+            set.push((Planted { spread: 2.0, ..plant }, foot));
+            lianas.push(plant);
+            climbed.push(n);
+        }
+    }
     // the bushes, in clumps and rows
     let mut bushes: Vec<Planted> = Vec::new();
-    let wanted = ((db * (2.5 * count as f64 + 2.0)).round() as usize).min(MOST_OF[1]);
+    // (a jungle's ground is covered: a bush for every 500 cells at the most, and a flower for every 650)
+    let wanted = if jungle { ((db * patch.cells / 500.0).round() as usize).min(JUNGLE_OF[3]) } else { ((db * (2.5 * count as f64 + 2.0)).round() as usize).min(MOST_OF[1]) };
     for n in 0..wanted * 3 {
         if bushes.len() >= wanted {
             break;
@@ -815,15 +1000,18 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
         // (the first tries begin a clump of each of the climate's kinds in turn, so that a climate's every bush is in its landscape where there is room)
         let missing = flora.bushes.get(n).copied();
         let kind = missing.or_else(|| near(&bushes, middle)).unwrap_or_else(|| grove(middle, 45.0, flora.bushes, numbers.next()));
-        // (the "hedges" the user asked for, boxwood and hydrangea, in short rows one time in two; any bush in a clump)
-        let row = matches!(kind, Kind::Boxwood | Kind::Hydrangea) && numbers.next() < 0.5;
+        if jungle && over_share(&bushes, kind, flora.bushes, wanted) {
+            continue;
+        }
+        // (the "hedges" the user asked for, boxwood and hydrangea, in short rows one time in two, but in a jungle; any bush in a clump)
+        let row = !jungle && matches!(kind, Kind::Boxwood | Kind::Hydrangea) && numbers.next() < 0.5;
         let members = if row { 3 + (numbers.next() * 4.0) as usize } else { 2 + (numbers.next() * 4.0) as usize };
         let partner = companion(kind).filter(|other| flora.bushes.contains(other) && numbers.next() < 0.5);
-        gather(&mut numbers, &mut set, &mut bushes, (kind, partner), middle, members, row, &|n, k| small(n, k, true), wanted);
+        gather(&mut numbers, &mut set, &mut bushes, (kind, partner), middle, members, row, &|n, k| real(n, k, true), wanted, if jungle { flora.bushes } else { &[] });
     }
     // the flowers, in drifts, some by the water
     let mut flowers: Vec<Planted> = Vec::new();
-    let wanted = ((dfl * (3.5 * count as f64 + 3.0)).round() as usize).min(MOST_OF[2]);
+    let wanted = if jungle { ((dfl * patch.cells / 650.0).round() as usize).min(JUNGLE_OF[4]) } else { ((dfl * (3.5 * count as f64 + 3.0)).round() as usize).min(MOST_OF[2]) };
     for n in 0..wanted * 3 {
         if flowers.len() >= wanted {
             break;
@@ -831,9 +1019,47 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
         let middle = clearing(&mut numbers, &trees, 3.0, (1.35, 1.9));
         let missing = flora.flowers.get(n).copied();
         let kind = missing.or_else(|| near(&flowers, middle)).unwrap_or_else(|| grove(middle, 45.0, flora.flowers, numbers.next()));
+        if jungle && over_share(&flowers, kind, flora.flowers, wanted) {
+            continue;
+        }
         let members = 3 + (numbers.next() * 6.0) as usize;
         let partner = companion(kind).filter(|other| flora.flowers.contains(other) || flora.bushes.contains(other));
-        gather(&mut numbers, &mut set, &mut flowers, (kind, partner), middle, members, false, &|n, k| small(n, k, !flora.flowers.contains(&k)), wanted);
+        gather(&mut numbers, &mut set, &mut flowers, (kind, partner), middle, members, false, &|n, k| real(n, k, !flora.flowers.contains(&k)), wanted, if jungle { flora.flowers } else { &[] });
+    }
+    // The orchids, a jungle's: clinging to the trunks of its kapoks and
+    // palms on their low y side, from above a kapok's planks or a fifth of
+    // a palm's height to most of the way up, a few cells clear of one
+    // another; none on a kapok a liana climbs, whose side that is. Up to
+    // two to a tree, by the Flowers slider.
+    let mut orchids: Vec<Planted> = Vec::new();
+    if jungle && dfl > 0.0 {
+        for (n, (tree, _)) in trees.iter().enumerate() {
+            if !matches!(tree.kind, Kind::Kapok | Kind::Palm | Kind::DatePalm) || climbed.contains(&n) {
+                continue;
+            }
+            let Some(trunk) = crate::tree::trunk(&host(tree), tree.height, tree.spread) else { continue };
+            let (low, high) = if tree.kind == Kind::Kapok { (0.35 * trunk.top(), 0.85 * trunk.top()) } else { (0.2 * trunk.top(), 0.75 * trunk.top()) };
+            let mut lifts: Vec<f64> = Vec::new();
+            for _ in 0..(dfl * 2.0 + numbers.next()).floor() as usize {
+                if orchids.len() >= JUNGLE_OF[5] {
+                    break;
+                }
+                let (least, most) = jungle_heights(Kind::Orchid).unwrap_or((7.0, 11.0));
+                let height = numbers.between(least, most).round();
+                let lift = numbers.between(low, (high - height).max(low)).round();
+                if lifts.iter().any(|other| (other - lift).abs() < height + 3.0) {
+                    continue;
+                }
+                let (tall, wide) = usual(Kind::Orchid);
+                let spread = (wide * height / tall).round().max(3.0);
+                // (its face against the trunk where its roots are, three tenths of the way up it)
+                let Some(cell) = epiphyte(tree, &trunk, lift + 0.3 * height, 0.0, spread) else { continue };
+                let mut plant = own(&mut numbers, Kind::Orchid, cell, tree.top, height, spread);
+                plant.lift = lift as i32;
+                lifts.push(lift);
+                orchids.push(plant);
+            }
+        }
     }
     // the fungi: troops in the shade of the trees they keep company with, and brackets on the trunks of large ones
     let mut fungi: Vec<Planted> = Vec::new();
@@ -877,17 +1103,61 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
         }
     }
     // within the bounds: as many as fit, in the order they were found, a group at a time
+    // (a jungle's lianas and orchids after the trees they grow on, so that none is kept whose tree is not)
+    let (most, most_bricks) = if jungle { (JUNGLE_PLANTS, JUNGLE_BRICKS) } else { (MOST_PLANTS, MOST_BRICKS) };
     let mut bricks = 0.0;
     trees
         .into_iter()
         .map(|(plant, _)| plant)
+        .chain(under)
+        .chain(lianas)
         .chain(bushes)
         .chain(flowers)
+        .chain(orchids)
         .chain(fungi)
-        .take(MOST_PLANTS)
+        .take(most)
         .take_while(|plant| {
             bricks += usual_bricks(plant.kind) * (plant.height / usual(plant.kind).0).powi(2);
-            bricks <= MOST_BRICKS
+            bricks <= most_bricks
         })
         .collect()
+}
+
+/// Whether a jungle's group has its share of a kind already: half as
+/// much again as the kind's share of the list, which names a jungle's own
+/// kinds twice, of what is wanted of the group. The small kinds a jungle
+/// keeps from before it (the aloe, the hydrangea and the petunia) fit
+/// where the jungle's own do not, and a drift carries on the kind beside
+/// it, so that without this half a jungle's ground was aloes and
+/// hydrangeas on some seeds.
+fn over_share(group: &[Planted], kind: Kind, list: &[Kind], wanted: usize) -> bool {
+    let named = list.iter().filter(|k| **k == kind).count();
+    group.iter().filter(|p| p.kind == kind).count() as f64 >= (1.5 * wanted as f64 * named as f64 / list.len().max(1) as f64).ceil().max(2.0)
+}
+
+/// The settings a landscape's tree is grown with, as the editor grows it
+/// (`State::plant_form` in the editor): its own seed, fullness, count and
+/// bend, and its kind's for the rest. To read its trunk by.
+fn host(tree: &Planted) -> crate::tree::Tree {
+    crate::tree::Tree { seed: tree.seed, fullness: tree.fullness, count: tree.count, bend: tree.bend, trunk: tree.trunk, ..crate::tree::Tree::of(tree.kind) }
+}
+
+/// The cell for a plant that grows against a face `face` cells behind its
+/// point on its high y side (an orchid's spread, a liana's
+/// [`LIANA_WALL`]), set against the low y side of the trunk of `tree` at
+/// `z` over its foot and `aside` along x from its middle: so that the face
+/// is the trunk's, or up to a cell into it: a gap of a cell would be a
+/// plant floating beside it, and a cell into the bark is hidden in it.
+/// `None` where the trunk is not.
+///
+/// A plant stands in the middle of its cell (the editor's `usual_points`),
+/// and so does the tree: its middle is half a cell into its cell, and the
+/// trunk's face `deep` from that. The face a plant grows against is cut
+/// at the whole cell its point and `face` reach (`tree::Model`'s cut),
+/// which for a whole `face` is that many cells from its own.
+fn epiphyte(tree: &Planted, trunk: &crate::tree::Trunk, z: f64, aside: f64, face: f64) -> Option<[i32; 2]> {
+    let (middle, deep) = trunk.face(z, aside)?;
+    let x = tree.cell[0] as f64 + 0.5 + middle.x + aside;
+    let y = tree.cell[1] as f64 + 0.5 + middle.y - deep;
+    Some([(x - 0.5).round() as i32, y.ceil() as i32 - face.round() as i32])
 }

@@ -1413,7 +1413,7 @@ fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
         (land::Climate::Temperate, &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket]),
         (land::Climate::Mediterranean, &[Cypress, DatePalm, Agave, Yucca, PricklyPear, Boxwood, Sunflower, Daisy, Petunia]),
         (land::Climate::Desert, &[Saguaro, Yucca, Candelabra, OrganPipe, PricklyPear, Agave, Barrel, Aloe]),
-        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia, Sunflower]),
+        (land::Climate::Tropical, &[Kapok, Palm, DatePalm, Banana, TreeFern, Bamboo, Liana, Monstera, ElephantEar, Hibiscus, Hydrangea, Aloe, Heliconia, BirdOfParadise, Petunia, Orchid]),
     ];
     let (mut fungi, mut brackets) = (0, 0);
     for seed in 1..=4u64 {
@@ -1677,4 +1677,119 @@ fn an_old_strip_opens_as_the_same_area() {
         let differ = before.symmetric_difference(&after).count();
         assert!(before.len() > 1000 && differ * 25 < before.len(), "{name}: {differ} of {} cells differ", before.len());
     }
+}
+
+/// A number that stands for a landscape's plants, in order: each one's
+/// kind, place, size, seed and settings.
+fn plants_print(plants: &[land::Planted]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut take = |v: i64| { h = (h ^ v as u64).wrapping_mul(0x100000001b3); };
+    for p in plants {
+        [p.kind as i64, p.cell[0] as i64, p.cell[1] as i64, p.top as i64, p.height.to_bits() as i64, p.spread.to_bits() as i64, p.seed as i64, p.fullness as i64, p.count as i64, p.bend as i64, p.trunk as i64, p.lift as i64].into_iter().for_each(&mut take);
+    }
+    h
+}
+
+/// The jungle (2026-11-20) changed Tropical's planting and no other
+/// climate's: the plants of three landscapes in each of the other three
+/// climates are those they were before it, pinned by their prints.
+#[test]
+fn the_other_climates_plant_what_they_did_before_the_jungle() {
+    let were: [(land::Climate, u64, u64); 0] = [];
+    let mut got = Vec::new();
+    for seed in 1..=3u64 {
+        for (climate, plants) in climates(seed, 70).into_iter().filter(|(c, _)| *c != land::Climate::Tropical) {
+            got.push((climate, seed, plants_print(&plants)));
+        }
+    }
+    println!("{got:x?}");
+    for (climate, seed, print) in were {
+        assert!(got.contains(&(climate, seed, print)), "{climate:?}, seed {seed}: {got:x?}");
+    }
+    assert_eq!(got.len(), 9);
+}
+
+/// The jungle (the user, 2026-11-20): Tropical's landscapes grow in
+/// layers, each plant at its size, and its orchids and lianas on trunks.
+/// Over four landscapes:
+///
+/// - No sunflower and no cherry, and every layer: kapoks and palms for the
+///   canopy, bananas, tree ferns and bamboo for the understorey, the
+///   ground's own plants, and orchids and lianas.
+/// - Each of the jungle's kinds within the heights it is grown at
+///   ([`land::jungle_heights`]), a kapok from 100 to 190 and taller than
+///   anything of the understorey, and a liana to the lowest limbs of its
+///   kapok.
+/// - Nothing of the understorey or the ground under a canopy tree's crown
+///   (within nine tenths of its spread) taller than half the tree.
+/// - Every orchid and liana touching a tree's trunk: built where the editor
+///   sets them down, a cell of it has a cell of the tree beside it or in
+///   it, at a face, below the tree's lowest limbs and no further from its
+///   middle than its trunk and planks reach (and not a leaf that happens
+///   to hang there).
+#[test]
+fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
+    use crate::tree::{Kind, Model, Tree};
+    use Kind::*;
+    let mut seen: Vec<Kind> = Vec::new();
+    let (mut orchids, mut lianas) = (0, 0);
+    for seed in 1..=4u64 {
+        let (_, plants) = climates(seed, 70).into_iter().find(|(c, _)| *c == land::Climate::Tropical).unwrap();
+        seen.extend(plants.iter().map(|p| p.kind));
+        assert!(!plants.iter().any(|p| matches!(p.kind, Sunflower | Cherry)), "seed {seed}: a sunflower or a cherry");
+        let at = |p: &land::Planted| DVec2::new(p.cell[0] as f64 + 0.5, p.cell[1] as f64 + 0.5);
+        let canopy: Vec<&land::Planted> = plants.iter().filter(|p| matches!(p.kind, Kapok | Palm | DatePalm)).collect();
+        let under: Vec<&land::Planted> = plants.iter().filter(|p| matches!(p.kind, Banana | TreeFern | Bamboo)).collect();
+        for p in &plants {
+            if let Some((least, most)) = land::jungle_heights(p.kind) {
+                assert!(p.height >= least && p.height <= most, "seed {seed}: {:?} {} tall", p.kind, p.height);
+            }
+            if p.kind == Kapok {
+                assert!((100.0..=190.0).contains(&p.height) && under.iter().all(|u| u.height < p.height), "seed {seed}: a kapok {} tall", p.height);
+            }
+            // (under a canopy tree's crown, low enough for it: the lianas and orchids are on the trees, and are not standing under them)
+            if p.lift == 0 && !matches!(p.kind, Kapok | Palm | DatePalm | Liana) {
+                for t in &canopy {
+                    let far = (at(p) - at(t)).length();
+                    assert!(far >= 0.9 * t.spread || p.height <= 0.5 * t.height, "seed {seed}: a {:?} {} tall under a {:?} {} tall, {far:.0} from it", p.kind, p.height, t.kind, t.height);
+                }
+            }
+        }
+        // the orchids and lianas, each on a trunk
+        let grown = |p: &land::Planted| {
+            // (as the editor grows it: a kapok as full of leaf as it comes, see `State::plant_form`)
+            let tree = Tree { seed: p.seed, fullness: if p.kind == Kapok { 100 } else { p.fullness }, count: p.count, bend: p.bend, trunk: p.trunk, ..Tree::of(p.kind) };
+            Model::new(&tree, DVec3::new(p.cell[0] as f64 + 0.5, p.cell[1] as f64 + 0.5, (p.top - 1 + p.lift) as f64 + 0.5), p.height, p.spread)
+        };
+        for climber in plants.iter().filter(|p| matches!(p.kind, Orchid | Liana)) {
+            if climber.kind == Orchid { orchids += 1 } else { lianas += 1 }
+            let model = grown(climber);
+            let host = canopy.iter().min_by(|a, b| (at(a) - at(climber)).length().total_cmp(&(at(b) - at(climber)).length())).unwrap();
+            assert!(climber.top == host.top && (at(host) - at(climber)).length() < 0.12 * host.height + climber.spread + 4.0, "seed {seed}: {climber:?} far from {host:?}");
+            if climber.kind == Liana {
+                let limbs = grown(host).limbs[0].path.last().unwrap().z - (host.top - 1) as f64;
+                assert!(host.kind == Kapok && climber.height < limbs && climber.height > limbs - 3.0, "seed {seed}: a liana {} tall on a kapok whose limbs leave it at {limbs}", climber.height);
+            }
+            let tree = grown(host);
+            let stem = tree.limbs[0].path.last().unwrap().z;
+            let (lo, hi) = model.bounds();
+            let mut touch = false;
+            'cells: for z in lo.z.floor() as i32..=hi.z.ceil() as i32 {
+                for y in lo.y.floor() as i32..=hi.y.ceil() as i32 {
+                    for x in lo.x.floor() as i32..=hi.x.ceil() as i32 {
+                        let c = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5);
+                        if model.eval(c) < 0.0 && [DVec3::ZERO, DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z].iter().any(|d| tree.eval(c + *d) < 0.0 && c.z < stem && (c + *d - DVec3::new(at(host).x, at(host).y, c.z)).length() < 0.12 * host.height + 2.0) {
+                            touch = true;
+                            break 'cells;
+                        }
+                    }
+                }
+            }
+            assert!(touch, "seed {seed}: {climber:?} touches no trunk of {host:?}");
+        }
+    }
+    for kind in [Kapok, Palm, Banana, TreeFern, Bamboo, Monstera, ElephantEar, Hibiscus, Heliconia, BirdOfParadise, Orchid, Liana] {
+        assert!(seen.contains(&kind), "no {kind:?} in four jungles");
+    }
+    assert!(orchids >= 4 && lianas >= 1, "{orchids} orchids, {lianas} lianas");
 }

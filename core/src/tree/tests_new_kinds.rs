@@ -7,9 +7,10 @@ use super::*;
 use crate::spec::{build, Built, Form, Spec};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// The kinds phase 8 brought.
+/// The kinds phase 8 brought, but the jungle's, which have tests of
+/// their own (`tests_jungle`).
 fn new_kinds() -> Vec<Kind> {
-    PLANTS.iter().filter(|p| p.salt >= 29).map(|p| p.kind).collect()
+    PLANTS.iter().filter(|p| (29..47).contains(&p.salt)).map(|p| p.kind).collect()
 }
 
 fn spec_of(tree: Tree, height: f64, spread: f64) -> Spec {

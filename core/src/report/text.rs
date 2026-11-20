@@ -528,8 +528,8 @@ furniture = bench,1,2,0,11,34,3,1,1,85,0,0,2,1,1,12,1").unwrap().furniture;
         assert!(teapot.to_string().starts_with("line 1: unknown form `teapot`: it is one of `arc`, "), "{teapot}");
         assert!(fails("form = arch gothic").to_string().contains("unknown arch type in `form` `gothic`: it is one of `round`, `pointed`"));
         // a kind's words are the kinds the tree knows, all of them
-        let bamboo = fails("tree = bamboo");
-        assert!(matches!(&bamboo, ReadError::UnknownWord { setting: "tree", field: "kind", words, .. } if words.len() == crate::tree::KINDS.len()), "{bamboo}");
+        let baobab = fails("tree = baobab");
+        assert!(matches!(&baobab, ReadError::UnknownWord { setting: "tree", field: "kind", words, .. } if words.len() == crate::tree::KINDS.len()), "{baobab}");
         assert_eq!(fails("radius = wide"), ReadError::NotA { line: 1, setting: "radius", field: "", what: Value::Number, text: "wide".into() });
         assert_eq!(fails("tree = oak,x"), ReadError::NotA { line: 1, setting: "tree", field: "seed", what: Value::Seed, text: "x".into() });
         assert!(fails("tree = oak,1,lush").to_string() == "line 1: tree, its fullness is `lush`, which is not a whole number");
