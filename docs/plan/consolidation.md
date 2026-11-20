@@ -486,6 +486,25 @@ set. So the hook served lawns saved before the path, and it is gone
 edited) still build; the stones then take the hedge's colours, as any
 colour number past the list's end does.
 
+### The long files split (step 4, first of four)
+
+`grass.rs` lost its running water to `grass/water.rs` (434 lines) and
+the rule that lays blades, stones and reeds to `grass/blades.rs` (629):
+3,440 lines to 2,391, its ceiling 3,500 to 2,500. Code moved only, with
+`pub(super)` on what the parent reaches. `tree.rs`, `spec.rs` and
+`pattern.rs` are still to split.
+
+### Build times, round 3
+
+| Build | ours | editor | core |
+|---|---|---|---|
+| 2ae3bab (before) | 53.1 | 21.2 | 54.2 |
+| 380f2eb | 47.9 | 19.9 | 47.9 |
+
+The before was timed straight after the first build of every dependency,
+on a busier machine; round 2 measured the same code at 48 to 49 s. No
+measurable cost.
+
 ### Build times, round 2
 
 Release builds of the editor (`time_build.py`, brickloft-notes/consolidate19):
