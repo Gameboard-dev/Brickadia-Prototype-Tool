@@ -520,3 +520,122 @@ file and `core/src/grass.rs`.
 Within the run-to-run spread (seconds, as in round 1): no measurable
 cost. Nothing at run time changed but what the side effects do (the
 River width raised on a change rather than every frame).
+
+## Round 4, part A (2026-11-20): the Furniture's and the Plant's tables, tree.rs split
+
+### Tables whose start is the kind's
+
+A chair and a bookcase start with other values, and a plant's count has
+a range of its own for each kind. The macro takes these in an arm of its
+own, written `by Kind in KINDS` where the other tables write `new is`:
+
+- an entry's start for each kind follows `of`, as a function of the kind
+  (`extra: flag = false, of |k| matches!(k, Kind::Side | ...)`); the
+  table gets `of(kind)` in place of `usual()`, and a save line or MCP
+  that gives only the kind reads the rest as that kind's start;
+- a `clamp` may be a closure on the whole table as read, for a range that
+  hangs on the kind (a plant's count, a potted plant's second choice);
+- `also { ... }` holds fields the table keeps but its save line does not
+  write;
+- `mcp_text_by_kind` says the value each value has when not given. Where
+  a quarter of the kinds or fewer start otherwise, it names them
+  ("0 if not given, 1 for `side`, `painting`, ..."); where more do, it
+  says "its kind's own".
+
+The functions are called through a function pointer, so that a
+closure's argument has the table's type; each is a constant the optimiser
+sees through, and they run once for each value read. The facts every
+table has (the `Field`s, `visit`, `line`) are written by a helper arm,
+`@facts`, which the first arm could also use. It still writes them out
+itself, so that part B's changes to it merge cleanly.
+
+### The Furniture's table (step 3, third of six)
+
+`core/src/furniture/settings.rs` holds the Furniture's seventeen settings
+(131 lines). The file of that name, with what a seed picks and the
+settings each kind shows, is now `furniture/kinds.rs`. Before, a
+furniture setting was written in `furniture.rs` (struct, `of`, `clamped`
+and `Default`: 1,264 to 1,177 lines), in `report/fields.rs` (`values`),
+in `help.json` (16 entries gone), in `panel/furniture.rs` (labels, ranges
+and help keys by hand) and in `mcp_tools.json`.
+
+The kinds' own settings (count, choice, second, extra, shine, span and
+bevel) keep their names in `kinds::settings(kind)`, each kind's two or
+three, so their table entries have no label. Their help is a line to a
+kind, as it was in `help.json`, and the panel reads it with `for_name`.
+The shelves' "by spacing", the spacing and bay sliders held to the work
+space, and the Uprights tick are hooks beside the table's label and help.
+
+The MCP text changed in arrangement only. Each value has one sentence,
+in the save line's order, with its range and the value it has if not
+given. The bookcase's values had one sentence between them, and the
+kinds came before the box. `extra` now says which kinds start with it
+ticked, and `choice` that a staircase starts straight.
+
+### The Plant's table (step 3, fourth of six)
+
+`core/src/tree/settings.rs` holds the `tree` line's twelve values (117
+lines). The fullness, count, bend and extras mean something else for
+each kind, so their labels stay in the panel's `match` by kind and their
+help is a line to a kind (`for_kind`). The pine's Star took its help from
+`pine_star`; it is now the pine's line of the extras' help, as every
+other kind's extra is.
+
+`Tree` also holds the flower head (`bloom`), the pot (`pot`), the yucca's
+or aloe's trunk (`trunk`) and what a vine climbs (`climb`). They are in
+the table's `also` and not among its values. The flower head and the pot
+are lines of their own in a save (`bloom` and `pot`), and the trunk and
+the support are words of their own (`trunk`, `vine`). As values of the
+`tree` line they would follow a pine's decorations, so a rose's tilt
+would be its twelfth value. Taken out of `Tree`, they would change the
+more than a hundred places that build a plant from one, for nothing a player sees.
+
+The pine's `lights` was a `u8`, read as a whole number and held to 0 to
+2. It is now an `i32`, as every whole number of a table is, held to the
+same range. The MCP paragraph named the first five values of the line
+(`kind,seed,fullness,count,bend,extras`), and it now names all twelve in
+order. The pine's decorations and the trunk width move from the middle
+of the paragraph to their own values. What it says by kind (the counts
+of the newer kinds, a fungus's stage, a vine's support) stays in the
+paragraph.
+
+Part B's `panel/texture.rs` asks `help.json` for `tree_fullness`,
+`tree_bend`, `tree_extras` and `tree_seed`, for a hedge's controls. Those
+four stay in `help.json` until the branches are merged, when the hedge
+reads them from the table and the help test makes sure they are removed.
+
+### tree.rs split (step 4, second of four)
+
+`tree.rs` kept the kinds (`Kind`, `PLANTS`, `KINDS`), the trunk an orchid
+clings to and the colour numbers, and lost the rest by concern:
+
+| File | Lines | What |
+|---|---|---|
+| `tree.rs` | 5,266 to 618 | the kinds, their rows, the trunk, the colours |
+| `tree/settings.rs` | 117 | the table |
+| `tree/model.rs` | 785 | the solids, `Grown`, `Model` |
+| `tree/pine.rs` | 291 | the pine and its boughs |
+| `tree/palm.rs` | 168 | the palms |
+| `tree/broadleaf.rs` | 621 | the broadleaf trees |
+| `tree/garden.rs` | 961 | the bushes and flowers |
+| `tree/lay.rs` | 345 | a plant along a line, and the ground under it |
+| `tree/tests.rs` | 1,458 | the tests, as they were |
+
+The code only moved: the script (`split_tree.py` in the notes) adds
+`pub(super)` to items, struct fields and the methods of inherent impls,
+never those of a trait impl. The tests moved whole, a level less
+indented, but for two messages whose later lines start at the margin.
+The ceiling for `tree.rs` in `core/tests/layout.rs` is 700.
+
+### Build times, round 4 part A
+
+| Build | ours | editor | core |
+|---|---|---|---|
+| c4f1dc1 (before) | 55.6 | 26.2 | 69.4 |
+| 7ac9d30 | 53.9 | 22.8 | 57.5 |
+| 7ac9d30, again | 61.7 | 24.1 | 54.1 |
+
+Part B built in its own worktree at the same time, so the runs differ by
+up to 15 seconds on the same code. No measurable cost. The run time is
+unchanged: the starts and clamps are the hand-written code's, one call
+each for a value read.
