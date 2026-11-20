@@ -475,8 +475,11 @@ fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
 ///   clear cells: the gap and the fitter's half cell either side) are
 ///   joined, so the path runs on through the way in, every corridor and
 ///   the room.
-/// - The way through, if marked, is its stones in the strip's colour, one
-///   trail from the way in to the room, and no strip besides.
+/// - The way through, if marked, is the strip on the floor in the gaps
+///   between the stones, a cell thick; the stones keep their own colours
+///   (the user, 2026-11-20, of the stones on the way taking the strip's
+///   yellow: a bug). No cell of the strip is under a stone's brick or a
+///   hedge's, and the strip with the stones it runs under is one line.
 #[test]
 fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_every_corridor() {
     use super::walls::PATH;
@@ -484,11 +487,11 @@ fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_ever
         let maze = Maze { hedge: true, path: true, floor, solution, ..maze(kind, 3, seed) };
         let name = format!("{kind:?} seed {seed} floor {floor}{}", if solution { " marked" } else { "" });
         let built = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(maze, 72.0) }).unwrap();
-        let stone = |s: u8| s >= PATH || (solution && s == SOLUTION);
-        let (stones, others): (Vec<_>, Vec<_>) = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= floor).partition(|(_, s)| stone(**s));
-        // one layer a cell thick on the floor, and no strip besides
-        assert!(stones.len() > 100 && stones.iter().all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
-        assert!(others.iter().all(|(_, s)| **s != SOLUTION), "{name}: a strip laid");
+        let (stones, others): (Vec<_>, Vec<_>) = built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.min[2] >= floor).partition(|(_, s)| **s >= PATH);
+        let (strip, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|(_, s)| **s == SOLUTION);
+        // one layer a cell thick on the floor, the strip too, and a strip only if the way is marked
+        assert!(stones.len() > 100 && stones.iter().chain(&strip).all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
+        assert_eq!(strip.is_empty(), !solution, "{name}: {} bricks of strip", strip.len());
         // clear of the hedges: no cell of a stone's bricks' boxes within two of the footprint
         let foot: HashSet<[i32; 2]> = others.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
         let near_foot = |[x, y]: [i32; 2], by: i32| (-by..=by).any(|dx| (-by..=by).any(|dy| foot.contains(&[x + dx, y + dy])));
@@ -553,11 +556,29 @@ fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_ever
         };
         let pieces = within(&|_| true);
         assert_eq!(pieces, 1, "{name}: the stones are in {pieces} groups more than five cells apart");
-        // the way through: its stones one trail
+        // the way through: the strip under no stone's brick and no hedge's in its layer, even in part
         if solution {
-            let marked = |c: &[i32; 2]| held.get(c) == Some(&SOLUTION);
-            let trail = within(&marked);
-            assert!(held.values().filter(|s| **s == SOLUTION).count() > 50 && trail == 1, "{name}: the way through's stones are in {trail} groups");
+            let cells = |bricks: &[(&crate::shapes::CellBrick, &u8)]| -> HashSet<[i32; 2]> { bricks.iter().filter(|(b, _)| b.min[2] <= floor && floor < b.min[2] + b.ext[2]).flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect() };
+            let (way, under) = (cells(&strip), cells(&stones).union(&cells(&others)).copied().collect::<HashSet<_>>());
+            assert!(way.len() > 100 && way.is_disjoint(&under), "{name}: {} cells of strip, {:?} under a stone or a hedge", way.len(), way.intersection(&under).next());
+            // the stones as they are with the way unmarked, each in its own colour: none in the strip's
+            let unmarked = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(Maze { solution: false, ..maze }, 72.0) }).unwrap();
+            let alone: Vec<_> = unmarked.bricks.iter().zip(&unmarked.shades).filter(|(b, s)| b.min[2] >= floor && **s >= PATH).collect();
+            assert!(alone == stones, "{name}: the stones are not as they are with the way unmarked");
+            // and, with the stones it runs under, one line: one group of touching cells of the strip and the stones holds every cell of the strip
+            let line: HashSet<[i32; 2]> = way.union(&cells(&stones)).copied().collect();
+            let mut seen: HashSet<[i32; 2]> = HashSet::new();
+            let mut parts = 0;
+            for start in &way {
+                if seen.insert(*start) {
+                    parts += 1;
+                    let mut next = vec![*start];
+                    while let Some(c) = next.pop() {
+                        next.extend(round(c).filter(|m| line.contains(m) && seen.insert(*m)));
+                    }
+                }
+            }
+            assert_eq!(parts, 1, "{name}: the strip and its stones are in {parts} pieces");
         }
     }
     // a plain maze has none, whatever it is asked

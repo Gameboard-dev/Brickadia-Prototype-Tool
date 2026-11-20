@@ -319,7 +319,8 @@ fn saved_forms(ui: &mut Ui, state: &mut State) {
 /// What the player asked for with a button this frame.
 #[derive(Default)]
 pub struct Asked {
-    pub report: bool,
+    /// write a report, of this kind (chosen in the prompt Save report opens)
+    pub report: Option<crate::send::Report>,
     /// turn the grid of an arch standing at an angle to it, to line the arch up
     pub line_up: bool,
     /// delete every saved report
@@ -440,6 +441,48 @@ fn failure(ui: &mut Ui, state: &mut State) {
     });
 }
 
+/// Where the prompt Save report opens keeps the report chosen in it,
+/// while it is open: in egui's memory, as the prompt is all that reads it.
+fn report_prompt_id() -> egui::Id {
+    egui::Id::new("report prompt")
+}
+
+/// The prompt Save report opens: which report, Settings only (every
+/// setting's value, nothing built, no limit on the form's size) or Cell by
+/// cell (the form built and compared with its bricks), then Save or
+/// Cancel. Enter saves and Escape cancels, as the two buttons do.
+fn report_prompt(ui: &mut Ui, asked: &mut Asked) {
+    use crate::send::REPORTS;
+    let id = report_prompt_id();
+    let Some(mut kind) = ui.ctx().data(|data| data.get_temp::<crate::send::Report>(id)) else { return };
+    let mut done = false;
+    egui::Window::new("Save report").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
+        ui.set_max_width(420.0);
+        helped(ui, help("report_kind"), |ui| {
+            ComboBox::from_label("Report").selected_text(REPORTS.iter().find(|r| r.0 == kind).map_or("", |r| r.1)).show_ui(ui, |ui| {
+                for (each, name) in REPORTS {
+                    ui.selectable_value(&mut kind, each, name);
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                (asked.report, done) = (Some(kind), true);
+            }
+            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                done = true;
+            }
+        });
+    });
+    ui.ctx().data_mut(|data| {
+        if done {
+            data.remove::<crate::send::Report>(id);
+        } else {
+            data.insert_temp(id, kind);
+        }
+    });
+}
+
 /// Draw the panel.
 pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     let mut asked = Asked::default();
@@ -457,6 +500,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         });
     }
     failure(ui, state);
+    report_prompt(ui, &mut asked);
     // A saved form about to be deleted. A file once deleted is not brought
     // back by Ctrl+Z, so it is asked about first. Enter says yes and Escape
     // says no, as the two buttons do.
@@ -1003,8 +1047,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
 
         ui.separator();
         ui.horizontal(|ui| {
-            asked.report = helped(ui, help("save_report"), |ui| ui.button("Save report"))
-                .clicked();
+            if helped(ui, help("save_report"), |ui| ui.button("Save report")).clicked() {
+                ui.ctx().data_mut(|data| data.insert_temp(report_prompt_id(), crate::send::Report::default()));
+                // (the prompt is drawn from the next frame: see `report_prompt`)
+                ui.ctx().request_repaint();
+            }
             // a page's reports go to the clipboard: there are no files to clear
             if cfg!(not(target_arch = "wasm32")) {
                 asked.clear_reports = helped(ui, help("clear_reports"), |ui| ui.button("Clear reports")).clicked();

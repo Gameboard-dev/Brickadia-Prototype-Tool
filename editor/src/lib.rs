@@ -1258,10 +1258,10 @@ pub fn run_form(launch: launch::Launch) {
             state.report_note = send::clear_reports();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if asked.report {
-            // (the report builds the form again and measures it, behind the window as a copy is written)
+        if let Some(kind) = asked.report {
+            // (a cell-by-cell report builds the form again and measures it, behind the window as a copy is written; one of the settings only builds nothing, and is written at once)
             let spec = state.full_spec();
-            let report = move || match brickloft_core::report::report(&spec) {
+            let report = move || match send::report_text(kind, &spec) {
                 Ok(text) => send::save_report(&text),
                 Err(e) => format!("No report: {e}"),
             };
@@ -1283,8 +1283,8 @@ pub fn run_form(launch: launch::Launch) {
             state.report_note = said;
         }
         #[cfg(target_arch = "wasm32")]
-        if asked.report {
-            state.report_note = match brickloft_core::report::report(&state.full_spec()) {
+        if let Some(kind) = asked.report {
+            state.report_note = match send::report_text(kind, &state.full_spec()) {
                 Ok(text) => send::save_report(&text),
                 Err(e) => format!("No report: {e}"),
             };

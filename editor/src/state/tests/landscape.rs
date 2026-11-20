@@ -742,3 +742,28 @@ fn cancelling_a_randomize_while_its_plants_are_built_takes_it_back() {
     assert_eq!(state.jobs()[0].cancel, None);
     assert!(state.cancel(Cancel::Plants).is_err());
 }
+
+/// The user, 2026-11-20: a new Landscape stretched to 8 times its size as
+/// a floating island (about 1,170 by 780) was refused by Randomize as
+/// "too small to make a landscape of". Its underside was counted by the
+/// box it hangs in, 96 million cells; it is counted now by the beds it is
+/// laid in (`spec::lawn_room`), and Randomizes under the usual 32 million.
+/// A lawn that is over the limit says so, with both numbers and the fix.
+#[test]
+fn a_wide_island_randomizes_and_one_over_the_most_cells_says_so() {
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    let middle = state.spec.points.iter().sum::<DVec3>() / state.spec.points.len() as f64;
+    state.spec.points = state.spec.points.iter().map(|p| middle + (*p - middle) * DVec3::new(8.0, 8.0, 1.0)).collect();
+    state.spec.grass.island = true;
+    assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
+    assert_eq!(state.most_cells, brickloft_core::spec::USUAL_MOST_CELLS);
+    let made = state.randomize_lawn(1, 0).unwrap();
+    assert!(made.touches > 0 && state.problem.is_none(), "{made:?} {:?}", state.problem);
+    state.most_cells = 2_000_000;
+    let refused = state.randomize_lawn(2, 0).unwrap_err();
+    assert!(!refused.contains("too small") && refused.contains("2,000,000") && refused.contains("Most cells in one form") && refused.contains("Make it smaller") && !refused.contains("Brick size"), "{refused}");
+    let needs: i64 = refused.split(" would need ").nth(1).and_then(|rest| rest.split(' ').next()).map(|n| n.replace(',', "").parse().unwrap()).unwrap();
+    assert!(needs > 2_000_000 && needs < brickloft_core::spec::USUAL_MOST_CELLS, "{refused}");
+}

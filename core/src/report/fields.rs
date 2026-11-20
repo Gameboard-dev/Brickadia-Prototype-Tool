@@ -76,6 +76,16 @@ pub(crate) fn write<S: Setting>(setting: &S) -> String {
     out.0.join(",")
 }
 
+/// The setting's values by name, in the order a save writes them, for a
+/// report of settings: `("kind", "theta")`. Named and written by the one
+/// [`Setting::values`], so a name is always its value's.
+pub(crate) fn named<S: Setting>(setting: &S) -> Vec<(&'static str, String)> {
+    let (mut names, mut out) = (Names(Vec::new()), Write(Vec::new()));
+    // (naming and writing take each value as it is, and cannot fail)
+    let (Ok(()), Ok(())) = (setting.clone().values(&mut names), setting.clone().values(&mut out)) else { unreachable!() };
+    names.0.into_iter().zip(out.0).collect()
+}
+
 /// The setting from the values of a line, split at the commas.
 pub(super) fn read<S: Setting>(value: &str, line: usize) -> Result<S, ReadError> {
     let parts: Vec<&str> = value.split(',').map(str::trim).collect();

@@ -78,8 +78,8 @@ settings! {
         /// [`walls::PATH`]).
         path: flag = false => {
             label: "Stepping-stone footpath",
-            help: "Stepping stones along the corridors, apart from each other and from the hedges. With the way through marked, its stones take the strip's colour.",
-            mcp: "hedge only: 1 fills the corridors between the hedges with stepping stones, one flat layer a microbrick thick at the hedges' foot (on the floor if there is one) and under no hedge, with the way through set into it",
+            help: "Stepping stones along the corridors, apart from each other and from the hedges. With the way through marked, the stones keep their colours and the strip runs on the ground between them.",
+            mcp: "hedge only: 1 fills the corridors between the hedges with stepping stones, one flat layer a microbrick thick at the hedges' foot (on the floor if there is one) and under no hedge; with `solution` 1 the stones keep their colours and the strip is laid on the ground in the gaps between them",
         }
     }
 }

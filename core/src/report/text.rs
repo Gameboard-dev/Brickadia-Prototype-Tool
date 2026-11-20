@@ -63,6 +63,31 @@ pub(super) fn parse_number(text: &str) -> Option<f64> {
 
 /// The spec as `key = value` lines.
 pub fn spec_text(spec: &Spec) -> String {
+    written(spec, false)
+}
+
+/// [`spec_text`], with each comma setting's values also given one a line
+/// by name, as `#` lines under it, which [`parse_spec`] passes over: what
+/// a settings-only report holds (see [`crate::report::settings_report`]).
+/// `maze = theta,3,4` is read without the table beside it; with
+/// `#   kind = theta` under it, it is read as it is.
+pub fn settings_text(spec: &Spec) -> String {
+    written(spec, true)
+}
+
+/// A comma setting as a save writes it, and if `named`, each of its values
+/// on a `#` line of its own after it.
+fn comma<S: fields::Setting>(setting: &S, named: bool) -> String {
+    let mut out = fields::write(setting);
+    if named {
+        for (field, value) in fields::named(setting) {
+            write!(out, "\n#   {field} = {value}").unwrap();
+        }
+    }
+    out
+}
+
+fn written(spec: &Spec, named: bool) -> String {
     let vec3 = |p: &DVec3| format!("{},{},{}", number(p.x), number(p.y), number(p.z));
     let list = |items: Vec<String>| items.join("; ");
     let mut s = String::new();
@@ -103,10 +128,10 @@ pub fn spec_text(spec: &Spec) -> String {
     // whether the form is built as clipped hedge (an arch is)
     line("hedge", spec.hedge.to_string());
     // (the comma settings, each listed in `fields`)
-    line("mosaic", spec.mosaic.as_ref().map_or("none".into(), fields::write));
-    line("tree", fields::write(&spec.tree));
-    line("bloom", fields::write(&spec.tree.bloom));
-    line("pot", fields::write(&spec.tree.pot));
+    line("mosaic", spec.mosaic.as_ref().map_or("none".into(), |m| comma(m, named)));
+    line("tree", comma(&spec.tree, named));
+    line("bloom", comma(&spec.tree.bloom, named));
+    line("pot", comma(&spec.tree.pot, named));
     // Phase 8's settings of a few kinds, each written only for a kind that
     // has it, so that a save of any other plant is the text it was before
     // them: how far a yucca or an aloe stands on a trunk, and what a vine
@@ -119,25 +144,25 @@ pub fn spec_text(spec: &Spec) -> String {
     if spec.tree.kind == Kind::Vine {
         line("vine", crate::tree::CLIMBS.iter().find(|c| c.0 == spec.tree.climb).map_or("wall", |c| c.1).to_string());
     }
-    line("grass", fields::write(&spec.grass));
-    line("furniture", fields::write(&spec.furniture));
-    line("maze", fields::write(&spec.maze));
-    line("import", fields::write(&spec.import));
-    line("stones", spec.stones.as_ref().map_or("none".into(), fields::write));
+    line("grass", comma(&spec.grass, named));
+    line("furniture", comma(&spec.furniture, named));
+    line("maze", comma(&spec.maze, named));
+    line("import", comma(&spec.import, named));
+    line("stones", spec.stones.as_ref().map_or("none".into(), |m| comma(m, named)));
     // Written only for a glazed form, so that a save of any other form is
     // the same text it was before glass was added, and still opens in an
     // editor of that time. A key left out keeps its default when read,
     // which for glass is none.
     if let Some(glass) = &spec.glass {
-        line("glass", fields::write(glass));
+        line("glass", comma(glass, named));
     }
     // (an arch's legs: written only where it has them, as glass is)
     if let Some(legs) = &spec.legs {
-        line("legs", fields::write(legs));
+        line("legs", comma(legs, named));
     }
     // (a pillar's settings: written only for a pillar, as glass is, so that a save of any other form is the text it was)
     if spec.form == Form::Pillar {
-        line("pillar", fields::write(&spec.pillar));
+        line("pillar", comma(&spec.pillar, named));
     }
     // (a Bricks form's bricks, on one line: written only for one, as glass is)
     if spec.form == Form::Bricks {

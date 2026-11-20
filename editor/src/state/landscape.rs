@@ -307,7 +307,12 @@ impl State {
             let heading = looking[1].atan2(looking[0]).to_degrees();
             self.spec.grass.facing = ((heading / 5.0).round() * 5.0).rem_euclid(360.0) as i32;
         }
-        let composed = land::compose(&fitted(self.most_cells, &self.full_spec()), seed, Some(self.spec.grass.facing));
+        // (a lawn whose ground cannot be made says why, in the build failure's words: one over "Most cells in one form" was told it was too small, 2026-11-20)
+        let lawn = fitted(self.most_cells, &self.full_spec());
+        let composed = land::compose(&lawn, seed, Some(self.spec.grass.facing)).map_err(|e| {
+            let failure = Failure::of(&lawn, Some(&e), &e.to_string(), self.most_cells);
+            format!("{} {}", failure.why, failure.what_to_do)
+        })?;
         if composed.pulls.is_empty() {
             return Err("The lawn is too small to make a landscape of".into());
         }

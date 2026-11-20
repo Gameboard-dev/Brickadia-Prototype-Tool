@@ -1025,10 +1025,12 @@ impl Failure {
         let title = format!("{} was not built", capitalised(&name));
         // (a plant is made smaller by its height and spread; anything else by its size)
         let smaller = if spec.form == Form::Tree { "Lower its height or spread" } else { "Make it smaller" };
+        // (a landscape is laid out cell by cell and not fitted: it has no brick size to make larger)
+        let (at, larger) = if spec.form == Form::Landscape { (capitalised(&name), "") } else { (format!("At its brick size, {name}"), ", or set a larger Brick size") };
         let too_many = |cells: u64| Failure {
             title: title.clone(),
-            why: format!("At its brick size, {name} would need {} cells; the most allowed in one form is {}.", grouped(cells.min(i64::MAX as u64) as i64), grouped(most)),
-            what_to_do: format!("{smaller}, or set a larger Brick size, or raise \"Most cells in one form\" at the top of the panel. A higher limit can use a lot of memory and time: about 3 bytes a cell."),
+            why: format!("{at} would need {} cells; the most allowed in one form is {}.", grouped(cells.min(i64::MAX as u64) as i64), grouped(most)),
+            what_to_do: format!("{smaller}{larger}, or raise \"Most cells in one form\" at the top of the panel. A higher limit can use a lot of memory and time: about 3 bytes a cell."),
             settings: true,
         };
         match failed {
@@ -1037,7 +1039,7 @@ impl Failure {
             Some(BuildError::OutOfMemory { cells, bytes }) => Failure {
                 title,
                 why: format!("{} would need about {} MB for its {} cells, more than this computer would give.", capitalised(&name), grouped(bytes.div_ceil(1_000_000) as i64), grouped(*cells)),
-                what_to_do: format!("{smaller}, or set a larger Brick size. Lowering \"Most cells in one form\" at the top of the panel has forms this large refused before they are begun."),
+                what_to_do: format!("{smaller}{larger}. Lowering \"Most cells in one form\" at the top of the panel has forms this large refused before they are begun."),
                 settings: true,
             },
             _ => Failure { title, why: format!("{}.", capitalised(said.trim_end_matches('.'))), what_to_do: "Change the setting it names, or press Ctrl+Z to take back the last change. The view keeps the last bricks that could be built.".into(), settings: false },

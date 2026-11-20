@@ -796,8 +796,8 @@ The ninth number of `maze` set to 1 makes the walls hedge, grown with the
 lays a footpath of separate stepping stones along the corridors between
 the hedges: one flat layer a microbrick thick in the layer the hedges
 stand in, on the floor if there is one, kept off the hedges' foot. With
-the way through marked, its stones are in the way through's colour and
-no strip is laid. A hedge maze comes in sixteen colours, the last eight for the
+the way through marked, the stones keep their colours and the strip is
+laid on the ground in the gaps between them. A hedge maze comes in sixteen colours, the last eight for the
 path's stones; given eight, the stones take the hedge's. A `mosaic` of `bricks`,
 `cobblestone`, `planks` or `medallions` is wrapped along every wall; a
 `rug` and `stones` are not laid on a maze. A maze added with no `colour`
@@ -821,7 +821,7 @@ Its values, in the order of the line:
 | `floor` | 0 to 8 (0 if not given): how thick a floor under the whole maze is, 0 for none. |
 | `solution` | 1 or 0 (0 if not given): 1 lays a strip a microbrick high along the ground from the way in to the room. |
 | `hedge` | 1 or 0 (0 if not given): 1 makes the walls hedge, grown as a `tree` form's hedge is, whose `tree` settings give its fullness, bend and extras (berries). |
-| `path` | 1 or 0 (0 if not given): hedge only: 1 fills the corridors between the hedges with stepping stones, one flat layer a microbrick thick at the hedges' foot (on the floor if there is one) and under no hedge, with the way through set into it. |
+| `path` | 1 or 0 (0 if not given): hedge only: 1 fills the corridors between the hedges with stepping stones, one flat layer a microbrick thick at the hedges' foot (on the floor if there is one) and under no hedge; with `solution` 1 the stones keep their colours and the strip is laid on the ground in the gaps between them. |
 <!-- end of rows -->
 
 A model from a file is the form `imported`, and its own settings are one

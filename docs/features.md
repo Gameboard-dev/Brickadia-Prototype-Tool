@@ -1951,7 +1951,7 @@ is made is in [algorithm.md](algorithm.md), section 7.11.
 | **Way in, round the rim** | Where the gap in the rim is, in degrees round from the X axis. |
 | **Floor thickness** | A floor under the whole maze, or 0 for none. |
 | **Mark the way through** | Lays a strip one microbrick high along the ground from the way in to the room, in its own colour. Untick it before copying a maze that someone is to solve. |
-| **Stepping-stone footpath** | Hedge mazes only. Lays separate stepping stones along the corridors between the hedges, about five microbricks across with gaps of three, one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. Between the stones is the floor, or nothing. They keep three microbricks or more from the hedges' foot and from under any leaning tuft, and run through every corridor, the room and the way in. With the way through marked, the stones along it are in the strip's colour and no strip is laid. |
+| **Stepping-stone footpath** | Hedge mazes only. Lays separate stepping stones along the corridors between the hedges, about five microbricks across with gaps of three, one flat layer a microbrick thick in the layer the hedges stand in, on the floor if there is one. Between the stones is the floor, or nothing. They keep three microbricks or more from the hedges' foot and from under any leaning tuft, and run through every corridor, the room and the way in. With the way through marked, the stones keep their own colours and the strip is laid on the ground in the gaps between them, a microbrick high, under no stone and no hedge, so the way reads as one line broken only by the stones. |
 | **Seed**, **Another** | Which maze. The same seed and settings are always the same maze. |
 
 Two dots size it in the view. The dot on the rim drags the radius, which
@@ -2285,9 +2285,22 @@ editor while it records finishes the file first.
 
 ## Reports
 
-**Save report** writes `brickloft-report-1.txt`, `-2` and so on to the folder
-`brickloft` in the system's temporary folder, and says where. **Clear
-reports** deletes every report there and nothing else. A report holds the form's settings, its bricks, the
+**Save report** asks which report to write, in a drop-down, **Settings
+only** (first) or **Cell by cell**, and then writes it to
+`brickloft-report-1.txt`, `-2` and so on in the folder `brickloft` in the
+system's temporary folder, and says where (in the browser, it copies it to
+the clipboard). **Cancel** or Escape writes nothing. **Clear reports**
+deletes every report there and nothing else.
+
+**Settings only** builds nothing, so it is written at once for any form,
+however far over **Most cells in one form**. Its first line says it is
+settings only. It holds the form's settings as a save writes them, so it
+can be rebuilt from the command line as the other report can, with each
+comma setting's values (`maze = theta,6,...`) named one to a line under
+it (`#   rings = 6`).
+
+**Cell by cell** builds the form again, so a form too large to build is
+refused, as its build is. It holds the form's settings, its bricks, the
 cells where bricks and form disagree most, the share of its surface within
 10, 20, 30 and 45 degrees of the true surface, and drawings of cuts through
 bricks and form together. It can be rebuilt and re-measured from the command
