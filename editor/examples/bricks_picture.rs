@@ -149,7 +149,7 @@ fn draw(bricks: &[Painted], dots: &[DVec3], to: &str, turn: f64, tilt: f64) {
     for b in bricks {
         let [r, g, blue, _] = b.1.unwrap_or([200, 200, 200, 255]);
         canvas.brick = [r, g, blue].map(|c| c as f64 * 0.85);
-        canvas.shape(brickloft_core::special::look(&b.0), at(b), ext(b));
+        canvas.brick(&b.0, at(b));
     }
     let dot = (hi - lo).length() / 60.0;
     canvas.brick = [70.0, 230.0, 240.0];

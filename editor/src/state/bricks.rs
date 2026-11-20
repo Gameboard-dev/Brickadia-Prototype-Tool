@@ -161,6 +161,20 @@ fn across(aim: f64, ext: i32, under: Option<(i32, i32)>) -> i32 {
     [(lo + hi) / 2 - ext, lo, hi - 2 * ext].into_iter().filter(|l| off(*l) <= PULL).min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(free)
 }
 
+/// The steps, in units, that bricks are placed and moved in: a stud (10)
+/// across and a plate (4) up where any of them is a studded brick, ramp or
+/// corner, so that those keep to the stud grid as the game places them
+/// (the user, 2026-11-20); a unit, half a microbrick, for any other.
+pub(crate) fn grain(bricks: &[Brick]) -> [i32; 3] {
+    let studded = bricks.iter().any(|b| matches!(b.asset().shape, brickloft_core::bricks::Shape::Special(p) if p.studded()));
+    if studded { [2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::PLATE] } else { [1; 3] }
+}
+
+/// `v` units to the nearest whole number of steps of `step`.
+fn to_step(v: i32, step: i32) -> i32 {
+    (v as f64 / step as f64).round() as i32 * step
+}
+
 fn meet(a: &Units, b: &Units) -> bool {
     (0..3).all(|k| a.0[k] < b.1[k] && b.0[k] < a.1[k])
 }
@@ -284,10 +298,12 @@ impl State {
         if self.fits(into, grid, place, &shifted(by), moving) {
             return Some(by);
         }
+        // (in the bricks' own steps: a studded brick looks for room a stud or a plate away, and stays on the grid)
+        let step = grain(bricks);
         let ways = [out, [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
         for d in 1..=LOOK_FOR_ROOM {
             for way in ways.iter().filter(|w| **w != [0; 3]) {
-                let shift = [0, 1, 2].map(|k| by[k] + way[k] * d);
+                let shift = [0, 1, 2].map(|k| by[k] + way[k] * d * step[k]);
                 if self.fits(into, grid, place, &shifted(shift), moving) {
                     return Some(shift);
                 }
@@ -388,8 +404,23 @@ impl State {
     /// across it where [`across`] says, or as near as there is room. An
     /// error says why it cannot land at all.
     pub fn landing(&self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> Result<Landing, String> {
-        if CATALOGUE.get(asset as usize).is_none() {
+        self.landing_sized(asset, None, origin, dir, hit, floor)
+    }
+
+    /// [`State::landing`] for a brick of `asset` at `size` in its own frame,
+    /// or its usual size: the palette offers the studded brick as a 1x1
+    /// plate and as a 1x1 brick.
+    ///
+    /// A studded brick lands on the stud grid: across the face it lands
+    /// on, its low corner is at a whole number of studs from the world's
+    /// origin (where the form stands counted in), as the game places one,
+    /// so that its studs line up with every other studded brick's.
+    pub fn landing_sized(&self, asset: u16, size: Option<[i32; 3]>, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> Result<Landing, String> {
+        let Some(entry) = CATALOGUE.get(asset as usize) else {
             return Err("No such brick.".into());
+        };
+        if let Some(Err(why)) = size.map(|s| entry.check(s)) {
+            return Err(format!("{why}."));
         }
         // the grid it lands on: that of the form it landed on, or the world's
         let landed: Option<&Spec> = hit.and_then(|(_, form)| if form == 0 { Some(&self.spec) } else { self.others.get(form - 1).map(|o| &o.spec) });
@@ -436,13 +467,18 @@ impl State {
             }
         };
         let mut brick = Brick::new(asset, [0; 3], self.brick_colour);
+        if let Some(size) = size {
+            brick.size = size;
+        }
         let ext = brick.ext();
+        let step = grain(&[brick]);
         // the brick it landed on, if it landed on one, in units of the form it goes into
         let under = hit.and_then(|(at, form)| self.box_under(form, at, dir, &grid, place));
-        // against the face along its axis (on the face's unit), and across it as `across` says
+        // against the face along its axis (on the face's unit), and across it as `across` says, on the grid of its steps
         brick.low = [0, 1, 2].map(|k| match out_of(face, k) {
             Some(true) => (2.0 * point[k]).round() as i32,
             Some(false) => (2.0 * point[k]).round() as i32 - 2 * ext[k],
+            None if step[k] > 1 => to_step(across(2.0 * point[k], ext[k], under.map(|u| (u.0[k], u.1[k]))) + place[k], step[k]) - place[k],
             None => across(2.0 * point[k], ext[k], under.map(|u| (u.0[k], u.1[k]))),
         });
         let shift = self.room_in(into, &grid, place, &[brick], &[], [0; 3], face);
@@ -455,7 +491,12 @@ impl State {
     /// A brick dropped from the palette: placed where [`State::landing`]
     /// says, and picked. Says what happened.
     pub fn drop_brick(&mut self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> String {
-        match self.landing(asset, origin, dir, hit, floor) {
+        self.drop_brick_sized(asset, None, origin, dir, hit, floor)
+    }
+
+    /// [`State::drop_brick`] at `size` (see [`State::landing_sized`]).
+    pub fn drop_brick_sized(&mut self, asset: u16, size: Option<[i32; 3]>, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) -> String {
+        match self.landing_sized(asset, size, origin, dir, hit, floor) {
             Ok(landing) => self.place_landing(landing),
             Err(why) => why,
         }
@@ -496,7 +537,12 @@ impl State {
     /// would land is kept in `carried`, for the view to draw it there.
     /// Nowhere to land (a ray into the sky) shows nothing.
     pub fn carry_brick(&mut self, asset: u16, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) {
-        let now = self.landing(asset, origin, dir, hit, floor).ok();
+        self.carry_brick_sized(asset, None, origin, dir, hit, floor)
+    }
+
+    /// [`State::carry_brick`] at `size` (see [`State::landing_sized`]).
+    pub fn carry_brick_sized(&mut self, asset: u16, size: Option<[i32; 3]>, origin: DVec3, dir: DVec3, hit: Option<(DVec3, usize)>, floor: f64) {
+        let now = self.landing_sized(asset, size, origin, dir, hit, floor).ok();
         if now != self.carried {
             self.carried = now;
             self.scene += 1;
@@ -547,10 +593,13 @@ impl State {
         if level {
             by[2] = 0;
         }
+        let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
+        // (a studded brick by whole studs and plates, as it was placed)
+        let step = grain(&bricks);
+        let by = [0, 1, 2].map(|k| to_step(by[k], step[k]));
         if by == [0; 3] {
             return;
         }
-        let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
         let by = if level { self.short_of(&bricks, &picked, by) } else { self.room_for(&bricks, &picked, by, [0; 3]) };
         let Some(by) = by.filter(|by| *by != [0; 3]) else { return };
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
@@ -567,7 +616,9 @@ impl State {
     /// its way, and never goes round it. `None` if it cannot move at all.
     fn short_of(&self, bricks: &[Brick], picked: &[usize], by: [i32; 3]) -> Option<[i32; 3]> {
         let steps = by.iter().map(|v| v.abs()).max().unwrap_or(0);
-        (1..=steps).rev().map(|s| by.map(|v| (v as f64 * s as f64 / steps as f64).round() as i32)).find(|shift| {
+        // (in the bricks' own steps, a studded brick's a stud or a plate: see `grain`)
+        let step = grain(bricks);
+        (1..=steps).rev().map(|s| [0, 1, 2].map(|k| to_step((by[k] as f64 * s as f64 / steps as f64).round() as i32, step[k]))).filter(|shift| *shift != [0; 3]).find(|shift| {
             let moved: Vec<Brick> = bricks.iter().map(|b| Brick { low: [0, 1, 2].map(|k| b.low[k] + shift[k]), ..*b }).collect();
             self.bricks_fit(&moved, picked)
         })
@@ -596,12 +647,12 @@ impl State {
         let picked = self.selection();
         let Some(at) = self.grab.filter(|_| !picked.is_empty()) else { return };
         let Some(gone) = along_line(at, DVec3::AXES[axis], origin, dir) else { return };
+        let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
         let mut by = [0; 3];
-        by[axis] = (gone * 2.0).round() as i32;
+        by[axis] = to_step((gone * 2.0).round() as i32, grain(&bricks)[axis]);
         if by == [0; 3] {
             return;
         }
-        let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
         let Some(by) = self.short_of(&bricks, &picked, by) else { return };
         let all = std::sync::Arc::make_mut(&mut self.spec.bricks);
         for &n in &picked {
@@ -958,6 +1009,38 @@ mod tests {
         let last = *state.spec.bricks.last().unwrap();
         assert_eq!(last.low[0], 4, "against the side it landed on");
         no_overlap(&state);
+    }
+
+    /// A studded plate or brick keeps to the stud grid (the user,
+    /// 2026-11-20): dropped anywhere on the floor its corner lands a whole
+    /// number of studs (10 units) from the origin, a 1x1 brick dropped on a
+    /// plate two studs wide stands on one of its studs and not between
+    /// them, and a drag of 7 units moves it a stud and one of 3 not at all.
+    /// A microbrick dropped beside them keeps its half microbricks.
+    #[test]
+    fn a_studded_brick_lands_and_moves_on_the_stud_grid() {
+        let studded = find("PB_DefaultBrick").unwrap();
+        let mut state = holding(Vec::new());
+        let down = DVec3::new(0.0, 0.0, -1.0);
+        state.drop_brick_sized(studded, Some([10, 10, 2]), DVec3::new(13.4, 7.7, 40.0), down, None, 0.0);
+        let plate = *state.spec.bricks.last().unwrap();
+        assert_eq!((plate.size, plate.low.map(|v| v.rem_euclid(10))), ([10, 10, 2], [0, 0, 0]), "{plate:?}");
+        // on the plate's top, aimed at its middle: on a stud, flush with one side
+        let top = state.standing() + DVec3::new(plate.low[0] as f64 / 2.0 + 5.0, plate.low[1] as f64 / 2.0 + 5.0, 2.0);
+        state.drop_brick_sized(studded, Some([5, 5, 6]), top - down * 40.0, down, Some((top, 0)), 0.0);
+        let brick = *state.spec.bricks.last().unwrap();
+        assert!(brick.size == [5, 5, 6] && brick.low[2] == 4 && brick.low.iter().take(2).all(|v| v.rem_euclid(10) == 0), "{brick:?}");
+        no_overlap(&state);
+        // moved by a drag: whole studs only
+        state.selected = vec![1];
+        let was = state.spec.bricks[1].low;
+        state.move_bricks(DVec3::ZERO, DVec3::new(1.5, 0.0, 0.0));
+        assert_eq!(state.spec.bricks[1].low, was, "a drag of 3 units moved a studded brick");
+        state.move_bricks(DVec3::ZERO, DVec3::new(3.5, 0.0, 0.0));
+        assert_eq!(state.spec.bricks[1].low, [was[0] + 10, was[1], was[2]], "a drag of 7 units did not move it a stud");
+        // a microbrick is not held to studs
+        state.drop_brick(0, DVec3::new(31.3, 1.0, 40.0), down, None, 0.0);
+        assert_eq!(state.spec.bricks.last().unwrap().low[0], 61);
     }
 
     /// Across the face it lands on, a dropped brick's middle goes to the

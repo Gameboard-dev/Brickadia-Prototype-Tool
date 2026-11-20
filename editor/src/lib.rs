@@ -150,6 +150,22 @@ fn within(at: Mat4, lo: [f32; 3], size: [f32; 3]) -> Mat4 {
     at * Mat4::from_translation(vec3(lo[0], lo[1], lo[2])) * Mat4::from_nonuniform_scale(size[0], size[1], size[2])
 }
 
+/// What a brick of a look with studded faces carries to three-d's shader
+/// so that each of its faces has a stud for every stud across it, `k`
+/// being the world axis those faces look along (`mesh::stud_axis`) and
+/// `at` the matrix of the box it is drawn as: the texture transform that
+/// multiplies the place across by the box's studs along the axis after
+/// `k`, and its studs along the next axis as a colour's alpha, out of 255
+/// (see `mesh::ShapeMesh::packed`). The box's size along each axis is the
+/// length of its matrix's column, which a grid turned at an angle does not
+/// change. (At most 255 studs: a larger box is drawn in boxes that size,
+/// see `brickloft_core::studded::MOST_STUDS`.)
+fn studs_of(k: usize, at: Mat4) -> (Mat3, u8) {
+    let studs = [at.x, at.y, at.z].map(|column| column.truncate().magnitude() / brickloft_core::studded::STUD as f32);
+    let along = studs[(k + 1) % 3];
+    (Mat3::new(1.0, 0.0, 0.0, 0.0, along, 0.0, 0.0, 0.0, 1.0), studs[(k + 2) % 3].round().clamp(0.0, 255.0) as u8)
+}
+
 fn v(p: DVec3) -> Vec3 {
     vec3(p.x as f32, p.y as f32, p.z as f32)
 }
@@ -235,7 +251,8 @@ pub fn run_form(launch: launch::Launch) {
         CpuMesh {
             positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
             normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
-            uvs: Some(uvs.iter().map(|[rim, mark]| vec2(*rim, if marked { *mark } else { 0.0 })).collect()),
+            // (unmarked, the rim alone: a studded brick's mark rides in the first coordinate's tens)
+            uvs: Some(uvs.iter().zip(&shape.rim).map(|([first, mark], rim)| if marked { vec2(*first, *mark) } else { vec2(*rim, 0.0) }).collect()),
             colors: alpha.filter(|_| marked).map(|alpha| alpha.into_iter().map(|a| Srgba::new(255, 255, 255, a)).collect()),
             ..Default::default()
         }
@@ -378,6 +395,8 @@ pub fn run_form(launch: launch::Launch) {
     let seen_at = 2 * looks.len();
     // which look is which place in a set
     let place_of: std::collections::HashMap<u16, usize> = looks.iter().enumerate().map(|(n, &look)| (look, n)).collect();
+    // (for each look, in the same order, the world axis its studded faces look along, if it has any: see `studs_of`)
+    let stud_axes: Vec<Option<usize>> = looks.iter().map(|&look| mesh::look_stud_axis(look)).collect();
     // whether the shadows are of bricks that have since changed, and when they were last cast
     let (mut shadow_due, mut shadow_at) = (false, f64::NEG_INFINITY);
 
@@ -822,8 +841,15 @@ pub fn run_form(launch: launch::Launch) {
             if carried_mesh.as_ref().map(|m| m.0) != look {
                 carried_mesh = look.map(|look| (look, Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())));
             }
-            if let (Some((_, mesh)), Some((_, at, [r, g, b, _], room))) = (carried_mesh.as_mut(), carried) {
-                let shown = if room { Instances { transformations: vec![at], colors: Some(vec![Srgba::new_opaque(r, g, b)]), ..Default::default() } } else { Instances::default() };
+            if let (Some((carried_look, mesh)), Some((_, at, [r, g, b, _], room))) = (carried_mesh.as_mut(), carried) {
+                let shown = match (room, crate::mesh::look_stud_axis(*carried_look)) {
+                    (false, _) => Instances::default(),
+                    (true, None) => Instances { transformations: vec![at], colors: Some(vec![Srgba::new_opaque(r, g, b)]), ..Default::default() },
+                    (true, Some(k)) => {
+                        let (studs, across) = studs_of(k, at);
+                        Instances { transformations: vec![at], texture_transformations: Some(vec![studs]), colors: Some(vec![Srgba::new(r, g, b, across)]) }
+                    }
+                };
                 mesh.geometry.set_instances(&shown);
             }
             if !ghosts.is_empty() || !outlined.is_empty() || carried.is_some() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
@@ -922,7 +948,16 @@ pub fn run_form(launch: launch::Launch) {
                                 let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
                                 let shade = |c: u8| (c as f32 * dim) as u8;
                                 solid[n].0.transformations.push(at);
-                                solid[n].1.push(Srgba::new_opaque(shade(r), shade(g), shade(blue)));
+                                // (a studded brick's studs across, carried as `studs_of` says; every other brick is opaque, as the material draws it)
+                                let across = match stud_axes[n] {
+                                    Some(k) => {
+                                        let (studs, across) = studs_of(k, at);
+                                        solid[n].0.texture_transformations.get_or_insert_with(Vec::new).push(studs);
+                                        across
+                                    }
+                                    None => 255,
+                                };
+                                solid[n].1.push(Srgba::new(shade(r), shade(g), shade(blue), across));
                                 solid[n].2.push(*form);
                             }
                         });

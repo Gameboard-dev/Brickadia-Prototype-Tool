@@ -202,9 +202,10 @@ mod tests {
     use brdb::World;
 
     /// A prefab of every drawable kind (microbricks turned every way, a
-    /// pole, round bricks, the plates, glass, metal, a brick walked
-    /// through, bricks a unit off the others) and two the editor cannot
-    /// draw, pasted and copied back: every drawable brick comes back as it
+    /// pole, round bricks, the plates, the studded plate, brick, ramp and
+    /// ramp corner, glass, metal, a brick walked through, bricks a unit off
+    /// the others) and two kinds the editor cannot draw, pasted and copied
+    /// back: every drawable brick comes back as it
     /// went, moved as a whole by an even number of units, all in one Bricks
     /// form, and the two are named, most first.
     #[test]
@@ -229,20 +230,26 @@ mod tests {
         add(proc("BP_LatticeThin", [10, 10, 1]), (-160, 170, 1), 16, plastic(), 5, (4, 5, 6));
         add(BrickType::str("B_Flower"), (0, 0, 0), 16, plastic(), 5, (0, 0, 0));
         add(BrickType::str("B_Flower"), (40, 0, 0), 16, plastic(), 5, (0, 0, 0));
-        add(proc("PB_DefaultBrick", [5, 5, 2]), (80, 0, 2), 16, plastic(), 5, (0, 0, 0));
+        add(proc("PB_DefaultStudded", [5, 5, 5]), (80, 0, 5), 16, plastic(), 5, (0, 0, 0));
+        // the studded plate and brick, the ramp and its corner, at the least and larger, turned
+        add(proc("PB_DefaultBrick", [5, 5, 2]), (505, 5, 2), 16, plastic(), 5, (198, 132, 79));
+        add(proc("PB_DefaultBrick", [40, 15, 10]), (640, 15, 10), 17, plastic(), 5, (85, 85, 86));
+        add(proc("PB_DefaultRamp", [10, 5, 2]), (505, 45, 2), 19, plastic(), 5, (158, 38, 52));
+        add(proc("PB_DefaultRamp", [25, 10, 8]), (545, 70, 8), 22, plastic(), 5, (158, 38, 52));
+        add(proc("PB_DefaultRampInnerCorner", [10, 10, 2]), (520, 45, 2), 18, brdb::assets::materials::METALLIC, 7, (158, 38, 52));
         world.bricks[0].collision = Collision { player: false, weapon: false, physics: false, ..Collision::default() };
         world.bricks[1].visible = false;
         let bytes = world.to_brz_vec().unwrap();
         let (forms, pasted) = super::super::read_any(&bytes).unwrap();
         let pasted = pasted.expect("not one of the editor's");
-        assert_eq!(pasted.left_out, vec![("B_Flower".to_string(), 2), ("PB_DefaultBrick".to_string(), 1)]);
-        assert_eq!(pasted.bricks, 30);
+        assert_eq!(pasted.left_out, vec![("B_Flower".to_string(), 2), ("PB_DefaultStudded".to_string(), 1)]);
+        assert_eq!(pasted.bricks, 35);
         assert_eq!(forms.len(), 1, "bricks a unit off the others are a form of their own");
         let ways: std::collections::BTreeSet<[i32; 3]> = forms[0].0.bricks.iter().map(|b| b.odd()).collect();
         assert!(ways.len() > 1, "no bricks a unit off the others to test");
         let copied = super::super::prefab(&[], &forms).unwrap();
         let mut back = bricks_of(&copied.to_brz_vec().unwrap());
-        let mut went: Vec<_> = bricks_of(&bytes).into_iter().filter(|b| b.0 != "B_Flower" && b.0 != "PB_DefaultBrick").collect();
+        let mut went: Vec<_> = bricks_of(&bytes).into_iter().filter(|b| b.0 != "B_Flower" && b.0 != "PB_DefaultStudded").collect();
         assert_eq!(back.len(), went.len());
         // the whole moved by one even shift
         let low = |all: &[(String, Option<[u16; 3]>, u8, [u8; 3], String, u8, [bool; 6], [i32; 3])]| [0, 1, 2].map(|k| all.iter().map(|b| b.7[k]).min().unwrap());

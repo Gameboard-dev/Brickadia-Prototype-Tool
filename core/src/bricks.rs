@@ -30,9 +30,10 @@
 //! [`CATALOGUE`] is every brick the editor can draw: the nine microbrick
 //! shapes, the pole, round and octagonal bricks and rounded microbricks of
 //! [`crate::special`], the dining plates and thin lattice of
-//! [`crate::plates`], and bricks whose shape is a box (the game's brick,
-//! tile and plate, and a few basic bricks of box shape), which are drawn as
-//! boxes of their size. More are added here as the renderer learns them.
+//! [`crate::plates`], the studded brick, ramp and ramp corner of
+//! [`crate::studded`], and bricks whose shape is a box (the game's tiles
+//! and a few basic bricks of box shape), which are drawn as boxes of their
+//! size. More are added here as the renderer learns them.
 //!
 //! The size rules of the procedural assets are the game's own: every
 //! microbrick shape takes any size from 1 to [`MOST`] along each of its
@@ -47,9 +48,15 @@
 //! as a stud. Those are inferred, each one entry of [`CATALOGUE`] to
 //! change.
 //!
-//! The game's own brick (`PB_DefaultBrick`) and studded cube are not here:
-//! the user had them left out (2026-11-18), every pattern wanted being of
-//! microbricks, and studs not wanted. A paste lists them as missing.
+//! The game's studded brick (`PB_DefaultBrick`) was left out at first, the
+//! user then wanting every pattern of microbricks (2026-11-18). The user
+//! asked for it on 2026-11-20, for pasting prefabs built of plates and for
+//! placing ("1 stud is 2 microbricks tall and 5 wide"), and with it the
+//! ramp and its inner corner. Its rule is the game's own, which the
+//! game's generator states: a stud (5) across and a plate (2) up, from a
+//! 1x1 plate; a ramp from two studs long and one wide, a corner from two
+//! studs each way. The studded cube is still not here, and a paste lists
+//! it as missing.
 //!
 //! # Saved
 //!
@@ -113,7 +120,7 @@ const fn free(name: &'static str, label: &'static str, shape: Shape, least: [i32
 
 /// Every brick the editor can draw, in the palette's order. A save names
 /// them, so an entry may be added anywhere, and renamed never.
-pub const CATALOGUE: [Asset; 36] = [
+pub const CATALOGUE: [Asset; 39] = [
     micro("PB_DefaultMicroBrick", "Microbrick", Kind::Cube),
     micro("PB_DefaultMicroWedge", "Micro wedge", Kind::Ramp),
     micro("PB_DefaultMicroWedgeCorner", "Micro wedge corner", Kind::Hip),
@@ -148,6 +155,10 @@ pub const CATALOGUE: [Asset; 36] = [
     // (the game's tiles take its usual steps: see the module's notes)
     free("PB_DefaultTile", "Tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),
     free("PB_DefaultSmoothTile", "Smooth tile", Shape::Box, [5, 5, 2], [5, 5, 2], [5, 5, 2]),
+    // (studs on top, inlets under; drawn as marks, see `studded`; the palette offers it as a 1x1 plate and a 1x1 brick)
+    free("PB_DefaultBrick", "Studded plate", Shape::Special(Piece::Studded), [5, 5, 2], [5, 5, 2], [5, 5, 2]),
+    free("PB_DefaultRamp", "Ramp", Shape::Special(Piece::Ramp), [10, 5, 2], [5, 5, 2], [10, 5, 2]),
+    free("PB_DefaultRampInnerCorner", "Ramp inner corner", Shape::Special(Piece::RampCorner), [10, 10, 2], [5, 5, 2], [10, 10, 2]),
     fixed("B_1x1_Brick_Side", "1x1 brick, stud on the side", Shape::Box, [5, 5, 6]),
     fixed("B_1x4_Brick_Side", "1x4 brick, studs on the side", Shape::Box, [20, 5, 6]),
     fixed("B_1x2f_Plate_Center", "1x2 plate, one stud", Shape::Box, [10, 5, 2]),
@@ -530,7 +541,12 @@ mod tests {
         // the plates and the lattice across both ways, never in thickness
         assert_eq!(of("BP_RoundPlate").check([15, 10, 2]), Ok(()));
         assert!(of("BP_LatticeThin").check([10, 10, 2]).is_err() && of("BP_SquarePlate").step(2).is_none() && of("BP_SquarePlate").step(0) == Some(5));
-        assert!(find("PB_DefaultBrick").is_none() && find("PB_DefaultStudded").is_none());
+        // the studded brick, ramp and corner in studs across and plates up, from the least the game makes
+        assert_eq!(of("PB_DefaultBrick").check([15, 40, 6]), Ok(()));
+        assert!(matches!(of("PB_DefaultBrick").check([5, 5, 3]), Err(SizeError::OffStep { axis: 2, step: 2, .. })) && matches!(of("PB_DefaultBrick").check([7, 5, 2]), Err(SizeError::OffStep { axis: 0, step: 5, .. })));
+        assert!(matches!(of("PB_DefaultRamp").check([5, 5, 2]), Err(SizeError::Small { axis: 0, least: 10, .. })) && of("PB_DefaultRamp").check([25, 5, 8]) == Ok(()));
+        assert!(matches!(of("PB_DefaultRampInnerCorner").check([10, 5, 2]), Err(SizeError::Small { axis: 1, least: 10, .. })) && of("PB_DefaultRampInnerCorner").check([15, 20, 4]) == Ok(()));
+        assert!(find("PB_DefaultStudded").is_none());
     }
 
     /// Compared in units: a microbrick cube 2 cells (4 units) wide meets one

@@ -71,52 +71,107 @@ pub fn matches(asset: &brickloft_core::bricks::Asset, search: &str) -> bool {
 /// a shade of grey.
 type Drawn = Vec<([[f32; 2]; 3], u8)>;
 
-/// A brick being dragged from the palette: its number in the catalogue.
+/// A brick being dragged from the palette: its number among [`entries`].
 #[derive(Clone, Copy)]
 struct Carried(u16);
 
-/// Every icon, in the catalogue's order.
-fn icons() -> &'static [Drawn] {
-    static ICONS: OnceLock<Vec<Drawn>> = OnceLock::new();
-    ICONS.get_or_init(|| (0..CATALOGUE.len() as u16).map(icon).collect())
+/// One brick the palette offers: an asset at the size it is placed at, and
+/// what the palette calls it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry {
+    pub asset: u16,
+    pub size: [i32; 3],
+    pub label: &'static str,
 }
 
-/// The icon of asset `asset`, drawn from its mesh at its usual size.
-fn icon(asset: u16) -> Drawn {
-    let brick = Brick::new(asset, [0; 3], [255; 4]).cell();
-    let shape = crate::mesh::look_mesh(brickloft_core::special::look(&brick));
+/// What the palette offers, in its order: every brick of the catalogue at
+/// its usual size, and after the studded plate the same asset as a 1x1
+/// brick, three plates tall (the user asked for "a 1x1 plate and a 1x1
+/// brick to start", 2026-11-20). One asset and two sizes, and not two
+/// entries of the catalogue, whose names are the game's and are each one
+/// asset of a save.
+pub fn entries() -> &'static [Entry] {
+    static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        let mut all = Vec::new();
+        for (n, asset) in CATALOGUE.iter().enumerate() {
+            all.push(Entry { asset: n as u16, size: asset.usual, label: asset.label });
+            if asset.name == "PB_DefaultBrick" {
+                all.push(Entry { asset: n as u16, size: [5, 5, 6], label: "Studded brick" });
+            }
+        }
+        all
+    })
+}
+
+/// Every icon, in the order of [`entries`].
+fn icons() -> &'static [Drawn] {
+    static ICONS: OnceLock<Vec<Drawn>> = OnceLock::new();
+    ICONS.get_or_init(|| entries().iter().map(|e| icon(e.asset, e.size)).collect())
+}
+
+/// The icon of asset `asset` at `size` in its own frame, drawn from the
+/// meshes of the boxes it is drawn in (one for most bricks; a ramp at
+/// other than its least size, or a composed plate, in parts).
+fn icon(asset: u16, size: [i32; 3]) -> Drawn {
+    let brick = Brick { size, ..Brick::new(asset, [0; 3], [255; 4]) }.cell();
     let ext = brick.ext.map(|e| e as f32);
     // seen as the view's camera first sees a form: from +x a little, -y and above
     let toward = normal([22.0, -42.0, 26.0]);
     let right = normal(cross([0.0, 0.0, 1.0], toward));
     let up = cross(toward, right);
     let light = normal([0.4, -0.5, 1.0]);
-    let at = |p: &[f32; 3]| [p[0] * ext[0], p[1] * ext[1], p[2] * ext[2]];
     let lit = |n: [f32; 3]| (90.0 + 150.0 * dot(n, light).max(0.0)) as u8;
     let mut faces: Vec<([[f32; 3]; 3], f32, u8)> = Vec::new();
-    // the triangles of each end with a stud mark, a top's and an underside's, with where each corner is across the end in studs
-    let mut ends: [Vec<([[f32; 3]; 3], [[f32; 2]; 3])>; 2] = [Vec::new(), Vec::new()];
-    for (t, corners) in shape.positions.chunks_exact(3).enumerate() {
-        let corners = [at(&corners[0]), at(&corners[1]), at(&corners[2])];
-        let n = normal(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
-        // (facing away from the eye: behind the faces that face it)
-        if dot(n, toward) <= 0.0 {
-            continue;
+    // The triangles of each face with a stud mark, a top's or an
+    // underside's, with where each corner is across the face in studs, and
+    // whether it is an underside. By face (its part, and the middle every
+    // triangle of a face is cut from, see `mesh::shape_mesh`), so that a
+    // ramp corner's L-shaped top is marked on its two flats and not over
+    // its valley.
+    let mut ends: Vec<((usize, [i32; 3]), bool, Vec<([[f32; 3]; 3], [[f32; 2]; 3])>)> = Vec::new();
+    let mut part = 0;
+    brickloft_core::special::each_drawn(&brick, |look, lo, share| {
+        let shape = crate::mesh::look_mesh(look);
+        let at = |p: &[f32; 3]| [0, 1, 2].map(|i| (lo[i] + p[i] * share[i]) * ext[i]);
+        // (the part's size in studs along each world axis, for a studded face's marks)
+        let studs = [0, 1, 2].map(|i| share[i] * ext[i] / brickloft_core::studded::STUD as f32);
+        for (t, corners) in shape.positions.chunks_exact(3).enumerate() {
+            let middle = corners[0].map(|v| (v * 1e4).round() as i32);
+            let corners = [at(&corners[0]), at(&corners[1]), at(&corners[2])];
+            let n = normal(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
+            // (facing away from the eye: behind the faces that face it)
+            if dot(n, toward) <= 0.0 {
+                continue;
+            }
+            let depth = corners.iter().map(|c| dot(*c, toward)).sum::<f32>();
+            faces.push((corners, depth, lit(n)));
+            let decal = &shape.decal[3 * t..3 * t + 3];
+            let code = decal[0][0];
+            let (under, across) = if code > 0.5 && code < 2.5 {
+                (code > 1.5, [0, 1, 2].map(|k| [decal[k][1], decal[k][2]]))
+            } else if (crate::mesh::STUD_TOP..crate::mesh::DOTTED).contains(&code) {
+                let k = code as usize % 10;
+                (code >= crate::mesh::STUD_UNDER, [0, 1, 2].map(|c| [decal[c][1] * studs[(k + 1) % 3], decal[c][2] * studs[(k + 2) % 3]]))
+            } else {
+                continue;
+            };
+            let key = (part, middle);
+            match ends.iter_mut().find(|e| e.0 == key) {
+                Some(end) => end.2.push((corners, across)),
+                None => ends.push((key, under, vec![(corners, across)])),
+            }
         }
-        let depth = corners.iter().map(|c| dot(*c, toward)).sum::<f32>();
-        faces.push((corners, depth, lit(n)));
-        let decal = &shape.decal[3 * t..3 * t + 3];
-        if decal[0][0] > 0.0 {
-            ends[(decal[0][0] > 1.5) as usize].push((corners, [0, 1, 2].map(|k| [decal[k][1], decal[k][2]])));
-        }
-    }
-    // The stud marks on the round bricks' ends, as the view draws them
-    // (shaders/brick.frag), painted over each end that faces the eye: on
-    // a top a raised square, on an underside a dark one (the user asked
-    // for them on the icons, 2026-11-18). As shapes and not a picture, so
-    // they are as sharp as the rest of the icon.
-    for (kind, end) in ends.iter().enumerate().filter(|(_, end)| !end.is_empty()) {
-        faces.extend(stud_marks(end, kind == 1, toward, &lit));
+        part += 1;
+    });
+    // The stud marks on the round bricks' ends and the studded bricks'
+    // faces, as the view draws them (shaders/brick.frag), painted over
+    // each that faces the eye: on a top a raised square, on an underside a
+    // dark one (the user asked for them on the icons, 2026-11-18). As
+    // shapes and not a picture, so they are as sharp as the rest of the
+    // icon.
+    for (_, under, end) in &ends {
+        faces.extend(stud_marks(end, *under, toward, &lit));
     }
     // far to near: the nearest painted last
     faces.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -166,6 +221,8 @@ fn stud_marks(triangles: &[([[f32; 3]; 3], [[f32; 2]; 3])], under: bool, toward:
     // (a hair nearer the eye than the end, so that it is painted after it)
     let depth = triangles.iter().flat_map(|t| t.0).map(|c| dot(c, toward)).sum::<f32>() / triangles.len() as f32 + 1e-3;
     let studs = corners.iter().fold([0.0f32; 2], |m, c| [m[0].max(c[0]), m[1].max(c[1])]).map(|v| v.round().max(1.0) as i32);
+    // (from the first whole stud at or before the face's low corner: a face of a part starts a whole number of studs into its brick)
+    let first = corners.iter().fold([f32::MAX; 2], |m, c| [m[0].min(c[0]), m[1].min(c[1])]).map(|v| (v + 1e-3).floor() as i32);
     let mut out = Vec::new();
     let mut paint = |polygon: &[[f32; 2]], shade: u8| {
         let cut = clip(polygon, &outline);
@@ -173,7 +230,7 @@ fn stud_marks(triangles: &[([[f32; 3]; 3], [[f32; 2]; 3])], under: bool, toward:
             out.push(([world(cut[0]), world(cut[k]), world(cut[k + 1])], depth, shade));
         }
     };
-    for (i, j) in (0..studs[0]).flat_map(|i| (0..studs[1]).map(move |j| (i, j))) {
+    for (i, j) in (first[0]..studs[0]).flat_map(|i| (first[1]..studs[1]).map(move |j| (i, j))) {
         let middle = [i as f32 + 0.5, j as f32 + 0.5];
         let square = |w: f32| [[-w, -w], [w, -w], [w, w], [-w, w]].map(|c| [middle[0] + c[0], middle[1] + c[1]]);
         let (inner, outer) = (square(0.2), square(0.5));
@@ -336,7 +393,8 @@ fn icons_row(ui: &mut Ui, state: &State) {
     // (as high as an icon even when none matches, so that the bar does not shrink)
     ui.set_min_height(ICON);
     let tint = [state.brick_colour[0], state.brick_colour[1], state.brick_colour[2]];
-    for (n, asset) in CATALOGUE.iter().enumerate().filter(|(_, a)| matches(a, &state.brick_search)) {
+    for (n, entry) in entries().iter().enumerate().filter(|(_, e)| matches(&brickloft_core::bricks::Asset { label: e.label, ..CATALOGUE[e.asset as usize] }, &state.brick_search)) {
+        let asset = &CATALOGUE[entry.asset as usize];
         // Carried over the view, the brick itself is drawn there where
         // it would land (see `carry`), and its icon is not: two of it
         // under the pointer would hide what is under it. Over the panel
@@ -359,7 +417,7 @@ fn icons_row(ui: &mut Ui, state: &State) {
             response
         });
         if state.tooltips {
-            response.response.on_hover_text(format!("{}\n{}", asset.label, asset.name));
+            response.response.on_hover_text(format!("{}\n{}", entry.label, asset.name));
         }
     }
 }
@@ -403,16 +461,19 @@ fn over_view(state: &State, p: Pos2) -> bool {
 /// number (the GPU's pick, in the editor). Returns what to say when a brick
 /// is let go.
 pub fn carry(state: &mut State, camera: &three_d::Camera, ratio: f32, place: Option<(u16, Pos2)>, carrying: Option<(u16, Pos2)>, last: &mut Option<(u16, Pos2)>, hit: impl Fn(three_d::PhysicalPoint) -> Option<(DVec3, usize)>) -> Option<String> {
-    if let Some((asset, at)) = place {
+    // (what is carried is an entry of the palette: an asset at a size)
+    let entry = |n: u16| entries().get(n as usize).copied().unwrap_or(Entry { asset: n, size: [1; 3], label: "" });
+    if let Some((n, at)) = place {
         *last = None;
-        let shown = state.carried.take().filter(|landing| landing.asset == asset);
+        let Entry { asset, size, .. } = entry(n);
+        let shown = state.carried.take().filter(|landing| landing.asset == asset && landing.brick.size == size);
         state.record();
         let said = match shown {
             Some(landing) => state.place_landing(landing),
             None => {
                 let (pixel, origin, dir) = view_ray(camera, at, ratio);
                 let floor = state.floor();
-                state.drop_brick(asset, origin, dir, hit(pixel), floor)
+                state.drop_brick_sized(asset, Some(size), origin, dir, hit(pixel), floor)
             }
         };
         // (and what was shown goes, placed or not)
@@ -421,11 +482,12 @@ pub fn carry(state: &mut State, camera: &three_d::Camera, ratio: f32, place: Opt
     }
     match carrying {
         Some(now) if *last == Some(now) => {}
-        Some((asset, at)) => {
-            *last = Some((asset, at));
+        Some((n, at)) => {
+            *last = Some((n, at));
             let (pixel, origin, dir) = view_ray(camera, at, ratio);
             let floor = state.floor();
-            state.carry_brick(asset, origin, dir, hit(pixel), floor);
+            let Entry { asset, size, .. } = entry(n);
+            state.carry_brick_sized(asset, Some(size), origin, dir, hit(pixel), floor);
         }
         None => {
             *last = None;
@@ -567,9 +629,13 @@ mod tests {
     #[test]
     fn every_brick_has_an_icon_inside_its_square() {
         for (n, drawn) in icons().iter().enumerate() {
-            assert!(drawn.len() >= 3, "{}", CATALOGUE[n].name);
-            assert!(drawn.iter().flat_map(|(t, _)| t.iter()).all(|p| p.iter().all(|v| (0.0..=1.0).contains(v))), "{}", CATALOGUE[n].name);
+            assert!(drawn.len() >= 3, "{}", entries()[n].label);
+            assert!(drawn.iter().flat_map(|(t, _)| t.iter()).all(|p| p.iter().all(|v| (0.0..=1.0).contains(v))), "{}", entries()[n].label);
         }
+        // every asset once at its usual size, and the studded brick a second time, three plates tall
+        assert_eq!(entries().len(), CATALOGUE.len() + 1);
+        let studded = brickloft_core::bricks::find("PB_DefaultBrick").unwrap();
+        assert_eq!(entries().iter().filter(|e| e.asset == studded).map(|e| e.size).collect::<Vec<_>>(), [[5, 5, 2], [5, 5, 6]]);
         // a pole and a cube are not drawn alike
         assert_ne!(icons()[0].len(), icons()[brickloft_core::bricks::find("PB_DefaultPole").unwrap() as usize].len());
     }
@@ -577,12 +643,21 @@ mod tests {
     /// The icons of the four round bricks with stud marks have them on
     /// their tops, as the view does (the user, 2026-11-18): more triangles
     /// than their faces that face the eye, some of them lit otherwise than
-    /// the top they lie on; and no other brick's icon has any.
+    /// the top they lie on; and so have the studded plate, brick, ramp and
+    /// corner, a mark for each stud of their tops; and no other brick's
+    /// icon has any.
     #[test]
     fn the_round_bricks_icons_have_their_stud_marks() {
         let mut marked = 0;
         for (n, drawn) in icons().iter().enumerate() {
-            let brick = Brick::new(n as u16, [0; 3], [255; 4]).cell();
+            let entry = entries()[n];
+            let brick = Brick { size: entry.size, ..Brick::new(entry.asset, [0; 3], [255; 4]) }.cell();
+            if brick.special.piece().is_some_and(|p| p.studded()) {
+                // (a stud's square and its four sloping sides on each stud of the top: a ramp has one stud of flat, a corner three)
+                let tops = if entry.label.contains("corner") { 3 } else { 1 };
+                assert!(drawn.len() >= 3 + 5 * tops && drawn.iter().map(|(_, s)| *s).collect::<std::collections::BTreeSet<u8>>().len() >= 4, "{}: {} triangles", entry.label, drawn.len());
+                continue;
+            }
             let look = brickloft_core::special::look(&brick);
             let studs = brickloft_core::special::look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
             let shape = crate::mesh::look_mesh(look);
@@ -593,9 +668,9 @@ mod tests {
             if studs {
                 marked += 1;
                 // (a square and its four sides, each cut to the end: some sides in more than one triangle)
-                assert!(drawn.len() >= facing + 6 && shades.len() >= 4, "{}: {} triangles of {facing} faces, {} shades", CATALOGUE[n].name, drawn.len(), shades.len());
+                assert!(drawn.len() >= facing + 6 && shades.len() >= 4, "{}: {} triangles of {facing} faces, {} shades", entry.label, drawn.len(), shades.len());
             } else {
-                assert_eq!(drawn.len(), facing, "{} has a mark", CATALOGUE[n].name);
+                assert_eq!(drawn.len(), facing, "{} has a mark", entry.label);
             }
         }
         assert_eq!(marked, 4, "the round bricks with marks are not the four");
@@ -960,7 +1035,7 @@ mod tests {
 
     /// The icons drawn in the last frame, by their number in the catalogue.
     fn drawn(window: &Window) -> Vec<usize> {
-        (0..CATALOGUE.len()).filter(|&n| window.context.read_response(icon_id(n)).is_some()).collect()
+        (0..entries().len()).filter(|&n| window.context.read_response(icon_id(n)).is_some()).collect()
     }
 
     /// The bar is one row of icons that scrolls sideways, as high in a
@@ -978,8 +1053,8 @@ mod tests {
             window.frame(&mut state, Vec::new());
         }
         let high = state.view_top;
-        assert_eq!(drawn(&window).len(), CATALOGUE.len());
-        let rects: Vec<Rect> = (0..CATALOGUE.len()).map(|n| window.context.read_response(icon_id(n)).unwrap().rect).collect();
+        assert_eq!(drawn(&window).len(), entries().len());
+        let rects: Vec<Rect> = (0..entries().len()).map(|n| window.context.read_response(icon_id(n)).unwrap().rect).collect();
         assert!(rects.iter().all(|r| (r.top() - rects[0].top()).abs() < 0.5), "the icons are not one row");
         assert!(rects.last().unwrap().right() > window.wide, "the row fits a narrow window, so nothing here scrolls");
         // the scroll bar is under the icons, inside the bar
@@ -1019,7 +1094,7 @@ mod tests {
         window.frame(&mut state, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
         window.frame(&mut state, Vec::new());
         assert_eq!(state.brick_search, "");
-        assert_eq!(drawn(&window).len(), CATALOGUE.len());
+        assert_eq!(drawn(&window).len(), entries().len());
     }
 
     /// A round brick a stud wide, found by the search and dragged from the

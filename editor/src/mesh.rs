@@ -12,6 +12,7 @@
 use brickloft_core::DVec3;
 
 mod plates;
+mod studded;
 
 /// A shape's triangles, three unshared vertices each.
 pub struct ShapeMesh {
@@ -29,12 +30,25 @@ pub struct ShapeMesh {
     /// for the brick's own colour.
     pub rim: Vec<f32>,
     /// Per vertex, the game's stud mark the face shows, for the ends of
-    /// the round bricks and plates, 1x1 and 2x2, alone: which (0 none, 1 the raised stud of a top, 2 the
+    /// the round bricks and plates, 1x1 and 2x2: which (0 none, 1 the raised stud of a top, 2 the
     /// inlet of an underside) and where the vertex is across the end, in
     /// studs from the end's low corner in the piece's own frame. The
     /// fragment shader tiles the mark once a stud from there
     /// (shaders/brick.frag). Zero for every other face, and so for every
     /// other brick, whose look is unchanged.
+    ///
+    /// A studded brick's faces (see `brickloft_core::studded`) carry
+    /// [`STUD_TOP`] or [`STUD_UNDER`] plus `k`, the world axis the face
+    /// looks along, or [`DOTTED`] on a ramp's slope; and where the vertex
+    /// is across the unit box along the world axes after `k` (`k + 1` and
+    /// `k + 2`, round). Not in studs: a mesh is of a unit box, stretched to
+    /// every size of brick, and a studded brick of any size draws a stud
+    /// for every stud across it. What draws it scales these by the box's
+    /// size in studs: the shader of the form being edited from each
+    /// brick's size (shaders/brick.vert), and for the others the view from
+    /// each brick's matrix (see [`ShapeMesh::packed`] and lib.rs). World
+    /// axes and not the brick's own, so that every turn of a brick that
+    /// shares a look shares the scaling.
     pub decal: Vec<[f32; 3]>,
 }
 
@@ -42,6 +56,29 @@ pub struct ShapeMesh {
 /// mark's second place across rides in a vertex colour's alpha, which
 /// runs from 0 to 1, so it is divided by this to fit (see `packed`).
 pub const MARKED_ACROSS: f32 = 2.0;
+
+/// The marks of a studded brick's faces (see [`ShapeMesh::decal`]): its
+/// top's studs and its underside's inlets, each plus the world axis the
+/// face looks along, and a ramp's dotted slope. In the shaders they are
+/// the tens of the rim's number: 3, 4 and 5.
+pub const STUD_TOP: f32 = 30.0;
+pub const STUD_UNDER: f32 = 40.0;
+pub const DOTTED: f32 = 50.0;
+
+/// [`stud_axis`] of a look's mesh, from its number alone: the world axis
+/// its brick's own z lies along, for a profile with studded faces.
+pub fn look_stud_axis(look: u16) -> Option<usize> {
+    let (profile, orientation, _) = brickloft_core::special::look_of(look)?;
+    let perm = brickloft_core::shapes::ORIENT[orientation as usize % 24].perm;
+    profile.stud_faces().then(|| (0..3).find(|&i| perm[i] == 2).unwrap_or(2))
+}
+
+/// For a look whose faces carry studs: the world axis its studded faces
+/// look along, by which the view scales their marks to each brick (see
+/// [`ShapeMesh::packed`]). `None` for every other look.
+pub fn stud_axis(mesh: &ShapeMesh) -> Option<usize> {
+    mesh.decal.iter().find(|d| d[0] >= STUD_TOP && d[0] < DOTTED).map(|d| (d[0] as usize) % 10)
+}
 
 impl ShapeMesh {
     /// `rim` and the stud marks as the texture coordinates and vertex
@@ -71,10 +108,32 @@ impl ShapeMesh {
     ///
     /// A mesh with no marks comes out exactly as it did before there were
     /// any: `rim` and 0, and no vertex colours.
+    ///
+    /// A studded brick's face carries its mark in the first coordinate,
+    /// the rim plus ten times 3, 4 or 5 (see [`STUD_TOP`]), and where the
+    /// vertex is across its box, 0 or 1 each way, in the second (given as
+    /// 1 - v, as above) and the alpha. The view turns those into studs for
+    /// each brick: an instance's texture transform multiplies the second
+    /// coordinate by the box's studs along one axis, and its colour's alpha,
+    /// which three-d multiplies the vertex alpha by, is its studs along the
+    /// other over 255 (see lib.rs). A box's corner is 0 or 1, so the byte
+    /// is exact, and the shader reads `col.a * 255` as a whole number of
+    /// studs at the corner. The two numbers had to come by different ways:
+    /// a texture transform is one matrix a brick, and the first coordinate
+    /// must stay the rim for the lines.
     pub fn packed(&self) -> (Vec<[f32; 2]>, Option<Vec<u8>>) {
-        let marked = self.decal.iter().any(|d| d[0] != 0.0);
-        let uvs = self.rim.iter().zip(&self.decal).map(|(r, d)| [*r, if d[0] == 0.0 { 0.0 } else { 1.0 - (d[0] * 10.0 + d[1]) }]).collect();
-        let alpha = marked.then(|| self.decal.iter().map(|d| if d[0] == 0.0 { 255 } else { (d[2] / MARKED_ACROSS * 255.0).round().clamp(0.0, 255.0) as u8 }).collect());
+        let marked = self.decal.iter().any(|d| d[0] != 0.0 && d[0] < DOTTED);
+        let uvs = self.rim.iter().zip(&self.decal).map(|(r, d)| match d[0] {
+            0.0 => [*r, 0.0],
+            code if code >= STUD_TOP => [*r + 10.0 * (code / 10.0).floor(), 1.0 - d[1]],
+            _ => [*r, 1.0 - (d[0] * 10.0 + d[1])],
+        }).collect();
+        let alpha = marked.then(|| self.decal.iter().map(|d| match d[0] {
+            0.0 => 255,
+            code if code >= DOTTED => 255,
+            code if code >= STUD_TOP => (d[2] * 255.0).round().clamp(0.0, 255.0) as u8,
+            _ => (d[2] / MARKED_ACROSS * 255.0).round().clamp(0.0, 255.0) as u8,
+        }).collect());
         (uvs, alpha)
     }
 }
@@ -226,7 +285,7 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
             clip(clip(prism(&octagon, 1), DVec3::new(0.0, -1.0, 1.0), 0.0), DVec3::new(0.0, -1.0, -1.0), -1.0),
         ],
         _ => {
-            let made = plates::faces(profile, n);
+            let made = if profile.studded() { studded::faces(profile) } else { plates::faces(profile, n) };
             (seams, aspect) = (made.seams, made.aspect);
             made.parts
         }
@@ -264,6 +323,45 @@ pub fn special_mesh(profile: brickloft_core::special::Profile, orientation: u8, 
             let kind = if up > 0.99 && own.iter().all(|u| u[2] > 0.999) { 1.0 } else if up < -0.99 && own.iter().all(|u| u[2] < 0.001) { 2.0 } else { continue };
             for (k, u) in own.iter().enumerate() {
                 mesh.decal[3 * t + k] = [kind, u[0] * studs as f32, u[1] * studs as f32];
+            }
+        }
+    }
+    // A studded brick's marks: studs on its top (its own +z face at the
+    // top of its box), inlets under it, and dots on a ramp's slope (a face
+    // neither upright nor level that looks up). Each vertex gets where it
+    // is across the box along the world axes after the one the top looks
+    // along (see `ShapeMesh::decal`). A part's face on a seam is inside its
+    // brick and has none.
+    if profile.stud_faces() || profile.dotted() {
+        let back = |w: [f32; 3]| {
+            let mut u = [0.0f32; 3];
+            for i in 0..3 {
+                u[o.perm[i] as usize] = if o.neg >> i & 1 == 1 { 1.0 - w[i] } else { w[i] };
+            }
+            u
+        };
+        let low = back([0.0; 3])[2];
+        // (the world axis of the brick's own z)
+        let k = (0..3).find(|&i| o.perm[i] == 2).unwrap_or(2);
+        let on_seam = |corners: &[[f32; 3]]| seams.iter().any(|&(axis, at)| corners.iter().all(|p| (p[axis] as f64 - at).abs() < 1e-6));
+        for t in 0..mesh.positions.len() / 3 {
+            let corners = [mesh.positions[3 * t], mesh.positions[3 * t + 1], mesh.positions[3 * t + 2]];
+            if on_seam(&corners) {
+                continue;
+            }
+            let up = back(mesh.normals[3 * t])[2] - low;
+            let own: Vec<[f32; 3]> = corners.iter().map(|c| back(*c)).collect();
+            let code = if profile.stud_faces() && up > 0.99 && own.iter().all(|u| u[2] > 0.999) {
+                STUD_TOP + k as f32
+            } else if profile.stud_faces() && up < -0.99 && own.iter().all(|u| u[2] < 0.001) {
+                STUD_UNDER + k as f32
+            } else if profile.dotted() && up > 0.01 && up < 0.99 {
+                DOTTED
+            } else {
+                continue;
+            };
+            for (n, c) in corners.iter().enumerate() {
+                mesh.decal[3 * t + n] = [code, c[(k + 1) % 3], c[(k + 2) % 3]];
             }
         }
     }
@@ -638,6 +736,10 @@ mod marks {
     fn only_the_round_bricks_ends_carry_stud_marks_and_they_turn_with_them() {
         for look in looks() {
             let marked = look_of(look).is_some_and(|(profile, ..)| profile.studs().is_some());
+            // (the studded bricks' marks are another kind: see the test after this one)
+            if look_of(look).is_some_and(|(profile, ..)| profile.studded()) {
+                continue;
+            }
             let mesh = look_mesh(look);
             assert_eq!(mesh.decal.len(), mesh.positions.len());
             let (uvs, alpha) = mesh.packed();
@@ -686,6 +788,66 @@ mod marks {
         assert!(!side.is_empty() && side.iter().all(|e| e.2 < 0.001 || e.2 > 0.999));
         // a pole has none, though it is the 2x2's cylinder, upright or upside down
         assert!(ends(Piece::Pole, 16, [10, 10, 6]).is_empty() && ends(Piece::Pole, 20, [10, 10, 6]).is_empty());
+    }
+
+    /// A studded brick's marks, turned every way: studs on the face its own
+    /// top is turned to and inlets on the face opposite, both looking along
+    /// the world axis the mesh names, each corner where it is across the
+    /// box along the next two axes; dots on a ramp's slope and nowhere
+    /// else; no mark on any other face. Packed for three-d as the shader
+    /// reads them: the mark in the first coordinate's tens over the rim,
+    /// the corner's place in the second (as 1 - v) and the alpha, 0 or 255.
+    #[test]
+    fn a_studded_bricks_marks_are_on_its_top_and_underside_turned_with_it() {
+        for piece in [Piece::Studded, Piece::Ramp, Piece::RampCorner] {
+            for o in 0..24u8 {
+                // (at the least size each is drawn whole, in one look)
+                let ext = brickloft_core::shapes::ORIENT[o as usize].perm.map(|a| [10, 10, 2][a as usize]);
+                let look = Special::new(piece, o).look(ext).unwrap();
+                let mesh = look_mesh(look);
+                let k = (0..3).find(|&i| brickloft_core::shapes::ORIENT[o as usize].perm[i] == 2).unwrap();
+                assert_eq!(stud_axis(&mesh), Some(k), "{piece:?} at {o}");
+                assert_eq!(look_stud_axis(look), Some(k));
+                // which way the top looks: + along k unless the turn negates it
+                let top_high = brickloft_core::shapes::ORIENT[o as usize].neg >> k & 1 == 0;
+                let (uvs, alpha) = mesh.packed();
+                let alpha = alpha.expect("studded marks ride in the alpha");
+                let mut seen = [0; 3];
+                for t in 0..mesh.positions.len() / 3 {
+                    let d = mesh.decal[3 * t];
+                    let n = mesh.normals[3 * t];
+                    let corners = &mesh.positions[3 * t..3 * t + 3];
+                    match d[0] {
+                        0.0 => {}
+                        code if code == STUD_TOP + k as f32 || code == STUD_UNDER + k as f32 => {
+                            let top = code < STUD_UNDER;
+                            seen[!top as usize] += 1;
+                            assert!((n[k].abs() - 1.0).abs() < 1e-5 && (n[k] > 0.0) == (top == top_high), "{piece:?} at {o}: a mark on a face looking {n:?}");
+                            let at = if top == top_high { 1.0 } else { 0.0 };
+                            assert!(corners.iter().all(|c| (c[k] - at).abs() < 1e-5), "{piece:?} at {o}: a mark off its end");
+                            for v in 0..3 {
+                                let (c, dv, uv, a) = (corners[v], mesh.decal[3 * t + v], uvs[3 * t + v], alpha[3 * t + v]);
+                                assert_eq!((dv[1], dv[2]), (c[(k + 1) % 3], c[(k + 2) % 3]));
+                                assert!((uv[0] - (mesh.rim[3 * t + v] + if top { 30.0 } else { 40.0 })).abs() < 1e-6 && (1.0 - uv[1] - dv[1]).abs() < 1e-6 && a as f32 == (dv[2] * 255.0).round());
+                            }
+                        }
+                        code if code == DOTTED => {
+                            seen[2] += 1;
+                            assert!(piece != Piece::Studded && n[k].abs() > 0.01 && n[k].abs() < 0.99, "{piece:?} at {o}: dots off the slope");
+                            assert!((uvs[3 * t][0] - (mesh.rim[3 * t] + 50.0)).abs() < 1e-6);
+                        }
+                        code => panic!("{piece:?} at {o}: a mark {code}"),
+                    }
+                }
+                assert!(seen[0] > 0 && seen[1] > 0 && (seen[2] > 0) == (piece != Piece::Studded), "{piece:?} at {o}: {seen:?}");
+            }
+        }
+        // a ramp's parts at a larger size: studs on its flat, inlets under the flat and the lip, dots on the slope
+        let ramp = brickloft_core::shapes::CellBrick { mask: brickloft_core::shapes::CUBE, special: Special::new(Piece::Ramp, 16), min: [0; 3], ext: [25, 10, 6] };
+        let mut marks = Vec::new();
+        brickloft_core::special::each_drawn(&ramp, |look, _, _| marks.push(look_mesh(look).decal.iter().map(|d| d[0] as u32).collect::<std::collections::BTreeSet<_>>()));
+        assert_eq!(marks.len(), 3);
+        assert!(marks[0].contains(&32) && marks[0].contains(&42) && marks[1].contains(&42) && !marks[1].contains(&32) && marks[2].contains(&50) && !marks[2].contains(&32));
     }
 }
 

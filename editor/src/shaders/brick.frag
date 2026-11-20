@@ -11,8 +11,13 @@ uniform float roughness;
 in vec3 pos;
 // the brick's colour: one per brick, already linear
 in vec4 col;
-// x is 0 on the rim of the face and 1 at its middle (see mesh.rs); y and
-// col.a carry a round brick's stud mark (see brick.vert and lib.rs)
+// x is 0 on the rim of the face and 1 at its middle (see mesh.rs), plus
+// ten times the mark of a studded brick's face (3 its top's studs, 4 its
+// underside's inlets, 5 a ramp's dots); y and col.a carry where across the
+// face a pixel is, in studs: for a studded brick, y and col.a times 255;
+// for a round brick's end, which has no mark in x, y is its mark times
+// ten plus the first place and col.a half the second (see brick.vert,
+// mesh.rs `ShapeMesh::packed` and lib.rs)
 in vec2 uvs;
 
 layout (location = 0) out vec4 outColor;
@@ -34,19 +39,43 @@ void main()
     vec3 normal = normalize(cross(dFdx(pos), dFdy(pos)));
     if (dot(normal, cameraPosition - pos) < 0.0) normal = -normal;
 
+    // A studded brick's mark, and how near the rim of its face the pixel
+    // is (the mark rides in x's tens, which the rim, 0 to 1, never reaches).
+    float studded = floor(uvs.x * 0.1);
+    float rim = uvs.x - 10.0 * studded;
+
     // The game's stud mark on a round brick's end (the user asked for it,
-    // 2026-11-18): drawn here, as a pattern and not a picture, once for
-    // every stud across the end. Every other face has none and is lit as
-    // it always was.
+    // 2026-11-18), and on a studded brick's top and underside, a stud's
+    // mark for every stud across it (2026-11-20): drawn here, as a pattern
+    // and not a picture, once for every stud across the face. Every other
+    // face has none and is lit as it always was.
     // (The derivatives inside the branch below are sound: a mark is the
     // same all over a triangle, and the four pixels a derivative is taken
     // across are all of one triangle, so they all take the branch or none.)
-    float mark = uvs.y < 9.5 ? 0.0 : (uvs.y < 19.5 ? 1.0 : 2.0);
+    float mark = studded > 2.5 && studded < 4.5 ? studded - 2.0 : (studded > 0.5 || uvs.y < 9.5 ? 0.0 : (uvs.y < 19.5 ? 1.0 : 2.0));
     vec3 shading = normal;
     float shade = 1.0;
-    if (mark > 0.0) {
+    if (studded > 4.5) {
+        // A ramp's slope, dotted as the game's is: small round bumps,
+        // two to a stud each way. The dots are laid out from where the
+        // pixel is in the world, along the slope's width and down it, and
+        // not from the brick's corner, which the slope's face does not
+        // carry: a dot's place on a slope is not something an eye checks
+        // against the brick's edge, as a stud's is.
+        vec3 across = abs(normal.z) < 0.999 ? normalize(cross(normal, vec3(0.0, 0.0, 1.0))) : vec3(1.0, 0.0, 0.0);
+        vec3 down = cross(normal, across);
+        vec2 at = vec2(dot(pos, across), dot(pos, down)) / 2.5;
+        vec2 d = fract(at) - 0.5;
+        float blur = max(fwidth(at.x), fwidth(at.y));
+        // (faded out as a dot nears a pixel, as the studs are)
+        float strength = 1.0 - smoothstep(0.25, 0.5, blur);
+        float r = length(d);
+        float bump = 1.0 - smoothstep(0.22 - 0.5 * blur, 0.22 + 0.5 * blur, r);
+        // a raised dome: tilted out from its middle, most at its edge
+        shading = normalize(normal + 0.9 * strength * bump * (d.x * across + d.y * down) / 0.22);
+    } else if (mark > 0.0) {
         // where across the end, in studs, and where within this stud's square, from its middle (-0.5 to 0.5)
-        vec2 at = vec2(uvs.y - 10.0 * mark, col.a * 2.0);
+        vec2 at = studded > 0.5 ? vec2(uvs.y, col.a * 255.0) : vec2(uvs.y - 10.0 * mark, col.a * 2.0);
         vec2 d = fract(at) - 0.5;
         // How many studs a pixel spans. The mark fades out as a stud
         // shrinks from four pixels across to two, where its 40% square
@@ -96,8 +125,8 @@ void main()
     lit *= mix(0.72, 1.0, normal.z * 0.5 + 0.5);
 
     // a line where the pixel is within lineWidth pixels of the face's rim
-    float width = fwidth(uvs.x);
-    float face = smoothstep(width * (lineWidth - 0.5), width * (lineWidth + 0.5), uvs.x);
+    float width = fwidth(rim);
+    float face = smoothstep(width * (lineWidth - 0.5), width * (lineWidth + 0.5), rim);
     lit *= mix(lineShade, 1.0, face);
 
     outColor = vec4(color_mapping(tone_mapping(lit)), 1.0);

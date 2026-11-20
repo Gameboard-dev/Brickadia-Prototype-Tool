@@ -134,7 +134,7 @@ options and what a hidden editor cannot do.
 | `list_bricks` | Lists a Bricks form's bricks by number: asset, orientation, low corner, size, colour, material. |
 | `place_brick` | Puts one brick into a Bricks form at a given place, size, turn and colour. |
 | `move_bricks` | Moves bricks of a Bricks form by whole or half microbricks. |
-| `resize_brick` | Gives one brick a new size, as the game resizes its asset. |
+| `resize_brick` | Gives one brick a new size, as the game resizes its asset: the studded brick, ramp and ramp corner by studs and plates. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
