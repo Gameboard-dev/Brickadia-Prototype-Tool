@@ -980,9 +980,9 @@ A dig that goes deeper than any before it lowers the foot of the whole
 lawn. Every tile's bricks then change, and every tile is laid again.
 That was so at 0b9a5b5 too: the same dig added the same 211,000 bricks.
 Any other touch lays only the tiles it reaches: 9 or 10 of the 600 by
-480 lawn's 672. The lawn 1000 by 800 is too large for its tiles to be
-kept (`grass::kept::MOST_BYTES`), so every touch on it lays them all,
-as before. A non-deepening touch on the smaller lawn is still about
+480 lawn's 672. The lawn 1000 by 800 was too large for its tiles to be
+kept (`grass::kept::MOST_BYTES`), so every touch on it laid them all;
+since [the large lawn](#the-large-lawn) it keeps them too. A non-deepening touch on the smaller lawn is still about
 0.03 s slower than at 0b9a5b5. That time is `spill`'s flood over the
 drained bank, some 100,000 cells at every build.
 
@@ -1417,6 +1417,216 @@ now, but that once still lays the lawn out again on the window's thread,
 - The 1% of the still and flying frames of the trees and unions, 10 to
   18 ms where the median is 6, are single frames of the processor's, in
   Other or the panel, and not the card.
+
+## Large forms, and the chunked volume
+
+Step 0 left three slow things in the core: the Smooth union of a large
+sphere in an oak three times its size (2.9 to 3.8 s in the editor), large
+trees (0.55 to 2.0 s), and every touch on a lawn too large to keep (0.23
+to 0.87 s). This section is where their time went, measured before
+anything was changed, what was changed, and the chunked volume that came
+of it.
+
+### Where the time went
+
+Timers were put round each stage for the purpose and taken out again. The
+forms are the step 0 scenes, built as the editor builds them
+([core/examples/large.rs](../core/examples/large.rs), `cargo run --release
+-p brickloft-core --example large -- join`). The machine was running two
+other agents' builds throughout, at 100% load, so every time is two to
+four times what an idle desktop gives; the shares are what count.
+
+**The Smooth union of a sphere of radius 150 in the oak three times its
+size** took 10.8 s on 16 threads and 12.7 s on one. Of that:
+
+| Stage | 16 threads | 1 thread |
+|---|---|---|
+| Fitting the join afresh (`refit`: the zone, its samples, the fit) | 0 | 0 |
+| Giving up room (`give_up_room`) | 13,063 ms | 16,788 ms |
+| The rest (boxes, order, copying the pieces) | about 60 ms | about 140 ms |
+
+None of it is sampling a distance function. A tree's bricks carry the
+colour of the part they are of, so a tree is joined by cutting alone, as a
+pattern is (`clusters` in [core/src/blend.rs](../core/src/blend.rs)): no
+zone is fitted. The sphere is built at brick size 3, as 2,440 bricks, most
+of them large blocks; the oak at size 2, as 151,794. The sphere is the
+joined form, so it gives up the room it shares with the oak. Each of its
+blocks that an oak brick reaches is gone through cell by cell over the part
+the oak reaches, and each cell was compared with every oak brick that
+reaches the block, which is thousands of them for a block in the crown.
+The sphere is 14 million cells. The result is 3,253,451 pieces, nearly all
+of them single cubes left for the editor to join by colour.
+
+The sphere of radius 60 took 52 to 58 ms, 37 to 45 of them giving up room.
+
+**Large trees.** The oak three times its size (brick size 2, 151,794
+bricks) and six times (brick size 3, 384,049 bricks), measured:
+
+| Stage | 3x, 16 threads | 3x, 1 thread | 6x, 16 threads | 6x, 1 thread |
+|---|---|---|---|---|
+| Growing the tree and filing its parts (the solid) | 80 | 81 | 138 | 129 |
+| Choosing each cell's brick (`classify`): sampling | 544 | 3,257 | 1,304 | 9,504 |
+| Dropping spikes | 4 | 4 | 10 | 13 |
+| Stretching ramps | 38 | 141 | 304 | 2,786 |
+| Merging | 13 | 12 | 31 | 32 |
+| Colouring | 56 | 221 | 156 | 883 |
+| Whole build | 739 | 3,719 | 1,947 | 13,352 |
+
+The surface cells sampled were 575,807 and 1,426,394: 64 samples each, at
+about 100 ns a sample. Sampling is 70 to 88% of a tree's time, and nearly
+all of it is at cells the surface passes through. The blocks of 8 cells
+already skip the empty and solid space round a tree with one sample each.
+
+**The lawn 1000 by 800** (the step 0 lawn with its first two strokes, a
+dig that drains the sloped edge and a hill), kept whole for the purpose,
+past `kept::MOST_BYTES`:
+
+| What is kept | MB |
+|---|---|
+| The ground, with the touches it was made from | 83 |
+| Each tile's piece of ground, with a margin round it | 152 |
+| The tiles' bricks | 52 |
+| The last lawn built, all its bricks again | 52 |
+| The water | 0 |
+| All of it, 1,596 tiles | 341 |
+
+A hill touched far from the edge took 1.21 s laid from nothing, which is
+what the editor does now since nothing is kept, and 117 ms from what was
+kept, laying 8 tiles. Keeping pays tenfold. The tiles' pieces of ground
+are the largest part: each tile keeps the ground of its cells and of a
+margin round them, and the margins overlap.
+
+### What the profile says for chunks
+
+- The join's time is the cutting of one set of bricks by another, not
+  sampling. What it lacked is a table of which cells the other form's
+  bricks take: with one, each cell is one look-up.
+- A tree's time is its samples at the surface. Chunks save nothing on a
+  build from nothing: the 8-cell blocks already skip the empty and solid
+  space, and every setting of a tree (seed, size, kind) grows a new tree,
+  so there is no part of the old one to keep.
+- The lawn is already in chunks: its tiles are 32 cells square, kept in a
+  hash map and laid again only where the ground they were laid from
+  changed. What it needs is to keep them in less memory.
+
+### The join: a table of the cells taken
+
+`give_up_room` in [core/src/blend.rs](../core/src/blend.rs) now marks the
+cells the other forms' bricks take in a table of one flag a cell, over the
+part of the block they reach, brick by brick, and then looks each cell up
+once. The cells are gone through in the same order and the same ones are
+kept, so the pieces are the same, in the same order: their print is
+`20c93bbc6f2487ab` before and after (`cargo run --release -p
+brickloft-core --example large -- join`).
+
+| Join | Before, 16 threads / 1 | After, 16 threads / 1 |
+|---|---|---|
+| Sphere of radius 150 in the oak 3x | 10.8 to 15.0 s / 11.8 to 12.7 s | 184 ms / 197 ms |
+| Sphere of radius 60 in the oak 3x | 58 to 75 ms / 52 to 64 ms | 12 ms / 12 ms |
+
+Both on the busy machine. The test
+`a_large_sphere_in_a_large_tree_is_joined_quickly` builds the first and
+asks the faster of two joins to be under 1.5 s; with the old loop it took
+10.5 s. What is left is mostly making the 3,253,451 pieces, nearly all
+single cubes: the editor joins them by colour, which step 0 found to be
+577 to 686 ms of the frame the join lands in. Joining them into blocks in
+the core would change what the core returns, and is left for the editor's
+round on colouring.
+
+A chunked table (the volume below) was the other way to hold the flags.
+It was not used here: the cells looked at are the part of one block the
+other bricks reach, already a box, filled once and read once in order, and
+a flat array of it is the least work there is.
+
+### The chunked volume
+
+[core/src/volume.rs](../core/src/volume.rs) holds a solid sampled into
+chunks of 16 cells a side, in a hash map: a chunk wholly outside is not
+kept, one wholly inside is one value, and one the surface crosses keeps
+each cell's brick and the samples of its crossed cells. A chunk is
+classified by the cell-by-cell fitter's own `classify` over the chunk's
+box, which is two of its blocks of 8 each way and lined up with them, so
+it sees the same blocks and asks the solid at the same places. The chunks
+are classified side by side on threads, and `Volume::fit` runs the passes
+that join cells into bricks over all of them at once, so no brick is cut
+at a chunk's face and the bricks are `fit_volume`'s, brick for brick
+(`a_volume_fits_as_the_cell_by_cell_fitter_does`, on a sphere, a thin
+shell, a torus and rolling ground, on one, three and all threads).
+`Volume::resample` samples again only the chunks that meet a box, as a
+stroke does (`Stroke::reach`).
+
+Measured with `cargo run --release -p brickloft-core --example large --
+volume`, on the busy machine, 16 threads:
+
+| Scene | Sampled whole | A stroke | Joining the cells into bricks | `fit_volume` from nothing |
+|---|---|---|---|---|
+| Rolling ground 384 by 384 by 64, a bore 6 across through it | 62 ms | 16 chunks, 4.3 ms | 194 ms | 297 ms |
+| The oak 6x, at its brick size 3 | 1,117 ms | | | 1,856 ms |
+
+A stroke samples in a fifteenth of the time of the whole ground. What is
+left of a stroke is joining the cells into bricks, over the whole box: on
+ground, where the samples are cheap, that is two thirds of a fit. For
+the caves the passes will have to run over the chunks a stroke reached
+and a margin of them, as the lawn lays only its touched tiles; a ramp or
+block may run 80 cells, so the margin is not one chunk, and that is the
+next step. The test `a_stroke_on_a_large_ground_is_sampled_quickly` asks
+a stroke's sampling to be under an eighth of the whole's.
+
+Where the volume is not used, and why:
+
+- **The join.** Its time was cutting one set of bricks by another, and a
+  flat table of the block being cut is less work than a chunked one (see
+  above).
+- **A tree.** A tree is built whole at every change of a setting, and
+  sampling in chunks is the same samples as in blocks: 1,117 ms in chunks
+  against 1,304 ms for the fitter's `classify` in the profile, the same
+  within the machine's noise. The passes then cost what they cost.
+- **The lawn.** It is laid column by column, by rule, and never sampled;
+  its tiles of 32 cells are already its chunks (see below).
+
+### The large lawn
+
+A lawn is already kept in chunks: tiles of 32 cells square in a hash map,
+each laid again only when the ground it was laid from has changed
+([core/src/grass/kept.rs](../core/src/grass/kept.rs)). What kept the lawn
+1000 by 800 from being kept was memory, and most of it was the tiles'
+pieces of ground: each kept the ground of its own cells and of a margin
+round them, and the margins overlap.
+
+Two changes:
+
+- **A piece of ground for each tile's own cells.** The ground of the last
+  build is kept a tile at a time, and a tile's ground, margin and all, is
+  compared with the pieces of it and its neighbours. A build cuts new
+  pieces for the tiles it lays; a tile it does not lay was found the same
+  over its margin, which holds its own cells, so its piece is still right.
+  The pieces were 152 MB and are 53.
+- **Kept a part at a time, not all or nothing.** A lawn over
+  `kept::MOST_BYTES` gives up the last lawn built whole first (its bricks
+  are the tiles' again), then its tiles, then everything, where it gave up
+  all of them at once (`Lawn::trimmed`). And the limit is 256 MB, from
+  192: the lawn above is 190 MB without the last lawn whole and 243 with
+  it, and one with more water or reeds would not have fitted under 192.
+
+The bricks are the same: the pinned lawn prints, the plated tests and the
+tests that build a lawn touch by touch and compare it with the lawn built
+whole pass unchanged. The touches, built as the editor builds them
+(`cargo run --release -p brickloft-core --example large -- lawn`), each
+from the build before, on the busy machine:
+
+| Touch on the lawn 1000 by 800 | Before | After |
+|---|---|---|
+| A hill far from the edge, and back | 635 to 1,617 ms | 128 to 160 ms |
+| A dig as deep as the deepest, and back | 1,274 to 1,460 ms | 149 to 163 ms |
+| What is kept | nothing (341 MB, over 192) | 243 MB |
+
+`the_largest_lawn_keeps_its_tiles_and_a_touch_lays_only_its_own` checks
+that the lawn is kept, that a touch lays at most 9 of its 1,596 tiles,
+and that it is under a third of the whole lawn's time.
+
+A dig deeper than any before still lowers the foot of the whole lawn and
+lays every tile, as it always has. The editor then gives every brick its
+colour again (step 0: 160 to 240 ms for this lawn), which is the editor's.
 
 ## Progress
 

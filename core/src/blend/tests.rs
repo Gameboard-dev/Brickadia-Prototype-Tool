@@ -671,6 +671,30 @@ fn an_ordinary_join_is_put_together_in_a_few_milliseconds() {
 
 
 
+/// The step 0 join (docs/performance.md, "Large forms, and the chunked
+/// volume"): a solid sphere of radius 150 in the crown of an oak three
+/// times its usual size, at the brick sizes the editor gives them, 3 and
+/// 2. A tree is joined by cutting alone, and each cell of the sphere's
+/// blocks was compared with every brick of the oak that reached the
+/// block: 2.9 to 3.8 s in the editor, and 12 to 15 s on a busy machine,
+/// where it is now 0.2 s. The faster of two, release only.
+#[test]
+#[cfg(not(debug_assertions))]
+fn a_large_sphere_in_a_large_tree_is_joined_quickly() {
+    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), grain: 2, tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+    let sphere = Spec { grain: 3, blend: Some(2.0), ..ball(150.0) };
+    let (tree, round) = (build(&oak).unwrap(), build(&sphere).unwrap());
+    let (lo, hi) = crate::shapes::bounds(&tree.bricks).unwrap();
+    let crown = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 3 * (hi[2] - lo[2]) / 4];
+    let members = [Member { spec: &oak, built: &tree, place: [0; 3], grid: 0 }, Member { spec: &sphere, built: &round, place: crown.map(|v| 2 * v), grid: 0 }];
+    let took = (0..2).map(|_| {
+        let start = std::time::Instant::now();
+        std::hint::black_box(union_with(&members, Threads::available()));
+        start.elapsed().as_secs_f64()
+    }).fold(f64::INFINITY, f64::min);
+    assert!(took < 1.5, "the join took {took:.2} s");
+}
+
 #[test]
 fn a_plant_or_a_pattern_is_joined_by_cutting_alone() {
     // its bricks are leaves and stones, each with a colour of its own, and not the solid its distance describes

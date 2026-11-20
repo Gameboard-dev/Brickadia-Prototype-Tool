@@ -2360,3 +2360,6 @@ fn sand_lies_only_within_the_shore_width_of_water() {
         assert!(counts[0] == 0 && counts[1] < counts[2], "{name}: dry sand at shores 0, 4 and 12: {counts:?}");
     }
 }
+
+/// The lawn 1000 by 800 of step 0: what is kept of it, and its touches.
+mod large;

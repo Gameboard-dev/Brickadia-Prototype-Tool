@@ -148,8 +148,8 @@ impl State {
     pub(super) fn note_reach(&mut self) {
         // Once for each build. `note_shown` is called at every frame in
         // which nothing is new, and a lawn too large to be kept whole
-        // (`brickloft_core::grass::kept`, over 192 MB: a lawn 1000 cells by
-        // 800 is) was laid out again on the window's thread to be asked,
+        // (`brickloft_core::grass::kept`, over `MOST_BYTES`: a lawn 1000
+        // cells by 800 was until its tiles kept less) was laid out again on the window's thread to be asked,
         // 100 to 130 ms at every frame (docs/performance.md, "Step 0").
         if self.reach_from.as_ref().is_some_and(|(from, fine)| *from == self.built_from && *fine == self.problem.is_none()) {
             return;

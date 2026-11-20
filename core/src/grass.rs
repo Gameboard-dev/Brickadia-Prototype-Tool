@@ -1436,37 +1436,46 @@ impl Ground {
         (first, [(hi[0].clamp(first[0], end[0]) - first[0]) as usize, (hi[1].clamp(first[1], end[1]) - first[1]) as usize])
     }
 
-    /// Whether `cut` is what [`Ground::cut`] would now cut from `lo` to
-    /// before `hi`: every number of it the very same. Nothing is copied
-    /// to find out.
-    fn same_cut(&self, cut: &Ground, lo: [i32; 2], hi: [i32; 2]) -> bool {
-        let (lo, n) = self.window(lo, hi);
+    /// Whether `piece`, cut from a ground before this one
+    /// ([`Ground::cut`]) over a box that holds the cells from `lo` to
+    /// before `hi`, is this ground over those cells: every number of it the
+    /// very same, and the numbers that are the whole ground's (its foot,
+    /// whether it is watered) too. Nothing is copied to find out. A box
+    /// that neither ground has a cell of is the same in both.
+    fn same_within(&self, piece: &Ground, lo: [i32; 2], hi: [i32; 2]) -> bool {
+        let (at, n) = self.window(lo, hi);
+        let (was, m) = piece.window(lo, hi);
+        if n.contains(&0) && m.contains(&0) {
+            return true;
+        }
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        if (cut.lo, cut.n, cut.watered, cut.foot, cut.hang.is_empty(), cut.plated.is_empty()) != (lo, n, self.watered, self.foot, self.hang.is_empty(), self.plated.is_empty()) || bits(cut.stand) != bits(self.stand) {
+        if (was, m, piece.watered, piece.foot, piece.hang.is_empty(), piece.plated.is_empty()) != (at, n, self.watered, self.foot, self.hang.is_empty(), self.plated.is_empty()) || bits(piece.stand) != bits(self.stand) {
             return false;
         }
-        if !self.plated.within(lo, [lo[0] + n[0] as i32, lo[1] + n[1] as i32]).eq(cut.plated.pieces.iter()) {
+        let end = [at[0] + n[0] as i32, at[1] + n[1] as i32];
+        if !self.plated.within(at, end).eq(piece.plated.within(at, end)) {
             return false;
         }
         (0..n[1]).all(|j| {
-            let from = self.index(lo[0], lo[1] + j as i32).unwrap_or(0);
-            let (row, of_cut) = (from..from + n[0], j * n[0]..(j + 1) * n[0]);
+            let from = self.index(at[0], at[1] + j as i32).unwrap_or(0);
+            let of = piece.index(at[0], at[1] + j as i32).unwrap_or(0);
+            let (row, of_cut) = (from..from + n[0], of..of + n[0]);
             // (The heights by their bits, every one of a row looked at
             // and the differences gathered, where stopping at the first
             // that differs would be a branch a number: this way the
             // compiler compares several at once, and a tile kept is
             // nearly always the same to its last number anyway.)
-            self.top[row.clone()] == cut.top[of_cut.clone()]
-                && self.flags[row.clone()] == cut.flags[of_cut.clone()]
-                && self.level[row.clone()] == cut.level[of_cut.clone()]
-                && self.over[row.clone()] == cut.over[of_cut.clone()]
-                && self.face[row.clone()] == cut.face[of_cut.clone()]
-                && self.bare[row.clone()] == cut.bare[of_cut.clone()]
-                && self.skin[row.clone()] == cut.skin[of_cut.clone()]
-                && (self.hang.is_empty() || self.hang[row.clone()] == cut.hang[of_cut.clone()])
-                && (self.plated.is_empty() || (self.plated.kind[row.clone()] == cut.plated.kind[of_cut.clone()] && self.plated.base[row.clone()] == cut.plated.base[of_cut.clone()]))
-                && self.high[row.clone()].iter().zip(&cut.high[of_cut.clone()]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
-                && self.stone[row].iter().zip(&cut.stone[of_cut]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
+            self.top[row.clone()] == piece.top[of_cut.clone()]
+                && self.flags[row.clone()] == piece.flags[of_cut.clone()]
+                && self.level[row.clone()] == piece.level[of_cut.clone()]
+                && self.over[row.clone()] == piece.over[of_cut.clone()]
+                && self.face[row.clone()] == piece.face[of_cut.clone()]
+                && self.bare[row.clone()] == piece.bare[of_cut.clone()]
+                && self.skin[row.clone()] == piece.skin[of_cut.clone()]
+                && (self.hang.is_empty() || self.hang[row.clone()] == piece.hang[of_cut.clone()])
+                && (self.plated.is_empty() || (self.plated.kind[row.clone()] == piece.plated.kind[of_cut.clone()] && self.plated.base[row.clone()] == piece.plated.base[of_cut.clone()]))
+                && self.high[row.clone()].iter().zip(&piece.high[of_cut.clone()]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
+                && self.stone[row].iter().zip(&piece.stone[of_cut]).fold(0, |differ, (a, b)| differ | (a.to_bits() ^ b.to_bits())) == 0
         })
     }
 
@@ -1740,11 +1749,23 @@ impl Model {
         // The tiles kept that are no longer what would be laid. (A tile
         // kept takes a few microseconds to compare, so a hundred of them
         // are worth a thread, and a lawn of fewer is gone through here.)
-        let kept_tiles = &lawn.tiles;
+        // Its ground is compared with the pieces of the last ground that
+        // its box reaches, a tile's own cells each (see `kept`).
+        let (kept_tiles, pieces) = (&lawn.tiles, &lawn.pieces);
+        let same_ground = |(from, to): ([i32; 2], [i32; 2])| {
+            (from[1].div_euclid(TILE)..=(to[1] - 1).div_euclid(TILE)).all(|ty| {
+                (from[0].div_euclid(TILE)..=(to[0] - 1).div_euclid(TILE)).all(|tx| {
+                    let (lo, hi) = ([from[0].max(tx * TILE), from[1].max(ty * TILE)], [to[0].min((tx + 1) * TILE), to[1].min((ty + 1) * TILE)]);
+                    match pieces.get(&[tx, ty]) {
+                        Some(piece) => ground.same_within(piece, lo, hi),
+                        None => ground.window(lo, hi).1.contains(&0),
+                    }
+                })
+            })
+        };
         let fresh = threads.map(count, 100, |n| {
             let tile = place(n);
-            let (from, to) = around(tile);
-            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown && kept.stems == *stems_over(tile) && ground.same_cut(&kept.cut, from, to))
+            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown && kept.stems == *stems_over(tile)) && same_ground(around(tile))
         });
         let stale: Vec<usize> = (0..count).filter(|n| !fresh[*n]).collect();
         let laid = threads.map(stale.len(), 2, |k| {
@@ -1756,12 +1777,16 @@ impl Model {
             let (solid, water) = Rule { ground: &cut, stems: &over, ..rule }.tile([tile[0] * TILE, tile[1] * TILE]);
             let (bricks, shades): (Vec<CellBrick>, Vec<u8>) = solid.into_iter().unzip();
             let sums = Sums::of(&bricks);
-            kept::Tile { rule: sown, cut, stems: stems_over(tile).clone(), bricks, shades, water, sums }
+            let piece = ground.cut([tile[0] * TILE, tile[1] * TILE], [(tile[0] + 1) * TILE, (tile[1] + 1) * TILE]);
+            (kept::Tile { rule: sown, stems: stems_over(tile).clone(), bricks, shades, water, sums }, piece)
         });
         lawn.laid = stale.len();
-        for (n, tile) in stale.iter().zip(laid) {
+        for (n, (tile, piece)) in stale.iter().zip(laid) {
             lawn.tiles.insert(place(*n), tile);
+            lawn.pieces.insert(place(*n), piece);
         }
+        // (a piece of ground past the lawn's tiles is of a ground that is gone, and the next build must not take it for this one's)
+        lawn.pieces.retain(|at, _| (0..2).all(|k| at[k] >= first[k] && at[k] <= last[k]));
         // (in the tiles' own order, then the water, then the reeds: the same whichever thread laid which, and whichever were kept)
         let tiles: Vec<&kept::Tile> = (0..count).map(|n| &lawn.tiles[&place(n)]).collect();
         let water: Vec<Standing> = tiles.iter().flat_map(|tile| tile.water.iter().copied()).collect();
