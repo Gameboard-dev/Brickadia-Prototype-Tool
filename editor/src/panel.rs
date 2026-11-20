@@ -129,6 +129,31 @@ fn explain_line(ui: &mut Ui, line: &egui::Response, text: &str) -> Option<egui::
     tooltips_on(ui.ctx()).then(|| ui.interact(line.rect, line.id.with("explained"), egui::Sense::hover()).on_hover_text(text))
 }
 
+/// The colour of a note that says why a setting is not what was asked
+/// (the user's rule: a setting that falls back says what was built and
+/// why, and its control is set to it). Written once, so that every note
+/// looks the same.
+const NOTE_COLOUR: Color32 = Color32::from_rgb(255, 200, 90);
+
+/// A note under a setting that fell back, saying what was built and why,
+/// explained by the setting's help when the pointer rests on it.
+pub(crate) fn note_line(ui: &mut Ui, text: impl Into<egui::RichText>, help: &str) -> egui::Response {
+    told(ui.colored_label(NOTE_COLOUR, text), help)
+}
+
+/// A whole-number setting of a settings table (see `brickloft_core::settings`)
+/// as a slider: its range, unit, scale, label and help all from its
+/// [`Field`](brickloft_core::settings::Field), so that none is written a
+/// second time here.
+pub(crate) fn slider(ui: &mut Ui, value: &mut i32, field: &brickloft_core::settings::Field) -> egui::Response {
+    helped(ui, field.help, |ui| ui.add(Slider::new(value, field.low..=field.high).logarithmic(field.log).suffix(field.unit).text(field.label)))
+}
+
+/// A yes-or-no setting of a settings table as a tick, its label and help from its field.
+pub(crate) fn tick(ui: &mut Ui, value: &mut bool, field: &brickloft_core::settings::Field) -> egui::Response {
+    helped(ui, field.help, |ui| ui.checkbox(value, field.label))
+}
+
 /// A seed to type, the word Seed, an Another button that takes the next
 /// one, and what the seed is for. Returns whether Another was pressed,
 /// for a caller whose colours go with the seed. (Written out six times
@@ -604,7 +629,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 // said where it applies: the cause is not to be guessed from the bricks
                 let (a, b) = (s.points[0], s.points[s.points.len() - 1]);
                 if a.x != b.x && a.y != b.y {
-                    ui.colored_label(Color32::from_rgb(255, 200, 90), help("arch_askew"));
+                    ui.colored_label(NOTE_COLOUR, help("arch_askew"));
                     asked.line_up = helped(ui, help("line_up"), |ui| ui.button("Turn its grid to line it up")).clicked();
                 }
                 let mut to = state.arch;

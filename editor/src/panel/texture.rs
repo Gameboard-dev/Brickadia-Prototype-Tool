@@ -110,7 +110,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
     // or was taken off (a spline that cannot be glazed, now none): see
     // `State::glass_note`.
     if let Some(note) = &glass_note {
-        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("glass_subject"));
+        note_line(ui, note, help("glass_subject"));
     }
     // The form takes the new texture, after going back to how it was
     // before the one it leaves, and the new texture's colours: see

@@ -110,3 +110,26 @@ fn a_landscape_added_at_one_point_is_the_lawn_the_editor_starts() {
     let span = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
     assert!(p.len() >= 4 && state.spec.closed && state.spec.radius == 0.0 && (span(0) - 101.0).abs() <= 2.0 && (span(1) - 41.0).abs() <= 2.0, "{p:?}");
 }
+
+/// The tools as listed carry the Landscape's settings from its table:
+/// every value by name, in the save line's order, each with its sentence,
+/// and no placeholder left (see `tools_text`).
+#[test]
+fn the_landscapes_mcp_text_comes_from_its_table() {
+    use brickloft_core::grass::Grass;
+    let listed: Value = serde_json::from_str(tools_text()).expect("the tools as listed are not JSON");
+    let add = listed["tools"].as_array().unwrap().iter().find(|t| t["name"] == "add_form").unwrap();
+    let text = add["description"].as_str().unwrap();
+    assert!(!text.contains('@'), "a placeholder was left in the tools' text");
+    let grass = text.split("\n- grass: ").nth(1).unwrap().split("\n- pot:").next().unwrap();
+    let names: Vec<&str> = Grass::FIELDS.iter().map(|f| f.name).collect();
+    assert!(grass.contains(&format!("`{}`", names.join(","))), "{grass}");
+    let mut from = 0;
+    for f in Grass::FIELDS {
+        let at = grass[from..].find(f.mcp).unwrap_or_else(|| panic!("{} is not told, or not in its place", f.name));
+        from += at;
+    }
+    if std::env::var_os("BRICKLOFT_PRINT_MCP").is_some() {
+        println!("{grass}");
+    }
+}

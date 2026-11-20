@@ -40,7 +40,7 @@ use crate::spec::Legs;
 use crate::tree::{Bloom, Pot, Tree, FLOWERS};
 
 /// What a comma setting's values are done with, one at a time, in order.
-pub(super) trait Values {
+pub(crate) trait Values {
     /// One of a list of words: a kind, a flower, a way up.
     fn word<T: Copy + PartialEq>(&mut self, field: &'static str, value: &mut T, words: &[(T, &'static str)]) -> Result<(), ReadError>;
     /// Which one of many: any whole number from 0 up.
@@ -55,7 +55,7 @@ pub(super) trait Values {
 }
 
 /// A comma setting of a save.
-pub(super) trait Setting: Clone {
+pub(crate) trait Setting: Clone {
     /// Its key.
     const KEY: &'static str;
     /// How many of its values must be given; the rest may be left out.
@@ -69,7 +69,7 @@ pub(super) trait Setting: Clone {
 }
 
 /// The setting as a save writes it: its values with commas between.
-pub(super) fn write<S: Setting>(setting: &S) -> String {
+pub(crate) fn write<S: Setting>(setting: &S) -> String {
     let mut out = Write(Vec::new());
     // (writing takes each value as it is, and cannot fail)
     let Ok(()) = setting.clone().values(&mut out) else { unreachable!() };
@@ -312,33 +312,8 @@ impl Setting for Grass {
         Ok(Grass { bushes: -1, flowers: -1, fungi: -1, ..Grass::default() })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.seed("seed", &mut self.seed)?;
-        v.whole("thick", &mut self.thick)?;
-        v.whole("lean", &mut self.lean)?;
-        v.whole("water", &mut self.water)?;
-        v.whole("cliffs", &mut self.cliffs)?;
-        v.flag("raised", &mut self.raised)?;
-        v.whole("reeds", &mut self.reeds)?;
-        v.flag("frozen", &mut self.frozen)?;
-        v.flag("passable", &mut self.passable)?;
-        v.whole("foliage", &mut self.foliage)?;
-        v.seed("landscape", &mut self.landscape)?;
-        v.whole("facing", &mut self.facing)?;
-        v.flag("edge", &mut self.edge)?;
-        v.whole("slope", &mut self.slope)?;
-        v.whole("rough", &mut self.rough)?;
-        v.whole("river", &mut self.river)?;
-        v.whole("pond", &mut self.pond)?;
-        v.flag("soft", &mut self.soft)?;
-        v.word("climate", &mut self.climate, &crate::grass::land::CLIMATE_WORDS)?;
-        v.whole("bushes", &mut self.bushes)?;
-        v.whole("flowers", &mut self.flowers)?;
-        v.whole("fungi", &mut self.fungi)?;
-        v.flag("island", &mut self.island)?;
-        v.whole("protrude", &mut self.protrude)?;
-        v.whole("depth", &mut self.depth)?;
-        v.whole("curvy", &mut self.curvy)?;
-        v.word("style", &mut self.style, &crate::grass::style::STYLES)
+        // (each value in its place, from the table: see `crate::grass::settings`)
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Grass, ReadError> {
         // (a line written with one density for all its plants gives it to each group)

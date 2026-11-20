@@ -95,11 +95,12 @@ pub(super) fn stained_start(was: Option<&Spec>, spec: &mut Spec, settings: &Map<
 }
 
 /// The River width a landscape's `grass` setting asks for, before it is
-/// clamped: its sixteenth number, given as a line or a list.
+/// clamped: its value at River width's place, given as a line or a list.
 pub(super) fn river_asked(changes: &Map<String, Value>) -> Option<i32> {
+    let at = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == brickloft_core::grass::Grass::TABLE.river.name)?;
     let word = match changes.get("grass")? {
-        Value::String(line) => line.split(',').nth(15)?.trim().to_string(),
-        Value::Array(list) => list.get(15).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
+        Value::String(line) => line.split(',').nth(at)?.trim().to_string(),
+        Value::Array(list) => list.get(at).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))?,
         _ => return None,
     };
     word.parse::<f64>().ok().map(|v| v.round() as i32)

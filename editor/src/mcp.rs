@@ -87,6 +87,21 @@ const MAX_FORMS: usize = 200;
 /// and the JSON Schema of what it takes.
 const TOOLS: &str = include_str!("mcp_tools.json");
 
+/// The tools as listed: [`TOOLS`] with each settings table's text put in
+/// where it names it, so that a setting's MCP sentence is written once, in
+/// its table (see `brickloft_core::settings`), and made once, the first
+/// time the tools are asked for.
+fn tools_text() -> &'static str {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        use brickloft_core::grass::Grass;
+        // (each put inside a JSON string, so escaped as one)
+        let quoted = |text: &str| serde_json::to_string(text).map(|s| s[1..s.len() - 1].to_string()).unwrap_or_default();
+        let names: Vec<&str> = Grass::FIELDS.iter().map(|f| f.name).collect();
+        TOOLS.replace("@grass_names@", &quoted(&names.join(","))).replace("@grass_values@", &quoted(&Grass::mcp_text()))
+    })
+}
+
 /// What a tool gives back: words, or a picture as the bytes of a PNG file.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
@@ -607,7 +622,7 @@ fn answer(body: &str, call: &dyn Fn(&str, &Value) -> Answered) -> Option<Value> 
             })
         }
         "ping" => json!({}),
-        "tools/list" => serde_json::from_str(TOOLS).unwrap_or_else(|_| json!({ "tools": [] })),
+        "tools/list" => serde_json::from_str(tools_text()).unwrap_or_else(|_| json!({ "tools": [] })),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else { return failed(id, -32602, "tools/call needs a name".into()) };
             if !tool_names().iter().any(|t| t == name) {
@@ -635,7 +650,7 @@ fn answer(body: &str, call: &dyn Fn(&str, &Value) -> Answered) -> Option<Value> 
 fn tool_table() -> &'static [(String, bool)] {
     static TABLE: std::sync::OnceLock<Vec<(String, bool)>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        let listed: Value = serde_json::from_str(TOOLS).unwrap_or(Value::Null);
+        let listed: Value = serde_json::from_str(tools_text()).unwrap_or(Value::Null);
         listed["tools"].as_array().map(|tools| tools.iter().filter_map(|t| Some((t["name"].as_str()?.to_string(), t["annotations"]["readOnlyHint"].as_bool().unwrap_or(false)))).collect()).unwrap_or_default()
     })
 }

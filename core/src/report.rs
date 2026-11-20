@@ -14,7 +14,7 @@
 //! and [`error`] is what reading it can fail with.
 
 pub mod error;
-mod fields;
+pub(crate) mod fields;
 pub mod text;
 pub use error::ReadError;
 pub use text::{parse_spec, spec_text};

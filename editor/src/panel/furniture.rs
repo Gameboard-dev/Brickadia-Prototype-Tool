@@ -123,7 +123,7 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
                 helped(ui, for_name(help("furniture_bevel"), named), |ui| ui.checkbox(&mut f.bevel, setting.label));
                 // (said under the tick it unticked)
                 if let Some(note) = &fallback {
-                    told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("ramps_and_corners"));
+                    note_line(ui, note, help("ramps_and_corners"));
                 }
             }
         }

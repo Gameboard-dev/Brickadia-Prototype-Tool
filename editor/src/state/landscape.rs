@@ -431,7 +431,7 @@ impl State {
     /// MCP's lawn has neither unless asked: see `mcp_tools.json`.
     pub fn usual_landscape(&mut self) {
         let s = &mut self.spec;
-        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, cliffs: 2, reeds: 2, rough: brickloft_core::grass::USUAL_ROUGH, river: brickloft_core::grass::RIVER.2, pond: brickloft_core::grass::RIVER.2, depth: brickloft_core::grass::DEPTH.2, curvy: brickloft_core::grass::USUAL_CURVY, ..Default::default() };
+        s.grass = brickloft_core::grass::Grass { seed: s.grass.seed, ..brickloft_core::grass::Grass::usual() };
         usual_sizes(Menu::Landscape, s, |_| false);
         // (the range a lawn's touch saved without one is given: what every form starts with)
         s.pull_reach = Spec::default().pull_reach;

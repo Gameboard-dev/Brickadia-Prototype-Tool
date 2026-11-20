@@ -83,6 +83,6 @@ pub(super) fn pillar(ui: &mut Ui, state: &mut State, largest: f64) {
         helped(ui, help("pillar_spacing"), |ui| ui.add(Slider::new(&mut s.pillar.spacing, SPACING.0..=SPACING.1).step_by(0.25).text("Spacing (diameters)")));
     }
     if let Some(note) = note(&s.pillar, 2.0 * s.radius).or(fallback) {
-        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("pillar_thin"));
+        note_line(ui, note, help("pillar_thin"));
     }
 }

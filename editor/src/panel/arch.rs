@@ -46,7 +46,7 @@ pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused
     if let Some(why) = tube {
         told(ui.label(why), help("arch_legs"));
         if let Some(note) = fallback {
-            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_legs"));
+            note_line(ui, note, help("arch_legs"));
         }
         return;
     }
@@ -62,7 +62,7 @@ pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused
     if let Some(why) = no_columns {
         told(ui.label(why), help("arch_column"));
         if let Some(note) = fallback {
-            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_column"));
+            note_line(ui, note, help("arch_column"));
         }
         return;
     }
@@ -81,6 +81,6 @@ pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused
         .response
     });
     if let Some(note) = fallback {
-        told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_column"));
+        note_line(ui, note, help("arch_column"));
     }
 }
