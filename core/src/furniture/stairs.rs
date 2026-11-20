@@ -29,7 +29,7 @@
 
 use super::cells::{angle_of, Cells, Square};
 use super::parts::Room;
-use super::settings::picked;
+use super::kinds::picked;
 use super::{shared, FABRIC, PANEL, WOOD};
 use crate::pattern::Numbers;
 use std::f64::consts::TAU;

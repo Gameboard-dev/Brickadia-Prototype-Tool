@@ -2,7 +2,7 @@
 //! Its head is at the high y side.
 
 use super::parts::{back, share, Room};
-use super::settings::Back;
+use super::kinds::Back;
 use super::{shared, ACCENT, FABRIC, LINEN, PANEL, WOOD};
 
 pub(super) fn bed(r: &mut Room) {

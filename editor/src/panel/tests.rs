@@ -30,35 +30,35 @@ fn a_plants_settings_are_explained_for_the_kind_it_is() {
 
 #[test]
 fn a_pieces_settings_are_explained_for_the_kind_it_is() {
-    use brickloft_core::furniture::{settings, Field, KINDS};
+    use brickloft_core::furniture::{settings, Field, Furniture, KINDS};
+    const T: brickloft_core::furniture::FurnitureTable = Furniture::TABLE;
     // Each setting a kind has, and its seed, which every kind has, has a
     // line of its own in the explanation for it. (The coffee table had
     // no seed line, and its seed explained every kind's.)
     for (kind, name) in KINDS {
-        let mut about = vec![("furniture_seed", help("furniture_seed"))];
+        let mut about = vec![&T.seed];
         for setting in settings(kind) {
-            let key = match setting.field {
-                Field::Count => "furniture_count",
-                Field::Choice => "furniture_choice",
-                Field::Second => "furniture_second",
-                Field::Extra => "furniture_extra",
-                Field::Span => "furniture_span",
-                Field::Bevel => "furniture_bevel",
+            about.push(match setting.field {
+                Field::Count => &T.count,
+                Field::Choice => &T.choice,
+                Field::Second => &T.second,
+                Field::Extra => &T.extra,
+                Field::Span => &T.span,
+                Field::Bevel => &T.bevel,
                 // (one sentence for every kind that has them)
                 Field::Shine => continue,
-            };
-            about.push((key, help(key)));
+            });
         }
-        for (key, text) in about {
-            let said = for_name(text, name);
-            assert!(said != text && !said.contains('\n'), "{key} has no line for {name}: {said:?}");
+        for field in about {
+            let said = for_name(field.help, name);
+            assert!(said != field.help && !said.contains('\n'), "{}'s help has no line for {name}: {said:?}", field.name);
         }
     }
     // and every name in those lines is a kind
-    for key in ["furniture_seed", "furniture_count", "furniture_choice", "furniture_second", "furniture_extra", "furniture_span", "furniture_bevel"] {
-        for line in help(key).lines() {
+    for field in [&T.seed, &T.count, &T.choice, &T.second, &T.extra, &T.span, &T.bevel] {
+        for line in field.help.lines() {
             let (kinds, _) = line.split_once(": ").expect("a line without its kinds");
-            assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{key}: {kinds}");
+            assert!(kinds.split(", ").all(|k| KINDS.iter().any(|(_, name)| *name == k)), "{}: {kinds}", field.name);
         }
     }
 }

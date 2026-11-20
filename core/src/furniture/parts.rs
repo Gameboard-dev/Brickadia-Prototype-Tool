@@ -1,7 +1,7 @@
 //! Parts that more than one kind of furniture is made of: a round top, a
 //! tapering ring, a leg of each sort, a chair's back.
 
-use super::settings::{Back, Leg, Set};
+use super::kinds::{Back, Leg, Set};
 use super::{mask_of, shared, Furniture, Lay};
 
 /// What a piece is laid into: the box it fills, the bricks so far, and

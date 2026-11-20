@@ -8,7 +8,7 @@
 
 use super::parts::{centred, four_legs, share, Room};
 use super::storage::{fronts, Front};
-use super::settings::Leg;
+use super::kinds::Leg;
 use super::{mask_of, Kind, GLASS, METAL, PANEL, TOP, WOOD};
 
 /// A table filling the piece's box, its top at the top of it.

@@ -44,6 +44,7 @@ mod pots;
 mod seating;
 mod stairs;
 mod storage;
+mod kinds;
 mod settings;
 mod tables;
 mod tiffany;
@@ -58,7 +59,8 @@ pub(crate) use pots::{seed_plant, seed_pot};
 #[cfg(test)]
 pub(crate) use pots::PAST;
 pub(crate) use trellis::{seed_climber, seed_lattice};
-pub use settings::{settings, Field, Set, Setting};
+pub use kinds::{settings, Field, Set, Setting};
+pub use self::settings::{Furniture, FurnitureTable};
 
 /// The kinds of furniture there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,57 +197,6 @@ pub const MOST_BAY: i32 = 400;
 pub const MOST_OPENINGS: i64 = 12_000;
 pub const MOST_BOOKS: i64 = 60_000;
 
-/// The settings a form carries for its furniture. Its size is the form's
-/// own, kept as a cube's is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Furniture {
-    pub kind: Kind,
-    /// which arrangement of books: any number, each a different one
-    pub seed: u64,
-    /// how thick its boards are, in cells
-    pub board: i32,
-    /// How many shelves it has between its bottom and its top, in each
-    /// bay; 0 for as many as the height has room for at `spacing`.
-    pub shelves: i32,
-    /// the clear height wanted between one shelf and the next, in cells
-    pub spacing: i32,
-    /// The widest a bay may be before an upright is put in to divide it,
-    /// in cells; 0 for no uprights however wide it is.
-    pub bay: i32,
-    /// how far the bottom board is lifted off the floor, on a plinth; 0 for standing on it
-    pub plinth: i32,
-    /// whether it has a back panel
-    pub back: bool,
-    /// whether it has a cornice under its top and a skirting round its foot
-    pub moulding: bool,
-    /// how full of books it is, from 0 (bare shelves) to 100 (every shelf packed)
-    pub books: i32,
-    /// A number of the kind's own, 0 for as many as its size has room
-    /// for: a cupboard's doors, a chest's drawers, a sofa's seats.
-    pub count: i32,
-    /// A choice of the kind's own, 0 for whatever the seed picks: a
-    /// table's legs, a chair's back, a cupboard's handles, a lamp's shade.
-    pub choice: i32,
-    /// A second such choice: a table's top, a seat's cushion, what a cupboard stands on.
-    pub second: i32,
-    /// Something the kind may have or not: a chair's arms, a side table's drawer, a bed's footboard.
-    pub extra: bool,
-    /// Whether its lights shine in the game, or only glow.
-    pub shine: bool,
-    /// A width of the kind's own parts, in cells: a bench's cushions, laid
-    /// as many of this width as its seat has room for (see
-    /// `seating::cushions`). Its own field and not a meaning given to
-    /// `count`, which is "as many as" and 0 for the size's choice, where
-    /// this is a size and is never 0; and not `shine`'s, which every lamp
-    /// reads. Added to saves after `shine` (version 3, 2026-11-19); a line
-    /// without it keeps [`USUAL_SPAN`].
-    pub span: i32,
-    /// Whether the kind's soft parts have their top edge bevelled with
-    /// the game's ramps and corner pieces: a bench's cushions. After
-    /// `span` in a save; a line without it is flat.
-    pub bevel: bool,
-}
-
 /// A bench cushion's usual width: the seat of a bench of the usual 34
 /// cells, a cell in from each end, is 32, so the usual bench keeps its one
 /// cushion across the whole seat as before, and twice and three times as
@@ -265,19 +216,6 @@ pub const MOST_PIECES: i64 = 400_000;
 pub const MOST_COUNT: i32 = 12;
 
 impl Furniture {
-    /// A kind as it starts out.
-    pub fn of(kind: Kind) -> Furniture {
-        // (what a kind has unless it is taken off: a side table's drawer)
-        // (and a picture's mount)
-        // (and a four-poster's curtains, and a staircase's balusters and rail)
-        let extra = matches!(kind, Kind::Side | Kind::Painting | Kind::Portrait | Kind::FourPoster | Kind::Staircase);
-        // (a trellis's `books` is how much of it its climber covers: a plant a few years old, with lattice still to climb)
-        let books = if kind == Kind::Trellis { 60 } else { 85 };
-        // (a staircase starts straight, the shape it is most often, and not as its seed picks)
-        let choice = (kind == Kind::Staircase) as i32;
-        Furniture { kind, seed: 1, board: 2, shelves: 0, spacing: 11, bay: 34, plinth: 3, back: true, moulding: true, books, count: 0, choice, second: 0, extra, shine: true, span: USUAL_SPAN, bevel: false }
-    }
-
     /// Whether it is a plant in a pot: a container with something growing in it.
     pub fn planted(&self) -> bool {
         matches!(self.kind, Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis)
@@ -370,25 +308,6 @@ impl Furniture {
         let [wide, deep, tall] = Furniture::usual_size(kind);
         (deep / 2.0, DVec3::new(wide / deep, 1.0, tall / deep))
     }
-
-    /// The same settings, each within what it may be: furniture read from
-    /// a file or sent by another program may say anything.
-    pub fn clamped(self) -> Furniture {
-        Furniture {
-            board: self.board.clamp(1, MOST_BOARD),
-            shelves: self.shelves.clamp(0, MOST_SHELVES),
-            spacing: self.spacing.clamp(LEAST_SPACING, MOST_SPACING),
-            bay: if self.bay <= 0 { 0 } else { self.bay.clamp(LEAST_BAY, MOST_BAY) },
-            plinth: self.plinth.clamp(0, MOST_PLINTH),
-            books: self.books.clamp(0, 100),
-            count: self.count.clamp(0, MOST_COUNT),
-            choice: self.choice.clamp(0, MOST_COUNT),
-            // (a plant in a pot may have none: see `pots::BARE`)
-            second: self.second.clamp(if self.planted() { BARE } else { 0 }, MOST_COUNT),
-            span: self.span.clamp(LEAST_SPAN, MOST_SPAN),
-            ..self
-        }
-    }
 }
 
 /// A setting of `f` that cannot be built as chosen made what is built, and
@@ -405,12 +324,6 @@ pub fn settle(f: &mut Furniture, slopes: bool) -> Option<String> {
         return Some("Bevelled cushions are ramps and corner pieces, which this form has turned off (Use ramps and corner pieces), so its cushions are flat.".to_string());
     }
     None
-}
-
-impl Default for Furniture {
-    fn default() -> Self {
-        Furniture::of(Kind::Bookcase)
-    }
 }
 
 /// The parts of a piece of furniture as they are laid: the bricks, and

@@ -33,7 +33,7 @@ use super::cells::{angle_of, key, Cells, Square};
 use crate::shapes::CUBE;
 use crate::special::{upright_towards, Piece, Special};
 use super::parts::{share, Room};
-use super::settings::picked;
+use super::kinds::picked;
 use super::LIGHT;
 use crate::pattern::Numbers;
 use std::f64::consts::{PI, TAU};

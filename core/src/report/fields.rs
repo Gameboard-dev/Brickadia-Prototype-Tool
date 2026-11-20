@@ -309,13 +309,8 @@ impl Setting for Bloom {
     }
 }
 
-/// Furniture: which kind, which arrangement of books, how thick its boards
-/// are, how many shelves (0 for as many as fit at the spacing), the
-/// spacing, the widest a bay may be (0 for no uprights), how tall its
-/// plinth is, whether it has a back and mouldings, and how full of books it
-/// is, 0 to 100: a bookcase's. Then a number and two choices of the kind's
-/// own, something it may have or not, whether its lights shine, a width of
-/// its parts (a bench's cushions), and whether they are bevelled.
+/// Furniture: its values are its table's, in the table's order (see
+/// `crate::furniture::settings`), and a value not given is the kind's start.
 impl Setting for Furniture {
     const KEY: &'static str = "furniture";
     const LEAST: usize = 1;
@@ -323,23 +318,7 @@ impl Setting for Furniture {
         Ok(Furniture::of(word_of(&crate::furniture::KINDS, first, line, Self::KEY, "kind")?))
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.word("kind", &mut self.kind, &crate::furniture::KINDS)?;
-        v.seed("seed", &mut self.seed)?;
-        v.whole("board", &mut self.board)?;
-        v.whole("shelves", &mut self.shelves)?;
-        v.whole("spacing", &mut self.spacing)?;
-        v.whole("bay", &mut self.bay)?;
-        v.whole("plinth", &mut self.plinth)?;
-        v.flag("back", &mut self.back)?;
-        v.flag("moulding", &mut self.moulding)?;
-        v.whole("books", &mut self.books)?;
-        v.whole("count", &mut self.count)?;
-        v.whole("choice", &mut self.choice)?;
-        v.whole("second", &mut self.second)?;
-        v.flag("extra", &mut self.extra)?;
-        v.flag("shine", &mut self.shine)?;
-        v.whole("span", &mut self.span)?;
-        v.flag("bevel", &mut self.bevel)
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Furniture, ReadError> {
         Ok(self.clamped())

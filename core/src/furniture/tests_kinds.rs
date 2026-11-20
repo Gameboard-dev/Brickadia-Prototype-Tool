@@ -123,7 +123,7 @@ fn the_same_seed_is_the_same_piece_and_other_seeds_other_pieces() {
     let legs: HashSet<String> = sets.iter().map(|s| format!("{:?}", s.leg)).collect();
     assert_eq!(legs.len(), 4, "{legs:?}");
     assert!(sets.iter().any(|s| s.frame == METAL) && sets.iter().any(|s| s.frame == WOOD));
-    assert!(sets.iter().filter(|s| s.frame == METAL).all(|s| s.leg == settings::Leg::Square && !s.planks && !s.moulding && s.heavy == -1));
+    assert!(sets.iter().filter(|s| s.frame == METAL).all(|s| s.leg == kinds::Leg::Square && !s.planks && !s.moulding && s.heavy == -1));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn pieces_of_one_seed_are_a_set() {
             let piece = Set::for_piece(&Furniture { seed, ..Furniture::of(kind) });
             // (but a coffee table's legs, which are round whatever the seed: the user, 2026-11-18)
             let piece = if kind == Kind::Coffee {
-                assert_eq!(piece.leg, settings::Leg::Round);
+                assert_eq!(piece.leg, kinds::Leg::Round);
                 Set { leg: set.leg, ..piece }
             } else {
                 piece
@@ -147,7 +147,7 @@ fn pieces_of_one_seed_are_a_set() {
     }
     // and it shows: a table with turned legs has chairs with turned legs. (A turned leg is the one with a block two cells narrower than the leg, which no other has.)
     let turned = |model: &Model, s: i32| model.bricks.iter().filter(|b| b.ext[0] == s - 2 && b.ext[1] == s - 2 && b.min[2] == 0).count();
-    let seed = (0..50).find(|seed| Set::of(*seed).leg == settings::Leg::Turned).unwrap();
+    let seed = (0..50).find(|seed| Set::of(*seed).leg == kinds::Leg::Turned).unwrap();
     let f = Furniture { seed, ..Furniture::of(Kind::Dining) };
     assert_eq!((turned(&made(&f, [60, 36, 24]), 4), turned(&made(&Furniture { kind: Kind::Chair, ..f }, [24, 24, 46]), 3)), (4, 4));
     // a setting of the piece's own overrules the seed for that piece alone
@@ -162,7 +162,7 @@ fn every_setting_of_every_kind_changes_the_piece() {
         for setting in settings(kind).iter().filter(|s| !matches!(s.field, Field::Shine) && !(Furniture::of(kind).planted() && s.field == Field::Extra)) {
             let mut seen = HashSet::new();
             // (seeds whose own choices leave the setting something to change: no rails between the legs already, and four legs to put them between)
-            let open: Vec<u64> = (0..).filter(|seed| { let set = Set::of(*seed); !set.stretcher && set.leg != settings::Leg::Trestle }).take(5).collect();
+            let open: Vec<u64> = (0..).filter(|seed| { let set = Set::of(*seed); !set.stretcher && set.leg != kinds::Leg::Trestle }).take(5).collect();
             for (n, seed) in open.into_iter().enumerate().take(if fitted(kind) { 2 } else { 5 }) {
                 // (a width is a slider of sizes and not of choices: three of them, each a different number of cushions on a bench twice the usual length)
                 let values: Vec<i32> = if setting.field == Field::Span { vec![8, 16, 32] } else { (0..=setting.most).collect() };

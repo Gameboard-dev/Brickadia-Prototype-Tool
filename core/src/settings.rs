@@ -86,6 +86,59 @@ pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String
     out.join(" ")
 }
 
+/// [`mcp_text`] for a table whose start is its kind's (`settings!`'s `by`):
+/// a value not given is the kind's start, from `kinds`, each kind's word
+/// and its line as it starts out. Where a quarter of the kinds or fewer
+/// start otherwise than `old` the sentence names them by value
+/// ("0 if not given, 1 for `side` and `painting`"); where more do, it says
+/// the value is the kind's own, which the panel shows (a plant's count of
+/// fifty kinds would be a list longer than the sentence). The kind itself,
+/// a word each kind's line has as its own, is always given.
+pub fn mcp_text_by_kind(fields: &[&Field], old: &str, kinds: &[(&str, String)]) -> String {
+    let old: Vec<&str> = old.split(',').collect();
+    let lines: Vec<(&str, Vec<&str>)> = kinds.iter().map(|(word, line)| (*word, line.split(',').collect())).collect();
+    let words = |w: &str, kind: Kind| if kind == Kind::Word { format!("`{w}`") } else { w.to_string() };
+    let named = |kinds: &[&str]| {
+        let quoted: Vec<String> = kinds.iter().map(|k| format!("`{k}`")).collect();
+        match quoted.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    };
+    let mut out = Vec::with_capacity(fields.len());
+    for (k, f) in fields.iter().enumerate() {
+        if lines.iter().all(|(word, line)| line[k] == *word) {
+            out.push(format!("{}: {}.", f.name, f.mcp));
+            continue;
+        }
+        let range = match f.kind {
+            Kind::Whole | Kind::Number => format!(", {} to {}", f.low, f.high),
+            Kind::Flag => ", 1 or 0".to_string(),
+            Kind::Seed | Kind::Word => String::new(),
+        };
+        // (the values other than `old`, in the order of the kinds, each with the kinds that start at it)
+        let mut others: Vec<(&str, Vec<&str>)> = Vec::new();
+        for (word, line) in lines.iter().filter(|(_, line)| line[k] != old[k]) {
+            match others.iter_mut().find(|(value, _)| *value == line[k]) {
+                Some((_, kinds)) => kinds.push(word),
+                None => others.push((line[k], vec![word])),
+            }
+        }
+        let differ: usize = others.iter().map(|(_, kinds)| kinds.len()).sum();
+        let unset = if differ == 0 {
+            format!("{} if not given", words(old[k], f.kind))
+        } else if differ * 4 <= lines.len() {
+            let each: Vec<String> = others.iter().map(|(value, kinds)| format!("{} for {}", words(value, f.kind), named(kinds))).collect();
+            format!("{} if not given, {}", words(old[k], f.kind), each.join(", "))
+        } else {
+            "its kind's own if not given".to_string()
+        };
+        out.push(format!("{}{range} ({unset}): {}.", f.name, f.mcp));
+    }
+    out.join(" ")
+}
+
 /// A table of settings: see the module's comment, and [`crate::grass::Grass`]
 /// for one written out. Each entry is
 ///
@@ -176,6 +229,116 @@ macro_rules! settings {
             }
         }
     };
+    // A table whose start is its kind's: `by Kind in KINDS` in place of
+    // `new is`, for the Furniture and the Plant, where a chair and a table
+    // start with other values and a range may hang on the kind. An entry
+    // may give its start for each kind after `of`, a function of the kind
+    // (`of |k| ...`), and its clamp as a function of the whole table read
+    // (`clamp |t| ...`, a closure or a path). `also { ... }` adds fields the
+    // save line does not write (they have lines or words of their own),
+    // each `name: Type = default [, clamp function];`. It writes `of(kind)`
+    // in place of `usual()`, and `mcp_text` says which kinds start
+    // otherwise (see [`mcp_text_by_kind`]). The table's facts are the
+    // `@facts` arm's, which the arm above may share once it is free to
+    // change.
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident, table $table:ident, by $kty:ident in $kinds:path {
+            $(
+                $(#[$fmeta:meta])*
+                $field:ident: $kind:ident $(($($arg:tt)*))? = $old:expr $(, of $of:expr)? $(, clamp $clamp:expr)? => { $($key:ident: $value:expr),* $(,)? }
+            )*
+        }
+        $(also {
+            $(
+                $(#[$ameta:meta])*
+                $afield:ident: $aty:ty = $aold:expr $(, clamp $aclamp:expr)?;
+            )*
+        })?
+    ) => {
+        $(#[$meta])*
+        pub struct $name {
+            $( $(#[$fmeta])* pub $field: $crate::settings::settings!(@ty $kind ($($($arg)*)?)), )*
+            $($( $(#[$ameta])* pub $afield: $aty, )*)?
+        }
+
+        impl Default for $name {
+            /// Each setting's value when it is not given, for the kind its own default names.
+            fn default() -> $name {
+                $name { $($field: $old,)* $($($afield: $aold,)*)? }
+            }
+        }
+
+        impl $name {
+            /// One of a kind as it starts out, in the editor and where a save
+            /// line or MCP gives only the kind: each setting's start for the
+            /// kind (its `of`), or its default.
+            pub fn of(kind: $kty) -> $name {
+                $name { $($field: $crate::settings::settings!(@of kind, $kty, $old $(, $of)?),)* $($($afield: $aold,)*)? }
+            }
+
+            /// The same settings, each within what it may be: one read from a
+            /// file or sent by another program may say anything.
+            pub fn clamped(self) -> $name {
+                let read = self;
+                $name {
+                    $($field: $crate::settings::settings!(@kept read, $name, read.$field, [$($clamp)?], $old, $kind ($($($arg)*)?)),)*
+                    $($($afield: $crate::settings::settings!(@kept read, $name, read.$afield, [$($aclamp)?], $aold, other ()),)*)?
+                }
+            }
+
+            /// MCP's sentences for its values (see [`crate::settings::mcp_text_by_kind`]).
+            pub fn mcp_text() -> String {
+                let kinds: Vec<(&str, String)> = $kinds.iter().map(|(kind, word)| (*word, $name::of(*kind).line())).collect();
+                $crate::settings::mcp_text_by_kind(Self::FIELDS, &$name::default().line(), &kinds)
+            }
+        }
+
+        $crate::settings::settings!(@facts $name, $table, [$( $field: $kind ($($($arg)*)?) { $($key: $value),* } )*]);
+    };
+    // The facts of a table: its `Field`s by name and in order, and its save
+    // line's values.
+    (@facts $name:ident, $table:ident, [$( $field:ident: $kind:ident ($($arg:tt)*) { $($key:ident: $value:expr),* } )*]) => {
+        /// Each setting's [`Field`](crate::settings::Field), by name.
+        pub struct $table {
+            $(pub $field: $crate::settings::Field,)*
+        }
+
+        impl $name {
+            /// Its values in the order a save writes them (see `report::fields`).
+            pub(crate) fn visit(&mut self, v: &mut impl $crate::report::fields::Values) -> Result<(), $crate::report::ReadError> {
+                $( $crate::settings::settings!(@visit v, stringify!($field), &mut self.$field, $kind ($($arg)*))?; )*
+                Ok(())
+            }
+
+            /// Its values as a save line writes them, with commas between.
+            pub fn line(&self) -> String {
+                $crate::report::fields::write(self)
+            }
+
+            /// Each setting's facts, by name.
+            pub const TABLE: $table = $table {
+                $($field: $crate::settings::Field {
+                    name: stringify!($field),
+                    kind: $crate::settings::settings!(@kind $kind),
+                    low: $crate::settings::settings!(@low $kind ($($arg)*)),
+                    high: $crate::settings::settings!(@high $kind ($($arg)*)),
+                    $($key: $value,)*
+                    ..$crate::settings::Field::BLANK
+                },)*
+            };
+
+            /// Each setting's facts, in the order a save writes them.
+            pub const FIELDS: &'static [&'static $crate::settings::Field] = &[$(&Self::TABLE.$field),*];
+        }
+    };
+    // (a start for each kind, and a clamp, called through a function
+    // pointer so that a closure's argument has its type; a constant the
+    // optimiser sees through)
+    (@of $k:ident, $kty:ident, $old:expr) => { $old };
+    (@of $k:ident, $kty:ident, $old:expr, $of:expr) => { { let of: fn($kty) -> _ = $of; of($k) } };
+    (@kept $read:ident, $name:ident, $value:expr, [$clamp:expr], $old:expr, $($rest:tt)*) => { { let kept: fn(&$name) -> _ = $clamp; kept(&$read) } };
+    (@kept $read:ident, $name:ident, $value:expr, [], $old:expr, $($rest:tt)*) => { $crate::settings::settings!(@clamp $read, $value, [], $old, $($rest)*) };
     (@new $old:expr) => { $old };
     (@new $old:expr, $new:expr) => { $new };
     (@ty whole ($low:expr, $high:expr)) => { i32 };
@@ -240,5 +403,23 @@ mod tests {
         assert_eq!(Grass::usual().clamped(), Grass::usual());
         assert_eq!(Maze::default().clamped(), Maze::default());
         assert_eq!(Pillar::default().clamped(), Pillar::default());
+    }
+
+    /// The tables whose start is the kind's (`settings!`'s `by`): each
+    /// setting explained as every table's are (see the test above), each
+    /// kind's start within the ranges, and the default the start of the
+    /// default's kind.
+    #[test]
+    fn a_table_by_kind_explains_its_settings_and_starts_within_its_ranges() {
+        use crate::furniture::{Furniture, KINDS as FURNITURE};
+        for f in Furniture::FIELDS {
+            assert!(!f.mcp.trim().is_empty() && !f.mcp.ends_with('.'), "{} has no MCP text, or ends in a full stop", f.name);
+            assert!(f.label.is_empty() || !f.help.trim().is_empty(), "{} has a control and no help", f.name);
+            assert!(!matches!(f.kind, crate::settings::Kind::Whole | crate::settings::Kind::Number) || f.low < f.high, "{}'s range is empty", f.name);
+        }
+        assert_eq!(Furniture::of(Furniture::default().kind), Furniture::default());
+        for (kind, _) in FURNITURE {
+            assert_eq!(Furniture::of(kind).clamped(), Furniture::of(kind));
+        }
     }
 }

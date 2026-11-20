@@ -9,7 +9,7 @@
 //! two that no one could ever see, in every cupboard of a kitchen.
 
 use super::parts::{centred, share, Room};
-use super::settings::{Handle, Stand};
+use super::kinds::{Handle, Stand};
 use super::{moulding, shared, Kind, METAL, PANEL, TOP, WOOD};
 
 /// One door or drawer front: the part of the face it covers, across and
@@ -118,7 +118,7 @@ pub(super) fn cupboard(r: &mut Room, kind: Kind) {
     } else {
         let s = (w.min(d) / 8).clamp(1, 3);
         // (square whatever the seed's leg: a foot this short has no room to taper or to be turned)
-        super::parts::four_legs(r, x, (cy.0 + 2, cy.1), s, (lo[2], z.0), super::settings::Leg::Square, set.frame);
+        super::parts::four_legs(r, x, (cy.0 + 2, cy.1), s, (lo[2], z.0), super::kinds::Leg::Square, set.frame);
     }
     if m > 0 {
         moulding(r.lay, lo, hi, m, (lo[0] + m, hi[0] - m), cy, stand, top, r.slopes);

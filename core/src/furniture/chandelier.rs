@@ -27,7 +27,7 @@
 use super::cells::{cos_sin, Cells, Square};
 use super::lights::{chandelier_lights, pendant};
 use super::parts::{share, Room};
-use super::settings::picked;
+use super::kinds::picked;
 use super::{Furniture, GLASS, LINEN, METAL};
 use std::f64::consts::TAU;
 

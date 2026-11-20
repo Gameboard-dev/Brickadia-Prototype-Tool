@@ -30,7 +30,7 @@
 
 use super::cells::{angle_of, Cells};
 use super::parts::{share, Room};
-use super::settings::picked;
+use super::kinds::picked;
 use super::{ACCENT, BACK, FABRIC, PANEL, TOP, WOOD};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

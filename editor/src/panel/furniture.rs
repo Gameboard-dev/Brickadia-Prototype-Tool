@@ -5,7 +5,9 @@ use super::*;
 /// The controls of a piece of furniture: its kind, its colours, its
 /// three sizes, and the settings of its kind.
 pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::furniture::{settings, Field, Kind, GROUPS, KINDS, LEAST_BAY, LEAST_SPACING, MOST_BOARD, MOST_PLINTH, MOST_SHELVES};
+    use brickloft_core::furniture::{settings, Field, Furniture, Kind, GROUPS, KINDS};
+    // (each setting's label, range and help: see `brickloft_core::furniture::settings`)
+    const T: brickloft_core::furniture::FurnitureTable = Furniture::TABLE;
     let titled = |kind: Kind| GROUPS.iter().flat_map(|group| group.1.iter()).find(|k| k.0 == kind).map_or("", |k| k.1);
     let before = state.spec.furniture.kind;
     let mut kind = before;
@@ -67,23 +69,25 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     let f = &mut s.furniture;
     if kind == Kind::Bookcase {
-        helped(ui, help("furniture_board"), |ui| ui.add(Slider::new(&mut f.board, 1..=MOST_BOARD).text("Board thickness")));
+        slider(ui, &mut f.board, &T.board);
         // (0 is no number at all: as many as the height has room for)
-        helped(ui, help("furniture_shelves"), |ui| ui.add(Slider::new(&mut f.shelves, 0..=MOST_SHELVES).custom_formatter(|n, _| if n == 0.0 { "by spacing".into() } else { format!("{n}") }).text("Shelves")));
+        helped(ui, T.shelves.help, |ui| ui.add(Slider::new(&mut f.shelves, 0..=T.shelves.high as i32).custom_formatter(|n, _| if n == 0.0 { "by spacing".into() } else { format!("{n}") }).text(T.shelves.label)));
+        // (the spacing and the bay up to what the work space has room for)
+        let within = |field: &brickloft_core::settings::Field| field.low as i32..=(largest as i32).clamp(field.low as i32 + 1, field.high as i32);
         if f.shelves == 0 {
-            helped(ui, help("furniture_spacing"), |ui| ui.add(Slider::new(&mut f.spacing, LEAST_SPACING..=(largest as i32).clamp(LEAST_SPACING + 1, brickloft_core::furniture::MOST_SPACING)).logarithmic(true).text("Shelf spacing")));
+            helped(ui, T.spacing.help, |ui| ui.add(Slider::new(&mut f.spacing, within(&T.spacing)).logarithmic(T.spacing.log).text(T.spacing.label)));
         }
         let mut divided = f.bay > 0;
         if helped(ui, help("furniture_divided"), |ui| ui.checkbox(&mut divided, "Uprights where it is wide")).changed() {
-            f.bay = if divided { brickloft_core::furniture::Furniture::of(kind).bay } else { 0 };
+            f.bay = if divided { Furniture::of(kind).bay } else { 0 };
         }
         if f.bay > 0 {
-            helped(ui, help("furniture_bay"), |ui| ui.add(Slider::new(&mut f.bay, LEAST_BAY..=(largest as i32).clamp(LEAST_BAY + 1, brickloft_core::furniture::MOST_BAY)).logarithmic(true).text("Widest bay")));
+            helped(ui, T.bay.help, |ui| ui.add(Slider::new(&mut f.bay, within(&T.bay)).logarithmic(T.bay.log).text(T.bay.label)));
         }
-        helped(ui, help("furniture_plinth"), |ui| ui.add(Slider::new(&mut f.plinth, 0..=MOST_PLINTH).text("Plinth height")));
-        helped(ui, help("furniture_back"), |ui| ui.checkbox(&mut f.back, "Back panel"));
-        helped(ui, help("furniture_moulding"), |ui| ui.checkbox(&mut f.moulding, "Cornice and skirting"));
-        helped(ui, help("furniture_books"), |ui| ui.add(Slider::new(&mut f.books, 0..=100).suffix("%").text("Books")));
+        slider(ui, &mut f.plinth, &T.plinth);
+        tick(ui, &mut f.back, &T.back);
+        tick(ui, &mut f.moulding, &T.moulding);
+        slider(ui, &mut f.books, &T.books);
     }
     // The settings of its kind, which the furniture itself lists (see
     // `brickloft_core::furniture::settings`): each kind has two or three,
@@ -92,10 +96,10 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
     for setting in settings(kind) {
         match setting.field {
             Field::Count => {
-                helped(ui, for_name(help("furniture_count"), named), |ui| ui.add(Slider::new(&mut f.count, 0..=setting.most).custom_formatter(|n, _| if n == 0.0 { "by its size".into() } else { format!("{n}") }).text(setting.label)));
+                helped(ui, for_name(T.count.help, named), |ui| ui.add(Slider::new(&mut f.count, 0..=setting.most).custom_formatter(|n, _| if n == 0.0 { "by its size".into() } else { format!("{n}") }).text(setting.label)));
             }
             Field::Choice | Field::Second => {
-                let (value, text) = if setting.field == Field::Choice { (&mut f.choice, help("furniture_choice")) } else { (&mut f.second, help("furniture_second")) };
+                let (value, text) = if setting.field == Field::Choice { (&mut f.choice, T.choice.help) } else { (&mut f.second, T.second.help) };
                 // The first choice is the seed's pick, Random by whatever
                 // name, and stays first. The rest are by name, but for a
                 // number of things (a bed's one or two pillows), which count up.
@@ -111,16 +115,16 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
                 });
             }
             Field::Extra => {
-                helped(ui, for_name(help("furniture_extra"), named), |ui| ui.checkbox(&mut f.extra, setting.label));
+                helped(ui, for_name(T.extra.help, named), |ui| ui.checkbox(&mut f.extra, setting.label));
             }
             Field::Shine => {
-                helped(ui, help("furniture_shine"), |ui| ui.checkbox(&mut f.shine, setting.label));
+                helped(ui, T.shine.help, |ui| ui.checkbox(&mut f.shine, setting.label));
             }
             Field::Span => {
-                helped(ui, for_name(help("furniture_span"), named), |ui| ui.add(Slider::new(&mut f.span, brickloft_core::furniture::LEAST_SPAN..=setting.most).text(setting.label)));
+                helped(ui, for_name(T.span.help, named), |ui| ui.add(Slider::new(&mut f.span, T.span.low as i32..=setting.most).text(setting.label)));
             }
             Field::Bevel => {
-                helped(ui, for_name(help("furniture_bevel"), named), |ui| ui.checkbox(&mut f.bevel, setting.label));
+                helped(ui, for_name(T.bevel.help, named), |ui| ui.checkbox(&mut f.bevel, setting.label));
                 // (said under the tick it unticked)
                 if let Some(note) = &fallback {
                     note_line(ui, note, help("ramps_and_corners"));
@@ -128,7 +132,7 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
         }
     }
-    seed_row(ui, &mut f.seed, for_name(help("furniture_seed"), named));
+    seed_row(ui, &mut f.seed, for_name(T.seed.help, named));
     // The colours the seed picked go with it when the seed is changed.
     // Colours a player has chosen or made their own are left alone.
     if picked_before && state.spec.furniture.seed != seed_before {

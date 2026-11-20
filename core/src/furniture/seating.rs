@@ -4,7 +4,7 @@
 //! the high one.
 
 use super::parts::{back, centred, four_legs, leg, share, Room};
-use super::settings::{Leg, Stand};
+use super::kinds::{Leg, Stand};
 use super::{mask_of, shared, Kind, ACCENT, FABRIC, METAL, PANEL, WOOD};
 
 /// How high a seat is in a piece `h` tall that has a back: a little
@@ -94,7 +94,7 @@ pub(super) fn chair(r: &mut Room, kind: Kind) {
     }
     let at = hi[1] - s + (s - 1) / 2;
     // (a panel back is the second wood, or upholstered where the seat is)
-    let shade = if set.back == super::settings::Back::Panel { if cushion { FABRIC } else { PANEL } } else if frame == METAL { WOOD } else { frame };
+    let shade = if set.back == super::kinds::Back::Panel { if cushion { FABRIC } else { PANEL } } else if frame == METAL { WOOD } else { frame };
     back(r, (lo[0] + s, hi[0] - s), at, (top + cushion as i32, hi[2]), set.back, shade, set.heavy > 0);
     // arms: the front legs carried up, and a rail from each back to the post behind it
     if kind == Kind::Chair && r.f.extra && w >= 5 && hi[2] - top >= 4 {

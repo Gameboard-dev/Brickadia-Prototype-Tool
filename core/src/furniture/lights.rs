@@ -10,7 +10,7 @@
 //! y side of its box, which is the wall.
 
 use super::parts::{centred, ring, share, Room};
-use super::settings::Shade;
+use super::kinds::Shade;
 use super::{LIGHT, LINEN, METAL, PANEL, WOOD};
 
 /// The most bricks of one piece that carry a light in the game: a grand
