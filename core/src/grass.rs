@@ -725,6 +725,14 @@ pub struct Place {
 
 /// water stands in the cell
 const WET: u8 = 1;
+/// How far from water, in cells either way, a reed may stand (see
+/// [`Ground::by_water`]): a stand's blades reach a cell or two from its
+/// tuft, so four keeps the reeds on the bank by the water and along a
+/// stream (three broke a stream's reeds where its banks are gentle). A tile's
+/// piece of ground is cut this far past a grass blade's reach (see
+/// `Model::laid`), so a tile laid from its piece finds the same water as
+/// the whole lawn.
+const BY_WATER: i32 = 4;
 /// the water beside the cell is a stream's
 const STREAM: u8 = 2;
 /// a reed stands in the cell or over it
@@ -2314,8 +2322,19 @@ impl Ground {
     }
 
     /// The level water stands at beside cell `c`, if the lawn has water.
+    /// It is the lawn's level and says nothing of how near the water is:
+    /// for that, [`Ground::by_water`].
     fn beside(&self, c: usize) -> Option<i32> {
         (self.watered && self.flags[c] & DRAIN == 0).then(|| self.level[c])
+    }
+
+    /// Whether water stands within [`BY_WATER`] cells of cell `(x, y)`,
+    /// either way. A cell's height near the water's level does not say
+    /// so: with the water a cell or two below the lawn, every flat cell is
+    /// that near its level, and reeds stood all over the lawn (the user,
+    /// 2026-11-20).
+    fn by_water(&self, x: i32, y: i32) -> bool {
+        (y - BY_WATER..=y + BY_WATER).any(|y| (x - BY_WATER..=x + BY_WATER).any(|x| self.index(x, y).is_some_and(|c| self.flags[c] & WET != 0)))
     }
 
     /// Whether cell `c` is under one of a plated ground's ramps, wedges or
@@ -2463,7 +2482,8 @@ impl Rule<'_> {
         let Some(level) = g.beside(c) else { return false };
         // (a third as many along a stream as round a pond)
         let thick = self.reeds * if g.flags[c] & STREAM != 0 { 0.05 } else { 0.14 };
-        (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && hash(tuft.a, tuft.b, 5, self.seed) < thick
+        // (the throw first, and the water looked for last: it is 49 cells, and asked only of a tuft the others let through)
+        hash(tuft.a, tuft.b, 5, self.seed) < thick && (g.high[c] - (level - g.stand.z as i32) as f64).abs() < 2.6 && g.by_water(tuft.cell[0], tuft.cell[1])
     }
 
     /// The blades of the stand of reeds at a tuft, each as its bricks, to
@@ -2532,9 +2552,10 @@ impl Rule<'_> {
     /// The tufts in the cells from `lo` to before `hi` that a reed may
     /// stand at ([`Rule::reed_at`]), in the tufts' order.
     ///
-    /// Whether a tuft is one goes by the ground of its own cell and by
-    /// nothing else, so when a touch has changed some cells the tufts to
-    /// ask again are those of the changed cells, and the rest are what
+    /// Whether a tuft is one goes by the ground of its own cell and of the
+    /// cells within [`BY_WATER`] of it, and by nothing else, so when a
+    /// touch has changed some cells the tufts to ask again are those of the
+    /// changed cells and of the cells that near them, and the rest are what
     /// they were (see `Model::laid`).
     fn candidates(&self, lo: [i32; 2], hi: [i32; 2]) -> Vec<Tuft> {
         if self.reeds <= 0.0 || !self.ground.watered || lo[0] >= hi[0] || lo[1] >= hi[1] {
@@ -2833,8 +2854,9 @@ impl Rule<'_> {
                     continue;
                 }
                 // the grass thins out towards the water and stops at its edge
+                // (by water: with it a cell below the lawn, the whole lawn is that near its level; asked last, see `Ground::by_water`)
                 let level = (level - g.stand.z as i32) as f64;
-                if here <= level + 0.3 || number(6) > (here - level - 0.3) / 1.7 {
+                if (here <= level + 0.3 || number(6) > (here - level - 0.3) / 1.7) && g.by_water(tuft.cell[0], tuft.cell[1]) {
                     continue;
                 }
             }
@@ -3158,6 +3180,8 @@ impl Model {
         let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, style: grass.style };
         let candidates = match lawn.tufts.take().filter(|(was, _)| *was == sown) {
             Some((_, mut were)) => {
+                // (the cells worked out again and those within reach of them, whose water may have come or gone: see `Ground::by_water`)
+                let redone = [redone[0].map(|v| v - BY_WATER), redone[1].map(|v| v + BY_WATER)];
                 were.retain(|tuft| !(0..2).all(|k| tuft.cell[k] >= redone[0][k] && tuft.cell[k] < redone[1][k]));
                 were.extend(bare.candidates(redone[0], redone[1]));
                 were.sort_by_key(|tuft| (tuft.b, tuft.a));
@@ -3187,8 +3211,9 @@ impl Model {
         // What a tile is laid from: the ground of its own cells and of
         // those as far round it as anything in it reads (a blade's reach,
         // and the two cells a blade may stand from its tuft, and one
-        // more), and the reeds over its own cells.
-        let margin = rule.reach() + 3;
+        // more, or the cells round a tuft that a reed looks for water in,
+        // `BY_WATER`, if that is further), and the reeds over its own cells.
+        let margin = rule.reach() + 3.max(BY_WATER);
         let around = |tile: [i32; 2]| ([tile[0] * TILE - margin, tile[1] * TILE - margin], [(tile[0] + 1) * TILE + margin, (tile[1] + 1) * TILE + margin]);
         let mut reeded: HashMap<[i32; 2], kept::Stems> = HashMap::new();
         for (at, taken) in &stems {

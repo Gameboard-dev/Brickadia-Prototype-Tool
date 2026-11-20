@@ -383,9 +383,12 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
     // What each block is (see the top of this file). A cell a plate could
     // cover before there were plates of sand and water: covered, dry, soil
     // and not sand or a bed, with no stream or fall by it, and two cells or
-    // more over any water beside it. A dry block with any other cell is by
-    // the water, a SHORE, which the fringe's blades grow on.
-    let plain = |c: usize| g.flags[c] & (COVERED | WET | ROCKY | STREAM) == COVERED && g.skin_of(c) == TRUNK && g.beside(c).is_none_or(|level| raw[c] >= level + 2);
+    // more over any water beside it (by water: with it a cell below the
+    // lawn, every cell is that near its level, see `Ground::by_water`). A
+    // dry block with any other cell is by the water, a SHORE, which the
+    // fringe's blades grow on.
+    let at = |c: usize| (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
+    let plain = |c: usize| g.flags[c] & (COVERED | WET | ROCKY | STREAM) == COVERED && g.skin_of(c) == TRUNK && g.beside(c).is_none_or(|level| raw[c] >= level + 2 || !g.by_water(at(c).0, at(c).1));
     // (Falling water: round a stream's fall, which `Waters` marks ROCKY,
     // the spill's fall, and a stream's step of two cells or more. A
     // column of falling water reaches up to the cell it falls from, which

@@ -193,6 +193,31 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     assert!(was.len() > 300 && was.symmetric_difference(&now).count() * 50 < was.len(), "{} of {} cells differ", was.symmetric_difference(&now).count(), was.len());
 }
 
+/// Reeds stand by water and nowhere else, however near the lawn's level
+/// the water stands. With it a cell or two below the lawn, every flat cell
+/// was near enough the water's level for a reed, and reeds stood all over
+/// the lawn (the user, 2026-11-20): now a reed's tuft is within
+/// [`BY_WATER`] cells of water, and its blades reach a few cells past it.
+#[test]
+fn reeds_stand_only_by_water_when_the_water_stands_just_below_the_lawn() {
+    // (how far a stand reaches from its tuft's cell: a reed is a dozen cells across with its leaf, and its blades stand on the cells round the tuft; 11 was the most seen)
+    const REACH: i32 = 9;
+    for water in [1, 2] {
+        let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| (g.reeds, g.water) = (5, water));
+        let spec = Spec { pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -10.0))], ..lawn };
+        let model = fresh_of(&spec, Threads::ONE);
+        let g = &model.ground;
+        let (lo, hi) = g.cells();
+        let flagged = |flag: u8| (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.flags[g.index(x, y).unwrap()] & flag != 0).collect::<Vec<_>>();
+        let (wet, reeds) = (flagged(WET), flagged(REED));
+        assert!(wet.len() > 100 && reeds.len() > 20, "water {water}: {} cells of water, {} of reeds", wet.len(), reeds.len());
+        // (each cell of reeds, how far it is from the nearest water, either way)
+        let from_water = reeds.iter().map(|r| wet.iter().map(|w| (w.0 - r.0).abs().max((w.1 - r.1).abs())).min().unwrap()).collect::<Vec<_>>();
+        let far = from_water.iter().filter(|d| **d > BY_WATER + REACH).count();
+        assert_eq!(far, 0, "water {water}: {far} of {} cells of reeds are far from the water, the farthest {:?}", reeds.len(), from_water.iter().max());
+    }
+}
+
 /// A lawn with a hill that has a hollow on it, and a hollow in the flat beside the hill.
 fn two_hollows() -> Spec {
     let lawn = with(along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true), |g| g.reeds = 3);
@@ -871,10 +896,16 @@ fn a_tile_kept_is_laid_again_when_the_reeds_over_it_are_others() {
 /// `a_hollow_dug_below_the_waters_level_is_a_pond`). The same lawns with
 /// the slope on are held to their bricks by
 /// `the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in`.
+///
+/// Both sets were taken again on 2026-11-20, when reeds came to stand
+/// only within `BY_WATER` cells of water, and the grass to thin only
+/// there: every lawn here with reeds had some in low ground away from its
+/// water, near enough the water's level for one (see
+/// `reeds_stand_only_by_water_when_the_water_stands_just_below_the_lawn`).
 #[test]
 fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() {
     // (all five have reeds, and their numbers were taken again when the reeds became small blades, 2026-11-18: lawns without reeds are as they were)
-    let were = [("sculpted", 0x1e5f8cedfb11b1c8u64), ("rough", 0xcca43e548a588044), ("two hollows", 0x2ced693ecc34c1f5), ("tall", 0xfb6e65707d691935), ("closed", 0xf52e274ccc872f7a)];
+    let were = [("sculpted", 0x1fac373c411b4522u64), ("rough", 0xb777a425225a5cb8), ("two hollows", 0x688a51bd66833f2), ("tall", 0xf71d43938792e78f), ("closed", 0xaa69f9bb2f7510a9)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = false);
@@ -897,7 +928,7 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
 /// the bricks they were.
 #[test]
 fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
-    let were = [("sculpted", 0xad347dda72c0fbd6u64), ("two levels", 0xa78099ae5bf3a792), ("rough", 0xcafdf418a357ab43), ("two hollows", 0x4da84ad2ae6dac84), ("tall", 0xa48c030c25f951b5), ("large, two levels", 0x16b2648a7ea015ec), ("closed", 0xefd068f51dba60a), ("a fall", 0x2c11fb9ef29dd141), ("steep hills", 0x1a70f3aeb89e6875)];
+    let were = [("sculpted", 0xfef51a78fd991bc0u64), ("two levels", 0xfe1205f2ec5b1beb), ("rough", 0xf97f042d549e4427), ("two hollows", 0x8fe9245a443feb2b), ("tall", 0x3116d5144d128f52), ("large, two levels", 0xd7392ea3c93fff2a), ("closed", 0xe1aae7c447170315), ("a fall", 0x589281888ed7da06), ("steep hills", 0x1a70f3aeb89e6875)];
     let lawns = every_lawn();
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;

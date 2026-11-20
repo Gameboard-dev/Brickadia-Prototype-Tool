@@ -24,7 +24,7 @@ const LONG: [(&str, usize); 9] = [
     ("core/src/spec.rs", 4500),
     ("core/src/grass.rs", 3500),
     ("core/src/pattern.rs", 2800),
-    ("core/src/grass/tests.rs", 2300),
+    ("core/src/grass/tests.rs", 2400),
     ("core/src/glass.rs", 2100),
     ("core/src/fit_planar.rs", 1800),
     ("editor/src/state.rs", 2500),
