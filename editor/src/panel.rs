@@ -923,7 +923,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if state.spec.mosaic.is_some() && state.spec.grain == 0 {
             // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
             ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
-        } else if brickloft_core::glass::glazed(&state.spec) {
+        } else if brickloft_core::glass::glazed(&state.full_spec()) {
             // (nor is glass, at any brick size: see `brickloft_core::glass`)
             ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
         } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
@@ -1101,12 +1101,22 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         ui.set_width(ui.available_width());
         // (why the glass was set to what is built, where it could not be built as chosen, and what a stained form is drawn in: asked before the spec is borrowed)
         let glass_note = state.glass_note().map(str::to_string);
-        let subject_used = brickloft_core::glass::subject_used(&state.spec);
-        let pictures = brickloft_core::glass::takes_pictures(&state.spec);
-        let pictures_room = brickloft_core::glass::picture_fits(&state.spec);
+        // Asked of the form as it is built, and not of `state.spec`, whose
+        // form is never set: it is the arch every spec starts as, and the
+        // form built is put in by `State::full_spec`. Asked of that arch, a
+        // filled circle had no face and a glass box was no box, so neither
+        // was offered a Subject (the user, 2026-11-20), and a dome's corners
+        // and a box's floor were never told either. One spec cloned a
+        // frame, where the core asked of the editor's spec would need the
+        // editor's menu.
+        let as_built = state.full_spec();
+        let subject_used = brickloft_core::glass::subject_used(&as_built);
+        let pictures = brickloft_core::glass::takes_pictures(&as_built);
+        let pictures_room = brickloft_core::glass::picture_fits(&as_built);
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
-        let band = brickloft_core::glass::band(&state.spec);
-        let pattern_used = brickloft_core::glass::pattern_used(&state.spec);
+        let band = brickloft_core::glass::band(&as_built);
+        let pattern_used = brickloft_core::glass::pattern_used(&as_built);
+        let built_as = as_built.form;
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
     // One pattern in place of solid brick, or none: see
@@ -1249,11 +1259,13 @@ fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         }
     }
     // (how many corners a dome's windows have at its size, which may be fewer than asked: asked of the form as it was built)
-    let used = brickloft_core::glass::corners_used(s);
+    // (asked of the form as built, as above, and as it is after this frame's choice: the spec edited, given the form it is built as)
+    let now = brickloft_core::spec::Spec { form: built_as, tube: s.tube && state.form != Menu::Cube, ..s.clone() };
+    let used = brickloft_core::glass::corners_used(&now);
     // (a box glazed as one window is at least 3 through, as a round window is deep, and so is each wall of a glass box: said where its sizes ask for less, since it is built so)
-    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(s);
+    let held = state.form == Menu::Cube && brickloft_core::glass::held_deeper(&now);
     // (whether the box is a glass box, which has a floor to make solid, or one window, which has none)
-    let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(s);
+    let boxed = state.form == Menu::Cube && brickloft_core::glass::glass_box(&now);
     if let Some(glass) = s.glass.as_mut().filter(|_| choice == glassy) {
         use brickloft_core::glass::stained::{LEAST_COLOURS, LEAST_LEAD, LEAST_PIECE, MOST_BORDER, MOST_COLOURS, MOST_LEAD, MOST_PIECE, PICTURES};
         use brickloft_core::glass::{Bars, Direction, Kind, Pattern, Subject, CURVED_FRAME, LEAST_FRAME, LEAST_PANE, LEAST_WINDOW, MOST_FRAME, MOST_PANE, PICTURE_FROM, SUBJECTS};
@@ -3028,6 +3040,69 @@ mod tests {
         assert_eq!(state.handle_limit(), 3000.0);
         state.max_size = brickloft_core::spec::MAX_SPAN;
         assert_eq!(state.handle_limit(), brickloft_core::spec::MAX_SPAN / 2.0);
+    }
+
+    /// Every piece of text the panel drew in a frame, one string.
+    fn drawn_text(output: &egui::FullOutput) -> String {
+        fn of(shape: &egui::Shape, into: &mut String) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    into.push_str(text.galley.text());
+                    into.push('\n');
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| of(s, into)),
+                _ => {}
+            }
+        }
+        let mut into = String::new();
+        output.shapes.iter().for_each(|clipped| of(&clipped.shape, &mut into));
+        into
+    }
+
+    /// The panel drawn for a few frames with no window, and what it said in the last.
+    #[allow(deprecated)]
+    fn panel_text(state: &mut State) -> String {
+        let context = egui::Context::default();
+        let mut said = String::new();
+        for _ in 0..3 {
+            state.refresh(|| 0.0);
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 20000.0))), ..Default::default() };
+            let output = context.run(input, |context| {
+                egui::SidePanel::left("panel").show(context, |ui| {
+                    show(ui, state);
+                });
+            });
+            said = drawn_text(&output);
+        }
+        said
+    }
+
+    /// The user, 2026-11-20: "The filled circle needs to support 'Subject'
+    /// for Stained Glass. The Cube should also support it." The core
+    /// offered it there, but the panel asked the core of the spec it edits,
+    /// whose form is never set (it is the arch every spec starts as; the
+    /// form built is put in by `State::full_spec`): to the core a filled
+    /// circle was a filled arch of one point, with no face, and a glass box
+    /// an arch, with none either.
+    #[test]
+    fn the_panel_offers_a_subject_on_a_stained_filled_circle_and_a_glass_box() {
+        use brickloft_core::glass::{Glass, Kind};
+        let mut circle = State::new();
+        circle.form = Menu::Circle;
+        circle.preset();
+        (circle.spec.radius, circle.spec.depth, circle.spec.fill) = (16.0, 3, true);
+        circle.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+        let said = panel_text(&mut circle);
+        assert!(said.contains("Subject"), "no Subject on a filled circle:\n{said}");
+        let mut cube = State::new();
+        cube.form = Menu::Cube;
+        cube.preset();
+        cube.spec.radius = 16.5;
+        cube.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+        let said = panel_text(&mut cube);
+        assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
+        // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
+        assert!(brickloft_core::glass::glass_box(&cube.full_spec()));
     }
 
     use std::collections::{BTreeMap, BTreeSet};
