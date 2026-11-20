@@ -20,7 +20,10 @@ in vec3 position;
 // how near the rim of its face the corner is: 0 on it, 1 at the middle
 in float rim;
 // the stud mark of its face: which (0 none, 1 top, 2 underside) and where
-// across the end, in studs (see mesh.rs, ShapeMesh::decal)
+// across the end, in studs; or for a studded brick (30 + k its top, 40 + k
+// its underside, k the axis its top faces along, 50 a ramp's slope) where
+// across the box the corner is along the axes after k (see mesh.rs,
+// ShapeMesh::decal)
 in vec3 decal;
 // the brick: its lowest corner, its size, and its colour (linear)
 in vec3 brick_at;
@@ -45,5 +48,17 @@ void main()
     // the material draws every pixel opaque.)
     uvs = vec2(rim, decal.x * 10.0 + decal.y);
     col = vec4(brick_colour.rgb, decal.z * 0.5);
+    // A studded brick's face: its mark in the rim's tens, and where across
+    // the face the corner is in studs, the box's share times the box's
+    // size in studs along each axis of the face (see brick.frag). The
+    // other forms' bricks carry the same, made from their matrices (see
+    // lib.rs), since three-d's shader for them knows nothing of studs.
+    if (decal.x > 25.0) {
+        float mark = floor(decal.x * 0.1);
+        int k = int(decal.x - 10.0 * mark + 0.5);
+        vec3 studs = brick_size / 5.0;
+        uvs = vec2(rim + 10.0 * mark, decal.y * studs[(k + 1) % 3]);
+        col = vec4(brick_colour.rgb, decal.z * studs[(k + 2) % 3] / 255.0);
+    }
     instance_id = gl_InstanceID;
 }

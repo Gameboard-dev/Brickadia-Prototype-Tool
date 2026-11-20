@@ -303,8 +303,13 @@ therefore sees its true shape.
 
 #### Drawing
 
-Each piece in each of the ways it can lie is one *look*, 78
-in all. A round brick's two ends carry different stud marks, so a 2x2
+Each piece in each of the ways it can lie is one *look*: 78 for the
+pieces above, 120 for the composed plates and their parts, and 198 for
+the studded bricks and their parts (a box part is told apart by the side
+it meets the rest of its brick on, which has no line). A look with no
+curve is drawn at one level of detail only, so the editor makes fewer
+meshes a set than before the studded bricks came, though it has twice the
+shapes. A round brick's two ends carry different stud marks, so a 2x2
 round brick upside down is a look of its own, though its shape is the
 same cylinder. A curve is drawn at 16, 24 or 32 sides to the whole circle by
 its radius, as the game draws a pole. The editor's mesh of a look is
@@ -333,6 +338,44 @@ vertex colour's alpha (`ShapeMesh::packed` in
 it had before marks existed. The edges of the squares are smoothed over
 a pixel, and a mark fades out where a stud is under four pixels across,
 gone at two.
+
+#### The studded bricks
+
+The studded brick, the ramp and the ramp's inner corner are resized by
+studs and plates, and their marks go with their size: a plate 8 studs
+long has 8 studs along it. A mesh in the editor is of a unit box,
+stretched to each brick, so a stud count cannot be in the mesh. Each
+vertex of a studded face carries instead which mark it has, the world
+axis the face looks along, and where the vertex is across the unit box
+along the next two axes (0 or 1 at a box's corners). What draws the
+brick multiplies those by the box's size in studs:
+
+- for the form being edited, its vertex shader
+  ([brick.vert](../editor/src/shaders/brick.vert)), from each brick's
+  size, which it is given;
+- for the other forms, three-d's instanced mesh, which knows nothing of
+  studs. The first count rides in each brick's texture transform, which
+  multiplies the texture coordinate, and the second in its colour's
+  alpha, which multiplies the vertex alpha (0 or 1), as studs out of
+  255. The mark itself rides in the tens of the rim's coordinate, which
+  is 0 to 1.
+
+So a box of more than 255 studs along a side is drawn as boxes of 255,
+with a line between them; the game's longest brick is 800 studs. The
+fragment shader then draws one stud's mark for each stud across the face,
+as for the round bricks. A ramp's slope is dotted: two small domes a stud
+each way, laid out from the pixel's place in the world along the slope
+and across it, since a dot's place on a slope is not compared by eye with
+the brick's edge as a stud's is.
+
+A ramp is not one shape stretched. Its flat is a stud deep and its lip a
+microbrick tall at every size, and the slope takes the rest of its length
+and height. At its least size, 2 studs long and a plate tall, it is drawn
+whole. At any other it is drawn in three parts that each do stretch: the
+flat as a studded box, the lip as a box with inlets under it, and the
+slope as a wedge. The inner corner is drawn as two flats, the lip and a
+valley of two slopes meeting on the diagonal. The planes the parts meet
+on are seams, drawn without lines, as a composed plate's are below.
 
 #### The composed plates
 

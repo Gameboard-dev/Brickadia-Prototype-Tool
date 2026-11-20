@@ -703,7 +703,7 @@
     {
       "name": "resize_brick",
       "title": "Resize a brick",
-      "description": "Give one brick of a Bricks form a new size along its own axes, its low corner kept. Only as the game resizes the asset: a basic brick not at all, a plate across but not in thickness, every microbrick shape and the pole along all three axes. Refused, saying why, if the size is not one the game makes or the brick would overlap another on its grid.",
+      "description": "Give one brick of a Bricks form a new size along its own axes, its low corner kept. Only as the game resizes the asset: a basic brick not at all, a plate across but not in thickness, every microbrick shape and the pole along all three axes, the studded brick (PB_DefaultBrick), the ramp and the ramp inner corner by studs (5) across and plates (2) up from their least, which list_brick_assets gives. A ramp keeps one stud of flat top at its high end however long it is made, so a longer ramp is gentler. Refused, saying why, if the size is not one the game makes or the brick would overlap another on its grid.",
       "inputSchema": {
         "type": "object",
         "properties": {

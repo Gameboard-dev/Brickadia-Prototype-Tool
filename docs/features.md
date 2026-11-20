@@ -497,11 +497,18 @@ puts it back and places nothing.
 | Round, octagonal and converter bricks | one size each (see [Poles, round and octagonal bricks](#poles-round-and-octagonal-bricks)) |
 | Square plate, round plate, thin lattice | across both ways, a stud (5 microbricks) at a time; never in thickness |
 | Tile and smooth tile | a stud across and a plate (2 microbricks) up at a time |
+| Studded plate and brick (`PB_DefaultBrick`) | a stud (5 microbricks) across and a plate (2 microbricks) up at a time, from a 1x1 plate; the bar offers a 1x1 plate and a 1x1 brick, three plates tall |
+| Ramp (`PB_DefaultRamp`) | from 2 studs long, 1 wide and a plate tall, by studs and plates |
+| Ramp inner corner (`PB_DefaultRampInnerCorner`) | from 2 studs each way and a plate tall, by studs and plates |
 | Box-shaped basic bricks: a 1x1 or 1x4 brick with studs on its side, a 1x2 or 2x2 plate with one stud | one size each, drawn as plain boxes |
 
-The game's own brick and studded cube are not offered: every pattern the
-editor makes is of microbricks, and studs are not wanted (the user,
-2026-11-18). A paste lists them with the bricks it leaves out.
+The studded plate, the ramp and the ramp's inner corner keep to the stud
+grid, as the game places them (the user, 2026-11-20): dropped from the
+bar, a studded brick's corner lands a whole number of studs from the
+world's origin across the face it lands on, and dragged or moved by its
+arrows it goes a stud across or a plate up at a time. Its dots resize it
+by studs and plates. The game's studded cube is not offered, and a paste
+lists it with the bricks it leaves out.
 
 ### Picking and changing bricks
 
@@ -1630,6 +1637,31 @@ round slab, and on a longer table an octagon, its corners cut at 45
 degrees; the legs stand in under either. **Cornice and skirting**, with
 **Use ramps and corner pieces** unticked, are square bands.
 
+### Studded bricks and ramps
+
+The game's studded brick and plate (`PB_DefaultBrick`), its ramp
+(`PB_DefaultRamp`) and the ramp's inner corner
+(`PB_DefaultRampInnerCorner`) are pasted, placed from the bar, resized,
+drawn and written back to the game as themselves (the user, 2026-11-20).
+A stud is 5 microbricks across and a plate 2 tall, and all three are
+resized by whole studs across and whole plates up.
+
+- **The studded brick** is a box. Its top carries a stud for every stud
+  across it and its underside an inlet for each, drawn as the game's
+  decals are and not built as geometry.
+- **The ramp** is flat for one stud at its high end, then slopes down to
+  a lip a microbrick tall at its low end. Made longer, the flat stays a
+  stud deep and the slope takes the rest, so a longer ramp is gentler;
+  made taller, it is steeper. Its flat carries studs, its whole underside
+  inlets, and its slope the game's dotted plastic.
+- **The inner corner** is two ramps at right angles: flat in an L a stud
+  wide along two sides, studded, and in the quarter between them a dotted
+  valley falling to the lip at the far corner.
+
+The user's two examples, a landscape of 99 studded plates and the two
+ramps, paste with nothing left out and copy back the same in every
+respect.
+
 ### Poles, round and octagonal bricks
 
 Where a part of a piece is round, it is laid as one of the game's round
@@ -1654,8 +1686,9 @@ ends of the round bricks and plates, 1x1 and 2x2, carry the game's stud
 marks, one to a stud across, cut off by the round edge as in the game: a raised square
 stud on top (on a round plate, on its lip) and a dark square inlet
 underneath. They are drawn by the editor alone, turn with the brick, and
-change nothing that is copied to the game. No other brick has them,
-poles and microbricks among them. Bricks seen through,
+change nothing that is copied to the game. Of the other bricks only the
+studded bricks have them (see [Studded bricks and ramps](#studded-bricks-and-ramps)):
+poles and microbricks have none. Bricks seen through,
 less than opaque, are drawn as plain tinted glass without them.
 
 The round and square dining plates and the thin lattice are drawn in

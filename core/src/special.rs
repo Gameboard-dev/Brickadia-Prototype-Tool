@@ -97,6 +97,10 @@
 //! The dining plates and the thin lattice are composed by the game from
 //! parts as they are resized: see [`crate::plates`] for their shapes and
 //! parts, and [`each_drawn`] for how a brick of one is drawn.
+//!
+//! The studded brick and plate, the ramp and the ramp's inner corner are
+//! resized in studs and plates, and a ramp's flat and lip keep their size
+//! as it is resized: see [`crate::studded`].
 
 use crate::shapes::{compose, CellBrick, ORIENT};
 use std::sync::OnceLock;
@@ -131,9 +135,15 @@ pub enum Piece {
     DishSquare,
     /// the resizable thin lattice, a ring a stud
     Lattice,
+    /// the game's studded brick or plate, resized in studs and plates (see [`crate::studded`])
+    Studded,
+    /// the game's studded ramp: a stud of flat top, then a slope down to a lip
+    Ramp,
+    /// the game's ramp inner corner: two ramps at right angles, joined
+    RampCorner,
 }
 
-pub const PIECES: [Piece; 13] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner, Piece::RoundPlate, Piece::RoundWide, Piece::DishRound, Piece::DishSquare, Piece::Lattice];
+pub const PIECES: [Piece; 16] = [Piece::Pole, Piece::Round, Piece::Octo, Piece::Elbow, Piece::Tee, Piece::Converter, Piece::RoundHalf, Piece::RoundCorner, Piece::RoundPlate, Piece::RoundWide, Piece::DishRound, Piece::DishSquare, Piece::Lattice, Piece::Studded, Piece::Ramp, Piece::RampCorner];
 
 /// How much of a round brick's height its narrower foot is, and how much
 /// of its width; how much of a round plate's height is its disc, and how
@@ -185,11 +195,34 @@ pub enum Profile {
     DishMiddle,
     /// one stud's lattice ring
     LatticeRing,
+    // The studded bricks (see `crate::studded`), last again so that every
+    // look before them keeps its number: the brick, the ramp and the
+    // corner whole, and the parts a ramp or a corner is drawn in at sizes
+    // other than its least.
+    /// the studded brick or plate: a box with studs on top and inlets under it
+    Studded,
+    /// a ramp at its least size, a stud of flat and a stud of slope
+    Ramp,
+    /// a ramp's inner corner at its least size
+    RampCorner,
+    /// a ramp's flat: a studded box whose high x side meets the slope
+    RampFlat,
+    /// a corner's second flat, along its low y side: its low x side meets the first flat, its high y side the valley
+    CornerFlat,
+    /// the lip under a ramp's slope: its low x side meets the flat, its top the slope
+    RampLip,
+    /// the lip under a corner's valley: its low x and low y sides meet the flats
+    CornerLip,
+    /// a ramp's slope, from its top at its low x side to its foot at its high x side
+    RampSlope,
+    /// a corner's valley: two slopes, from its low x and low y sides, falling to its high x, high y corner
+    RampValley,
 }
 
-pub const PROFILES: [Profile; 19] = [
+pub const PROFILES: [Profile; 28] = [
     Profile::Cylinder, Profile::Octagon, Profile::Elbow, Profile::Tee, Profile::Converter, Profile::Half, Profile::Corner, Profile::Footed, Profile::Lipped, Profile::Wide,
     Profile::DishRound, Profile::DishSquare, Profile::Lattice, Profile::DishRoundCorner, Profile::DishSquareCorner, Profile::DishRoundEdge, Profile::DishSquareEdge, Profile::DishMiddle, Profile::LatticeRing,
+    Profile::Studded, Profile::Ramp, Profile::RampCorner, Profile::RampFlat, Profile::CornerFlat, Profile::RampLip, Profile::CornerLip, Profile::RampSlope, Profile::RampValley,
 ];
 
 /// How far the diagonal flats of a regular octagon in a square from -1 to
@@ -214,12 +247,20 @@ impl Piece {
             Piece::DishRound => Profile::DishRound,
             Piece::DishSquare => Profile::DishSquare,
             Piece::Lattice => Profile::Lattice,
+            Piece::Studded => Profile::Studded,
+            Piece::Ramp => Profile::Ramp,
+            Piece::RampCorner => Profile::RampCorner,
         }
     }
 
     /// Whether the game composes it from parts as it is resized (see [`crate::plates`]).
     pub fn composed(self) -> bool {
         matches!(self, Piece::DishRound | Piece::DishSquare | Piece::Lattice)
+    }
+
+    /// Whether it is one of the studded bricks, resized in studs and plates (see [`crate::studded`]).
+    pub fn studded(self) -> bool {
+        matches!(self, Piece::Studded | Piece::Ramp | Piece::RampCorner)
     }
 
     /// What it is called in a report or a message.
@@ -238,6 +279,9 @@ impl Piece {
             Piece::DishRound => "round dining plate",
             Piece::DishSquare => "square dining plate",
             Piece::Lattice => "thin lattice",
+            Piece::Studded => "studded brick",
+            Piece::Ramp => "ramp",
+            Piece::RampCorner => "ramp inner corner",
         }
     }
 }
@@ -272,12 +316,32 @@ impl Profile {
             Profile::Footed => a * a + b * b <= if z < FOOT { NARROW * NARROW } else { 1.0 },
             Profile::Lipped => a * a + b * b <= if z < BODY { 1.0 } else { LIP * LIP },
             Profile::DishRound | Profile::DishSquare | Profile::Lattice | Profile::DishRoundCorner | Profile::DishSquareCorner | Profile::DishRoundEdge | Profile::DishSquareEdge | Profile::DishMiddle | Profile::LatticeRing => crate::plates::inside(self, [x, y, z]),
+            Profile::Studded | Profile::Ramp | Profile::RampCorner | Profile::RampFlat | Profile::CornerFlat | Profile::RampLip | Profile::CornerLip | Profile::RampSlope | Profile::RampValley => crate::studded::inside(self, [x, y, z]),
         }
     }
 
     /// Whether it is a composed plate or one of its parts (see [`crate::plates`]).
     pub fn composed(self) -> bool {
-        self as usize >= Profile::DishRound as usize
+        (Profile::DishRound as usize..Profile::Studded as usize).contains(&(self as usize))
+    }
+
+    /// Whether it is a studded brick or a part of one (see [`crate::studded`]).
+    pub fn studded(self) -> bool {
+        self as usize >= Profile::Studded as usize
+    }
+
+    /// Whether its top carries the game's studs and its underside the
+    /// inlets, one for every stud across, however large the brick: the
+    /// studded brick, and a ramp's or a corner's flats. A lip has the
+    /// inlets under it and no top that shows. (The round bricks' marks
+    /// are a fixed count, see [`Profile::studs`].)
+    pub fn stud_faces(self) -> bool {
+        matches!(self, Profile::Studded | Profile::Ramp | Profile::RampCorner | Profile::RampFlat | Profile::CornerFlat | Profile::RampLip | Profile::CornerLip)
+    }
+
+    /// Whether its sloped faces carry the game's dotted texture: a ramp's slope.
+    pub fn dotted(self) -> bool {
+        matches!(self, Profile::Ramp | Profile::RampCorner | Profile::RampSlope | Profile::RampValley)
     }
 
     /// How many of the game's studs its ends are across, for the marks
@@ -310,6 +374,7 @@ impl Profile {
             // the corners cut shrink to nothing at its top as (1 - z) squared, whose mean is a third
             Profile::Converter => 1.0 - cut / 6.0,
             Profile::Tee => tee_share(),
+            _ if self.studded() => crate::studded::share(self),
             _ => crate::plates::share(self),
         }
     }
@@ -354,7 +419,7 @@ const fn fixed(name: &'static str, piece: Piece, size: [i32; 3]) -> Asset {
 }
 
 /// Every brick of this module the editor writes, and reads back.
-pub const ASSETS: [Asset; 16] = [
+pub const ASSETS: [Asset; 19] = [
     Asset { name: "PB_DefaultPole", piece: Piece::Pole, size: None },
     fixed("B_1x1_Round", Piece::Round, [5, 5, 6]),
     fixed("B_1x1F_Round", Piece::RoundPlate, [5, 5, 2]),
@@ -371,6 +436,9 @@ pub const ASSETS: [Asset; 16] = [
     fixed("B_2x2F_Octo_Converter_Inv", Piece::Converter, [10, 10, 2]),
     Asset { name: "PB_DefaultMicroRoundHalf", piece: Piece::RoundHalf, size: None },
     Asset { name: "PB_DefaultMicroRoundCorner", piece: Piece::RoundCorner, size: None },
+    Asset { name: "PB_DefaultBrick", piece: Piece::Studded, size: None },
+    Asset { name: "PB_DefaultRamp", piece: Piece::Ramp, size: None },
+    Asset { name: "PB_DefaultRampInnerCorner", piece: Piece::RampCorner, size: None },
 ];
 
 /// The orientations that lay a piece's own z along world x, y and z, upright
@@ -548,6 +616,24 @@ impl Special {
             // (two cylinders one on the other, the nearer of them)
             Profile::Footed => ellipse(0, 1, [0.5, 0.5], [0.5 * NARROW, 0.5 * NARROW]).max(slab(2, 0.0, FOOT)).min(ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, FOOT, 1.0))),
             Profile::Lipped => ellipse(0, 1, [0.5, 0.5], [0.5, 0.5]).max(slab(2, 0.0, BODY)).min(ellipse(0, 1, [0.5, 0.5], [0.5 * LIP, 0.5 * LIP]).max(slab(2, BODY, 1.0))),
+            Profile::Studded => slab(0, 0.0, 1.0).max(slab(1, 0.0, 1.0)).max(slab(2, 0.0, 1.0)),
+            // A ramp at its true size, a stud of flat and a cell of lip:
+            // the flat's box, or the box beyond it under the slope's
+            // plane. The corner is the ramp along x and the ramp along y.
+            Profile::Ramp | Profile::RampCorner => {
+                let ramp = |a: usize| {
+                    // (a box shorter than the game makes a ramp, as a test may ask of it, is all flat)
+                    let (fx, lz) = ((crate::studded::STUD as f64 / s[a]).min(1.0), crate::studded::LIP as f64 / s[2]);
+                    let b = 1 - a;
+                    let flat_part = slab(a, 0.0, fx).max(slab(b, 0.0, 1.0)).max(slab(2, 0.0, 1.0));
+                    // (the slope: z <= 1 - (1 - lz)(u - fx)/(1 - fx), as c . u <= d)
+                    let mut c = [0.0; 3];
+                    (c[a], c[2]) = ((1.0 - lz) / (1.0 - fx).max(1e-9), 1.0);
+                    let under = slab(a, fx, 1.0).max(slab(b, 0.0, 1.0)).max(slab(2, 0.0, 1.0)).max(flat(c, 1.0 + c[a] * fx));
+                    flat_part.min(under)
+                };
+                if piece.profile() == Profile::Ramp { ramp(0) } else { ramp(0).min(ramp(1)) }
+            }
             // The composed plates are placed in a Bricks form, which joins
             // nothing and which nothing joins, so no join asks this of
             // them. A coarse answer keeps to the promise: inside, barely
@@ -566,13 +652,23 @@ impl Special {
         self.piece().map_or(1.0, |p| p.profile().share())
     }
 
+    /// Whether a point of its box in the world, each coordinate 0 to 1, is
+    /// inside it at its true size, `ext` in the world: [`Special::inside`]
+    /// but for a ramp, whose flat and lip keep their size as it is resized.
+    pub fn inside_sized(self, ext: [i32; 3], t: [f64; 3]) -> bool {
+        match self.piece() {
+            Some(piece) if piece.studded() => crate::studded::inside_sized(piece, self.local_size(ext), local(self.orientation(), t)),
+            _ => self.inside(t),
+        }
+    }
+
     /// Which of [`looks`] its shape is in the world, and how finely its
     /// curve is drawn for a box of `ext`: the number the editor draws each
     /// brick of the same shape with one mesh by (see [`look_of`]).
     pub fn look(self, ext: [i32; 3]) -> Option<u16> {
         let piece = self.piece()?;
         let look = tables().look[piece.profile() as usize][self.orientation() as usize];
-        Some(LOOKS_FROM + look as u16 * LEVELS as u16 + detail(piece.profile(), self.local_size(ext)) as u16)
+        Some(LOOKS_FROM + look * LEVELS as u16 + detail(piece.profile(), self.local_size(ext)) as u16)
     }
 }
 
@@ -647,16 +743,16 @@ pub fn each_drawn(brick: &CellBrick, f: impl FnMut(u16, [f32; 3], [f32; 3])) {
 
 /// [`each_drawn`], or with `whole` false always the parts (for the test that they are the whole).
 fn drawn(brick: &CellBrick, whole: bool, mut f: impl FnMut(u16, [f32; 3], [f32; 3])) {
-    let Some(piece) = brick.special.piece().filter(|p| p.composed()) else {
+    let Some(piece) = brick.special.piece().filter(|p| p.composed() || p.studded()) else {
         return f(look(brick), [0.0; 3], [1.0; 3]);
     };
     let o = brick.special.orientation();
     let t = ORIENT[o as usize];
     let size = brick.special.local_size(brick.ext);
-    crate::plates::parts(piece, size, whole, |part| {
+    let each = |part: crate::plates::Part| {
         // (the part's own frame laid in the plate's by its turn, then the plate's in the world's)
         let turn = compose(part.turn, o);
-        let look = LOOKS_FROM + tables().look[part.profile as usize][turn as usize] as u16 * LEVELS as u16 + detail(part.profile, [0; 3]) as u16;
+        let look = LOOKS_FROM + tables().look[part.profile as usize][turn as usize] * LEVELS as u16 + detail(part.profile, [0; 3]) as u16;
         let (mut lo, mut ext) = ([0.0f32; 3], [0.0f32; 3]);
         for i in 0..3 {
             let a = t.perm[i] as usize;
@@ -664,7 +760,8 @@ fn drawn(brick: &CellBrick, whole: bool, mut f: impl FnMut(u16, [f32; 3], [f32; 
             (lo[i], ext[i]) = (from as f32, (to - from) as f32);
         }
         f(look, lo, ext)
-    });
+    };
+    if piece.studded() { crate::studded::parts(piece, size, whole, each) } else { crate::plates::parts(piece, size, whole, each) }
 }
 
 /// One more than the largest look number: the size of a table indexed by them.
@@ -672,11 +769,26 @@ pub fn look_count() -> usize {
     LOOKS_FROM as usize + tables().looks.len() * LEVELS
 }
 
-/// Every look number there is: the corner masks', then every shape of
-/// every piece at every level of detail.
+/// Every look number a brick may be drawn by: the corner masks', then
+/// every shape of every piece at each level of detail it is drawn at.
+///
+/// A shape with no curve is drawn at the first level alone, and the round
+/// dining plate's at the last alone (see [`detail`]); their other numbers
+/// are left out. The editor makes a mesh for every look in each of its
+/// sets (solid, seen through, ghosts), and the studded bricks brought the
+/// shapes from 198 to 396: listed at every level that was some 7,000
+/// meshes of which a third could never be drawn, and these are fewer than
+/// before the studded bricks were added.
 pub fn looks() -> Vec<u16> {
     let masks = crate::shapes::all_masks().into_iter().map(u16::from);
-    masks.chain((0..tables().looks.len() * LEVELS).map(|n| LOOKS_FROM + n as u16)).collect()
+    let levels = |profile: Profile| -> Vec<usize> {
+        match profile {
+            Profile::Cylinder | Profile::Footed | Profile::Lipped | Profile::Wide | Profile::Half | Profile::Corner => (0..LEVELS).collect(),
+            Profile::DishRound | Profile::DishRoundCorner => vec![LEVELS - 1],
+            _ => vec![0],
+        }
+    };
+    masks.chain(tables().looks.iter().enumerate().flat_map(|(n, (profile, _))| levels(*profile).into_iter().map(move |level| LOOKS_FROM + (n * LEVELS + level) as u16))).collect()
 }
 
 /// What is worked out once for every piece in every orientation: the
@@ -685,8 +797,8 @@ pub fn looks() -> Vec<u16> {
 struct Tables {
     /// each distinct shape: its profile, and the first orientation that gives it
     looks: Vec<(Profile, u8)>,
-    /// by profile and orientation, which of `looks`
-    look: [[u8; 24]; PROFILES.len()],
+    /// by profile and orientation, which of `looks` (more than 255 of them since the studded bricks)
+    look: [[u16; 24]; PROFILES.len()],
     /// by profile, orientation and axis, the orientation of the mirror image
     mirror: [[[u8; 3]; 24]; PROFILES.len()],
 }
@@ -706,14 +818,18 @@ fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
         let mut looks = Vec::new();
-        let mut look = [[0u8; 24]; PROFILES.len()];
+        let mut look = [[0u16; 24]; PROFILES.len()];
         let mut mirror = [[[0u8; 3]; 24]; PROFILES.len()];
         for profile in PROFILES {
-            // (a piece with stud marks is told by which end is its top as well as by its shape: a 2x2 round brick upside down is the same cylinder, with its marks the other way)
+            // (a piece with stud marks is told by which end is its top as well as by its shape: a 2x2 round brick upside down is the same cylinder, with its marks the other way;
+            // and a studded box part by which side it meets the rest of its brick on, which is drawn without lines: see `studded::marker`)
             let key = |inside: &dyn Fn([f64; 3]) -> [f64; 3]| -> Vec<bool> {
                 let mut key = samples(|t| profile.inside(inside(t)));
-                if profile.studs().is_some() {
+                if profile.studs().is_some() || profile.stud_faces() {
                     key.extend(samples(|t| inside(t)[2] > 0.5));
+                }
+                if crate::studded::marker(profile, [0.5; 3]).is_some() {
+                    key.extend(samples(|t| crate::studded::marker(profile, inside(t)).unwrap_or(false)));
                 }
                 key
             };
@@ -722,7 +838,7 @@ fn tables() -> &'static Tables {
                 match (0..o).find(|&first| shapes[first] == shapes[o]) {
                     Some(first) => look[profile as usize][o] = look[profile as usize][first],
                     None => {
-                        look[profile as usize][o] = looks.len() as u8;
+                        look[profile as usize][o] = looks.len() as u16;
                         looks.push((profile, o as u8));
                     }
                 }
@@ -731,7 +847,7 @@ fn tables() -> &'static Tables {
                         t[axis] = 1.0 - t[axis];
                         local(o as u8, t)
                     });
-                    let found = shapes.iter().position(|s| *s == flipped).expect("every piece has a plane of symmetry, so its mirror image is the piece turned");
+                    let found = shapes.iter().position(|s| *s == flipped).unwrap_or_else(|| panic!("every piece has a plane of symmetry, so its mirror image is the piece turned: not {profile:?} at {o} along {axis}"));
                     mirror[profile as usize][o][axis] = found as u8;
                 }
             }
@@ -864,7 +980,8 @@ mod tests {
                 for _ in 0..400 {
                     let (p, q) = (at(&mut n), at(&mut n));
                     let t = [0, 1, 2].map(|k| (p[k] - min[k] as f64) / ext[k] as f64);
-                    let inside = t.iter().all(|v| (0.0..=1.0).contains(v)) && s.inside(t);
+                    // (a ramp at the true size of its box, whose flat and lip keep their size)
+                    let inside = t.iter().all(|v| (0.0..=1.0).contains(v)) && s.inside_sized(ext, t);
                     let d = s.distance(min, ext, p);
                     // (a point within a hair of the surface may fall either way)
                     assert!(d.abs() < 1e-9 || (d < 0.0) == inside, "{piece:?} at {o}: {d} at {p:?}");
@@ -891,7 +1008,10 @@ mod tests {
         // (and the composed plates: a whole dish six ways to stand, as the
         // round brick, the lattice and its ring three, alike both ways up;
         // a quarter of a dish or an edge all 24, and the floor's slab six)
-        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6, 6, 6, 6, 3, 24, 24, 24, 24, 6, 3]);
+        // (and the studded bricks: the brick six ways to stand, its studs on one end; every ramp
+        // and part of one all 24, a box part told by the side it meets the rest on; a slope's
+        // wedge 12, the same turned end over end about the line across its slope)
+        assert_eq!(PROFILES.map(n), [3, 3, 12, 12, 6, 12, 12, 6, 6, 6, 6, 6, 3, 24, 24, 24, 24, 6, 3, 6, 24, 24, 24, 24, 24, 24, 12, 24]);
         // the 2x2 round brick and plate are not drawn as a pole of their size, which has no marks
         assert_ne!(Special::new(Piece::RoundWide, UPRIGHT).look([10, 10, 6]), Special::new(Piece::Pole, UPRIGHT).look([10, 10, 6]));
         assert_ne!(Special::new(Piece::RoundWide, UPRIGHT).look([10, 10, 2]), Special::new(Piece::Pole, UPRIGHT).look([10, 10, 2]));
@@ -900,9 +1020,20 @@ mod tests {
         assert_ne!(Special::new(Piece::Pole, UPRIGHT).look([5, 5, 6]), Special::new(Piece::Pole, ALONG[0]).look([6, 5, 5]));
         let level = |ext| look_of(Special::new(Piece::Pole, UPRIGHT).look(ext).unwrap()).unwrap().2;
         assert_eq!([level([2, 2, 9]), level([4, 4, 9]), level([5, 5, 9]), level([40, 40, 2])], [0, 1, 2, 2]);
-        // (the 78 looks there were before the composed plates keep their numbers: theirs are after)
-        assert_eq!(looks().len(), crate::shapes::all_masks().len() + (78 + 120) * LEVELS);
-        assert!(tables().looks[..78].iter().all(|(profile, _)| !profile.composed()) && tables().looks[78..].iter().all(|(profile, _)| profile.composed()));
+        // (the 78 looks there were before the composed plates keep their numbers, and the plates' theirs: the studded bricks' are after)
+        assert!(tables().looks[..78].iter().all(|(profile, _)| !profile.composed() && !profile.studded()) && tables().looks[78..198].iter().all(|(profile, _)| profile.composed()) && tables().looks[198..].iter().all(|(profile, _)| profile.studded()));
+        // every look a brick is drawn by is listed, once, and none other than a curve's at more than one level
+        let listed = looks();
+        assert_eq!(listed.iter().collect::<std::collections::BTreeSet<_>>().len(), listed.len());
+        for piece in PIECES {
+            for o in 0..24 {
+                for ext in [[1, 1, 1], [2, 2, 9], [4, 4, 9], [10, 10, 2], [15, 20, 6], [40, 40, 40]] {
+                    let brick = CellBrick { mask: CUBE, special: Special::new(piece, o), min: [0; 3], ext };
+                    each_drawn(&brick, |look, _, _| assert!(listed.contains(&look), "{piece:?} at {o}, {ext:?}: look {look}"));
+                }
+            }
+        }
+        assert!(listed.len() < crate::shapes::all_masks().len() + (78 + 120) * LEVELS, "fewer meshes than before the studded bricks");
         assert_eq!(look(&CellBrick { mask: CUBE, special: Special::NONE, min: [0; 3], ext: [1; 3] }), CUBE as u16);
     }
 

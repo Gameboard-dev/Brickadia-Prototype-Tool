@@ -52,6 +52,7 @@ pub mod sdf;
 pub mod shapes;
 pub mod special;
 pub mod spec;
+pub mod studded;
 pub mod surface;
 pub mod tree;
 
