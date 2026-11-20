@@ -320,9 +320,11 @@ same under both renderers.
   in the fragment shader from where the pixel lies on its face, which is
   what the middle vertex carried. A mesh shader also drops a brick
   outside the view, and a task shader drops a group of bricks.
-- **Every other look by vertex shader.** Corner masks, rounds, poles and
-  studded pieces keep their mesh from `mesh::look_mesh`, drawn instanced
-  as today, with a face number on each vertex so that the vertex shader
+- **The other corner masks by mesh shader too** (added after the spike,
+  below): each look's faces in a table, a face emitted only if it looks at
+  the eye and its bit is set.
+- **Every other look by vertex shader.** Rounds, poles and studded
+  pieces keep their mesh from `mesh::look_mesh`, drawn instanced as today, with a face number on each vertex so that the vertex shader
   collapses a hidden face (branch A's step 2 done the same way).
 - **Without mesh shaders** the boxes take the vertex path too. Mesh
   shaders are used where present and not required.
@@ -385,6 +387,105 @@ shaders are GLSL in their own files under
 the Vulkan SDK, with the `.spv` files checked in beside their sources and
 a script to build them again (`build-shaders.sh`), so that building the
 editor needs no SDK.
+
+#### What the spike found
+
+The spike is [editor/examples/vulkan_spike.rs](../../editor/examples/vulkan_spike.rs),
+with its shaders beside it in `editor/examples/vulkan_spike/`. It builds
+step 0's scenes through the editor's own MCP calls, takes the solid
+bricks the editor would give the card (`State::painted`, in the tiles of
+`tiles::Tiles`, each box from `special::each_drawn`), works out their
+visible-face bits, and draws them five ways with Vulkan, timed by the
+card's timestamps. It draws off the screen at 1920 by 1080 with no
+multisampling, as step 0's hidden editor did, flat out. Run on
+2026-11-20 on the user's machine:
+
+```
+cargo run --release -p brickloft-editor --example vulkan_spike -- blades1000 --out DIR
+```
+
+The five ways:
+
+- **all**: what the editor does today, every face of every brick from its
+  look's mesh, instanced, back faces culled. A cube is 24 triangles,
+  72 corners, not indexed.
+- **faces**: the same with hidden faces collapsed by their bits in the
+  vertex shader. This is branch A's step 2 as planned.
+- **indexed**: as faces, with the whole-box bricks drawn from an indexed
+  cube of 24 corners and 12 triangles, the edge line worked out in the
+  fragment shader. This is the most the vertex path can do for a box.
+- **mesh**: the whole-box bricks built by a mesh shader that emits only
+  the faces that look at the eye and are visible, at most three faces and
+  six triangles a brick, the other looks as in faces.
+- **meshall**: as mesh, with the other corner-mask looks (the wedges and
+  corners, 41% of the lawn's bricks and 61% of the oak's) built by a
+  mesh shader from their faces too, a face emitted only if it looks at the
+  eye and is visible. Rounds, poles and studded pieces stay on the vertex
+  path.
+
+The card's time in ms, median and slowest 1%, with step 0's OpenGL time
+for the same scene beside it:
+
+| Scene | Bricks | Step 0, OpenGL | all | faces | indexed | mesh | meshall |
+|---|---|---|---|---|---|---|---|
+| Oak 6x, still | 384,117 | 6.5 | 3.70 / 4.73 | 2.99 / 3.96 | 2.36 / 3.22 | 1.89 / 2.76 | **0.59 / 0.93** |
+| Oak 6x, flying | | 6.9 | 3.70 / 4.72 | 2.98 / 3.95 | 2.35 / 3.24 | 1.89 / 2.70 | **0.59 / 0.98** |
+| Blades 1000 by 800, still | 1,570,752 | 14.9 | 13.62 / 14.11 | 13.20 / 13.65 | 9.29 / 9.78 | 5.55 / 6.56 | **1.53 / 2.30** |
+| Blades 1000 by 800, flying | | 14.9 | 13.64 / 14.18 | 13.20 / 13.62 | 9.24 / 9.76 | 5.56 / 6.55 | **1.56 / 2.26** |
+| Blades, skimming low | | 8.7 | 6.83 / 13.58 | 6.53 / 12.94 | 4.48 / 9.06 | 2.93 / 6.12 | **0.72 / 1.63** |
+| Oak on the lawn, still | 1,954,801 | 19.1 | 17.12 / 17.75 | 16.14 / 16.56 | 10.32 / 11.09 | 7.51 / 8.16 | **2.07 / 2.74** |
+| Oak on the lawn, flying | | 19.1 | 17.10 / 17.93 | 15.76 / 16.52 | 10.30 / 10.93 | 7.28 / 8.14 | **2.11 / 2.85** |
+
+What this says:
+
+1. **The vertex path is limited by the corners it shades, not by the
+   triangles it draws.** The face bits hide 43% of the lawn's faces and
+   take the triangles from 33.9 to 18.5 million, but the card's time
+   falls by 3%: a collapsed face's corners are still shaded, 72 a cube.
+   An indexed cube (24 corners) is what saves time on the vertex path,
+   30% on the lawn. Branch A should know this: its step 2 as planned
+   gains little on the lawn without fewer corners a face.
+2. **Mesh shaders gain where the vertex path cannot.** Drawn alone, the
+   lawn's 917,000 whole boxes take 0.53 ms by mesh shader and 3.2 to 3.7
+   by the indexed cube. With the other corner masks built the same way,
+   the large lawn takes 1.5 ms where the best vertex path takes 9.3 and
+   OpenGL today 14.9, and the oak on the lawn 2.1 ms where they take 10.3
+   and 19.1. That is a margin of 4 to 6 times over the best the vertex
+   path does here, and 7 to 10 over today.
+3. **Vulkan alone gains a little.** Drawn as today (all), Vulkan takes
+   13.6 ms for the lawn where OpenGL took 14.9. The oak's 3.7 against 6.5
+   is partly the spike's plainer lighting: no shadow map, no studs, a
+   simpler light (see the caveats).
+4. **Filling the card is quick with mapped memory**: the lawn's 1.54
+   million bricks, 47 MB at 32 bytes a brick, are written in 13 to 20 ms,
+   where step 0 measured 269 ms for the first fill through OpenGL.
+5. **The pictures are the same** to within 0.1 to 1% of their pixels by
+   more than 8 levels of 255, the differences along the edge lines, where
+   a face of two triangles and a face of four from its middle round the
+   line's width differently. The pictures are in
+   `brickloft-notes/opt-vulkan24/` (`SCENE-MODE.png`), for the user to
+   judge.
+
+The caveats:
+
+- The spike's fragment shader is plainer than the editor's (no shadow
+  map, no stud marks, Lambert light in place of three-d's physical one).
+  Step 0 found the card limited by triangles and not pixels, so this
+  favours no mode, but the times are of the bricks alone: the panel and
+  the shadow map come on top, as in step 0's "card: scene".
+- The visible-face bits are worked out more simply than branch A's: only
+  whole-box solid bricks hide a face. Branch A's hide a little more,
+  which favours faces, indexed and the mesh shaders alike.
+- The proxy for branch A runs on Vulkan, not OpenGL. Branch A's own
+  numbers on OpenGL are the ones to compare with when they come.
+- The card was shared with other programs (another branch's editor ran
+  at times), so single runs varied by up to 20%. The table is one run of
+  each scene with every mode in it; the order of the modes held in every
+  run.
+
+The spike beats the vertex path by a clear margin, so integration goes
+ahead (milestones 3 and 4), with mesh shaders for every corner-mask look
+and not only the whole box.
 
 ## How the branches are compared
 

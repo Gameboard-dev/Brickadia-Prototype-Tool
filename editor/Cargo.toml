@@ -37,6 +37,14 @@ serde_json = "1"
 # version three-d already builds, so it adds nothing to compile.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 winit = "0.28"
+# Vulkan, for the renderer that draws through it where the card offers it
+# (see docs/plan/rendering.md, branch B). A thin binding of the C API, and
+# not wgpu, which is large to compile and limits a renderer to what every
+# platform shares. `loaded` finds the Vulkan loader at run time, so a
+# computer without Vulkan still starts, and falls back to OpenGL. 18 s to
+# compile once (measured alone); it brings libloading 0.8, built already.
+# https://docs.rs/ash
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 # Shows a folder in the system's file manager, for the Go to folder button
 # (see `store::show_folder`). Each system has its own way to ask for that
 # (ShellExecute on Windows, `open` on macOS, `xdg-open` on Linux), and this
