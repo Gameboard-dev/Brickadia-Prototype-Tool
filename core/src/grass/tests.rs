@@ -1936,6 +1936,7 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
         assert!(seen.contains(&kind), "no {kind:?} in four jungles");
     }
     assert!(orchids >= 4 && lianas >= 1, "{orchids} orchids, {lianas} lianas");
+}
 
 /// The user, 2026-11-20: a pond dug at the edge "is created cut off by the
 /// edge of the landscape, and it becomes grass surrounded by pond edges
