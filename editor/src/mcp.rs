@@ -94,11 +94,15 @@ const TOOLS: &str = include_str!("mcp_tools.json");
 fn tools_text() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
-        use brickloft_core::grass::Grass;
+        use brickloft_core::{grass::Grass, maze::Maze};
         // (each put inside a JSON string, so escaped as one)
         let quoted = |text: &str| serde_json::to_string(text).map(|s| s[1..s.len() - 1].to_string()).unwrap_or_default();
-        let names: Vec<&str> = Grass::FIELDS.iter().map(|f| f.name).collect();
-        TOOLS.replace("@grass_names@", &quoted(&names.join(","))).replace("@grass_values@", &quoted(&Grass::mcp_text()))
+        let names = |fields: &[&brickloft_core::settings::Field]| quoted(&fields.iter().map(|f| f.name).collect::<Vec<_>>().join(","));
+        let mut text = TOOLS.to_string();
+        for (form, fields, values) in [("grass", Grass::FIELDS, Grass::mcp_text()), ("maze", Maze::FIELDS, Maze::mcp_text())] {
+            text = text.replace(&format!("@{form}_names@"), &names(fields)).replace(&format!("@{form}_values@"), &quoted(&values));
+        }
+        text
     })
 }
 

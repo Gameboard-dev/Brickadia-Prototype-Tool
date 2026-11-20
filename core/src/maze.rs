@@ -28,6 +28,8 @@ use glam::DVec2;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 pub mod walls;
+mod settings;
+pub use settings::{Maze, MazeTable};
 
 /// Which maze.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,46 +41,6 @@ pub enum Kind {
 }
 
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Theta, "theta"), (Kind::Grid, "grid")];
-
-/// How a maze is made: the settings a form carries for it. Its size is the
-/// form's `radius` (to the middle of its outside wall), its walls are the
-/// form's `thick` through and its `rise` tall.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Maze {
-    pub kind: Kind,
-    /// How many rings, the room in the middle counted as the first. The
-    /// corridors are the radius divided by this wide, wall and all.
-    pub rings: i32,
-    /// theta: how many cells the first ring round the room is divided into
-    pub divisions: i32,
-    /// Theta: how the number of cells grows outwards. 0 doubles it
-    /// wherever the cells would otherwise be wider than they are deep;
-    /// any other number doubles it every that many rings.
-    pub grow: i32,
-    /// which maze: any number, each a different one
-    pub seed: u64,
-    /// where on the rim the way in is, in degrees round from the x axis
-    pub entrance: i32,
-    /// how many cells thick the floor under it is; 0 for none
-    pub floor: i32,
-    /// whether the way through is marked, as a strip along the ground
-    pub solution: bool,
-    /// whether the walls are hedge (see [`crate::tree`]) and not built
-    pub hedge: bool,
-    /// Whether a footpath of separate stepping stones runs along the
-    /// corridors between the hedges, a cell thick at their foot and kept
-    /// off it (see [`walls::Walls`]). A
-    /// hedge maze's alone: the user asked for it there (2026-11-18), and a
-    /// built wall's colours have no room for the stones' (see
-    /// [`walls::PATH`]).
-    pub path: bool,
-}
-
-impl Default for Maze {
-    fn default() -> Self {
-        Maze { kind: Kind::Theta, rings: 6, divisions: 4, grow: 0, seed: 1, entrance: 270, floor: 0, solution: false, hedge: false, path: false }
-    }
-}
 
 /// The fewest and the most rings. Two is a room and one ring round it.
 /// Forty rings at the largest radius there is are corridors 25 cells wide,
@@ -117,14 +79,6 @@ pub const LEAST_PASSAGE: f64 = 3.0;
 /// The thinnest a hedge wall may be: twice the least spread a hedge has
 /// (see [`crate::tree::LEAST_SPREAD`]).
 pub const LEAST_HEDGE: f64 = 2.0 * crate::tree::LEAST_SPREAD;
-
-impl Maze {
-    /// The same settings, each within what it may be: a maze read from a
-    /// file or sent by another program may say anything.
-    pub fn clamped(self) -> Maze {
-        Maze { rings: self.rings.clamp(RINGS.0, RINGS.1), divisions: self.divisions.clamp(1, MOST_DIVISIONS), grow: self.grow.clamp(0, MOST_GROW), entrance: self.entrance.rem_euclid(360), floor: self.floor.clamp(0, MOST_FLOOR), ..self }
-    }
-}
 
 /// A maze laid out on the ground: where its walls are, which stand, and
 /// the way through.

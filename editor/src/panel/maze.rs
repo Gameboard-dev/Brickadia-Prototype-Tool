@@ -1,9 +1,13 @@
 //! The Maze form's controls in the side panel.
 
 use super::*;
+use brickloft_core::maze::{Maze, MazeTable};
+
+/// The Maze's settings: each one's label, range and help (see `brickloft_core::maze::settings`).
+const T: &MazeTable = &Maze::TABLE;
 
 pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
-    use brickloft_core::maze::{Kind, KINDS, LEAST_PASSAGE, MOST_DIVISIONS, MOST_FLOOR, MOST_GROW, RINGS};
+    use brickloft_core::maze::{Kind, KINDS, LEAST_PASSAGE, MOST_GROW};
     let s = &mut state.spec;
     s.maze = s.maze.clamped();
     // (a `match` and not a list indexed by the kind's number, so that a kind added to the core does not build until it has a name)
@@ -11,8 +15,8 @@ pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
         Kind::Theta => "Theta (rings)",
         Kind::Grid => "Grid (squares)",
     };
-    helped(ui, help("maze_kind"), |ui| {
-        ComboBox::from_label("Kind").selected_text(titled(s.maze.kind)).show_ui(ui, |ui| {
+    helped(ui, T.kind.help, |ui| {
+        ComboBox::from_label(T.kind.label).selected_text(titled(s.maze.kind)).show_ui(ui, |ui| {
             for n in in_order(&KINDS.map(|(kind, _)| titled(kind)), 0) {
                 ui.selectable_value(&mut s.maze.kind, KINDS[n].0, titled(KINDS[n].0));
             }
@@ -35,7 +39,7 @@ pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
         s.thick = (gap - LEAST_PASSAGE).floor().max(1.0);
     }
     let mut rings = s.maze.rings;
-    let ringed = helped(ui, help("maze_rings"), |ui| ui.add(Slider::new(&mut rings, RINGS.0..=RINGS.1).text("Rings"))).changed();
+    let ringed = slider(ui, &mut rings, &T.rings).changed();
     let least = s.thick.round().max(1.0) + LEAST_PASSAGE;
     let gapped = helped(ui, help("maze_gap"), |ui| ui.add(Slider::new(&mut gap, least..=largest.max(least)).logarithmic(true).step_by(0.5).clamping(egui::SliderClamping::Never).text("Ring gap (corridor and wall)"))).changed();
     if ringed || gapped {
@@ -43,14 +47,14 @@ pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
         s.radius = (gap.max(least) * across(rings)).min(brickloft_core::spec::MAX_SPAN);
     }
     if s.maze.kind == Kind::Theta {
-        helped(ui, help("maze_divisions"), |ui| ui.add(Slider::new(&mut s.maze.divisions, 1..=MOST_DIVISIONS).logarithmic(true).text("Cells in the first ring")));
+        slider(ui, &mut s.maze.divisions, &T.divisions);
         let grown = |grow: i32| match grow {
             0 => "to keep cells square".to_string(),
             1 => "every ring".to_string(),
             n => format!("every {n} rings"),
         };
-        helped(ui, help("maze_grow"), |ui| {
-            ComboBox::from_label("Cells double").selected_text(grown(s.maze.grow)).show_ui(ui, |ui| {
+        helped(ui, T.grow.help, |ui| {
+            ComboBox::from_label(T.grow.label).selected_text(grown(s.maze.grow)).show_ui(ui, |ui| {
                 // (by how many rings, and not by name, where "every 8 rings" would come before "every ring": square cells, which set their own count, first)
                 for grow in 0..=MOST_GROW {
                     ui.selectable_value(&mut s.maze.grow, grow, grown(grow));
@@ -63,15 +67,15 @@ pub(super) fn maze(ui: &mut Ui, state: &mut State, largest: f64) {
     if helped(ui, help("maze_height"), |ui| ui.add(Slider::new(&mut height, 1.0..=largest.max(1.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Wall height"))).changed() {
         s.rise = Some(height);
     }
-    helped(ui, help("maze_entrance"), |ui| ui.add(Slider::new(&mut s.maze.entrance, 0..=359).suffix("°").text("Way in, round the rim")));
-    helped(ui, help("maze_floor"), |ui| ui.add(Slider::new(&mut s.maze.floor, 0..=MOST_FLOOR).text("Floor thickness (0 for none)")));
-    helped(ui, help("maze_solution"), |ui| ui.checkbox(&mut s.maze.solution, "Mark the way through"));
+    slider(ui, &mut s.maze.entrance, &T.entrance);
+    slider(ui, &mut s.maze.floor, &T.floor);
+    tick(ui, &mut s.maze.solution, &T.solution);
     // (a hedge maze's alone: see `brickloft_core::maze::Maze::path`)
-    if s.maze.hedge && helped(ui, help("maze_path"), |ui| ui.checkbox(&mut s.maze.path, "Stepping-stone footpath")).changed() && s.maze.path {
+    if s.maze.hedge && tick(ui, &mut s.maze.path, &T.path).changed() && s.maze.path {
         // (colours of a hedge maze from before the path had eight, and the stones took the hedge's: given the stones' own)
         if state.paint.mode == crate::paint::Mode::Pattern && state.paint.colours.len() == crate::paint::USUAL_COLOURS {
             state.paint.colours.extend(crate::paint::path_colours());
         }
     }
-    seed_row(ui, &mut state.spec.maze.seed, help("maze_seed"));
+    seed_row(ui, &mut state.spec.maze.seed, T.seed.help);
 }

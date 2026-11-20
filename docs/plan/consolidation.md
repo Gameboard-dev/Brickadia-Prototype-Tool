@@ -426,3 +426,19 @@ reaches it through `State::change_landscape` (and `set_climate`), MCP's
 `State::NOTES` lists every fallback note by its MCP name;
 `get_workspace` tells each for the form being edited. Two were shown in
 the panel and never told: `off_studs_because` and `colours_set_because`.
+
+### The Maze's table (step 3, first of six)
+
+`core/src/maze/settings.rs` holds the Maze's ten settings, 85 lines: the
+struct, `Default`, `clamped`, the save line, the panel's labels, ranges
+and help, and the MCP sentences (`@maze_names@` and `@maze_values@` in
+`mcp_tools.json`, put in by `mcp.rs`, one loop for every table) come
+from it. Before, a maze setting was written in `maze.rs` (struct,
+`Default`, `clamped`: 816 to 773 lines), `report/fields.rs` (`values`:
+561 to 551), `help.json` (9 entries gone, 240 to 231 lines),
+`panel/maze.rs` (label, range and unit by hand; 75 to 78 lines, the
+three added being the table's import) and `mcp_tools.json`. The rings
+slider and the Cells double list keep their hand-written behaviour
+(rings resize the maze; doubling is a list), with the table's label and
+help. The MCP text changed in arrangement only: each value says its
+range and its value when not given, in the save line's order.

@@ -346,10 +346,8 @@ impl Setting for Furniture {
     }
 }
 
-/// A maze: which kind, how many rings, the cells of its first ring, how
-/// they grow outwards, which maze, where its way in is (degrees), how thick
-/// its floor is, whether its way through is marked, whether its walls are
-/// hedge, and whether a footpath fills its corridors.
+/// A maze: its values are its table's, in the table's order (see
+/// `crate::maze::settings`).
 impl Setting for Maze {
     const KEY: &'static str = "maze";
     const LEAST: usize = 1;
@@ -357,16 +355,8 @@ impl Setting for Maze {
         Ok(Maze { kind: word_of(&crate::maze::KINDS, first, line, Self::KEY, "kind")?, ..Maze::default() })
     }
     fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
-        v.word("kind", &mut self.kind, &crate::maze::KINDS)?;
-        v.whole("rings", &mut self.rings)?;
-        v.whole("divisions", &mut self.divisions)?;
-        v.whole("grow", &mut self.grow)?;
-        v.seed("seed", &mut self.seed)?;
-        v.whole("entrance", &mut self.entrance)?;
-        v.whole("floor", &mut self.floor)?;
-        v.flag("solution", &mut self.solution)?;
-        v.flag("hedge", &mut self.hedge)?;
-        v.flag("path", &mut self.path)
+        // (each value in its place, from the table: see `crate::maze::settings`)
+        self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Maze, ReadError> {
         Ok(self.clamped())

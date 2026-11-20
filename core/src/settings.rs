@@ -18,7 +18,7 @@
 //! sets other things) stays hand-written beside the control in the panel,
 //! named by the setting's [`Field`].
 //!
-//! The first table is the Landscape's, [`crate::grass::Grass`].
+//! The tables: the Landscape's, [`crate::grass::Grass`], and the Maze's, [`crate::maze::Maze`].
 
 /// What a setting is: how it is written in a save and drawn in the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +197,7 @@ pub(crate) use settings;
 #[cfg(test)]
 mod tests {
     use crate::grass::Grass;
+    use crate::maze::Maze;
 
     /// Every setting of every table can be told apart and explained: a
     /// name of its own (its save word), help where it has a control, and
@@ -204,7 +205,7 @@ mod tests {
     /// here, not in front of a player (docs/plan/extending.md).
     #[test]
     fn every_setting_of_a_table_has_a_name_of_its_own_help_and_mcp_text() {
-        for fields in [Grass::FIELDS] {
+        for fields in [Grass::FIELDS, Maze::FIELDS] {
             let mut names: Vec<&str> = fields.iter().map(|f| f.name).collect();
             names.sort();
             names.dedup();
@@ -224,5 +225,6 @@ mod tests {
     fn a_tables_defaults_are_within_its_ranges() {
         assert_eq!(Grass::default().clamped(), Grass::default());
         assert_eq!(Grass::usual().clamped(), Grass::usual());
+        assert_eq!(Maze::default().clamped(), Maze::default());
     }
 }

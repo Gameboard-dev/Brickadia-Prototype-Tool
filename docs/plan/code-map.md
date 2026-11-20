@@ -18,10 +18,11 @@ are in [extending.md](extending.md).
 | `fit_*.rs` | the fitters: cell by cell, flat outlines, round, pyramid, stacked, lathe |
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
-| `grass/` | `settings.rs` its settings table; `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
+| `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
 | `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds and their settings, a file per family |
-| `maze.rs`, `pillar.rs`, `glass.rs`, `pattern.rs`, `mesh.rs` | the Maze and Pillar forms, glazing, the Texture patterns, imported meshes |
+| `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
+| `pillar.rs`, `glass.rs`, `pattern.rs`, `mesh.rs` | the Pillar form, glazing, the Texture patterns, imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
 | `par.rs`, `progress.rs` | work over threads, progress and cancelling |
 
