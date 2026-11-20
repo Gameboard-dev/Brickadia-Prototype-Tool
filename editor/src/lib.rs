@@ -37,6 +37,7 @@ pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window;
 pub mod tiles;
+pub mod timing;
 
 
 /// Where the editor listens for Claude on `port`. Here and not in `mcp`,
@@ -407,7 +408,22 @@ pub fn run_form(launch: launch::Launch) {
     // mesh files dropped on the window, opened as the frame begins (see `State::drop_mesh`)
     #[cfg(not(target_arch = "wasm32"))]
     let dropped = window.dropped();
+    // Where each frame's time goes, written to the file BRICKLOFT_FRAME_TIMES names, and nothing when it names none (see `timing`).
+    let mut timing = timing::Timing::from_env(&context);
+    // (and for its count of triangles drawn, each look's: the other forms' meshes say how many bricks, not triangles)
+    let triangles_of: Vec<u64> = if timing.is_some() { looks.iter().map(|&look| (mesh::look_mesh(look).positions.len() / 3) as u64).collect() } else { Vec::new() };
     window.render_loop(move |mut frame| {
+        // (the time since the last lap to `stage`: a test of an `Option` when timing is off)
+        macro_rules! lap {
+            ($stage:ident) => {
+                if let Some(t) = timing.as_mut() {
+                    t.lap(timing::Stage::$stage);
+                }
+            };
+        }
+        if let Some(t) = timing.as_mut() {
+            t.begin();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         for path in dropped.take() {
             state.take_file(&path);
@@ -432,6 +448,7 @@ pub fn run_form(launch: launch::Launch) {
             // (what egui copied, onto the system's clipboard: three-d does not)
             send::hand_over_copies(ui.ctx(), send::text_on_clipboard);
         });
+        lap!(Panel);
 
         // handles take the mouse before the camera does
         for event in frame.events.iter_mut() {
@@ -713,7 +730,12 @@ pub fn run_form(launch: launch::Launch) {
                 // taken to have been left behind by an agent that stopped,
                 // and closes itself: nobody can see it to close it.
                 if server.closed() {
+                    timing = None;
                     return FrameOutput { exit: true, ..FrameOutput::default() };
+                }
+                // (a change over MCP, a touch of the brush among them, is timed until its bricks are drawn)
+                if let Some(t) = timing.as_mut() {
+                    t.called(&called);
                 }
                 if hidden && server.idle() > mcp::LEFT_BEHIND {
                     eprintln!("brickloft: a hidden editor has had no MCP request for {} minutes, so it closes itself.", mcp::LEFT_BEHIND.as_secs() / 60);
@@ -782,6 +804,14 @@ pub fn run_form(launch: launch::Launch) {
         // that the view still turns and the progress bar still moves while
         // it runs. A form that takes longer than that to build once holds
         // each frame for one build.
+        lap!(Input);
+        // (a change that leaves the edited form's bricks out of date, a touch of the brush among them, is timed from here until they are drawn)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = timing.as_mut().filter(|t| !t.touch_waiting()) {
+            if !state.built_as_asked() {
+                t.touched();
+            }
+        }
         state.search_for(8.0, now_ms);
 
         // rebuild only when the spec changed; a frame with nothing new costs nothing
@@ -810,6 +840,12 @@ pub fn run_form(launch: launch::Launch) {
         let rebuilt = state.poll_join() || rebuilt;
         // (a build that failed is said over the view, once its change has settled: see `State::settle_failure`)
         state.settle_failure();
+        lap!(Build);
+        if let Some(t) = timing.as_mut().filter(|_| rebuilt) {
+            t.rebuilt();
+        }
+        // (whether the edited form's tiles were given to the card in this frame, for the time a touch takes to show)
+        let mut filled = false;
         if rebuilt || first || shown_gap != state.floor_gap || shown_scene != state.scene {
             shown_gap = state.floor_gap;
             // the floor sits under the lowest brick of any form, less the gap asked for (see `floor`)
@@ -911,7 +947,9 @@ pub fn run_form(launch: launch::Launch) {
                 // set is to be made again: a form only moved, or the view
                 // of a workspace whose bricks are as they were, asks for
                 // none of it.
+                lap!(Other);
                 let bricks = state.painted();
+                lap!(Painted);
                 let picked = state.picked();
                 // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
                 let waters = state.waters();
@@ -969,6 +1007,7 @@ pub fn run_form(launch: launch::Launch) {
                             }
                         });
                     }
+                    lap!(Sets);
                     for (object, (mut instances, colours, _)) in water_meshes[set * looks.len()..(set + 1) * looks.len()].iter_mut().zip(wet) {
                         // (a shape with no water before and none now is left alone)
                         if !colours.is_empty() || object.geometry.instance_count() > 0 {
@@ -992,18 +1031,23 @@ pub fn run_form(launch: launch::Launch) {
                             }
                             *owned = owner;
                         }
+                        lap!(FillRest);
                         continue;
                     }
+                    lap!(FillRest);
                     // The form being edited: the tiles whose bricks are not
                     // what the card has, and no others (see `tiles`).
                     // (a placed brick a unit off its form's cells stands that unit past the form: see `State::painted`)
                     let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue], [0, 1, 2].map(|k| place[k] - state.place[k] == 1)) }));
+                    lap!(Take);
                     for key in &changed.gone {
                         own_bricks.geometry.set_tile(*key, &[]);
                     }
                     for key in &changed.now {
                         own_bricks.geometry.set_tile(*key, own_tiles.of(key));
                     }
+                    lap!(FillOwn);
+                    filled |= !changed.now.is_empty() || !changed.gone.is_empty();
                 }
             }
             own_bricks.geometry.set_transformation(own_way);
@@ -1022,11 +1066,23 @@ pub fn run_form(launch: launch::Launch) {
         // behind the bricks at most, and are right the moment the drag ends.
         if shadow_due && (!state.busy || now_ms() - shadow_at >= 1000.0 / 30.0) {
             (shadow_due, shadow_at) = (false, now_ms());
+            lap!(Other);
+            if let Some(t) = timing.as_mut() {
+                t.card_begin(timing::Card::Shadow);
+            }
             let own: Option<&dyn Geometry> = (own_bricks.geometry.count() > 0).then_some(&own_bricks.geometry);
             let casters = rest_meshes.iter().filter(|m| m.geometry.instance_count() > 0).map(|m| &m.geometry as &dyn Geometry).chain(own);
             if let Err(e) = sun.generate_shadow_map(2048, casters) {
                 eprintln!("brickloft editor: no shadows this time: {e}");
             }
+            if let Some(t) = timing.as_mut() {
+                t.card_end();
+            }
+            lap!(Shadow);
+        }
+        // (what the shadows drew is not the scene's, and is not counted with it)
+        if timing.is_some() {
+            own_bricks.geometry.take_drawn();
         }
         let handles = if state.show_dots { state.handles() } else { Vec::new() };
         // (a placed brick's side dots are kept a few pixels across, so they are drawn again when the camera moves or turns)
@@ -1115,6 +1171,10 @@ pub fn run_form(launch: launch::Launch) {
         let screen = canvas.as_ref().map_or_else(|| frame.screen(), window::Canvas::target);
         #[cfg(target_arch = "wasm32")]
         let screen = frame.screen();
+        lap!(Other);
+        if let Some(t) = timing.as_mut() {
+            t.card_begin(timing::Card::Scene);
+        }
         screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
         screen.render(&camera, &ground, &lights);
         screen.render(&camera, rest_meshes.iter().filter(|m| m.geometry.instance_count() > 0), &lights);
@@ -1145,6 +1205,22 @@ pub fn run_form(launch: launch::Launch) {
             screen.render(&camera, &arrows, &lights);
         }
         screen.render(&camera, &handle_mesh, &lights);
+        if let Some(t) = timing.as_mut() {
+            t.card_end();
+            t.lap(timing::Stage::Scene);
+            // What was drawn: the edited form's bricks as it counted them, and
+            // each other form's mesh that three-d did not leave out for being
+            // outside the view (the same test, `RenderTarget::render`), whole.
+            let [instances, triangles, calls] = own_bricks.geometry.take_drawn();
+            t.drawn(instances, triangles, calls);
+            let frustum = Frustum::new(camera.projection() * camera.view());
+            for (mesh, each) in rest_meshes.iter().zip(&triangles_of).filter(|(m, _)| m.geometry.instance_count() > 0 && frustum.contains(m.aabb())) {
+                let n = mesh.geometry.instance_count() as u64;
+                t.drawn(n, n * each, 1);
+            }
+            t.bricks(own_bricks.geometry.count() as u64, rest_meshes.iter().map(|m| m.geometry.instance_count() as u64).chain(water_meshes.iter().map(|m| m.geometry.instance_count() as u64)).sum());
+            lap!(Other);
+        }
         // the button is in the panel, so its picture has the panel in it
         let shot = shot_keyed.or(asked.screenshot.then_some(true));
         // Read back from the frame as drawn so far, before the window shows
@@ -1174,9 +1250,22 @@ pub fn run_form(launch: launch::Launch) {
                 state.gif.give(frame.viewport.width, frame.viewport.height, || screen.read_color(), gif_at);
             }
         }
+        lap!(Other);
+        if let Some(t) = timing.as_mut() {
+            t.card_begin(timing::Card::Egui);
+        }
         if let Err(e) = screen.write(|| gui.render()) {
             // the panel failing to draw should not take the view down with it
             eprintln!("brickloft editor: could not draw the panel: {e}");
+        }
+        if let Some(t) = timing.as_mut() {
+            t.card_end();
+            t.lap(timing::Stage::Egui);
+            // (a touch is on the screen once the bricks it asked for have been given to the card and drawn)
+            #[cfg(not(target_arch = "wasm32"))]
+            if filled && t.touch_waiting() && state.built_as_asked() {
+                t.shown();
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         if shot == Some(true) {
@@ -1205,7 +1294,10 @@ pub fn run_form(launch: launch::Launch) {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = shot;
+        let _ = (shot, filled);
+        if let Some(t) = timing.as_mut() {
+            t.end();
+        }
         FrameOutput::default()
     });
 }

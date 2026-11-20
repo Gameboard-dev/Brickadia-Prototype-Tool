@@ -815,7 +815,10 @@ fn build_elsewhere(spec: Spec, measured: bool) -> (std::sync::mpsc::Receiver<Res
     let progress = Progress::new();
     let theirs = progress.clone();
     std::thread::spawn(move || {
+        let start = crate::now_ms();
         if let Ok(built) = brickloft_core::progress::run(&theirs, || brickloft_core::spec::try_build(&spec, measured, brickloft_core::par::Threads::available())) {
+            // (what the build took on its own thread, for a frame's timing: see `timing`)
+            crate::timing::note("build", crate::now_ms() - start);
             let _ = answer_to.send(built);
         }
     });
@@ -2258,7 +2261,9 @@ impl State {
         let theirs = progress.clone();
         std::thread::spawn(move || {
             let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built, place: *place, grid: *grid }).collect();
+            let start = crate::now_ms();
             if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
+                crate::timing::note("join", crate::now_ms() - start);
                 let _ = answer_to.send(pieces);
             }
         });
@@ -3473,6 +3478,14 @@ impl State {
         }
         self.behind = Some(behind);
         taken
+    }
+
+    /// Whether the form being edited has the bricks of what it now is, with
+    /// no build of it under way and no join waited for: for `timing`, which
+    /// counts a touch of the brush as shown once this is so.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn built_as_asked(&self) -> bool {
+        self.behind.is_none() && self.built_from.as_ref() == Some(&fitted(self.most_cells, &self.full_spec())) && self.joining.borrow().as_ref().map_or(true, |j| j.ready.is_some())
     }
 
     /// Put in place the bricks a build behind the window has sent, if they
