@@ -341,8 +341,10 @@ and streams are and how large `randomize_lawn` digs its ponds, as
 percentages of 50 to 300 (100 if not given, 150 for a lawn the editor
 starts); and 1 or 0 for the plants `randomize_lawn` sets having leaves
 to walk through (1 if not given); then its climate (`temperate`,
-`mediterranean`, `desert` or `tropical`; a lawn in its old climate's colours
-takes the new one's ground at once) and how thickly it plants
+`autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or
+`winter`, and `lawn` for temperate, the old name of its ground's colours;
+the ground takes the new climate's colours at once, whatever it had,
+unless `colour` is given, and `winter` freezes the pond) and how thickly it plants
 bushes, flowers and fungi (0 to 100, the foliage value, which is the
 trees', if not given); then 1 or 0 for a floating island (0 if not given)
 and how far its rocky underside hangs, 10 to 150 per cent of its
@@ -626,10 +628,15 @@ ledge where the arch springs; `plinth` is how tall a block under each
 pier is, 0 for none; `column` is `none` for a plain pier, part of the
 arch's own outline that its pattern and glass run down, or an order of
 `pillar`, which needs the arch 6 thick and deep. An arch whose feet are at
-different heights, on a grid tilted off level, or built as a round tube
-stands on none. With `fill`, an arch on legs fills down to the floor;
-glazed, it is an arched window, and a glazed arch on plain piers is a
-greenhouse with glazed walls (see [features.md](features.md#an-arch-on-legs)).
+different heights, or on a grid tilted off level, stands on none. One
+built as a round tube stands on its tube carried straight down, with no
+plinth, impost or column: any asked for are set to none and
+`order_set_because` says why. With `fill`, an arch on legs fills down to
+the floor; glazed, it is an arched window, which stands on columns too,
+glazed down between them; a filled arch without glass, and a hedge, take
+no column, and one asked for is set to `none` with the reason in
+`order_set_because`. A glazed arch on plain piers is a greenhouse with
+glazed walls (see [features.md](features.md#an-arch-on-legs)).
 
 `glass` glazes a sphere, an arch, a cube, a circle or a spline lying flat
 in one plane: panes of the game's glass held in a frame, built as each kind of building is glazed (see
@@ -643,9 +650,11 @@ spokes. A spline's band becomes a greenhouse along it, as an arch's does,
 and its filled outline a window of that outline, a rim with posts and
 rails across; a spline whose points do not lie in one plane along the
 grid, or a round tube, cannot be glazed, its glass is taken off, and the
-workspace says why as `glass_set_because`. Every other form takes no
-notice of it, and on these it takes the place of `mosaic`, `stones` and
-`hedge`.
+workspace says why as `glass_set_because`. A circle not filled, a ring,
+takes no glass: its `fill` is set to true, and `glass_set_because` says
+so. Every other form takes no notice of it, and on these it takes the
+place of `mosaic`, `stones` and `hedge`. When several fallbacks apply,
+`glass_set_because` says each.
 
 The bars are of two kinds. Posts are the upright ones, so a pane's width
 is the space between two posts; rails are the ones across, so its height
@@ -658,7 +667,7 @@ is the space between two rails.
 | `post` | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | `rail` | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | `corners` | the most corners a sphere's windows have, 3, 5, 6 or 8: 3 triangles, 5 pentagons (the dodecahedron), 6 hexagons with twelve pentagons among them, 8 octagons with a small square where four meet. 4 and 7 are refused with a message naming the four numbers. A dome too small for so many has fewer (see below). Other forms ignore it. |
-| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass; or `poles`, poles on grids at the bars' angles, which is designed and not built yet, and builds as `blocks` |
+| `frame` | how the frame is built: `blocks` (the usual), the form's own microbricks, each cell whole frame or whole glass. `poles`, poles on grids at the bars' angles, is designed and not built yet: it is read, set to `blocks`, and `glass_set_because` says why |
 | `floor` | 1 makes a glass box's bottom face solid frame, to stand on; 0 (the usual) glazes all six faces. Other forms, and a box glazed as one window, ignore it. |
 | `kind` | `plain` (the usual: everything above) or `stained`: pieces of many colours with lead round each piece, in the plain form's frame and outline, cell for cell (see below) |
 | `subject` | stained glass's: `any` (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, coloured pieces where not), `floral` (a rose window) or `geometric` (coloured pieces) |
@@ -686,7 +695,9 @@ colour (there the first five values still lay the frame, and `piece`,
 `lead` and `border` are not read). A picture asked for where none can be
 drawn is set to `geometric`, and the workspace says what was built and
 why as `glass_set_because`; it tells the subject drawn as
-`glass_subject_used`. Stained glass comes in its own colours, the lead
+`glass_subject_used`. A band (a greenhouse, a curved wall) made stained
+with no `subject` given starts `geometric`, `striped` and `along`, as the
+panel starts one. Stained glass comes in its own colours, the lead
 then eight glasses (a blue, a red, a green, a gold, a pale glass, a
 violet, a deep blue and a leaf green) at an alpha of `66`, which a change
 of `kind` brings as a change of texture does unless `colour` is given.

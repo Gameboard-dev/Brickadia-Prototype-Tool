@@ -3495,6 +3495,42 @@ In the game's file the stream, the fall and the white water are the
 pond's water, and ice with it when frozen. Twelve streams are made at
 most, and a patch over 400,000 places of ground has no raised ponds.
 
+##### A pond open to the edge
+
+The lawn's own water in a hollow open to the landscape's edge would run
+off, and until 2026-11-20 none stood there: the hollow was dry, ringed by
+the sand of the level its water would have had. The user chose instead
+that such a pond stands at the lowest point of its rim, and falls over
+the rim there (`grass::spill`).
+
+After the cliffs are laid, the covered cells are flooded from the edge of
+what is covered inwards (a priority flood, as for raised ponds), which
+gives each cell its spill height $`s`$: the lowest a path out of it must
+climb to. The cells whose water would drain and lie under their spill
+height, side by side, are a basin, and every cell of one basin spills at
+one height. Water stands in a basin's cells that lie a cell or more under
+it, at $`\lfloor s \rfloor`$. The sand round the lawn's own level, which
+no water reaches now, is soil again, and sand is laid round the new
+level, from it to 1.2 over it and at most four cells from the water.
+
+The lip is the cell beside the basin whose own height is $`s`$ and
+which has a way out: a neighbour off the covered ground, or one whose
+spill height is lower. From it the fall goes down the steepest way, to
+the lowest neighbour lower than it whose spill height is under $`s`$, until
+none is lower: on a sloped edge, the landscape's foot. Each cell of the
+fall, with a cell to each side across its way, has water one cell deep
+that reaches up to the level of the cell before, as a stream's fall
+does, on rock; it lands in white water, and a pool of radius 2 round the
+landing that is no higher than it. Where the lip is on the outline of a
+lawn whose edge is a wall, the fall stands in the cell outside it, from a
+cell over the foot up to $`\lfloor s \rfloor`$, white at the bottom; off a
+floating island it hangs eight cells into the air and ends in spray.
+
+The tables are kept from one build to the next, and a build works out
+only the cells a touch reaches; so the cells the pass changes are noted
+with what they were, and put back before the next build, which runs the
+pass afresh on the whole table.
+
 ##### A landscape from a seed
 
 <img src="images/plant-landscape.png" width="640" alt="A lawn 180 by 120 made a landscape: a table of rock with a pond on it and a waterfall down its side, a river, birches, a cherry in blossom, a willow, bushes and flowers">
@@ -6145,6 +6181,22 @@ of glass is still the band's middle. A column cannot hold a pane, so on
 columns only the roof is glazed, and the columns, plinths and imposts are
 laid as frame.
 
+An arched window stands on columns too (the user, 2026-11-20). Its head is
+the band cut level at the springing, as on an open arch on columns, and
+sits on the imposts or the capitals. Its opening is the head's outline
+over a rectangle between the columns' inner faces, their widest (a base
+or a capital may stand out past the shaft's diameter), down to the
+ground, stepped in round each plinth and impost; each straight side a
+quarter of a cell inside the part it runs along, so that the window's
+outline, swollen a little to keep a cell half in it, takes no sliver of
+a leg's cell. The posts and rails are laid between the columns' faces,
+and the sill on the ground. In each row of cells across a column, up it
+and through the depth, cubes of frame fill the cells from the column's
+innermost cell to the opening's side, so no pane meets a curved shaft.
+The other way, an opening that follows the shaft, would cut the grid of
+bars round each swelling and fluting and leave panes a cell wide beside
+it. A filled arch without glass takes no column: it is a wall.
+
 #### The arched window
 
 A filled, glazed arch is a window whose head is the arch's own curve. Its
@@ -6348,13 +6400,21 @@ second, diagonal ones by their sum over the square root of two, at a
 slant the seed chooses. The stripes are pieces of the map like any
 others, so the lead runs between them by the same rule, and a lead of 1
 parts two diagonal stripes as it parts any two pieces. On a band the
-stripes are laid with the band's own bars: along the curve, the ribs a
-piece apart along the depth are the lead, and across the curve only the
-feet; across it, purlins a piece apart round the curve, and ribs only at
-the two ends. Stripes across a greenhouse's curve are then its plain
-glass with panes a piece tall and wider than the depth, brick for brick,
-and the test `a_greenhouse_striped_across_is_the_plain_one_brick_for_brick`
-holds it so. A diagonal stripe on a band would cross the run of every
+frame is the plain greenhouse's, its ribs and purlins a pane apart and
+the whole wall, and the lead lies in the pane's cells alone: along the
+curve, lead a piece apart along the depth, and across the curve none but
+the feet's purlins; across it, lead a piece apart round the curve, and
+none along the depth but the end ribs. The lead's cells are laid against
+a sheet a cell thicker than the pane's on each face, so that where the
+pane's face crosses a cell the lead's is fuller, and a ramp of the pane
+stretched along its prism stops at the lead. Until 2026-11-20 the lead
+was ribs and purlins of the whole wall a piece apart: on a band thickened
+to stand on columns each strip of glass sat at the bottom of a slot, and
+the glass was seen only where the eye looked straight down the slots, at
+the middle of the depth (the user's report). The test
+`a_stained_greenhouse_is_the_plain_ones_frame_on_any_band_and_on_columns`
+holds the frame to the plain one's on bands 4, 6 and 12 thick and on every
+order of column. A diagonal stripe on a band would cross the run of every
 ramp on the curve's gentle slopes; the user decided against it
 (2026-11-19), and a band asked for one is striped along its curve, with a
 note. On a dome the panes are coloured by the height of their middles, in
@@ -6455,6 +6515,12 @@ has none. An arch whose feet are at different heights rises square to
 the line through them and leans; one on a grid tilted off level would
 have legs leaning with it, ending in a slope that bricks on that grid can
 only make as steps. Both are refused, and the panel says why.
+
+An arch built as a round tube has its tube's centre line run on straight
+down from each standing foot to half a cell over the ground (the tube is
+run on half a cell past its ends), so the leg is the same tube, fitted
+with it and joined with no seam (`legs::tube_legs`). It has no plinth,
+impost or column, which are laid as the flat band's.
 
 **The ground.** `Legs::ground` is a height in the form's own cells, which
 the core takes as it is. The editor keeps it at the floor the view draws

@@ -1191,14 +1191,16 @@ fn held_in(g: &Ground) -> Result<usize, String> {
 /// 2026-11-19, when the slope at the edge came to go down past the outline
 /// as ground like any other, see `grass::banked`): a pond dug against the
 /// outline stands where the slope's soil holds it in, and with the slope
-/// off its hollow is open at the outline and it drains. On landscapes from
-/// Randomize the water is held in, and none of it is outside the outline.
+/// off its hollow is open at the outline, and its water stands at the
+/// lowest point of its rim and falls over it (see `grass::spill`), held in
+/// but where it falls. On landscapes from Randomize the water is held in,
+/// and none of it is outside the outline.
 #[test]
 fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
     let pond = Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }.snapped();
     let (on, off) = (crate::spec::lawn_ground(&pond).unwrap(), crate::spec::lawn_ground(&with(pond.clone(), |g| g.edge = false)).unwrap());
     let (wet_on, wet_off) = (held_in(&on).unwrap(), held_in(&off).unwrap());
-    assert!(wet_on > 80 && wet_off == 0, "{wet_on} wet cells with the slope, {wet_off} without");
+    assert!(wet_on > 80, "{wet_on} wet cells with the slope, {wet_off} without");
     for (long, wide, seeds) in [(80.0, 60.0, 1..=4u64), (180.0, 120.0, 1..=4)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
@@ -1409,11 +1411,17 @@ fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)>
 fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
     use crate::tree::{Category, Kind};
     use Kind::*;
-    let own: [(land::Climate, &[Kind]); 4] = [
-        (land::Climate::Temperate, &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket]),
+    let temperate: &[Kind] = &[Birch, Cherry, Oak, Beech, Pine, ScotsPine, Willow, Boxwood, Hydrangea, Tulip, Daffodil, Daisy, Peony, Sunflower, Petunia, Bed, FlyAgaric, Porcini, Chanterelle, Bracket];
+    let own: [(land::Climate, &[Kind]); 8] = [
+        (land::Climate::Temperate, temperate),
         (land::Climate::Mediterranean, &[Cypress, DatePalm, Agave, Yucca, PricklyPear, Boxwood, Sunflower, Daisy, Petunia]),
         (land::Climate::Desert, &[Saguaro, Yucca, Candelabra, OrganPipe, PricklyPear, Agave, Barrel, Aloe]),
-        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia, Sunflower]),
+        (land::Climate::Tropical, &[Palm, DatePalm, Hydrangea, Aloe, Petunia]),
+        // (the temperate climate's seasons and grounds grow its flora)
+        (land::Climate::Meadow, temperate),
+        (land::Climate::Dry, temperate),
+        (land::Climate::Autumn, temperate),
+        (land::Climate::Winter, temperate),
     ];
     let (mut fungi, mut brackets) = (0, 0);
     for seed in 1..=4u64 {
@@ -1813,4 +1821,51 @@ fn a_studded_plate_is_never_joined_to_a_plain_cube_of_its_colour() {
     assert_eq!(joined.len(), 3, "{joined:?}");
     // (and two plain cubes still are)
     assert_eq!(crate::pattern::joined(vec![(cube, LEAF), (CellBrick { min: [10, 0, 0], ..cube }, LEAF)], 100).len(), 1);
+}
+
+/// The user, 2026-11-20: a pond dug at the edge "is created cut off by the
+/// edge of the landscape, and it becomes grass surrounded by pond edges
+/// ... it should create waterfalls instead at the edge of the landscape".
+/// The user chose its level: the lowest point of its rim. A hollow dug
+/// through the outline (and on a sloped edge through the bank beyond it)
+/// is water standing at its rim's lowest point, held in but where it runs
+/// over the rim, with a fall from there: down the bank to the landscape's
+/// foot, landing in white water and a pool; down the wall to the foot;
+/// off a floating island's edge into the air. And no sand is left round a
+/// level no water stands at: the beach is the pond's, at its level.
+#[test]
+fn a_pond_dug_through_the_edge_stands_at_its_rim_and_falls_over_it() {
+    let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
+    let sloped = Spec { pulls: vec![touch(50.0, 0.0, 28.0, -12.0, 0.0)], ..lawn.clone() };
+    let walled = with(Spec { pulls: vec![touch(42.0, 0.0, 18.0, -12.0, 0.0)], ..lawn.clone() }, |g| g.edge = false);
+    let island = with(walled.clone(), |g| g.island = true);
+    for (name, spec) in [("sloped edge", sloped), ("wall", walled), ("floating island", island)] {
+        let spec = spec.snapped();
+        let g = crate::spec::lawn_ground(&spec).unwrap();
+        let (lo, hi) = g.cells();
+        let cells: Vec<(i32, i32, Place)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| (x, y, g.at(x, y).unwrap())).collect();
+        let pond = held_in(&g).unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert!(pond > 50, "{name}: {pond} cells of pond");
+        // (its level under the lawn's water, which stood at -3: it drops to the rim)
+        let level = cells.iter().filter(|(.., p)| !p.stream).filter_map(|(.., p)| p.water).max().unwrap();
+        assert!(level < -3, "{name}: the pond stands at {level}");
+        // the fall: water coming down from the pond's level, outside the outline or at it
+        let falls: Vec<&(i32, i32, Place)> = cells.iter().filter(|(.., p)| p.falls_from.is_some()).collect();
+        assert!(!falls.is_empty(), "{name}: no fall");
+        assert!(falls.iter().any(|(.., p)| p.falls_from == Some(level)), "{name}: no fall from the pond's level {level}: {:?}", falls.iter().map(|f| f.2.falls_from).collect::<Vec<_>>());
+        assert!(falls.iter().all(|(x, y, _)| far_and_raw(&spec, *x, *y).0 < 1.0), "{name}: a fall inside the landscape");
+        // where it lands: white water at the foot (on an island, spray in the air under the lip)
+        let lowest = falls.iter().map(|(.., p)| p.water.unwrap()).min().unwrap();
+        match g.foot() {
+            // (the soil at the foot stands two cells over it, SOIL_OVER rounded up, and the water a cell on that)
+            Some(foot) => assert!(lowest <= foot + 3, "{name}: the fall stops at {lowest}, over the foot at {foot}"),
+            None => assert!(lowest <= level - ISLAND_FALL + 1, "{name}: the fall drops only to {lowest}"),
+        }
+        // no beach round a level no water stands at: dry sand only as high as a beach over the pond's own level
+        for (x, y, p) in &cells {
+            if p.covered && p.skin == SAND && p.water.is_none() {
+                assert!(p.height <= level as f64 + 1.25, "{name}: sand at {x}, {y}, {:.2} high, over a pond at {level}", p.height);
+            }
+        }
+    }
 }

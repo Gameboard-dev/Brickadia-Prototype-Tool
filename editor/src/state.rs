@@ -474,7 +474,8 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
     let pattern = |colours: Vec<crate::paint::Rgba>| Some(Paint { mode: Mode::Pattern, colours, ..Paint::default() });
     match form {
         Menu::Plant => pattern(palette(brickloft_core::tree::KINDS[spec.tree.kind as usize].1).to_vec()),
-        Menu::Landscape => pattern(palette("grass").to_vec()),
+        // (its climate's ground: see `paint::grass_set_of`)
+        Menu::Landscape => pattern(crate::paint::palettes("grass").swap_remove(crate::paint::grass_set_of(spec.grass.climate))),
         Menu::Furniture => pattern(furniture_paint(&spec.furniture).to_vec()),
         // (its parts in stone a shade apart: see `brickloft_core::pillar::SHAFT`)
         Menu::Pillar => pattern(palette("pillar").to_vec()),
@@ -486,6 +487,75 @@ pub fn usual_paint(form: Menu, spec: &Spec) -> Option<Paint> {
         Menu::Bricks => None,
         Menu::Arch | Menu::Circle | Menu::Spline | Menu::Sphere | Menu::Revolve | Menu::Pyramid | Menu::Cube => texture_of(form, spec).and_then(|texture| pattern(palette(texture).to_vec())),
     }
+}
+
+/// What a form's faces are made of, as the panel's Texture list offers
+/// it: nothing but brick, the stepping stones, a mosaic of a style (its
+/// number in `brickloft_core::pattern::STYLES`), hedge (an arch's or a
+/// maze's walls) or glass.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Texture {
+    None,
+    Stones,
+    Mosaic(usize),
+    Hedge,
+    Glass,
+}
+
+/// What choosing a texture changed of the form besides the texture
+/// itself, as (what it was, what it was set to), for leaving the texture
+/// to put back (see [`State::set_texture`]): Hedge raises Thickness and
+/// Depth to what a hedge can be and grows the Plant form's hedge; Glass
+/// raises Thickness, or a circle's Depth, to stand the frame proud of the
+/// pane, and a ring's Fill is ticked, since a ring takes no glass.
+///
+/// Kept in the editor's state and not in the save. It is a way back from
+/// a choice just made, as undo is, and undo is not saved either: a form
+/// opened from a save is the form it is, and what it was before a texture
+/// was chosen on it some other day is not a part of it. Saved, it would be
+/// a field of every form's text that says nothing about what is built,
+/// written by the editor alone, and read back to change sizes the player
+/// may have long since thought of as the form's own.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Raised {
+    /// the texture chosen, whose leaving puts these back
+    pub texture: Texture,
+    pub thick: Option<(f64, f64)>,
+    pub depth: Option<(i32, i32)>,
+    pub fill: Option<(bool, bool)>,
+    pub tree: Option<(brickloft_core::tree::Tree, brickloft_core::tree::Tree)>,
+}
+
+impl Raised {
+    fn new(texture: Texture) -> Raised {
+        Raised { texture, thick: None, depth: None, fill: None, tree: None }
+    }
+
+    /// Whether choosing the texture changed nothing else of the form.
+    fn nothing(&self) -> bool {
+        self.thick.is_none() && self.depth.is_none() && self.fill.is_none() && self.tree.is_none()
+    }
+
+    /// Put each value back to what it was before the texture was chosen,
+    /// where it is still what the texture set it to. One the player has
+    /// changed since is theirs, and is kept: put back, a hedge arch made
+    /// thicker by hand would go thin again on being made brick.
+    fn put_back(&self, spec: &mut Spec) {
+        fn back<T: PartialEq + Copy>(slot: Option<(T, T)>, value: &mut T) {
+            if let Some((was, _)) = slot.filter(|(_, set)| *value == *set) {
+                *value = was;
+            }
+        }
+        back(self.thick, &mut spec.thick);
+        back(self.depth, &mut spec.depth);
+        back(self.fill, &mut spec.fill);
+        back(self.tree, &mut spec.tree);
+    }
+}
+
+/// `(was, now)` where the two differ: a change to put back.
+fn changed_from<T: PartialEq>(was: T, now: T) -> Option<(T, T)> {
+    (was != now).then_some((was, now))
 }
 
 /// The texture a form that is not laid out is built in, as the name its
@@ -536,7 +606,18 @@ pub fn own_paint(was: Option<&Spec>, now: &Spec, paint: &Paint) -> Option<Paint>
             } else {
                 // (a texture taken off, the form still in one of its sets and not in colours of the user's own)
                 let gone = was.zip(before).and_then(|(was, before)| texture_of(before, was)).filter(|_| texture_of(form, now).is_none());
-                gone.filter(|texture| crate::paint::palettes(texture).iter().any(|set| paint.colours == *set)).map(|_| Paint::default())
+                match gone {
+                    Some(texture) if crate::paint::palettes(texture).iter().any(|set| paint.colours == *set) => Some(Paint::default()),
+                    // Glass taken off a form in colours of the player's own:
+                    // the colours are kept, as any texture's are, but made
+                    // solid. A pane's alpha is glass's alone, and on brick
+                    // it drew a plain form half see-through (the user,
+                    // 2026-11-20). Kept and not put back to the plain
+                    // colour, since they are the player's choice; solid, so
+                    // that leaving Glass always leaves no glass.
+                    Some("glass" | "stained glass") if paint.colours.iter().any(|c| c[3] != 255) => Some(Paint { colours: paint.colours.iter().map(|c| [c[0], c[1], c[2], 255]).collect(), ..paint.clone() }),
+                    _ => None,
+                }
             }
         }
     }
@@ -624,12 +705,23 @@ fn edge_from(points: &[DVec3], i: usize, g: &brickloft_core::grass::Ground) -> D
     way * t + DVec3::Z * height
 }
 
+/// How far past the size a new landscape is to be its starting dots are
+/// spread, where its edge is rounded: see [`lay_lawn`].
+const LAWN_SPREAD: f64 = 1.1;
+
+/// The Curviness from which a landscape's corners are wholly rounded (see
+/// `brickloft_core::grass::Grass::curvy`): below it they round off by
+/// degrees, and the dots are spread by as much less.
+const ROUNDED_FROM: f64 = 30.0;
+
 /// A landscape is the area inside its dots (the user, 2026-11-19: never a
-/// strip along a line): given one point, four dots round it, 144 by 96,
-/// the size a new lawn has been since it sloped at its edge (see
-/// `brickloft_core::grass::USUAL_SIZE`). One given a reach, as MCP may
-/// give one, is the strip or the outline it describes, made an area by
-/// its dots (`brickloft_core::spec::landscape_area`).
+/// strip along a line): given one point, four dots round it, 158 by 106
+/// apart where its edge is rounded, so that its edge, rounded inside them,
+/// makes it 144 by 96, the size a new lawn is to be (see
+/// `brickloft_core::grass::USUAL_SIZE`); 144 by 96 where it is square.
+/// One given a reach, as MCP may give one, is the strip or the outline it
+/// describes, made an area by its dots
+/// (`brickloft_core::spec::landscape_area`).
 pub(crate) fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
@@ -638,7 +730,9 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
             spec.points = vec![at - DVec3::X * long.round(), at, at + DVec3::X * long.round()];
             spec.closed = false;
         } else {
-            let (wide, deep) = (brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1, brickloft_core::grass::USUAL_SIZE.1);
+            // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20. By less where the edge is less rounded, and not at all where it is square, as MCP's lawn starts: a square edge runs through the dots.)
+            let spread = 1.0 + (LAWN_SPREAD - 1.0) * (spec.grass.curvy as f64 / ROUNDED_FROM).clamp(0.0, 1.0);
+            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread).round());
             spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
             (spec.closed, spec.protrude) = (true, true);
         }
@@ -1034,6 +1128,25 @@ pub struct State {
     /// button is let go (`lib.rs`): after that the touch is dragged by its
     /// dot, which stands at its height.
     pub held_touch: Option<(usize, f64)>,
+    /// A touch of the brush being dragged up or down: its number, the
+    /// place the drag is measured from, and its height there (see
+    /// `drag_alone`). Kept from the drag's first movement to the button's
+    /// letting go, so that a drag goes by the hand's whole travel and not
+    /// by the touch's height as it changes.
+    pub touch_anchor: Option<(usize, DVec3, f64)>,
+    /// The camera's up, as the window last drew it: which way is up the
+    /// screen, for a touch of the brush dragged up or down (see
+    /// `raised_by`). The world's up until the window says otherwise.
+    pub camera_up: DVec3,
+    /// What the texture last chosen changed of the form being edited, to
+    /// put back when it is left (see [`Raised`]). Forgotten when another
+    /// form is edited, or the form is started again.
+    pub raised: Option<Raised>,
+    /// Why a landscape's ground changed colour: the colours were the
+    /// player's own, and a change of climate made them the climate's (see
+    /// `paint::climate_colours`), with the climate it was said for: shown
+    /// under the Climate list while the climate is still that one.
+    pub climate_note: Option<(brickloft_core::grass::land::Climate, String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1164,6 +1277,50 @@ pub type DrawnFrom = (Spec, Paint, [i32; 3], bool, usize, bool, Option<u64>, Opt
 /// How far along the line through `from` in direction `a` the ray from
 /// `origin` along `dir` comes nearest it; `None` if the ray runs along the
 /// line or meets it implausibly far off. Both directions are of length one.
+/// How far a touch of the lawn's brush is raised by a drag from `anchor`
+/// to where the cursor's ray now is (from `origin` along `dir`), the camera
+/// looking along `view` with `up` its own up: by the cursor's travel up the
+/// screen, measured in the plane through `anchor` that faces the camera,
+/// and divided by how far up the screen a step straight up goes there.
+///
+/// The user, 2026-11-20: "When the camera is looking straight down,
+/// dragging down raises the land rather than lowering it." The touch was
+/// raised to the point of its upright line nearest the cursor's ray, which
+/// has the dot follow the cursor where the camera looks across the ground.
+/// Looking down, the upright line is seen end on: what is seen of it, in
+/// perspective, runs out from the middle of the view, so below the middle
+/// a drag down the screen went up it. Measured up the screen, a drag down
+/// lowers the ground in every view. Where an upright step is foreshortened
+/// to under half its length (a view more than 60 degrees below level), the
+/// travel is divided by a half and no less: the step goes as far as the
+/// hand does, or twice as far, and the ground is never flung by the small
+/// movements of a nearly end-on line, which the line's own nearest point
+/// was.
+///
+/// In a view across the ground this is the line's nearest point, as the
+/// dot followed it before, to within the perspective across the dot's
+/// height; there the dot still sits under the cursor.
+fn raised_by(anchor: DVec3, origin: DVec3, dir: DVec3, view: DVec3, up: DVec3) -> Option<f64> {
+    let facing = view.normalize_or_zero();
+    // (the camera's up, square to the way it looks: its screen's upward)
+    let screen_up = (up - facing * up.dot(facing)).normalize_or_zero();
+    let across = dir.dot(facing);
+    if screen_up == DVec3::ZERO || across.abs() < 1e-9 {
+        return None;
+    }
+    let t = (anchor - origin).dot(facing) / across;
+    // (behind the eye, or as far off as a drag in a plane is never flung)
+    if t <= 0.0 || t > 4.0 * (anchor - origin).length().max(15.0) {
+        return None;
+    }
+    let travel = (origin + dir * t - anchor).dot(screen_up);
+    Some(travel / DVec3::Z.dot(screen_up).max(LEAST_UPRIGHT))
+}
+
+/// The least an upright step is taken to go up the screen, for every step
+/// of its own length: see [`raised_by`].
+const LEAST_UPRIGHT: f64 = 0.5;
+
 fn along_line(from: DVec3, a: DVec3, origin: DVec3, dir: DVec3) -> Option<f64> {
     // the nearest points of two lines: https://en.wikipedia.org/wiki/Skew_lines#Nearest_points
     let (w, b) = (from - origin, a.dot(dir));
@@ -1421,6 +1578,10 @@ impl State {
             auto_best: false,
             brush: Brush { range: 24.0, action: Action::Elevation, sharp: false },
             held_touch: None,
+            touch_anchor: None,
+            camera_up: DVec3::Z,
+            raised: None,
+            climate_note: None,
             touched: None,
             best_note: String::new(),
             search: None,
@@ -1492,6 +1653,8 @@ impl State {
         let wanted = fitted(self.most_cells, &item.spec);
         self.load_spec(item.spec);
         self.paint = item.paint;
+        // (what a texture changed of the form edited before is not this form's to put back)
+        self.raised = None;
         self.place = item.place;
         self.built = item.built;
         self.bounds = item.bounds;
@@ -1854,7 +2017,8 @@ impl State {
         let replaced = before - self.others.len();
         // and those that belong on this ground are set down
         let ground = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())).ok_or("the lawn has no ground")?;
-        let season = crate::paint::palettes("grass").iter().position(|colours| self.paint.mode == crate::paint::Mode::Pattern && self.paint.colours == *colours).unwrap_or(0);
+        // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
+        let season = crate::paint::grass_set_of(self.spec.grass.climate);
         let mut plants = Vec::new();
         self.spec.grass.foliage = density.clamp(0, 100);
         let climate = self.spec.grass.climate;
@@ -2989,21 +3153,150 @@ impl State {
         self.search.is_some()
     }
 
-    /// Put the form back to how it starts out: its dots, and every size and
-    /// choice that shapes it. How it is fitted and coloured is left alone.
+    /// Put the form back to how it starts out: its dots, every size and
+    /// choice that shapes it, its texture (none, as every form that has the
+    /// list starts) and its colours (the form's own, or the plain colour).
+    /// How it is fitted is left alone.
+    ///
+    /// The texture and colours were left as they were (the user,
+    /// 2026-11-20: Reset this form "must also reset the texture and the
+    /// colours"): a glazed arch reset was still glass, and a reset form
+    /// kept a mosaic's colours, so it never looked as a new one does.
     pub fn reset(&mut self) {
         let fresh = Spec::default();
         let s = &mut self.spec;
         (s.radius, s.thick, s.depth, s.stretch, s.plane) = (fresh.radius, fresh.thick, fresh.depth, fresh.stretch, fresh.plane);
         (s.protrude, s.flip, s.symmetric, s.pull_reach) = (fresh.protrude, fresh.flip, fresh.symmetric, fresh.pull_reach);
         (s.mirror, s.turned) = (fresh.mirror, fresh.turned);
+        (s.glass, s.hedge, s.stones, s.mosaic) = (fresh.glass, fresh.hedge, fresh.stones, fresh.mosaic);
+        s.maze.hedge = fresh.maze.hedge;
         self.arch = 0;
         self.segment = (2.0, 6.0);
         self.preset();
+        // (after the form's own start, which gives a plant, a lawn or a maze its colours: the same, for those)
+        self.paint = usual_paint(self.form, &self.full_spec()).unwrap_or_default();
+    }
+
+    /// Give the landscape being edited a climate, as the Climate list does:
+    /// what Randomize plants, its ground's colours (the player's own
+    /// replaced, with a note: see `paint::climate_colours`), and its pond
+    /// frozen in Winter and thawed out of it (the setting, not the colours,
+    /// is what the game is told). One list for all three (the user,
+    /// 2026-11-20), where the colours were a list of their own.
+    pub fn set_climate(&mut self, climate: brickloft_core::grass::land::Climate) {
+        let was = self.spec.grass.climate;
+        if let Some((paint, own)) = crate::paint::climate_colours(&self.paint, was, climate) {
+            self.paint = paint;
+            self.climate_note = own.then(|| (climate, format!("The ground was in colours of your own; it is now in the {} climate's.", climate.title())));
+        }
+        self.spec.grass.climate = climate;
+        self.spec.grass.frozen = climate == brickloft_core::grass::land::Climate::Winter;
+        self.scene += 1;
+    }
+
+    /// The texture the form being edited is built in, as the Texture list
+    /// has it: glass only on a form that is glazed, and hedge only on an
+    /// arch or a maze.
+    pub fn texture(&self) -> Texture {
+        let s = &self.spec;
+        let glazes = matches!(self.form, Menu::Arch | Menu::Cube | Menu::Sphere | Menu::Circle | Menu::Spline);
+        let hedged = (self.form == Menu::Maze && s.maze.hedge) || (self.form == Menu::Arch && s.hedge);
+        match (s.glass, s.stones, s.mosaic) {
+            (Some(_), ..) if glazes => Texture::Glass,
+            _ if hedged => Texture::Hedge,
+            (_, Some(_), _) => Texture::Stones,
+            (_, _, Some(laid)) => Texture::Mosaic(laid.style.min(brickloft_core::pattern::STYLES.len() - 1)),
+            _ => Texture::None,
+        }
+    }
+
+    /// Make the form being edited of the texture `to`, as the Texture list
+    /// does: the form first goes back to how it was before the texture it
+    /// leaves (see [`Raised`]), then takes the new texture as it starts out,
+    /// and its colours become the new texture's (see [`own_paint`]).
+    ///
+    /// The user, 2026-11-20: "Switching from 'Hedge' Texture ... to another
+    /// (different) Texture (including None) fails to revert the differences
+    /// to the form that 'Hedge' makes": an arch made hedge and then brick
+    /// stayed 6 by 6, the least a hedge can be. And the colours: "switching
+    /// from 'Stained Glass' to 'Medallions' doesn't reset the colour palette
+    /// so the medallions get stained glass semi-transparent colours". The
+    /// list kept the colours whenever they were in none of the last
+    /// texture's sets, and a stained arch's are in none of plain glass's.
+    pub fn set_texture(&mut self, to: Texture) {
+        use brickloft_core::tree::{Kind, Tree};
+        let from = self.texture();
+        if from == to {
+            return;
+        }
+        let was = self.full_spec();
+        if let Some(raised) = self.raised.take().filter(|r| r.texture == from) {
+            raised.put_back(&mut self.spec);
+        }
+        let before = (self.spec.thick, self.spec.depth, self.spec.fill, self.spec.tree);
+        let walls = self.form == Menu::Maze;
+        let form = self.form;
+        let s = &mut self.spec;
+        // (cobbles start uneven: all alike, they are a grid of squares)
+        let mosaic = |style: usize, stagger: i32| brickloft_core::pattern::Mosaic { style, size: 2, bevel: false, border: 0, seed: 1, mortar: true, sunk: false, stagger, upright: false, uneven: if brickloft_core::pattern::STYLES[style].name == "cobblestone" { [60, 60] } else { [0; 2] } };
+        // (a hedge is grown as the Plant form's hedge starts out, not as whatever plant the form last was)
+        let hedge_plant = Tree { seed: s.tree.seed, ..Tree::of(Kind::Hedge) };
+        if walls {
+            // a maze's walls: hedge or not, and a pattern or none (its bricks staggered by half, as a wall's are)
+            s.maze.hedge = to == Texture::Hedge;
+            s.stones = None;
+            s.mosaic = if let Texture::Mosaic(style) = to { Some(mosaic(style, 50)) } else { None };
+            // (a hedge is thicker than a wall need be, and no thinner than a hedge can be)
+            if s.maze.hedge {
+                s.thick = s.thick.max(brickloft_core::maze::USUAL_HEDGE);
+                s.tree = hedge_plant;
+            }
+        } else {
+            // An arch built as hedge: no thinner or less deep than a hedge
+            // can be. (The solid is thickened to that when it is built in
+            // any case; the sliders are moved so that they say what is
+            // built.)
+            s.hedge = to == Texture::Hedge;
+            if s.hedge {
+                let (thick, deep) = brickloft_core::spec::hedge_size(s);
+                (s.thick, s.depth) = (thick, deep as i32);
+                s.tree = hedge_plant;
+            }
+            // Glass, as it starts out. Its frame is the form's wall and its
+            // panes a sheet at the middle of it, so a wall no thicker than
+            // the pane leaves the frame flush with the glass: the slider is
+            // moved up to the least that stands the frame proud on both
+            // faces (4 on a sphere or an arch, whose panes are 2 thick; 3
+            // on a box's, which are 1; and a circle's depth to 3, its pane
+            // being 1 of them, which is also the least a round window is
+            // built at).
+            s.glass = (to == Texture::Glass).then_some(brickloft_core::glass::Glass::USUAL);
+            if s.glass.is_some() {
+                match form {
+                    Menu::Cube => s.thick = s.thick.max(3.0),
+                    Menu::Circle => s.depth = s.depth.max(brickloft_core::glass::LEAST_WINDOW),
+                    _ => s.thick = s.thick.max(4.0),
+                }
+            }
+            s.stones = (to == Texture::Stones).then_some(brickloft_core::pattern::Stones { size: 10.0, gap: 1.5, uneven: 0.5, seed: 1 });
+            s.mosaic = if let Texture::Mosaic(style) = to { Some(mosaic(style, -1)) } else { None };
+        }
+        // (glass's own fallbacks, such as a ring's Fill ticked, made now, so that what they change is put back with the rest when the glass is left)
+        if to == Texture::Glass {
+            self.settle_orders();
+        }
+        let s = &self.spec;
+        let raised = Raised { thick: changed_from(before.0, s.thick), depth: changed_from(before.1, s.depth), fill: changed_from(before.2, s.fill), tree: changed_from(before.3, s.tree), ..Raised::new(to) };
+        self.raised = (!raised.nothing()).then_some(raised);
+        // A texture comes in its own colours, alpha and all: see `own_paint`.
+        if let Some(paint) = own_paint(Some(&was), &self.full_spec(), &self.paint) {
+            self.paint = paint;
+        }
     }
 
     /// Start the chosen form from a sensible example of itself.
     pub fn preset(&mut self) {
+        self.raised = None;
         self.preset_settings();
         let (points, weights) = usual_points(self.form, half_height(self.form, &self.spec));
         (self.spec.points, self.spec.weights) = (points, weights);
@@ -3740,17 +4033,20 @@ impl State {
     /// is built, before it is.
     pub fn settle_orders(&mut self) {
         let mut full = self.full_spec();
-        let glass = full.glass;
+        let (glass, fill) = (full.glass, full.fill);
         if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
             self.spec.pillar = full.pillar;
             self.spec.furniture = full.furniture;
             self.spec.glass = full.glass;
+            // (a glazed ring's Fill, ticked: see `brickloft_core::glass::settle`)
+            self.spec.fill = full.fill;
+            // (the column, and a tube's plinth and impost, which it has none of: see `brickloft_core::spec::legs::settle`; not the ground, which the editor keeps)
             if let (Some(legs), Some(settled)) = (&mut self.spec.legs, full.legs) {
-                legs.column = settled.column;
+                (legs.column, legs.impost, legs.plinth) = (settled.column, settled.impost, settled.plinth);
             }
             let (width, order) = self.order_and_width();
             // (a note of glass's is kept with what it was said for: see `glass_note`)
-            let glassy = (full.glass != glass).then(|| self.glass_key());
+            let glassy = (full.glass != glass || full.fill != fill).then(|| self.glass_key());
             // Its glass taken off (a spline that cannot be glazed), the form
             // goes back to the plain colour, as one whose texture is taken
             // off in the panel does, unless the colours are the player's own.
@@ -4456,10 +4752,11 @@ impl State {
         // Everything else is done within the form's grid: the cursor's ray
         // is taken into the grid first, and then moves the form, or a dot
         // of it, as it would on a level one.
-        let (origin, dir, view) = if !on_own_grid(&self.spec) {
-            (origin, dir, view)
+        let up = self.camera_up;
+        let (origin, dir, view, up) = if !on_own_grid(&self.spec) {
+            (origin, dir, view, up)
         } else {
-            (into_grid(&self.spec, origin), turned_way(self.spec.grid, dir, true), turned_way(self.spec.grid, view, true))
+            (into_grid(&self.spec, origin), turned_way(self.spec.grid, dir, true), turned_way(self.spec.grid, view, true), turned_way(self.spec.grid, up, true))
         };
         let before = place(self);
         // A form that has been turned is dragged as it was before the turn:
@@ -4467,13 +4764,13 @@ impl State {
         // form as fitted. Not a move of the whole form, which is the same
         // whichever way it faces.
         let turn = brickloft_core::spec::Turn::of(&self.spec.snapped());
-        let (origin, dir, view) = if turn.is_none() || matches!(handle, Handle::Move | Handle::Bricks | Handle::Face(_)) {
-            (origin, dir, view)
+        let (origin, dir, view, up) = if turn.is_none() || matches!(handle, Handle::Move | Handle::Bricks | Handle::Face(_)) {
+            (origin, dir, view, up)
         } else {
             let standing = self.standing();
-            (turn.back(origin - standing) + standing, turn.back_way(dir), turn.back_way(view))
+            (turn.back(origin - standing) + standing, turn.back_way(dir), turn.back_way(view), turn.back_way(up))
         };
-        self.drag_alone(handle, origin, dir, view);
+        self.drag_alone(handle, origin, dir, view, up);
         // The dots near the one dragged go with it, by less the further off
         // they are, and by `follow` of its own movement at most: a run of
         // points is then moved as a shape, not one point at a time out of a
@@ -4499,7 +4796,7 @@ impl State {
     }
 
     /// [`State::drag`], for the one dot alone.
-    fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+    fn drag_alone(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3, up: DVec3) {
         // (a side of a placed brick, along its axis, as a cube's side is)
         if let Handle::Face(side) = handle {
             self.resize_brick(side, origin, dir);
@@ -4531,17 +4828,24 @@ impl State {
                 }
                 return;
             }
-            let Some(up) = along_line(from + self.standing(), DVec3::Z, origin, dir) else { return };
-            // A touch of Elevation just made is held where the grass was
-            // clicked, not by its dot, which stands at its foot: it goes
-            // up or down by as far as the cursor has from the click. Taken
-            // from the dot, the first movement of the mouse would have
-            // raised the ground by the height of the grass clicked on,
-            // before the hand had gone either way. A dot taken hold of is
-            // where the cursor is, and is followed as it always was.
-            let grip = self.held_touch.filter(|(held, _)| *held == i).map_or(0.0, |(_, above)| above);
+            // Where the drag is measured from, kept from its start: a touch
+            // of Elevation just made, where the grass was clicked, at 0 (and
+            // not its dot, which stands at its foot: taken from the dot, the
+            // first movement of the mouse would have raised the ground by
+            // the height of the grass clicked on, before the hand had gone
+            // either way); a dot taken hold of, where it is, at its height.
+            let anchor = match self.touch_anchor.filter(|(held, ..)| *held == i) {
+                Some((_, at, amount)) => (at, amount),
+                None => {
+                    let grip = self.held_touch.filter(|(held, _)| *held == i).map(|(_, above)| (from + self.standing() + DVec3::Z * above, 0.0));
+                    let held = grip.unwrap_or((from + self.standing() + DVec3::Z * by.z, by.z));
+                    self.touch_anchor = Some((i, held.0, held.1));
+                    held
+                }
+            };
+            let Some(raised) = raised_by(anchor.0, origin, dir, view, up) else { return };
             let floor = from.z.floor() - from.z;
-            let amount = snap(up - grip).clamp(-self.handle_limit(), self.handle_limit());
+            let amount = snap(anchor.1 + raised).clamp(-self.handle_limit(), self.handle_limit());
             self.spec.pulls[i].1.z = if Brush::flattens(by) { amount.max(floor.min(0.0)).max(0.0) } else { amount };
             return;
         }
@@ -4749,6 +5053,7 @@ impl State {
         // (A flattening touch is dragged by its dot, as it always was: it
         // starts on the ground, where its dot is.)
         self.held_touch = (self.brush.action == Action::Elevation).then_some((self.spec.pulls.len() - 1, clicked.z - on.z));
+        self.touch_anchor = None;
         // The brush stays the brush: the panel's sliders set what the next
         // touch will be, and change no touch already made. A touch just
         // made, or one dragged, used to become the one the sliders changed,
@@ -5173,6 +5478,208 @@ mod tests {
         assert!(state.spec.pulls.is_empty());
     }
 
+    /// The user, 2026-11-20: "Switching from 'Stained Glass' to
+    /// 'Medallions' doesn't reset the colour palette so the medallions get
+    /// stained glass semi-transparent colours. Same happens when switching
+    /// to hedge." A texture comes in its own colours, alpha and all; and
+    /// glass left for none keeps colours of the player's own, made solid.
+    #[test]
+    fn a_texture_chosen_comes_in_its_own_colours_and_leaving_glass_leaves_no_glass() {
+        use brickloft_core::glass::{Glass, Kind};
+        let medallions = brickloft_core::pattern::STYLES.iter().position(|s| s.name == "medallions").unwrap();
+        let stained = |state: &mut State| {
+            state.set_texture(Texture::Glass);
+            state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::USUAL });
+            state.paint.colours = crate::paint::palette("stained glass");
+        };
+        let solid = |state: &State| state.paint.colours.iter().all(|c| c[3] == 255);
+        for (to, name) in [(Texture::Mosaic(medallions), "medallions"), (Texture::Hedge, "hedge")] {
+            let mut state = State::new();
+            state.form = Menu::Arch;
+            state.preset();
+            stained(&mut state);
+            state.set_texture(to);
+            assert_eq!(state.paint.colours, crate::paint::palette(name), "stained glass to {name}");
+            assert!(solid(&state), "{name}");
+            // and in colours of the player's own, see-through ones among them: still the new texture's
+            stained(&mut state);
+            state.paint.colours[1] = [10, 200, 30, 90];
+            state.set_texture(to);
+            assert_eq!(state.paint.colours, crate::paint::palette(name), "the player's own glass colours to {name}");
+        }
+        // glass's own set, to none: the plain colour
+        let mut state = State::new();
+        state.form = Menu::Circle;
+        state.preset();
+        stained(&mut state);
+        state.set_texture(Texture::None);
+        assert_eq!(state.paint, Paint::default());
+        // the player's own, to none: kept, and solid
+        stained(&mut state);
+        state.paint.colours[1] = [10, 200, 30, 90];
+        state.set_texture(Texture::None);
+        assert_eq!(state.paint.colours[1], [10, 200, 30, 255]);
+        assert!(solid(&state) && state.spec.glass.is_none());
+    }
+
+    /// The user, 2026-11-20: switching from Hedge to another texture "fails
+    /// to revert the differences to the form that 'Hedge' makes". What a
+    /// texture raised is put back when it is left, but a value the player
+    /// changed since is theirs; and glass's own raise is put back as well,
+    /// before the next texture makes its own.
+    #[test]
+    fn leaving_hedge_or_glass_puts_back_what_choosing_it_changed() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        let (thick, depth, tree) = (state.spec.thick, state.spec.depth, state.spec.tree);
+        assert!(thick < brickloft_core::maze::LEAST_HEDGE && (depth as f64) < brickloft_core::maze::LEAST_HEDGE, "the arch starts thinner than a hedge, or this tests nothing");
+        state.set_texture(Texture::Hedge);
+        assert!(state.spec.thick > thick && state.spec.depth > depth && state.spec.tree.kind == brickloft_core::tree::Kind::Hedge);
+        state.set_texture(Texture::None);
+        assert_eq!((state.spec.thick, state.spec.depth, state.spec.tree), (thick, depth, tree), "hedge to none");
+        // hedge to glass: the hedge's sizes put back first, then glass's own raise of Thickness alone
+        state.set_texture(Texture::Hedge);
+        state.set_texture(Texture::Glass);
+        assert_eq!((state.spec.thick, state.spec.depth), (4.0_f64.max(thick), depth), "hedge to glass");
+        state.set_texture(Texture::Mosaic(0));
+        assert_eq!((state.spec.thick, state.spec.depth), (thick, depth), "glass to a mosaic");
+        // a size the player changed while it was hedge is theirs
+        state.set_texture(Texture::Hedge);
+        state.spec.depth = 20;
+        state.set_texture(Texture::Stones);
+        assert_eq!((state.spec.thick, state.spec.depth), (thick, 20));
+        // a maze's hedge walls the same
+        let mut maze = State::new();
+        maze.form = Menu::Maze;
+        maze.preset();
+        let (thick, tree) = (maze.spec.thick, maze.spec.tree);
+        maze.set_texture(Texture::Hedge);
+        assert!(maze.spec.maze.hedge && maze.spec.thick > thick);
+        maze.set_texture(Texture::Mosaic(3));
+        assert_eq!((maze.spec.thick, maze.spec.tree, maze.spec.maze.hedge), (thick, tree, false));
+        // and what was raised on one form is not put back on another
+        state.set_texture(Texture::Hedge);
+        state.form = Menu::Circle;
+        state.preset();
+        assert_eq!(state.raised, None);
+    }
+
+    /// Glass chosen on a ring, which takes none, ticks its Fill and says so
+    /// (the user's rule for a fallback: say it, and set the control to what
+    /// is built); the glass left, the ring is a ring again. And Fill
+    /// unticked on a glazed circle is ticked again, with the same note.
+    #[test]
+    fn glass_on_a_ring_ticks_fill_says_why_and_leaving_it_unticks_it() {
+        let mut state = State::new();
+        state.form = Menu::Circle;
+        state.preset();
+        assert!(!state.spec.fill, "the circle starts as a ring, or this tests nothing");
+        state.set_texture(Texture::Glass);
+        assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("ring")), "{:?}", state.glass_note());
+        state.set_texture(Texture::None);
+        assert!(!state.spec.fill && state.spec.glass.is_none());
+        state.set_texture(Texture::Glass);
+        state.spec.fill = false;
+        state.refresh(|| 0.0);
+        assert!(state.spec.fill && state.glass_note().is_some_and(|why| why.contains("Fill is ticked")), "{:?}", state.glass_note());
+    }
+
+    /// One Climate list (the user, 2026-11-20: "there should just be one
+    /// climate dropdown"): a climate sets the ground's colours and what
+    /// Randomize plants; Autumn and Winter plant the temperate kinds, in
+    /// their season's colours where a kind has them, Winter under a frozen
+    /// pond and with no flowers; Tropical never plants a sunflower or a
+    /// cherry; colours of the player's own are replaced, with a note; and a
+    /// lawn saved with a climate and a set of colours opens as one climate.
+    #[test]
+    fn one_climate_list_sets_the_ground_and_the_plants() {
+        use brickloft_core::grass::land::Climate;
+        use brickloft_core::tree::Kind;
+        let sets = crate::paint::palettes("grass");
+        let lawn = || {
+            let mut state = State::new();
+            state.form = Menu::Landscape;
+            state.preset();
+            state.refresh(|| 0.0);
+            state
+        };
+        let temperate = [Kind::Birch, Kind::Cherry, Kind::Oak, Kind::Beech, Kind::Pine, Kind::ScotsPine, Kind::Willow, Kind::Boxwood, Kind::Hydrangea, Kind::Tulip, Kind::Daffodil, Kind::Daisy, Kind::Peony, Kind::Sunflower, Kind::Petunia, Kind::Bed, Kind::FlyAgaric, Kind::Porcini, Kind::Chanterelle, Kind::Bracket];
+        for (climate, set) in [(Climate::Autumn, 3), (Climate::Winter, 4), (Climate::Tropical, 7)] {
+            let mut state = lawn();
+            state.set_climate(climate);
+            assert_eq!((state.paint.colours.clone(), state.spec.grass.frozen), (sets[set].clone(), climate == Climate::Winter), "{climate:?}");
+            assert!(state.climate_note.is_none(), "{climate:?}: the lawn's own colours are no colours of the player's");
+            let made = state.randomize_lawn(2, 100).unwrap();
+            let kinds: Vec<Kind> = made.plants.iter().map(|p| p.0).collect();
+            assert!(!kinds.is_empty(), "{climate:?}: nothing planted");
+            if climate == Climate::Tropical {
+                assert!(!kinds.iter().any(|k| matches!(k, Kind::Sunflower | Kind::Cherry)), "{climate:?}: {kinds:?}");
+                continue;
+            }
+            let grows = |k: &Kind| temperate.contains(k);
+            assert!(kinds.iter().all(grows), "{climate:?}: {kinds:?}");
+            // (a beech or a birch in its autumn set; a pine under snow)
+            let mut seen = 0;
+            for item in state.others.iter().filter(|o| o.spec.form == Form::Tree) {
+                let sets_of = crate::paint::palettes(brickloft_core::tree::KINDS[item.spec.tree.kind as usize].1);
+                // (as `plant_form` chooses a season's set, for the kinds that have one)
+                let seasonal: &[usize] = match (climate, item.spec.tree.kind) {
+                    (Climate::Autumn, Kind::Beech | Kind::Birch) => &[1],
+                    (Climate::Autumn, Kind::Oak) => &[1, 2],
+                    (Climate::Autumn, Kind::Willow) => &[2],
+                    (Climate::Autumn, Kind::Cherry) => &[5],
+                    (Climate::Winter, Kind::Pine | Kind::ScotsPine) => &[1],
+                    (Climate::Winter, Kind::Cherry | Kind::Hydrangea) => &[2],
+                    _ => &[],
+                };
+                if !seasonal.is_empty() {
+                    assert!(seasonal.iter().any(|set| item.paint.colours == sets_of[*set]), "{climate:?}: a {:?} out of season", item.spec.tree.kind);
+                    seen += 1;
+                }
+            }
+            assert!(seen > 0, "{climate:?}: no tree of a season's colours was planted, or this tests nothing");
+            if climate == Climate::Winter {
+                assert!(!kinds.iter().any(|k| k.plant().category == brickloft_core::tree::Category::Flower), "flowers under snow: {kinds:?}");
+            }
+        }
+        // the player's own colours, replaced with a note
+        let mut state = lawn();
+        state.paint.colours[1] = [1, 2, 3, 255];
+        state.set_climate(Climate::Desert);
+        assert_eq!(state.paint.colours, sets[6]);
+        assert!(state.climate_note.as_ref().is_some_and(|(c, note)| *c == Climate::Desert && note.contains("own")));
+        // a lawn saved with its colours in the Winter set and its climate temperate opens as Winter, frozen; one in colours of its own keeps its climate
+        let mut saved = lawn().full_spec();
+        saved.grass.climate = Climate::Temperate;
+        let winter = Paint { mode: crate::paint::Mode::Pattern, colours: sets[4].clone(), ..Paint::default() };
+        let mut own = winter.clone();
+        own.colours[0] = [9, 9, 9, 255];
+        let desert = Spec { grass: brickloft_core::grass::Grass { climate: Climate::Desert, ..saved.grass }, ..saved.clone() };
+        let text = crate::store::describe(&[(saved, winter, [0; 3]), (desert, own, [0; 3])]);
+        let read = crate::store::forms_in(&text).unwrap();
+        assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen), (Climate::Winter, true));
+        assert_eq!(read[1].0.grass.climate, Climate::Desert);
+        // and an old colour set's name is a climate's word
+        let old = brickloft_core::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50,0,100,100,1,lawn").unwrap();
+        assert_eq!(old.grass.climate, Climate::Temperate);
+    }
+
+    /// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly
+    /// wider"). Its rounded edge runs inside the four dots it starts with,
+    /// so with the dots 144 by 96 apart it was 131 by 87; the dots are
+    /// spread so that what is built is the size.
+    #[test]
+    fn a_new_landscape_is_about_144_by_96() {
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        state.refresh(|| 0.0);
+        let (lo, hi) = state.bounds.expect("a lawn with no bricks");
+        let size = [hi[0] - lo[0], hi[1] - lo[1]];
+        assert!((size[0] - 144).abs() <= 2 && (size[1] - 96).abs() <= 2, "{size:?}");
+    }
+
     #[test]
     fn reset_puts_back_the_sizes_and_choices_as_well_as_the_dots() {
         let mut state = State::new();
@@ -5195,6 +5702,20 @@ mod tests {
         assert_eq!(state.spec.points, dots);
         // and leaves how it is fitted alone
         assert_eq!((state.spec.simplify, state.spec.budget), fit);
+        // The texture and the colours too (the user, 2026-11-20): to none,
+        // and to the form's own colours, the plain colour for an arch, a
+        // maze's plain walls' for a maze.
+        for (form, to) in [(Menu::Arch, Texture::Glass), (Menu::Arch, Texture::Hedge), (Menu::Cube, Texture::Mosaic(1)), (Menu::Sphere, Texture::Glass), (Menu::Maze, Texture::Hedge)] {
+            let mut state = State::new();
+            state.form = form;
+            state.preset();
+            let fresh = state.paint.clone();
+            state.set_texture(to);
+            assert_ne!(state.paint, fresh, "{form:?} with {to:?} is in its starting colours, or this tests nothing");
+            state.reset();
+            assert_eq!(state.texture(), Texture::None, "{form:?} with {to:?}");
+            assert_eq!(state.paint, fresh, "{form:?} with {to:?}");
+        }
     }
 
     #[test]
@@ -5410,6 +5931,7 @@ mod tests {
         assert_eq!(state.spec.pulls[0].1, DVec3::new(20.0, 0.0, 6.0));
         // (the button let go: taken hold of again, the touch is dragged by its dot)
         state.held_touch = None;
+        state.touch_anchor = None;
         // A sharp edge is the brush's, for touches still to be made: ticked, the touch already made is as it was, and the next has it (32 in its middle number, and 48 if it flattens).
         {
             let mut sharp = State::new();
@@ -5446,6 +5968,7 @@ mod tests {
         let hollow = state.add_pull(clicked).unwrap();
         drag_from_click(&mut state, hollow, clicked, -4.0);
         state.held_touch = None;
+        state.touch_anchor = None;
         assert_eq!(state.spec.pulls[1].1, DVec3::new(10.0, 0.0, -4.0));
         state.brush.action = Action::Flatten;
         let flank = brickloft_core::spec::grass_ground(&state.spec, DVec3::new(2.0, 4.0, 0.5));
@@ -5465,6 +5988,7 @@ mod tests {
         }
         state.lift = false;
         state.held_touch = None;
+        state.touch_anchor = None;
         let stroke = &state.spec.pulls[had - 1..];
         assert!(stroke.len() >= 13 && stroke.len() <= 17, "{} touches in a stroke of 60", stroke.len());
         assert!(stroke.iter().all(|t| t.1 == DVec3::new(10.0, 0.0, 3.0)) && stroke.windows(2).all(|w| (w[1].0.x - w[0].0.x - 4.0).abs() <= 1.0 && w[1].0.y == w[0].0.y), "{stroke:?}");
@@ -5489,6 +6013,46 @@ mod tests {
     /// clicked (`clicked`, a place in the view), by `by`, while the button
     /// is still down: seen from the side, the cursor's ray level with
     /// where it is to be.
+    /// The user, 2026-11-20: "When the camera is looking straight down,
+    /// dragging down raises the land rather than lowering it." A touch of
+    /// the brush made below the middle of a view straight down, and dragged
+    /// down the screen, lowers the ground, and up raises it; and the same
+    /// in a view at a slant, where the dot still follows the cursor. Each
+    /// drag is the cursor's ray from the eye through a place on the screen,
+    /// the screen's up being the camera's.
+    #[test]
+    fn a_touch_dragged_down_the_screen_lowers_the_ground_in_every_view() {
+        // (the eye, which way it looks and its up; the touch; how far down the screen; the height it should come to, if exact)
+        let straight_down = (DVec3::new(10.5, 40.5, 120.0), -DVec3::Z, DVec3::Y);
+        let slant = DVec3::new(-1.0, 0.0, -1.0).normalize();
+        let tilted = (DVec3::new(70.5, 3.5, 70.0), slant, DVec3::new(-1.0, 0.0, 1.0).normalize());
+        for (name, (eye, view, up), exact) in [("straight down", straight_down, false), ("at a slant", tilted, true)] {
+            for down in [8.0, -8.0] {
+                let mut state = State::new();
+                state.form = Menu::Landscape;
+                state.preset();
+                state.refresh(|| 0.0);
+                state.brush = Brush { range: 20.0, action: Action::Elevation, sharp: false };
+                state.camera_up = up;
+                // (below the middle of the straight-down view: where the touch's own upright line runs down the screen)
+                let clicked = DVec3::new(10.5, 3.5, 2.0) + state.standing();
+                let handle = state.add_pull(clicked).unwrap();
+                // the cursor moved down the screen: its ray through a place that far down from the click, in the plane facing the eye
+                let to = clicked - (up - view * up.dot(view)).normalize() * down;
+                for k in 1..=4 {
+                    let at = clicked.lerp(to, k as f64 / 4.0);
+                    state.drag(handle, eye, (at - eye).normalize(), view);
+                }
+                let height = state.spec.pulls[0].1.z;
+                assert!(height * down < 0.0, "{name}: dragged {down} down the screen, the touch went to {height}");
+                if exact {
+                    // (at 45 degrees an upright step goes up the screen by 0.71 of itself, so the touch follows the cursor at 1.41 of its travel)
+                    assert!((height + down * std::f64::consts::SQRT_2).abs() <= 1.0, "{name}: {height}");
+                }
+            }
+        }
+    }
+
     fn drag_from_click(state: &mut State, handle: Handle, clicked: DVec3, by: f64) {
         let to = clicked + DVec3::Z * by;
         let eye = DVec3::new(to.x, to.y - 300.0, to.z);
@@ -5536,6 +6100,7 @@ mod tests {
         assert_eq!(lowered.pulls, vec![(DVec3::new(11.0, 4.0, 0.5), DVec3::new(14.0, 0.0, -5.0))]);
         // let go, and taken hold of again by its dot, it follows the dot
         state.held_touch = None;
+        state.touch_anchor = None;
         let dot = state.handles().iter().find(|h| h.0 == handle).unwrap().1;
         let eye = DVec3::new(dot.x, dot.y - 300.0, dot.z - 2.0);
         state.drag(handle, eye, DVec3::Y, DVec3::Y);
@@ -5614,7 +6179,7 @@ mod tests {
         // x = the dot's own is seen edge on. The cursor a hair to the side of
         // the dot met that plane 117 cells beyond it.
         let origin = at + DVec3::new(1.0, -50.0, 0.0);
-        state.drag_alone(Handle::Point(0), origin, DVec3::new(-0.006, 1.0, 0.1).normalize(), DVec3::Y);
+        state.drag_alone(Handle::Point(0), origin, DVec3::new(-0.006, 1.0, 0.1).normalize(), DVec3::Y, DVec3::Z);
         let moved = state.spec.points[0] - before;
         assert_eq!(moved.x, 0.0, "the dot left its plane");
         assert!(moved.y.abs() <= 1.0 && (moved.z - 5.0).abs() <= 1.0, "the dot moved by {moved:?}");
@@ -6436,19 +7001,21 @@ mod tests {
         state.preset();
         assert!(state.refresh(|| 0.0) && state.problem.is_none());
         let (lo, hi) = state.bounds.unwrap();
-        // (Its dots 144 by 96 apart. Rounded, as a new lawn starts since
+        // (Its dots 158 by 106 apart, a tenth past the 144 by 96 it is to be
+        // (the user, 2026-11-20). Rounded, as a new lawn starts since
         // 2026-11-19, the edge comes in from them, most at the corners and
-        // 4 at the middles of its sides, see `brickloft_core::spec::rounded`.
-        // Square, it is 144 by 96 from its outline to its outline, which runs
-        // through the middles of cells: one cell more each way of bricks.)
-        assert!((125..=135).contains(&(hi[0] - lo[0])) && (83..=91).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
+        // 4 at the middles of its sides, see `brickloft_core::spec::rounded`:
+        // about 144 by 96. Square, it is 158 by 106 from its outline to its
+        // outline, which runs through the middles of cells: one cell more
+        // each way of bricks.)
+        assert!((140..=148).contains(&(hi[0] - lo[0])) && (92..=100).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
         let mut square = State::new();
         square.form = Menu::Landscape;
         square.preset();
         square.spec.grass.curvy = 0;
         assert!(square.refresh(|| 0.0) && square.problem.is_none());
         let (lo, hi) = square.bounds.unwrap();
-        assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (145, 97), "a new lawn made square from {lo:?} to {hi:?}");
+        assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (159, 107), "a new lawn made square from {lo:?} to {hi:?}");
         // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
         let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
         // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)

@@ -193,6 +193,11 @@ does one on a grid tilted off level; for either the tick is greyed, with
 a line saying why. A form moved under an arch on legs, or taken away,
 moves the floor, and the arch's legs follow it.
 
+An arch built as a round tube stands on its tube carried straight down to
+the floor from each foot, joined to the curve with no seam. It has no
+plinth, impost or column: a line says so in their place, and any asked
+for over MCP or in a save are set to none with that note.
+
 A plain pier is the arch's own band run on straight down, so the arch's
 pattern runs down it with no seam. Under it:
 
@@ -200,7 +205,14 @@ pattern runs down it with no seam. Under it:
 |---|---|
 | **Impost** | A ledge round each pier where the arch springs, a quarter of the arch's thickness tall. |
 | **Plinth**, **Plinth height** | A block under each pier, wider than it on every side by a sixth of the arch's thickness, from 2 microbricks tall. It takes the arch's pattern on its sides. |
-| **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; a cushion column 8, and Ionic, Corinthian and clustered 12. An order the arch is too thin for is greyed in the list; and an arch made thinner than its column needs has its column set to the order it is built as (none, a plain pier, under 6), with a line saying why until the width or the column is changed again. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. |
+| **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; a cushion column 8, and Ionic, Corinthian and clustered 12. An order the arch is too thin for is greyed in the list; and an arch made thinner than its column needs has its column set to the order it is built as (none, a plain pier, under 6), with a line saying why until the width or the column is changed again. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. An open arch and a window (a filled arch with Glass) stand on columns. A filled arch of brick, a wall, stands on its band carried down to the floor, and a hedge on hedge: for either a line says why in the list's place, and a column left on one (a window whose glass is taken off) is set to none with a note. |
+
+A window on columns has its head cut level at the springing, sitting on
+the imposts or the capitals, and is glazed down to its sill between the
+columns' inner faces (their widest part), stepped in round the plinths
+and imposts. Its posts and rails, or its stained picture, fill that
+space. Frame fills the cells between each round shaft and the opening's
+straight side, so no glass meets a curved column.
 
 Where the arch leaves its foot at a slant, a triangular or conic arch,
 the band's end is squared off above the leg, so that the pier's outer
@@ -232,7 +244,8 @@ Glazed, it is an arched window (see [Glass](#glass)).
   and each size half a microbrick and a whole one either way, and keeps
   whatever fits closest, with a progress bar in the top right. **Do that after every drag** does it automatically.
 - **Reset this form** puts its dots, sizes, stretch, flips and mirrors back
-  to how the form starts.
+  to how the form starts, takes its texture off and gives it the colours
+  it starts in.
 
 ### Added points
 
@@ -804,7 +817,7 @@ section 7.14.
 | a sphere, a dome or a segment | a geodesic dome, its windows of 3, 5, 6 or 8 corners: triangles, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a hollow glass box, whether **Solid** is ticked or not. Each of its six faces is a window grid of its own, with a frame round its edge, bars across it and panes set into the wall, and the inside is empty. **Solid floor** makes the bottom face frame to stand on. A box too thin to hold two walls with a gap between them is one window through its shortest length. |
-| a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built |
+| a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built. A ring takes no glass: Glass on an unfilled circle ticks **Fill**, and unticking Fill on a glazed circle ticks it again, each with a line saying why (take the glass off first for a ring). |
 | a spline lying flat in one plane | its band a greenhouse along the spline, as an arch's is, or a curved glass wall where it stands upright; filled, a window of its outline: a rim, with posts and rails across the opening, at least 3 deep with its pane at the middle. A spline whose points do not lie in one plane, or a round tube, cannot be glazed: its glass is taken off, its Texture set to none, and the panel says why. |
 | an arch on legs | a greenhouse with upright walls: the piers are the arch's band run on down, glazed as it is, so the purlins run on down them as the walls' rails, with a sill of frame on the ground, and the ribs become the walls' posts. On columns, the columns, plinths and imposts are frame, and only the roof is glass: a column cannot hold a pane. |
 | a filled arch | an arched window, at least 3 deep with its pane set into the middle: the arch's band is its frame, a sill runs along the bottom, posts and rails bar the opening below the springing, and the head is barred as a cathedral window's where it is at least two fifths as tall as the window is wide (the posts run on up, and a band of tracery follows the arch), or as a round window's where it is flatter (spokes and rings about the middle of the springing line). On legs, the window reaches the floor. Which head gets which is a proposal awaiting the user. |
@@ -861,7 +874,23 @@ is the space between two rails.
 | **Post width** | how wide each upright bar is, 1 to 4 microbricks: a box's posts, an arch's ribs, a dome's bars, a circle's spokes |
 | **Rail width** | how wide each bar across is, 1 to 4: a box's rails, an arch's purlins, a dome's rim, a circle's rings and rim |
 | **Corners per window** | the most corners a dome's windows have: 3 (triangles), 5 (pentagons), 6 (hexagons with twelve pentagons) or 8 (octagons with squares). The slider steps through these four alone. A smaller dome has fewer, and the panel says how many are used. |
-| **Frame** | **Blocks**, the form's own microbricks; or **Poles**, poles on grids of their own at the bars' angles, which is designed and not built yet, and is laid as blocks |
+>>>
+@@@ docs/features.md
+<<<
+a second. A filled arch, an arch or a circle built as a round tube, and a
+cube with points added to it are built plain.
+===
+a second. An arch or a circle built as a round tube, and a cube with
+points added to it are built plain. The frame is blocks of the form's own
+microbricks. Poles, on grids of their own at the bars' angles, are
+designed and not built yet, so there is no Frame list; a save or MCP
+asking for poles is set to blocks, with a note saying why.
+
+Choosing Glass, or Hedge, moves Thickness and Depth up to what the
+texture needs (and Glass ticks a ring's Fill). Choosing another texture,
+or none, puts each back as it was, unless you changed it since. Every
+texture comes in its own colours, alpha and all; leaving Glass for none
+keeps colours of your own but makes them solid.
 | **Solid floor** | on a glass box, makes the bottom face solid frame to stand on, as a greenhouse stands on solid ground. Unticked, the usual, all six faces are glass. A box glazed as one window has no floor, and the tick is greyed. |
 
 A bar that runs at an angle to the grid (a dome's bars, an arch's
@@ -1280,8 +1309,9 @@ the lattice always shows through.
 brush shapes, with water, reeds, cliffs and falls. Until 2026-11-18 it was
 the Plant form's grass; it became a form of its own, with settings of its
 own, and a save from before then is refused. It is the area inside its
-yellow dots, four to begin with, 144 by 96 microbricks, so that a hill
-raised in its middle keeps its height under the slope at its edge. The
+yellow dots, four to begin with, 158 by 106 microbricks apart, so that
+with its rounded edge it is about 144 by 96 and a hill raised in its
+middle keeps its height under the slope at its edge. The
 dots sit on its edge as built: drag them to shape it. **Curviness** sets
 how curvy the edge is: at 0% it runs straight from dot to dot with square
 corners; up to 30% the corners round off, the edge passing inside them,
@@ -1298,9 +1328,11 @@ brush:
 
 - Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
   on the grass. Each click is one touch.
-- With **Elevation**, keep the button down and drag: up raises the ground
-  there and down lowers it, by as far as the cursor moves from where you
-  clicked. The touch keeps the height it has when you let go.
+- With **Elevation**, keep the button down and drag: up the screen raises
+  the ground there and down the screen lowers it, in every view, the view
+  straight down included. Across the ground the touch follows the cursor;
+  looking down, it rises or falls by twice the cursor's travel at the
+  touch. The touch keeps the height it has when you let go.
 - **Flatten** brings the ground to the height it has where you click.
 - **Sharp edge** makes the touch a table, a pit or a terrace with steep
   sides: it does all it does out to a narrow band at the edge of its
@@ -1320,7 +1352,12 @@ brush:
   **Water stands this far below it** is a pond: the grass thins at its
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
-  its margin. Set the water to 0 for a dry hollow. A hollow dug below the
+  its margin. Set the water to 0 for a dry hollow. A hollow open to the
+  landscape's edge holds its water at the lowest point of its rim, and the
+  water runs over the rim there as a waterfall: down the edge's slope to
+  the landscape's foot, landing in white water and a small pool; down the
+  wall to the foot where the edge is a wall; off the rock's edge into the
+  air on a floating island. The beach goes down with the water. A hollow dug below the
   lawn's level takes the landscape's edge down with it: the edge comes down
   to the deepest bed, so that the lowest brick, which the game sets a build
   on, is the edge's foot and nothing hangs above the ground. With the
@@ -1388,7 +1425,7 @@ brush:
   in. At 50% the bank keeps its grass; at 100% it is bare soil where
   **Cliffs** is 3. On a narrow strip the bank also limits how high the
   middle can be: a lawn 40 across holds a hill 10 high at 50%. A new
-  lawn is 144 by 96, and keeps a hill 20 high in its middle at its full
+  lawn is about 144 by 96, and keeps a hill 20 high in its middle at its full
   height. Untick it to keep the ground at its height to the edge, as every
   lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is
@@ -1396,18 +1433,23 @@ brush:
   a pond on it and a waterfall over its side to a pond below, a river,
   hills, mounds and two to six ponds as the patch has room for. Plants
   are set where each belongs, as forms of their own that you can pick,
-  move, change or delete. **Climate** chooses which: Temperate (broadleaf
-  trees and pines, boxwood and hydrangea, garden flowers, and fungi in the
-  shade of the trees they live with, with brackets on large trunks),
-  Mediterranean (cypress and date palm, yucca, agave, prickly pear),
-  Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
-  (coconut and date palms). The ground takes the climate's colours as
-  soon as it is chosen: sand over sand-toned soil and red sandstone in the
-  desert, a dry olive green and pale limestone by the Mediterranean, a
-  deep dark green in the tropics, and the Lawn colours in the temperate.
-  Only a ground in its old climate's colours changes; another of grass's
-  sets (Autumn, Winter) or colours of your own are kept, and a lawn saved
-  before there were climates opens as it was. Each climate's ground is
+  move, change or delete. **Climate** chooses which, and the ground's
+  colours with them, one list: Temperate (broadleaf trees and pines,
+  boxwood and hydrangea, garden flowers, and fungi in the shade of the
+  trees they live with, with brackets on large trunks), Autumn, Dry
+  grassland, Meadow and Winter (the same plants, autumn's trees in their
+  autumn colours, winter's pines under snow with no flowers and the pond
+  frozen), Mediterranean (cypress and date palm, yucca, agave, prickly
+  pear), Desert (saguaro, candelabra and Joshua trees, cacti) or Tropical
+  (coconut and date palms, aloes and petunias). The ground takes the
+  climate's colours as soon as it is chosen: sand over sand-toned soil
+  and red sandstone in the desert, a dry olive green and pale limestone by
+  the Mediterranean, a deep dark green in the tropics, and the Lawn
+  colours in the temperate. Colours of your own are replaced too, and a
+  line under the list says so; change them again in the colours after. A
+  lawn saved with its colours in one of grass's sets opens as that set's
+  climate (Winter frozen); one in colours of its own keeps its climate and
+  its colours. Each climate's ground is
   chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
   the kinds that grow beside it among them. Each plant has its own seed,
@@ -1462,8 +1504,8 @@ microbrick wide that curve outwards, some with a brown head, after the
 replaced.)
 
 **Frozen pond** writes the water as ice: collision on, and less
-see-through. Choosing the **Winter** colours ticks it and any other set
-unticks it; grass also has an **Autumn** set. Each of grass's sets has
+see-through. Choosing the **Winter** climate ticks it and any other
+climate unticks it. Each of grass's sets (one for each climate) has
 sixteen colours (and the Mediterranean, Desert and Tropical sets are the
 climates' grounds): the soil, three greens, the bed of a pond, water, sand
 and stones, then the darker soil of a cliff, three greys of rock, the
@@ -1866,7 +1908,7 @@ joints show there only where one sloped brick ends. The straight walls
 along the axes, the wall tops and a grid maze carry the pattern exactly.
 Rug and stepping stones are not offered for a maze.
 
-Choosing a texture brings its colours unless you have set your own. With
+Choosing a texture brings its colours, as it does on every form. With
 plain walls there are three colours: the floor, the walls, and the strip
 that marks the way through. With a texture there are eight: the first is
 the floor and the mortar, and the last is the strip. A hedge maze has
