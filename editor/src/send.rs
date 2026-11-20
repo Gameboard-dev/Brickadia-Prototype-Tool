@@ -246,6 +246,31 @@ fn reports_in(folder: &std::path::Path) -> Vec<u32> {
     entries.flatten().filter(|e| e.path().is_file()).filter_map(|e| report_number(e.file_name().to_str()?)).collect()
 }
 
+/// Which report Save report writes, chosen in its prompt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Report {
+    /// Every setting's value, with nothing built, and so no limit on the
+    /// form's size (the user, 2026-11-20): the default, since it is the
+    /// one that is always written and at once.
+    #[default]
+    Settings,
+    /// The form built again and compared with its bricks cell by cell
+    /// (`brickloft_core::report::report`), refused as its build is for a
+    /// form over the limits.
+    Cells,
+}
+
+/// Each report and its name in the prompt's drop-down, in its order.
+pub const REPORTS: [(Report, &str); 2] = [(Report::Settings, "Settings only"), (Report::Cells, "Cell by cell")];
+
+/// The text of the report `kind` of `spec`, or why there is none.
+pub fn report_text(kind: Report, spec: &brickloft_core::spec::Spec) -> Result<String, String> {
+    match kind {
+        Report::Settings => Ok(brickloft_core::report::settings_report(spec)),
+        Report::Cells => brickloft_core::report::report(spec),
+    }
+}
+
 /// Put a report where it can be read: on the desktop a file in the
 /// program's temporary folder (see `places`), numbered one past the last
 /// report there so that every save is kept; in the browser the clipboard (a

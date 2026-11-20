@@ -2285,9 +2285,22 @@ editor while it records finishes the file first.
 
 ## Reports
 
-**Save report** writes `brickloft-report-1.txt`, `-2` and so on to the folder
-`brickloft` in the system's temporary folder, and says where. **Clear
-reports** deletes every report there and nothing else. A report holds the form's settings, its bricks, the
+**Save report** asks which report to write, in a drop-down, **Settings
+only** (first) or **Cell by cell**, and then writes it to
+`brickloft-report-1.txt`, `-2` and so on in the folder `brickloft` in the
+system's temporary folder, and says where (in the browser, it copies it to
+the clipboard). **Cancel** or Escape writes nothing. **Clear reports**
+deletes every report there and nothing else.
+
+**Settings only** builds nothing, so it is written at once for any form,
+however far over **Most cells in one form**. Its first line says it is
+settings only. It holds the form's settings as a save writes them, so it
+can be rebuilt from the command line as the other report can, with each
+comma setting's values (`maze = theta,6,...`) named one to a line under
+it (`#   rings = 6`).
+
+**Cell by cell** builds the form again, so a form too large to build is
+refused, as its build is. It holds the form's settings, its bricks, the
 cells where bricks and form disagree most, the share of its surface within
 10, 20, 30 and 45 degrees of the true surface, and drawings of cuts through
 bricks and form together. It can be rebuilt and re-measured from the command

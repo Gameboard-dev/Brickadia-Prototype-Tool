@@ -585,6 +585,17 @@ fn pieces(built: &Built, probe: &Probe, axis: usize, layer: i32, out: &mut Strin
     writeln!(out).unwrap();
 }
 
+/// The settings of `spec` alone, every value, with nothing built: a
+/// report of a form too large to build, which [`report`] refuses as its
+/// build does (the user, 2026-11-20: "I should be able to report just the
+/// values for each setting as well, which shouldn't have a brick limit").
+/// Its first line says it is settings only, and its `[spec]` section opens
+/// as a report's does, so it is read back as the form it reports.
+pub fn settings_report(spec: &Spec) -> String {
+    // (the heading keeps the format's mark, as `report`'s does)
+    format!("# arcs report 1, settings only: the form was not built, so there is no fit or comparison, and no limit on its size. Each comma setting's values are named under it.\n[spec]\n{}", text::settings_text(spec))
+}
+
 /// Build `spec` and describe the result. See the module documentation.
 pub fn report(spec: &Spec) -> Result<String, String> {
     let built = build(spec)?;
@@ -994,5 +1005,22 @@ mod tests {
         // and with nothing kept of what the form holds, as a form measured once is
         let unkept = scan(&probe, &built, true, None, Threads::forced(3)).unwrap();
         assert!(told(&one) == told(&unkept));
+    }
+
+    /// A report of the settings alone is written for a form far over the
+    /// limits, which a cell-by-cell report refuses as its build does: it
+    /// builds nothing, says so on its first line, names each comma
+    /// setting's values, and reads back as the form it reports.
+    #[test]
+    fn a_settings_report_is_written_for_a_form_too_large_to_build() {
+        let maze = crate::maze::Maze { rings: 6, ..crate::maze::Maze::default() };
+        let spec = Spec { form: crate::spec::Form::Maze, points: vec![DVec3::splat(0.5)], radius: 30_000.0, thick: 3.0, rise: Some(8.0), maze, most_cells: 1_000, ..Spec::default() };
+        assert!(report(&spec).is_err());
+        let started = std::time::Instant::now();
+        let text = settings_report(&spec);
+        assert!(started.elapsed().as_secs_f64() < 0.5, "{:?}", started.elapsed());
+        assert!(text.lines().next().unwrap().contains("settings only") && !text.contains("[fit]"), "{text}");
+        assert!(text.contains("\nmaze = theta,6,") && text.contains("\n#   kind = theta\n#   rings = 6\n"), "{text}");
+        assert_eq!(spec_text(&parse_spec(&text).unwrap()), spec_text(&spec));
     }
 }
