@@ -217,114 +217,6 @@ pub const USUAL_LINE: f64 = 24.0;
 /// must be, since a blade is a column with a sloped tip.
 pub const LEAST_HEIGHT: f64 = 3.0;
 
-/// A Landscape form's own settings: the lawn, its water, its ground and
-/// what Randomize last made of it. Its blades' length is the form's
-/// `rise`, its reach to each side of its line the form's `radius`, its
-/// outline the form's points (`closed` filled, `protrude` with sharp
-/// corners) and the touches of its brush the form's `pulls`.
-///
-/// Until 2026-11-18 a lawn was the Plant form's grass, and these were kept
-/// in fields of the form meant for other things: the blades' density in
-/// a tree's fullness, the water in its count, the cliffs in a pine's
-/// baubles, raised ponds in `tube`, reeds in `depth` less one, a frozen
-/// pond in `fill`, and blades walked through in a tree's extras, inverted
-/// (docs/plan/audit-editor.md, finding 4). Each needed a comment where it
-/// was read, and a lawn made a hedge carried its water along.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Grass {
-    /// which lawn: any number, each other blades and stones on the same ground
-    pub seed: u64,
-    /// how thickly the blades grow, 0 to 100
-    pub thick: i32,
-    /// how far the blades lean downwind, 0 to 100
-    pub lean: i32,
-    /// how far below the lawn water stands, 0 for none, to [`MOST_WATER`]
-    pub water: i32,
-    /// how readily steep ground is a cliff, 0 for never to [`MOST_CLIFFS`]
-    pub cliffs: i32,
-    /// whether a hollow on raised ground holds a pond of its own, with a stream and falls from it
-    pub raised: bool,
-    /// how thickly reeds stand round the water, 0 to 10
-    pub reeds: i32,
-    /// whether its water is written as ice in the game
-    pub frozen: bool,
-    /// whether its blades are written to be walked through in the game
-    pub passable: bool,
-    /// Randomize: how thickly it plants trees, 0 to 100 (its Foliage density
-    /// until 2026-11-19, which planted all; a lawn saved then gives it to
-    /// the other three groups as well)
-    pub foliage: i32,
-    /// Randomize: how thickly it plants bushes, flowers and fungi, 0 to 100
-    pub bushes: i32,
-    pub flowers: i32,
-    pub fungi: i32,
-    /// Randomize: which plants it grows (see [`land::Climate`])
-    pub climate: land::Climate,
-    /// Whether it is a floating island: under its ground, in place of the
-    /// slope at its edge, a rocky underside of lumps and ridges hanging to
-    /// a craggy point or several (see [`underside`]). The user, 2026-11-19.
-    pub island: bool,
-    /// How far a floating island's underside hangs down, as a percentage
-    /// of the island's narrower width: [`PROTRUDE`]'s least to its most.
-    pub protrude: i32,
-    /// How deep under its level its ground may be dug, in cells: [`DEPTH`].
-    pub depth: i32,
-    /// How curvy its edge is, 0 for straight between the dots with square
-    /// corners to 100 (see [`USUAL_CURVY`]).
-    pub curvy: i32,
-    /// Randomize: which landscape it made last, 0 for none yet
-    pub landscape: u64,
-    /// Randomize: which way its fall faces, in degrees round from the x
-    /// axis, or -1 until the first press, which takes the view's. Kept so
-    /// that another press composes for the same view (the user, 2026-11-18).
-    pub facing: i32,
-    /// Whether its ground slopes down to the floor at its outline (see
-    /// [`edged`]). On for a new lawn: the user asked whether a
-    /// landscape's edges could be pinned to the ground with a slope, so
-    /// that it no longer seems to hover (2026-11-18). Until then the
-    /// ground kept its height to the outline, and raised ground ended in
-    /// a skin of soil two cells thick standing in the air.
-    pub edge: bool,
-    /// How steep that slope is, as a grade: cells down for every hundred
-    /// across, [`LEAST_SLOPE`] to [`MOST_SLOPE`].
-    pub slope: i32,
-    /// How rough raised and dug ground is, 0 for smooth to 100 for rugged
-    /// (see [`roughened`]). 0 for a lawn saved before there was a setting,
-    /// which is the ground it was; [`USUAL_ROUGH`] for a new one.
-    pub rough: i32,
-    /// How wide its rivers and streams are, as a percentage of the width
-    /// they had before there was a setting ([`RIVER`]): the streams from
-    /// raised ponds at once, and Randomize's river when it next makes one.
-    pub river: i32,
-    /// How large the ponds Randomize digs are, as a percentage of the size
-    /// they had before there was a setting ([`RIVER`]).
-    pub pond: i32,
-    /// Whether the leaves, needles, petals and mushroom caps of every plant
-    /// Randomize sets on it are written to be walked through in the game,
-    /// their trunks, stems (a mushroom's too) and stumps solid: each plant's own **Leaves can
-    /// be walked through** set from here (the user, 2026-11-19). On for a
-    /// new lawn and for one saved before there was a setting.
-    pub soft: bool,
-    /// How its ground is dressed: blades of grass, or studded plates on the
-    /// stud grid (see [`style`]). Blades for a lawn saved before there was
-    /// a choice, and for a new one.
-    pub style: style::Style,
-}
-
-impl Default for Grass {
-    fn default() -> Grass {
-        Grass { seed: 1, thick: 70, lean: 30, water: 3, cliffs: 0, raised: false, reeds: 1, frozen: false, passable: true, foliage: 50, landscape: 0, facing: -1, edge: true, slope: USUAL_SLOPE, rough: 0, river: 100, pond: 100, soft: true, bushes: 50, flowers: 50, fungi: 50, climate: land::Climate::Temperate, island: false, protrude: PROTRUDE.2, depth: DEPTH.1, curvy: 0, style: style::Style::Blades }
-    }
-}
-
-impl Grass {
-    /// The same settings, each within what it may be: a lawn read from a
-    /// file or sent by another program may say anything.
-    pub fn clamped(self) -> Grass {
-        Grass { thick: self.thick.clamp(0, 100), lean: self.lean.clamp(0, 100), water: self.water.clamp(0, MOST_WATER), cliffs: self.cliffs.clamp(0, MOST_CLIFFS), reeds: self.reeds.clamp(0, 10), foliage: self.foliage.clamp(0, 100), bushes: self.bushes.clamp(0, 100), protrude: self.protrude.clamp(PROTRUDE.0, PROTRUDE.1), depth: self.depth.clamp(DEPTH.0, DEPTH.1), curvy: self.curvy.clamp(0, 100), flowers: self.flowers.clamp(0, 100), fungi: self.fungi.clamp(0, 100), facing: if self.facing < 0 { -1 } else { self.facing % 360 }, slope: self.slope.clamp(LEAST_SLOPE, MOST_SLOPE), rough: self.rough.clamp(0, 100), river: self.river.clamp(if self.style.plated() { PLATE_RIVER } else { RIVER.0 }, RIVER.1), pond: self.pond.clamp(RIVER.0, RIVER.1), ..self }
-    }
-}
-
 /// How steep the ground is, as rise over run, where grass gives way to
 /// bare soil and where soil gives way to rock, for each setting of
 /// [`Lay::cliffs`] from 1: 52 and 68 degrees, 45 and 61, 36 and 53.
@@ -348,7 +240,9 @@ use std::sync::{Arc, OnceLock};
 mod kept;
 pub mod land;
 mod plated;
+mod settings;
 pub mod style;
+pub use settings::{Grass, GrassTable};
 
 /// How many cells a tile of ground is along each side.
 ///

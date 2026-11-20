@@ -49,6 +49,7 @@ pub mod plates;
 pub mod progress;
 pub mod report;
 pub mod sdf;
+pub mod settings;
 pub mod shapes;
 pub mod special;
 pub mod spec;

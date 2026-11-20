@@ -1,0 +1,227 @@
+//! A form's settings as one table, each setting written once.
+//!
+//! A setting's facts (its name, its range, the value an older save reads
+//! as and the value a new form starts with, its label and help in the
+//! panel and its sentence for MCP) were typed by hand in eleven places
+//! across eight files (docs/plan/consolidation.md, step 1). [`settings!`]
+//! takes them from one entry and writes the struct, its `Default`, its
+//! `usual` (a new form's), its `clamped`, its save line's values in order,
+//! and a [`Field`] for each setting, from which the editor draws the
+//! control and its help and writes the setting's MCP text.
+//!
+//! A macro and not a trait or a list walked at run time: each setting
+//! keeps its own field and type, so reading a save, clamping and drawing
+//! cost what the hand-written code cost, and `macro_rules!` adds nothing
+//! to the build that a procedural macro crate would (no dependency, no
+//! second compiler pass). What a setting does beyond its control (a note
+//! when it falls back, a control shown only in some cases, a change that
+//! sets other things) stays hand-written beside the control in the panel,
+//! named by the setting's [`Field`].
+//!
+//! The first table is the Landscape's, [`crate::grass::Grass`].
+
+/// What a setting is: how it is written in a save and drawn in the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// a whole number in a range, drawn as a slider
+    Whole,
+    /// yes or no, written 1 or 0, drawn as a tick
+    Flag,
+    /// which one of many: any whole number from 0, drawn as a seed row
+    Seed,
+    /// one of a list of words, drawn as a drop-down
+    Word,
+}
+
+/// One setting of a table: what the panel, its help and MCP need of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Field {
+    /// its name: the field's own, and its name in MCP's list of values
+    pub name: &'static str,
+    pub kind: Kind,
+    /// the ends of a whole number's range; 0 for the other kinds
+    pub low: i32,
+    pub high: i32,
+    /// its label in the panel, or "" for a setting with no control (one Randomize sets)
+    pub label: &'static str,
+    /// what a slider shows after its number: "%" or ""
+    pub unit: &'static str,
+    /// whether a slider runs on a logarithmic scale
+    pub log: bool,
+    /// its explanation in the panel, when the pointer rests on it
+    pub help: &'static str,
+    /// its sentence in MCP's description of the setting, after its name, range and defaults
+    pub mcp: &'static str,
+    /// what a line that stops before it gives it, where that is not a value of
+    /// its own ("" for its `Default`'s value)
+    pub unset: &'static str,
+}
+
+impl Field {
+    /// A field with nothing said, for an entry to fill in with `..Field::BLANK`.
+    pub const BLANK: Field = Field { name: "", kind: Kind::Whole, low: 0, high: 0, label: "", unit: "", log: false, help: "", mcp: "", unset: "" };
+}
+
+/// MCP's sentences for a table's values, one to a value in the order a
+/// save writes them: its name, its range, the value it has if not given
+/// (`old`, the values of the table's `Default` as a save writes them) and,
+/// where it differs, the value a new form starts with (`new`, its
+/// `usual`, "for {`new_is`}"), then its own sentence.
+pub fn mcp_text(fields: &[&Field], old: &str, new: &str, new_is: &str) -> String {
+    let old: Vec<&str> = old.split(',').collect();
+    let new: Vec<&str> = new.split(',').collect();
+    let words = |w: &str, kind: Kind| if kind == Kind::Word { format!("`{w}`") } else { w.to_string() };
+    let mut out = Vec::with_capacity(fields.len());
+    for (k, f) in fields.iter().enumerate() {
+        let range = match f.kind {
+            Kind::Whole => format!(", {} to {}", f.low, f.high),
+            Kind::Flag => ", 1 or 0".to_string(),
+            Kind::Seed | Kind::Word => String::new(),
+        };
+        let unset = if f.unset.is_empty() { words(old[k], f.kind) } else { f.unset.to_string() };
+        let started = if new[k] == old[k] { String::new() } else { format!(", {} {new_is}", words(new[k], f.kind)) };
+        out.push(format!("{}{range} ({unset} if not given{started}): {}.", f.name, f.mcp));
+    }
+    out.join(" ")
+}
+
+/// A table of settings: see the module's comment, and [`crate::grass::Grass`]
+/// for one written out. Each entry is
+///
+/// ```text
+/// /// its doc comment, kept on the field
+/// name: kind = save default, new usual default [, clamp function] => { Field's other facts }
+/// ```
+///
+/// where `kind` is `whole(low, high)`, `flag`, `seed` or `word(Type, WORDS)`,
+/// and the facts in braces are [`Field`]'s (`label`, `unit`, `log`, `help`,
+/// `mcp`, `unset`); any left out are blank. The entries' order is the
+/// order of the save line, which must not change: add a setting at the end.
+/// A `clamp` function takes the whole table, as it was read, and returns
+/// the value, for a range that is not two constants.
+macro_rules! settings {
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident, table $table:ident, new is $new_is:literal {
+            $(
+                $(#[$fmeta:meta])*
+                $field:ident: $kind:ident $(($($arg:tt)*))? = $old:expr, new $new:expr $(, clamp $clamp:path)? => { $($key:ident: $value:expr),* $(,)? }
+            )*
+        }
+    ) => {
+        $(#[$meta])*
+        pub struct $name {
+            $( $(#[$fmeta])* pub $field: $crate::settings::settings!(@ty $kind ($($($arg)*)?)), )*
+        }
+
+        impl Default for $name {
+            /// The value of each setting that a save line stopping before it reads as.
+            fn default() -> $name {
+                $name { $($field: $old,)* }
+            }
+        }
+
+        /// Each setting's [`Field`](crate::settings::Field), by name.
+        pub struct $table {
+            $(pub $field: $crate::settings::Field,)*
+        }
+
+        impl $name {
+            /// What a new one is in the editor: each setting's `new` value.
+            pub fn usual() -> $name {
+                $name { $($field: $new,)* }
+            }
+
+            /// The same settings, each within what it may be: one read from a
+            /// file or sent by another program may say anything.
+            pub fn clamped(self) -> $name {
+                let read = self;
+                $name { $($field: $crate::settings::settings!(@clamp read, read.$field, [$($clamp)?], $kind ($($($arg)*)?)),)* }
+            }
+
+            /// Its values in the order a save writes them (see `report::fields`).
+            pub(crate) fn visit(&mut self, v: &mut impl $crate::report::fields::Values) -> Result<(), $crate::report::ReadError> {
+                $( $crate::settings::settings!(@visit v, stringify!($field), &mut self.$field, $kind ($($($arg)*)?))?; )*
+                Ok(())
+            }
+
+            /// Its values as a save line writes them, with commas between.
+            pub fn line(&self) -> String {
+                $crate::report::fields::write(self)
+            }
+
+            /// Each setting's facts, by name.
+            pub const TABLE: $table = $table {
+                $($field: $crate::settings::Field {
+                    name: stringify!($field),
+                    kind: $crate::settings::settings!(@kind $kind),
+                    low: $crate::settings::settings!(@low $kind ($($($arg)*)?)),
+                    high: $crate::settings::settings!(@high $kind ($($($arg)*)?)),
+                    $($key: $value,)*
+                    ..$crate::settings::Field::BLANK
+                },)*
+            };
+
+            /// Each setting's facts, in the order a save writes them.
+            pub const FIELDS: &'static [&'static $crate::settings::Field] = &[$(&Self::TABLE.$field),*];
+
+            /// MCP's sentences for its values (see [`crate::settings::mcp_text`]).
+            pub fn mcp_text() -> String {
+                $crate::settings::mcp_text(Self::FIELDS, &$name::default().line(), &$name::usual().line(), $new_is)
+            }
+        }
+    };
+    (@ty whole ($low:expr, $high:expr)) => { i32 };
+    (@ty flag ()) => { bool };
+    (@ty seed ()) => { u64 };
+    (@ty word ($t:ty, $words:expr)) => { $t };
+    (@kind whole) => { $crate::settings::Kind::Whole };
+    (@kind flag) => { $crate::settings::Kind::Flag };
+    (@kind seed) => { $crate::settings::Kind::Seed };
+    (@kind word) => { $crate::settings::Kind::Word };
+    (@low whole ($low:expr, $high:expr)) => { $low };
+    (@low $kind:ident ($($arg:tt)*)) => { 0 };
+    (@high whole ($low:expr, $high:expr)) => { $high };
+    (@high $kind:ident ($($arg:tt)*)) => { 0 };
+    (@clamp $read:ident, $value:expr, [$clamp:path], $($rest:tt)*) => { $clamp(&$read) };
+    (@clamp $read:ident, $value:expr, [], whole ($low:expr, $high:expr)) => { $value.clamp($low, $high) };
+    (@clamp $read:ident, $value:expr, [], $kind:ident ($($arg:tt)*)) => { $value };
+    (@visit $v:ident, $name:expr, $place:expr, whole ($low:expr, $high:expr)) => { $v.whole($name, $place) };
+    (@visit $v:ident, $name:expr, $place:expr, flag ()) => { $v.flag($name, $place) };
+    (@visit $v:ident, $name:expr, $place:expr, seed ()) => { $v.seed($name, $place) };
+    (@visit $v:ident, $name:expr, $place:expr, word ($t:ty, $words:expr)) => { $v.word($name, $place, &$words) };
+}
+pub(crate) use settings;
+
+#[cfg(test)]
+mod tests {
+    use crate::grass::Grass;
+
+    /// Every setting of every table can be told apart and explained: a
+    /// name of its own (its save word), help where it has a control, and
+    /// a sentence for MCP. A setting added to a table without them fails
+    /// here, not in front of a player (docs/plan/extending.md).
+    #[test]
+    fn every_setting_of_a_table_has_a_name_of_its_own_help_and_mcp_text() {
+        for fields in [Grass::FIELDS] {
+            let mut names: Vec<&str> = fields.iter().map(|f| f.name).collect();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), fields.len(), "two settings share a name");
+            for f in fields {
+                assert!(!f.mcp.trim().is_empty(), "{} has no MCP text", f.name);
+                assert!(f.label.is_empty() || !f.help.trim().is_empty(), "{} has a control and no help", f.name);
+                assert!(f.kind != crate::settings::Kind::Whole || f.low < f.high, "{}'s range is empty", f.name);
+                assert!(!f.mcp.ends_with('.'), "{}'s MCP text ends in a full stop, which mcp_text adds", f.name);
+            }
+        }
+    }
+
+    /// The table's two sets of defaults are within its ranges, so that a
+    /// new form and an old save are what `clamped` keeps.
+    #[test]
+    fn a_tables_defaults_are_within_its_ranges() {
+        assert_eq!(Grass::default().clamped(), Grass::default());
+        assert_eq!(Grass::usual().clamped(), Grass::usual());
+    }
+}
