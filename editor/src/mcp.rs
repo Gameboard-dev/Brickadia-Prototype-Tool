@@ -740,6 +740,26 @@ fn degrees_from_grid([x, y, z, w]: [f64; 4]) -> [f64; 3] {
 /// after the form's own settings in the text a saved form is kept in, where
 /// a later line wins, and the whole is read by the parser that reads a
 /// save: there is one reader of settings, and it has its checks already.
+/// A band (a greenhouse, a curved wall) made stained over MCP with its
+/// subject left out starts as the panel starts one: Geometric, Striped,
+/// Along (the user, 2026-11-19; see `brickloft_core::glass::stained_start`).
+/// It was Any, Random, Along, which on a band is built striped along all
+/// the same, but read back as random, unlike the panel's (the user,
+/// 2026-11-20). Only where the glass was not stained before and the
+/// `glass` setting names no subject, its ninth value: a subject or
+/// pattern asked for is kept, and so is a stained band's own.
+fn stained_start(was: Option<&Spec>, spec: &mut Spec, settings: &Map<String, Value>) {
+    let names_subject = settings.get("glass").is_some_and(|value| match value {
+        Value::Array(values) => values.len() > 8,
+        Value::String(text) => text.split(',').count() > 8,
+        _ => false,
+    });
+    let newly = !was.and_then(|was| was.glass).is_some_and(|g| g.stained());
+    if let Some(glass) = spec.glass.filter(|g| g.stained() && newly && !names_subject) {
+        spec.glass = Some(brickloft_core::glass::stained_start(spec, glass));
+    }
+}
+
 fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec, String> {
     if changes.len() > 64 {
         return Err("too many settings at once".into());
@@ -1149,6 +1169,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             if form == crate::state::Menu::Landscape {
                 crate::state::lay_lawn(&mut spec);
             }
+            stained_start(None, &mut spec, settings);
             crate::import::built(&crate::state::fitted(most, &spec))?;
             let paint = arguments.get("colour").map(|c| recoloured(&Paint::default(), c)).transpose()?;
             let place = arguments.get("place").map(placed).transpose()?;
@@ -1167,6 +1188,7 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let (spec, paint, place) = &mut forms[at];
             let was = spec.clone();
             *spec = changed(spec, settings)?;
+            stained_start(Some(&was), spec, settings);
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
@@ -2094,6 +2116,36 @@ mod tests {
     /// The fallbacks of 2026-11-20 over MCP, said as `glass_set_because`
     /// and set: a ring given glass is filled, and a frame of poles, not
     /// built yet, is blocks, with the save field still read.
+    /// A curved band given just `stained` over MCP starts as the panel
+    /// starts one, Geometric, Striped, Along; a round window and a band
+    /// whose subject is named keep what they are given.
+    #[test]
+    fn a_band_made_stained_over_mcp_starts_striped_along_its_curve() {
+        use brickloft_core::glass::{Direction, Pattern, Subject};
+        let mut state = State::new();
+        let green = json!({ "form": "arch round", "points": [[-20.5, 0.5, 0.5], [20.5, 0.5, 0.5]], "thick": 4, "depth": 40 });
+        let mut settings = green.clone();
+        settings["glass"] = json!([16, 16, 2, 2, 6, "blocks", 0, "stained"]);
+        apply(&mut state, "add_form", &json!({ "settings": settings }), || 0.0).unwrap();
+        let glass = state.spec.glass.unwrap();
+        assert_eq!((glass.subject, glass.pattern, glass.direction), (Subject::Geometric, Pattern::Striped, Direction::Along));
+        // plain, then made stained by update_form: the same
+        let mut plain = green.clone();
+        plain["glass"] = json!("16");
+        apply(&mut state, "add_form", &json!({ "settings": plain }), || 0.0).unwrap();
+        apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "16,16,2,2,6,blocks,0,stained" } }), || 0.0).unwrap();
+        let glass = state.spec.glass.unwrap();
+        assert_eq!((glass.subject, glass.pattern), (Subject::Geometric, Pattern::Striped));
+        // a subject named is kept
+        let mut named = green;
+        named["glass"] = json!([16, 16, 2, 2, 6, "blocks", 0, "stained", "any"]);
+        apply(&mut state, "add_form", &json!({ "settings": named }), || 0.0).unwrap();
+        assert_eq!(state.spec.glass.map(|g| g.subject), Some(Subject::Any));
+        // a round window is no band, and starts as stained glass does
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "circle", "points": [[0.5, 0.5, 20.5]], "radius": 20, "depth": 3, "fill": true, "plane": 1, "glass": [16, 16, 2, 2, 6, "blocks", 0, "stained"] } }), || 0.0).unwrap();
+        assert_eq!(state.spec.glass.map(|g| (g.subject, g.pattern)), Some((Subject::Any, Pattern::Random)));
+    }
+
     #[test]
     fn a_glazed_ring_and_a_frame_of_poles_fall_back_and_say_why() {
         let mut state = State::new();
