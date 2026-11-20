@@ -18,7 +18,7 @@ are in [extending.md](extending.md).
 | `fit_*.rs` | the fitters: cell by cell, flat outlines, round, pyramid, stacked, lathe |
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
-| `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
+| `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` running water (streams and falls between ponds); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
 | `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds and their settings, a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |

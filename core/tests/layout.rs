@@ -22,7 +22,7 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
 const LONG: [(&str, usize); 9] = [
     ("core/src/tree.rs", 5400),
     ("core/src/spec.rs", 4500),
-    ("core/src/grass.rs", 3500),
+    ("core/src/grass.rs", 2500),
     ("core/src/pattern.rs", 2800),
     ("core/src/grass/tests.rs", 2400),
     ("core/src/glass.rs", 2100),
