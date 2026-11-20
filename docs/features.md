@@ -1353,11 +1353,16 @@ brush:
   bank, then sand, then the pond's bed with a few stones, and water to
   the level. **Reeds round the water** sets how thickly reeds stand at
   its margin. Set the water to 0 for a dry hollow. A hollow open to the
-  landscape's edge holds its water at the lowest point of its rim, and the
+  landscape's edge is full to the lowest point of its rim, and the
   water runs over the rim there as a waterfall: down the edge's slope to
   the landscape's foot, landing in white water and a small pool; down the
   wall to the foot where the edge is a wall; off the rock's edge into the
-  air on a floating island. The beach goes down with the water. A hollow dug below the
+  air on a floating island. The ground dug from the pond to that point is
+  a channel three microbricks wide with the pond's water in it, level with
+  the pond, so the water is unbroken from the pond to the fall; where no
+  water reaches the edge, nothing falls. The beach goes down with the
+  water, and the grass and reeds round the hollow go by the water that is
+  there. A hollow dug below the
   lawn's level takes the landscape's edge down with it: the edge comes down
   to the deepest bed, so that the lowest brick, which the game sets a build
   on, is the edge's foot and nothing hangs above the ground. With the
@@ -1467,7 +1472,10 @@ brush:
   from them.
 - **River width** and **Pond size**, 50% to 300%, make the rivers and
   streams wider and the ponds larger, 100% being the sizes they always
-  had. River width widens the streams that run from raised ponds at once,
+  had. Under Studded plates a river is 150% wide at the least, a stream
+  of water five microbricks (a stud) across, so that its bed is whole
+  plates: a narrower width asked for is set to 150%, and a line under the
+  slider says what was asked and why. River width widens the streams that run from raised ponds at once,
   and Randomize's river (its hollows wider and further apart, so they
   still join into one water) at the next press. Pond size enlarges the
   ponds Randomize digs: the waterfall's lower pond, the tarns on their
@@ -1556,11 +1564,27 @@ a fourteenth of the bricks:
   plates tall, some starting a plate under the top; microbrick wedges of
   rock a stud across leaning on the foot of the face; and plain steps.
   Bare soil is brown plates.
-- **Water and plants.** The water, its sand and bed, the reeds, the
-  streams and the falls are laid in microbricks as in Blades, and so is
-  the ground beside them, its grass two green microbricks over the soil.
-  Plants, reeds and stones stand on the plates: Randomize and the brush
-  work as they do in Blades, and the plates follow the ground they shape.
+- **Water.** The ponds and streams are in plates too (the user,
+  2026-11-20). A square more than half water is a column of plates for
+  the bed, mud or sand on top, with water over it to a whole plate: the
+  level most of its water stood at, taken down to a plate. A square of
+  the shore is sand where more than half of it is sand, and otherwise
+  grass, soil or rock, never lower than the water beside it, so the
+  water is held in. Where a stream runs aslant and two squares of its
+  water meet only at a corner, the square beside both with more water
+  in it is water too, so the stream runs on unbroken. Rivers are 150%
+  wide at the least (see **River width**).
+- **Microbricks** remain only where plates cannot stand for the ground:
+  the squares the landscape's outline cuts (they have no ground outside
+  it), and the squares with falling water in them (a waterfall, the water
+  round its foot, and a stream's steps of two microbricks or more), whose
+  water reaches up to where it falls from and has no level top. A square
+  of water beside such microbricks lower than its water is microbricks
+  too. Grass laid in microbricks is two green microbricks over the soil,
+  and the ramps' corners and feet are microbrick wedges.
+- **Plants.** Plants, reeds and stones stand on the plates, and in water
+  on the bed: Randomize and the brush work as they do in Blades, and the
+  plates follow the ground they shape.
 - **The panel.** **Blade length**, **How thick it grows**, **Lean** and
   **Blades can be walked through** are for blades and are hidden.
 - **Where it stands.** A landscape of plates moves a stud across and a
@@ -1570,8 +1594,9 @@ a fourteenth of the bricks:
   drop-down, and moving it puts it on them.
 
 Two more styles are read from a save or the MCP, and the panel does not
-offer them yet: `plates-fringe`, plates with blades on the ground by the
-water, and `plates-tufts`, plates with a tuft of blades here and there.
+offer them yet: `plates-fringe`, plates with blades on the grass of the
+shore and of the squares laid in microbricks, and `plates-tufts`, plates
+with a tuft of blades here and there.
 
 ## Furniture
 
