@@ -79,8 +79,11 @@ fn feet(spec: &Spec) -> Option<(DVec3, DVec3)> {
 /// to the line through them and leans, and one on a grid tilted off level
 /// would have legs leaning with it, ending at the world's floor in a slope
 /// that bricks on that grid can only make as steps (architecture.md §2.3).
-/// A turn that takes the arch's up elsewhere is the same. An arch built as
-/// a round tube has no flat band to run on down.
+/// A turn that takes the arch's up elsewhere is the same.
+///
+/// An arch built as a round tube stands on legs that are the tube carried
+/// straight down to the floor (the user, 2026-11-20: "It can still apply,
+/// with straight round tubes to the ground"): see [`tube_legs`].
 pub fn refused(spec: &Spec) -> Option<&'static str> {
     let Some((a, b)) = feet(spec) else { return Some("Only an arch on its two feet stands on legs.") };
     if (a.z - b.z).abs() > 0.25 {
@@ -91,10 +94,41 @@ pub fn refused(spec: &Spec) -> Option<&'static str> {
     if !level_grid || turn.perm[2] != 2 || turn.neg & 4 != 0 || spec.flip[2] {
         return Some("Its grid is tilted off level, so legs would lean.");
     }
-    if spec.tube {
-        return Some("A round tube has no flat band to run down as legs.");
-    }
     None
+}
+
+/// Why a tube arch's legs have no plinth, impost or column, for the panel
+/// to say in their place; `None` for an arch that is no tube.
+///
+/// Hidden and not offered, because each is laid as the flat band's: a
+/// plinth and an impost are boxes a sixth and a quarter of the band's
+/// thickness proud of it, and a column as thick as the band is thin. Round
+/// a pipe the boxes would be square collars on a round stem, and a column
+/// would stand where the tube itself is the column. A ring at the
+/// springing and a round base would be parts of their own, which no one
+/// has asked for; a tube's legs are tubes.
+pub fn tube_parts(spec: &Spec) -> Option<&'static str> {
+    spec.tube.then_some("A tube's legs are tubes, carried straight down to the floor: no plinth, impost or column.")
+}
+
+/// A tube arch's centre line run on straight down from each foot that
+/// stands above the ground to the ground (see [`refused`]): the leg is the
+/// same round tube, along the same line, so it is joined to the curve with
+/// no seam, the tube's own section sweeping round the corner where the
+/// curve does not come down upright. Ending half a cell over the ground,
+/// as the tube is run on half a cell past its ends, so that it stands on
+/// the ground. `path` is unchanged for an arch with no legs.
+pub(super) fn tube_legs(spec: &Spec, path: &mut Vec<DVec3>) {
+    let Some(legs) = asked(spec).filter(|_| spec.tube && path.len() >= 2) else { return };
+    let ground = legs.ground.round();
+    let down = |foot: DVec3| (foot.z - 0.5 >= ground + 1.0).then(|| DVec3::new(foot.x, foot.y, ground + 0.5));
+    let n = path.len() - 1;
+    if let Some(end) = down(path[n]) {
+        path.push(end);
+    }
+    if let Some(end) = down(path[0]) {
+        path.insert(0, end);
+    }
 }
 
 /// The thinnest an arch may be, through its thickness or its depth, to
@@ -116,7 +150,9 @@ pub fn takes_columns(spec: &Spec) -> bool {
 /// Why an arch on legs offers no columns, for the panel to say where the
 /// Column list would be; `None` where it does (see [`takes_columns`]).
 pub fn no_columns(spec: &Spec) -> Option<&'static str> {
-    if spec.hedged() {
+    if let Some(why) = tube_parts(spec) {
+        Some(why)
+    } else if spec.hedged() {
         Some("A hedge arch stands on hedge, not on columns.")
     } else if !takes_columns(spec) {
         Some("A filled arch stands on its band carried down to the floor, not on columns: untick Fill for columns, or give it Glass to make it a window, which stands on columns.")
@@ -136,6 +172,11 @@ pub fn no_columns(spec: &Spec) -> Option<&'static str> {
 /// column is built as asked, or there is none.
 pub fn settle(spec: &mut Spec) -> Option<String> {
     let legs = asked(spec)?;
+    // (a tube's legs have none of the band's parts: said, and set to what is built)
+    if let Some(why) = tube_parts(spec).filter(|_| legs.column.is_some() || legs.impost || legs.plinth > 0) {
+        spec.legs = Some(Legs { column: None, impost: false, plinth: 0, ..legs });
+        return Some(format!("{why} They are set to none."));
+    }
     let order = legs.column?;
     if let Some(why) = no_columns(spec) {
         spec.legs = Some(Legs { column: None, ..legs });

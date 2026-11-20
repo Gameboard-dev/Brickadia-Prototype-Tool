@@ -253,7 +253,7 @@
   "pillar_count": "How many pillars stand in a row along X: a colonnade.",
   "pillar_spacing": "The clear space between two pillars of the row, in diameters. 2.25 is the classical spacing.",
   "pillar_thin": "The pillar was too thin for its order, so its order was set to the one it is built as. Widen it to choose the order again.",
-  "arch_legs": "Stands the arch on a pier under each foot, reaching down to the floor. Not on an arch that leans. To raise it and show the pillars, drag the arch itself, not its dots: a dot moves one foot alone.",
+  "arch_legs": "Stands the arch on a pier under each foot, reaching down to the floor; a round tube on the tube carried straight down. Not on an arch that leans. To raise it and show the pillars, drag the arch itself, not its dots: a dot moves one foot alone.",
   "arch_impost": "A small ledge round each pier where the arch springs from it.",
   "arch_plinth": "A block under each pier, a little wider than it.",
   "arch_plinth_height": "How tall each plinth is.",

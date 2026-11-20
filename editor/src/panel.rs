@@ -1487,6 +1487,8 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
         s.legs = on.then(Legs::default);
     }
     let hedge = s.hedge;
+    // (a tube's legs are tubes: no plinth, impost or column, said in their place; see `brickloft_core::spec::tube_parts`)
+    let tube = brickloft_core::spec::tube_parts(s);
     let Some(legs) = &mut s.legs else { return };
     // Dragging a foot's dot moves that foot alone, so the arch tilts and its
     // legs are refused; the user lost time this way (2026-11-18), so say
@@ -1495,6 +1497,13 @@ fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'
     if hedge {
         if let Some(why) = no_columns {
             told(ui.label(why), help("arch_column"));
+        }
+        return;
+    }
+    if let Some(why) = tube {
+        told(ui.label(why), help("arch_legs"));
+        if let Some(note) = fallback {
+            told(ui.colored_label(Color32::from_rgb(255, 200, 90), note), help("arch_legs"));
         }
         return;
     }
@@ -3058,6 +3067,21 @@ mod tests {
         assert!(said.contains("Subject"), "no Subject on a glass box:\n{said}");
         // (and the glass box's Solid floor is offered, as it was not: asked of the arch, the box was never a glass box)
         assert!(brickloft_core::glass::glass_box(&cube.full_spec()));
+    }
+
+    /// A tube arch takes legs (the user, 2026-11-20: "It can still apply,
+    /// with straight round tubes to the ground"), and says in place of the
+    /// plinth, impost and column that its legs are tubes.
+    #[test]
+    fn a_tube_arch_offers_legs_and_says_its_legs_are_tubes() {
+        let mut state = State::new();
+        state.form = Menu::Arch;
+        state.preset();
+        state.spec.tube = true;
+        state.spec.legs = Some(brickloft_core::spec::Legs::default());
+        let said = panel_text(&mut state);
+        assert!(said.contains("legs are tubes") && !said.contains("Plinth") && !said.contains("Impost"), "{said}");
+        assert_eq!(brickloft_core::spec::legs_refused(&state.full_spec()), None);
     }
 
     /// The user, 2026-11-20: "I'm not seeing any pillar type options for

@@ -25,7 +25,7 @@ pub use cube::sides as cube_sides;
 // An arch's legs to the ground, in a file of their own: what they are, when
 // an arch may have them, and their parts beside its outline.
 mod legs;
-pub use legs::{no_columns, refused as legs_refused, takes_columns, Legs, LEAST_COLUMN, MOST_PLINTH};
+pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, Legs, LEAST_COLUMN, MOST_PLINTH};
 
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
@@ -2017,6 +2017,10 @@ fn curve(
     if spec.hedged() {
         return hedge_over(spec, path, closed, normal);
     }
+    // (a tube arch on legs: its tube run on down to the ground, see `legs::tube_legs`)
+    if matches!(spec.form, Form::Arch(_)) && !closed {
+        legs::tube_legs(spec, &mut path);
+    }
     // the axis the curve lies flat across, if any: every point shares that coordinate
     let flat = (0..3).rev().find(|&a| {
         path.iter().all(|p| (p[a] - path[0][a]).abs() < 1e-6)
@@ -2058,7 +2062,7 @@ fn curve(
     // by cell, so a plinth, an impost or a column would be steps; and it
     // takes no pattern now, so the piers change nothing there.
     let mut lo = lo;
-    if let (Some(legs), Some(normal), false) = (legs::asked(spec), normal, closed) {
+    if let (Some(legs), Some(normal), false, false) = (legs::asked(spec), normal, closed, spec.tube) {
         let ground = legs.ground.round();
         let along = (path[path.len() - 1] - path[0]).truncate().normalize_or_zero();
         let across = normal.truncate().normalize_or_zero();
