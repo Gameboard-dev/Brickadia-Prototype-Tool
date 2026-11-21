@@ -320,13 +320,13 @@ pub struct Built {
 /// the game allows ([`crate::bricks::MOST`]). Everywhere else the longest
 /// brick only says how far alike cells are joined into one brick, which
 /// changes no shape. Here it says which slopes may be tried: a longer reach
-/// lets a gentler slope be laid as one piece where it is now a run of
-/// shorter ones and flats, and so moves the surface. The user's rule for
-/// that change was "the same occupied shape, cell for cell and piece for
-/// piece, made of fewer bricks", so these keep the reach they had.
-/// (`core/tests/same_shape.rs`, "gentle spline", is a band rising one cell
-/// in a hundred whose shape a reach of 4,000 changes.)
-pub const REACH: i32 = 80;
+/// lets a gentler slope be laid as one piece where at 80 it was a run of
+/// steps, and so moves the surface towards the form. The user asked for
+/// that closer fit (2026-11-21), so the reach is the game's longest brick
+/// too. It is kept apart from [`Spec::max_ext`] all the same, so that
+/// `core/tests/reach.rs` can build a form at the old reach and show the new
+/// one fits it at least as closely.
+pub const REACH: i32 = crate::bricks::MOST;
 
 /// The furthest apart, in cells, a form's points may be, and the largest its
 /// radius or rise may be. Checked before anything is computed: a point

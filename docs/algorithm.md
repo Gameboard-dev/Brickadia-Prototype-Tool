@@ -7256,12 +7256,14 @@ axis. Those all take the game's limit now. A limit that says which
 slopes may be tried is another matter: a piece that reaches further lays
 a gentler slope, and so moves the surface. The user's rule for the change
 was "the same occupied shape, cell for cell and piece for piece of each
-sloped surface, made of fewer bricks", so each such limit keeps what it
-was:
+sloped surface, made of fewer bricks". The one such limit that was the
+Longest brick, `spec::REACH`, the user then asked to lift to the game's
+limit too, for the closer fit of gentle slopes; the others keep what
+they were:
 
 | Limit | Where | What it bounds | Kept, and why |
 |---|---|---|---|
-| `spec::REACH`, 80 microbricks | `fit_planar` (outlines, turned profiles, columns, mazes, patterns), `fit_pyramid`, `mesh::guided` | how far one sloped piece of an outline, or one level of a pyramid's slope, or a mesh's ramp at a larger brick size, may reach | Kept: it was the Longest brick, and a reach of 4,000 lays a band rising one cell in a hundred as one slope where it was steps and slopes of 80 (`core/tests/same_shape.rs`, "gentle spline"). A solid pyramid whose levels all meet its slopes on whole cells is four flat slopes however many levels it has, and is laid in as few as the game's limit allows: a pyramid 240 across, 29 bricks, is 9. |
+| `spec::REACH`, 4,000 microbricks (80 until 2026-11-21) | `fit_planar` (outlines, turned profiles, columns, mazes, patterns), `fit_pyramid`, `mesh::guided` | how far one sloped piece of an outline, or one level of a pyramid's slope, or a mesh's ramp at a larger brick size, may reach | Lifted to the game's limit at the user's asking: a band rising one cell in a hundred, laid in steps and slopes of 80 before, is now long ramps that follow it, 24.2 cells cubed off its form where it was 112.7, and 132 cells disagreeing with it where 430 did (`core/tests/reach.rs`). No other form held by the tests changed shape, and none fits worse. A solid pyramid whose levels all meet its slopes on whole cells is four flat slopes however many levels it has, and is laid in as few as the game's limit allows: a pyramid 240 across, 29 bricks, is 9. |
 | `LONGEST`, 6 cells | `blend::stretch` | the stretched ramps, tetrahedra and cut cubes tried on a join's slopes | Kept: a longer one is a gentler slope. The ramps it lays are joined along their level axis up to the game's limit. |
 | `MAX_STRETCH`, 6 cells | `fit_volume::stretch_ramps` | a ramp stretched across its slope | Kept, for the same reason; the ramps are joined along their prism axis up to the game's limit. |
 | `LONGEST_RAMP` 12, `LONGEST_CORNER` 6 cells | `mesh::guided`, `mesh::regions` | the rise and run of a mesh's stretched ramps and corner pieces | Kept, for the same reason; joined along the prism axis up to the game's limit. |
@@ -7272,9 +7274,10 @@ the part of each cell it fills, exactly, in whole numbers (a whole cell,
 a convex piece by its corners, or for an inner corner the cell less one).
 A ramp stretched along its axis and the one-cell ramps it replaces give
 the same cells; a surface moved by any amount does not. The pinned
-builds, the furniture and fifteen representative forms keep the cells
+builds, the furniture and the representative forms keep the cells
 465de9a built (`core/tests/pinned.rs`, `pinned_furniture.rs`,
-`same_shape.rs`), in no more bricks.
+`same_shape.rs`), in no more bricks; the gentle spline alone was
+re-pinned, for the reach the user lifted.
 
 ### Brick size
 

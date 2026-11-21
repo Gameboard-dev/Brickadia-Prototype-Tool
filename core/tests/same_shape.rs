@@ -12,7 +12,9 @@
 //! surface moved by any amount is not.
 //!
 //! The numbers were taken by `print_the_shapes` on 465de9a's fitters, before
-//! any of that work, with the bricks each form was then.
+//! any of that work, with the bricks each form was then. One shape has
+//! changed since, by the user's choice and towards its form: see "gentle
+//! spline" below.
 
 use brickloft_core::grass::style::Style;
 use brickloft_core::occupied;
@@ -78,7 +80,12 @@ const WERE: [(&str, usize, usize, u64); 17] = [
     ("landscape plates", 248, 16141, 16771107444131335773),
     ("maze", 1361, 229620, 5267922475844494373),
     ("pyramid 240", 29, 1793370, 16807877322513774436),
-    ("gentle spline", 17, 2794, 14822932018877810032),
+    // Re-pinned when the reach of a sloped piece was lifted from 80 to the
+    // game's 4,000 (the user, 2026-11-21, for a closer fit of gentle slopes):
+    // laid as long ramps, the band is 24.2 cells cubed off its form where it
+    // was 112.7, and 132 cells disagree with it where 430 did
+    // (`core/tests/reach.rs`). It was 2794 cells, 14822932018877810032.
+    ("gentle spline", 17, 2984, 11467353351224968681),
     ("pillar", 1160, 58476, 10789422350285419970),
 ];
 
