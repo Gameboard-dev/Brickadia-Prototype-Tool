@@ -107,6 +107,8 @@ const RUN_ON: bool = true;
 /// joined ([`Seams`]). Returns how many bricks fewer there are.
 pub(crate) fn join_alike(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, seams: &mut Vec<(u32, i32)>) -> usize {
     seams.clear();
+    #[cfg(test)]
+    tests::GIVEN.with(|given| given.borrow_mut().as_mut().map(|given| given.push((bricks.clone(), shades.clone(), longest))));
     if RUN_ON {
         return join_all(bricks, shades, longest, seams);
     }
@@ -814,6 +816,71 @@ mod tests {
     use super::*;
     use crate::occupied::digest;
     use crate::shapes::{all_masks, Special};
+
+    thread_local! {
+        /// What [`join_alike`] was given on this thread while `Some`: a
+        /// build's bricks before the join, so a test can time the join alone.
+        pub(super) static GIVEN: std::cell::RefCell<Option<Vec<(Vec<CellBrick>, Vec<u8>, i32)>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// The join's own processor time (`par::meter`), the runs alone and with
+    /// ramps that run on, on the forms of `core/tests/same_shape.rs` that
+    /// have ramps to join and the oak six times its size: the figures of
+    /// docs/performance.md, "Alike bricks joined". Each is the least of two
+    /// goes (one of a build) of the work repeated until a go is a quarter of a second or
+    /// more, so that the system clock's ticks of 15.6 ms are lost in it; a
+    /// join is timed on copies of the bricks the build gave it, less the
+    /// copying. Ramps that run on add to the join less than a tenth of the
+    /// time the whole build takes.
+    #[test]
+    fn ramps_that_run_on_add_little_to_a_builds_time() {
+        use crate::par::meter::least;
+        // (milliseconds a time of `work`, repeated until a go is long enough to time)
+        let each = |goes: usize, work: &mut dyn FnMut() -> usize| {
+            let mut times = 1;
+            loop {
+                let took = least(goes, || (0..times).map(|_| work()).sum::<usize>());
+                let took = took.as_secs_f64();
+                if took >= 0.25 || times >= 1 << 20 {
+                    return took * 1000.0 / times as f64;
+                }
+                // (straight to a third of a second once a go is a few ticks long)
+                times = if took >= 0.05 { (times as f64 * 0.33 / took).ceil() as usize } else { times * 8 };
+            }
+        };
+        let forms = [
+            ("sphere r30 filled", "form = sphere\npoints = 0.5,0.5,0.5\nradius = 30\nfill = true"),
+            ("sphere r30 shell", "form = sphere\npoints = 0.5,0.5,0.5\nradius = 30\nfill = false\nthick = 3"),
+            ("sphere r80 filled", "form = sphere\npoints = 0.5,0.5,0.5\nradius = 80\nfill = true"),
+            ("sphere r80 shell", "form = sphere\npoints = 0.5,0.5,0.5\nradius = 80\nfill = false\nthick = 4"),
+            ("dome", "form = sphere\npoints = 0.5,0.5,0.5\nradius = 40\ncut = 0,inf\nfill = false\nthick = 3"),
+            ("arch span 240", "form = arch round\npoints = -119.5,0.5,0.5;120.5,0.5,0.5\nthick = 8\ndepth = 8"),
+            ("revolve bell", "form = revolve\npoints = 0.5,0.5,40;9,0.5,39;13,0.5,33;15,0.5,22;18,0.5,10;24,0.5,3;26,0.5,0\nfill = true"),
+            ("spline band", "form = spline\npoints = 0.5,0.5,0.5;40.5,30.5,0.5;80.5,0.5,0.5;120.5,20.5,0.5\nthick = 4\ndepth = 3"),
+            ("maze", "form = maze\npoints = 0.5,0.5,0.5\nradius = 144"),
+            ("pillar", "form = pillar\npoints = 0.5,0.5,0\nradius = 10\npillar = corinthian"),
+            ("oak six times", "form = tree\ntree = oak,2\npoints = 0.5,0.5,0\nradius = 186\nrise = 660"),
+        ];
+        for (name, text) in forms {
+            let spec = crate::report::parse_spec(text).unwrap();
+            GIVEN.with(|given| *given.borrow_mut() = Some(Vec::new()));
+            let built = crate::spec::build(&spec).unwrap();
+            let given = GIVEN.with(|given| given.borrow_mut().take()).unwrap();
+            let build = each(1, &mut || crate::spec::build(&spec).unwrap().bricks.len());
+            // (the form's own join: a patterned form's plain copy is joined after it)
+            let (bricks, shades, longest) = &given[0];
+            let copied = each(2, &mut || (bricks.clone(), shades.clone()).0.len());
+            let runs = each(2, &mut || { let (mut b, mut s) = (bricks.clone(), shades.clone()); join_runs(&mut b, &mut s, *longest, None, None); b.len() });
+            let all = each(2, &mut || { let (mut b, mut s) = (bricks.clone(), shades.clone()); join_all(&mut b, &mut s, *longest); b.len() });
+            let (mut off, mut on) = (bricks.clone(), bricks.clone());
+            join_runs(&mut off, &mut shades.clone(), *longest, None, None);
+            join_all(&mut on, &mut shades.clone(), *longest);
+            assert_eq!(on.len(), built.bricks.len(), "{name}");
+            let (runs, all) = ((runs - copied).max(0.0), (all - copied).max(0.0));
+            eprintln!("{name}: {} bricks given, {} joined without ramps that run on, {} with; join {runs:.3} ms, with them {all:.3} ms; the build {build:.1} ms", bricks.len(), off.len(), on.len());
+            assert!(all - runs < build / 10.0, "{name}: ramps that run on took {all:.3} ms where the runs took {runs:.3} ms, of a build of {build:.1} ms");
+        }
+    }
 
     /// [`super::join_all`], its seams left out.
     fn join_all(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32) -> usize {
