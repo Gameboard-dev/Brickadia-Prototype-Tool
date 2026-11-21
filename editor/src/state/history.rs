@@ -100,7 +100,7 @@ impl State {
         let mut kept: Vec<(Spec, Arc<Built>, Option<Bounds>)> = std::mem::take(&mut self.others).into_iter().filter(|o| !o.owed).map(|o| (fitted(most, &o.spec), o.built, o.bounds)).collect();
         let mine = fitted(most, &self.full_spec());
         if self.built_from.as_ref() == Some(&mine) && self.problem.is_none() && !self.built.unmeasured {
-            kept.push((mine, Arc::new(std::mem::take(&mut self.built)), self.bounds));
+            kept.push((mine, std::mem::take(&mut self.built), self.bounds));
         }
         // (and the bricks set aside the last time, for a form that comes back: see below)
         kept.append(&mut self.spare);
@@ -134,12 +134,12 @@ impl State {
         self.place = place;
         self.built_from = None;
         if let Some((built, bounds)) = own {
-            (self.built, self.bounds, self.problem) = (Arc::unwrap_or_clone(built), bounds, None);
+            (self.built, self.bounds, self.problem) = (built, bounds, None);
             // (the form its kept bricks were built from, which the form as edited may not be: see `take_item`)
             self.built_from = Some(wanted);
         } else if self.form == Menu::Imported {
             // (a mesh is built behind the window, and until it is, it is not drawn as the bricks of whatever was here before)
-            (self.built, self.bounds) = (Built::default(), None);
+            (self.built, self.bounds) = (Arc::default(), None);
         }
         // The bricks of the forms this took away are set aside, and are
         // theirs again if they come back: a change taken back and then

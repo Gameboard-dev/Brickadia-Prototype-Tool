@@ -262,7 +262,7 @@ fn the_bricks_are_counted_by_shape_once_a_build_and_not_once_a_frame() {
     // a brick changed behind the count's back is not seen. (Counted at
     // every frame, this would be another line.)
     let ramp = state.built.bricks.iter().position(|b| brickloft_core::shapes::shape_info(b.mask).is_some_and(|s| s.kind == brickloft_core::shapes::Kind::Ramp)).unwrap();
-    state.built.bricks[ramp].mask = brickloft_core::shapes::CUBE;
+    Arc::make_mut(&mut state.built).bricks[ramp].mask = brickloft_core::shapes::CUBE;
     assert_eq!(state.brick_tally(), line);
     // another build is counted afresh
     state.spec.tree.seed += 1;

@@ -268,6 +268,18 @@ fn wait_for_plants(state: &mut State) {
     panic!("{} plants were never built", state.owed());
 }
 
+/// Wait for the Randomize composed behind the window to be made the
+/// landscape, as the frames of a second or two would.
+fn wait_for_randomize(state: &mut State) {
+    for _ in 0..12000 {
+        if state.poll_randomize() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the Randomize was never composed");
+}
+
 /// A best-fit search from start to finish.
 fn best_now(state: &mut State, only: Option<Handle>) {
     state.snap_best(only);

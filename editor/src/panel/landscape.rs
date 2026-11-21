@@ -155,12 +155,16 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         }
     });
     if pressed {
-        match state.randomize_lawn(state.spec.grass.landscape + 1, state.spec.grass.foliage) {
-            Ok(made) => {
-                let fall = made.fall.map_or("no room for a waterfall".to_string(), |tall| format!("a waterfall {tall} high, facing {} degrees", state.spec.grass.facing));
-                state.toast = Some((format!("Landscape {}: {} ponds, {fall}, {} plants", made.seed, made.ponds, made.plants.len()), None));
-            }
-            Err(why) => state.toast = Some((why, None)),
+        let (seed, density) = (state.spec.grass.landscape + 1, state.spec.grass.foliage);
+        // (composed behind the window, and told in a toast when it is done: see `State::begin_randomize`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(why) = state.begin_randomize(seed, density, false) {
+            state.toast = Some((why, None));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let told = state.randomize_lawn(seed, density).map_or_else(|why| why, |made| made.told(state.spec.grass.facing));
+            state.toast = Some((told, None));
         }
     }
     if clear {

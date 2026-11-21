@@ -200,13 +200,20 @@ impl State {
         if (0..count).all(|n| if n == 0 { self.spec.blend.is_none() } else { self.others[n - 1].spec.blend.is_none() }) {
             return false;
         }
+        // (one at a time, each from where the ones before it now stand: the
+        // list is made once and each settled place written into it, not
+        // made afresh for each member, which with a landscape's 770 plants
+        // was 770 lists of 771 every frame, ~12 ms; `settled` reads only
+        // the places, so the result is the same)
+        let places: Vec<[i32; 3]> = {
+            let mut members: Vec<Member> = std::iter::once((&self.spec, &*self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &*o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: join_grid(spec) }).collect();
+            for n in 0..count {
+                members[n].place = brickloft_core::blend::settled(&members, n, if n == 0 { lean } else { [0; 3] });
+            }
+            members.iter().map(|m| m.place).collect()
+        };
         let mut moved = false;
-        // (one at a time, each from where the ones before it now stand)
-        for n in 0..count {
-            let to = {
-                let members: Vec<Member> = std::iter::once((&self.spec, &self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &*o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: join_grid(spec) }).collect();
-                brickloft_core::blend::settled(&members, n, if n == 0 { lean } else { [0; 3] })
-            };
+        for (n, to) in places.into_iter().enumerate() {
             let place = if n == 0 { &mut self.place } else { &mut self.others[n - 1].place };
             moved |= *place != to;
             *place = to;
@@ -280,10 +287,10 @@ impl State {
         if let Some(old) = joining.take() {
             old.progress.cancel();
         }
-        // (the others' bricks shared and not copied, `Item::built`; the form being edited's copied, as it is changed in place)
+        // (every form's bricks shared and not copied: `Item::built`, `State::built`)
         let owned: Vec<(Spec, Arc<Built>, [i32; 3], u32)> = members.iter().zip(fitted).map(|(m, &n)| {
-            let built = if n == 0 { Arc::new(m.built.clone()) } else { self.others[n - 1].built.clone() };
-            debug_assert!(n == 0 || std::ptr::eq(&*built, m.built), "the members are the forms in order");
+            let built = if n == 0 { self.built.clone() } else { self.others[n - 1].built.clone() };
+            debug_assert!(std::ptr::eq(&*built, m.built), "the members are the forms in order");
             (m.spec.clone(), built, m.place, m.grid)
         }).collect();
         let (answer_to, answer) = std::sync::mpsc::channel();

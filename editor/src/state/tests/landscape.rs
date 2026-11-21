@@ -387,9 +387,24 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     let mut state = a_lawn();
     state.record();
     let (flat, before) = (state.built.bricks.len(), state.forms());
-    let at = std::time::Instant::now();
-    let made = state.randomize_lawn(3, 60).unwrap();
-    let took = at.elapsed();
+    // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; the window's
+    // share is its own thread's processor time in the press and in the frame that makes it the landscape, the frames between asking only
+    // whether it is done)
+    use brickloft_core::par::meter::{processor_time, thread_time};
+    let mine = |work: &mut dyn FnMut() -> bool| {
+        let from = thread_time().unwrap_or(0);
+        let done = work();
+        (done, std::time::Duration::from_nanos(thread_time().unwrap_or(0) - from))
+    };
+    let (_, begun) = mine(&mut || state.begin_randomize(3, 60, true).is_ok());
+    let put = (0..12000).find_map(|_| match mine(&mut || state.poll_randomize()) {
+        (true, put) => Some(put),
+        _ => {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            None
+        }
+    });
+    let (made, took) = (state.randomize_done.take().unwrap().unwrap(), begun + put.expect("the Randomize was never composed"));
     // the lawn: sculpted, with raised ponds and cliffs, built here and now, and a fall in it
     assert!(made.fall.is_some_and(|tall| tall >= 6) && made.ponds >= 2 && state.spec.pulls.len() == made.touches && state.spec.grass.raised && state.spec.grass.cliffs >= 2);
     assert!(state.built.bricks.len() != flat && state.built.shades.contains(&brickloft_core::grass::FOAM));
@@ -406,21 +421,20 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
         assert!(crate::paint::palettes(name).iter().any(|set| other.paint.colours == *set), "a {name} in colours that are no set of its kind's");
     }
     // built behind the window, one after another, each standing in the lawn's soil where the ground is
-    let grown = std::time::Instant::now();
     wait_for_plants(&mut state);
-    let grown = grown.elapsed();
-    // The press is the lawn's own work, and no heavier than the plants
-    // it leaves to be built after it. That a press builds no plant is
-    // held above, by what it leaves (every plant owed, none with a
-    // brick), which no load can change. The time is a check on the
-    // press growing slow of itself, and is generous for that reason:
-    // four times its plants. It was "less than its plants", and failed
-    // under the load of the other tests at 721 ms against 703
-    // (2026-11-19), since the press is one thread and the plants
-    // several, and other tests take cores from one and not the other
-    // alike; before that it was a fixed 1,500 ms, which failed the same
-    // way (2026-11-18).
-    assert!(took < grown * 4, "the press took {took:?}, and its plants {grown:?} after it");
+    // The press holds the window for little: the lawn is composed and
+    // built and its plants found on a thread of its own, and the window's
+    // thread only puts them in place, half the press made here and now at
+    // most (a few milliseconds against 125 to 220 of processor time; the
+    // window's is counted in whole ticks of 15.6 ms, see `par::meter`). That a press builds no plant is held above, by what it
+    // leaves (every plant owed, none with a brick), which no load can
+    // change. Both are processor time (the press here with the work it
+    // shared out, `par::meter`), which load does not lengthen: the press
+    // on the clock against its plants on the clock failed under the load
+    // of the other tests (2026-11-18, -19, -21: 7.85 s against 447 ms).
+    let mut here = a_lawn();
+    let (_, whole) = processor_time(|| here.randomize_lawn(3, 60).unwrap());
+    assert!(took * 2 < whole, "the press held the window for {took:?} of its thread, and a press here and now takes {whole:?}");
     // (a troop of fungi is a few dozen bricks, any other plant more)
     let fungus = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Fungi;
     assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else { 50 } && o.bounds.is_some()));
@@ -566,6 +580,58 @@ fn a_frame_with_nothing_new_lays_no_large_lawn_out_again() {
     }
     // (laid out again, each is a lawn's build, a tenth of a second and more)
     assert!(at.elapsed() < std::time::Duration::from_millis(50), "five frames with nothing new took {:?}", at.elapsed());
+}
+
+/// A Randomize composed behind the window (`State::begin_randomize`, the
+/// panel's press and MCP's) is the landscape a Randomize here and now
+/// makes (`State::randomize_lawn`): the same lawn, the same bricks as
+/// built, the same plants where they stand, and one Ctrl + Z takes it back.
+/// The window draws the old lawn meanwhile, and a second is refused while
+/// it is composed (waves40).
+#[test]
+fn randomize_behind_the_window_is_what_randomize_here_makes() {
+    let (mut here, mut behind) = (a_lawn(), a_lawn());
+    here.record();
+    behind.record();
+    let (before, flat) = (behind.forms(), behind.built.clone());
+    let made = here.randomize_lawn(3, 60).unwrap();
+    behind.begin_randomize(3, 60, true).unwrap();
+    assert!(behind.composing() && Arc::ptr_eq(&behind.built, &flat) && behind.forms() == before, "the lawn is as it was while it is composed");
+    assert_eq!(behind.jobs().iter().map(|j| (j.name.as_str(), j.cancel)).collect::<Vec<_>>(), vec![("Composing the landscape", Some(crate::jobs::Cancel::Plants))]);
+    assert!(behind.begin_randomize(4, 60, true).is_err(), "a second Randomize while one is composed");
+    wait_for_randomize(&mut behind);
+    assert_eq!(behind.randomize_done.take().unwrap().unwrap(), made);
+    assert!(!behind.composing());
+    assert_eq!(behind.spec, here.spec);
+    assert_eq!((&behind.built.bricks, &behind.built.shades, &behind.built_from, behind.bounds), (&here.built.bricks, &here.built.shades, &here.built_from, here.bounds));
+    let plants = |state: &State| state.others.iter().map(|o| (o.spec.clone(), o.paint.clone(), o.place, o.owed)).collect::<Vec<_>>();
+    assert_eq!(plants(&behind), plants(&here));
+    // (built as the landscape is, foliage and number and all: the next frame builds nothing again)
+    assert!(!behind.refresh_behind(|| 0.0) && !here.refresh_behind(|| 0.0));
+    behind.record();
+    assert!(behind.undo() && behind.forms() == before && behind.others.is_empty());
+}
+
+/// A lawn changed while Randomize composes it keeps the change, and is
+/// not made the landscape composed from what it was; a Randomize stopped
+/// while it is composed leaves the lawn as it was (waves40).
+#[test]
+fn a_lawn_changed_while_randomize_composes_it_keeps_the_change() {
+    let mut state = a_lawn();
+    state.record();
+    state.begin_randomize(3, 60, true).unwrap();
+    state.spec.grass.seed += 1;
+    let changed = state.forms();
+    wait_for_randomize(&mut state);
+    let said = state.randomize_done.take().unwrap().unwrap_err();
+    assert!(said.contains("changed while Randomize composed it"), "{said}");
+    assert!(state.forms() == changed && state.others.is_empty() && state.spec.pulls.is_empty());
+    // stopped
+    let before = state.forms();
+    state.begin_randomize(3, 60, true).unwrap();
+    assert!(state.cancel(crate::jobs::Cancel::Plants).unwrap().contains("Stopped the Randomize"));
+    assert!(!state.composing() && state.jobs().is_empty() && state.randomize_done.take().unwrap().is_err());
+    assert!(!state.poll_randomize() && state.forms() == before && state.others.is_empty());
 }
 
 #[test]

@@ -167,7 +167,9 @@ Every test runs and passes; none is marked `#[ignore]` (the user,
   copied.
 
 The timing tests hold a build's processor time to a bound and not its
-time on the clock: `par::meter` (test builds only) adds up the
+time on the clock: `par::meter` (test builds only: core's own, and the
+editor's by core's `meter` feature, which only its dev-dependency
+switches on) adds up the
 processor time of every thread a build shares its work out to
 (`GetThreadTimes` on Windows, `/proc/thread-self/schedstat` on Linux,
 the clock elsewhere). A machine busy with other tests or another build

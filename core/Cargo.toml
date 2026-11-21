@@ -8,3 +8,9 @@ license.workspace = true
 [dependencies]
 # f64 vectors only
 glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
+
+[features]
+# `par::meter` for the editor's timing tests: the processor time of work
+# and of every thread it shares out to (see `par::meter`). Its own tests
+# have it without the feature; nothing else switches it on.
+meter = []

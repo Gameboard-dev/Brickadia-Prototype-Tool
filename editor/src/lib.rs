@@ -221,6 +221,13 @@ pub fn run_form(launch: launch::Launch) {
     let mut own_parts = tiles::Parts::default();
     let mut own_painted_by: Option<state::Painter> = None;
     let mut own_through: std::collections::BTreeMap<tiles::Key, Vec<(brickloft_core::shapes::CellBrick, Option<paint::Rgba>)>> = std::collections::BTreeMap::new();
+    // The bricks seen through of the form being edited's drawing (see
+    // `state::Drawing`) last laid as its water, and that water: while a
+    // drawing gives the same list again by the same water, its layers are
+    // as they were (a lawn's water while waves of plants cut its ground:
+    // 20 to 60 ms a wave to lay again; waves40).
+    type OwnSeen = (std::sync::Arc<Vec<(brickloft_core::shapes::CellBrick, Option<paint::Rgba>)>>, Option<(paint::Rgba, u8)>);
+    let mut own_seen_laid: Option<OwnSeen> = None;
     // Every set's tiles go to the card through this, which works out the
     // faces of their bricks that can be seen on a thread of its own and
     // hands each tile back with them, to be given to the card a few
@@ -720,6 +727,9 @@ pub fn run_form(launch: launch::Launch) {
         // (an arch on legs among the others, whose ground has moved since it was built, is built again: see `State::settle_legs`)
         state.settle_legs();
         let rebuilt = state.build_owed() || rebuilt;
+        // (a Randomize composed behind the window is made the landscape once it is done: see `State::begin_randomize`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_randomize() || rebuilt;
         // (a mesh file read behind the window is made a form once it has been: see `State::drop_mesh`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_opening() || rebuilt;
@@ -812,6 +822,10 @@ pub fn run_form(launch: launch::Launch) {
                 let painter = if stale[1] { state.own_painter() } else { None };
                 // (and a form coloured and sorted into tiles on its join's thread is not coloured here: see `state::Drawing`)
                 let (bricks, drawings) = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale_rest[form - 1] });
+                // (the form being edited's bricks and the others' apart: the list is in form order, that one first)
+                let own_end = bricks.partition_point(|b| b.2 == 0);
+                debug_assert!(bricks[own_end..].iter().all(|b| b.2 != 0), "the bricks are in form order");
+                let own_bricks = &bricks[..own_end];
                 lap!(Painted);
                 let picked = state.picked();
                 // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
@@ -829,6 +843,12 @@ pub fn run_form(launch: launch::Launch) {
                     // (whether any of those was or is seen through: a plant arriving among a lawn's 770 has none, and the
                     // layers it would give the card again, and the faces hidden in them, are as they were; see below)
                     let mut seen_changed = false;
+                    // (the form being edited's water as last laid, if its drawing's bricks seen through are those, by the same water: see `own_seen_laid`)
+                    let own_seen = drawings[0].as_ref().filter(|_| own && painter.is_none()).map(|d| (d.seen.clone(), waters.first().copied().flatten()));
+                    let own_seen_same = own_seen.as_ref().zip(own_seen_laid.as_ref()).is_some_and(|(now, laid)| std::sync::Arc::ptr_eq(&now.0, &laid.0) && now.1 == laid.1);
+                    if own {
+                        own_seen_laid = own_seen;
+                    }
                     if !own {
                         for kept in [&mut rest_wet, &mut rest_clear] {
                             seen_changed |= kept.iter().skip(state.others.len()).any(|seen| !seen.0.is_empty());
@@ -887,8 +907,8 @@ pub fn run_form(launch: launch::Launch) {
                     let kept_through = own_through.values().flatten().filter(|_| own && painter.is_some()).map(|(b, colour)| (*b, *colour, 0, state.place));
                     // (and those of a form drawn on its join's thread, which are in its drawing and not among the bricks)
                     let place_of = |form: usize| if form == 0 { state.place } else { state.others[form - 1].place };
-                    let drawn_through = drawings.iter().enumerate().filter(|(form, _)| (*form == 0) == own).flat_map(|(form, d)| d.iter().flat_map(move |d| d.seen.iter().map(move |(b, colour)| (*b, *colour, form, place_of(form)))));
-                    for (b, colour, form, place) in bricks.iter().copied().filter(|b| (b.2 == 0) == own).chain(kept_through).chain(drawn_through) {
+                    let drawn_through = drawings.iter().enumerate().filter(|(form, _)| (*form == 0) == own && !own_seen_same).flat_map(|(form, d)| d.iter().flat_map(move |d| d.seen.iter().map(move |(b, colour)| (*b, *colour, form, place_of(form)))));
+                    for (b, colour, form, place) in (if own { own_bricks } else { &bricks[own_end..] }).iter().copied().chain(kept_through).chain(drawn_through) {
                         let (b, colour, form, place) = (&b, &colour, &form, &place);
                         let water = seen(colour, *form);
                         // (a solid brick needs no matrix: see `bricks`; the form being edited's are given it below, and another form's
@@ -934,7 +954,7 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`; over the whole layer, since
                     // glass of one form hides the face it shares with another's)
-                    if own || seen_changed {
+                    if (own && !own_seen_same) || seen_changed {
                         for layer in [&mut wet, &mut clear] {
                             for (brick, bits) in layer.0.iter_mut().zip(faces::seen_bits(&layer.1)) {
                                 brick.bits = bits;
@@ -982,7 +1002,7 @@ pub fn run_form(launch: launch::Launch) {
                     // (a placed brick a unit off its form's cells stands that unit past the form: see `State::painted`)
                     let changed = match &drawings[0] {
                         Some(drawing) => own_tiles.adopt(&drawing.solid),
-                        None => own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| (*b, state::drawn_colour(*colour, None), [0, 1, 2].map(|k| place[k] - state.place[k] == 1)))),
+                        None => own_tiles.take(own_bricks.iter().filter(|b| seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| (*b, state::drawn_colour(*colour, None), [0, 1, 2].map(|k| place[k] - state.place[k] == 1)))),
                     };
                     lap!(Take);
                     for key in &changed.gone {
@@ -1171,7 +1191,8 @@ pub fn run_form(launch: launch::Launch) {
         // (a picture waits for the forms still being built behind the window, for a while: see `mcp::PICTURE_PATIENCE`)
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut() {
-            server.building = state.owed();
+            // (a lawn being composed by Randomize among them, which it is made a landscape of)
+            server.building = state.owed() + state.composing() as usize;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty() && visible.idle()) {

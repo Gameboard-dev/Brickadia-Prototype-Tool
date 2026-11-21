@@ -176,17 +176,17 @@ impl Threads {
             })
         };
         let mut results: Vec<Option<R>> = (0..pieces).map(|_| None).collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "meter"))]
         let meter = meter::current();
         std::thread::scope(|scope| {
             // this thread works too, so one fewer is started
             // (in a test, each thread's processor time is counted to the meter the caller set, if any: see `meter`)
-            #[cfg(test)]
+            #[cfg(any(test, feature = "meter"))]
             let started = || {
                 let _counted = meter::Counted::start(meter.clone());
                 take()
             };
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "meter")))]
             let started = take;
             let others: Vec<_> = (1..threads).map(|_| scope.spawn(started)).collect();
             let mine = take();
@@ -243,8 +243,11 @@ impl Threads {
 ///   nanoseconds the thread has run.
 ///   <https://docs.kernel.org/scheduler/sched-stats.html>
 /// - Elsewhere, the time on the clock of the caller's thread alone.
-#[cfg(test)]
-pub(crate) mod meter {
+///
+/// The editor's tests have it by the `meter` feature, which nothing but
+/// their build switches on.
+#[cfg(any(test, feature = "meter"))]
+pub mod meter {
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
@@ -261,7 +264,7 @@ pub(crate) mod meter {
 
     /// This thread's processor time so far, in nanoseconds; `None` where
     /// the system cannot say.
-    pub(crate) fn thread_time() -> Option<u64> {
+    pub fn thread_time() -> Option<u64> {
         #[cfg(windows)]
         {
             #[repr(C)]
@@ -320,7 +323,7 @@ pub(crate) mod meter {
     /// `work` done, and the processor time it took on every thread it
     /// shared out to; where a thread's time cannot be asked, the time on
     /// the clock.
-    pub(crate) fn processor_time<R>(work: impl FnOnce() -> R) -> (R, Duration) {
+    pub fn processor_time<R>(work: impl FnOnce() -> R) -> (R, Duration) {
         let total = Arc::new(AtomicU64::new(0));
         let clock = std::time::Instant::now();
         let out = {
@@ -338,6 +341,7 @@ pub(crate) mod meter {
     /// [`processor_time`]): what is left of a run's time when the machine
     /// is busy is the cache and the memory it shares, and the least of
     /// several is the run that lost least to them.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn least<R>(runs: usize, mut work: impl FnMut() -> R) -> Duration {
         (0..runs.max(1)).map(|_| processor_time(|| std::hint::black_box(work())).1).min().unwrap()
     }
