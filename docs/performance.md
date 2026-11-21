@@ -1872,6 +1872,42 @@ The large lawn's run with the corners came while the card was busiest
 and the build before, with 21.5 million, took 10 to 12): that figure is
 the load, and wants running again on a quiet machine.
 
+### Branch A, see-through bricks by tile
+
+The bricks seen through (water, glass, a form taken away, the bricks
+picked) were three-d's `InstancedMesh`, one for each look in each layer,
+which sorts every instance by its distance from the camera at every move
+of it and gives the card all of them again. Now each layer is one object
+(`through.rs`, `shaders/through.vert`): its bricks kept in squares of
+ground, four along its longer side, a batch for each look in each; given
+to the card when they change; and each frame the squares the camera can
+see are drawn far to near. Within a square the bricks are drawn as they
+were given, which is right where they are all one colour and alpha (a
+colour laid over itself comes to the same whichever is first): water is,
+and a lawn coloured see-through mostly is. A square of more than one is
+sorted again when the camera has turned more than 0.15 radians round it
+or come a quarter nearer or further, 20,000 bricks a frame at most. A
+click on one still says its form: each brick is numbered across its layer.
+
+Measured with the lawn 300 by 240 coloured see-through (150,000 bricks,
+the scene of "Other things found" above), in one colour and in a blend of
+two, each build run twice in turn:
+
+| Scene | Still: median / 1% | Flying: median / 1% | Skimming: median / 1% |
+|---|---|---|---|
+| Lawn 300 by 240 in one see-through colour | 1.8 / 10.5, 1.7 / 2.5 → 2.7 / 6.4, 2.1 / 3.2 | 20.3 / 28.4, 20.0 / 28.5 → 2.5 / 6.6, 2.1 / 3.4 | 20.3 / 29.5, 20.4 / 31.9 → 2.2 / 6.2, 1.6 / 2.8 |
+| The same in a blend of two | 1.9 / 2.0, 2.2 / 2.5 → 2.2 / 3.4, 2.4 / 3.3 | 27.1 / 39.4, 27.3 / 37.4 → 3.1 / 6.5, 3.4 / 6.8 | 27.7 / 43.2, 27.7 / 38.3 → 3.0 / 5.2, 3.7 / 7.1 |
+
+Flying and skimming are eight to ten times faster: the frame no longer
+waits on the processor sorting. Still is half a millisecond slower: a
+draw call for each look in each square (a first cut in cubes of space,
+eight along each axis, took 4.8 ms still). The pictures in one colour are
+the same to the pixel; in a blend of two, 15 to 36% of the pixels differ
+by more than 8 levels (`brickloft-notes/gl30/{corners,through2}-glass86-*.png`):
+150,000 see-through bricks are many layers deep, and the order the two
+colours are laid in is now by square and look, where it was by look and
+brick.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar
