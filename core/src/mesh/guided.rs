@@ -70,14 +70,14 @@ fn pattern_of(known: &Patterns, mask: u8, ext: [usize; 3]) -> Arc<Vec<u64>> {
 
 /// The stretched pieces whose sloped face lies the way `normal` points,
 /// to within a few degrees: their masks and sizes.
-fn candidates(normal: DVec3, poses: &[(u8, Kind, [i8; 3])], max_ext: usize) -> Vec<(u8, [usize; 3])> {
+fn candidates(normal: DVec3, poses: &[(u8, Kind, [i8; 3])], reach: usize) -> Vec<(u8, [usize; 3])> {
     let size = normal.abs();
     let mut all = Vec::new();
     let degrees = |a: DVec3, b: DVec3| a.normalize().dot(b.normalize()).clamp(-1.0, 1.0).acos().to_degrees();
     // the solid lies on the side the surface faces away from
     let wanted = |active: [bool; 3]| [0, 1, 2].map(|k| if active[k] { -normal[k].signum() as i8 } else { 0 });
     let mut family = |kinds: &[Kind], active: [bool; 3], longest: usize| {
-        let longest = longest.min(max_ext);
+        let longest = longest.min(reach);
         let flat = DVec3::from_array([0, 1, 2].map(|k| if active[k] { size[k] } else { 0.0 }));
         let reach = |k: usize| if active[k] { 1..=longest } else { 1..=1 };
         let mut found: Vec<(f64, [usize; 3])> = Vec::new();
@@ -118,10 +118,8 @@ fn candidates(normal: DVec3, poses: &[(u8, Kind, [i8; 3])], max_ext: usize) -> V
 
 struct Cand {
     /// how many fewer samples are wrong with the piece than with the unit
-    /// pieces it replaces (less than nothing only where bricks are priced)
-    saved: i32,
-    /// that, and what the bricks it saves are priced at
-    gain: u32,
+    /// pieces it replaces
+    saved: u32,
     cells: u32,
     start: usize,
     mask: u8,
@@ -141,18 +139,15 @@ struct Cand {
 /// corner piece would be thousands, and can afford pieces far larger: a
 /// roof at 1 in 2 is ramps twelve long and six high, not teeth.
 ///
-/// `price` is what a brick is worth in samples of disagreement (the form's
-/// Simplify setting, which prices a brick in cells: see `spec::Spec::simplify`).
-/// At 0 a piece is laid only if it is no further from the mesh than the unit
-/// pieces it replaces. Above 0 it may be further by `price` for each brick
-/// it saves, which is one for each cell of the surface it covers but the
-/// first.
+/// A piece is laid only if it is no further from the mesh than the unit
+/// pieces it replaces: no closeness is traded for fewer bricks (the user's
+/// rule, fidelity first: see `spec`'s "Every form is fitted as closely").
 ///
 /// No piece is laid over a cell of `kept`: those were filled to keep a
 /// thin sheet whole (see `scan`), and a piece that agreed with more of
 /// their samples would be one that left the sheet out again.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), shape: &mut [u8], sampled: &[(usize, u64)], n: [usize; 3], max_ext: usize, price: u32, kept: &[usize], threads: Threads) -> (Vec<CellBrick>, i64, f64, f64) {
+pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), shape: &mut [u8], sampled: &[(usize, u64)], n: [usize; 3], max_ext: usize, reach: usize, kept: &[usize], threads: Threads) -> (Vec<CellBrick>, i64, f64, f64) {
     let mut lap = clock();
     let strides = [1, n[0], n[0] * n[1]];
     let mut unit = [0u64; 256];
@@ -176,7 +171,7 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
             let at = [cell % n[0], cell / n[0] % n[1], cell / (n[0] * n[1])];
             let middle = DVec3::new(at[0] as f64 + 0.5, at[1] as f64 + 0.5, at[2] as f64 + 0.5);
             let (on, normal) = surface(k, middle);
-            for (mask, ext) in candidates(normal, &poses, max_ext) {
+            for (mask, ext) in candidates(normal, &poses, reach) {
                 let pattern = pattern_of(&known, mask, ext);
                 let info = shape_info(mask).expect("a shape");
                 // which axes the face slopes along, and what its plane adds up to (see `measure`)
@@ -199,8 +194,8 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
                         continue;
                     }
                     let first = start[0] + n[0] * (start[1] + n[1] * start[2]);
-                    let (mut now, mut then, mut reaches, mut replaced) = (0u32, 0u32, true, 0u32);
-                    let slack = 64 + price * pattern.len() as u32;
+                    let (mut now, mut then, mut reaches) = (0u32, 0u32, true);
+                    let slack = 64;
                     for (i, piece) in pattern.iter().enumerate() {
                         let c = first + i % ext[0] + (i / ext[0] % ext[1]) * strides[1] + (i / (ext[0] * ext[1])) * strides[2];
                         let f = form(c);
@@ -208,14 +203,12 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
                         reaches &= f != 0 || *piece == 0;
                         now += (f ^ unit[standing[c] as usize]).count_ones();
                         then += (f ^ piece).count_ones();
-                        replaced += (slot[c] > 0 && standing[c] != 0) as u32;
                         if then > now + slack {
                             break;
                         }
                     }
-                    let allowed = now + price * replaced.saturating_sub(1);
-                    if reaches && then <= allowed {
-                        cands.push(Cand { saved: now as i32 - then as i32, gain: allowed - then, cells: pattern.len() as u32, start: first, mask, ext: ext.map(|v| v as u8) });
+                    if reaches && then <= now {
+                        cands.push(Cand { saved: now - then, cells: pattern.len() as u32, start: first, mask, ext: ext.map(|v| v as u8) });
                     }
                 }
             }
@@ -244,9 +237,9 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
     };
     let mut worth: HashMap<([i8; 3], [u8; 3], [u8; 3]), u64> = HashMap::new();
     for c in &cands {
-        *worth.entry(layout(c)).or_insert(0) += c.gain as u64 + c.cells as u64;
+        *worth.entry(layout(c)).or_insert(0) += c.saved as u64 + c.cells as u64;
     }
-    cands.sort_by_key(|c| (std::cmp::Reverse(worth[&layout(c)]), layout(c), std::cmp::Reverse(c.gain), c.start, c.mask));
+    cands.sort_by_key(|c| (std::cmp::Reverse(worth[&layout(c)]), layout(c), std::cmp::Reverse(c.saved), c.start, c.mask));
     let mut taken = vec![false; shape.len()];
     for &cell in kept {
         taken[cell] = true;

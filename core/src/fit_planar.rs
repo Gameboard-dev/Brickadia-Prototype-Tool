@@ -33,10 +33,9 @@ use std::collections::{HashMap, HashSet};
 const K: usize = 8;
 const FULL: u64 = u64::MAX;
 
-/// What a corner of the outline costs, in cells squared, before any
-/// `brick_cost`. A step is two corners where a slope is one, so even with no
-/// brick cost a slope is preferred unless the step is the closer fit by more
-/// than this. It is small: a tenth of a cell is about the least disagreement
+/// What a corner of the outline costs, in cells squared. A step is two
+/// corners where a slope is one, so a slope is preferred unless the step is
+/// the closer fit by more than this. It is small: a tenth of a cell is about the least disagreement
 /// that can be seen at all.
 const CORNER: f64 = 0.1;
 
@@ -66,19 +65,13 @@ impl Piece {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Opts {
-    /// What one more corner of the outline (and so, nearly, one more brick)
-    /// costs, in cells squared of disagreement. 0 follows the solid as
-    /// closely as a continuous outline can; higher values give fewer, longer
-    /// pieces.
-    ///
-    /// A fixed tolerance on distance would also thin the pieces out, but it
-    /// cannot tell a corner that fixes a lot from one that fixes a sliver; a
-    /// price can.
-    pub brick_cost: f64,
+    // (no price on a brick: the outline follows the solid as closely as a
+    // continuous outline can, whatever it costs in bricks; the user's rule,
+    // fidelity first, at `spec`'s "Every form is fitted as closely")
     /// longest brick edge, in cells
     pub max_ext: i32,
-    /// false fits with squares alone
-    pub wedges: bool,
+    /// how far one sloped piece may reach, in cells ([`crate::spec::REACH`])
+    pub reach: i32,
     /// How many threads the solid may be sampled on (see `CORNERS_A_THREAD`).
     /// One unless a build says otherwise (`spec::build_with`): whoever fits
     /// many small outlines shares the outlines out and fits each on one.
@@ -88,9 +81,8 @@ pub struct Opts {
 impl Default for Opts {
     fn default() -> Self {
         Opts {
-            brick_cost: 0.0,
-            max_ext: 80,
-            wedges: true,
+            max_ext: crate::bricks::MOST,
+            reach: crate::spec::REACH,
             threads: Threads::ONE,
         }
     }
@@ -277,8 +269,7 @@ pub fn fit_planar_towards(
                     (corners ^ UNIT_MASKS[k]).count_ones(),
                 )
             });
-            // without wedges, only the first two: nothing and the square
-            let best = least_unshared(&scores[..if opts.wedges { 6 } else { 2 }], 2);
+            let best = least_unshared(&scores, 2);
             shape[i] = UNIT_MASKS[best];
             unit_error[i] = scores[best].0;
             // exactly half full, and no triangle to settle it: decided below
@@ -348,202 +339,199 @@ pub fn fit_planar_towards(
 
     let mut pieces: Vec<Piece> = Vec::new();
     let mut claimed = vec![false; w * h];
-    // which cells are inside the outline; without wedges, the unit squares
-    let mut inside: Vec<bool> = shape.iter().map(|s| *s == 15).collect();
 
-    if opts.wedges {
-        // 2. the outline as a polygon. A triangle is judged against the unit
-        // pieces in its box, and there are far more candidate triangles than
-        // cells, so the unit errors go in a summed-area table: any box's
-        // total is four lookups instead of a loop over its cells.
-        // https://en.wikipedia.org/wiki/Summed-area_table
-        let mut sat = vec![0i64; vw * (h + 1)];
-        for y in 0..h {
-            for x in 0..w {
-                sat[x + 1 + (y + 1) * vw] =
-                    unit_error[x + y * w] as i64 + sat[x + (y + 1) * vw] + sat[x + 1 + y * vw]
-                        - sat[x + y * vw];
-            }
+    // 2. the outline as a polygon. A triangle is judged against the unit
+    // pieces in its box, and there are far more candidate triangles than
+    // cells, so the unit errors go in a summed-area table: any box's
+    // total is four lookups instead of a loop over its cells.
+    // https://en.wikipedia.org/wiki/Summed-area_table
+    let mut sat = vec![0i64; vw * (h + 1)];
+    for y in 0..h {
+        for x in 0..w {
+            sat[x + 1 + (y + 1) * vw] =
+                unit_error[x + y * w] as i64 + sat[x + (y + 1) * vw] + sat[x + 1 + y * vw]
+                    - sat[x + y * vw];
         }
-        let mut solid_sat = vec![0i64; vw * (h + 1)];
-        for y in 0..h {
-            for x in 0..w {
-                solid_sat[x + 1 + (y + 1) * vw] = solid[x + y * w].count_ones() as i64
-                    + solid_sat[x + (y + 1) * vw]
-                    + solid_sat[x + 1 + y * vw]
-                    - solid_sat[x + y * vw];
-            }
-        }
-        let corner_cost = ((opts.brick_cost.max(0.0) + CORNER) * (K * K) as f64).round() as i64;
-        let reach = narrower.map_or(0, |w| w.1);
-        let far_corner =
-            narrower.map(|(f, _)| move |x: i32, y: i32| f((min[0] + x) as f64, (min[1] + y) as f64));
-        let far_corner: Option<&dyn Fn(i32, i32) -> f64> =
-            far_corner.as_ref().map(|f| f as &dyn Fn(i32, i32) -> f64);
-        let mut search = Search {
-            far_corner,
-            reach,
-            solid: &solid,
-            rows: row_counts(&solid, w, h),
-            sat: &sat,
-            solid_sat: &solid_sat,
-            corner: &corner,
-            shape: &shape,
-            w,
-            h,
-            max_ext: opts.max_ext.max(1),
-            corner_cost,
-            claimed_sat: vec![0; vw * (h + 1)],
-            measured: HashMap::new(),
-        };
-
-        let (loops, touching) = outlines(&shape, w, h);
-        // every loop's stretches, longest first: where two stretches want the
-        // same cells (the two faces of a thin wall), the longer, which is the
-        // outer face of a curve, chooses first and the other fits round it
-        let mut stretches: Vec<(usize, usize, Vec<(i32, i32)>)> = Vec::new();
-        let value = |p: (i32, i32)| {
-            (p.0 >= 0 && p.1 >= 0 && p.0 as usize <= w && p.1 as usize <= h)
-                .then(|| corner[p.0 as usize + p.1 as usize * vw])
-        };
-        for (l, outline) in loops.iter().enumerate() {
-            let n = outline.len();
-            let cuts = turning_points(outline, &touching, &value);
-            for (k, &(from, tip_from)) in cuts.iter().enumerate() {
-                let (to, tip_to) = cuts[(k + 1) % cuts.len()];
-                let count = if to > from { to - from } else { to + n - from };
-                // from one cut to the next, starting and ending on the true
-                // tip where a cut has one
-                let nodes = tip_from
-                    .into_iter()
-                    .chain((0..=count).map(|i| outline[(from + i) % n]))
-                    .chain(tip_to)
-                    .collect();
-                stretches.push((l, from, nodes));
-            }
-        }
-        stretches.sort_by_key(|s| (std::cmp::Reverse(s.2.len()), s.0, s.1));
-
-        // each stretch's chosen corners, to be joined back into polygons
-        let mut chosen: Vec<(usize, usize, Vec<(i32, i32)>)> = Vec::new();
-        let mut at = 0;
-        while at < stretches.len() {
-            // Stretches of one length are solved together, each seeing only
-            // what longer stretches took and not one another. A stretch and
-            // its mirror image are the same length; solved one after the
-            // other, a third stretch of that length between them would see
-            // one's triangles and not the other's, and a symmetric form would
-            // come out lopsided.
-            let group = at..at
-                + stretches[at..]
-                    .iter()
-                    .take_while(|s| s.2.len() == stretches[at].2.len())
-                    .count();
-            let cells = |p: &Piece| {
-                // copied out, so the cells do not borrow the piece
-                let (x, y, pw, ph) = (p.x, p.y, p.w, p.h);
-                (y..y + ph)
-                    .flat_map(move |cy| (x..x + pw).map(move |cx| cx as usize + cy as usize * w))
-            };
-            // Where two of them want the same cell (the inner and outer face
-            // of a thin wall), the larger triangle has it and the other
-            // stretch is solved again round what was taken. Rounds, because
-            // that second answer can collide in turn; after the last, a
-            // triangle still contested is left out, and its side of the
-            // polygon is filled as plain squares. Largest-first is the same
-            // seen from either side; first-come is not.
-            let mut open: Vec<usize> = group.clone().collect();
-            let mut answers: HashMap<usize, Vec<(i32, i32)>> = HashMap::new();
-            for round in 0..4 {
-                let mut wanted: HashMap<usize, i32> = HashMap::new();
-                let mut triangles: Vec<(usize, Piece)> = Vec::new();
-                for &k in &open {
-                    let nodes = &stretches[k].2;
-                    let keep = search.solve(nodes, 0);
-                    let points: Vec<(i32, i32)> = keep.iter().map(|&i| nodes[i]).collect();
-                    for side in points.windows(2) {
-                        if let Some((piece, _)) = search
-                            .triangle(side[0], side[1])
-                            .filter(|_| search.free(side[0], side[1]))
-                        {
-                            // the largest area wanting each cell, and whether two share it
-                            for c in cells(&piece) {
-                                let area = piece.w * piece.h;
-                                let held = wanted.entry(c).or_insert(0);
-                                *held = if *held == area || *held == -area {
-                                    -area
-                                } else if area > held.abs() {
-                                    area
-                                } else {
-                                    *held
-                                };
-                            }
-                            triangles.push((k, piece));
-                        }
-                    }
-                    answers.insert(k, points);
-                }
-                // a triangle is placed if it is the single largest on all its cells
-                let mut lost: HashSet<usize> = HashSet::new();
-                for (k, piece) in triangles {
-                    if cells(&piece).all(|c| wanted[&c] == piece.w * piece.h) {
-                        cells(&piece).for_each(|c| claimed[c] = true);
-                        pieces.push(piece);
-                    } else {
-                        lost.insert(k);
-                    }
-                }
-                search.claim(&claimed);
-                // those that lost a triangle go round again, their placed
-                // triangles withdrawn so that the new answer starts clean
-                open.retain(|k| lost.contains(k));
-                if open.is_empty() || round == 3 {
-                    break;
-                }
-                let redo: HashSet<(i32, i32, i32, i32)> = open
-                    .iter()
-                    .flat_map(|k| {
-                        answers[k]
-                            .windows(2)
-                            .map(|s| {
-                                (
-                                    s[0].0.min(s[1].0),
-                                    s[0].1.min(s[1].1),
-                                    (s[0].0 - s[1].0).abs(),
-                                    (s[0].1 - s[1].1).abs(),
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .collect();
-                pieces.retain(|p| {
-                    let mine = p.mask != 15 && redo.contains(&(p.x, p.y, p.w, p.h));
-                    if mine {
-                        cells(p).for_each(|c| claimed[c] = false);
-                    }
-                    !mine
-                });
-                search.claim(&claimed);
-            }
-            for k in group.clone() {
-                chosen.push((
-                    stretches[k].0,
-                    stretches[k].1,
-                    answers.remove(&k).unwrap_or_default(),
-                ));
-            }
-            at = group.end;
-        }
-
-        // 3. fill the polygons
-        chosen.sort_by_key(|c| (c.0, c.1));
-        let mut polygons: Vec<Vec<(i32, i32)>> = vec![Vec::new(); loops.len()];
-        for (l, _, points) in chosen {
-            // each stretch ends on the corner the next begins with
-            polygons[l].extend(points.into_iter().skip(1));
-        }
-        inside = scan_fill(&polygons, w, h);
     }
+    let mut solid_sat = vec![0i64; vw * (h + 1)];
+    for y in 0..h {
+        for x in 0..w {
+            solid_sat[x + 1 + (y + 1) * vw] = solid[x + y * w].count_ones() as i64
+                + solid_sat[x + (y + 1) * vw]
+                + solid_sat[x + 1 + y * vw]
+                - solid_sat[x + y * vw];
+        }
+    }
+    let corner_cost = (CORNER * (K * K) as f64).round() as i64;
+    let reach = narrower.map_or(0, |w| w.1);
+    let far_corner =
+        narrower.map(|(f, _)| move |x: i32, y: i32| f((min[0] + x) as f64, (min[1] + y) as f64));
+    let far_corner: Option<&dyn Fn(i32, i32) -> f64> =
+        far_corner.as_ref().map(|f| f as &dyn Fn(i32, i32) -> f64);
+    let mut search = Search {
+        far_corner,
+        reach,
+        solid: &solid,
+        rows: row_counts(&solid, w, h),
+        sat: &sat,
+        solid_sat: &solid_sat,
+        corner: &corner,
+        shape: &shape,
+        w,
+        h,
+        slope_reach: opts.reach.max(1),
+        corner_cost,
+        claimed_sat: vec![0; vw * (h + 1)],
+        measured: HashMap::new(),
+    };
+
+    let (loops, touching) = outlines(&shape, w, h);
+    // every loop's stretches, longest first: where two stretches want the
+    // same cells (the two faces of a thin wall), the longer, which is the
+    // outer face of a curve, chooses first and the other fits round it
+    let mut stretches: Vec<(usize, usize, Vec<(i32, i32)>)> = Vec::new();
+    let value = |p: (i32, i32)| {
+        (p.0 >= 0 && p.1 >= 0 && p.0 as usize <= w && p.1 as usize <= h)
+            .then(|| corner[p.0 as usize + p.1 as usize * vw])
+    };
+    for (l, outline) in loops.iter().enumerate() {
+        let n = outline.len();
+        let cuts = turning_points(outline, &touching, &value);
+        for (k, &(from, tip_from)) in cuts.iter().enumerate() {
+            let (to, tip_to) = cuts[(k + 1) % cuts.len()];
+            let count = if to > from { to - from } else { to + n - from };
+            // from one cut to the next, starting and ending on the true
+            // tip where a cut has one
+            let nodes = tip_from
+                .into_iter()
+                .chain((0..=count).map(|i| outline[(from + i) % n]))
+                .chain(tip_to)
+                .collect();
+            stretches.push((l, from, nodes));
+        }
+    }
+    stretches.sort_by_key(|s| (std::cmp::Reverse(s.2.len()), s.0, s.1));
+
+    // each stretch's chosen corners, to be joined back into polygons
+    let mut chosen: Vec<(usize, usize, Vec<(i32, i32)>)> = Vec::new();
+    let mut at = 0;
+    while at < stretches.len() {
+        // Stretches of one length are solved together, each seeing only
+        // what longer stretches took and not one another. A stretch and
+        // its mirror image are the same length; solved one after the
+        // other, a third stretch of that length between them would see
+        // one's triangles and not the other's, and a symmetric form would
+        // come out lopsided.
+        let group = at..at
+            + stretches[at..]
+                .iter()
+                .take_while(|s| s.2.len() == stretches[at].2.len())
+                .count();
+        let cells = |p: &Piece| {
+            // copied out, so the cells do not borrow the piece
+            let (x, y, pw, ph) = (p.x, p.y, p.w, p.h);
+            (y..y + ph)
+                .flat_map(move |cy| (x..x + pw).map(move |cx| cx as usize + cy as usize * w))
+        };
+        // Where two of them want the same cell (the inner and outer face
+        // of a thin wall), the larger triangle has it and the other
+        // stretch is solved again round what was taken. Rounds, because
+        // that second answer can collide in turn; after the last, a
+        // triangle still contested is left out, and its side of the
+        // polygon is filled as plain squares. Largest-first is the same
+        // seen from either side; first-come is not.
+        let mut open: Vec<usize> = group.clone().collect();
+        let mut answers: HashMap<usize, Vec<(i32, i32)>> = HashMap::new();
+        for round in 0..4 {
+            let mut wanted: HashMap<usize, i32> = HashMap::new();
+            let mut triangles: Vec<(usize, Piece)> = Vec::new();
+            for &k in &open {
+                let nodes = &stretches[k].2;
+                let keep = search.solve(nodes, 0);
+                let points: Vec<(i32, i32)> = keep.iter().map(|&i| nodes[i]).collect();
+                for side in points.windows(2) {
+                    if let Some((piece, _)) = search
+                        .triangle(side[0], side[1])
+                        .filter(|_| search.free(side[0], side[1]))
+                    {
+                        // the largest area wanting each cell, and whether two share it
+                        for c in cells(&piece) {
+                            let area = piece.w * piece.h;
+                            let held = wanted.entry(c).or_insert(0);
+                            *held = if *held == area || *held == -area {
+                                -area
+                            } else if area > held.abs() {
+                                area
+                            } else {
+                                *held
+                            };
+                        }
+                        triangles.push((k, piece));
+                    }
+                }
+                answers.insert(k, points);
+            }
+            // a triangle is placed if it is the single largest on all its cells
+            let mut lost: HashSet<usize> = HashSet::new();
+            for (k, piece) in triangles {
+                if cells(&piece).all(|c| wanted[&c] == piece.w * piece.h) {
+                    cells(&piece).for_each(|c| claimed[c] = true);
+                    pieces.push(piece);
+                } else {
+                    lost.insert(k);
+                }
+            }
+            search.claim(&claimed);
+            // those that lost a triangle go round again, their placed
+            // triangles withdrawn so that the new answer starts clean
+            open.retain(|k| lost.contains(k));
+            if open.is_empty() || round == 3 {
+                break;
+            }
+            let redo: HashSet<(i32, i32, i32, i32)> = open
+                .iter()
+                .flat_map(|k| {
+                    answers[k]
+                        .windows(2)
+                        .map(|s| {
+                            (
+                                s[0].0.min(s[1].0),
+                                s[0].1.min(s[1].1),
+                                (s[0].0 - s[1].0).abs(),
+                                (s[0].1 - s[1].1).abs(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            pieces.retain(|p| {
+                let mine = p.mask != 15 && redo.contains(&(p.x, p.y, p.w, p.h));
+                if mine {
+                    cells(p).for_each(|c| claimed[c] = false);
+                }
+                !mine
+            });
+            search.claim(&claimed);
+        }
+        for k in group.clone() {
+            chosen.push((
+                stretches[k].0,
+                stretches[k].1,
+                answers.remove(&k).unwrap_or_default(),
+            ));
+        }
+        at = group.end;
+    }
+
+    // 3. fill the polygons
+    chosen.sort_by_key(|c| (c.0, c.1));
+    let mut polygons: Vec<Vec<(i32, i32)>> = vec![Vec::new(); loops.len()];
+    for (l, _, points) in chosen {
+        // each stretch ends on the corner the next begins with
+        polygons[l].extend(points.into_iter().skip(1));
+    }
+    // which cells are inside the outline
+    let inside = scan_fill(&polygons, w, h);
 
     // A square cell with no square beside it is one brick whatever its
     // shape, and where the outline turns the search had to keep a corner
@@ -551,41 +539,39 @@ pub fn fit_planar_towards(
     // themselves, before any are merged, because which squares a merge
     // leaves single depends on the order of the sweep, and that order is not
     // the same seen from the two sides of a symmetric form.
-    if opts.wedges {
-        let square = |x: usize, y: usize| inside[x + y * w] && !claimed[x + y * w];
-        let alone: Vec<(usize, usize)> = (0..w * h)
-            .map(|i| (i % w, i / w))
-            .filter(|&(x, y)| {
-                square(x, y)
-                    && !((x > 0 && square(x - 1, y))
-                        || (x + 1 < w && square(x + 1, y))
-                        || (y > 0 && square(x, y - 1))
-                        || (y + 1 < h && square(x, y + 1)))
-            })
-            .collect();
-        for (x, y) in alone {
-            let i = x + y * w;
-            let at_corner = |dx: usize, dy: usize| (corner[x + dx + (y + dy) * vw] <= 0.0) as u8;
-            let corners = at_corner(0, 0)
-                | at_corner(1, 0) << 1
-                | at_corner(0, 1) << 2
-                | at_corner(1, 1) << 3;
-            // the square and the four triangles, on fit alone
-            let scores: [(u32, u32); 5] = std::array::from_fn(|k| {
-                (
-                    (solid[i] ^ patterns[k + 1]).count_ones(),
-                    (corners ^ UNIT_MASKS[k + 1]).count_ones(),
-                )
-            });
-            claimed[i] = true;
-            pieces.push(Piece {
-                mask: UNIT_MASKS[least_unshared(&scores, 1) + 1],
-                x: x as i32,
-                y: y as i32,
-                w: 1,
-                h: 1,
-            });
-        }
+    let square = |x: usize, y: usize| inside[x + y * w] && !claimed[x + y * w];
+    let alone: Vec<(usize, usize)> = (0..w * h)
+        .map(|i| (i % w, i / w))
+        .filter(|&(x, y)| {
+            square(x, y)
+                && !((x > 0 && square(x - 1, y))
+                    || (x + 1 < w && square(x + 1, y))
+                    || (y > 0 && square(x, y - 1))
+                    || (y + 1 < h && square(x, y + 1)))
+        })
+        .collect();
+    for (x, y) in alone {
+        let i = x + y * w;
+        let at_corner = |dx: usize, dy: usize| (corner[x + dx + (y + dy) * vw] <= 0.0) as u8;
+        let corners = at_corner(0, 0)
+            | at_corner(1, 0) << 1
+            | at_corner(0, 1) << 2
+            | at_corner(1, 1) << 3;
+        // the square and the four triangles, on fit alone
+        let scores: [(u32, u32); 5] = std::array::from_fn(|k| {
+            (
+                (solid[i] ^ patterns[k + 1]).count_ones(),
+                (corners ^ UNIT_MASKS[k + 1]).count_ones(),
+            )
+        });
+        claimed[i] = true;
+        pieces.push(Piece {
+            mask: UNIT_MASKS[least_unshared(&scores, 1) + 1],
+            x: x as i32,
+            y: y as i32,
+            w: 1,
+            h: 1,
+        });
     }
 
     // everything inside the outline that no triangle took, as rectangles. A
@@ -788,7 +774,8 @@ struct Search<'a> {
     shape: &'a [u8],
     w: usize,
     h: usize,
-    max_ext: i32,
+    /// how far one sloped piece may reach, in cells
+    slope_reach: i32,
     /// the cost of one corner, in samples
     corner_cost: i64,
     /// summed-area table of how many of each cell's samples are in the solid
@@ -836,7 +823,7 @@ impl Search<'_> {
     /// triangle), too far apart for one brick, or neither way round is better.
     fn triangle(&mut self, p: (i32, i32), q: (i32, i32)) -> Option<(Piece, u32)> {
         let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-        if dx == 0 || dy == 0 || dx.abs() > self.max_ext || dy.abs() > self.max_ext {
+        if dx == 0 || dy == 0 || dx.abs() > self.slope_reach || dy.abs() > self.slope_reach {
             return None;
         }
         let (x, y) = (p.0.min(q.0), p.1.min(q.1));
@@ -1070,7 +1057,7 @@ impl Search<'_> {
                 off = [off[0].max((p.0 - q.0).abs()), off[1].max((p.1 - q.1).abs())];
                 // beyond one brick's reach both ways, and no longer a straight
                 // run: nothing further back can reach q either
-                if off[0] > 1 && off[1] > 1 && ((q.0 - p.0).abs() > self.max_ext || (q.1 - p.1).abs() > self.max_ext) {
+                if off[0] > 1 && off[1] > 1 && ((q.0 - p.0).abs() > self.slope_reach || (q.1 - p.1).abs() > self.slope_reach) {
                     break;
                 }
                 if i > 0 && arrivals[i].is_empty() {

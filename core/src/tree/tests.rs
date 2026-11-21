@@ -17,7 +17,7 @@ fn new_in_phase_8(kind: Kind) -> bool {
 
 fn spec(kind: Kind, seed: u64) -> Spec {
     let (height, spread) = Tree::usual_size(kind);
-    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), grain: 0, tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
 }
 
 /// Where a build's time goes, printed: run with `--nocapture`. Not a
@@ -370,11 +370,11 @@ fn hostile_settings_build_a_tree_or_are_refused() {
         let tiny = build(&Spec { radius: 0.5, rise: Some(0.5), ..spec(kind, 1) }).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(!tiny.bricks.is_empty(), "{name}");
     }
-    // (at single microbricks, asked for by name; left to itself it is built at a larger size)
-    let vast = crate::spec::try_build(&Spec { grain: 1, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }, true, crate::par::Threads::available());
+    // (at single microbricks it is refused; left to itself it is built at a larger size)
+    let vast = crate::spec::build_in(&Spec { radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }, 1);
     assert!(matches!(vast, Err(crate::spec::BuildError::TooLarge { .. })));
     let at = std::time::Instant::now();
-    let vast = build(&Spec { grain: 0, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }).unwrap();
+    let vast = build(&Spec { radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }).unwrap();
     println!("a pine 900 tall: grain {}, {} bricks, {:?}", vast.grain, vast.bricks.len(), at.elapsed());
     assert!(vast.grain > 1);
 }
@@ -431,14 +431,16 @@ fn a_tree_a_hundred_tall_builds_in_about_a_second() {
         let tall = height.min(100.0);
         let spec = Spec { radius: (spread * tall / height).round(), rise: Some(tall), ..spec(kind, 1) };
         // (on one thread: with more it is quicker, by how many the machine has)
-        let least = (0..4).map(|_| { let at = std::time::Instant::now(); crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap(); at.elapsed() }).min().unwrap();
-        println!("{name}, {tall} tall: {least:?}");
-        // (The slowest kind takes about 0.6 s alone. The bound is four
-        // times that because the other tests run beside this one: at
-        // 1.2 s it failed in a full run on a busy machine and passed
-        // by itself. The faults it is for cost more: before the parts
-        // were filed in buckets a pine took 2.9 s.)
-        assert!(least.as_secs_f64() < 2.5, "{name} took {least:?}");
+        // (processor time, which a machine busy with other tests does not lengthen: see `par::meter`)
+        let least = crate::par::meter::least(2, || crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap());
+        println!("{name}, {tall} tall: {least:?} of processor time");
+        // (The slowest kind, a flower head, measured 0.31 s of processor
+        // time (2026-11-21, after `Model::cell_bits`); the bound is two
+        // and a half times that. On the clock it had to be four times,
+        // with the other tests running beside it. The faults it is for
+        // cost more: before the parts were filed in buckets a pine took
+        // 2.9 s.)
+        assert!(least.as_secs_f64() < 0.8, "{name} took {least:?} of processor time");
     }
 }
 

@@ -34,7 +34,8 @@ fn the_handshake_and_the_list_of_tools_are_answered() {
         let said = apply(&mut state, &name, &json!({}), || 0.0);
         assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
     }
-    assert_eq!(tool_names().len(), 30);
+    // (31 with clear_plants, 2026-11-21)
+    assert_eq!(tool_names().len(), 31);
     // the steps `pointer` takes, each checked
     assert_eq!(pointer_steps(&json!({"steps": [{"action": "press", "x": 10, "y": 20.5, "ctrl": true}, {"action": "release", "x": 12, "y": 20, "button": "right"}]})).unwrap(), [Pointing { kind: Step::Press, at: [10.0, 20.5], right: false, ctrl: true, shift: false, alt: false }, Pointing { kind: Step::Release, at: [12.0, 20.0], right: true, ctrl: false, shift: false, alt: false }]);
     for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
@@ -155,7 +156,11 @@ fn a_tool_called_over_the_socket_changes_the_workspace_on_the_frame_loop() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!server.wants_picture(true), "a picture was due in the frame it was asked for");
+    // (and, while forms are still being built behind the window, not until they are, for a while: see `PICTURE_PATIENCE`)
+    server.building = 3;
     server.serve(&mut state, || 0.0);
+    assert!(!server.wants_picture(true), "a picture was due while plants were still being built");
+    server.building = 0;
     assert!(server.wants_picture(true) && !server.wants_picture(false));
     // the view before the panel is drawn is not what was asked for
     server.give_picture(false, 1, 1, &[[0, 0, 0, 255]]);

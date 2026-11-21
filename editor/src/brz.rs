@@ -270,7 +270,7 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
     // (nor a picture, whose numbers are its picture's colours)
     let (false, Ok(built), Some(middle)) = (spec.furniture.kind == Kind::Bookcase || spec.furniture.pictured(), brickloft_core::spec::build(&lone), snapped.points.first()) else { return Box::new(|_| Stuff::Solid) };
     // (the same bricks in the same order, before they were turned: which of them carry a light)
-    let lamps = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext, snapped.wedges).map(|model| model.lamps).unwrap_or_default();
+    let lamps = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).map(|model| model.lamps).unwrap_or_default();
     let shine = spec.furniture.shine;
     let mut made: std::collections::HashMap<(u8, [i32; 3], [i32; 3]), Stuff> = std::collections::HashMap::new();
     for (n, (brick, shade)) in built.bricks.iter().zip(&built.shades).enumerate() {
@@ -996,5 +996,51 @@ mod tests {
             let hard = stuff_of(&Spec { tube: false, ..spec.clone() });
             assert!(built.bricks.iter().all(|cell| hard(cell) == Stuff::Solid), "{kind:?}: leaves walked through when they are not to be");
         }
+    }
+
+    /// Every brick a form is written as is within the game's longest,
+    /// 4,000 microbricks along each side, now that alike bricks are joined
+    /// up to it and a slope may reach as far (2026-11-21): a beam longer
+    /// than that is two bricks, and every form comes back from the file
+    /// as it was written.
+    #[test]
+    fn no_brick_written_is_longer_than_the_game_allows_and_the_forms_come_back() {
+        use brickloft_core::report::parse_spec;
+        use brickloft_core::spec::build;
+        let forms: Vec<Placed> = [
+            // a beam 4,200 microbricks long
+            "form = cube
+points = 0.5,0.5,0.5
+radius = 2100
+stretch = 1,0.002,0.002
+fill = true",
+            "form = pyramid
+points = 0.5,0.5,0.5
+radius = 120
+rise = 90
+fill = true",
+            "form = spline
+points = 0.5,0.5,0.5;150.5,2.5,0.5;300.5,3.5,0.5
+thick = 4
+depth = 2",
+            "form = pillar
+points = 0.5,0.5,0
+radius = 10
+pillar = corinthian",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, text)| (parse_spec(text).unwrap(), Paint::default(), [0, 0, 200 * n as i32]))
+        .collect();
+        let bricks: Vec<Painted> = forms.iter().enumerate().flat_map(|(n, (spec, _, place))| build(spec).unwrap().bricks.into_iter().map(move |c| (c, None, n, *place))).collect();
+        let longest = bricks.iter().map(|b| b.0.ext.into_iter().max().unwrap()).max().unwrap();
+        assert!(longest == brickloft_core::bricks::MOST, "the longest brick is {longest} microbricks: the beam should be one of the game's longest and a piece");
+        let world = prefab(&bricks, &forms).unwrap();
+        for brick in &world.bricks {
+            if let BrickType::Procedural { size, .. } = &brick.asset {
+                assert!([size.x, size.y, size.z].into_iter().all(|s| i32::from(s) <= brickloft_core::bricks::MOST), "{size:?}");
+            }
+        }
+        assert_eq!(read(&world.to_brz_vec().unwrap()).unwrap(), forms);
     }
 }

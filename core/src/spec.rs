@@ -3,7 +3,7 @@
 //! A [`Spec`] is everything the editor lets a player change. [`build`] turns
 //! it into a curve, the curve into a solid, and the solid into bricks, picking
 //! the planar fitter whenever the form is a flat outline pushed straight
-//! through the grid (it can stretch wedges; the volume fitter cannot yet).
+//! through the grid (it can stretch ramps; the volume fitter cannot yet).
 
 use crate::curves::{arch, catmull_rom, circle3, rational_bezier, ArchType, Circle, Control};
 use crate::fit_lathe::{fit_lathe, Lathe};
@@ -29,8 +29,7 @@ pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, L
 
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
-/// `pillar::settle` and `legs::settle`), or a bench's bevelled cushions
-/// flat where ramps are turned off (`furniture::settle`), or a stained
+/// `pillar::settle` and `legs::settle`), or a stained
 /// form's picture where none can be drawn, or a spline's glass where it
 /// cannot be glazed (`glass::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
@@ -39,7 +38,6 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     match spec.form {
         Form::Pillar => crate::pillar::settle(&mut spec.pillar, 2.0 * spec.radius),
         Form::Arch(_) => legs::settle(spec),
-        Form::Furniture => crate::furniture::settle(&mut spec.furniture, spec.wedges),
         _ => None,
     }
     // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)
@@ -102,7 +100,6 @@ pub struct Spec {
     /// Sphere: keep only heights `lo..hi` relative to its centre. A dome is
     /// `(0, ∞)`; a segment has both ends finite.
     pub cut: Option<(f64, f64)>,
-    pub wedges: bool,
     /// Mirror the finished form along x, y or z, about the middle of its
     /// points: a dome becomes a bowl, an arc bends the other way.
     pub flip: [bool; 3],
@@ -118,16 +115,18 @@ pub struct Spec {
     /// side's is, and a point added to one side of a circle appears on the
     /// other too.
     pub mirror: [bool; 3],
-    /// What a brick costs in cells of disagreement; see the fitters'
-    /// `brick_cost`. 0 fits as closely as possible, whatever the count.
-    pub simplify: f64,
-    /// Brick size: the form is fitted on a lattice this many cells coarse, so
-    /// every brick is a multiple of it. 0 picks the finest size whose brick
-    /// count is within `budget`.
-    pub grain: i32,
-    /// most bricks wanted when `grain` is 0
-    pub budget: usize,
+    /// The longest a brick may be along any axis, in this spec's cells: the
+    /// game's longest brick, [`crate::bricks::MOST`] microbricks, and so
+    /// fewer cells in a spec shrunk to a larger brick size (see `coarse`).
+    /// Not a setting: the Longest brick setting it was (80 by default) was
+    /// removed (the user, 2026-11-21), since a longer brick changes no shape
+    /// and the game takes any length up to that.
     pub max_ext: i32,
+    /// How far one sloped piece of an outline, a pyramid's slope or a mesh's
+    /// stretched ramp may reach, in this spec's cells: [`REACH`]
+    /// microbricks, fewer in a spec shrunk to a larger brick size. Not a
+    /// setting either; see [`REACH`] for why it is not the longest brick.
+    pub reach: i32,
     /// How the finished form is turned, in quarter turns: one of the game's
     /// 24 orientations (`shapes::ORIENT`), [`UPRIGHT`] for not at all. The
     /// form is fitted as it stands and its bricks are turned afterwards,
@@ -253,7 +252,6 @@ impl Default for Spec {
             protrude: false,
             plane: 2,
             cut: None,
-            wedges: true,
             flip: [false; 3],
             symmetric: false,
             mirror: [false; 3],
@@ -277,14 +275,20 @@ impl Default for Spec {
             pillar: crate::pillar::Pillar::default(),
             legs: None,
             bricks: Default::default(),
-            simplify: 0.0,
-            grain: 1,
-            budget: 2500,
-            max_ext: 80,
+            max_ext: crate::bricks::MOST,
+            reach: REACH,
             most_cells: USUAL_MOST_CELLS,
         }
     }
 }
+
+// Every form is fitted as closely as its bricks can follow it, whatever
+// that costs in bricks: no fitter trades closeness for a lower count. There
+// was a price on each brick (the Simplify slider, then a fixed quarter of a
+// cell once the Detail section went), and it is gone by the user's rule
+// (2026-11-21): "Do not sacrifice geometric fidelity for sake of lower brick
+// count. It's unnecessary. Brickadia and our own renderer already implement
+// optimizations to make it so." See docs/algorithm.md, "Closest fit".
 
 /// Bricks and how well they fit.
 #[derive(Clone, Debug, Default)]
@@ -306,6 +310,24 @@ pub struct Built {
     pub shades: Vec<u8>,
 }
 
+/// How far one sloped piece may reach, in microbricks: along an outline
+/// (`fit_planar`, and the turned profiles, columns, mazes and patterns laid
+/// with it), along a pyramid's slope from one level to the next
+/// (`fit_pyramid`), and along a mesh's stretched ramps (`mesh::guided`).
+///
+/// It was the Longest brick setting, 80 by default, until the user removed
+/// that setting (2026-11-21) and every brick became free to be as long as
+/// the game allows ([`crate::bricks::MOST`]). Everywhere else the longest
+/// brick only says how far alike cells are joined into one brick, which
+/// changes no shape. Here it says which slopes may be tried: a longer reach
+/// lets a gentler slope be laid as one piece where at 80 it was a run of
+/// steps, and so moves the surface towards the form. The user asked for
+/// that closer fit (2026-11-21), so the reach is the game's longest brick
+/// too. It is kept apart from [`Spec::max_ext`] all the same, so that
+/// `core/tests/reach.rs` can build a form at the old reach and show the new
+/// one fits it at least as closely.
+pub const REACH: i32 = crate::bricks::MOST;
+
 /// The furthest apart, in cells, a form's points may be, and the largest its
 /// radius or rise may be. Checked before anything is computed: a point
 /// dragged off towards the horizon once asked for a curve millions of cells
@@ -319,10 +341,10 @@ pub struct Built {
 /// and every table sized by a length finite, where no bound at all would
 /// leave each such table to its own guard. It is not what keeps a large
 /// form from using too much memory or time: that is the count of cells
-/// ([`Spec::most_cells`], checked per form at the brick size it is built at) and
-/// the brick budget, so a form inside this span may still be refused as
-/// too many cells, with a message that says so. A plant 2000 tall builds,
-/// in coarser bricks (see `Sizing::FinestAllowed`).
+/// ([`Spec::most_cells`], checked per form at the brick size it is built
+/// at), so a form inside this span may still be refused as too many cells,
+/// with a message that says so. A plant 2000 tall builds, in coarser
+/// bricks (see `Sizing::FinestAllowed`).
 pub const MAX_SPAN: f64 = 25_000.0;
 
 /// The most cells a build may span unless it is told otherwise
@@ -541,19 +563,6 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         }
         return build_at(spec, 1, measured, threads);
     }
-    if spec.grain > 0 {
-        return build_at(spec, spec.grain.min(GRAINS[GRAINS.len() - 1]), measured, threads);
-    }
-    // A pattern of tiles is laid at single microbricks whatever the budget.
-    // A tile is one brick, so a pattern's detail is its brick count: a rug
-    // 240 by 160 is some twenty thousand bricks, and kept within a budget
-    // of 2,500 it was built three times coarser, with every flower a blot.
-    // A larger brick can still be asked for by name (the case above). The
-    // budget is there to keep a solid form from being more bricks than it
-    // needs, and a pattern needs every one of its.
-    if spec.mosaic.is_some() {
-        return build_at(spec, 1, measured, threads);
-    }
     // (a form built as hedge, by a maze's rule and for its reason: a tuft is the same few cells at any size of arch)
     match if spec.hedged() { Sizing::Finest } else { sizing } {
         Sizing::Finest => {
@@ -568,72 +577,52 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
                     }
                 }
             }
-            return fine;
+            fine
         }
-        Sizing::FinestAllowed => {
-            // (the last size's refusal, if every size is refused, is the one to tell)
-            for &grain in &GRAINS[..GRAINS.len() - 1] {
-                match build_at(spec, grain, measured, threads) {
-                    // (nor more memory than the computer gives, where the limit has been raised past it: larger bricks are fewer cells)
-                    Err(BuildError::TooLarge { .. } | BuildError::OutOfMemory { .. }) => {}
-                    other => return other,
-                }
-            }
-            return build_at(spec, GRAINS[GRAINS.len() - 1], measured, threads);
-        }
-        Sizing::Always1 | Sizing::Budget => {}
+        Sizing::FinestAllowed => finest_that_fits(spec, GRAINS[GRAINS.len() - 1], measured, threads),
+        Sizing::FinestThatFits => match finest_that_fits(spec, spec.snapped().coarsest_grain(), measured, threads)? {
+            // (too small to hold even one brick)
+            built if built.bricks.is_empty() => Err("the form is too small to build".into()),
+            built => Ok(built),
+        },
+        Sizing::Always1 => build_at(spec, 1, measured, threads),
     }
-    // Automatic brick size: from coarse to fine, keep the finest that is
-    // within budget. Coarse to fine because a fit `g` times coarser has about
-    // g cubed fewer cells to look at, so every size tried on the way down
-    // costs less than the one finally kept; fine to coarse would start with
-    // the most expensive fit and usually throw it away.
-    let mut best: Option<Built> = None;
-    let mut last_error = None;
-    let limit = spec.snapped().coarsest_grain();
-    let tried: Vec<i32> = GRAINS.iter().rev().copied().filter(|g| *g <= limit).collect();
-    // Each size's share of a progress bar. A size `g` times finer looks
-    // at `g` cubed as many cells, and its share is in proportion. The
-    // sizes still to come are those up to the first that would be over
-    // budget, if its bricks grow from the last size's as a surface does,
-    // with the square of how much finer it is: past that one the loop
-    // stops. Without shares, the coarsest size filled the bar in a tenth
-    // of the time; with shares for every size, a mesh kept at the
-    // coarsest size never moved it. The first size has no count to go by
-    // and is given a third at least.
-    let weight = |g: i32| 1.0 / (g * g * g) as f64;
-    let (mut from, mut last) = (0.0, None);
-    for (k, &grain) in tried.iter().enumerate() {
-        let ahead = match last {
-            Some((bricks, was)) => tried[k..].iter().position(|g| bricks as f64 * (was as f64 / *g as f64).powi(2) > spec.budget as f64).map_or(tried.len(), |at| k + at + 1),
-            None => tried.len(),
-        };
-        let share = weight(grain) / tried[k..ahead].iter().map(|g| weight(*g)).sum::<f64>();
-        let to = from + (1.0 - from) * if k == 0 { share.max(1.0 / 3.0) } else { share };
-        let at = crate::progress::part(from, to, crate::progress::Stage::Shaping, || build_at(spec, grain, measured, threads));
-        from = to;
-        if let Ok(built) = &at {
-            last = Some((built.bricks.len(), grain));
-        }
-        match at {
-            Ok(built) if built.bricks.is_empty() => {} // too coarse to hold the form at all
-            Ok(built) => {
-                let over = built.bricks.len() > spec.budget;
-                if over && best.is_some() {
-                    break;
-                }
-                best = Some(built);
-                if over {
-                    break; // even the coarsest size allowed is over budget: it is the closest there is
-                }
-            }
-            Err(e) => last_error = Some(e),
-        }
-    }
-    best.ok_or_else(|| last_error.unwrap_or_else(|| "the form is too small to build".into()))
 }
 
-/// The brick sizes automatic mode chooses among.
+/// `spec` at single microbricks, or where that is refused as more cells
+/// than [`Spec::most_cells`] (or more memory than the computer gives,
+/// where the limit has been raised past it), at the finest brick size up to
+/// `coarsest` that is not; if every size is refused, the coarsest's refusal.
+///
+/// The finest first, because it is the closest fit and nearly always the
+/// size kept: a size refused as too large is refused before its fitting
+/// begins (`check_size`), so each one passed over costs next to nothing.
+/// (It was a brick budget, the user's Brick budget and Brick size, which
+/// held a large form to some 2,500 bricks in coarser ones; the user
+/// dropped them, 2026-11-21: "the 'Detail' section is redundant", their
+/// counts losing relevance "at very large brick counts, which is an
+/// implied use of the tool".)
+fn finest_that_fits(spec: &Spec, coarsest: i32, measured: bool, threads: Threads) -> Result<Built, BuildError> {
+    let sizes: Vec<i32> = GRAINS.iter().copied().filter(|g| *g == 1 || *g <= coarsest).collect();
+    let (last, finer) = sizes.split_last().expect("GRAINS holds 1");
+    for &grain in finer {
+        match build_at(spec, grain, measured, threads) {
+            Err(BuildError::TooLarge { .. } | BuildError::OutOfMemory { .. }) => {}
+            other => return other,
+        }
+    }
+    build_at(spec, *last, measured, threads)
+}
+
+/// `spec` built at brick size `grain` and no other, as [`build_as`] builds
+/// it at each size it tries: for tests of what a size refuses.
+#[cfg(test)]
+pub(crate) fn build_in(spec: &Spec, grain: i32) -> Result<Built, BuildError> {
+    build_at(spec, grain, true, Threads::available())
+}
+
+/// The brick sizes a form may be built at: single microbricks, and the
+/// larger sizes a form too large for that steps up to.
 pub const GRAINS: [i32; 6] = [1, 2, 3, 4, 6, 8];
 
 /// How many bricks across its thickness a ring (a circle built as a round
@@ -661,16 +650,17 @@ impl Spec {
         self.hedge && matches!(self.form, Form::Arch(_))
     }
 
-    /// The largest brick size automatic mode may use.
+    /// The largest brick size a form too large for single microbricks may
+    /// step up to (see [`Sizing::FinestThatFits`]).
     ///
     /// A wall has to be at least two bricks thick: measured on a shell 2
     /// thick, bricks 2 across left a third of its volume wrong, because the
     /// wall then straddles the bricks and half-fills each. A round solid
     /// needs four across (a ring too: see [`RING_BRICKS_ACROSS`]). And a
     /// flat form's depth must be a whole number of bricks, or coarsening
-    /// would change how deep it is. Past these limits the brick count would
-    /// fall only because the form was no longer being built, so automatic
-    /// mode stops and reports that it is over budget.
+    /// would change how deep it is. Past these limits the form would no
+    /// longer be built, so one too large at the coarsest size allowed is
+    /// refused as too large.
     fn coarsest_grain(&self) -> i32 {
         let limit = match self.form {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
@@ -679,7 +669,7 @@ impl Spec {
             Form::Circle if self.tube && !self.fill => self.thick / RING_BRICKS_ACROSS,
             Form::Revolve if self.fill => f64::INFINITY,
             Form::Sphere | Form::Revolve => self.thick / 2.0,
-            // (a mesh has no thinnest part that is known of: filled, any size may be tried, and the budget decides)
+            // (a mesh has no thinnest part that is known of: filled, any size may be tried)
             Form::Imported if self.fill => f64::INFINITY,
             Form::Imported => self.thick / 2.0,
             // a curve
@@ -713,6 +703,7 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.legs = spec.legs.map(|l| Legs { ground: l.ground / g, plinth: (l.plinth as f64 / g).round() as i32, ..l });
     coarse.depth = ((spec.depth as f64 / g).round() as i32).max(1);
     coarse.max_ext = (spec.max_ext / grain.max(1)).max(1);
+    coarse.reach = (spec.reach / grain.max(1)).max(1);
     // (a loose piece is as many microbricks across at any brick size: in larger bricks, fewer of them)
     coarse.import.loose = (spec.import.loose as f64 / g).ceil() as i32;
     coarse.snapped()
@@ -820,7 +811,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // screen during a drag may then change a little when the mouse is let
     // go, for a drag several times as quick.
     let quick = match &solid {
-        Solid::Lathe { .. } if !measured => [false, true].into_iter().find_map(|short_sides| turned(&coarse, &solid, g, short_sides, threads)),
+        Solid::Lathe { .. } if !measured => [false, true].into_iter().find_map(|short_sides| turned(&coarse, &solid, short_sides, threads)),
         _ => None,
     };
     // (a glazed form is laid out by `glass`, which tells its frame from its panes: `None` for any other)
@@ -911,6 +902,20 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
         for p in &mut built.path {
             p[k] = twice - p[k];
         }
+    }
+    // Alike neighbours joined into one brick, whichever pass laid them
+    // (`fit_volume::join`): the solid is the same cell for cell, in fewer
+    // bricks. After the mirror, so a flipped form is joined as it stands,
+    // and before the scale-up, so the limit is in this spec's cells. Placed
+    // bricks never come here (`try_build`), and are never joined: they are
+    // the bricks someone chose. Nor a landscape's: it is laid tile by tile
+    // and kept between builds (`grass::kept`), so that a touch of the brush
+    // lays again only the tiles it reaches, and its bricks are the lawn's
+    // own (`spec::lawn`); a brick joined across two tiles would tie them.
+    // A measured fit keeps its figures, which are of the room the bricks
+    // fill and not of how many there are.
+    if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
+        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext);
     }
     for b in &mut built.bricks {
         b.min = b.min.map(|v| v * grain);

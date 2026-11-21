@@ -526,7 +526,8 @@ fn a_joined_form_half_a_cell_off_is_settled_onto_the_other_forms_cells_and_then_
 
 #[test]
 fn forms_built_at_one_brick_size_are_joined_at_that_size_and_at_single_cells_if_out_of_step() {
-    let coarse = |radius: f64| Spec { grain: 2, ..ball(radius) };
+    // (allowed too few cells for single microbricks and enough for bricks of 2, so built in those)
+    let coarse = |radius: f64| Spec { most_cells: 15_000, ..ball(radius) };
     // (the single cells left of cut blocks are joined into blocks by the caller: here as the caller does it)
     let whole_bricks = |pieces: &[Piece]| {
         let loose = crate::pattern::joined(pieces.iter().filter(|p| p.loose).map(|p| (p.brick, p.member as u8)).collect(), 80);
@@ -767,26 +768,23 @@ fn how_rough_each_seam_is() {
 
 #[test]
 fn an_ordinary_join_is_put_together_in_a_few_milliseconds() {
-    // the least of several runs, since a test shares the machine with the others
+    // The processor time of every thread, which a machine busy with the
+    // other tests does not lengthen (see `par::meter`), of twenty joins,
+    // since it is counted in ticks of 15.6 ms on Windows; the least of two.
     let time = |forms: &[(Spec, [f64; 3])], blend: f64, threads: Threads| {
         let scene = Scene::new(forms, blend);
         let members = scene.members();
-        (0..7).map(|_| {
-            let start = std::time::Instant::now();
-            std::hint::black_box(union_with(&members, threads));
-            start.elapsed().as_secs_f64() * 1000.0
-        })
-        .fold(f64::INFINITY, f64::min)
+        crate::par::meter::least(2, || (0..20).for_each(|_| { std::hint::black_box(union_with(&members, threads)); })).as_secs_f64() * 1000.0 / 20.0
     };
     let pairs = [("a sphere of 20 in a cube of 17", vec![(cube(), [0.0; 3]), (ball(20.0), [24.0, 6.0, 14.0])]), ("two spheres of 20", vec![(ball(20.0), [0.0; 3]), (ball(20.0), [26.0, 8.0, 10.0])])];
     for (name, forms) in pairs {
         for blend in [0.0, 2.0, 6.0] {
             let (one, all) = (time(&forms, blend, Threads::ONE), time(&forms, blend, Threads::available()));
-            println!("{name}, blend {blend}: {one:.2} ms on one thread, {all:.2} ms on {}", Threads::available().count());
+            println!("{name}, blend {blend}: {one:.2} ms of processor time on one thread, {all:.2} ms on {}", Threads::available().count());
             // (an unoptimised build is many times slower, and is not what is being measured)
-            // (the better of the two: with every test running at once there may be no core free to share with)
-            // (80 ms, where alone it takes 6 to 22: at 30 it failed in a full run on a machine busy with other builds and passed by itself)
-            assert!(cfg!(debug_assertions) || one.min(all) < 80.0, "{name}, blend {blend}: {one:.1} ms on one thread, {all:.1} ms on all");
+            // (on one thread: shared out, the processor time is more, the work of starting threads and waiting on them added)
+            // (100 ms: the slowest measured 40 ms alone (2026-11-21), and two and a half times that; on the clock it had to be 80, where alone it took 6 to 22)
+            assert!(cfg!(debug_assertions) || one < 100.0, "{name}, blend {blend}: {one:.1} ms of processor time on one thread, {all:.1} ms on all");
         }
     }
 }
@@ -803,18 +801,18 @@ fn an_ordinary_join_is_put_together_in_a_few_milliseconds() {
 #[test]
 #[cfg(not(debug_assertions))]
 fn a_large_sphere_in_a_large_tree_is_joined_quickly() {
-    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), grain: 2, tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
-    let sphere = Spec { grain: 3, blend: Some(2.0), ..ball(150.0) };
+    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+    // (the oak is too large for single microbricks and is built in bricks of 2; the sphere is allowed the cells of bricks of 3)
+    let sphere = Spec { most_cells: 2_000_000, blend: Some(2.0), ..ball(150.0) };
+    assert_eq!((build(&oak).unwrap().grain, build(&sphere).unwrap().grain), (2, 3));
     let (tree, round) = (build(&oak).unwrap(), build(&sphere).unwrap());
     let (lo, hi) = crate::shapes::bounds(&tree.bricks).unwrap();
     let crown = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 3 * (hi[2] - lo[2]) / 4];
     let members = [Member { spec: &oak, built: &tree, place: [0; 3], grid: 0 }, Member { spec: &sphere, built: &round, place: crown.map(|v| 2 * v), grid: 0 }];
-    let took = (0..2).map(|_| {
-        let start = std::time::Instant::now();
-        std::hint::black_box(union_with(&members, Threads::available()));
-        start.elapsed().as_secs_f64()
-    }).fold(f64::INFINITY, f64::min);
-    assert!(took < 1.5, "the join took {took:.2} s");
+    // (the processor time of every thread, which a machine busy with the other tests does not lengthen: see `par::meter`; 0.28 s measured, 2026-11-21)
+    let took = crate::par::meter::least(2, || union_with(&members, Threads::available())).as_secs_f64();
+    println!("a sphere of 150 in an oak 3x: {took:.2} s of processor time");
+    assert!(took < 0.7, "the join took {took:.2} s of processor time");
 }
 
 #[test]

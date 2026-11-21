@@ -22,6 +22,8 @@ pub mod jobs;
 pub mod launch;
 pub mod material;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod memory;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod mesh;
 #[cfg(not(target_arch = "wasm32"))]
@@ -188,7 +190,13 @@ pub fn run_form(launch: launch::Launch) {
     // The panel, laid out by egui each frame and painted by the renderer (see `render::panel`).
     let mut gui = render::panel::Panel::default();
     // Which renderer draws the view, and why, for the panel (see `render::choose`).
-    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::VULKAN_DEFAULT, render::probe);
+    // (the card's memory, where Vulkan is asked about it, for the ceiling on a landscape's plants: see `memory`)
+    let mut card_memory = None;
+    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::VULKAN_DEFAULT, || {
+        let offer = render::probe();
+        card_memory = offer.as_ref().ok().map(|offer| offer.memory);
+        offer
+    });
     let (renderer, chosen) = open_renderer(&window, chosen);
     // The other forms' solid bricks: a set for each form, drawn as the
     // form being edited is (see `bricks`), its grid's turn one matrix for
@@ -200,6 +208,10 @@ pub fn run_form(launch: launch::Launch) {
     // arrival of a large union's join 37 to 47 ms (docs/performance.md).
     // Here, the tiles each was last given (see `tiles`).
     let mut rest_tiles: Vec<tiles::Tiles> = Vec::new();
+    // each other form's water and its bricks seen through by their alpha, as last made (see `stale_rest`),
+    // with each one's box and key for the faces glass of its colour hides (see `faces::seen_bits`)
+    type SeenKept = (Vec<render::Seen>, Vec<(faces::Boxed, u64)>);
+    let (mut rest_wet, mut rest_clear): (Vec<SeenKept>, Vec<SeenKept>) = (Vec::new(), Vec::new());
     let mut own_tiles = tiles::Tiles::default();
     // The form being edited as built, kept by tile, and coloured a tile
     // at a time where its colours go by each brick alone (see
@@ -249,6 +261,11 @@ pub fn run_form(launch: launch::Launch) {
     let mut state = State::new();
     // which renderer draws the view, and why, for the panel (see `render::choose`)
     state.renderer_line = chosen.line();
+    // (the most bricks a landscape's plants may be on this computer; a browser page keeps the fixed one `State::new` gives)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        state.most_plant_bricks = memory::most_plant_bricks(launch.most_plant_bricks, card_memory);
+    }
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
@@ -699,7 +716,7 @@ pub fn run_form(launch: launch::Launch) {
         let rebuilt = state.refresh_behind(now_ms);
         #[cfg(target_arch = "wasm32")]
         let rebuilt = state.refresh(now_ms);
-        // (and the forms set down without bricks, a landscape's plants, are built one at a time behind it: see `State::build_owed`)
+        // (and the forms set down without bricks, a landscape's plants, are built behind it, many at once: see `State::build_owed`)
         // (an arch on legs among the others, whose ground has moved since it was built, is built again: see `State::settle_legs`)
         state.settle_legs();
         let rebuilt = state.build_owed() || rebuilt;
@@ -781,6 +798,8 @@ pub fn run_form(launch: launch::Launch) {
             let stands = vec3(state.place[0] as f32 / 2.0, state.place[1] as f32 / 2.0, state.place[2] as f32 / 2.0);
             let own_way = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands);
             let (own_from, rest_from) = state.drawn_from();
+            // (each other form apart: of a lawn and its 770 plants, a plant arriving changes the lawn's bricks and its own, and no other's; see `State::prints`)
+            let stale_rest: Vec<bool> = rest_from.iter().enumerate().map(|(n, now)| shown_from[0].as_ref().and_then(|shown| shown.get(n)) != Some(now)).collect();
             let now_from = [rest_from, vec![own_from]];
             let stale = [0, 1].map(|set| shown_from[set].as_ref() != Some(&now_from[set]));
             if stale.contains(&true) {
@@ -791,7 +810,7 @@ pub fn run_form(launch: launch::Launch) {
                 lap!(Other);
                 // (the form being edited coloured a tile at a time where it can be, below, and not here)
                 let painter = if stale[1] { state.own_painter() } else { None };
-                let bricks = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale[0] });
+                let bricks = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale_rest[form - 1] });
                 lap!(Painted);
                 let picked = state.picked();
                 // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
@@ -802,10 +821,24 @@ pub fn run_form(launch: launch::Launch) {
                     shown_from[set] = Some(now);
                     // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
-                    let (mut wet, mut clear): (Vec<render::Seen>, Vec<render::Seen>) = (Vec::new(), Vec::new());
-                    let (mut wet_boxes, mut clear_boxes): (Vec<(faces::Boxed, u64)>, Vec<(faces::Boxed, u64)>) = (Vec::new(), Vec::new());
+                    let (mut wet, mut clear): (SeenKept, SeenKept) = Default::default();
                     // (each other form's solid bricks, as its set is given them: see `rest_bricks`)
                     let mut rest_drawn: Vec<Vec<tiles::Drawn>> = vec![Vec::new(); if own { 0 } else { state.others.len() }];
+                    // (and its water and bricks seen through, kept for it until it changes; those of the forms made again cleared)
+                    // (whether any of those was or is seen through: a plant arriving among a lawn's 770 has none, and the
+                    // layers it would give the card again, and the faces hidden in them, are as they were; see below)
+                    let mut seen_changed = false;
+                    if !own {
+                        for kept in [&mut rest_wet, &mut rest_clear] {
+                            seen_changed |= kept.iter().skip(state.others.len()).any(|seen| !seen.0.is_empty());
+                            kept.resize_with(state.others.len(), Default::default);
+                            for (seen, _) in kept.iter_mut().zip(&stale_rest).filter(|(_, stale)| **stale) {
+                                seen_changed |= !seen.0.is_empty();
+                                seen.0.clear();
+                                seen.1.clear();
+                            }
+                        }
+                    }
                     // The form being edited, coloured a tile at a time: the
                     // tiles whose bricks as built changed (see `tiles::Parts`),
                     // and every tile where the colouring did.
@@ -884,22 +917,32 @@ pub fn run_form(launch: launch::Launch) {
                         let boxed = ((low, [0, 1, 2].map(|k| low[k] + 2 * b.ext[k]), faces::fills(b)), u32::from_le_bytes([r, g, blue, how_solid]) as u64 | (grids.get(*form).copied().flatten().filter(|_| !own).map_or(0, |_| *form as u64 + 1) << 32));
                         let is_clear = colour.is_some_and(|c| c[3] < paint::OPAQUE);
                         // (a piece drawn in parts, a composed plate, is shown whole: `fills` takes it for cover nowhere)
-                        let whole = b.special.is_none();
+                        let key = if b.special.is_none() { boxed.1 } else { faces::ALONE };
+                        let (wet, clear) = if own { (&mut wet, &mut clear) } else { (&mut rest_wet[*form - 1], &mut rest_clear[*form - 1]) };
+                        seen_changed = true;
                         brickloft_core::special::each_drawn(b, |look, lo, size| {
-                            let (into, boxes) = if is_clear { (&mut clear, &mut clear_boxes) } else { (&mut wet, &mut wet_boxes) };
-                            into.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form, bits: faces::ALL });
-                            boxes.push((boxed.0, if whole { boxed.1 } else { u64::MAX - into.len() as u64 }));
+                            let into = if is_clear { &mut *clear } else { &mut *wet };
+                            into.0.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form, bits: faces::ALL });
+                            into.1.push((boxed.0, key));
                         });
                     }
-                    // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`)
-                    for (layer, boxes) in [(&mut wet, &wet_boxes), (&mut clear, &clear_boxes)] {
-                        for (brick, bits) in layer.iter_mut().zip(faces::seen_bits(boxes)) {
-                            brick.bits = bits;
+                    // (the other forms' layers whole, from what each kept, when any of them changed)
+                    if !own && seen_changed {
+                        let whole = |kept: &[SeenKept]| (kept.iter().flat_map(|k| k.0.iter().copied()).collect(), kept.iter().flat_map(|k| k.1.iter().copied()).collect());
+                        (wet, clear) = (whole(&rest_wet), whole(&rest_clear));
+                    }
+                    // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`; over the whole layer, since
+                    // glass of one form hides the face it shares with another's)
+                    if own || seen_changed {
+                        for layer in [&mut wet, &mut clear] {
+                            for (brick, bits) in layer.0.iter_mut().zip(faces::seen_bits(&layer.1)) {
+                                brick.bits = bits;
+                            }
                         }
+                        renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet.0);
+                        renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear.0);
                     }
                     lap!(Sets);
-                    renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet);
-                    renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear);
                     if !own {
                         // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
                         rest_tiles.truncate(rest_drawn.len());
@@ -907,12 +950,15 @@ pub fn run_form(launch: launch::Launch) {
                         renderer.sets(rest_drawn.len());
                         visible.sets(rest_drawn.len());
                         for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
-                            let changed = tiles.take(drawn.into_iter());
-                            for key in &changed.gone {
-                                visible.tile(n + 1, *key, Vec::new());
-                            }
-                            for key in &changed.now {
-                                visible.tile(n + 1, *key, tiles.of(key).to_vec());
+                            // (a form whose bricks are as they were keeps its tiles: none of its bricks were asked for)
+                            if stale_rest[n] {
+                                let changed = tiles.take(drawn.into_iter());
+                                for key in &changed.gone {
+                                    visible.tile(n + 1, *key, Vec::new());
+                                }
+                                for key in &changed.now {
+                                    visible.tile(n + 1, *key, tiles.of(key).to_vec());
+                                }
                             }
                             let place = state.others[n].place;
                             let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
@@ -1111,6 +1157,11 @@ pub fn run_form(launch: launch::Launch) {
         // it. The alternative, asking Windows for a picture of the window,
         // is one more system interface and cannot leave the panel out.
         // (and to Claude, if it asked for the view without the panel: see below)
+        // (a picture waits for the forms still being built behind the window, for a while: see `mcp::PICTURE_PATIENCE`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(server) = claude.as_mut() {
+            server.building = state.owed();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty() && visible.idle()) {
             server.give_picture(false, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());

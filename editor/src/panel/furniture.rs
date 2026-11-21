@@ -41,8 +41,6 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (drawn again now: see the same lines of `tree`)
         state.scene += 1;
     }
-    // (why a setting was set to what is built, where it could not be built as chosen: see `State::settle_orders`)
-    let fallback = state.fallback_note().map(str::to_string);
     let s = &mut state.spec;
     // Its three sizes in microbricks, as a cube's are shown and for a
     // cube's reason (see `Menu::Cube` above). The width and the depth change
@@ -125,10 +123,6 @@ pub(super) fn furniture(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             Field::Bevel => {
                 helped(ui, for_name(T.bevel.help, named), |ui| ui.checkbox(&mut f.bevel, setting.label));
-                // (said under the tick it unticked)
-                if let Some(note) = &fallback {
-                    note_line(ui, note, help("ramps_and_corners"));
-                }
             }
         }
     }

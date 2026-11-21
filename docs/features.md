@@ -44,9 +44,8 @@ closes. The browser page keeps the same choice in the page's own storage.
 (see [Fit and brick count](#fit-and-brick-count)).
 
 Every drop-down list is in alphabetical order, with **Random** and
-**None** first where a list has them. Lists of sizes and counts (**Brick
-size**, a recording's size and rate, a maze's **Cells double**, a
-chandelier's arms, a bed's pillows) keep the order of their sizes or
+**None** first where a list has them. Lists of sizes and counts (a
+recording's size and rate, a maze's **Cells double**, a chandelier's arms, a bed's pillows) keep the order of their sizes or
 counts instead. A plant is chosen in two lists, **Category** and then
 **Kind**, both alphabetical, and the furniture list's groups are
 alphabetical too, with their kinds in alphabetical order within each
@@ -76,7 +75,7 @@ the one that has run longer has the bar.
 | Work | When it is slow | What fills the bar | What Cancel does |
 |---|---|---|---|
 | Building the form being edited | A tree a few times its usual size, a large mesh, sphere or maze: seconds | Each stage of the build (shaping, fitting, measuring, texturing, colouring), by the pieces of work each is shared out in | Stops the build and puts the form back as its bricks on screen show it |
-| Building the plants of a landscape | Randomize on a large lawn: about a second for its plants | The plants built, and how far the one being built has got | Takes back the Randomize, if nothing has changed since |
+| Building the plants of a landscape | Randomize on a large lawn: a second or two for a usual lawn's plants, about 17 seconds for 4 million bricks of them | The plants built, and how far those being built have got | Takes back the Randomize, if nothing has changed since |
 | Joining forms | A sphere joined into a large tree's crown: several seconds | The joins fitted afresh, then the room given up, cell by cell | No Cancel |
 | Finding the best fit | A large form, which is built once for each value tried | The values tried, out of the most there can be | Stops the search; the form is as it was |
 | Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
@@ -312,8 +311,9 @@ A joined form stands a whole number of microbricks from the form it joins,
 because the two can be fitted as one only if their bricks line up. A drag
 into another form therefore moves a whole microbrick at a time, and a form joined
 half a microbrick off in any other way is moved by that half, with a note
-over the view. Forms built at one **Brick size** above 1 are lined up to
-whole bricks of that size, and are then joined in bricks of that size.
+over the view. Forms built at one brick size above 1 (see
+[Brick size](#brick-size)) are lined up to whole bricks of that size, and
+are then joined in bricks of that size.
 
 Two kinds of form are joined by cutting alone, with a notch a microbrick
 or two deep where a sloped brick had to be left out, and the blend does
@@ -689,12 +689,9 @@ is a curve built of short flat steps, so it stays plain.
 Medallions and the rug are their own mirror images and are set out from
 the middle of the floor.
 
-A tile pattern is laid at single microbricks whatever the **Brick
-budget** says, because a tile is one brick and a pattern's detail is its
-brick count. A rug 240 by 160 is some twenty thousand bricks, and held to
-a budget of 2,500 it was built three times coarser, with every flower a
-blot. Make the form larger for more detail, or set a **Brick size** by
-name for less.
+A tile is one brick, so a pattern's detail is its brick count: a rug 240
+by 160 is some twenty thousand bricks. Make the form larger for more
+detail.
 
 A rug wants a large floor. Its parts are drawn afresh for the size it is
 given, and it shows all of them from about 100 microbricks across. The
@@ -907,9 +904,9 @@ the second colour (see [Transparency](#transparency)), which starts at 51 of 255
 eight tenths clear, the game's intensity 8. The panes are the game's
 Glass material whatever their alpha, and at 255 they are glass that is
 not seen through. The editor draws the panes seen through, more faintly
-the clearer they are. Glass is laid at single microbricks whatever
-**Brick size** and **Brick budget** say, because a bar one or two
-microbricks wide has no coarser form. A dome of radius 30 is about 2,600
+the clearer they are. Glass is laid at single microbricks only, because
+a bar one or two microbricks wide has no coarser form; a glazed form over
+**Most cells in one form** is refused, not built in larger bricks. A dome of radius 30 is about 2,600
 bricks and one of radius 60 about 10,700, each built in under a tenth of
 a second. A filled arch, an arch or a circle built as a round tube, and a
 cube with points added to it are built plain.
@@ -1192,11 +1189,10 @@ because its shoots, leaflets and petals are two microbricks thick at any
 size and a small one has room for little else. At that size a tree is
 17,000 to 40,000 bricks and a bush or a clump of flowers 6,000 to 9,000. A
 tree builds in about a fifth of a second on a desktop's cores and in up to
-a second on one core or in the browser. **Brick size**
-left on **Automatic** builds a plant at 1 microbrick, whatever the
-budget. A plant too large to be built at 1 microbrick is built at the
-finest brick size that fits, so the **Height** slider never stops
-short. A tree can be turned, flipped, moved, joined to other forms and
+a second on one core or in the browser. A plant is built at 1
+microbrick, and one too large for that at the finest brick size that
+fits (see [Brick size](#brick-size)), so the **Height** slider never
+stops short. A tree can be turned, flipped, moved, joined to other forms and
 put on a grid of its own like any form. It cannot be mirrored.
 
 ### Cacti and succulents
@@ -1282,7 +1278,8 @@ half the tree's height), dense ground plants that may stand under crowns
 too, lianas on the taller kapoks and orchids on kapoks and palms, set
 into the bark of the trunk they climb. Lianas follow the Trees slider
 and orchids the Flowers slider. No kind takes more than its share of its
-group, and a jungle has room for 150 plants.
+group, and a jungle has room for 150 plants on a lawn of 50,000 cells,
+and in proportion on a larger one.
 
 ### Potted
 
@@ -1303,7 +1300,7 @@ place of the three a plant has:
 | **Pot** | potted plant | terracotta with a saucer, glazed, a square planter on feet, or a tall planter; **Random** lets the seed pick, and shows which it picked |
 | **Plant** | potted plant, hanging basket, window box | a yucca, a box ball, a hydrangea, peonies, tulips, daffodils, daisies, petunias, a cypress, a palm or a cherry tree; **None** leaves the pot empty; **Random** as for the pot |
 | **Pot height** | potted plant, window box | in tenths of the whole: three tenths when left at 0, and nearly half for a tall planter |
-| **Lattice** | trellis | square, diamond, or square with an arched top; **Random** as for the pot. A diamond lattice is laid in sloped bricks, and with **Use ramps and corner pieces** off it is built square, which the list shows and a line under it says |
+| **Lattice** | trellis | square, diamond, or square with an arched top; **Random** as for the pot. A diamond lattice is laid in sloped bricks |
 | **Microbricks between slats** | trellis | about a seventh of its width when left at 0 |
 | **Climber** | trellis | ivy, a clematis, a climbing rose, wisteria, or none; **Random** as for the pot |
 | **Coverage** | trellis | from a young plant with a few short stems to one that has nearly reached the top |
@@ -1489,15 +1486,36 @@ brush:
   line under the list says so; change them again in the colours after. A
   lawn saved with its colours in one of grass's sets opens as that set's
   climate (Winter frozen); one in colours of its own keeps its climate and
-  its colours. Each climate's ground is
+  its colours. A landscape Randomize planted is planted again when its
+  climate changes, with the new climate's plants in its colours, on the
+  same ground and from the same seed: the plants Randomize set that you
+  have not changed are replaced, and the rest stay. One Ctrl + Z takes
+  back the climate and the planting together. A bare lawn only takes the
+  colours. Each climate's ground is
   chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
   the kinds that grow beside it among them. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
   and **Fungi** set how thickly each group grows; a lawn saved with one
-  Foliage density gives it to all four. Up to 80 plants. Press again for another landscape: the last one's
+  Foliage density gives it to all four. Up to 80 plants and about
+  260,000 bricks on a lawn of 50,000 cells (a lawn 180 by 120 has a
+  little less), and in proportion on a larger one, so that a large lawn
+  is planted as thickly. Where the plants found room for would be more
+  bricks than that, every group is thinned alike, keeping the
+  proportions the sliders give them; none whose slider is above zero is
+  left out. Whatever the lawn, the plants are held to the most bricks
+  this computer gives them: a quarter of its memory at about 400 bytes a
+  brick, half the graphics card's at about 64, and never more than 4
+  million (`--most-plant-bricks` raises that; a browser page keeps 1
+  million). A note under **Randomize** says when a bound left plants
+  out, how many and about how many bricks, and which bound. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
-  it all back. The plants appear one by one as they are built. **Another**
+  it all back. The plants appear as they are built, many at once behind
+  the window. **Clear plants** beside it takes away every plant Randomize
+  set on the landscape, those you have changed among them, and keeps those
+  you added yourself; it is greyed where there are none, and Ctrl + Z puts
+  them back. A plant keeps Randomize's mark through any change you make
+  to it, which is how it is known. **Another**
   beside the seed still changes the blades alone.
 - The waterfall faces the view: the first press takes the way the camera
   looks, to the nearest 5 degrees, and every later press keeps it, so
@@ -1690,8 +1708,8 @@ A bookcase starts 36 microbricks wide, 10 deep and 60 tall, which is
 87 bricks. A low shelf 20 wide and 20 tall is 27,
 and a wall 400 wide and 240 tall is 3,877, laid in about 0.3
 ms. A bookcase of more than 12,000 openings or 60,000 books is refused,
-and the panel says what to change. **Brick size**, the brick budget
-and **Mirror** do not apply to furniture. It can be turned,
+and the panel says what to change. Furniture is built in single
+microbricks only, and **Mirror** does not apply to it. It can be turned,
 flipped, moved and put on a grid of its own like any form, and it is joined
 to another form by cutting alone.
 
@@ -1758,8 +1776,7 @@ on a bronze base with a bulb inside. The shade is a cone, a dome, or a
 dome whose lower edge droops in lobes. The glass is rows of pieces, a
 band of dragonflies round its lower part, or wisteria hanging from leaves.
 The shade's curve is laid in ramps and corner pieces that follow the cone
-or dome, so its outline is smooth rather than stepped (with **Use ramps
-and corner pieces** unticked it is cubes). Its rim is a bronze band whose
+or dome, so its outline is smooth rather than stepped. Its rim is a bronze band whose
 corners are the game's rounded microbricks; the stem and the finial over
 the crown are poles, and the foot is round slabs, each narrower than the
 one under it. The glass is bright stained glass of many hues, each set its
@@ -1789,16 +1806,13 @@ width** says how wide each is (32 microbricks unless set). As many whole
 cushions as fit lie along the seat with a seam of one microbrick between
 them, centred, so stretching a bench adds cushions: one at the usual 34
 long, two at 68, three at 102. **Bevelled cushions** slopes the top edge
-of each all round with ramps and corner pieces. It needs **Use ramps and
-corner pieces**: without them it is unticked and the panel says why. A
-bench's back has no loose cushions, so the width and bevel are the
+of each all round with ramps and corner pieces. A bench's back has no loose cushions, so the width and bevel are the
 seat's alone: a panel back on a cushioned bench is upholstered as one
 board between the posts. A desk without **Drawers at both ends** has drawers at one end and
 two legs at the other. Some seeds give a dining table stretchers whether
 or not they are ticked. A round top on a table as wide as it is deep is a
 round slab, and on a longer table an octagon, its corners cut at 45
-degrees; the legs stand in under either. **Cornice and skirting**, with
-**Use ramps and corner pieces** unticked, are square bands.
+degrees; the legs stand in under either.
 
 ### Studded bricks and ramps
 
@@ -2074,17 +2088,18 @@ missing. Opening the same file there again brings the form back.
 | **Size (longest side)** | The length of the model's longest side in microbricks. The light blue dot sets it by dragging, and Ctrl + scroll changes it too. The model stays standing on its foot. | Twice the size is about four times the bricks and the time, and eight times the memory. The bricks follow the surface more closely, since they are the same size on a larger model. |
 | **Up in the file** | Which of the file's axes points up. It is guessed when the file is opened: Z for a mesh that looks made by a network from a picture, else the axis the mesh has a flat underside along, else Y for `.glb` and `.obj` files and Z for `.ply`. | Changing it reads the file again. |
 | **Generation Type** | **Smoothed** lays ramps and corner pieces in the model's faces, stretched to the whole-number slope nearest each face. **Blocks** uses cubes alone. **Regions** is Smoothed with each flat face that has noise on it found whole and laid as one plane on the grid, moved up to half a microbrick. | On the figure 100 tall, Smoothed is 4,462 bricks at 1.8% discrepancy and Blocks is 1,355 at 4.2% with four times the area of steps. Blocks is two to four times as fast. On a house with a rough roof, Regions is a quarter to a half of Smoothed's bricks, at 0.2 to 1.4 points more discrepancy; on the meshes a network made that were tried, it finds next to nothing flat enough and changes little (see [the algorithm](algorithm.md#713-meshes-made-by-other-programs)). |
-| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
+| **Fill the inside** | Ticked, the inside is brick, in boxes as large as the game allows (4,000 microbricks along each side). Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
 | **Drop loose pieces under** | Leaves out every piece of the build smaller than this that touches no other piece, or that hangs on the rest by a neck two microbricks through or less: the scraps that float round a model made from a photograph. Such a model starts at 12, any other at 0. | The largest piece always stays, and so does a part that is thin all along, such as a chair's leg. A lump on a thicker neck stays too. |
 | **Smooth the surface** | How many times over the model's surface is smoothed before bricks are fitted, which takes small bumps off it and rounds its corners a little. 0 to begin with. | On a cottage made by a network, 40 times over was 4% fewer bricks and 8% less step, a little further from the file's surface. Changing it reads the file again. |
 | **Colours** | How many colours the model's own are reduced to, up to 32. 0 leaves them out. A single brick of one colour among bricks of another is given its neighbours' colour. | More colours are more bricks, since a brick is one colour: the figure is 3,264 bricks in 4 colours and 3,940 in 32. |
-| **Simplify** | What a brick is worth in microbricks of disagreement. Above 0, a stretched piece may stand further from the model for each brick it saves. It changes nothing for **Blocks**. | At 0.25 the figure is 3,247 bricks in place of 4,462, at 3.1% discrepancy in place of 1.8%. Above 0.5 it saves nothing more. |
 
-**Brick size**, **Brick budget** and **Longest brick** apply as they do
-to every form. Bricks of 2 are about a quarter as many as bricks of 1 and
-twice as coarse, so thin parts of the model are lost first. **Automatic**
-fits the model at each size from the coarsest down until one goes over
-the budget, which takes several times as long as naming a size.
+A stretched piece is laid only where it stands no further from the model
+than the single pieces it replaces. The brick size applies as it does to
+every form: a model is fitted in single
+microbricks, and in larger bricks only when it would need more cells than
+**Most cells in one form** allows (see [Brick size](#brick-size)).
+Bricks of 2 are about a quarter as many as bricks of 1 and twice as
+coarse, so thin parts of the model are lost first.
 
 The model's colours are listed under **Colour**, where each can be
 changed, and choosing another colouring there (one colour, a blend,
@@ -2167,27 +2182,78 @@ an alpha (see [mcp.md](mcp.md)).
 
 ## Fit and brick count
 
+Every form is fitted as closely as its bricks can follow it, whatever that
+costs in bricks (see [algorithm.md](algorithm.md#9-closest-fit)). The
+panel once had a **Detail** section whose **Simplify**, **Brick size**,
+**Brick budget** and **Use ramps and corner pieces** traded closeness for
+fewer bricks.
+The user removed it on 2026-11-21: "Do not sacrifice geometric fidelity
+for sake of lower brick count. It's unnecessary. Brickadia and our own
+renderer already implement optimizations to make it so."
+
+Within that fit, alike neighbouring cells are joined into as few bricks
+as fill the same room: each brick as long as the game allows, 4,000
+microbricks (800 studs) along any side, which every microbrick shape
+takes. Joining changes the brick count and never the shape, cell for cell
+and piece for piece of every slope. Every fitted form is joined so as its
+last step, whichever fitter laid it; placed bricks and a landscape's are
+not (a landscape is laid tile by tile, so a touch of the brush lays only
+the tiles it reaches). A **Longest brick** setting (80 by
+default) held bricks shorter until the user removed it on 2026-11-21. A
+save that still carries it is refused, the setting named as one that no
+longer exists, as is a save with any setting removed before it (Brick
+size, Brick budget, Simplify, Use ramps and corner pieces); over MCP,
+`max_ext` and the others are refused the same way. One sloped piece of
+an outline, a pyramid or a mesh may also reach as far as the game
+allows, where it was held to 80 microbricks: a gentle slope is laid as
+long ramps that follow it, closer to the form than the steps it was
+(see [algorithm.md](algorithm.md#brick-length)).
+
+Two settings at the top of the panel, under **Reset this form**, set
+the limits every form is built within:
+
 | Setting | What it does |
 |---|---|
-| **Simplify** | how much closer a sloped brick must bring a flat outline, or a model from a file, to be worth a brick. 0 is the closest fit; higher is fewer bricks. |
-| **Brick size** | fits the form with bricks a multiple of this size. **Automatic** picks the finest size within the **Brick budget**. |
-| **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
 | **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), from 20 to 25,000 microbricks, 1000 by default. Lower it for a finer slider. The dots drag as far, up to 12,500 from the middle. 25,000 is the largest any form may be across; a fixed ceiling keeps every length well inside the game's whole-number positions and every table sized by a length finite. A form within it may still be refused as too many cells: an oak 2000 tall builds in coarser bricks, and one 20,000 tall is refused. |
-| **Most cells in one form** | the most cells one form may take up at its brick size, 32,000,000 by default. Type any number, or drag. A form over it is refused, and a plant at an automatic brick size is built in larger bricks. Each cell can take 3 bytes while the form is built, so a higher limit can use a lot of memory and time: 32,000,000 cells held about 90 MB. A limit past what the computer will give is refused before the build begins, with the memory it would need. The setting is kept on this computer, in the same file as **Tooltips**, and never in a save. |
-| **Use ramps and corner pieces** | off builds with cubes alone. |
+| **Most cells in one form** | the most cells one form may take up at its brick size, 32,000,000 by default. Type any number, or drag. A form over it at single microbricks is built in larger bricks (below), and is refused only when it is over even at the largest brick size it may be built in. Each cell can take 3 bytes while the form is built, so a higher limit can use a lot of memory and time: 32,000,000 cells held about 90 MB. A limit past what the computer will give is refused before the build begins, with the memory it would need. The setting is kept on this computer, in the same file as **Tooltips**, and never in a save. |
 
-The panel shows the brick count by kind, the brick size chosen, the
-**discrepancy** and how long the fit took.
+The panel shows the brick count by kind, the **discrepancy** and how long
+the fit took.
+
+### Brick size
+
+Every form is built in single microbricks unless that is refused, because
+at 1 microbrick it would span more cells than **Most cells in one form**
+or need more memory than the computer gives. It is then built in the
+finest larger bricks that are not refused, of 2, 3, 4, 6 or 8
+microbricks, and a line under the brick count says so and why, for
+example "Built in bricks of 6 microbricks: at 1 microbrick it would need
+more cells than Most cells in one form allows (32,000,000). Raise that,
+or make the form smaller, for finer bricks." MCP's `get_workspace` gives
+the same line as `size_set_because`. A size is refused before any
+fitting at it begins, so each size passed over costs next to nothing.
+
+A form steps up only as far as it stays the form asked for. A wall or a
+band stays at least two bricks thick, since at one brick it straddles
+the bricks and half fills each; a filled sphere keeps four bricks to its
+radius, and a flat form's depth stays a whole number of bricks. A form
+too large even at that size is refused (below). A plant may step up to
+8 microbricks, because a plant too large for single microbricks has
+parts thick enough for larger ones, and its **Height** slider would
+otherwise stop short. A maze and an arch built as hedge step up only
+when they would be more hedge than may be built. Furniture, a pillar and
+glass are built in single microbricks only.
 
 ### When a form cannot be built
 
 A form that cannot be built keeps its last bricks on screen. The panel
 says why in red, under **Reset this form** and again under the brick
 count, and a window over the view says what failed, why, and what to do.
-For a form over **Most cells in one form** it gives the numbers, for
-example "At its brick size, the oak would need 247,482,752 cells; the
-most allowed in one form is 32,000,000.", and has a button that goes to
-the setting.
+For a form over **Most cells in one form** even in the largest bricks it
+may be built of, it gives the numbers, for example "Even in the largest
+bricks it may be built of, the oak would need 247,482,752 cells; the most
+allowed in one form is 32,000,000.", and has a button that goes to the
+setting.
 
 The window is shown once the change has settled: not while a slider or a
 dot is being dragged, and not while the change is still being built. It

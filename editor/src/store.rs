@@ -134,7 +134,9 @@ pub fn forms_in(description: &str) -> Result<Vec<Placed>, String> {
         // (as many as a paint may have: four was the most until a pattern could have eight, and a form in a pattern's eight colours could then be copied and not pasted)
         let colours = colours.filter(|c| c.len() <= crate::paint::MOST_COLOURS).ok_or("a form's colours cannot be read")?;
         let paint = Paint { mode: saved_mode(mode).ok_or("a form's colouring is not one this editor has")?, colours, axis: axis.min(2), width: width.clamp(1, 1000) as i32 };
-        forms.push((read_form(spec)?, paint, place));
+        // (which form, since a line number is counted within the form's own settings)
+        let spec = read_form(spec).map_err(|e| format!("its form {}, {e}", forms.len() + 1))?;
+        forms.push((spec, paint, place));
     }
     Ok(forms)
 }

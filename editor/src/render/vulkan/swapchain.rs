@@ -143,17 +143,26 @@ impl Swapchain {
     }
 
     /// Show the image acquired, once the frame's submission has written it:
-    /// `Ok(false)` if the swapchain must be made again.
+    /// `Ok(false)` if the swapchain must be made again (out of date; a
+    /// suboptimal one is kept: see below).
     pub fn show(&mut self, queue: vk::Queue) -> Result<bool, String> {
         let Some((index, _)) = self.held.take() else { return Ok(true) };
         let (waits, swapchains, indices) = ([self.written[index as usize]], [self.swapchain], [index]);
         match unsafe { self.calls.queue_present(queue, &vk::PresentInfoKHR::default().wait_semaphores(&waits).swapchains(&swapchains).image_indices(&indices)) } {
-            Ok(suboptimal) => {
+            // (Suboptimal is shown and kept, not made again. The frame was
+            // shown; the swapchain no longer matches the surface exactly,
+            // which the Vulkan specification allows presenting to. On the
+            // user's machine (2026-11-21) an NVIDIA window answered
+            // suboptimal at its own size after every remake, so making it
+            // again for that remade it every frame, waiting for the card each
+            // time, and printed "out of date" each frame. A real change of
+            // size comes as ERROR_OUT_OF_DATE_KHR, below or from `acquire`.)
+            Ok(_suboptimal) => {
                 self.shown += 1;
                 if self.shown == 1 {
                     eprintln!("brickloft editor: Vulkan shows its first frame on the window ({}x{}, {}, FIFO)", self.extent.width, self.extent.height, if self.format == vk::Format::B8G8R8A8_UNORM { "BGRA" } else { "RGBA" });
                 }
-                Ok(!suboptimal)
+                Ok(true)
             }
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => Ok(false),
             Err(e) => Err(format!("the window would not show the frame ({e})")),

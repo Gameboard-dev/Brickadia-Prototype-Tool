@@ -482,8 +482,8 @@ impl Walls {
     /// walls to fit, the cells of a hedge to look at and the tiles of a
     /// pattern to draw, and each of those gives its results in the order
     /// one thread would (see [`crate::par`]).
-    pub fn built(&self, mosaic: Option<&Mosaic>, wedges: bool, max_ext: i32, most_cells: i64, threads: Threads) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
-        let opts = Opts { brick_cost: 0.0, max_ext, wedges, threads };
+    pub fn built(&self, mosaic: Option<&Mosaic>, max_ext: i32, reach: i32, most_cells: i64, threads: Threads) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
+        let opts = Opts { max_ext, reach, threads };
         // (the bricks, their colour numbers, and the volumes of the maze and of where they disagree)
         let mut out: (Vec<CellBrick>, Vec<u8>, f64, f64) = (Vec::new(), Vec::new(), 0.0, 0.0);
         let top = self.low + self.floor;
@@ -510,7 +510,7 @@ impl Walls {
         let hedge = self.hedge.as_ref().map(|hedge| {
             let (lo, hi) = hedge.bounds();
             let (min, max) = ((lo - 1.0).floor().to_array().map(|v| v as i32), (hi + 1.0).ceil().to_array().map(|v| v as i32));
-            let fit = crate::fit_volume::fit_volume(&|p| hedge.eval(p), min, max, &crate::fit_volume::Opts { max_ext, wedges, stretch: true, threads });
+            let fit = crate::fit_volume::fit_volume(&|p| hedge.eval(p), min, max, &crate::fit_volume::Opts { max_ext, wedges: true, stretch: true, threads });
             let (solid, error) = (fit.solid, fit.error);
             let (grown, colours) = hedge.colour(fit.bricks, max_ext, most_cells, threads);
             (grown, colours, solid, error)

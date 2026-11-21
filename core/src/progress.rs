@@ -375,7 +375,7 @@ mod tests {
         let at = DVec3::splat(0.5);
         let tree = |kind: crate::tree::Kind| {
             let (height, spread) = crate::tree::Tree::usual_size(kind);
-            Spec { form: Form::Tree, points: vec![at], radius: spread, rise: Some(height), grain: 0, tree: crate::tree::Tree { seed: 3, ..crate::tree::Tree::of(kind) }, ..Spec::default() }
+            Spec { form: Form::Tree, points: vec![at], radius: spread, rise: Some(height), tree: crate::tree::Tree { seed: 3, ..crate::tree::Tree::of(kind) }, ..Spec::default() }
         };
         let sphere = Spec { form: Form::Sphere, points: vec![at], radius: 30.0, fill: true, ..Spec::default() };
         let mosaic = crate::pattern::Mosaic { style: 4, size: 2, bevel: false, border: 1, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [40, 30] };
@@ -383,13 +383,13 @@ mod tests {
         vec![
             ("oak", tree(crate::tree::Kind::Oak)),
             ("pine", tree(crate::tree::Kind::Pine)),
-            ("sphere, brick size chosen", Spec { grain: 0, budget: 2000, ..sphere.clone() }),
+            ("sphere, brick size chosen", Spec { ..sphere.clone() }),
             ("thin hollow sphere", Spec { fill: false, thick: 2.0, ..sphere.clone() }),
             ("bell", Spec { form: Form::Revolve, points: vec![DVec3::new(0.5, 0.5, 40.5), DVec3::new(24.5, 0.5, 12.5), DVec3::new(34.5, 0.5, 22.5)], thick: 4.0, ..Spec::default() }),
             ("lawn", Spec { form: Form::Landscape, points: vec![at], radius: 40.0, rise: Some(20.0), stretch: DVec3::new(2.0, 1.0, 1.0), ..Spec::default() }),
             ("hedge maze", Spec { form: Form::Maze, points: vec![at], radius: 50.0, thick: 4.0, rise: Some(12.0), maze: crate::maze::Maze { rings: 3, hedge: true, ..crate::maze::Maze::default() }, ..Spec::default() }),
             ("cobblestone disc", Spec { form: Form::Circle, points: vec![at], radius: 30.0, fill: true, depth: 3, mosaic: Some(mosaic), ..Spec::default() }),
-            ("mesh", Spec { form: Form::Imported, points: vec![at], radius: 24.0, fill: true, grain: 0, simplify: 0.0, import: crate::mesh::Import { mesh: Some(mesh), ..crate::mesh::Import::default() }, ..Spec::default() }),
+            ("mesh", Spec { form: Form::Imported, points: vec![at], radius: 24.0, fill: true, import: crate::mesh::Import { mesh: Some(mesh), ..crate::mesh::Import::default() }, ..Spec::default() }),
         ]
     }
 
@@ -481,7 +481,7 @@ mod tests {
         use crate::spec::{try_build, Form, Spec};
         let (_, spread) = crate::tree::Tree::usual_size(crate::tree::Kind::Oak);
         for (height, seed) in [350.0, 400.0].into_iter().flat_map(|h| (1..=3).map(move |s| (h, s))) {
-            let oak = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(height), grain: 0, tree: crate::tree::Tree { seed, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+            let oak = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(height), tree: crate::tree::Tree { seed, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
             let progress = Progress::new();
             let watched = progress.clone();
             let began = std::time::Instant::now();
@@ -502,7 +502,7 @@ mod tests {
             assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]) && seen.iter().any(|f| *f > 0.3 && *f < 0.7), "oak {height} seed {seed}");
         }
         // and stopped part of the way through, as Cancel does
-        let tall = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(400.0), grain: 0, tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
+        let tall = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(400.0), tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
         for at in [0.1, 0.5, 0.8] {
             let progress = Progress::new();
             let watched = progress.clone();

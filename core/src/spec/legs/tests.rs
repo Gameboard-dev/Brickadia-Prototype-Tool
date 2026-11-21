@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// A round arch across x, its feet at the middles of cells -20 and 20 on
 /// row 0 at height 30, `thick` and `depth`, standing on `legs` down to 0.
 fn arch(kind: ArchType, thick: f64, depth: i32, legs: Option<Legs>) -> Spec {
-    Spec { form: Form::Arch(kind), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick, depth, grain: 1, legs, ..Spec::default() }
+    Spec { form: Form::Arch(kind), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick, depth, legs, ..Spec::default() }
 }
 
 fn legs() -> Legs {
@@ -304,7 +304,7 @@ fn a_column_too_wide_for_its_arch_is_set_to_what_is_built() {
 /// all the way up, and the report's form has the columns.
 #[test]
 fn the_users_thick_arch_stands_on_smooth_columns() {
-    let spec = crate::report::parse_spec("form = arch round\npoints = -7.5,0.5,0.5; 27.5,0.5,0.5\nrise = 20\nthick = 10\ndepth = 15\nmirror = true,true,false\nsimplify = 0.25\ngrain = 0\nlegs = -50,1,4,tuscan\n").unwrap();
+    let spec = crate::report::parse_spec("form = arch round\npoints = -7.5,0.5,0.5; 27.5,0.5,0.5\nrise = 20\nthick = 10\ndepth = 15\nmirror = true,true,false\nlegs = -50,1,4,tuscan\n").unwrap();
     let built = build(&spec).unwrap();
     let held = cells(&built.bricks);
     assert!(held.values().all(|n| *n == 1), "a cell held twice");
@@ -334,8 +334,8 @@ fn the_users_thick_arch_stands_on_smooth_columns() {
 #[test]
 fn a_tube_arch_stands_on_straight_tubes_to_the_ground() {
     for kind in [ArchType::Round, ArchType::Pointed] {
-        for (thick, wedges) in [(4.0, false), (6.0, true)] {
-            let spec = Spec { tube: true, wedges, ..arch(kind, thick, 4, Some(legs())) };
+        for thick in [4.0, 6.0] {
+            let spec = Spec { tube: true, ..arch(kind, thick, 4, Some(legs())) };
             assert!(refused(&spec).is_none(), "{kind:?}");
             let built = build(&spec).unwrap();
             let at = cells(&built.bricks);

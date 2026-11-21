@@ -9,7 +9,7 @@ sample, corner mask, distance function), are explained in
 ## Measurements
 
 These times are for a release build running on one thread on Windows. They
-are for the closest fit, with Simplify at 0 and brick size 1.
+are for the closest fit, at brick size 1.
 `cargo run --release -p brickloft-core --example timing`, which runs
 [core/examples/timing.rs](../core/examples/timing.rs), builds the same
 forms. It now uses every core, so on a desktop its times are lower than
@@ -283,6 +283,7 @@ find the distance to the nearest part at about ten million samples (see
 | An oak's leaves as a union of small balls in place of smooth noise on large ones | oak 2.2 s | 0.9 s |
 | A sample's bucket found without rounding down | palm 0.47 s | 0.39 s |
 | How far the empty buckets are from the tree worked out on a grid 4 times coarser | 100 ms a tree | under 5 ms |
+| A surface cell's 64 samples found a cell at a time, asking only whether each is inside (`Model::cell_bits`) | oak 6x 14.6 s on one thread, 1.97 s on 16 | 7.0 s, 1.08 s |
 
 Buckets four cells wide suit a curve, whose segments are long. A pine's
 side shoots are two cells apart, and a bucket that wide listed about fifty
@@ -302,8 +303,26 @@ the compiler may not assume has the instruction for it. A sample's bucket
 needs three, and they were a fifth of a palm's time. Inside the grid the
 numbers are never negative, so dropping the fraction is the same answer.
 
+The fitter asks of a surface cell's samples only which are inside, and
+`eval` worked out each one's distance: the five or so parts filed in its
+bucket, the deepest of them, and the clear space round the tree. Now a
+cell's parts are gathered once from the buckets its samples are in, and a
+part whose value at the cell's middle is over 0.65 (the farthest sample)
+is dropped, since a part's value is never more than its distance; one
+under minus 0.65 holds every sample. A sample is then inside at the first
+part holding it. The answer is `eval`'s, bit for bit: checked on every
+kind (`a_trees_samples_are_found_exactly_as_eval_finds_them`), by the
+pinned plants, and by a print of the 6x oak and of all 722 plants of the
+1000 by 800 lawn before and after. A palm's trunk is left out of the
+shortcut: inside a length that slopes from one size to the next its value
+is a little more than the distance (0.67 at a point 0.65 from its
+surface), which that test found, so it is asked at every sample unless
+its box misses the cell. The fitter also stopped asking each surface
+cell's 8 corners again, which it had from its block's lattice and threw
+away: 8 calls in every 72.
+
 What is left is about 100 nanoseconds a sample, nine tenths of a build on
-one thread. The blocks of a fit are independent and the fitter divides
+one thread (before the cell-at-a-time samples above, which halve it). The blocks of a fit are independent and the fitter divides
 them among threads (see [Threads](#threads)), which takes a pine from 1.1
 seconds to 0.21 on 16 logical cores with the same bricks. Growing the tree
 and filing its parts, 50 milliseconds, and colouring its bricks, 20, are
@@ -444,6 +463,63 @@ are also found through a direct table instead of by searching a sorted
 list. The first version tried all twelve ramps at every cell and searched a
 sorted list for each lookup. It took 3.1 s for a sphere of radius 50,
 against 0.15 s now.
+
+### Alike bricks joined, and a slope's reach
+
+Every fitted build ends by joining alike neighbouring bricks
+(`fit_volume::join`, see algorithm.md, "Brick length"): for each axis,
+the bricks that could join are sorted by what must match and where they
+start, and each run end to end becomes one. No cell is looked at.
+
+Only the bricks of a kind (shape, colour, place and size across the
+axis) with two of them end to end are sorted. Which kinds those are is
+found in one pass over the bricks with two tables of bits, a slot of a
+hash each, and in most builds it is a few: a wall of bookcases has none.
+What is sorted is each brick's key packed into three numbers beside its
+index, compared in a contiguous list, and an axis is not joined again
+when nothing has been joined since it last was. The first version sorted
+every box and ramp three times, twice over, looking each brick's key up
+afresh at every comparison. The bricks are the same, brick for brick and
+in order (`the_same_bricks_as_the_first_version`, and every build of the
+whole test suite checked against the first version once, 7,691 builds
+and 61.7 million bricks). Measured on this computer (2026-11-21), the
+join's own time in a build:
+
+| Form | Bricks | First version | Now |
+|---|---|---|---|
+| Wall of bookcases, 400 wide, 240 tall | 3,819 | 1.42 ms | 0.13 ms |
+| Bookcases 800 wide, 800 tall | 25,459 | 11.1 ms | 1.0 ms |
+| Oak, six times the usual size | 317,332 | 178 ms | 30 ms |
+| Solid sphere, radius 80 | 2,785 | 0.24 ms | 0.04 ms |
+| Pillar, Corinthian | 1,044 | 0.29 ms | 0.04 ms |
+| Hollow pyramid of odd size | 558 | 0.85 ms | 0.38 ms |
+
+The first version made a wall of bookcases, which is written down and
+not fitted, take 1.4 ms where it took 0.16 ms before the join, and failed
+its timing test. It takes 0.27 ms now: the join is a pass over the
+bricks, and a bookcase is laid in little more than one.
+
+A pyramid that is four slopes from base to top is four hip bricks, each
+holding half a million cells of a pyramid 240 across (the slope's reach,
+below, lets it be). Measuring the fit asked each of those cells' 64
+samples whether it was in its brick, and the build took 0.58 s where it
+had taken 0.30 s in 29 bricks. Now a cell wholly inside or wholly outside
+its brick's flat faces is settled by two sums over its corners
+(`shapes::box_within`), the samples' own answer exactly
+(`the_samples_of_a_box_are_as_box_within_says`, and every measurement of
+the core tests checked against the samples once): 0.17 s.
+
+How far one sloped piece of an outline may reach went from 80
+microbricks to the game's 4,000 at the same time. The outline search
+(`fit_planar`, `Search::cheapest`) stops looking back along a stretch
+once a side would reach past it, so a longer reach looks further back
+on long gentle stretches. The forms that changed shape for it were
+quick before and after: the gentle spline of `core/tests/reach.rs` took
+0.08 s and takes 0.14 s, and the others it measures are within a
+hundredth of a second of what they were. The slowest form the tests
+time that it reaches is the same fly agaric, whose cap is turned
+outlines: at a reach of 80 it took 4.0 to 4.2 s, at 4,000 4.5 to 4.8 s
+before the join came in, the same bricks.
 
 ### Measuring
 
@@ -2243,16 +2319,14 @@ That last goes by cells, not bricks, because a block cut where another
 form reaches into it is gone through cell by cell, and counted by bricks
 the bar stood still through the large ones.
 
-Where the brick size is chosen to keep within a budget, several sizes are
-built, coarsest first. Each size's share is in proportion to the cells
-it looks at, so a size twice as fine has eight times the share. The sizes
-still to come are those up to the first that would be over budget, if
-the brick count grows from the last size's with the square of how much
-finer the next is, as a surface's does. The first size has no count to
-go by and is given at least a third of the bar. Without the shares, the
-coarsest size filled the bar in a tenth of the time; with a share for
-every size whether it was built or not, a mesh kept at the coarsest size
-never moved the bar at all.
+A form is built at brick size 1, and at a larger size only when size 1
+is refused as too large (see [algorithm.md](algorithm.md#9-closest-fit)).
+A size refused as too large is refused by `check_size` before its
+fitting begins, so the bar is filled by the one size the form is built
+at. Until 2026-11-21 a brick budget chose the size, and several sizes
+were built, coarsest first, each given a share of the bar in proportion
+to the cells it looked at; that search and its shares went with the
+budget.
 
 A stage moves the bar to its start as it begins, and does not move it to
 its end as it ends: the next stage, or the end of the build, does. A
@@ -2374,7 +2448,143 @@ rebuilds only the editor, quickly, while the fitters still run at nearly
 full speed in tests. The window, the rendering and the panel come from one
 crate, `three-d`, with only the features in use switched on.
 
+## Randomize on a large lawn
+
+Measured on 2026-11-21 (16 threads, 32 GB, an RTX 4060 Ti, Vulkan,
+release), a Mediterranean lawn 1000 by 800 with every slider at 100,
+seed 1, made a landscape over MCP (`randomize_lawn`, which builds every
+plant before it answers; the panel's Randomize builds them one at a time
+behind the window). The lawn's own bricks are 1.39 million.
+
+| | Plants | Plant bricks | Randomize and build | Memory grown | Card's memory grown | Frame, processor / card |
+|---|---|---|---|---|---|---|
+| Before (one set of bounds for any lawn) | 20: 15 cypresses, 3 date palms, 2 agaves | 232,199 | 6 s | 367 MB | 19 MB | 5.9 / 8.4 ms |
+| The lawn's share alone (no ceiling) | 957: 269 trees, 284 bushes, 403 flowers | 4.1 million | 158 s | 1,281 MB | 159 MB | 23 / 15 ms |
+| After, at this computer's ceiling of 4 million reckoned bricks | 788: 219 trees, 239 bushes, 330 flowers | 3.4 million | 87 s | 1,145 MB | 171 MB | 21 / 12 ms |
+
+So a plant brick takes about 230 bytes of the editor's memory once the
+lawn's own growth (the 367 MB of the first row) is taken off, and about 41
+of the card's; `memory.rs` reckons 400 and 64. Building is the cost: about
+27,000 bricks a second, since most plants are small and each is a build
+of its own, which is why the ceiling is 4 million at the most
+(`memory::HARD_MOST`). While the plants are built over MCP the frame loop
+waits (one frame of 158 s); the panel's Randomize builds them behind the
+window instead (since then, both build them behind the window, many at once: see
+[the plants built many at once](#the-plants-built-many-at-once)). `get_workspace` with 958 forms took 11 s, a cost of the
+workspace's size and not of planting.
+
+That 11 s was a plant set down without bricks built again to say why it
+had none, which `get_workspace` no longer does for a plant still
+building. With 1001 forms it now takes about 0.1 s
+(`get_workspace_with_a_thousand_forms_answers_quickly`, which holds it
+under a second): copying the forms 0.3 ms, writing each one's settings
+14 ms, building the answer, 1.4 MB of JSON, 60 ms, and writing it out
+10 ms. A frame asks whether the workspace changed (`record`, and `jobs`
+while plants are built), and it copied every form's settings to compare
+them: 0.56 ms a frame at 1001 forms. It now compares them where they
+are (`State::is_as`), 0.09 ms.
+
+### The plants built many at once
+
+Measured on 2026-11-21 on the same desktop (16 threads, release), by
+`timing_the_plants_of_a_large_landscape` in
+`editor/src/state/tests/landscape.rs` (ignored; `BRICKLOFT_LAWN`,
+`BRICKLOFT_CEILING`, `BRICKLOFT_ALONE`): a Mediterranean lawn 1000 by 800
+(this test's outline, not quite the MCP one above), every slider at 100,
+seed 1, the plants built by calling `build_owed` every 4 ms as frames
+would.
+
+| | Plants | Plant bricks | One at a time, every core each (before) | Many at once (after) | Alone on one thread, summed |
+|---|---|---|---|---|---|
+| Held to 1 million bricks | 206 | 834,430 | 10.1 s | 2.8 to 3.7 s | 32 to 36 s |
+| Held to 4 million | 722 | 3,330,657 | about 87 s (the table above, 788 plants) | 16.5 s (10.9 to 12.3 s on a quieter machine) | 157 s |
+| Held to 4 million, a surface cell's samples found a cell at a time | 722 | 3,330,657, the same bricks | | 3.9 s | |
+
+Before, each plant was built in turn with every core (`build_owed`, one
+at a time). A plant is small, most of a landscape's are a few thousand
+bricks, and a small build shares little out: its blocks of cells are
+few, and what is shared waits for its slowest piece. Its sixteen threads
+made it about 3 times quicker than one. Now each plant is built on a
+thread of its own, a thread a core, below the window's priority
+(`state/owed.rs`), the largest first so that the cores are not left idle
+at the end; a plant's own build shares its work out only once fewer
+plants are left than cores. That is 5 times quicker on the large lawn and
+nearer 10 than 16 times the summed one-thread time, since the 16 threads
+are 8 cores of two threads each. A plant is the same bricks on any
+number of threads (see [threads](#threads)), and
+`plants_built_many_at_once_are_each_what_building_it_alone_gives` checks
+each against it built alone, on every core and on one.
+
+Calling `build_owed` took at most 1 to 13 ms and 0.2 ms at the slowest 1%
+of calls: it takes what has arrived and starts nothing heavy. What a frame
+does with the plants that arrived is measured below.
+
+#### The frames while the plants arrive
+
+Measured on 2026-11-21 in the hidden editor (release, 16 threads, the
+machine shared with other work), by `fill_frames.py` in the plants34
+notes: a Mediterranean lawn 1000 by 800 added over MCP, `randomize_lawn`
+with seed 1 and foliage 100, 771 forms and 4.76 million bricks in the
+end. Each frame's length from `BRICKLOFT_FRAME_TIMES`, from the
+Randomize to the frame the last join came in (the finished picture). The
+Randomize's own frame, 3 to 4.8 s, is left out: it is the lawn composed
+and built again, before any plant.
+
+| | Frames over 100 ms | Time in them | Slowest | Slowest 1% | Median | Finished picture |
+|---|---|---|---|---|---|---|
+| Every plant's pieces filed in one pass a form (before d72a15a) | most | | 18 s | | 3.8 s | 36 s |
+| One pass for all (d72a15a), two runs | 7 and 22 | 4.1 and 14.7 s | 0.69 and 1.36 s | 0.65 and 1.2 s | 21 ms | 11.7 and 24.1 s |
+| In waves, a join a form apiece (151739f), two runs between those | 7 and 6 | 2.1 and 1.7 s | 0.55 and 0.65 s | 0.26 and 0.19 s | 20 ms | 11.2 and 12.7 s |
+
+Each plant is joined to the lawn, so a plant arriving changed the join
+of the lawn and every plant. The join was begun again on its thread,
+stopping the one under way, and while it was put together every form was
+drawn apart: each arrival was all 4.7 million bricks coloured, sorted
+into the forms' sets and compared with the card's, and again when the
+join came, 0.4 to 1.4 s a frame. Now:
+
+- plants built while a join is under way are held, and given their
+  bricks when it comes, at most once a second (`WAVE_MS`), the last at
+  once (`State::build_owed`);
+- a join is kept a form apiece with a print of each form's pieces
+  (`painting::Part`), and the view colours and gives the card again only
+  the forms whose print, or whose description, colour or place, changed
+  (`State::prints`, `drawn_from`);
+- while a join is put together, the forms that have only gained bricks
+  since the last are drawn apart on it (`State::stand_in`), and it is not
+  waited for;
+- a join's thread shares the other forms' bricks (`Item::built` is an
+  `Arc`) where it copied 3.4 million of them.
+
+What is left is a frame of 150 to 650 ms for each wave, six or seven in a
+fill. The lawn is the form being edited, and a wave cuts it where the
+plants stand, so its 1.4 million bricks are coloured (50 to 100 ms),
+sorted (30 to 80 ms), compared tile by tile (30 to 45 ms) and the changed
+tiles given to the card (50 to 90 ms) in one frame, with the new plants'
+tiles (55 to 155 ms). Under 100 ms needs that work done on the join's
+thread, or the lawn's tiles changed only where a wave cuts it
+([Still slow](#still-slow)).
+
+Where a plant's one-thread time goes, by the stage its bar is in
+(`BRICKLOFT_ALONE`, 206 plants, 35.2 s): fitting 30.7 s (87%), colouring
+2.1 s, shaping 2.0 s, texturing 0.4 s. Fitting is mostly choosing each
+surface cell's brick from 64 samples of the plant's solid
+(`fit_volume::classify`), which is now found a cell at a time (see
+[trees](#trees)): the same 722 plants, the same bricks to the last (a
+print of every brick and colour, before and after), in 3.9 s where they
+took 10.9 to 12.3 s, run one after the other on the same machine.
+
+MCP's `randomize_lawn` now answers as soon as the plants are set down,
+as the panel's does, and the plants build behind the window
+([mcp.md](mcp.md#long-work)).
+
 ## Still slow
+
+A landscape's plants arriving: a frame of 150 to 650 ms for each wave of
+them, as its lawn's bricks are coloured and given to the card again
+([the frames while the plants arrive](#the-frames-while-the-plants-arrive)).
+Randomize's own frame on a lawn 1000 by 800 is 3 to 4.8 s, the lawn
+composed and built again on the window's thread.
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

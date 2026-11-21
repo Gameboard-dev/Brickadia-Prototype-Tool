@@ -165,6 +165,15 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
     brickloft_core::spec::landscape_area(spec);
 }
 
+/// The least time between two waves of forms built behind the window
+/// given their bricks (see [`State::build_owed`]). Each wave of a
+/// landscape's plants is its lawn coloured and given to the card again,
+/// which is a frame of a few hundred milliseconds on a lawn of 1000 by
+/// 800; a wave a second keeps those few, and a plant is seen at most a
+/// second or so after it was built.
+#[cfg(not(target_arch = "wasm32"))]
+pub const WAVE_MS: f64 = 1000.0;
+
 impl State {
     /// The mark Randomize puts on a plant it sets down, in the plant's
     /// `weights`: [`MADE`], and two numbers worked out from everything
@@ -238,7 +247,7 @@ impl State {
     /// `a_plant_randomize_sets_down_is_the_plant_a_whole_editor_made`.)
     pub(super) fn plant_form(kind: brickloft_core::tree::Kind, height: f64, spread: f64, seed: u64, season: usize) -> (Spec, Paint) {
         use brickloft_core::tree::{Kind, KINDS};
-        let mut spec = Spec { form: Form::Tree, points: usual_points(Menu::Plant, 0.0).0, ..editor_spec() };
+        let mut spec = Spec { form: Form::Tree, points: usual_points(Menu::Plant, 0.0).0, ..Spec::default() };
         usual_plant(&mut spec, kind);
         (spec.tree.seed, spec.rise, spec.radius) = (seed, Some(height), spread);
         let sets = crate::paint::palettes(KINDS[kind as usize].1);
@@ -284,7 +293,7 @@ impl State {
     ///
     /// All of it is one change, made between two notes of the workspace,
     /// so one Ctrl + Z takes it back. The plants are set down without
-    /// bricks and built behind the window one at a time
+    /// bricks and built behind the window, many at once
     /// ([`State::build_owed`]): built here, twenty trees stopped the
     /// window for a second or two.
     pub fn randomize_lawn(&mut self, seed: u64, density: i32) -> Result<Made, String> {
@@ -324,19 +333,42 @@ impl State {
         if let Some(problem) = &self.problem {
             return Err(problem.clone());
         }
+        self.spec.grass.foliage = density.clamp(0, 100);
+        let (plants, replaced) = self.plant_lawn(seed)?;
+        self.spec.grass.landscape = seed;
+        self.scene += 1;
+        // (for Cancel while its plants are built: see `cancel`)
+        self.randomized = Some(self.snapshot());
+        Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
+    }
+
+    /// Set down the plants that belong on the lawn being edited as its
+    /// ground now is, from `seed`, in its climate's flora and colours:
+    /// Randomize's second half, and all of what a change of climate does
+    /// to a landscape's plants ([`State::replant`]). The plants the last
+    /// Randomize made, and has not seen changed, are taken away first
+    /// ([`State::is_made`]). Returns each plant set down, and how many
+    /// were taken away. The new plants have no bricks, and are built
+    /// behind the window ([`State::build_owed`]).
+    fn plant_lawn(&mut self, seed: u64) -> Result<(Vec<(brickloft_core::tree::Kind, [i32; 3], f64, f64)>, usize), String> {
+        use brickloft_core::grass::land;
         // the plants the last Randomize made, and has not seen changed, go
         let lawn = self.place;
         let before = self.others.len();
         self.others.retain(|other| !State::is_made(&other.spec, &other.paint, other.place, lawn));
         let replaced = before - self.others.len();
+        // (and the builds of the last plants still under way stop: see `owed`)
+        self.owed = None;
         // and those that belong on this ground are set down
         let ground = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())).ok_or("the lawn has no ground")?;
         // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
         let season = crate::paint::grass_set_of(self.spec.grass.climate);
         let mut plants = Vec::new();
-        self.spec.grass.foliage = density.clamp(0, 100);
         let climate = self.spec.grass.climate;
-        for planted in land::planting(&ground, seed, land::Density::of(&self.spec.grass), climate) {
+        let planting = land::planted(&ground, seed, land::Density::of(&self.spec.grass), climate, self.most_plant_bricks.0);
+        // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
+        self.planting_note = held_note(&planting, &self.most_plant_bricks.1).map(|note| (seed, note));
+        for planted in planting.plants {
             // (no flowers or fungi under snow)
             use brickloft_core::tree::Category;
             if season == 4 && matches!(planted.kind.plant().category, Category::Flower | Category::Fungi) {
@@ -356,64 +388,174 @@ impl State {
             let place = [0, 1, 2].map(|k| lawn[k] + from_lawn[k]);
             spec.weights = State::mark_of(&spec, &paint, from_lawn);
             plants.push((planted.kind, place, planted.height, planted.spread));
-            self.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
+            self.others.push(Item { spec, paint, place, built: Default::default(), bounds: None, picked: false, owed: true });
         }
-        self.spec.grass.landscape = seed;
-        self.scene += 1;
-        // (for Cancel while its plants are built: see `cancel`)
-        self.randomized = Some(self.snapshot());
-        Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
+        Ok((plants, replaced))
     }
 
-    /// Build the forms that were set down without bricks, one at a time on
-    /// another thread, and put each one's bricks in place when they are
-    /// ready. Returns whether any were this time. Called once a frame.
+    /// Plant the landscape being edited again for the climate it now has,
+    /// on its ground as it is, from the seed of its last Randomize: what a
+    /// change of climate does (the user, 2026-11-21, "Changing the Climate
+    /// should also update all plants colours to follow ... Just trigger
+    /// randomization on a new Climate"). Only a landscape that has plants
+    /// Randomize set and nobody has changed is planted again: those are
+    /// replaced, and plants the user changed or added stay. A bare lawn
+    /// takes the climate's colours and nothing more. The ground is not
+    /// composed again, so its hills, ponds and river stay where they are.
     ///
-    /// One at a time, because a plant's build already uses every core
-    /// (`brickloft_core::par`): two at once would each take twice as
-    /// long and the first would be seen no sooner.
+    /// Not a step of its own: it belongs to the change of climate that
+    /// asked for it, and one Ctrl + Z takes both back. Returns how many
+    /// plants were set down, or `None` if there was nothing to replant.
+    pub fn replant(&mut self) -> Option<usize> {
+        let (lawn, seed) = (self.place, self.spec.grass.landscape);
+        if !self.is_grass() || seed == 0 || !self.others.iter().any(|other| State::is_made(&other.spec, &other.paint, other.place, lawn)) {
+            return None;
+        }
+        let (plants, _) = self.plant_lawn(seed).ok()?;
+        self.scene += 1;
+        self.randomized = Some(self.snapshot());
+        Some(plants.len())
+    }
+
+    /// Whether `other` is a plant Randomize set on the lawn being edited,
+    /// changed since or not: it bears Randomize's mark ([`MADE`] first in
+    /// its `weights`, which no control of a plant changes), and stands on
+    /// the lawn's ground, within the box of its bricks. The rest of the
+    /// mark says whether it is as it was set down ([`State::is_made`]);
+    /// the first number alone says Randomize set it. A plant added by
+    /// hand has no mark. One copied and pasted keeps it, as it keeps
+    /// everything else of the plant it was copied from.
+    fn set_by_randomize(&self, other: &Item) -> bool {
+        let Some((lo, hi)) = self.bounds else { return false };
+        let over = (0..2).all(|k| (2 * lo[k]..=2 * hi[k]).contains(&(other.place[k] - self.place[k])));
+        other.spec.form == Form::Tree && other.spec.weights.first() == Some(&MADE) && over
+    }
+
+    /// How many plants Randomize set on the lawn being edited, changed or not.
+    pub fn randomized_plants(&self) -> usize {
+        if !self.is_grass() {
+            return 0;
+        }
+        self.others.iter().filter(|other| self.set_by_randomize(other)).count()
+    }
+
+    /// Take away every plant Randomize set on the lawn being edited, those
+    /// the user has changed since among them, and leave the plants added
+    /// by hand (the user, 2026-11-21: "There should also be a 'Clear
+    /// Plants' button for Landscape"). Those still being built stop. One
+    /// step to undo. Returns how many went.
+    pub fn clear_plants(&mut self) -> usize {
+        if !self.is_grass() {
+            return 0;
+        }
+        self.catch_up();
+        self.record();
+        let before = self.others.len();
+        let others = std::mem::take(&mut self.others);
+        self.others = others.into_iter().filter(|other| !self.set_by_randomize(other)).collect();
+        let gone = before - self.others.len();
+        // (what was being built for them stops; any other form still owed its bricks is begun again at the next frame)
+        (self.owed, self.planting, self.randomized, self.planting_note) = (None, None, None, None);
+        self.scene += 1;
+        gone
+    }
+
+    /// Build the forms that were set down without bricks, many at once on
+    /// threads of their own, and put each one's bricks in place when they
+    /// are ready. Returns whether any were this time. Called once a frame:
+    /// it waits for nothing, and takes whatever has come since the last.
+    ///
+    /// Many at once, a thread a core, with each plant's own build on one
+    /// thread until fewer are left than cores (see `owed`): most plants
+    /// are small, and a small build gains little from sharing its work
+    /// out, where sixteen of them side by side gain sixteen times.
     ///
     /// The builds are one job with one progress bar ([`State::jobs`]):
-    /// how many of the forms are built, and how far the one under way has
+    /// how many of the forms are built, and how far those under way have
     /// got, out of how many there were when the first was begun.
+    ///
+    /// Forms built while a join is being put together behind the window
+    /// are held until it has come, and then given their bricks together
+    /// (see `owed::Owed::arrived`). A landscape's plants are joined to its
+    /// lawn, and each arrival began the join of the lawn and every plant
+    /// again, stopping the one under way: on a lawn of 770 plants the join
+    /// came only once the last had arrived. Held, the plants come in
+    /// waves a join apart, and at least [`WAVE_MS`] apart, and each join
+    /// is finished.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed(&mut self) -> bool {
-        let (mut arrived, most) = (false, self.most_cells);
-        if let Some(owed) = self.owed.take() {
-            match owed.answer.try_recv() {
-                Ok(result) => {
-                    // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
-                    let built = result.unwrap_or_default();
-                    for item in self.others.iter_mut().filter(|item| item.owed && fitted(most, &item.spec) == owed.of) {
-                        (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
-                    }
-                    self.scene += 1;
-                    arrived = true;
+        self.settle_owed_now(false)
+    }
+
+    /// [`State::build_owed`], giving the forms held their bricks, join or
+    /// none, if `all`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn settle_owed_now(&mut self, all: bool) -> bool {
+        let mut arrived = false;
+        // (a join that has come is told of first, here, and taken as the workspace's, so that what was held for it is settled now and drawn on it: see `stand_in`)
+        if self.poll_join() {
+            self.prints();
+        }
+        let joining = self.joining.borrow().as_ref().is_some_and(|j| j.ready.is_none());
+        if let Some(mut owed) = self.owed.take() {
+            // (and a wave at most a second: each is the lawn's bricks coloured and given to the card again, a few hundred milliseconds of one frame)
+            let due = all || (!joining && crate::now_ms() - owed.settled_ms >= WAVE_MS);
+            for (asked, result) in owed.arrived(due) {
+                arrived |= Self::settle_owed(&mut self.others, asked, result);
+            }
+            // (forms set down since it began, which it is not building, begin it again with them: what it has built is kept)
+            let left = self.owed();
+            if !owed.finished() && left > 0 && left <= owed.unanswered() {
+                if let Some(planting) = &self.planting {
+                    // (those held are built)
+                    let done = planting.total.saturating_sub(left) as f64 + owed.held() as f64 + owed.under_way();
+                    planting.progress.reach(done / planting.total.max(1) as f64);
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    if let Some(planting) = &self.planting {
-                        let left = self.others.iter().filter(|item| item.owed).count();
-                        let done = planting.total.saturating_sub(left) as f64 + owed.progress.fraction().unwrap_or(0.0) as f64;
-                        planting.progress.reach(done / planting.total.max(1) as f64);
-                    }
-                    self.owed = Some(owed);
-                    return false;
-                }
-                // (cancelled, or came to grief: built again below if it is still owed)
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                self.owed = Some(owed);
             }
         }
-        if let Some(next) = self.others.iter().find(|item| item.owed) {
-            let of = fitted(self.most_cells, &next.spec);
-            let (answer, progress) = build_elsewhere(of.clone(), true);
-            self.owed = Some(Owed { of, answer, progress });
-            if self.planting.is_none() {
-                self.planting = Some(Planting { progress: Progress::new(), began_ms: crate::now_ms(), total: self.owed() });
+        if arrived {
+            self.scene += 1;
+        }
+        if self.owed.is_none() {
+            if self.others.iter().any(|item| item.owed) {
+                self.owed = Some(owed::Owed::start(self.owed_in_order()));
+                if self.planting.is_none() {
+                    self.planting = Some(Planting { progress: Progress::new(), began_ms: crate::now_ms(), total: self.owed() });
+                }
+            } else {
+                (self.planting, self.randomized) = (None, None);
             }
-        } else {
-            (self.planting, self.randomized) = (None, None);
         }
         arrived
+    }
+
+    /// The forms set down without bricks, as the workspace holds each and
+    /// as it is built, the largest first: the last to begin are then the
+    /// quickest, and the cores are not left idle at the end while one
+    /// large tree is built on one of them. By height times spread, which
+    /// orders plants as their surface does; a form that is no plant last.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn owed_in_order(&self) -> Vec<(Spec, Spec)> {
+        let size = |spec: &Spec| if spec.form == Form::Tree { spec.rise.unwrap_or(0.0) * spec.radius } else { 0.0 };
+        let mut forms: Vec<(Spec, Spec)> = self.others.iter().filter(|item| item.owed).map(|item| (item.spec.clone(), fitted(self.most_cells, &item.spec))).collect();
+        forms.sort_by(|a, b| size(&b.0).total_cmp(&size(&a.0)));
+        forms.dedup_by(|a, b| a.0 == b.0);
+        forms
+    }
+
+    /// Give the bricks of a build of `asked` to every form waiting for
+    /// them that is still `asked`. Returns whether any was.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn settle_owed(others: &mut [Item], asked: &Spec, result: Result<Built, BuildError>) -> bool {
+        // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
+        let built = Arc::new(result.unwrap_or_default());
+        let mut any = false;
+        for item in others.iter_mut().filter(|item| item.owed && item.spec == *asked) {
+            (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
+            any = true;
+        }
+        any
     }
 
     /// [`State::build_owed`] where there are no threads: one form a frame, here.
@@ -422,28 +564,42 @@ impl State {
         let most = self.most_cells;
         let Some(item) = self.others.iter_mut().find(|item| item.owed) else { return false };
         let built = build(&fitted(most, &item.spec)).unwrap_or_default();
-        (item.bounds, item.built, item.owed) = (bounds_of(&built), built, false);
+        (item.bounds, item.built, item.owed) = (bounds_of(&built), std::sync::Arc::new(built), false);
         self.scene += 1;
         true
     }
 
     /// Build every form that was set down without bricks, here and now:
-    /// before the workspace is saved, copied or told to Claude, which
-    /// need every brick. Returns whether any were built.
+    /// before the workspace is saved or copied, which need every brick.
+    /// Returns whether any were built. As [`State::build_owed`] builds
+    /// them, many at once, and waiting for them here.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed_now(&mut self) -> bool {
-        if let Some(owed) = self.owed.take() {
-            owed.progress.cancel();
+        let mut any = false;
+        while self.owed() > 0 {
+            any |= self.settle_owed_now(true);
+            if let Some(owed) = self.owed.as_mut() {
+                if let Some((asked, result)) = owed.next(std::time::Duration::from_millis(20)) {
+                    any |= Self::settle_owed(&mut self.others, asked, result);
+                }
+            }
         }
+        self.owed = None;
         (self.planting, self.randomized) = (None, None);
-        let (mut any, most) = (false, self.most_cells);
-        for item in self.others.iter_mut().filter(|item| item.owed) {
-            let built = build(&fitted(most, &item.spec)).unwrap_or_default();
-            (item.bounds, item.built, item.owed) = (bounds_of(&built), built, false);
-            any = true;
-        }
         if any {
             self.scene += 1;
         }
+        any
+    }
+
+    /// [`State::build_owed_now`] where there are no threads.
+    #[cfg(target_arch = "wasm32")]
+    pub fn build_owed_now(&mut self) -> bool {
+        let mut any = false;
+        while self.build_owed() {
+            any = true;
+        }
+        (self.planting, self.randomized) = (None, None);
         any
     }
 
@@ -457,6 +613,8 @@ impl State {
     /// list (the user, 2026-11-20). See [`follow_landscape`].
     pub fn set_climate(&mut self, climate: brickloft_core::grass::land::Climate) {
         self.change_landscape(brickloft_core::grass::Grass { climate, ..self.spec.grass });
+        // (and its plants follow it, if Randomize set them: see `replant`)
+        self.replant();
     }
 
     /// Give the landscape being edited the settings `grass`, with what the
@@ -528,6 +686,12 @@ impl State {
     /// the climate is still the one that replaced them (see [`follow_landscape`]).
     pub fn colours_note(&self) -> Option<&str> {
         self.climate_note.as_ref().filter(|(said, _)| *said == self.spec.grass.climate && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
+    /// Why Randomize planted fewer than it found room for, while the lawn is
+    /// still the landscape it was said of (see [`held_note`]).
+    pub fn planting_note(&self) -> Option<&str> {
+        self.planting_note.as_ref().filter(|(seed, _)| *seed == self.spec.grass.landscape && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
     /// Why the River width is not what was asked, while it is still the
@@ -658,4 +822,19 @@ impl State {
             self.held_touch = None;
         }
     }
+}
+
+/// What a landscape's bounds left out of its planting, and which bound:
+/// `None` where nothing was. `why` is why the ceiling is what it is on
+/// this computer (`State::most_plant_bricks`).
+pub fn held_note(planting: &brickloft_core::grass::land::Planting, why: &str) -> Option<String> {
+    let held = planting.held()?;
+    let (left, bricks) = planting.left_out();
+    let millions = |n: f64| if n >= 1e6 { format!("{:.1} million", n / 1e6) } else { brickloft_core::spec::grouped(n.round() as i64) };
+    let kept: Vec<String> = planting.kept.iter().zip(brickloft_core::grass::land::GROUPS).filter(|(n, _)| **n > 0).map(|(n, group)| format!("{n} {group}")).collect();
+    let cap = match held {
+        brickloft_core::grass::land::Held::Ceiling => format!("the most bricks this computer gives a landscape's plants, {} ({why})", millions(planting.ceiling)),
+        brickloft_core::grass::land::Held::Share => format!("this lawn's share of bricks, {} ({} for every {} cells of lawn, so that a large lawn is planted as thickly as the usual one)", millions(planting.share), millions(brickloft_core::grass::land::MOST_BRICKS), millions(brickloft_core::grass::land::BASE_CELLS)),
+    };
+    Some(format!("{left} of the {} plants found room for were left out, about {} bricks, by {cap}. Every group was thinned alike; planted: {}, about {} bricks.", planting.found.iter().sum::<usize>(), millions(bricks), kept.join(", "), millions(planting.bricks)))
 }

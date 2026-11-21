@@ -61,6 +61,9 @@ pub struct Offer {
     /// the newest Vulkan it offers, as "1.4"
     pub version: String,
     pub mesh_shaders: bool,
+    /// the card's own memory in bytes (its device-local heaps), which the
+    /// ceiling on a landscape's plants takes a share of (`memory`)
+    pub memory: u64,
 }
 
 /// The renderer chosen, and why, in words for the panel.
@@ -292,7 +295,7 @@ mod tests {
     use super::*;
 
     fn card() -> Result<Offer, String> {
-        Ok(Offer { card: "A card".into(), version: "1.3".into(), mesh_shaders: true })
+        Ok(Offer { card: "A card".into(), version: "1.3".into(), mesh_shaders: true, memory: 8 << 30 })
     }
 
     fn none() -> Result<Offer, String> {

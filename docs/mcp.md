@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) and why its ground is not as deep as dug (`depth_held_because`). Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, why it was built in bricks larger than a microbrick (`size_set_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -120,7 +120,7 @@ options and what a hidden editor cannot do.
 | `measure_between` | Gives the offset and distance between two forms' centres and the gap between their boxes along each axis. |
 | `get_camera` | Gives the camera's position and the direction it looks in. |
 | `move_camera` | Sends the camera to a place, or along a path of places, looking at a chosen point at each. |
-| `take_screenshot` | Returns a picture of the editor's window as a PNG image, with the panel or without it. |
+| `take_screenshot` | Returns a picture of the editor's window as a PNG image, with the panel or without it. It waits up to 20 seconds for forms still being built behind the window (a landscape's plants), and past that says beside the picture how many are missing from it. |
 | `start_gif` | Starts recording the window as an animated GIF in the editor's pictures folder, with the panel or without it. |
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, lowers the floor, and sets the brick bar's search. |
@@ -128,6 +128,7 @@ options and what a hidden editor cannot do.
 | `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
 | `move_pull_point` | A landscape only: changes what one touch of the brush does. |
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
+| `clear_plants` | A landscape only: takes away every plant randomize_lawn set on it, those changed since among them, and keeps plants added by hand. One step to undo. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 | `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |
@@ -200,6 +201,21 @@ and then `get_workspace` or `take_screenshot`. `cancel_job` with `build`
 puts the form back as it was. A form other than the one being edited is
 built before the answer whatever `wait` says.
 
+A landscape's plants are the exception: `randomize_lawn` answers as soon
+as they are set down, and they are built behind the window, many at once,
+as the panel's Randomize builds them. Its `landscape` says how many are
+`plants_still_building`; `get_workspace` marks each `still_building` until
+its bricks come, and answers at once. The bricks come in waves, at most
+one a second and each once the join of the lawn and the plants before it
+is put together, so a plant built may be `still_building` for a second
+or two more; the last are given at once. `get_jobs` lists them as `Building
+the plants`, and `cancel_job` with `plants` takes the Randomize back.
+`take_screenshot` waits for them, for up to 20 seconds, so that the picture
+is of the landscape with its plants. On a lawn 1000 by 800 with every
+slider at 100 (3.3 million plant bricks) the picture is finished, the
+last join come, 11 to 13 seconds after the Randomize on a desktop with
+16 threads; on a usual lawn, a second or two.
+
 `cancel_job` also stops the other work a player may start: `plants`
 takes back a Randomize while its plants are being built, `search` stops a
 search for the best fit, and `mesh`, `report` and `copy` stop a mesh file
@@ -252,7 +268,12 @@ The settings Claude can give:
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
-| `grain`, `budget`, `simplify`, `max_ext` | Brick size, brick budget, simplification and the longest brick |
+
+Settings that were removed are refused by name, saying the setting no
+longer exists and what is done instead: `max_ext` (Longest brick),
+`grain` (Brick size), `budget` (Brick budget), `simplify` and `wedges`
+(Use ramps and corner pieces). A save that carries one is refused the
+same way.
 
 Forms are fitted one at a time, so two forms set in the same place
 overlap, and the game refuses a brick that overlaps another. To build one
@@ -351,8 +372,12 @@ to the nearest water that stands lower and a waterfall wherever that
 stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
 `seed`, a `foliage` of 0 to 100 (every group's density, if given) and a `facing` in degrees if wanted, makes
 the lawn a landscape and returns the workspace with `landscape`: the seed,
-the touches and ponds, `waterfall_height`, `facing`, and each plant's
-kind, place, height and spread. The fall faces `facing`, or the way the
+the touches and ponds, `waterfall_height`, `facing`, each plant's
+kind, place, height and spread, and how many are `plants_still_building`
+(see [Long work](#long-work)). `clear_plants` takes them away again,
+changed or not, and keeps plants added by hand. A landscape given a new
+`climate` by update_form is planted again with that climate's plants, on
+the same ground from its last seed, as the panel's Climate list does. The fall faces `facing`, or the way the
 lawn's last landscape faced, or at the first call the way the camera
 looks; the facing is kept for the next call. The same seed and facing on
 the same lawn give the same landscape.
@@ -378,7 +403,7 @@ the same lawn give the same landscape.
 | `river` | 50 to 300 (150 if not given): how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why. |
 | `pond` | 50 to 300 (150 if not given): how large the ponds randomize_lawn digs are, as a percentage of a base size. |
 | `soft` | 1 or 0 (1 if not given): the plants randomize_lawn sets are written with their leaves, needles, petals and mushroom caps walked through, their trunks, stems (a mushroom's too) and stumps solid; changing it changes the plants it set that have not been changed since. |
-| `climate` | `temperate` if not given: `temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call. |
+| `climate` | `temperate` if not given: `temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call; and a landscape randomize_lawn planted is planted again with the new climate's plants on the same ground, from its last seed (the plants it set and nobody changed are replaced, the rest stay; they are built behind the window, see get_jobs). |
 | `bushes` | 0 to 100 (50 if not given): how thickly randomize_lawn plants bushes. |
 | `flowers` | 0 to 100 (50 if not given): how thickly randomize_lawn plants flowers. |
 | `fungi` | 0 to 100 (50 if not given): how thickly randomize_lawn grows fungi. |
@@ -469,7 +494,7 @@ four plants takes about 0.3 s.
 | `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's or a bar stool's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount, a four-poster's curtains, a staircase's balusters, hand rail and newels |
 | `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing: one to a lamp, up to three in a Tiffany lamp, and in a chandelier 8, 16 or 24 by its size, spread evenly over its flames |
 | `span` | a width of the kind's parts in microbricks, 4 to 120, 32 if not given: a bench's cushions. As many whole cushions as fit lie along the seat, a seam of one microbrick between each two, the leftover shared between the ends; so the usual bench (34 long) has one and a bench twice as long two. Wider than the seat, one cushion the seat's length |
-| `bevel` | 1 or 0: a bench's cushions bevelled round their top edge with ramps and corner pieces, or flat. Where `wedges` is false it is set to 0, and `order_set_because` says why |
+| `bevel` | 1 or 0: a bench's cushions bevelled round their top edge with ramps and corner pieces, or flat |
 
 The kinds are `bookcase`, `cupboard`, `drawers`, `dining`, `coffee`,
 `side`, `desk`, `chair`, `bench`, `barstool`, `sofa`, `lamp`, `chandelier`, `sconce`, `bed`,
@@ -538,7 +563,7 @@ books:
 ```
 
 A bookcase has no discrepancy and answers at once. `thick`, `depth`,
-`fill`, `tube`, `rise`, `mirror`, `pulls`, `grain`, `mosaic` and `stones`
+`fill`, `tube`, `rise`, `mirror`, `pulls`, `mosaic` and `stones`
 do nothing to it, and it is joined to other forms by cutting alone.
 
 `mosaic` takes five values, and for bricks and cobblestone six more may
@@ -566,8 +591,7 @@ for both `uneven` values, because cobbles all alike are a grid of squares.
 A tile pattern colours a form and does not reshape it. It is laid through
 a flat form, on the flat part of a form that is not flat all over, and on
 the four sides of a box 6 microbricks or more through its shortest
-length. A form with a `mosaic` is built at single microbricks whatever
-its `budget`, unless a `grain` is given.
+length.
 
 For example, this call lays a floor of bevelled bricks in a half-brick
 bond, 80 microbricks by 60 and 4 deep. The cube's `radius` is half its
@@ -618,8 +642,7 @@ top of its capital, left out for the order's own.
 A pillar too thin for its order is set to the simpler order it is built
 as (Ionic and Corinthian need 12 across, a cushion 8, and anything under 6
 is a pier), and the workspace says why in `order_set_because`. An arch's
-column is set the same way, and so is a bench's `bevel`, which is set to 0
-where `wedges` is false.
+column is set the same way.
 
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the
@@ -744,9 +767,10 @@ sides are steps of whole cells. A glazed sphere is whole cubes alone,
 with no ramps or wedges on its curved faces; an arch's curved faces and a
 circle's outline keep their ramps and wedges.
 
-Glass is laid at single microbricks whatever `grain` and `budget` say,
-because its bars are one or two microbricks wide. A dome of radius 30 is
-about 2,600 bricks and one of radius 60 about 10,700, each built in under
+Glass is laid at single microbricks only, because its bars are one or two
+microbricks wide and in larger bricks there would be no bars; a glazed
+form over `most_cells_in_one_form` is refused, not built in larger
+bricks. A dome of radius 30 is about 2,600 bricks and one of radius 60 about 10,700, each built in under
 a tenth of a second. The smallest domes are a few triangles, and always
 have a frame. A filled or round-tube arch, a round-tube circle and a cube with
 points added to it are built plain.
@@ -852,9 +876,8 @@ touch no other piece, and 0 keeps everything. `colours` is how many
 colours the mesh's own are reduced to, 12 if left out, and 0 leaves them
 out. `smooth` is how many times over the surface is smoothed before it
 is fitted, 0 to 60, 0 if left out. The form's `radius` is half the length of the mesh's longest side
-(24 if left out), its one point is its foot, `fill` false leaves a shell
-`thick` through, and `simplify` above 0 trades closeness for fewer
-bricks. A mesh added with no `colour` comes in its own colours.
+(24 if left out), its one point is its foot, and `fill` false leaves a
+shell `thick` through. A mesh added with no `colour` comes in its own colours.
 
 A call that cannot be built is refused whole, with the reason, and changes
 nothing. Claude then sees why (for example "the form is too large to

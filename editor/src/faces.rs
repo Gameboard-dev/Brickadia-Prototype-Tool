@@ -31,6 +31,12 @@ use std::sync::OnceLock;
 /// Every face shown: what a brick is given when nothing is worked out.
 pub const ALL: u8 = 0b11_1111;
 
+/// The key in [`seen_bits`] of a box that covers nothing and is covered
+/// by nothing: a piece of a brick drawn in parts, shown whole. One key for
+/// them all, rather than one each, so that a layer kept a form at a time
+/// (see `lib.rs`) needs no numbering across its forms.
+pub const ALONE: u64 = u64::MAX;
+
 /// The sides of its box `brick` fills wholly, as visible-face bits are
 /// numbered: the sides it can hide a neighbour's face behind.
 pub fn fills(brick: &CellBrick) -> u8 {
@@ -391,7 +397,7 @@ fn bits_of_box(lo: [i32; 3], hi: [i32; 3], near: &[&Index], found: &mut Vec<([i3
 /// docs/performance.md ("See-through faces and layers").
 pub fn seen_bits(boxes: &[(Boxed, u64)]) -> Vec<u8> {
     let mut keys: std::collections::HashMap<u64, Vec<usize>> = std::collections::HashMap::new();
-    for (n, (_, key)) in boxes.iter().enumerate() {
+    for (n, (_, key)) in boxes.iter().enumerate().filter(|(_, (_, key))| *key != ALONE) {
         keys.entry(*key).or_default().push(n);
     }
     let mut out = vec![ALL; boxes.len()];

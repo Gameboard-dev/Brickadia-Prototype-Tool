@@ -1,7 +1,7 @@
 //! Build a form from a report or spec file and print a fresh report on it.
 //!
 //!   cargo run -p brickloft-core --example inspect -- brickloft-report.txt
-//!   cargo run -p brickloft-core --example inspect -- brickloft-report.txt simplify=0 grain=1
+//!   cargo run -p brickloft-core --example inspect -- brickloft-report.txt thick=4 depth=3
 //!
 //! Extra `key=value` arguments override the file's settings, to see how a
 //! change would fit the same form.

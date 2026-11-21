@@ -82,7 +82,10 @@ fn offer(instance: &ash::Instance, card: vk::PhysicalDevice, properties: &vk::Ph
     if !draws {
         return Err("no queue that draws".into());
     }
-    Ok(Offer { card: name.to_string(), version, mesh_shaders: has_mesh_extension && mesh.mesh_shader == vk::TRUE })
+    // (the card's own memory: its heaps on the device, which a card built into the processor shares with it)
+    let heaps = unsafe { instance.get_physical_device_memory_properties(card) };
+    let memory = heaps.memory_heaps_as_slice().iter().filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).map(|h| h.size).sum();
+    Ok(Offer { card: name.to_string(), version, mesh_shaders: has_mesh_extension && mesh.mesh_shader == vk::TRUE, memory })
 }
 
 #[cfg(test)]

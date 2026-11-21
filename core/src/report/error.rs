@@ -9,9 +9,12 @@
 //! tables the reader reads by (the kinds, the styles, and the field names
 //! of [`super::fields`]), so a message cannot fall out of step with them.
 //!
-//! There is no variant for a removed setting or form word: a save of
-//! another format version never reaches the reader (the editor refuses it
-//! whole), so a word that is gone is unknown like any other.
+//! A save of another format version never reaches the reader (the editor
+//! refuses it whole), so a form word that is gone is unknown like any
+//! other. A setting removed within this version is not: every form saved
+//! before it went carries its line, and "unknown key" would leave the
+//! reader wondering what is wrong with their save. Those are
+//! [`ReadError::Removed`], named from [`REMOVED`].
 //!
 //! Where a caller wants a `String` (the editor's save and MCP routes), the
 //! error becomes its `Display` at that boundary (`impl From<ReadError> for
@@ -39,6 +42,10 @@ pub enum ReadError {
     NotKeyValue { line: usize, text: String },
     /// A key that is no setting of a form.
     UnknownKey { line: usize, key: String },
+    /// A setting that was removed: `removed` is its index in [`REMOVED`].
+    /// Refused like an unknown key and not passed over, by the user's
+    /// decision (2026-11-21): a save is read as written or not at all.
+    Removed { line: usize, removed: usize },
     /// A word that is not one of those `field` of `setting` may be: a form,
     /// an arch type, a kind, a style. `words` are those it may be.
     UnknownWord { line: usize, setting: &'static str, field: &'static str, word: String, words: Vec<&'static str> },
@@ -81,6 +88,7 @@ impl ReadError {
         match self {
             ReadError::NotKeyValue { line, .. }
             | ReadError::UnknownKey { line, .. }
+            | ReadError::Removed { line, .. }
             | ReadError::UnknownWord { line, .. }
             | ReadError::NotA { line, .. }
             | ReadError::WrongCount { line, .. }
@@ -93,6 +101,24 @@ impl ReadError {
             ReadError::TooMany { .. } => None,
         }
     }
+}
+
+/// The settings removed from the save format within its version 3, by
+/// their key in a save: the control each was in the editor, and what is
+/// done instead.
+pub const REMOVED: [(&str, &str, &str); 5] = [
+    ("grain", "Brick size", "every form is built at 1 microbrick, and at a larger size only when it is too large"),
+    ("budget", "Brick budget", "every form is fitted as closely as its bricks can follow it"),
+    ("simplify", "Simplify", "every form is fitted as closely as its bricks can follow it"),
+    ("wedges", "Use ramps and corner pieces", "every form is built with ramps and corner pieces"),
+    ("max_ext", "Longest brick", "every brick may be as long as the game allows, 4000 microbricks"),
+];
+
+/// What is said of the removed setting `key`: the MCP tools' answer when a
+/// call asks for one, and the start of the reader's message.
+pub fn removed(key: &str) -> Option<String> {
+    let (key, label, instead) = REMOVED.iter().find(|r| r.0 == key)?;
+    Some(format!("`{key}` is the {label} setting, which no longer exists: {instead}"))
 }
 
 /// `a`, `a or b`, `a, b or c`, each in backticks.
@@ -116,6 +142,8 @@ impl fmt::Display for ReadError {
             ReadError::NotKeyValue { text, .. } => write!(f, "expected `key = value`, not `{text}`"),
             ReadError::Bricks { why, .. } => write!(f, "bricks: {why}"),
             ReadError::UnknownKey { key, .. } => write!(f, "unknown key `{key}`: no form has such a setting"),
+            // (a save is the one text that carries a removed setting unasked, so the reader says where it came from)
+            ReadError::Removed { removed: at, .. } => write!(f, "{}. It was saved by an earlier version of Brickloft, which this one does not open", removed(REMOVED[*at].0).unwrap_or_default()),
             ReadError::UnknownWord { setting, field, word, words, .. } => {
                 let what = if field == setting { field.to_string() } else { format!("{field} in `{setting}`") };
                 write!(f, "unknown {what} `{word}`: it is one of {}", either(words))

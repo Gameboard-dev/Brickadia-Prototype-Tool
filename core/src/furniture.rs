@@ -310,21 +310,6 @@ impl Furniture {
     }
 }
 
-/// A setting of `f` that cannot be built as chosen made what is built, and
-/// why, as `pillar::settle` does for an order (the user's rule, 2026-11-19:
-/// a fallback sets the control to what was built and says why); `None`
-/// where it is built as chosen. So far one: a bench's bevelled cushions are
-/// flat where sloped pieces are turned off (`slopes`, the form's **Use ramps
-/// and corner pieces**), since the bevel is ramps and corner pieces. A
-/// bench with no cushions keeps its tick, since nothing of it is built
-/// otherwise than asked.
-pub fn settle(f: &mut Furniture, slopes: bool) -> Option<String> {
-    if f.kind == Kind::Bench && f.bevel && !slopes && Set::for_piece(f).cushion {
-        f.bevel = false;
-        return Some("Bevelled cushions are ramps and corner pieces, which this form has turned off (Use ramps and corner pieces), so its cushions are flat.".to_string());
-    }
-    None
-}
 
 /// The parts of a piece of furniture as they are laid: the bricks, and
 /// the colour number of each.
@@ -492,7 +477,7 @@ pub struct Count {
 /// block of wood: something is built at every size a box can be dragged
 /// to, as a cube is, and nothing is refused for being small. Boards are
 /// made thinner where the size is too small for them as asked.
-fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay, slopes: bool) -> Result<Count, String> {
+fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay) -> Result<Count, String> {
     let (w, d, h) = (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     if w < 3 || h < 3 || d < 1 {
         lay.block(lo, hi, WOOD);
@@ -514,7 +499,7 @@ fn bookcase(f: &Furniture, lo: [i32; 3], hi: [i32; 3], lay: &mut Lay, slopes: bo
     let moulded = f.moulding && w >= 2 * m + 2 * t + 1 && d >= m + 2 && h >= 2 * m + 2 * t + 2;
     let m = if moulded { m } else { 0 };
     // sloped pieces, if they are wanted and a brick may be as long as one is wide
-    let slopes = slopes && lay.longest >= m;
+    let slopes = lay.longest >= m;
     // the carcass: inside the mouldings at the front and the sides, and flush with the back
     let (cx, cy) = ((lo[0] + m, hi[0] - m), (lo[1] + m, hi[1]));
     // (a plinth no taller than an eighth of the height, for the boards' reason; and under a skirting at least as tall as the skirting, which hides it)
@@ -1066,8 +1051,8 @@ pub struct Model {
 impl Model {
     /// The furniture `f` describes, filling the box whose low and high
     /// sides along each axis are `sides` (see `spec::cube_sides`), in
-    /// bricks no longer than `longest`, with sloped pieces if `slopes`.
-    pub fn new(f: &Furniture, sides: [(f64, f64); 3], longest: i32, slopes: bool) -> Result<Model, String> {
+    /// bricks no longer than `longest`.
+    pub fn new(f: &Furniture, sides: [(f64, f64); 3], longest: i32) -> Result<Model, String> {
         if sides.iter().any(|(low, high)| !(low.is_finite() && high.is_finite()) || high - low > 2.0 * crate::spec::MAX_SPAN || low.abs() > 1e6) {
             return Err("the furniture is too large to build: make it smaller".into());
         }
@@ -1087,10 +1072,10 @@ impl Model {
         let mut lamps = Vec::new();
         let mut grown = (0.0, 0.0, 0.0);
         if f.kind == Kind::Bookcase {
-            count = bookcase(f, lo, hi, &mut lay, slopes)?;
+            count = bookcase(f, lo, hi, &mut lay)?;
         } else {
             let f = f.clamped();
-            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, slopes, lamps: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
+            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
             match f.kind {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),

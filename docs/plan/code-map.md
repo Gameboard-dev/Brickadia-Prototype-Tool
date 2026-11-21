@@ -9,17 +9,18 @@ are in [extending.md](extending.md).
 
 | Module | What it is |
 |---|---|
-| `spec.rs` | `Spec`, a form's settings, and `build` and its passes: brick size, mirrors, symmetry, settling |
+| `spec.rs` | `Spec`, a form's settings, and `build` and its passes: brick size (the finest that fits, `finest_that_fits`), mirrors, symmetry, settling |
 | `spec/` | `form.rs` what each form is (`Form`, `FORMS`, `Form::facts`); `solid.rs` the solid a form is (`Solid`, `Probe`, its curve, mirror, a hedge's or a strip's band); `fitters.rs` which fitter a solid goes to, and the fit; `faces.rs` tile patterns on a form's flat faces and a box's sides; `grown.rs` the Plant's and the Landscape's models from a spec; `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError`; `tests.rs` |
 | `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words, pairs) and `Field`, what the editor needs of each |
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
 | `report.rs` | measuring a fit, and the report |
 | `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
-| `fit_*.rs` | the fitters: cell by cell, flat outlines (its tests in `fit_planar/tests.rs`), round, pyramid, stacked, lathe |
+| `fit_*.rs` | the fitters: cell by cell, flat outlines (its tests in `fit_planar/tests.rs`), round, pyramid, stacked, lathe; `fit_volume/join.rs` joins alike neighbouring bricks of every fitted build into one, the last pass of `spec::build_at` |
+| `occupied.rs` | the room a brick list fills, cell by cell and exactly (`cells`, `digest`): the proof that a change which only cuts the same room into other bricks moved nothing (`core/tests/same_shape.rs`) |
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` the water (streams and falls between ponds, where water stands and drains, `spill`, and its bricks, `pooled`); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
-| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`, with `Model::cell_bits`, a surface cell's samples a cell at a time for `fit_volume_with`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
@@ -27,7 +28,7 @@ are in [extending.md](extending.md).
 | `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
 | `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
-| `par.rs`, `progress.rs` | work over threads, progress and cancelling |
+| `par.rs`, `progress.rs` | work over threads, progress and cancelling; `par::meter`, the processor time of every thread a build uses, for the timing tests |
 | `volume.rs`, `volume/` | a solid sampled into sparse chunks of 16 cells and rebuilt only where it changes (`Volume`), and the strokes that add to it or cut it (`Stroke`, `stroked`, `ground`): for the caves |
 
 ## editor
@@ -36,7 +37,7 @@ are in [extending.md](extending.md).
 |---|---|
 | `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
 | `state.rs` | `State`, the workspace, and what every form shares: picking, adding, painting, loading a spec |
-| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
+| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `owed.rs` (the forms set down without bricks, a landscape's plants, built many at once behind the window, given their bricks in waves), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs` (and a join kept a form apiece, `painting::Part`, so the view makes again only the forms it changed), `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
 | `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `pair`, `tick`, `note_line`), the colours |
 | `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
 | `help.json` | the panel's help for each control not in a settings table, by name |
@@ -49,6 +50,7 @@ are in [extending.md](extending.md).
 | `faces.rs`, `shown.rs`, `given.rs`, `through.rs` | which faces of a brick can be seen (the bits); the thread that works them out and hands each tile back with them; what the card has of each tile (a change shown at once with every face, the buried bricks near the camera); the bricks seen through, by tile, summed in any order and laid over the rest (weighted blended transparency) |
 | `render/` | which renderer draws the view and why (`choose`, the panel's line), and the `Renderer` trait the frame loop draws through, with plain data; `gl.rs` the OpenGL renderer (three-d's objects, the shadow map, picking, the panel through `egui_glow`); `input.rs` the window's events as the editor's own `Frame`; `panel.rs` egui laid out apart from its painting; `vulkan/` the Vulkan renderer: `renderer.rs` (bricks by set and tile, the shadow map, the bricks seen through, picks, two frames in flight), `gpu.rs` (the device, a window's surface, buffers, images, pipelines), `store.rs` (blocks of bricks the card reads where they are written), `swapchain.rs` (the window's images, each frame blitted in), `panel.rs` (egui's pass), `shaders/` (GLSL with its `.spv` beside it, built by `build-shaders.sh`) |
 | `camera.rs`, `floor.rs`, `ruler.rs`, `window.rs` | the view |
+| `memory.rs` | the computer's memory, and the most bricks a landscape's plants may be on it (`--most-plant-bricks`) |
 
 ## Checklists
 

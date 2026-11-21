@@ -504,6 +504,26 @@ fn print_of(built: &crate::spec::Built) -> u64 {
     h
 }
 
+/// Each lawn the two brick-print tests below hold fills the room, cell
+/// for cell and part by part with each part's colour number, that it
+/// filled when those prints were taken (`crate::occupied`): what
+/// [`print_of`] holds, less how that room is cut into bricks. Taken on
+/// that code, before alike bricks came to be joined (2026-11-21), so that a
+/// change that only cuts the same room otherwise shows here as nothing
+/// moved. A lawn with its edge's slope off is `false`.
+#[test]
+fn the_held_lawns_fill_the_room_they_did() {
+    let were = [("sculpted", false, 0xef88d6988c771ebau64), ("rough", false, 0x9d845aaa0c9888ba), ("two hollows", false, 0x87397a77f882182d), ("tall", false, 0x8c04f8efe773e852), ("closed", false, 0x749f12bde16102ee),
+        ("sculpted", true, 0x3036b8ca0fc5be6f), ("two levels", true, 0x2317f3c062bafc1f), ("rough", true, 0xb7b0907aba2b0c81), ("two hollows", true, 0xe1daaf8e286367bb), ("tall", true, 0xa65153e86d393e21),
+        ("large, two levels", true, 0x1773ddfe40ab07ef), ("closed", true, 0x9ca5a6b8f8095955), ("a fall", true, 0x10af55152b389b45), ("steep hills", true, 0x7787f982222fbb1)];
+    let lawns = every_lawn();
+    for (name, edge, was) in were {
+        let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = g.edge && edge);
+        let built = build(&spec).unwrap();
+        assert_eq!(crate::occupied::digest(&built.bricks, &built.shades).1, was, "{name}, the edge's slope {edge}");
+    }
+}
+
 /// Every sort of lawn the tests have, for comparing one way of building with another.
 fn every_lawn() -> Vec<(String, Spec)> {
     let mut all: Vec<(String, Spec)> = lawns().into_iter().map(|(name, spec)| (name.to_string(), spec)).collect();
@@ -969,14 +989,16 @@ fn what_is_kept_of_lawns_is_bounded_and_safe_to_build_from_on_several_threads_at
 /// Allowing for a machine busy with other things: a touch from what was kept is some tenth of a build from nothing, and is asked to be under half.
 #[test]
 fn a_touch_on_a_large_lawn_is_quicker_from_what_was_kept() {
-    use std::time::Instant;
     let spec = sized(300.0, 240.0, 24).snapped();
     let mut touched = spec.clone();
     touched.pulls.push((DVec3::new(60.5, -40.5, 0.5), DVec3::new(18.0, 0.0, 7.0)));
-    let whole = (0..4).map(|_| { let at = Instant::now(); std::hint::black_box(fresh_of(&touched, Threads::ONE)); at.elapsed() }).min().unwrap();
+    // (processor time, which a machine busy with the other tests does not lengthen: see `par::meter`)
+    // (all of the goes, each way, counted together: a touch takes less than a tick of the 15.6 ms Windows counts it in)
+    let whole = crate::par::meter::processor_time(|| (0..4).for_each(|_| { std::hint::black_box(fresh_of(&touched, Threads::ONE)); })).1 / 4;
     let mut lawn = kept::Lawn::default();
     laid_from(&mut lawn, &spec, Threads::ONE);
-    let kept = (0..8).map(|n| { let at = Instant::now(); std::hint::black_box(laid_from(&mut lawn, if n % 2 == 0 { &touched } else { &spec }, Threads::ONE)); at.elapsed() }).min().unwrap();
+    let kept = crate::par::meter::processor_time(|| (0..16).for_each(|n| { std::hint::black_box(laid_from(&mut lawn, if n % 2 == 0 { &touched } else { &spec }, Threads::ONE)); })).1 / 16;
+    println!("a touch: {kept:?} from what was kept, {whole:?} from nothing, of processor time");
     assert!(kept * 2 < whole, "a touch took {kept:?} from what was kept and {whole:?} from nothing");
 }
 
@@ -1017,16 +1039,19 @@ fn a_deep_touch_on_a_large_lawn_is_quick() {
     let as_deep = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -23.0, 0.0)]].concat(), ..lawn.clone() };
     let deeper = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -26.0, 0.0)]].concat(), ..lawn.clone() };
     let mut kept = kept::Lawn::default();
-    for (name, touched, most) in [("as deep", &as_deep, 0.5), ("deeper", &deeper, 1.5)] {
+    // (0.070 and 0.066 s of processor time measured, 2026-11-21: two and a half times those; on the clock, 0.5 and 1.5 s)
+    for (name, touched, most) in [("as deep", &as_deep, 0.18), ("deeper", &deeper, 0.17)] {
         laid_from(&mut kept, &lawn, Threads::available());
-        let took = (0..2).map(|_| {
-            let started = std::time::Instant::now();
-            std::hint::black_box(laid_from(&mut kept, touched, Threads::available()));
-            let took = started.elapsed().as_secs_f64();
+        // (the processor time of every thread, which a machine busy with
+        // the other tests does not lengthen (see `par::meter`): the mean of
+        // four, since 16 threads each count in ticks of 15.6 ms on Windows)
+        let took = (0..4).map(|_| {
+            let ((), took) = crate::par::meter::processor_time(|| { std::hint::black_box(laid_from(&mut kept, touched, Threads::available())); });
             laid_from(&mut kept, &lawn, Threads::available());
-            took
-        }).fold(f64::INFINITY, f64::min);
-        assert!(took < most, "a dig {name} took {took:.2} s");
+            took.as_secs_f64()
+        }).sum::<f64>() / 4.0;
+        println!("a dig {name}: {took:.3} s of processor time");
+        assert!(took < most, "a dig {name} took {took:.3} s of processor time");
     }
 }
 
@@ -2363,3 +2388,6 @@ fn sand_lies_only_within_the_shore_width_of_water() {
 
 /// The lawn 1000 by 800 of step 0: what is kept of it, and its touches.
 mod large;
+
+/// A large lawn's planting: its bounds grow with it and are shared among the groups.
+mod planting;

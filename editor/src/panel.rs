@@ -637,10 +637,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
             });
             most_cells(ui, state);
-            helped(ui, help("longest_brick"), |ui| {
-                ui.label("Longest brick");
-                ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
-            });
         }
         // One limit for every slider that sets a size. Each had its own (a
         // depth to 64 beside a radius to 60), so the limit shown was not the
@@ -994,45 +990,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
 
         ui.separator();
-        let s = &mut state.spec;
-        if fitted {
-        ui.label("Detail");
-        let size_name = |g: i32| if g == 0 { "Automatic".to_string() } else { format!("{g} microbrick{}", if g == 1 { "" } else { "s" }) };
-        helped(ui, help("brick_size"), |ui| {
-            ComboBox::from_label("Brick size").selected_text(size_name(s.grain)).show_ui(ui, |ui| {
-                // (Automatic, then from small to large: the order by name too while every size is one digit, and kept by number so that a size of 10 or 12 would not come between 1 and 2)
-                ui.selectable_value(&mut s.grain, 0, size_name(0));
-                for g in brickloft_core::spec::GRAINS {
-                    ui.selectable_value(&mut s.grain, g, size_name(g));
-                }
-            })
-            .response
-        });
-        if s.grain == 0 {
-            helped(ui, help("brick_budget"), |ui| ui.add(Slider::new(&mut s.budget, 100..=30000).logarithmic(true).text("Brick budget")));
-        }
-        if is_curve && !s.tube {
-            helped(ui, help("simplify"), |ui| ui.add(Slider::new(&mut s.simplify, 0.0..=1.5).text("Simplify")));
-        }
-        helped(ui, help("ramps_and_corners"), |ui| ui.checkbox(&mut s.wedges, "Use ramps and corner pieces"));
-        }
-
-        ui.separator();
         // (counted once a build, not once a frame: see `State::brick_tally`)
         ui.label(state.brick_tally().to_string());
+        // (built in bricks larger than a microbrick, and why: see `State::size_note`)
+        if let Some(note) = state.size_note() {
+            note_line(ui, note, help("brick_size"));
+        }
         let built = &state.built;
-        if built.grain > 1 {
-            ui.label(format!("Brick size {} microbricks", built.grain));
-        }
-        if state.spec.mosaic.is_some() && state.spec.grain == 0 {
-            // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
-            ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
-        } else if brickloft_core::glass::glazed(&state.full_spec()) {
-            // (nor is glass, at any brick size: see `brickloft_core::glass`)
-            ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
-        } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
-            ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it, shrink it, or raise Simplify.");
-        }
         if built.solid > 0.0 {
             told(ui.label(format!("Discrepancy: {:.2}% of the form's volume ({:.1} of {:.0} microbricks)", 100.0 * built.error / built.solid, built.error, built.solid)), help("discrepancy"));
         }

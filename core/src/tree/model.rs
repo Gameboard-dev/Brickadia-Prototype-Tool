@@ -124,6 +124,32 @@ impl Shape {
         }
     }
 
+    /// Whether its value is never more than the distance to its surface
+    /// from inside as well as from outside, which [`Model::cell_bits`]
+    /// asks of a part to settle a cell's samples from the cell's middle.
+    /// The round cone and the solid spun from one are exact distances, and
+    /// an ellipsoid's value (`Blob`, `Disc`) is under the distance both
+    /// ways (its points scaled by the radii move at most one over the
+    /// least radius as far). A palm's trunk is not: inside a length that
+    /// slopes from one size to the next its value was found 0.67 deep at a
+    /// point 0.65 from its surface.
+    pub(super) fn exact(&self) -> bool {
+        !matches!(self, Shape::Column { .. })
+    }
+
+    /// For a palm's trunk (`Column`), whether it has no point inside it
+    /// between `lo` and `hi`, found from its terms themselves and not from
+    /// its value as a distance: its value is at least `a.z - p.z`, `p.z -
+    /// b.z`, and `slack` times how far `p` is out along x or y from its
+    /// middle line less its size, which is at most `ra.max(rb)`. Its middle
+    /// is somewhere between `a` and `b`. False for any other shape.
+    pub(super) fn misses(&self, lo: DVec3, hi: DVec3) -> bool {
+        let Shape::Column { a, b, ra, rb, .. } = *self else { return false };
+        // (a little over, for the rounding where its middle line is found between `a` and `b`)
+        let out = |low: f64, high: f64, from: f64, to: f64| (from.min(to) - high).max(low - from.max(to));
+        hi.z < a.z || lo.z > b.z || out(lo.x, hi.x, a.x, b.x).max(out(lo.y, hi.y, a.y, b.y)) > ra.max(rb) + 1e-6
+    }
+
     /// A box that holds it.
     pub(super) fn bounds(&self) -> (DVec3, DVec3) {
         match *self {
@@ -288,6 +314,18 @@ pub(super) const MAX_BUCKETS: f64 = 2_000_000.0;
 /// the fitter asks of a far sample: over 0.87 of a cell, a cell's half
 /// diagonal, it does not look closer.
 pub(super) const NEAR: f64 = 0.9;
+
+/// How far a sample of a cell is from the cell's middle at the most: the
+/// samples are at 1/8 and 3/8 of a cell to each side of it
+/// (`fit_volume::sample`), so the root of 3 times 3/8, 0.6495, with room
+/// over for rounding. A part whose value at the middle is over this holds
+/// none of the cell's samples (see [`Model::cell_bits`]).
+const SAMPLE_REACH: f64 = 0.65;
+
+/// The most parts [`Model::cell_bits`] keeps track of for one cell, on
+/// the stack. A cell is filed in some five; one near more is asked
+/// sample by sample, as `eval` asks.
+const CELL_PARTS: usize = 64;
 
 /// How many buckets, each way, to one of the coarse grid that says how far
 /// the empty buckets are from the tree.
@@ -686,6 +724,108 @@ impl Model {
     /// more than the distance to it in cells.
     pub fn eval(&self, p: DVec3) -> f64 {
         self.nearest(p, true).0
+    }
+
+    /// Which of the 64 samples of the cell whose low corner is `cell` are
+    /// inside the tree: bit `s` for `fit_volume::sample(s)`, exactly as
+    /// `fit_volume::cell_bits` finds them with [`Model::eval`], and three
+    /// to four times as fast. Sampling the cells the surface passes
+    /// through was 87% of a plant's time.
+    ///
+    /// The fitter asks of each sample only whether it is inside, so:
+    /// - The parts that could hold a sample are found once for the cell,
+    ///   not once a sample. A part whose value at the cell's middle is
+    ///   over [`SAMPLE_REACH`] holds none of its samples, since a part's
+    ///   value is never more than the distance to it (see [`Shape::exact`]);
+    ///   one under minus that holds all of them. A cell is near some five
+    ///   parts, and one or two of them pass. (A palm's trunk is kept
+    ///   whatever its value there, and asked at every sample.)
+    /// - A sample is inside as soon as one part holds it, where `nearest`
+    ///   goes on to find the deepest, and the clear space round the tree
+    ///   is not asked at all: it only lengthens a distance already over
+    ///   [`NEAR`], so never makes a sample inside.
+    ///
+    /// The same answer as `eval`, sample by sample: a part holding a
+    /// sample is filed in the sample's bucket (it is within [`NEAR`] of
+    /// it), and is among the cell's parts here; a part this finds holding
+    /// a sample holds it, so `eval`'s least value is under 0 too. What is
+    /// cut away from the parts (the ground, `cut`, `within`) is asked of
+    /// every sample a part holds, in `nearest`'s own terms. A cell with any
+    /// sample outside the buckets' grid is asked sample by sample, as
+    /// `eval` does. Checked bit for bit against `eval` on every kind
+    /// (`a_trees_samples_are_found_exactly_as_eval_finds_them`), and by
+    /// the pinned plantings.
+    pub fn cell_bits(&self, cell: DVec3) -> u64 {
+        use crate::fit_volume::{sample, K};
+        const SAMPLES: usize = K * K * K;
+        let (first, last) = (cell + sample(0), cell + sample(SAMPLES - 1));
+        let low = (first - self.origin) * self.per_bucket;
+        let high = (last - self.origin) * self.per_bucket;
+        let one_by_one = || (0..SAMPLES).fold(0u64, |bits, s| bits | ((self.eval(cell + sample(s)) < 0.0) as u64) << s);
+        let dims = DVec3::new(self.dims[0] as f64, self.dims[1] as f64, self.dims[2] as f64);
+        if low.min_element() < 0.0 || high.cmpge(dims).any() {
+            return one_by_one();
+        }
+        // Every sample below the ground is outside: a cell wholly under it
+        // asks nothing more. (`nearest` takes the greater of this and the
+        // rest, so a sample is inside only where it is under 0 too.)
+        if self.ground - last.z >= 0.0 {
+            return 0;
+        }
+        // the parts filed in the buckets the samples are in, each once,
+        // that may hold one of them; and whether one holds every sample
+        let middle = cell + 0.5;
+        let (mut seen, mut near) = ([0u32; CELL_PARTS], [0u32; CELL_PARTS]);
+        let (mut seen_n, mut near_n, mut every) = (0, 0, false);
+        let (lo, hi) = (low.to_array().map(|v| v as usize), high.to_array().map(|v| v as usize));
+        'buckets: for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    let b = x + self.dims[0] * (y + self.dims[1] * z);
+                    for &n in &self.items[self.start[b] as usize..self.start[b + 1] as usize] {
+                        if seen[..seen_n].contains(&n) {
+                            continue;
+                        }
+                        if seen_n == CELL_PARTS {
+                            return one_by_one();
+                        }
+                        seen[seen_n] = n;
+                        seen_n += 1;
+                        let shape = &self.parts[n as usize].shape;
+                        // (a palm's trunk is asked at every sample, unless its box misses them: see `Shape::exact`)
+                        let d = if shape.exact() { shape.distance(middle) } else if shape.misses(first, last) { f64::INFINITY } else { 0.0 };
+                        if d < -SAMPLE_REACH {
+                            every = true;
+                            break 'buckets;
+                        }
+                        if d <= SAMPLE_REACH {
+                            near[near_n] = n;
+                            near_n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if !every && near_n == 0 {
+            return 0;
+        }
+        let near = &near[..near_n];
+        (0..SAMPLES).fold(0u64, |bits, s| {
+            let p = cell + sample(s);
+            let held = every || near.iter().any(|&n| self.parts[n as usize].shape.distance(p) < 0.0);
+            if !held {
+                return bits;
+            }
+            // as `nearest` goes on from a value under 0 (`within` is asked there for any under `NEAR`)
+            let mut v = -1.0f64;
+            if let Some(within) = self.within.as_ref() {
+                v = v.max(within(p) - PROUD);
+            }
+            if let Some(y) = self.cut {
+                v = v.max(p.y - y);
+            }
+            bits | ((v.max(self.ground - p.z) < 0.0) as u64) << s
+        })
     }
 
     /// The colour number of the tree at `p`: that of the part `p` is

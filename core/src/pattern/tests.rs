@@ -240,24 +240,24 @@ fn a_rug_is_its_own_mirror_image_tile_for_tile() {
 #[test]
 fn a_rug_is_drawn_in_good_time() {
     // A rug is drawn afresh at every change of its floor or its seed,
-    // while the player drags. The bound is several times what it
-    // takes built for release; built for debugging the sums are ten
-    // times slower, and the bound says nothing, so it is not held to.
-    // The least of five goes is what is held to the bound: the tests
-    // run many at once, and one go on its own measured 38 ms for a rug
-    // that takes 3 when nothing else is running.
-    for (across, down, bound) in [(120, 80, 30), (250, 160, 60), (250, 250, 100)] {
+    // while the player drags. The bound is two and a half times what it
+    // takes built for release (3, 21 and 37 ms, 2026-11-21); built for
+    // debugging the sums are ten times slower, and the bound says
+    // nothing, so it is not held to. On the clock, one go measured 38 ms
+    // for a rug that takes 3 when nothing else is running.
+    for (across, down, bound) in [(120, 80, 8), (250, 160, 53), (250, 250, 93)] {
         let whole = vec![true; across * down];
-        let took = (0..5)
-            .map(|_| {
-                let started = std::time::Instant::now();
+        // (processor time, which the other tests do not lengthen (see
+        // `par::meter`): of twenty drawings, since it is counted in ticks
+        // of 15.6 ms on Windows, and a drawing takes a few milliseconds)
+        let twenty = crate::par::meter::least(2, || {
+            for _ in 0..20 {
                 let tiles = drawn(Drawn::Rug, [across, down], &whole, &Mosaic { style: 1, size: 2, bevel: false, border: 0, seed: 5, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }, Threads::ONE);
                 assert_eq!(tiles.len(), across * down);
-                started.elapsed().as_millis()
-            })
-            .min()
-            .unwrap();
-        println!("a rug {across} by {down}: {took} ms");
+            }
+        });
+        let took = twenty.as_millis() / 20;
+        println!("a rug {across} by {down}: {took} ms of processor time");
         assert!(cfg!(debug_assertions) || took < bound, "a rug {across} by {down} took {took} ms");
     }
 }

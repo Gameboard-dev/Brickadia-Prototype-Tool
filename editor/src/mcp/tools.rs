@@ -121,6 +121,10 @@ pub(super) fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec,
         if !key.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
             return Err(format!("`{key}` is not a setting"));
         }
+        // (a setting since removed is named as one, without the line of the text it would be on here)
+        if let Some(gone) = brickloft_core::report::error::removed(key) {
+            return Err(gone);
+        }
         let value = match key.as_str() {
             "grid_degrees" => {
                 let turns: Vec<f64> = value.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -255,7 +259,9 @@ pub(super) fn extents(state: &State) -> Vec<Option<Extent>> {
 /// The workspace as Claude is told it: every form, the one being edited first.
 pub(super) fn workspace(state: &State) -> Value {
     let forms = state.forms();
-    let built = std::iter::once(&state.built).chain(state.others.iter().map(|o| &o.built));
+    let built = std::iter::once(&state.built).chain(state.others.iter().map(|o| &*o.built));
+    // (a form set down without bricks, a plant of a Randomize, while its bricks are built behind the window: see `State::build_owed`)
+    let building: Vec<bool> = std::iter::once(false).chain(state.others.iter().map(|o| o.owed)).collect();
     let extents = extents(state);
     let listed: Vec<Value> = forms
         .iter()
@@ -265,7 +271,7 @@ pub(super) fn workspace(state: &State) -> Value {
             let settings: Map<String, Value> = spec_text(spec).lines().filter_map(|line| line.split_once(" = ").or_else(|| line.split_once(" ="))).map(|(k, v)| (k.to_string(), Value::String(v.trim().to_string()))).collect();
             let problem = if index == 0 {
                 state.problem.clone()
-            } else if built.bricks.is_empty() {
+            } else if built.bricks.is_empty() && !building[index] {
                 crate::import::built(&crate::state::fitted(state.most_cells, spec)).err()
             } else {
                 None
@@ -297,6 +303,8 @@ pub(super) fn workspace(state: &State) -> Value {
                 "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
                 "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
                 "not_built_because": problem,
+                // (its bricks, box and counts are none yet, and not what it will have)
+                "still_building": building[index],
                 // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge)
                 "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
             });
@@ -308,7 +316,13 @@ pub(super) fn workspace(state: &State) -> Value {
         })
         .collect();
     // (a setting of this computer and not of any form: see `State::most_cells`)
-    json!({ "forms": listed, "most_cells_in_one_form": state.most_cells })
+    let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells });
+    let left = building.iter().filter(|b| **b).count();
+    if left > 0 {
+        told["forms_still_building"] = json!(left);
+        told["building"] = json!(format!("{left} of the forms (each marked still_building) are being built behind the window and have no bricks yet: get_jobs tells how far they have got, and take_screenshot waits for them."));
+    }
+    told
 }
 
 /// A brick's colour from `#rrggbb` or `#rrggbbaa` (an alpha under ff is the game's glass).
@@ -447,7 +461,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             };
             let (from, to) = (which("from")?, which("to")?);
             let extents = extents(state);
-            let (Some(a), Some(b)) = (&extents[from], &extents[to]) else { return Err("one of the two has no bricks to measure".into()) };
+            let (Some(a), Some(b)) = (&extents[from], &extents[to]) else {
+                let building = [from, to].iter().any(|&k| k > 0 && state.others.get(k - 1).is_some_and(|o| o.owed));
+                return Err(if building { "one of the two is still being built behind the window and has no bricks yet: ask again once get_jobs shows the plants built".into() } else { "one of the two has no bricks to measure".into() });
+            };
             let (ca, cb) = (a.centre_in_world(&forms[from].0), b.centre_in_world(&forms[to].0));
             // how far apart the two boxes are along each axis: less than nothing where they overlap
             let gap = |lo_a: DVec3, hi_a: DVec3, lo_b: DVec3, hi_b: DVec3| rounded((lo_b - hi_a).max(lo_a - hi_b));
@@ -467,7 +484,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         // (only asks: told as the rest are, once the workspace is current, but with nothing counted as changed)
         "get_workspace" => {
             state.refresh(now_ms);
-            state.build_owed_now();
+            // (the plants built since the last frame are put in place, and those still building are told as such: it waits for none of them)
+            state.build_owed();
             return Ok(workspace(state).to_string());
         }
         "add_form" => {
@@ -552,6 +570,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
             let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, &asked(settings, &was.grass), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
+            // (a landscape given a new climate is planted again for it, as the panel's Climate list does: see `State::replant`)
+            let climate = spec.form == brickloft_core::spec::Form::Landscape && spec.grass.climate != was.grass.climate;
             let (lawn, soft) = (*place, spec.grass.soft);
             if followed.soft {
                 crate::state::State::soften(&mut forms, lawn, soft);
@@ -559,6 +579,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.open(forms);
             if at == 0 {
                 state.keep_notes(&was.grass, &followed);
+            }
+            if climate {
+                if at > 0 {
+                    state.activate(at - 1);
+                }
+                state.replant();
             }
         }
         // One dot of a form, as the mouse moves one: a point the form is
@@ -675,14 +701,32 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 (g.bushes, g.flowers, g.fungi) = (all as i32, all as i32, all as i32);
             }
             let made = state.randomize_lawn(seed, density as i32)?;
-            // (every plant is built before the workspace is told: Claude is given brick counts and boxes, which a plant still waiting has none of)
-            state.build_owed_now();
+            // The answer comes as soon as the plants are set down, and their
+            // bricks are built behind the window as the panel's Randomize
+            // builds them. Built here first, the plants of a large lawn held
+            // the frame loop for a minute or more, and the call's asker gave
+            // up waiting after 30 seconds (2026-11-21).
+            state.build_owed();
             state.scene += 1;
             state.refresh(now_ms);
             let names = brickloft_core::tree::KINDS;
             let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
             let mut told = workspace(state);
-            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced });
+            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced, "plants_still_building": state.owed() });
+            return Ok(told.to_string());
+        }
+        "clear_plants" => {
+            let at = index(&forms)?;
+            if forms[at].0.form != brickloft_core::spec::Form::Landscape {
+                return Err("that form is not a landscape: clear_plants takes away the plants randomize_lawn set on a lawn (form `landscape`)".into());
+            }
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            let gone = state.clear_plants();
+            state.refresh(now_ms);
+            let mut told = workspace(state);
+            told["plants_cleared"] = json!(gone);
             return Ok(told.to_string());
         }
         // The Bricks form, brick by brick (see `state::bricks`). Each change
@@ -776,8 +820,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         return Ok(told.to_string());
     }
     state.refresh(now_ms);
-    // (a landscape opened or put back has plants waiting to be built: all of them now, since Claude is told the bricks)
-    state.build_owed_now();
+    // (a landscape opened or put back has plants waiting to be built: they are built behind the window, and told as still building until they are)
+    state.build_owed();
     // A form just added, or just chosen to be edited, is brought to the
     // middle of the view: the camera flies to face it from where it now
     // looks, far enough off to take it all in. A form is set down beside

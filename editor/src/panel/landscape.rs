@@ -140,9 +140,12 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if tick(ui, &mut grass.soft, &T.soft).changed() {
         state.change_landscape(grass);
     }
-    let mut pressed = false;
+    let (mut pressed, mut clear) = (false, false);
+    // (the user, 2026-11-21: a button to take away the plants Randomize set, greyed where there are none)
+    let made = state.randomized_plants();
     ui.horizontal(|ui| {
         pressed = helped(ui, help("grass_randomize"), |ui| ui.button("Randomize")).clicked();
+        clear = helped(ui, help("grass_clear_plants"), |ui| ui.add_enabled(made > 0, egui::Button::new("Clear plants")).on_disabled_hover_text("This landscape has no plants Randomize set.")).clicked();
         if state.spec.grass.landscape > 0 {
             ui.label(format!("Landscape {}", state.spec.grass.landscape));
         }
@@ -159,6 +162,13 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
             }
             Err(why) => state.toast = Some((why, None)),
         }
+    }
+    if clear {
+        let gone = state.clear_plants();
+        state.toast = Some((format!("Took away {gone} plants; Ctrl+Z puts them back"), None));
+    }
+    if let Some(note) = state.planting_note().map(str::to_string) {
+        note_line(ui, note, help("grass_randomize"));
     }
 }
 

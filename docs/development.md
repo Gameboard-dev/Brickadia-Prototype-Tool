@@ -57,7 +57,28 @@ them, and a word it does not know stops it with that list, so a mistyped
 | `--port N` | Listens on port N in place of 7878; port 0 takes any free port. The environment variable `BRICKLOFT_MCP_PORT` gives a port too, and `--port` overrides it. |
 | `--hidden` | Shows no window and puts nothing in the taskbar; the editor is driven over MCP alone. It implies `--claude`, and listens on a free port unless a port is given, so it never takes the port of the user's own editor. |
 | `--size WxH` | Draws at W by H pixels: a hidden editor's frame, 1280x800 unless given, or the inside of a window, which otherwise opens maximised. |
+| `--most-plant-bricks N` | The most bricks Randomize may give a landscape's plants, in place of the hard maximum of 4 million (`memory::HARD_MOST`: past it the plants take minutes to build and slow every frame). The editor otherwise takes the least of that, a quarter of the computer's memory at about 400 bytes a brick and half the graphics card's at about 64 (`editor/src/memory.rs`); the shares still hold when N is given. A landscape held to it says so under Randomize and as `plants_held_because`. |
 | `--renderer gl` or `--renderer vulkan` | Draws with OpenGL or with Vulkan, to test one. Unless given, the editor draws with Vulkan where the card offers it (a Vulkan 1.3 device; mesh shaders are used where present) and with OpenGL otherwise, or where Vulkan will not open; a line in the panel says which draws the view and why. The Vulkan renderer draws everything OpenGL does, in a window or hidden ([plan/rendering.md](plan/rendering.md), branch B); `render::VULKAN_DEFAULT` makes it the default, as the user asked on 2026-11-21. A browser page always draws with OpenGL (WebGL). With `--renderer vulkan` the line says "Drawn with Vulkan" and the card. `BRICKLOFT_TEST_RENDERER=vulkan` runs `editor/tests/hidden.rs` with `--renderer vulkan`. For trying the window's paths in a hidden editor: `BRICKLOFT_VULKAN_SWAPCHAIN=1` shows each frame on the hidden window through a swapchain as well, and `BRICKLOFT_VULKAN_SAMPLES=4` draws four samples a pixel as a window does. `BRICKLOFT_VULKAN_MESH=0` draws every brick from its look's mesh where the card has mesh shaders. |
+
+Environment variables the editor and its tests read. Each is optional, and
+every one is listed here (a test, `every_launch_option_and_variable_is_documented`
+in `core/tests/layout.rs`, fails when one is read and not listed):
+
+| Variable | What it does |
+|---|---|
+| `BRICKLOFT_MCP_PORT` | The port MCP listens on, as `--port` gives it; `--port` overrides it. |
+| `BRICKLOFT_FRAME_TIMES` | A file to write each frame's timings to: the stages of a frame on the processor and the card's own time ([performance.md](performance.md), step 0). Unset, timing costs nothing. |
+| `BRICKLOFT_FRAME_TIMES_UNPACED` | With timing on, draws frames as fast as the card can, without waiting for the display, so that a hidden editor's frames can be timed flat out. |
+| `BRICKLOFT_FACE_BITS` | Which faces of a brick are worked out as hidden and left out of drawing ([plan/rendering.md](plan/rendering.md), visible-face bits). `0` or `1`; its default is given there and in `editor/src/shown.rs`. For measuring what the bits save. |
+| `BRICKLOFT_TEST_RENDERER` | `gl` or `vulkan`: the renderer `editor/tests/hidden.rs` asks the hidden editor for. |
+| `BRICKLOFT_VULKAN_SWAPCHAIN` | `1` shows a hidden editor's frames on its window through a swapchain as well, to try the window's path without a window that can be seen. |
+| `BRICKLOFT_VULKAN_SAMPLES` | `4` draws four samples a pixel in a hidden editor, as a window does. |
+| `BRICKLOFT_VULKAN_MESH` | `0` draws every brick from its look's mesh, without mesh shaders, where the card has them, to compare the two paths. |
+| `BRICKLOFT_PRINT_MCP` | Set while running the MCP tests, prints the MCP text of a test's landscape, to read what an agent is told. |
+| `BRICKLOFT_WRITE_DOCS` | Set while running `the_docs_hold_every_setting_of_every_table`, writes the settings rows of [mcp.md](mcp.md) from the tables instead of checking them. |
+| `BRICKLOFT_LAWN` | For the timing of a large landscape (`timing_the_plants_of_a_large_landscape`, ignored): half the lawn's width in microbricks, 500 (a lawn 1000 by 800) unless given. |
+| `BRICKLOFT_CEILING` | For `timing_the_plants_of_a_large_landscape`: the most bricks its plants may be, in place of `memory::HARD_MOST`. |
+| `BRICKLOFT_ALONE` | Set for `timing_the_plants_of_a_large_landscape`: each plant is also built alone on one thread, for what that sums to, the slowest few, and the time by stage. |
 
 Once listening, the editor prints the port it took on its standard output,
 in one line: `brickloft mcp port 51234`. Connect to
@@ -124,6 +145,16 @@ What the tests hold the code to:
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
+The timing tests hold a build's processor time to a bound and not its
+time on the clock: `par::meter` (test builds only) adds up the
+processor time of every thread a build shares its work out to
+(`GetThreadTimes` on Windows, `/proc/thread-self/schedstat` on Linux,
+the clock elsewhere). A machine busy with other tests or another build
+leaves it as it was, so they pass under load, and each bound is about
+two and a half times what it measured alone, so a build ten times
+slower fails. Windows counts it in ticks of 15.6 ms, so a test of
+short work times many goes of it together.
+
 ## Examine a fit
 
 A saved report can be rebuilt and measured again from the command line,
@@ -134,7 +165,7 @@ which is how a change to a fitter is judged.
 cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt
 
 # the same form with settings changed
-cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt simplify=0 grain=1
+cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt thick=4 depth=3
 
 # just the brick count, extent and discrepancy
 cargo run --release -p brickloft-core --example extent -- brickloft-report-1.txt

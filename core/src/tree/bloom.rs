@@ -597,7 +597,7 @@ mod tests {
 
     fn spec(flower: Flower, open: i32) -> Spec {
         let (height, spread) = Tree::usual_size(Kind::Flower);
-        Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), grain: 0, tree: Tree { bend: open, extras: true, bloom: Bloom { flower, ..Bloom::default() }, ..Tree::of(Kind::Flower) }, ..Spec::default() }
+        Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { bend: open, extras: true, bloom: Bloom { flower, ..Bloom::default() }, ..Tree::of(Kind::Flower) }, ..Spec::default() }
     }
 
     /// How far the bricks of some colours reach along each axis, and the lowest cell they have.
@@ -735,7 +735,7 @@ mod measured {
         let (height, spread) = Tree::usual_size(Kind::Flower);
         for (flower, name) in FLOWERS {
             for open in [0, 60, 100] {
-                let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), grain: 0, tree: Tree { bend: open, extras: true, bloom: Bloom { flower, ..Bloom::default() }, ..Tree::of(Kind::Flower) }, ..Spec::default() };
+                let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { bend: open, extras: true, bloom: Bloom { flower, ..Bloom::default() }, ..Tree::of(Kind::Flower) }, ..Spec::default() };
                 let model = crate::tree::Model::new(&spec.tree, spec.points[0], height, spread);
                 let timed = |threads: Threads| (0..5).map(|_| { let at = std::time::Instant::now(); build_with(&spec, true, threads).unwrap(); at.elapsed() }).min().unwrap();
                 let built = build_with(&spec, true, Threads::ONE).unwrap();

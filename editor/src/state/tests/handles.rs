@@ -492,7 +492,6 @@ fn a_form_added_is_a_plain_cube_and_a_duplicate_is_a_copy() {
     let mut state = State::new();
     state.form = Menu::Sphere;
     state.preset();
-    state.spec.max_ext = 40;
     state.paint = Paint { mode: crate::paint::Mode::Blend, colours: vec![[200, 30, 30, 255], [20, 40, 220, 255]], axis: 0, width: 3 };
     state.spec.on_grid = 3;
     state.spec.grid = [0.0, 0.0, 0.6, 0.8];
@@ -507,7 +506,6 @@ fn a_form_added_is_a_plain_cube_and_a_duplicate_is_a_copy() {
     let cube = state.full_spec();
     assert_eq!((cube.form, cube.radius, cube.stretch, cube.fill, cube.points.clone()), (Form::Cube, 8.5, DVec3::ONE, true, vec![cell(0.0, 0.0, 8.0)]));
     assert_eq!((cube.on_grid, cube.grid), (3, [0.0, 0.0, 0.6, 0.8]));
-    assert_eq!(cube.max_ext, 40, "how the build is fitted was not carried over");
     assert!(cube.cut.is_none() && state.paint == Paint::default() && state.form == Menu::Cube);
     assert_eq!((state.others.len(), state.built.bricks.len()), (2, 1));
     // set down clear of the forms already there

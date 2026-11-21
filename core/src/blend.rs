@@ -819,7 +819,7 @@ fn between_at_samples(v: &[f64; 8]) -> [f64; K * K * K] {
 /// [`refit`]). The shares are worked out between the corners as a form's
 /// distance is: a share changes little across a cell, and asking for it
 /// at a sample is a dozen distances.
-fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_corner: impl Fn(usize) -> ([f64; MOST], Shares)) -> (u8, Option<Crossed>) {
+fn fit_cell(solid: &Joined, at: DVec3, middle: &[f64; MOST], at_corner: impl Fn(usize) -> ([f64; MOST], Shares)) -> (u8, Option<Crossed>) {
     let n = solid.parts.len();
     if let Some(sure) = surely(solid, middle) {
         return (sure, None);
@@ -877,7 +877,7 @@ fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_co
     let corners = (0..8).fold(0u8, |m, c| m | ((whole[c] <= 0.0) as u8) << c);
     // how the solid's distance changes across the cell along each axis: the mean over the four edges that run that way
     let slope = [0, 1, 2].map(|k| (0..8).filter(|c| c >> k & 1 == 0).map(|c| whole[c | 1 << k] - whole[c]).sum::<f64>() / 4.0);
-    let patterns = if wedges { patterns() } else { &patterns()[..2] };
+    let patterns = patterns();
     let mut scores = [(0u32, 0u32); 30];
     for (score, (mask, pattern)) in scores.iter_mut().zip(patterns) {
         *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
@@ -1034,7 +1034,6 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     for c in &zone {
         mark[index(*c)] = IN;
     }
-    let wedges = parts.iter().all(|p| members[p.member].spec.wedges);
     let max_ext = (parts.iter().map(|p| members[p.member].spec.max_ext).min().unwrap_or(1) / size).max(1) as usize;
     let mut wanted: Vec<usize> = (0..mark.len()).filter(|i| mark[*i] == IN).collect();
     // Each cell by itself, so threads may share them, in three steps:
@@ -1068,7 +1067,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     let fitted: Vec<(u8, Option<Crossed>)> = threads.map(wanted.len(), CELLS_A_THREAD, |at| {
         let i = wanted[at];
         // (found by halving: the corners are in order, and every one asked for here is among them)
-        fit_cell(&solid, place(i), wedges, &middles[at], |c| {
+        fit_cell(&solid, place(i), &middles[at], |c| {
             let at = corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled");
             let mut w = [0.0; PAIRS];
             w[..pairs].copy_from_slice(&shares[at * pairs..(at + 1) * pairs]);
@@ -1078,7 +1077,7 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     let _step = step.then(0.75, 1.0, Stage::Joining);
     // (the few cells fitted one at a time below ask at their own corners)
     let fit_at = |i: usize| {
-        fit_cell(&solid, place(i), wedges, &solid.each(place(i) + 0.5), |c| {
+        fit_cell(&solid, place(i), &solid.each(place(i) + 0.5), |c| {
             let at = corner_of(place(i), c);
             let d = solid.each(at);
             (d, solid.shares(at, &d))
@@ -1109,66 +1108,61 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     }
     wanted.extend(&beside);
     crossed.sort_unstable_by_key(|c| c.0);
-    let mut sloped: Vec<CellBrick> = Vec::new();
-    if wedges {
-        let sampled: Vec<(usize, u64, u8)> = crossed.iter().map(|(i, c)| (*i, c.bits, c.corners)).collect();
-        even::even_out(&mut shape, &sampled, n, |i| mark[i] == IN, |i| mark[i] != 0);
-        let sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
-        drop_spikes(&mut shape, &sampled, n);
-    }
+    let sampled: Vec<(usize, u64, u8)> = crossed.iter().map(|(i, c)| (*i, c.bits, c.corners)).collect();
+    even::even_out(&mut shape, &sampled, n, |i| mark[i] == IN, |i| mark[i] != 0);
+    let sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
+    drop_spikes(&mut shape, &sampled, n);
     for i in wanted.iter().filter(|i| mark[**i] == BESIDE) {
         shape[*i] = 0;
     }
     crossed.retain(|c| mark[c.0] == IN);
-    if wedges {
-        let mut sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
-        let slopes: Vec<[f64; 3]> = crossed.iter().map(|c| c.1.slope).collect();
-        // A stretched brick may take the cells of the zone, and cells
-        // beside it that no brick of any of the forms has in its box.
-        // Most of a stretched corner piece's box is empty, and reaches
-        // further from the surface than the zone does: held to the zone
-        // alone, one in seven of those that fit was refused. Its box in a cell
-        // outside the zone is empty air and must stay so (`stretch`
-        // lets no brick into a cell the solid is not known to reach),
-        // and the game minds only that no other brick's box is there.
-        let mut free = vec![true; mark.len()];
-        let block = (origin, [0, 1, 2].map(|k| origin[k] + n[k] as i32));
-        for part in parts {
-            for b in &part.bricks {
-                let (min, max) = own_box(part, b);
-                if !meet(&(min, max), &block) {
-                    continue;
-                }
-                let (from, to) = ([0, 1, 2].map(|k| min[k].max(block.0[k])), [0, 1, 2].map(|k| max[k].min(block.1[k])));
-                for z in from[2]..to[2] {
-                    for y in from[1]..to[1] {
-                        let row = index([from[0], y, z]);
-                        free[row..row + (to[0] - from[0]) as usize].fill(false);
-                    }
+    let mut sampled: Vec<(usize, u64)> = crossed.iter().map(|(i, c)| (*i, c.bits)).collect();
+    let slopes: Vec<[f64; 3]> = crossed.iter().map(|c| c.1.slope).collect();
+    // A stretched brick may take the cells of the zone, and cells
+    // beside it that no brick of any of the forms has in its box.
+    // Most of a stretched corner piece's box is empty, and reaches
+    // further from the surface than the zone does: held to the zone
+    // alone, one in seven of those that fit was refused. Its box in a cell
+    // outside the zone is empty air and must stay so (`stretch`
+    // lets no brick into a cell the solid is not known to reach),
+    // and the game minds only that no other brick's box is there.
+    let mut free = vec![true; mark.len()];
+    let block = (origin, [0, 1, 2].map(|k| origin[k] + n[k] as i32));
+    for part in parts {
+        for b in &part.bricks {
+            let (min, max) = own_box(part, b);
+            if !meet(&(min, max), &block) {
+                continue;
+            }
+            let (from, to) = ([0, 1, 2].map(|k| min[k].max(block.0[k])), [0, 1, 2].map(|k| max[k].min(block.1[k])));
+            for z in from[2]..to[2] {
+                for y in from[1]..to[1] {
+                    let row = index([from[0], y, z]);
+                    free[row..row + (to[0] - from[0]) as usize].fill(false);
                 }
             }
         }
-        for (free, mark) in free.iter_mut().zip(&mark) {
-            *free |= *mark == IN;
-        }
-        sloped = stretch::stretch(&mut shape, &sampled, &slopes, n, max_ext, &|i| free[i], threads);
-        // (the cells those took are no longer the solid's to fit: a ramp may not enter a cell the solid does not reach)
-        for b in &sloped {
-            for c in cells(b) {
-                free[c[0] as usize + n[0] * (c[1] as usize + n[1] * c[2] as usize)] = false;
-            }
-        }
-        sampled.retain(|s| free[s.0]);
-        // Then the volume fitter's ramps stretched one way, over what is
-        // left. They are tried at every length in every place, where the
-        // bricks above are tried only where the slope at one cell puts
-        // them, and so find the runs those miss: on the joins measured
-        // (`tests::seams`) the two together disagreed with the solid by 6
-        // to 13% less than these ramps alone, and by more than that less
-        // than the bricks above alone.
-        // (a stretched ramp never enters a cell the solid does not reach, and so never leaves the zone)
-        sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads).0);
     }
+    for (free, mark) in free.iter_mut().zip(&mark) {
+        *free |= *mark == IN;
+    }
+    let mut sloped = stretch::stretch(&mut shape, &sampled, &slopes, n, max_ext, &|i| free[i], threads);
+    // (the cells those took are no longer the solid's to fit: a ramp may not enter a cell the solid does not reach)
+    for b in &sloped {
+        for c in cells(b) {
+            free[c[0] as usize + n[0] * (c[1] as usize + n[1] * c[2] as usize)] = false;
+        }
+    }
+    sampled.retain(|s| free[s.0]);
+    // Then the volume fitter's ramps stretched one way, over what is
+    // left. They are tried at every length in every place, where the
+    // bricks above are tried only where the slope at one cell puts
+    // them, and so find the runs those miss: on the joins measured
+    // (`tests::seams`) the two together disagreed with the solid by 6
+    // to 13% less than these ramps alone, and by more than that less
+    // than the bricks above alone.
+    // (a stretched ramp never enters a cell the solid does not reach, and so never leaves the zone)
+    sloped.extend(stretch_ramps(&mut shape, &sampled, n, max_ext, threads).0);
     // Which brick of each form covers each cell of the zone.
     let mut cover: Vec<HashMap<usize, usize>> = vec![HashMap::new(); parts.len()];
     for (part, cover) in parts.iter().zip(&mut cover) {

@@ -860,7 +860,7 @@ mod tests {
 
     fn built(mesh: &Arc<Mesh>, size: f64, fitter: Fitter, threads: Threads) -> (Stood, Laid) {
         let form = stood(mesh, size, fitter);
-        let laid = form.built(true, 80, 0.0, threads);
+        let laid = form.built(80, 80, threads);
         (form, laid)
     }
 

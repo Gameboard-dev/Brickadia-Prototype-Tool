@@ -16,6 +16,9 @@ use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellB
 use glam::DVec3;
 use std::sync::OnceLock;
 
+mod join;
+pub(crate) use join::join_alike;
+
 /// Samples per cell, each way: 4 x 4 x 4 fills one u64, so a cell's
 /// disagreement with a candidate is one XOR and one population count.
 /// https://doc.rust-lang.org/std/primitive.u64.html#method.count_ones
@@ -108,13 +111,23 @@ pub(crate) fn patterns() -> &'static [(u8, u64)] {
 
 /// Fit the solid `f` (negative inside) over cells `min..max`.
 pub fn fit_volume(f: &(impl Fn(DVec3) -> f64 + Sync), min: [i32; 3], max: [i32; 3], opts: &Opts) -> Fit {
+    fit_volume_with(f, &|cell| cell_bits(f, cell), min, max, opts)
+}
+
+/// [`fit_volume`], with the samples of a cell the surface passes through
+/// found by `bits` (the cell's low corner in, [`cell_bits`]'s answer out)
+/// and not by asking `f` at each. For a solid that can say which of a
+/// cell's samples are inside faster than it can give each one's distance:
+/// a tree (`tree::Model::cell_bits`). `bits` must give exactly what
+/// [`cell_bits`] would, or the bricks change.
+pub fn fit_volume_with(f: &(impl Fn(DVec3) -> f64 + Sync), bits: &(impl Fn(DVec3) -> u64 + Sync), min: [i32; 3], max: [i32; 3], opts: &Opts) -> Fit {
     let n = [0, 1, 2].map(|i| (max[i] - min[i]).max(0) as usize);
     if n.contains(&0) {
         return Fit::default();
     }
     // (each step's share of a progress bar, as timed on a large tree: see `progress::part`)
     use crate::progress::{part, Stage};
-    let (shape, sampled, solid, error) = part(0.0, 0.6, Stage::Fitting, || classify(f, min, n, opts));
+    let (shape, sampled, solid, error) = part(0.0, 0.6, Stage::Fitting, || classify_with(f, bits, min, n, opts));
     finish(shape, sampled, solid, error, min, n, opts)
 }
 
@@ -150,24 +163,22 @@ pub(crate) fn finish(mut shape: Vec<u8>, sampled: Vec<(usize, u64)>, solid: u64,
     }
 }
 
-/// The samples of the cell at `cell` that are inside the form, and which of
-/// its corners are.
-fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> (u64, u8) {
-    let bits = (0..K * K * K).fold(0u64, |bits, s| {
-        let p = DVec3::new(
-            (s % K) as f64 + 0.5,
-            (s / K % K) as f64 + 0.5,
-            (s / (K * K)) as f64 + 0.5,
-        ) / K as f64;
-        // strictly inside, to agree with the planar fitter on samples
-        // lying exactly on the surface
-        bits | ((f(cell + p) < 0.0) as u64) << s
-    });
-    let corners = (0..8u8).fold(0u8, |m, k| {
-        let corner = cell + DVec3::new((k & 1) as f64, (k >> 1 & 1) as f64, (k >> 2) as f64);
-        m | ((f(corner) <= 0.0) as u8) << k
-    });
-    (bits, corners)
+/// Where sample `s` of a cell is, from the cell's low corner: bit `s` of
+/// [`cell_bits`]. Shared with a solid that finds a cell's samples its own
+/// way (see [`fit_volume_with`]), which must ask at the same points.
+pub(crate) fn sample(s: usize) -> DVec3 {
+    DVec3::new((s % K) as f64 + 0.5, (s / K % K) as f64 + 0.5, (s / (K * K)) as f64 + 0.5) / K as f64
+}
+
+/// The samples of the cell at `cell` that are inside the form.
+///
+/// (Its corners are not asked here: `classify` has them already, from the
+/// lattice of its block. Asking them again was 8 more of every 72 calls
+/// at the surface, for an answer that was thrown away.)
+pub(crate) fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> u64 {
+    // strictly inside, to agree with the planar fitter on samples lying
+    // exactly on the surface
+    (0..K * K * K).fold(0u64, |bits, s| bits | ((f(cell + sample(s)) < 0.0) as u64) << s)
 }
 
 /// The best unit brick for every cell, as a corner mask (0 for none), with the
@@ -192,6 +203,18 @@ fn cell_bits(f: &(impl Fn(DVec3) -> f64 + Sync), cell: DVec3) -> (u64, u8) {
 /// The two totals are whole numbers of samples, the same in any grouping.
 pub(crate) fn classify(
     f: &(impl Fn(DVec3) -> f64 + Sync),
+    min: [i32; 3],
+    n: [usize; 3],
+    opts: &Opts,
+) -> (Vec<u8>, Vec<(usize, u64)>, u64, u64) {
+    classify_with(f, &|cell| cell_bits(f, cell), min, n, opts)
+}
+
+/// [`classify`], with the samples of a surface cell found by `samples` (see
+/// [`fit_volume_with`]).
+pub(crate) fn classify_with(
+    f: &(impl Fn(DVec3) -> f64 + Sync),
+    samples: &(impl Fn(DVec3) -> u64 + Sync),
     min: [i32; 3],
     n: [usize; 3],
     opts: &Opts,
@@ -265,7 +288,7 @@ pub(crate) fn classify(
                             continue;
                         }
                         let cell = base + DVec3::new(x as f64, y as f64, z as f64);
-                        let (bits, _) = cell_bits(f, cell);
+                        let bits = samples(cell);
                         let corners = (0..8).fold(0u8, |m, k| m | ((c[k] <= 0.0) as u8) << k);
                         // least disagreement, then the shape whose corners
                         // best match the solid's; see `least_unshared`

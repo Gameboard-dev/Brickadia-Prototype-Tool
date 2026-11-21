@@ -111,6 +111,12 @@ fn what_cannot_be_built_is_refused_and_changes_nothing() {
         assert_eq!(state.forms(), before, "{bad} changed the workspace");
     }
     assert!(apply(&mut state, "add_form", &json!({ "settings": { "radius": 5 } }), || 0.0).is_err(), "a form of no kind was added");
+    // a setting since removed is named as gone, with what is done instead
+    for (key, label, instead) in brickloft_core::report::error::REMOVED {
+        let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": { key: 40 } }), || 0.0).unwrap_err();
+        assert_eq!(refused, format!("`{key}` is the {label} setting, which no longer exists: {instead}"));
+        assert_eq!(state.forms(), before, "{key} changed the workspace");
+    }
     assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": vec![[0, 0, 0]; 100] } }), || 0.0).is_err());
 }
 
@@ -233,11 +239,15 @@ fn a_maze_is_added_and_changed_and_a_hostile_one_refused() {
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,-7,9999,-2,3,725,99,5,0", "radius": 60, "thick": 2 } }), || 0.0).unwrap();
     assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false, path: false });
     let before = state.forms();
-    for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 }), "hedge"), (json!({ "radius": 1e9 }), "too large")] {
+    for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "radius": 1e9 }), "too large")] {
         let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": hostile }), || 0.0).unwrap_err();
         assert!(refused.contains(why), "{hostile}: {refused}");
         assert_eq!(state.forms(), before);
     }
+    // too much hedge for single microbricks is built in larger ones, and says why
+    let stepped = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 } }), || 0.0).unwrap());
+    let why = stepped["forms"][0]["size_set_because"].as_str().unwrap_or_default();
+    assert!(state.built.grain > 1 && why.contains("hedge"), "brick size {}: {why}", state.built.grain);
 }
 
 #[test]
@@ -505,9 +515,9 @@ fn a_tree_is_added_by_its_kind_alone_at_its_usual_size_and_in_its_own_colours() 
     }
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": "pine,1,5000,-3,999,7", "radius": 12, "rise": 30 } }), || 0.0).unwrap();
     assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, ..Tree::of(Kind::Pine) });
-    // a tree too large to build is refused, and the workspace is as it was
+    // a tree too large to build at any brick size is refused, and the workspace is as it was
     let before = state.forms();
-    assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 990, "rise": 990 } }), || 0.0).is_err());
+    assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 5000, "rise": 5000 } }), || 0.0).is_err());
     assert_eq!(state.forms(), before);
     // a bush and a flower are kinds of the same form, each at its own size and in its own colours
     for (kind, name) in brickloft_core::tree::KINDS {
@@ -759,24 +769,6 @@ fn a_bookcase_is_added_by_its_form_alone_and_resized_and_refilled() {
     assert_eq!((spec.form, paint.mode, paint.colours.as_slice()), (brickloft_core::spec::Form::Furniture, Mode::Pattern, crate::paint::palette("bookcase").as_slice()));
     apply(&mut state, "add_form", &json!({ "settings": { "form": "furniture", "furniture": "bookcase,2" }, "colour": { "mode": "pattern", "colours": ["#ffffff", "#dddddd", "#ff0000", "#00ff00", "#0000ff"] } }), || 0.0).unwrap();
     assert_eq!(state.paint.colours.len(), 5);
-}
-
-#[test]
-fn a_bench_asked_for_bevelled_cushions_without_ramps_is_set_flat_and_says_why() {
-    let mut state = State::new();
-    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
-    // (a cushioned bench, bevelled, two cushions long)
-    let bench = json!({ "settings": { "form": "furniture", "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1", "radius": 5, "stretch": [6.8, 1, 1.1] } });
-    let added = said(apply(&mut state, "add_form", &bench, || 0.0).unwrap());
-    assert!(state.spec.furniture.bevel && added["forms"][0]["order_set_because"].is_null());
-    assert!(state.built.bricks.iter().any(|b| b.mask != brickloft_core::shapes::CUBE), "no bevel");
-    // without ramps and corner pieces it cannot be bevelled: set flat, and told why (the user's rule, 2026-11-19)
-    let flat = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": false } }), || 0.0).unwrap());
-    assert!(!state.spec.furniture.bevel && flat["forms"][0]["settings"]["furniture"].as_str().unwrap().ends_with(",32,0"), "{}", flat["forms"][0]["settings"]);
-    assert!(flat["forms"][0]["order_set_because"].as_str().is_some_and(|why| why.contains("ramps")), "{}", flat["forms"][0]);
-    // with them back the reason goes, and the bevel can be ticked again
-    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": true, "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1" } }), || 0.0).unwrap();
-    assert!(state.spec.furniture.bevel && state.fallback_note().is_none());
 }
 
 #[test]

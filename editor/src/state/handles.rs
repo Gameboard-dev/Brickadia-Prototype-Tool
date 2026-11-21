@@ -53,15 +53,16 @@ impl State {
     /// its bricks together, so where it stands, and its grid's place and
     /// angle, are no part of what its bricks depend on: dragging it makes
     /// nothing again. Forms joined on purpose are bricks of each other's
-    /// making, so while any is joined both answers change with every change
-    /// to the workspace.
+    /// making, so while any is joined each answer holds a print of the
+    /// bricks the join gives that form ([`State::prints`]), and changes
+    /// with them; a form the change of another left as it was is not made
+    /// again.
     pub fn drawn_from(&self) -> (DrawnFrom, Vec<DrawnFrom>) {
-        // (not while a form is dragged, when joined forms are drawn each as its own: see `painted`)
-        let apart = self.moving && !self.spec.carve && !self.others.iter().any(|o| o.spec.carve);
-        let joined = (!apart && (self.spec.blend.is_some() || self.others.iter().any(|o| o.spec.blend.is_some()))).then_some(self.scene);
-        let own = (Spec { grid: LEVEL, grid_at: [0.0; 3], ..self.full_spec() }, self.paint.clone(), [0; 3], false, self.built.bricks.len(), self.built.unmeasured, joined, self.built_from.clone());
+        // (not while a form is dragged, when joined forms are drawn each as its own: 0 for all, see `prints`)
+        let prints = self.prints();
+        let own = (Spec { grid: LEVEL, grid_at: [0.0; 3], ..self.full_spec() }, self.paint.clone(), [0; 3], false, self.built.bricks.len(), self.built.unmeasured, Some(prints[0]), self.built_from.clone());
         // (the others' bricks are made with them, and are never behind them)
-        let rest = self.others.iter().map(|o| (o.spec.clone(), o.paint.clone(), o.place, o.picked, o.built.bricks.len(), o.built.unmeasured, joined, None)).collect();
+        let rest = self.others.iter().zip(&prints[1..]).map(|(o, &print)| (o.spec.clone(), o.paint.clone(), o.place, o.picked, o.built.bricks.len(), o.built.unmeasured, Some(print), None)).collect();
         (own, rest)
     }
 
@@ -337,7 +338,7 @@ impl State {
             if stacks || self.others.iter().any(|o| !goes(o) && State::is_placed(o) && self.in_my_way(&o.spec)) {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
                 let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none() && (stacks || State::is_placed(o))).flat_map(|o| lots(&o.built, &o.spec, o.place)).map(|(bricks, place)| Standing::new(&bricks, place)).collect();
-                let moved: Vec<(std::borrow::Cow<[CellBrick]>, [i32; 3])> = std::iter::once((&self.built, &self.spec, self.place)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&o.built, &o.spec, o.place))).filter(|m| m.1.blend.is_none()).flat_map(|(built, spec, place)| lots(built, spec, place)).collect();
+                let moved: Vec<(std::borrow::Cow<[CellBrick]>, [i32; 3])> = std::iter::once((&self.built, &self.spec, self.place)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&*o.built, &o.spec, o.place))).filter(|m| m.1.blend.is_none()).flat_map(|(built, spec, place)| lots(built, spec, place)).collect();
                 let meets = |units: i32| {
                     moved.iter().any(|(bricks, place)| {
                         let mut at = *place;
@@ -403,15 +404,12 @@ impl State {
     /// was a copy when a copy was wanted and something to undo when it was
     /// not: a second rug, with its pattern and colours, where a wall was
     /// meant. A copy has a button and a key of its own now (see
-    /// [`State::add_copy`]). How the form being edited is fitted (its
-    /// longest brick, its brick size) is carried over, being a choice
-    /// about the build more than about one form.
+    /// [`State::add_copy`]).
     pub(super) fn fresh_cube(&self) -> Spec {
         let fresh = Spec::default();
         let radius = fresh.radius.floor() + 0.5; // as `preset_settings` starts one
         let (points, _) = usual_points(Menu::Cube, radius);
-        let s = &self.spec;
-        Spec { form: Form::Cube, points, radius, fill: true, max_ext: s.max_ext, grain: s.grain, budget: s.budget, simplify: s.simplify, wedges: s.wedges, ..fresh }
+        Spec { form: Form::Cube, points, radius, fill: true, ..fresh }
     }
 
     /// The number of a grid no form is on yet.

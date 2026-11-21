@@ -14,7 +14,7 @@ fn new_kinds() -> Vec<Kind> {
 }
 
 fn spec_of(tree: Tree, height: f64, spread: f64) -> Spec {
-    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), grain: 0, tree, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), tree, ..Spec::default() }
 }
 
 fn grow(tree: Tree, height: f64, spread: f64) -> Built {
@@ -408,15 +408,20 @@ fn stages_vary_within_a_troop() {
 /// cannot meet: its two faces are some 86,000 cells, each a brick or a
 /// wedge. Measured 2026-11-18: 161,818 bricks in 4.2 s alone, with the
 /// gills held to a few cells deep (they were 256,000 bricks).
+///
+/// Timed by the processor time of every thread it is built on (see
+/// `par::meter`), which a machine busy with other tests does not lengthen:
+/// on the clock, 8 s failed in full runs that left it waiting for cores.
+/// The bound is two and a half times what it measured alone (6.1 s,
+/// 2026-11-21), as the other timing tests' are, so it fails at ten times
+/// slower and not when a busy machine's cores share their caches.
 #[test]
 #[cfg(not(debug_assertions))]
 fn a_giant_mushroom_builds_in_a_few_seconds() {
     let spec = spec_of(Tree::of(Kind::FlyAgaric), 250.0, 117.0);
-    let at = std::time::Instant::now();
-    let built = build(&spec).unwrap();
-    let took = at.elapsed();
-    println!("a fly agaric 250 tall: {} bricks in {took:?}", built.bricks.len());
-    assert!(built.bricks.len() < 200_000 && took.as_secs_f64() < 8.0, "{} bricks in {took:?}", built.bricks.len());
+    let (built, took) = crate::par::meter::processor_time(|| build(&spec).unwrap());
+    println!("a fly agaric 250 tall: {} bricks in {took:?} of processor time", built.bricks.len());
+    assert!(built.bricks.len() < 200_000 && took.as_secs_f64() < 15.0, "{} bricks in {took:?} of processor time", built.bricks.len());
 }
 
 /// A new kind at its usual size builds in about a second, as a tree a
@@ -427,8 +432,11 @@ fn a_new_kind_builds_in_about_a_second() {
     for kind in new_kinds() {
         let (height, spread) = Tree::usual_size(kind);
         let spec = spec_of(Tree::of(kind), height, spread);
-        let least = (0..3).map(|_| { let at = std::time::Instant::now(); crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap(); at.elapsed() }).min().unwrap();
-        assert!(least.as_secs_f64() < 2.5, "{kind:?} took {least:?}");
+        // (processor time, on one thread: see `a_giant_mushroom_builds_in_a_few_seconds`)
+        let least = crate::par::meter::least(2, || crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap());
+        println!("{kind:?}: {least:?} of processor time");
+        // (the slowest, the vine, measured 0.22 s; two and a half times that)
+        assert!(least.as_secs_f64() < 0.55, "{kind:?} took {least:?} of processor time");
     }
 }
 

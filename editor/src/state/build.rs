@@ -187,7 +187,7 @@ impl State {
             let plants = self.others.iter().filter(|item| item.owed).all(|item| item.spec.form == Form::Tree);
             let name = format!("Building the {} ({} of {})", if plants { "plants" } else { "forms" }, (planting.total.saturating_sub(left) + 1).min(planting.total), planting.total);
             // (Cancel takes the Randomize back, which only the workspace as it left it can be)
-            let cancel = self.randomized.as_ref().filter(|after| **after == self.snapshot()).map(|_| Cancel::Plants);
+            let cancel = self.randomized.as_ref().filter(|after| self.is_as(after)).map(|_| Cancel::Plants);
             jobs.push(Job { name, began_ms: planting.began_ms, progress: planting.progress.clone(), cancel });
         }
         if let Some(search) = &self.search {
@@ -247,11 +247,11 @@ impl State {
             }
             Cancel::Plants => {
                 let after = self.randomized.take().ok_or("no Randomize is being built")?;
-                if after != self.snapshot() {
+                if !self.is_as(&after) {
                     return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
                 }
                 if let Some(owed) = self.owed.take() {
-                    owed.progress.cancel();
+                    owed.cancel();
                 }
                 self.planting = None;
                 self.undo();
@@ -312,15 +312,11 @@ impl State {
     }
 
     /// The width an order is chosen by and the order chosen: a pillar's
-    /// diameter and order, an arch's thinner side and its column's. For
-    /// furniture, whose one fallback so far is a bench's bevelled cushions
-    /// laid flat where ramps are turned off, whether ramps are on (1) or
-    /// off (0): the note goes once they are turned on.
+    /// diameter and order, an arch's thinner side and its column's.
     pub fn order_and_width(&self) -> (f64, Option<brickloft_core::pillar::Order>) {
         match self.form {
             Menu::Pillar => (2.0 * self.spec.radius, Some(self.spec.pillar.order)),
             Menu::Arch => (self.spec.thick.min(self.spec.depth as f64), self.spec.legs.and_then(|l| l.column)),
-            Menu::Furniture => (self.spec.wedges as i32 as f64, None),
             _ => (0.0, None),
         }
     }
@@ -331,15 +327,36 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 7] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 9] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
         ("river_set_because", |s| s.river_note().map(str::to_string)),
         ("shore_set_because", |s| s.shore_note().map(str::to_string)),
+        ("plants_held_because", |s| s.planting_note().map(str::to_string)),
         ("off_studs_because", State::studs_note),
         ("colours_set_because", |s| s.colours_note().map(str::to_string)),
+        ("size_set_because", State::size_note),
     ];
+
+    /// Why the form was built in bricks larger than a microbrick. Every
+    /// form is built at single microbricks unless that is refused, and then
+    /// at the finest larger size that is not (see
+    /// `brickloft_core::spec::build_as`): more cells than Most cells in one
+    /// form allows, or for a maze or a hedge more hedge than may be built.
+    /// The user's rule (2026-11-19): a fallback says what was built and
+    /// why. `None` at single microbricks.
+    pub fn size_note(&self) -> Option<String> {
+        let size = self.built.grain;
+        let hedge = self.form == Menu::Maze || self.spec.hedged();
+        (size > 1).then(|| {
+            if hedge {
+                format!("Built in bricks of {size} microbricks: at 1 microbrick it would be more hedge than may be built. Make it smaller for finer bricks.")
+            } else {
+                format!("Built in bricks of {size} microbricks: at 1 microbrick it would need more cells than Most cells in one form allows ({}). Raise that, or make the form smaller, for finer bricks.", brickloft_core::spec::grouped(self.most_cells))
+            }
+        })
+    }
 
     /// The note of [`State::fallback`], while the width and the order are
     /// still those it was said for; a note of glass's is

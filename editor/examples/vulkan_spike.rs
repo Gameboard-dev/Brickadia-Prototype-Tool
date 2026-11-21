@@ -227,7 +227,7 @@ fn scene(name: &str) -> (Vec<(CellBrick, [u8; 3])>, Vec3, Vec3) {
         "lawn200" => call("update_form", lawn(200.0, 160.0)),
         "both" => {
             call("update_form", lawn(1000.0, 800.0));
-            call("add_form", json!({"settings": {"form": "tree", "tree": ["oak", 1], "radius": 372, "rise": 660, "grain": 0, "blend": "none"}, "place": [0, 0, 20]}));
+            call("add_form", json!({"settings": {"form": "tree", "tree": ["oak", 1], "radius": 372, "rise": 660, "blend": "none"}, "place": [0, 0, 20]}));
         }
         _ => panic!("no scene {name}: oak6, blades1000, blades600, both or lawn200"),
     }
