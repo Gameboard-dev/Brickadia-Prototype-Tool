@@ -994,42 +994,13 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         }
 
         ui.separator();
-        let s = &mut state.spec;
-        if fitted {
-        ui.label("Detail");
-        let size_name = |g: i32| if g == 0 { "Automatic".to_string() } else { format!("{g} microbrick{}", if g == 1 { "" } else { "s" }) };
-        helped(ui, help("brick_size"), |ui| {
-            ComboBox::from_label("Brick size").selected_text(size_name(s.grain)).show_ui(ui, |ui| {
-                // (Automatic, then from small to large: the order by name too while every size is one digit, and kept by number so that a size of 10 or 12 would not come between 1 and 2)
-                ui.selectable_value(&mut s.grain, 0, size_name(0));
-                for g in brickloft_core::spec::GRAINS {
-                    ui.selectable_value(&mut s.grain, g, size_name(g));
-                }
-            })
-            .response
-        });
-        if s.grain == 0 {
-            helped(ui, help("brick_budget"), |ui| ui.add(Slider::new(&mut s.budget, 100..=30000).logarithmic(true).text("Brick budget")));
-        }
-
-        }
-
-        ui.separator();
         // (counted once a build, not once a frame: see `State::brick_tally`)
         ui.label(state.brick_tally().to_string());
+        // (built in bricks larger than a microbrick, and why: see `State::size_note`)
+        if let Some(note) = state.size_note() {
+            note_line(ui, note, help("brick_size"));
+        }
         let built = &state.built;
-        if built.grain > 1 {
-            ui.label(format!("Brick size {} microbricks", built.grain));
-        }
-        if state.spec.mosaic.is_some() && state.spec.grain == 0 {
-            // (a pattern is not kept within the budget: see `brickloft_core::spec::build_as`)
-            ui.label("A pattern is laid at single microbricks, whatever the brick budget: its detail is its bricks. Make the form larger for more detail, or set Brick size for less.");
-        } else if brickloft_core::glass::glazed(&state.full_spec()) {
-            // (nor is glass, at any brick size: see `brickloft_core::glass`)
-            ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
-        } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
-            ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it or shrink it.");
-        }
         if built.solid > 0.0 {
             told(ui.label(format!("Discrepancy: {:.2}% of the form's volume ({:.1} of {:.0} microbricks)", 100.0 * built.error / built.solid, built.error, built.solid)), help("discrepancy"));
         }

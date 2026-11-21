@@ -68,17 +68,17 @@ pub enum Form {
 /// its modes (`Form::Bezier` is its Bézier mode).
 pub const FORMS: [Form; 15] = [Form::Arc, Form::Circle, Form::Arch(ArchType::Round), Form::Spline, Form::Sphere, Form::Revolve, Form::Pyramid, Form::Cube, Form::Tree, Form::Landscape, Form::Furniture, Form::Maze, Form::Imported, Form::Pillar, Form::Bricks];
 
-/// How automatic mode chooses a form's brick size (see `build_upright`).
+/// How a form's brick size is chosen (see `build_upright`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sizing {
-    /// Single microbricks, whatever brick size is asked for: furniture. Its
+    /// Single microbricks, whatever the form's size: furniture. Its
     /// boards are a whole number of cells thick and it is exact as it
     /// stands, so a coarser lattice has nothing to save: shrunk and scaled
     /// back up, a board 2 thick on bricks of 3 would be 3 thick or gone,
     /// which is another piece of furniture and not a rougher fit of this
     /// one. Fewer bricks come from fewer books.
     Always1,
-    /// Single microbricks when the size is automatic: a maze. Its walls are
+    /// Single microbricks: a maze. Its walls are
     /// a few cells thick and its corridors are sized to be walked down, so
     /// at a coarser size the walls are another thickness and the corridors
     /// another width: a different maze. Fewer bricks come from fewer rings.
@@ -96,14 +96,15 @@ pub enum Sizing {
     /// ([`BuildError::TooLarge`]): a plant. Its boughs, twigs and leaflets
     /// are a cell or two thick, and at a coarser size they are gone and
     /// what is left is a trunk in a cloud; fewer bricks come from a smaller
-    /// plant or a brick size asked for. But a plant too large for single
+    /// plant. But a plant too large for single
     /// microbricks, refused, stopped growing: past some height the slider
     /// moved and the plant did not. A plant that large has parts thick
     /// enough to come through at the coarser size.
     FinestAllowed,
-    /// From coarse to fine, the finest whose brick count is within the
-    /// budget, held to `Spec::coarsest_grain`: every other form.
-    Budget,
+    /// As a plant, the finest size that is not refused as too large, but
+    /// held to `Spec::coarsest_grain`, past which the form would no longer
+    /// be built: every other form.
+    FinestThatFits,
 }
 
 /// What the rest of the library needs to know of a form apart from how it
@@ -131,26 +132,26 @@ impl Form {
     pub fn facts(self) -> FormFacts {
         use Sizing::*;
         let (word, points, sizing, flat) = match self {
-            Form::Arc => ("arc", 3, Budget, true),
-            Form::Circle => ("circle", 1, Budget, true),
-            Form::Arch(_) => ("arch", 2, Budget, true),
-            Form::Spline => ("spline", 2, Budget, true),
+            Form::Arc => ("arc", 3, FinestThatFits, true),
+            Form::Circle => ("circle", 1, FinestThatFits, true),
+            Form::Arch(_) => ("arch", 2, FinestThatFits, true),
+            Form::Spline => ("spline", 2, FinestThatFits, true),
             // (Spline's Bézier mode, saved under its word: see `Form::Bezier`)
-            Form::Bezier => ("spline", 2, Budget, true),
-            Form::Sphere => ("sphere", 1, Budget, false),
-            Form::Revolve => ("revolve", 2, Budget, false),
-            Form::Pyramid => ("pyramid", 1, Budget, false),
+            Form::Bezier => ("spline", 2, FinestThatFits, true),
+            Form::Sphere => ("sphere", 1, FinestThatFits, false),
+            Form::Revolve => ("revolve", 2, FinestThatFits, false),
+            Form::Pyramid => ("pyramid", 1, FinestThatFits, false),
             // (flat as it always was: its brick size divides its `depth`, which a cube does
             // not read. A solid cube is one brick at any size, so this changes nothing for
             // one; for a hollow one it may hold the size down. Left for a measurement.)
-            Form::Cube => ("cube", 1, Budget, true),
+            Form::Cube => ("cube", 1, FinestThatFits, true),
             // (a bush or a flower is a tree of another kind)
             Form::Tree => ("tree", 1, FinestAllowed, false),
             // (laid out cell by cell and its bricks exactly, as when it was a plant)
             Form::Landscape => ("landscape", 1, FinestAllowed, false),
             Form::Furniture => ("furniture", 1, Always1, false),
             Form::Maze => ("maze", 1, Finest, false),
-            Form::Imported => ("imported", 1, Budget, false),
+            Form::Imported => ("imported", 1, FinestThatFits, false),
             // (single microbricks when the size is automatic, as a maze: a
             // pillar's mouldings and flutes are a cell or two, and coarser
             // they are another pillar, not a rougher fit of this one)

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// A round arch across x, its feet at the middles of cells -20 and 20 on
 /// row 0 at height 30, `thick` and `depth`, standing on `legs` down to 0.
 fn arch(kind: ArchType, thick: f64, depth: i32, legs: Option<Legs>) -> Spec {
-    Spec { form: Form::Arch(kind), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick, depth, grain: 1, legs, ..Spec::default() }
+    Spec { form: Form::Arch(kind), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick, depth, legs, ..Spec::default() }
 }
 
 fn legs() -> Legs {

@@ -327,7 +327,7 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 7] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 8] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
@@ -335,7 +335,27 @@ impl State {
         ("shore_set_because", |s| s.shore_note().map(str::to_string)),
         ("off_studs_because", State::studs_note),
         ("colours_set_because", |s| s.colours_note().map(str::to_string)),
+        ("size_set_because", State::size_note),
     ];
+
+    /// Why the form was built in bricks larger than a microbrick. Every
+    /// form is built at single microbricks unless that is refused, and then
+    /// at the finest larger size that is not (see
+    /// `brickloft_core::spec::build_as`): more cells than Most cells in one
+    /// form allows, or for a maze or a hedge more hedge than may be built.
+    /// The user's rule (2026-11-19): a fallback says what was built and
+    /// why. `None` at single microbricks.
+    pub fn size_note(&self) -> Option<String> {
+        let size = self.built.grain;
+        let hedge = self.form == Menu::Maze || self.spec.hedged();
+        (size > 1).then(|| {
+            if hedge {
+                format!("Built in bricks of {size} microbricks: at 1 microbrick it would be more hedge than may be built. Make it smaller for finer bricks.")
+            } else {
+                format!("Built in bricks of {size} microbricks: at 1 microbrick it would need more cells than Most cells in one form allows ({}). Raise that, or make the form smaller, for finer bricks.", brickloft_core::spec::grouped(self.most_cells))
+            }
+        })
+    }
 
     /// The note of [`State::fallback`], while the width and the order are
     /// still those it was said for; a note of glass's is

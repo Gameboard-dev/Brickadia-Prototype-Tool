@@ -210,8 +210,7 @@ mod tests {
                 assert!(built.solid > 0.0 && !built.unmeasured, "{what}");
                 // one box if solid, four round a frame, and a floor and a lid besides if closed
                 assert_eq!(built.bricks.len(), if fill { 1 } else if closed { 6 } else { 4 }, "{what}: {:?}", built.bricks);
-                // the automatic brick size finds nothing to save, and builds the same
-                assert_eq!(cells(&build(&Spec { grain: 0, ..spec.clone() }).unwrap()), cells(&built), "{what}");
+
                 // it is never a round tube, and takes no notice of the settings of a flat curve
                 assert_eq!(build(&Spec { tube: true, depth: 9, plane: 0, ..spec }).unwrap().bricks, built.bricks, "{what}");
             }

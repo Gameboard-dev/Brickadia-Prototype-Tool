@@ -411,7 +411,7 @@ impl State {
         let radius = fresh.radius.floor() + 0.5; // as `preset_settings` starts one
         let (points, _) = usual_points(Menu::Cube, radius);
         let s = &self.spec;
-        Spec { form: Form::Cube, points, radius, fill: true, max_ext: s.max_ext, grain: s.grain, budget: s.budget, ..fresh }
+        Spec { form: Form::Cube, points, radius, fill: true, max_ext: s.max_ext, ..fresh }
     }
 
     /// The number of a grid no form is on yet.

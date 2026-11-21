@@ -72,7 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut State, largest: f64) {
     helped(ui, help("import_loose"), |ui| ui.add(Slider::new(&mut s.import.loose, 0..=MOST_LOOSE).logarithmic(true).text("Drop loose pieces under")));
     helped(ui, help("import_smooth"), |ui| ui.add(Slider::new(&mut s.import.smooth, 0..=MOST_SMOOTH).text("Smooth the surface")));
     helped(ui, help("import_colours"), |ui| ui.add(Slider::new(&mut s.import.colours, 0..=MOST_COLOURS).text("Colours")));
-    helped(ui, help("import_detail"), |ui| ui.label("Brick size, Brick budget and Longest brick apply too."));
+    helped(ui, help("import_detail"), |ui| ui.label("Longest brick applies too."));
     if s.import != before {
         if s.import.up != before.up || s.import.smooth != before.smooth {
             // the same file stood another way up, or smoothed more or less, is another mesh to index: read again, here

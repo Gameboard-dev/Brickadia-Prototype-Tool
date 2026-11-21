@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 fn tree(kind: Kind, times: f64) -> Spec {
     let (height, spread) = Tree::usual_size(kind);
-    Spec { form: Form::Tree, points: vec![DVec3::splat(0.5)], radius: spread * times, rise: Some(height * times), grain: 0, tree: Tree { seed: 1, ..Tree::of(kind) }, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::splat(0.5)], radius: spread * times, rise: Some(height * times), tree: Tree { seed: 1, ..Tree::of(kind) }, ..Spec::default() }
 }
 
 fn main() {

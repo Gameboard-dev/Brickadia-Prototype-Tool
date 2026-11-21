@@ -71,13 +71,13 @@ pub(super) fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt
 
 /// The plant a spec describes, as the solid its bricks were fitted to:
 /// for whoever needs to know which part of it a brick is (see
-/// `tree::Model::shade`). `None` for a spec that is no plant, or one
-/// built at a brick size other than 1, whose bricks are not where this
-/// solid is.
+/// `tree::Model::shade`). `None` for a spec that is no plant. A plant
+/// too large for single microbricks is built in larger bricks, which are
+/// not where this solid is: whoever has its bricks looks at `Built::grain`.
 pub fn plant(spec: &Spec) -> Option<std::sync::Arc<crate::tree::Model>> {
     let spec = spec.snapped();
     // (nor a plant in a pot, which is laid out as furniture is: see `solid_as_made`)
-    if spec.form != Form::Tree || spec.grain > 1 || spec.tree.kind.plant().category == crate::tree::Category::Potted {
+    if spec.form != Form::Tree || spec.tree.kind.plant().category == crate::tree::Category::Potted {
         return None;
     }
     let foot = *spec.points.first()?;

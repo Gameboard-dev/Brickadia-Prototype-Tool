@@ -43,7 +43,7 @@ fn main() {
         let height = ((least + most) / 2.0).round();
         let (tall, wide) = Tree::usual_size(kind);
         let spread = (wide * height / tall).round().max(3.0);
-        let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), grain: 0, tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() };
+        let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() };
         let built = brickloft_core::spec::build(&spec).unwrap_or_else(|e| panic!("{word}: {e}"));
         let sets = brickloft_editor::paint::palettes(word);
         let colours = &sets[set.min(sets.len() - 1)];

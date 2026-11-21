@@ -428,14 +428,14 @@ fn the_spec_text_of_a_maze_reads_back_as_it_was() {
 
 #[test]
 fn a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size() {
-    // the usual maze, with hedges 14 thick: over the limit at single microbricks, as asking for that size by name says
+    // the usual maze, with hedges 14 thick: over the limit at single microbricks
     let thick = Spec { thick: 14.0, rise: Some(30.0), ..spec(Maze { hedge: true, ..Maze::default() }, 120.0) };
-    assert!(matches!(crate::spec::try_build(&Spec { grain: 1, ..thick.clone() }, true, crate::par::Threads::available()), Err(crate::spec::BuildError::TooMuchHedge { maze: true, .. })));
-    let built = build(&Spec { grain: 0, ..thick.clone() }).unwrap();
+    assert!(matches!(crate::spec::build_in(&thick, 1), Err(crate::spec::BuildError::TooMuchHedge { maze: true, .. })));
+    let built = build(&Spec { ..thick.clone() }).unwrap();
     assert!(built.grain > 1 && built.bricks.len() > 1000, "grain {}, {} bricks", built.grain, built.bricks.len());
     // and thicker than the same maze with hedges 8 thick
     let cells = |built: &crate::spec::Built| built.bricks.iter().map(|b| b.ext.iter().map(|e| (*e * built.grain) as i64).product::<i64>()).sum::<i64>();
-    let thin = build(&Spec { grain: 0, thick: 8.0, ..thick }).unwrap();
+    let thin = build(&Spec { thick: 8.0, ..thick }).unwrap();
     assert!(cells(&built) > cells(&thin) * 5 / 4, "{} cells at 14 thick, {} at 8", cells(&built), cells(&thin));
 }
 
@@ -443,7 +443,7 @@ fn a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size() {
 fn walls_asked_thicker_than_the_rings_allow_are_built_as_thick_as_they_allow() {
     // rings 20 apart: walls of 17 leave the least corridor, and anything thicker is built as 17
     for hedge in [false, true] {
-        let of = |thick: f64| build(&Spec { grain: 0, thick, rise: Some(12.0), ..spec(Maze { hedge, ..maze(Kind::Theta, 3, 5) }, 60.0) }).unwrap_or_else(|e| panic!("{thick} thick, hedge {hedge}: {e}"));
+        let of = |thick: f64| build(&Spec { thick, rise: Some(12.0), ..spec(Maze { hedge, ..maze(Kind::Theta, 3, 5) }, 60.0) }).unwrap_or_else(|e| panic!("{thick} thick, hedge {hedge}: {e}"));
         let (fits, over) = (of(17.0), of(40.0));
         assert_eq!(over.bricks, fits.bricks, "hedge {hedge}");
         assert_ne!(of(8.0).bricks, fits.bricks, "hedge {hedge}");

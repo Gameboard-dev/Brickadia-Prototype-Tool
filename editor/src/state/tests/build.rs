@@ -167,12 +167,32 @@ fn cancelling_a_build_puts_the_form_back_as_its_bricks_show_it_and_leaves_no_ste
 }
 
 #[test]
+fn a_form_too_large_for_single_microbricks_is_built_in_larger_ones_and_says_why() {
+    let note = |state: &State| State::NOTES.iter().find(|(name, _)| *name == "size_set_because").and_then(|(_, note)| note(state));
+    let mut state = State::new();
+    state.form = Menu::Sphere;
+    state.preset();
+    state.spec.fill = true;
+    assert!(state.refresh(|| 0.0) && state.problem.is_none());
+    assert!(state.built.grain == 1 && note(&state).is_none(), "brick size {}", state.built.grain);
+    // a ball 17 across: some 5,000 cells at single microbricks and well under 2,000 at 2
+    state.most_cells = 2_000;
+    assert!(state.refresh(|| 0.0));
+    assert!(state.problem.is_none() && state.built.grain == 2, "{:?}, brick size {}", state.problem, state.built.grain);
+    let said = note(&state).expect("no note");
+    assert!(said.contains("bricks of 2 microbricks") && said.contains("Most cells in one form") && said.contains("2,000"), "{said}");
+    // room again, it is single microbricks again and the note goes
+    state.most_cells = brickloft_core::spec::USUAL_MOST_CELLS;
+    assert!(state.refresh(|| 0.0));
+    assert!(state.built.grain == 1 && note(&state).is_none());
+}
+
+#[test]
 fn a_form_over_the_limit_is_refused_and_said_once_in_a_popup_that_goes_to_the_setting() {
     // a sphere 17 across at single microbricks: some 5,000 cells
     let mut state = State::new();
     state.form = Menu::Sphere;
     state.preset();
-    state.spec.grain = 1;
     assert!(state.refresh(|| 0.0) && state.problem.is_none());
     let bricks = state.built.bricks.clone();
     state.settle_failure();

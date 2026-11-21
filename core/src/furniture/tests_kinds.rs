@@ -243,7 +243,7 @@ fn a_build_of_each_kind_is_exact_turned_and_flipped_too() {
             let curved = built.bricks.iter().filter(|b| b.is_special()).map(CellBrick::volume).sum::<f64>();
             assert!(wrong == 0.0 && (volume - built.solid).abs() < 2.0 + 0.06 * curved, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
         }
-        let turned = build(&Spec { turned: 3, flip: [true, false, true], grain: 4, ..spec.clone() }).unwrap();
+        let turned = build(&Spec { turned: 3, flip: [true, false, true], ..spec.clone() }).unwrap();
         assert_eq!((turned.bricks.len(), turned.error, turned.shades), (built.bricks.len(), 0.0, built.shades), "{what}");
         assert!(turned.bricks.iter().all(|b| shape_info(b.mask).is_some()), "{what}");
     }

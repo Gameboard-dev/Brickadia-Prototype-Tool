@@ -116,8 +116,6 @@ fn written(spec: &Spec, named: bool) -> String {
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
-    line("grain", spec.grain.to_string());
-    line("budget", spec.budget.to_string());
     line("max_ext", spec.max_ext.to_string());
     // whether it is joined to the forms it stands in, and how far the fillet between them reaches
     line("blend", spec.blend.map_or("none".into(), number));
@@ -267,8 +265,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 pulls_line = line;
             }
             "pull_reach" => spec.pull_reach = num("pull_reach", value)?,
-            "grain" => spec.grain = whole("grain", value)? as i32,
-            "budget" => spec.budget = whole("budget", value)?.max(0) as usize,
             "max_ext" => spec.max_ext = whole("max_ext", value)? as i32,
             "blend" => {
                 spec.blend = if value == "none" {
@@ -401,8 +397,6 @@ mosaic = {values}
                 on_grid: 2,
                 pulls: Vec::new(),
                 pull_reach: 6.5,
-                grain: 0,
-                budget: 2500,
                 thick: 3.5,
                 depth: 7,
                 radius: 12.5,
@@ -574,8 +568,6 @@ grid_at = 3,-1.5,20
 on_grid = 2
 pulls =\x20
 pull_reach = 6.5
-grain = 0
-budget = 2500
 max_ext = 40
 blend = 2.5
 carve = true
@@ -615,8 +607,6 @@ stones = 6.5,1.5,0.25,99
             on_grid: 2,
             pulls: Vec::new(),
             pull_reach: 6.5,
-            grain: 0,
-            budget: 2500,
             max_ext: 40,
             blend: Some(2.5),
             carve: true,

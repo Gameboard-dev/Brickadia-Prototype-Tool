@@ -115,13 +115,6 @@ pub struct Spec {
     /// side's is, and a point added to one side of a circle appears on the
     /// other too.
     pub mirror: [bool; 3],
-
-    /// Brick size: the form is fitted on a lattice this many cells coarse, so
-    /// every brick is a multiple of it. 0 picks the finest size whose brick
-    /// count is within `budget`.
-    pub grain: i32,
-    /// most bricks wanted when `grain` is 0
-    pub budget: usize,
     pub max_ext: i32,
     /// How the finished form is turned, in quarter turns: one of the game's
     /// 24 orientations (`shapes::ORIENT`), [`UPRIGHT`] for not at all. The
@@ -271,8 +264,6 @@ impl Default for Spec {
             pillar: crate::pillar::Pillar::default(),
             legs: None,
             bricks: Default::default(),
-            grain: 1,
-            budget: 2500,
             max_ext: 80,
             most_cells: USUAL_MOST_CELLS,
         }
@@ -328,10 +319,10 @@ pub struct Built {
 /// and every table sized by a length finite, where no bound at all would
 /// leave each such table to its own guard. It is not what keeps a large
 /// form from using too much memory or time: that is the count of cells
-/// ([`Spec::most_cells`], checked per form at the brick size it is built at) and
-/// the brick budget, so a form inside this span may still be refused as
-/// too many cells, with a message that says so. A plant 2000 tall builds,
-/// in coarser bricks (see `Sizing::FinestAllowed`).
+/// ([`Spec::most_cells`], checked per form at the brick size it is built
+/// at), so a form inside this span may still be refused as too many cells,
+/// with a message that says so. A plant 2000 tall builds, in coarser
+/// bricks (see `Sizing::FinestAllowed`).
 pub const MAX_SPAN: f64 = 25_000.0;
 
 /// The most cells a build may span unless it is told otherwise
@@ -550,19 +541,6 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
         }
         return build_at(spec, 1, measured, threads);
     }
-    if spec.grain > 0 {
-        return build_at(spec, spec.grain.min(GRAINS[GRAINS.len() - 1]), measured, threads);
-    }
-    // A pattern of tiles is laid at single microbricks whatever the budget.
-    // A tile is one brick, so a pattern's detail is its brick count: a rug
-    // 240 by 160 is some twenty thousand bricks, and kept within a budget
-    // of 2,500 it was built three times coarser, with every flower a blot.
-    // A larger brick can still be asked for by name (the case above). The
-    // budget is there to keep a solid form from being more bricks than it
-    // needs, and a pattern needs every one of its.
-    if spec.mosaic.is_some() {
-        return build_at(spec, 1, measured, threads);
-    }
     // (a form built as hedge, by a maze's rule and for its reason: a tuft is the same few cells at any size of arch)
     match if spec.hedged() { Sizing::Finest } else { sizing } {
         Sizing::Finest => {
@@ -577,72 +555,52 @@ fn build_upright(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
                     }
                 }
             }
-            return fine;
+            fine
         }
-        Sizing::FinestAllowed => {
-            // (the last size's refusal, if every size is refused, is the one to tell)
-            for &grain in &GRAINS[..GRAINS.len() - 1] {
-                match build_at(spec, grain, measured, threads) {
-                    // (nor more memory than the computer gives, where the limit has been raised past it: larger bricks are fewer cells)
-                    Err(BuildError::TooLarge { .. } | BuildError::OutOfMemory { .. }) => {}
-                    other => return other,
-                }
-            }
-            return build_at(spec, GRAINS[GRAINS.len() - 1], measured, threads);
-        }
-        Sizing::Always1 | Sizing::Budget => {}
+        Sizing::FinestAllowed => finest_that_fits(spec, GRAINS[GRAINS.len() - 1], measured, threads),
+        Sizing::FinestThatFits => match finest_that_fits(spec, spec.snapped().coarsest_grain(), measured, threads)? {
+            // (too small to hold even one brick)
+            built if built.bricks.is_empty() => Err("the form is too small to build".into()),
+            built => Ok(built),
+        },
+        Sizing::Always1 => build_at(spec, 1, measured, threads),
     }
-    // Automatic brick size: from coarse to fine, keep the finest that is
-    // within budget. Coarse to fine because a fit `g` times coarser has about
-    // g cubed fewer cells to look at, so every size tried on the way down
-    // costs less than the one finally kept; fine to coarse would start with
-    // the most expensive fit and usually throw it away.
-    let mut best: Option<Built> = None;
-    let mut last_error = None;
-    let limit = spec.snapped().coarsest_grain();
-    let tried: Vec<i32> = GRAINS.iter().rev().copied().filter(|g| *g <= limit).collect();
-    // Each size's share of a progress bar. A size `g` times finer looks
-    // at `g` cubed as many cells, and its share is in proportion. The
-    // sizes still to come are those up to the first that would be over
-    // budget, if its bricks grow from the last size's as a surface does,
-    // with the square of how much finer it is: past that one the loop
-    // stops. Without shares, the coarsest size filled the bar in a tenth
-    // of the time; with shares for every size, a mesh kept at the
-    // coarsest size never moved it. The first size has no count to go by
-    // and is given a third at least.
-    let weight = |g: i32| 1.0 / (g * g * g) as f64;
-    let (mut from, mut last) = (0.0, None);
-    for (k, &grain) in tried.iter().enumerate() {
-        let ahead = match last {
-            Some((bricks, was)) => tried[k..].iter().position(|g| bricks as f64 * (was as f64 / *g as f64).powi(2) > spec.budget as f64).map_or(tried.len(), |at| k + at + 1),
-            None => tried.len(),
-        };
-        let share = weight(grain) / tried[k..ahead].iter().map(|g| weight(*g)).sum::<f64>();
-        let to = from + (1.0 - from) * if k == 0 { share.max(1.0 / 3.0) } else { share };
-        let at = crate::progress::part(from, to, crate::progress::Stage::Shaping, || build_at(spec, grain, measured, threads));
-        from = to;
-        if let Ok(built) = &at {
-            last = Some((built.bricks.len(), grain));
-        }
-        match at {
-            Ok(built) if built.bricks.is_empty() => {} // too coarse to hold the form at all
-            Ok(built) => {
-                let over = built.bricks.len() > spec.budget;
-                if over && best.is_some() {
-                    break;
-                }
-                best = Some(built);
-                if over {
-                    break; // even the coarsest size allowed is over budget: it is the closest there is
-                }
-            }
-            Err(e) => last_error = Some(e),
-        }
-    }
-    best.ok_or_else(|| last_error.unwrap_or_else(|| "the form is too small to build".into()))
 }
 
-/// The brick sizes automatic mode chooses among.
+/// `spec` at single microbricks, or where that is refused as more cells
+/// than [`Spec::most_cells`] (or more memory than the computer gives,
+/// where the limit has been raised past it), at the finest brick size up to
+/// `coarsest` that is not; if every size is refused, the coarsest's refusal.
+///
+/// The finest first, because it is the closest fit and nearly always the
+/// size kept: a size refused as too large is refused before its fitting
+/// begins (`check_size`), so each one passed over costs next to nothing.
+/// (It was a brick budget, the user's Brick budget and Brick size, which
+/// held a large form to some 2,500 bricks in coarser ones; the user
+/// dropped them, 2026-11-21: "the 'Detail' section is redundant", their
+/// counts losing relevance "at very large brick counts, which is an
+/// implied use of the tool".)
+fn finest_that_fits(spec: &Spec, coarsest: i32, measured: bool, threads: Threads) -> Result<Built, BuildError> {
+    let sizes: Vec<i32> = GRAINS.iter().copied().filter(|g| *g == 1 || *g <= coarsest).collect();
+    let (last, finer) = sizes.split_last().expect("GRAINS holds 1");
+    for &grain in finer {
+        match build_at(spec, grain, measured, threads) {
+            Err(BuildError::TooLarge { .. } | BuildError::OutOfMemory { .. }) => {}
+            other => return other,
+        }
+    }
+    build_at(spec, *last, measured, threads)
+}
+
+/// `spec` built at brick size `grain` and no other, as [`build_as`] builds
+/// it at each size it tries: for tests of what a size refuses.
+#[cfg(test)]
+pub(crate) fn build_in(spec: &Spec, grain: i32) -> Result<Built, BuildError> {
+    build_at(spec, grain, true, Threads::available())
+}
+
+/// The brick sizes a form may be built at: single microbricks, and the
+/// larger sizes a form too large for that steps up to.
 pub const GRAINS: [i32; 6] = [1, 2, 3, 4, 6, 8];
 
 /// How many bricks across its thickness a ring (a circle built as a round
@@ -670,16 +628,17 @@ impl Spec {
         self.hedge && matches!(self.form, Form::Arch(_))
     }
 
-    /// The largest brick size automatic mode may use.
+    /// The largest brick size a form too large for single microbricks may
+    /// step up to (see [`Sizing::FinestThatFits`]).
     ///
     /// A wall has to be at least two bricks thick: measured on a shell 2
     /// thick, bricks 2 across left a third of its volume wrong, because the
     /// wall then straddles the bricks and half-fills each. A round solid
     /// needs four across (a ring too: see [`RING_BRICKS_ACROSS`]). And a
     /// flat form's depth must be a whole number of bricks, or coarsening
-    /// would change how deep it is. Past these limits the brick count would
-    /// fall only because the form was no longer being built, so automatic
-    /// mode stops and reports that it is over budget.
+    /// would change how deep it is. Past these limits the form would no
+    /// longer be built, so one too large at the coarsest size allowed is
+    /// refused as too large.
     fn coarsest_grain(&self) -> i32 {
         let limit = match self.form {
             Form::Sphere if self.fill => self.radius * self.stretch.min_element() / 4.0,
@@ -688,7 +647,7 @@ impl Spec {
             Form::Circle if self.tube && !self.fill => self.thick / RING_BRICKS_ACROSS,
             Form::Revolve if self.fill => f64::INFINITY,
             Form::Sphere | Form::Revolve => self.thick / 2.0,
-            // (a mesh has no thinnest part that is known of: filled, any size may be tried, and the budget decides)
+            // (a mesh has no thinnest part that is known of: filled, any size may be tried)
             Form::Imported if self.fill => f64::INFINITY,
             Form::Imported => self.thick / 2.0,
             // a curve

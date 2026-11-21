@@ -526,7 +526,8 @@ fn a_joined_form_half_a_cell_off_is_settled_onto_the_other_forms_cells_and_then_
 
 #[test]
 fn forms_built_at_one_brick_size_are_joined_at_that_size_and_at_single_cells_if_out_of_step() {
-    let coarse = |radius: f64| Spec { grain: 2, ..ball(radius) };
+    // (allowed too few cells for single microbricks and enough for bricks of 2, so built in those)
+    let coarse = |radius: f64| Spec { most_cells: 15_000, ..ball(radius) };
     // (the single cells left of cut blocks are joined into blocks by the caller: here as the caller does it)
     let whole_bricks = |pieces: &[Piece]| {
         let loose = crate::pattern::joined(pieces.iter().filter(|p| p.loose).map(|p| (p.brick, p.member as u8)).collect(), 80);
@@ -803,8 +804,10 @@ fn an_ordinary_join_is_put_together_in_a_few_milliseconds() {
 #[test]
 #[cfg(not(debug_assertions))]
 fn a_large_sphere_in_a_large_tree_is_joined_quickly() {
-    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), grain: 2, tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
-    let sphere = Spec { grain: 3, blend: Some(2.0), ..ball(150.0) };
+    let oak = Spec { form: crate::spec::Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 186.0, rise: Some(330.0), tree: crate::tree::Tree { seed: 1, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+    // (the oak is too large for single microbricks and is built in bricks of 2; the sphere is allowed the cells of bricks of 3)
+    let sphere = Spec { most_cells: 2_000_000, blend: Some(2.0), ..ball(150.0) };
+    assert_eq!((build(&oak).unwrap().grain, build(&sphere).unwrap().grain), (2, 3));
     let (tree, round) = (build(&oak).unwrap(), build(&sphere).unwrap());
     let (lo, hi) = crate::shapes::bounds(&tree.bricks).unwrap();
     let crown = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 3 * (hi[2] - lo[2]) / 4];

@@ -238,7 +238,7 @@ impl State {
     /// `a_plant_randomize_sets_down_is_the_plant_a_whole_editor_made`.)
     pub(super) fn plant_form(kind: brickloft_core::tree::Kind, height: f64, spread: f64, seed: u64, season: usize) -> (Spec, Paint) {
         use brickloft_core::tree::{Kind, KINDS};
-        let mut spec = Spec { form: Form::Tree, points: usual_points(Menu::Plant, 0.0).0, ..editor_spec() };
+        let mut spec = Spec { form: Form::Tree, points: usual_points(Menu::Plant, 0.0).0, ..Spec::default() };
         usual_plant(&mut spec, kind);
         (spec.tree.seed, spec.rise, spec.radius) = (seed, Some(height), spread);
         let sets = crate::paint::palettes(KINDS[kind as usize].1);

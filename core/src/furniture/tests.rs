@@ -284,9 +284,7 @@ fn a_build_of_it_is_exact_and_coloured_wherever_it_stands() {
             // (the volume to within what 64 samples of a cell can say of a corner piece, which is a third of its box)
             assert!(wrong == 0.0 && (volume - built.solid).abs() < 0.5, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
         }
-        // the brick size and the budget are not for furniture: it is the same at any
-        let coarse = build(&Spec { grain: 4, budget: 10, ..spec.clone() }).unwrap();
-        assert_eq!((coarse.bricks, coarse.grain), (built.bricks.clone(), 1), "{what}");
+        assert_eq!(built.grain, 1, "{what}");
         // turned and flipped it is the same bricks, each still a brick
         let turned = build(&Spec { turned: 3, flip: [true, false, true], ..spec.clone() }).unwrap();
         assert_eq!((turned.bricks.len(), turned.error), (built.bricks.len(), 0.0), "{what}");

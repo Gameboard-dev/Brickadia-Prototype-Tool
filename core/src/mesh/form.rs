@@ -913,13 +913,8 @@ mod tests {
         let all_dropped = Spec { import: Import { loose: 200, ..house.import.clone() }, ..house.clone() };
         assert_eq!(build(&all_dropped).unwrap_err(), MeshError::NothingBuilt.to_string());
         assert!(build(&spec(Some(made::sphere(8)), 400.0)).unwrap_err().contains("too large to build"));
-        // a brick size asked for is the size of every brick, and left to the budget the finest within it is found
-        let ball = spec(Some(made::lumpy(16)), 30.0);
-        let coarse = build(&Spec { grain: 3, ..ball.clone() }).unwrap();
-        assert!(coarse.grain == 3 && coarse.bricks.iter().all(|b| b.min.iter().chain(&b.ext).all(|v| v % 3 == 0)));
-        let fine = build(&Spec { grain: 1, ..ball.clone() }).unwrap();
-        let within = build(&Spec { grain: 0, budget: fine.bricks.len() / 3, ..ball.clone() }).unwrap();
-        assert!(within.grain > 1 && within.bricks.len() <= fine.bricks.len() / 3, "{} bricks at size {} for a budget of {}", within.bricks.len(), within.grain, fine.bricks.len() / 3);
+        // a mesh that fits is fitted at single microbricks
+        assert_eq!(build(&spec(Some(made::lumpy(16)), 30.0)).unwrap().grain, 1);
         // two forms of one name are the same form, whether or not the mesh is in hand
         assert_eq!(spec(None, 28.0), house);
     }
