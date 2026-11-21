@@ -337,8 +337,16 @@ fn three_panes_of_glass_each_lay_their_colour() {
 #[test]
 fn a_camera_inside_a_solid_block_sees_the_faces_round_it() {
     let (_editor, port) = started();
-    // (bricks 2 across at most, so that the camera is among many; and nothing drawn over them, the red arrow among it)
-    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "cube", "radius": 24, "fill": "true", "max_ext": 2}, "colour": {"mode": "one", "colours": ["#e03030"]}}));
+    // (bricks 2 across, placed one by one so that the camera is among many: a filled cube is now a few long bricks,
+    // the Longest brick setting being gone; and nothing drawn over them, the red arrow among it)
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "bricks"}}));
+    const ACROSS: i32 = 7;
+    for n in 0..ACROSS * ACROSS * ACROSS {
+        let at = [n % ACROSS, n / ACROSS % ACROSS, n / (ACROSS * ACROSS)].map(|k| 100 + 2 * k);
+        call(port, "place_brick", serde_json::json!({"index": 0, "asset": "PB_DefaultMicroBrick", "at": at, "size": [2, 2, 2], "colour": "#e03030"}));
+    }
+    // (the brick the form starts with, away from the block)
+    call(port, "delete_bricks", serde_json::json!({"index": 0, "bricks": [0]}));
     call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
     let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
     assert_eq!(forms["forms"].as_array().map(|f| f.len()), Some(1), "the block alone: {forms}");
