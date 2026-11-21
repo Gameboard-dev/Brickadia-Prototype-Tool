@@ -40,7 +40,6 @@ impl State {
         let smooth = if made { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 };
         let import = brickloft_core::mesh::Import { name, up, smooth, mesh: Some(mesh), ..self.spec.import.clone() };
         if add || self.form != Menu::Imported {
-            // (its bricks priced at nothing: see `brickloft_core::spec::MESH_BRICK_PRICE`)
             let mut spec = Spec { form: Form::Imported, radius: USUAL_MESH_RADIUS, fill: true, import: brickloft_core::mesh::Import { fitter: Default::default(), loose, colours: brickloft_core::mesh::form::USUAL_COLOURS, ..import }, ..Spec::default() };
             spec.points = usual_points(Menu::Imported, half_height(Menu::Imported, &spec)).0;
             self.add_form(spec);

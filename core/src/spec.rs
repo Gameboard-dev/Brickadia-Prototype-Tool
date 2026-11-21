@@ -270,21 +270,13 @@ impl Default for Spec {
     }
 }
 
-/// What a brick costs in cells of disagreement where a flat outline or a
-/// turned form is fitted (the fitters' `brick_cost`): a brick must bring
-/// the fit a quarter of a cell closer to be laid. At 0 the fit is as
-/// close as can be whatever the count, and a gentle curve is a spray of
-/// single ramps where a few long ones would do (docs/algorithm.md,
-/// "Simplify"). It was the Simplify slider, which every form but a mesh
-/// started at 0.25; the user dropped it with the rest of the panel's
-/// Detail section (2026-11-21), so the value it started at is kept.
-pub const BRICK_PRICE: f64 = 0.25;
-
-/// What a brick of a mesh costs (see [`BRICK_PRICE`]): nothing. A price
-/// buys a third fewer bricks for twice the discrepancy on a mesh
-/// (docs/algorithm.md, 7.13), and closeness comes first; it was the
-/// Imported form's Simplify, which started at 0.
-pub const MESH_BRICK_PRICE: f64 = 0.0;
+// Every form is fitted as closely as its bricks can follow it, whatever
+// that costs in bricks: no fitter trades closeness for a lower count. There
+// was a price on each brick (the Simplify slider, then a fixed quarter of a
+// cell once the Detail section went), and it is gone by the user's rule
+// (2026-11-21): "Do not sacrifice geometric fidelity for sake of lower brick
+// count. It's unnecessary. Brickadia and our own renderer already implement
+// optimizations to make it so." See docs/algorithm.md, "Closest fit".
 
 /// Bricks and how well they fit.
 #[derive(Clone, Debug, Default)]
@@ -788,7 +780,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // screen during a drag may then change a little when the mouse is let
     // go, for a drag several times as quick.
     let quick = match &solid {
-        Solid::Lathe { .. } if !measured => [false, true].into_iter().find_map(|short_sides| turned(&coarse, &solid, g, short_sides, threads)),
+        Solid::Lathe { .. } if !measured => [false, true].into_iter().find_map(|short_sides| turned(&coarse, &solid, short_sides, threads)),
         _ => None,
     };
     // (a glazed form is laid out by `glass`, which tells its frame from its panes: `None` for any other)

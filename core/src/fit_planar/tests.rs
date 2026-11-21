@@ -202,42 +202,11 @@ fn the_reported_error_is_the_real_disagreement() {
 }
 
 #[test]
-fn a_brick_cost_trades_fit_for_fewer_bricks() {
-    let fit = |brick_cost: f64| {
-        fit_planar(
-            &ring,
-            [-23, -23],
-            [23, 23],
-            &Opts {
-                brick_cost,
-                ..Opts::default()
-            },
-        )
-    };
-    let (close, balanced, sparse) = (fit(0.0), fit(0.25), fit(2.0));
-    no_overlap(&balanced.pieces);
-    assert!(
-        balanced.pieces.len() < close.pieces.len(),
-        "{} vs {}",
-        balanced.pieces.len(),
-        close.pieces.len()
-    );
-    assert!(sparse.pieces.len() < balanced.pieces.len());
-    assert!(close.error <= balanced.error && balanced.error <= sparse.error);
-    // the price is honoured: each brick saved cost at most its price in fit
-    let saved = (close.pieces.len() - balanced.pieces.len()) as f64;
-    assert!(
-        balanced.error - close.error <= 0.25 * saved + 1e-9,
-        "{} more error for {saved} fewer bricks",
-        balanced.error - close.error
-    );
-    // the reported error is still the real one, not error plus costs
-    let real = measured_error(&ring, &balanced.pieces, [-23, -23], [23, 23]);
-    assert!(
-        (balanced.error - real).abs() < 0.05 * real + 0.5,
-        "reported {} vs measured {real}",
-        balanced.error
-    );
+fn the_error_told_is_the_error_measured() {
+    let close = fit_planar(&ring, [-23, -23], [23, 23], &Opts::default());
+    no_overlap(&close.pieces);
+    let real = measured_error(&ring, &close.pieces, [-23, -23], [23, 23]);
+    assert!((close.error - real).abs() < 0.05 * real + 0.5, "reported {} vs measured {real}", close.error);
 }
 
 #[test]

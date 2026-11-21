@@ -291,9 +291,8 @@ impl Stood {
         self.mesh.palette(self.colours)
     }
 
-    /// Its bricks. `price` is what a brick is worth in cells of
-    /// disagreement (see [`guided`]).
-    pub fn built(&self, max_ext: i32, price: f64, threads: Threads) -> Laid {
+    /// Its bricks, as close to the mesh as they can be laid (see [`guided`]).
+    pub fn built(&self, max_ext: i32, threads: Threads) -> Laid {
         let stand = self.stand();
         let n = stand.cells().map(|v| v as usize);
         let max_ext = max_ext.max(1) as usize;
@@ -396,7 +395,7 @@ impl Stood {
         if smooth {
             let surface = |k: usize, _: DVec3| facing[k];
             let _part = begin(0.74, 0.94, Stage::Fitting);
-            let (stretched, saved, sought, laid) = guided(&surface, &mut shape, &sampled, n, max_ext, (price.max(0.0) * per_cell as f64).round().min(1e6) as u32, &kept, threads);
+            let (stretched, saved, sought, laid) = guided(&surface, &mut shape, &sampled, n, max_ext, &kept, threads);
             error -= saved;
             bricks = stretched;
             stages.push(("stretched pieces found", sought));
@@ -873,8 +872,8 @@ mod tests {
         for centre in [DVec3::new(0.5, 0.5, 0.5), DVec3::new(10.3, -7.8, 40.6)] {
             let import = Import { mesh: Some(Arc::new(made::house())), ..Import::default() };
             let stood = Stood::new(&import, centre, 28.0, None, crate::spec::USUAL_MOST_CELLS).unwrap();
-            let one = stood.built(80, 0.0, Threads::ONE);
-            let many = stood.built(80, 0.0, Threads::forced(5));
+            let one = stood.built(80, Threads::ONE);
+            let many = stood.built(80, Threads::forced(5));
             assert_eq!((&one.bricks, &one.shades), (&many.bricks, &many.shades));
             no_two_share_a_cell(&one.bricks);
             assert!(one.error.abs() < 1e-9 && one.bricks.len() <= 12 && one.shades.is_empty(), "{} bricks, {} wrong", one.bricks.len(), one.error);
@@ -922,7 +921,7 @@ mod tests {
     #[test]
     fn blocks_are_cubes_alone() {
         let ball = |fitter| stood(made::sphere(16), 12.0, Import { fitter, ..Import::default() }, None);
-        let (blocks, smooth) = (ball(Fitter::Blocks).built(80, 0.0, Threads::ONE), ball(Fitter::Smoothed).built(80, 0.0, Threads::ONE));
+        let (blocks, smooth) = (ball(Fitter::Blocks).built(80, Threads::ONE), ball(Fitter::Smoothed).built(80, Threads::ONE));
         assert!(blocks.bricks.iter().all(|b| b.mask == CUBE) && smooth.bricks.iter().any(|b| b.mask != CUBE));
         assert!(smooth.error < 0.6 * blocks.error, "{} smoothed and {} in blocks", smooth.error, blocks.error);
     }
@@ -930,11 +929,11 @@ mod tests {
     #[test]
     fn a_shell_is_as_thick_as_asked_and_a_filled_form_has_no_hollow() {
         let ball = |shell| stood(made::sphere(24), 20.0, Import::default(), shell);
-        let filled = ball(None).built(80, 0.0, Threads::forced(3));
+        let filled = ball(None).built(80, Threads::forced(3));
         let exact = 4.0 / 3.0 * std::f64::consts::PI * 20f64.powi(3);
         assert!((filled.solid / exact - 1.0).abs() < 0.02, "{} against {exact}", filled.solid);
         for thick in [1.0, 3.0, 6.0] {
-            let shell = ball(Some(thick)).built(80, 0.0, Threads::forced(3));
+            let shell = ball(Some(thick)).built(80, Threads::forced(3));
             no_two_share_a_cell(&shell.bricks);
             let volume: f64 = shell.bricks.iter().map(CellBrick::volume).sum();
             // at least a shell that thick measured straight in, and no more than one measured from cell to cell with diagonal steps allowed (thicker along a diagonal)
@@ -951,7 +950,7 @@ mod tests {
     #[test]
     fn loose_pieces_under_the_size_asked_are_dropped_and_no_others() {
         // a ball 0.5 across with three scraps beside it, the largest 0.1 across: at 100 long, 50 and 10, 6 and 3
-        let scattered = |loose| stood(made::scattered(), 50.0, Import { loose, ..Import::default() }, None).built(80, 0.0, Threads::forced(4));
+        let scattered = |loose| stood(made::scattered(), 50.0, Import { loose, ..Import::default() }, None).built(80, Threads::forced(4));
         // how many pieces the bricks are in: cells that share a face are of one piece
         let pieces = |laid: &Laid| {
             let mut cells: std::collections::HashSet<[i32; 3]> = laid.bricks.iter().flat_map(|b| (0..b.ext[0] * b.ext[1] * b.ext[2]).map(move |i| [b.min[0] + i % b.ext[0], b.min[1] + i / b.ext[0] % b.ext[1], b.min[2] + i / (b.ext[0] * b.ext[1])])).collect();
@@ -993,7 +992,7 @@ mod tests {
     fn a_hole_is_closed_by_a_skin_as_close_as_the_rest_of_the_surface() {
         // a ball with a cap and a patch gone, the holes 28 and 12 cells wide at this size
         let ball = stood(made::holed_ball(24), 24.0, Import::default(), None);
-        let (one, many) = (ball.built(80, 0.0, Threads::ONE), ball.built(80, 0.0, Threads::forced(5)));
+        let (one, many) = (ball.built(80, Threads::ONE), ball.built(80, Threads::forced(5)));
         assert_eq!(one.bricks, many.bricks);
         no_two_share_a_cell(&many.bricks);
         // against the mesh asked at every sample, which is the slow way and has no shortcuts to go wrong at a hole
@@ -1012,19 +1011,19 @@ mod tests {
         // a bowl and a leaning plate, each a third of a cell through at this size
         for fitter in [Fitter::Smoothed, Fitter::Blocks] {
             let sheets = stood(made::thin(0.3), 58.5, Import { fitter, ..Import::default() }, None);
-            let laid = sheets.built(80, 0.0, Threads::forced(4));
-            assert_eq!(laid.bricks, sheets.built(80, 0.0, Threads::ONE).bricks);
+            let laid = sheets.built(80, Threads::forced(4));
+            assert_eq!(laid.bricks, sheets.built(80, Threads::ONE).bricks);
             no_two_share_a_cell(&laid.bricks);
             assert!(sheets.bare(&laid) < 0.01, "{:.1}% of the sheets has no brick near it", 100.0 * sheets.bare(&laid));
         }
         // the sharp edge of something thick is no sheet: a roof's eaves stay ramps, and the house is still exact
-        let house = stood(made::house(), 28.0, Import::default(), None).built(80, 0.0, Threads::ONE);
+        let house = stood(made::house(), 28.0, Import::default(), None).built(80, Threads::ONE);
         assert!(house.error.abs() < 1e-9 && house.bricks.len() <= 12);
     }
 
     #[test]
     fn a_lump_hanging_by_a_thread_is_dropped_with_the_loose_pieces_and_one_on_a_thick_neck_is_not() {
-        let built = |neck: f64, loose| stood(made::tethered(neck), 30.0, Import { loose, ..Import::default() }, None).built(80, 0.0, Threads::forced(3));
+        let built = |neck: f64, loose| stood(made::tethered(neck), 30.0, Import { loose, ..Import::default() }, None).built(80, Threads::forced(3));
         let reach = |laid: &Laid| laid.bricks.iter().map(|b| b.min[0] + b.ext[0]).max().unwrap() - laid.bricks.iter().map(|b| b.min[0]).min().unwrap();
         // kept whole when nothing is asked to be dropped; the lump goes when pieces under 20 are, and the ball (40) stays
         let (whole, cut) = (built(1.6, 0), built(1.6, 20));
@@ -1034,7 +1033,7 @@ mod tests {
         // a neck five cells thick is no thread: the lump is part of the thing
         assert!(reach(&built(5.0, 20)) >= 58);
         // and a thing thin all along is not cut off from itself: the bowl and the plate, each one cell thick as built, both stay
-        let sheets = |loose| stood(made::thin(0.3), 58.5, Import { loose, ..Import::default() }, None).built(80, 0.0, Threads::forced(3));
+        let sheets = |loose| stood(made::thin(0.3), 58.5, Import { loose, ..Import::default() }, None).built(80, Threads::forced(3));
         // (but for crumbs at their edges, which are loose and small)
         let (all, kept) = (sheets(0), sheets(20));
         assert!(reach(&kept) == reach(&all) && kept.bricks.len() * 20 > all.bricks.len() * 19, "{} bricks {} long, and {} bricks {} long with pieces dropped", all.bricks.len(), reach(&all), kept.bricks.len(), reach(&kept));
@@ -1046,9 +1045,9 @@ mod tests {
         // (three colours asked for: the band of triangles between two colours shades from one to the other, and more would be spent on those shades)
         let ball = stood(made::painted_ball(24), 20.0, Import { colours: 3, ..Import::default() }, None);
         let palette = ball.palette();
-        let laid = ball.built(80, 0.0, Threads::forced(4));
-        assert_eq!(laid.bricks, ball.built(80, 0.0, Threads::ONE).bricks);
-        assert_eq!(laid.shades, ball.built(80, 0.0, Threads::ONE).shades);
+        let laid = ball.built(80, Threads::forced(4));
+        assert_eq!(laid.bricks, ball.built(80, Threads::ONE).bricks);
+        assert_eq!(laid.shades, ball.built(80, Threads::ONE).shades);
         assert_eq!((palette.len(), laid.shades.len()), (3, laid.bricks.len()));
         no_two_share_a_cell(&laid.bricks);
         let named = |shade: u8| { let [r, _, b] = palette[shade as usize]; if r > 150 && b > 150 { "white" } else if r > 150 { "red" } else { "blue" } };
@@ -1086,7 +1085,7 @@ mod tests {
         }
         assert!(checked > 300, "only {checked} cells were looked at");
         // the same bricks fill the same cells as with no colours, in more pieces: a box is one colour
-        let plain = stood(made::painted_ball(24), 20.0, Import { colours: 0, ..Import::default() }, None).built(80, 0.0, Threads::ONE);
+        let plain = stood(made::painted_ball(24), 20.0, Import { colours: 0, ..Import::default() }, None).built(80, Threads::ONE);
         let volume = |laid: &Laid| laid.bricks.iter().map(CellBrick::volume).sum::<f64>();
         assert!(plain.shades.is_empty() && (volume(&plain) - volume(&laid)).abs() < 1e-9 && laid.bricks.len() >= plain.bricks.len());
         // and not many more: the inside is not cut up by the colours of the skin
@@ -1099,8 +1098,8 @@ mod tests {
         let (points, triangles) = made::sphere_parts(32);
         let colours: Vec<[u8; 3]> = points.iter().enumerate().map(|(i, p)| if i % 23 == 0 || p[2] > 0.3 { [200, 30, 30] } else { [240, 240, 240] }).collect();
         let ball = stood(Mesh::new(&points, &triangles, &colours).unwrap(), 20.0, Import { colours: 2, ..Import::default() }, None);
-        let (palette, laid) = (ball.palette(), ball.built(80, 0.0, Threads::forced(4)));
-        assert_eq!(laid.shades, ball.built(80, 0.0, Threads::ONE).shades);
+        let (palette, laid) = (ball.palette(), ball.built(80, Threads::forced(4)));
+        assert_eq!(laid.shades, ball.built(80, Threads::ONE).shades);
         let red = (0..2u8).find(|shade| palette[*shade as usize][1] < 100).unwrap();
         // red bricks are the cap's and next to none are below it (the cap begins 32 up, and stretched pieces take their colour at their own middle)
         let reds: Vec<&CellBrick> = laid.bricks.iter().zip(&laid.shades).filter(|(_, shade)| **shade == red).map(|(b, _)| b).collect();
@@ -1109,12 +1108,10 @@ mod tests {
     }
 
     #[test]
-    fn a_brick_priced_above_nothing_buys_fewer_bricks_for_a_looser_fit() {
+    fn what_a_mesh_build_says_is_wrong_is_what_is_wrong() {
         let ball = stood(made::lumpy(24), 24.0, Import::default(), None);
-        let (close, loose) = (ball.built(80, 0.0, Threads::forced(4)), ball.built(80, 0.5, Threads::forced(4)));
+        let loose = ball.built(80, Threads::forced(4));
         no_two_share_a_cell(&loose.bricks);
-        assert!(loose.bricks.len() < close.bricks.len() && loose.error > close.error, "{} bricks {} wrong, priced: {} and {}", close.bricks.len(), close.error, loose.bricks.len(), loose.error);
-        // and what it says is wrong is what is wrong
         let stand = ball.stand();
         let local: Vec<CellBrick> = loose.bricks.iter().map(|b| CellBrick { min: [0, 1, 2].map(|k| b.min[k] - ball.low[k]), ..*b }).collect();
         let measured = super::super::measure::measure(&|p| stand.distance(p), stand.cells().map(|v| v as usize), &local, Threads::forced(4));
@@ -1124,7 +1121,7 @@ mod tests {
     #[test]
     fn a_roof_at_one_in_two_is_long_ramps_lying_in_it() {
         let house = stood(made::house(), 28.0, Import::default(), None);
-        let laid = house.built(80, 0.0, Threads::forced(4));
+        let laid = house.built(80, Threads::forced(4));
         no_two_share_a_cell(&laid.bricks);
         let measured = house.measured(&laid, Threads::forced(4));
         // a house of flat faces on the lattice is built exactly, with no step that is not its own

@@ -405,15 +405,17 @@ fn the_most_cells_a_form_may_span_is_its_own_and_not_the_programs() {
     // and within a raised one. A box is laid out and not fitted cell by
     // cell, so it is quick at either.
     let block = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 125.0)], radius: 200.0, stretch: DVec3::new(1.0, 1.0, 0.625), fill: true, ..Spec::default() };
-    let refused = try_build(&block, false, Threads::available());
-    assert!(matches!(refused, Err(BuildError::TooLarge { most: USUAL_MOST_CELLS, cells }) if cells > USUAL_MOST_CELLS), "{refused:?}");
+    // (at single microbricks it is refused under the usual limit, and so is built in larger bricks; under the raised one it is not)
+    let refused = build_in(&block, 1);
+    assert!(matches!(refused, Err(BuildError::TooLarge { most: USUAL_MOST_CELLS, cells }) if cells > USUAL_MOST_CELLS), "{:?}", refused.map(|b| b.grain));
+    assert!(try_build(&block, false, Threads::available()).is_ok_and(|b| b.grain > 1));
     let raised = Spec { most_cells: 50_000_000, ..block.clone() };
-    assert!(try_build(&raised, false, Threads::available()).is_ok_and(|b| !b.bricks.is_empty()));
+    assert!(try_build(&raised, false, Threads::available()).is_ok_and(|b| !b.bricks.is_empty() && b.grain == 1));
     // and a small limit refuses what the usual one allows, saying the numbers
     let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, rise: Some(60.0), tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
     assert!(try_build(&oak, false, Threads::available()).is_ok());
-    let small = try_build(&Spec { most_cells: 20_000, ..oak.clone() }, false, Threads::available());
-    assert!(matches!(small, Err(BuildError::TooLarge { most: 20_000, .. })), "{small:?}");
+    let small = build_in(&Spec { most_cells: 20_000, ..oak.clone() }, 1);
+    assert!(matches!(small, Err(BuildError::TooLarge { most: 20_000, .. })), "{:?}", small.map(|b| b.grain));
     assert!(String::from(small.unwrap_err()).contains("the most allowed is 20,000"));
     // a plant at an automatic size goes to larger bricks under it, as it does under the usual one
     let coarser = try_build(&Spec { most_cells: 20_000, ..oak.clone() }, false, Threads::available()).unwrap();
@@ -441,8 +443,8 @@ fn a_limit_past_what_the_computer_has_is_refused_as_out_of_memory_and_does_not_s
 fn a_tree_too_large_for_single_microbricks_is_built_at_a_larger_size() {
     let oak = |height: f64| Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: height * 0.55, rise: Some(height), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, ..Default::default() }, ..Spec::default() };
     // (at single microbricks it is over the limit of cells, and is refused)
-    assert!(matches!(try_build(&Spec { ..oak(600.0) }, true, crate::par::Threads::available()), Err(BuildError::TooLarge { .. })));
-    let built = build(&Spec { ..oak(600.0) }).unwrap();
+    assert!(matches!(build_in(&oak(600.0), 1), Err(BuildError::TooLarge { .. })));
+    let built = build(&oak(600.0)).unwrap();
     let top = built.bricks.iter().map(|b| (b.min[2] + b.ext[2]) * built.grain).max().unwrap();
     assert!(built.grain > 1 && top > 400, "grain {}, {top} tall", built.grain);
 }
@@ -987,10 +989,13 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
     // vase with a neck and a flared mouth. The crest of each lip, where
     // the outer face and the hollow's wall end on one circle, was a ring
     // of whole cubes until the two shared an outline there (9.5% and
-    // 6.0% stepped).
+    // 6.0% stepped). The vase's bound was 5% while a brick had a price of a
+    // quarter of a cell; at the closest fit a few steps that fit closer
+    // than a slope are kept, and it is 5.3%, still clear of the crest of
+    // cubes.
     let (_, bowl) = stepped(&Spec { points: vec![at(0.0, 0.0, 4.0), at(14.0, 0.0, 6.0), at(22.0, 0.0, 14.0), at(21.0, 0.0, 22.0), at(26.0, 0.0, 25.0)], thick: 3.0, ..bell.clone() });
     let (_, vase) = stepped(&Spec { points: vec![at(0.0, 0.0, 3.0), at(9.0, 0.0, 3.0), at(17.0, 0.0, 18.0), at(8.0, 0.0, 30.0), at(6.0, 0.0, 35.0), at(13.0, 0.0, 42.0)], thick: 3.0, ..bell });
-    assert!(bowl < 0.085 && vase < 0.05, "bowl {bowl}, vase {vase}");
+    assert!(bowl < 0.085 && vase < 0.056, "bowl {bowl}, vase {vase}");
 }
 
 /// A spline through points at different heights that also wander from

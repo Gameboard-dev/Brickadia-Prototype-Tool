@@ -483,7 +483,7 @@ impl Walls {
     /// pattern to draw, and each of those gives its results in the order
     /// one thread would (see [`crate::par`]).
     pub fn built(&self, mosaic: Option<&Mosaic>, max_ext: i32, most_cells: i64, threads: Threads) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
-        let opts = Opts { brick_cost: 0.0, max_ext, threads };
+        let opts = Opts { max_ext, threads };
         // (the bricks, their colour numbers, and the volumes of the maze and of where they disagree)
         let mut out: (Vec<CellBrick>, Vec<u8>, f64, f64) = (Vec::new(), Vec::new(), 0.0, 0.0);
         let top = self.low + self.floor;

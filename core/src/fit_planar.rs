@@ -33,10 +33,9 @@ use std::collections::{HashMap, HashSet};
 const K: usize = 8;
 const FULL: u64 = u64::MAX;
 
-/// What a corner of the outline costs, in cells squared, before any
-/// `brick_cost`. A step is two corners where a slope is one, so even with no
-/// brick cost a slope is preferred unless the step is the closer fit by more
-/// than this. It is small: a tenth of a cell is about the least disagreement
+/// What a corner of the outline costs, in cells squared. A step is two
+/// corners where a slope is one, so a slope is preferred unless the step is
+/// the closer fit by more than this. It is small: a tenth of a cell is about the least disagreement
 /// that can be seen at all.
 const CORNER: f64 = 0.1;
 
@@ -66,15 +65,9 @@ impl Piece {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Opts {
-    /// What one more corner of the outline (and so, nearly, one more brick)
-    /// costs, in cells squared of disagreement. 0 follows the solid as
-    /// closely as a continuous outline can; higher values give fewer, longer
-    /// pieces.
-    ///
-    /// A fixed tolerance on distance would also thin the pieces out, but it
-    /// cannot tell a corner that fixes a lot from one that fixes a sliver; a
-    /// price can.
-    pub brick_cost: f64,
+    // (no price on a brick: the outline follows the solid as closely as a
+    // continuous outline can, whatever it costs in bricks; the user's rule,
+    // fidelity first, at `spec`'s "Every form is fitted as closely")
     /// longest brick edge, in cells
     pub max_ext: i32,
     /// How many threads the solid may be sampled on (see `CORNERS_A_THREAD`).
@@ -86,7 +79,6 @@ pub struct Opts {
 impl Default for Opts {
     fn default() -> Self {
         Opts {
-            brick_cost: 0.0,
             max_ext: 80,
             threads: Threads::ONE,
         }
@@ -367,7 +359,7 @@ pub fn fit_planar_towards(
                 - solid_sat[x + y * vw];
         }
     }
-    let corner_cost = ((opts.brick_cost.max(0.0) + CORNER) * (K * K) as f64).round() as i64;
+    let corner_cost = (CORNER * (K * K) as f64).round() as i64;
     let reach = narrower.map_or(0, |w| w.1);
     let far_corner =
         narrower.map(|(f, _)| move |x: i32, y: i32| f((min[0] + x) as f64, (min[1] + y) as f64));

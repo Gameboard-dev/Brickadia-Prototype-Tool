@@ -305,7 +305,7 @@ impl Slab {
                 (boxes([lo[0], lo[1], self.z0], [hi[0], hi[1], self.z1], lay.max_ext), volume, 0.0)
             }
             Shape::Prism { plan } => {
-                let opts = fit_planar::Opts { brick_cost: 0.0, max_ext: lay.max_ext, threads: lay.threads };
+                let opts = fit_planar::Opts { max_ext: lay.max_ext, threads: lay.threads };
                 let fit = fit_planar(&|x, y| plan(DVec2::new(x, y)), self.lo, self.hi, &opts);
                 let mut bricks = Vec::new();
                 for piece in &fit.pieces {
