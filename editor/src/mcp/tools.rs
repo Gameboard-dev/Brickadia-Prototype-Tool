@@ -670,50 +670,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             return Ok(format!("{said}. {}", workspace(state)));
         }
         "randomize_lawn" => {
-            let at = index(&forms)?;
-            let lawn = &forms[at].0;
-            if lawn.form != brickloft_core::spec::Form::Landscape {
-                return Err("that form is not a landscape: Randomize makes a landscape of a lawn (form `landscape`)".into());
-            }
-            // (each from the lawn's own settings, where the last press left them, if not given)
-            let seed = match arguments.get("seed") {
-                None | Some(Value::Null) => lawn.grass.landscape + 1,
-                Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
-            };
-            // (one density given is every group's, as a lawn saved with one has it: see `land::Density`)
-            let given = match arguments.get("foliage") {
-                None | Some(Value::Null) => None,
-                Some(given) => Some(given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?),
-            };
-            let density = given.unwrap_or(lawn.grass.foliage as i64);
-            let facing = match arguments.get("facing") {
-                None | Some(Value::Null) => None,
-                Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
-            };
-            if at > 0 {
-                state.activate(at - 1);
-            }
-            if let Some(facing) = facing {
-                state.spec.grass.facing = facing;
-            }
-            if let Some(all) = given {
-                let g = &mut state.spec.grass;
-                (g.bushes, g.flowers, g.fungi) = (all as i32, all as i32, all as i32);
-            }
-            let made = state.randomize_lawn(seed, density as i32)?;
-            // The answer comes as soon as the plants are set down, and their
-            // bricks are built behind the window as the panel's Randomize
-            // builds them. Built here first, the plants of a large lawn held
-            // the frame loop for a minute or more, and the call's asker gave
-            // up waiting after 30 seconds (2026-11-21).
-            state.build_owed();
-            state.scene += 1;
-            state.refresh(now_ms);
-            let names = brickloft_core::tree::KINDS;
-            let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
-            let mut told = workspace(state);
-            told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced, "plants_still_building": state.owed() });
-            return Ok(told.to_string());
+            let (seed, density) = randomize_asked(state, arguments)?;
+            let made = state.randomize_lawn(seed, density);
+            return randomized(state, made, now_ms);
         }
         "clear_plants" => {
             let at = index(&forms)?;
@@ -837,4 +796,66 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
         }
     }
     Ok(workspace(state).to_string())
+}
+
+/// What `randomize_lawn` asks for, with the lawn made the form being
+/// edited and given the facing and densities asked: the seed and the
+/// density, or why it cannot be. Refused while a Randomize is composed
+/// behind the window, whose lawn this would change under it.
+pub(super) fn randomize_asked(state: &mut State, arguments: &Value) -> Result<(u64, i32), String> {
+    if state.composing() {
+        return Err("A Randomize is under way already: its call is answered when the landscape is made (get_jobs shows how far it has got), and randomize_lawn can be called again then".into());
+    }
+    let forms = state.forms();
+    let at = arguments.get("index").and_then(Value::as_u64).ok_or("index is the form's place in the list get_workspace gives")? as usize;
+    let lawn = &forms.get(at).ok_or(format!("there is no form {at}: the workspace has {}", forms.len()))?.0;
+    if lawn.form != brickloft_core::spec::Form::Landscape {
+        return Err("that form is not a landscape: Randomize makes a landscape of a lawn (form `landscape`)".into());
+    }
+    // (each from the lawn's own settings, where the last press left them, if not given)
+    let seed = match arguments.get("seed") {
+        None | Some(Value::Null) => lawn.grass.landscape + 1,
+        Some(given) => given.as_u64().ok_or("seed is a whole number, not negative")?,
+    };
+    // (one density given is every group's, as a lawn saved with one has it: see `land::Density`)
+    let given = match arguments.get("foliage") {
+        None | Some(Value::Null) => None,
+        Some(given) => Some(given.as_i64().filter(|d| (0..=100).contains(d)).ok_or("foliage is a whole number from 0, for no plants, to 100")?),
+    };
+    let density = given.unwrap_or(lawn.grass.foliage as i64);
+    let facing = match arguments.get("facing") {
+        None | Some(Value::Null) => None,
+        Some(given) => Some(given.as_i64().filter(|d| (0..360).contains(d)).ok_or("facing is a whole number of degrees from 0 to 359")? as i32),
+    };
+    if at > 0 {
+        state.activate(at - 1);
+    }
+    if let Some(facing) = facing {
+        state.spec.grass.facing = facing;
+    }
+    if let Some(all) = given {
+        let g = &mut state.spec.grass;
+        (g.bushes, g.flowers, g.fungi) = (all as i32, all as i32, all as i32);
+    }
+    Ok((seed, density as i32))
+}
+
+/// `randomize_lawn`'s answer, once the Randomize is `made` (here, or
+/// behind the window: see `Server::serve`): the workspace, with what the
+/// landscape is.
+pub(super) fn randomized(state: &mut State, made: Result<crate::state::Made, String>, now_ms: impl Fn() -> f64 + Copy) -> Result<String, String> {
+    let made = made?;
+    // The answer comes as soon as the plants are set down, and their
+    // bricks are built behind the window as the panel's Randomize
+    // builds them. Built here first, the plants of a large lawn held
+    // the frame loop for a minute or more, and the call's asker gave
+    // up waiting after 30 seconds (2026-11-21).
+    state.build_owed();
+    state.scene += 1;
+    state.refresh(now_ms);
+    let names = brickloft_core::tree::KINDS;
+    let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
+    let mut told = workspace(state);
+    told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced, "plants_still_building": state.owed() });
+    Ok(told.to_string())
 }

@@ -2652,10 +2652,37 @@ bricks in the end:
 | Randomize's own frame | 3,304 ms | 3,140 ms (not yet moved) |
 | finished picture after the call | 19.8 s | 17.0 s |
 
+#### Randomize off the window's thread (waves40)
+
+Randomize's own frame was the lawn composed (`land::compose`), built
+again and planted (`land::planted`) on the window's thread: 3.1 to 3.7 s
+of its processor time on the 1000 by 800 lawn. That work is now one pure
+function of the lawn's settings (`state/randomize.rs`, `compose`), which
+the panel's press and MCP's `randomize_lawn` run on a thread of their own
+with a bar; the window draws the old lawn meanwhile and puts the
+landscape in place when it is done, if the lawn has not changed since
+(`poll_randomize`, `finish_randomize`). The lawn is built with its new
+foliage and number, which change none of its bricks, so the next frame
+does not build it again for them, as it did. The landscape is the one a
+Randomize here and now makes (`randomize_behind_the_window_is_what_randomize_here_makes`).
+The window's share of a press on the test lawn is a few milliseconds of
+its thread (`randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window`,
+in processor time).
+
+Measured with `fill.py` (brickloft-notes/waves40, run r2, load median
+47%): the call's frame 25 ms of the window thread's processor time, where
+it was 3,140 ms (run f1, the same day). The frame that puts the landscape
+in place is still 793 ms (632 of them in the build stage, which is where
+`poll_randomize` runs), and the frame that answers the call 125 ms: what
+in `finish_randomize` costs that on a lawn of 1.4 million bricks is not
+yet found ([Still slow](#still-slow)). Median frame 7.6 ms, finished
+picture 15.4 to 16.4 s after the call, the same 4,699,964 bricks.
+
 ## Still slow
 
-Randomize's own frame on a lawn 1000 by 800 is 3 to 4.8 s, the lawn
-composed and built again on the window's thread.
+Randomize on a lawn 1000 by 800: the frame that puts the composed
+landscape in place takes about 0.8 s of the window's thread
+([Randomize off the window's thread](#randomize-off-the-windows-thread-waves40)).
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

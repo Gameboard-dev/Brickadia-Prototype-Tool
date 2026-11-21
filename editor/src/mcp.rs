@@ -159,6 +159,11 @@ pub struct Server {
     /// and the asker, answered once the last has been given.
     pointing: std::collections::VecDeque<Pointing>,
     pointed: Option<Sender<Answered>>,
+    /// Who asked for the Randomize being composed behind the window
+    /// (`randomize_lawn`), answered once it is made (see
+    /// `State::begin_randomize`): composed in the call, a lawn 1000 by 800
+    /// held the frame loop for 3 to 4.6 s, the window still.
+    randomizing: Option<Sender<Answered>>,
     /// where the mouse was last put by `pointer`, in the window's pixels from its top left, and the button it holds down
     pointer_at: [f32; 2],
     pointer_held: Option<three_d::MouseButton>,
@@ -265,7 +270,7 @@ impl Server {
                 }
             }
         });
-        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, building: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began, board }, port))
+        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, building: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, randomizing: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began, board }, port))
     }
 
     /// Whether the editor is to close now: `quit` has been called, and its
@@ -294,6 +299,15 @@ impl Server {
             }
         };
         post(&self.board, state.jobs());
+        // (a Randomize made since the last frame answered: see `State::poll_randomize`)
+        if let Some(asker) = self.randomizing.take() {
+            match state.randomize_done.take() {
+                Some(made) => {
+                    let _ = asker.send(tools::randomized(state, made, now_ms).map(Answer::Text));
+                }
+                None => self.randomizing = Some(asker),
+            }
+        }
         while let Ok(call) = self.calls.try_recv() {
             if self.quitting.is_some() {
                 let _ = call.answer.send(Err("the editor is closing".into()));
@@ -323,6 +337,14 @@ impl Server {
                         }
                         self.pointing.extend(steps);
                         self.pointed = Some(call.answer);
+                    }
+                }
+            } else if call.name == "randomize_lawn" {
+                // (composed behind the window, and answered when it is made; refused while another is: see `tools::randomize_asked`)
+                match tools::randomize_asked(state, &call.arguments).and_then(|(seed, density)| state.begin_randomize(seed, density, true)) {
+                    Ok(()) => self.randomizing = Some(call.answer),
+                    Err(why) => {
+                        let _ = call.answer.send(Err(why));
                     }
                 }
             } else if call.name == "take_screenshot" {

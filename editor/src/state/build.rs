@@ -67,10 +67,7 @@ impl State {
                 // still at it: nothing new, though a change of blend is still to be drawn
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.behind = Some(behind);
-                    if self.blend_shown != (self.spec.blend, self.spec.carve) {
-                        self.blend_shown = (self.spec.blend, self.spec.carve);
-                        self.scene += 1;
-                    }
+                    self.show_blend();
                     return false;
                 }
                 // (a build that came to grief says nothing: the form is built again below)
@@ -87,10 +84,7 @@ impl State {
         if now.form == Form::Imported && self.build_ms < SLOW_BUILD_MS {
             return self.refresh(now_ms) || taken;
         }
-        if self.blend_shown != (self.spec.blend, self.spec.carve) {
-            self.blend_shown = (self.spec.blend, self.spec.carve);
-            self.scene += 1;
-        }
+        self.show_blend();
         let quick = self.build_ms < SLOW_BUILD_MS;
         let (answer, progress) = build_elsewhere(now.clone(), !self.busy);
         let behind = Behind { of: now, started: now_ms(), loaded: self.loaded, answer, progress, began_ms: crate::now_ms() };
@@ -182,6 +176,10 @@ impl State {
         if let Some(behind) = &self.behind {
             jobs.push(Job { name: format!("Building {}", named(&behind.of)), began_ms: behind.began_ms, progress: behind.progress.clone(), cancel: Some(Cancel::Build) });
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(composing) = &self.composing {
+            jobs.push(Job { name: "Composing the landscape".into(), began_ms: composing.began_ms, progress: composing.progress.clone(), cancel: Some(Cancel::Plants) });
+        }
         if let Some(planting) = &self.planting {
             let left = self.owed();
             let plants = self.others.iter().filter(|item| item.owed).all(|item| item.spec.form == Form::Tree);
@@ -246,6 +244,11 @@ impl State {
                 Ok(format!("Stopped building {}, and put it back as it was", named(&behind.of)))
             }
             Cancel::Plants => {
+                // (one still being composed: nothing of it is in the workspace yet)
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(said) = self.stop_composing() {
+                    return Ok(said);
+                }
                 let after = self.randomized.take().ok_or("no Randomize is being built")?;
                 if !self.is_as(&after) {
                     return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
@@ -494,13 +497,7 @@ impl State {
     /// [`State::refresh`], less the settling of joined forms.
     pub(super) fn rebuild(&mut self, now_ms: impl Fn() -> f64) -> bool {
         self.settle_orders();
-        // A change of blend changes no brick of the form itself, so nothing
-        // is built for it, but the join is other bricks and the view must
-        // draw them.
-        if self.blend_shown != (self.spec.blend, self.spec.carve) {
-            self.blend_shown = (self.spec.blend, self.spec.carve);
-            self.scene += 1;
-        }
+        self.show_blend();
         // (the angle of its grid changes nothing about how a form is fitted, nor does what it is joined to)
         let spec = fitted(self.most_cells, &self.full_spec());
         // Built while something was being dragged, a form is left unmeasured
@@ -513,6 +510,13 @@ impl State {
         let start = now_ms();
         // (a mesh by way of the one place that remembers the last one built: see `import::built`)
         let result = if spec.form == Form::Imported { crate::import::try_built(&spec) } else { brickloft_core::spec::try_build(&spec, !self.busy, brickloft_core::par::Threads::available()) };
+        self.put_built(spec, result, now_ms() - start);
+        true
+    }
+
+    /// Put a build of the form being edited from `spec` in place: its
+    /// bricks, or why there are none, and that it took `ms`.
+    pub(super) fn put_built(&mut self, spec: Spec, result: Result<Built, BuildError>, ms: f64) {
         match result {
             Ok(built) => {
                 // worked out once per build, not once per frame
@@ -524,9 +528,18 @@ impl State {
             // keep showing the last good build under the message
             Err(e) => self.fail(e),
         }
-        self.build_ms = now_ms() - start;
+        self.build_ms = ms;
         self.built_from = Some(spec);
         self.note_shown();
-        true
+    }
+
+    /// A change of blend changes no brick of the form itself, so nothing
+    /// is built for it, but the join is other bricks and the view must
+    /// draw them.
+    pub(super) fn show_blend(&mut self) {
+        if self.blend_shown != (self.spec.blend, self.spec.carve) {
+            self.blend_shown = (self.spec.blend, self.spec.carve);
+            self.scene += 1;
+        }
     }
 }

@@ -211,7 +211,16 @@ is put together, so a plant built may be `still_building` for a second
 or two more; the last are given at once. `get_jobs` lists them as `Building
 the plants`, and `cancel_job` with `plants` takes the Randomize back.
 `take_screenshot` waits for them, for up to 20 seconds, so that the picture
-is of the landscape with its plants. On a lawn 1000 by 800 with every
+is of the landscape with its plants.
+
+The lawn itself is composed, built and planted on a thread of its own,
+as the panel's Randomize does it, and the frame loop goes on meanwhile
+(`get_jobs` lists `Composing the landscape`, which `cancel_job` with
+`plants` stops); the call is answered once the landscape is made, with
+the same answer as before. Another `randomize_lawn` while one is composed
+is refused at once. A lawn changed meanwhile by another call keeps the
+change, and the Randomize answers that it was not made. Composed in the
+call, a lawn 1000 by 800 held the frame loop for 3 to 4.6 s. On a lawn 1000 by 800 with every
 slider at 100 (3.3 million plant bricks) the picture is finished, the
 last join come, 11 to 13 seconds after the Randomize on a desktop with
 16 threads; on a usual lawn, a second or two.

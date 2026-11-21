@@ -86,3 +86,8 @@ clipboard-win = "5"
 wasm-bindgen = "=0.2.129"
 web-sys = { version = "0.3", features = ["Window", "Navigator", "Clipboard", "Storage"] }
 js-sys = "0.3"
+
+# The timing tests hold processor time to their bounds, as core's do
+# (`brickloft_core::par::meter`): load does not lengthen it.
+[dev-dependencies]
+brickloft-core = { path = "../core", features = ["meter"] }

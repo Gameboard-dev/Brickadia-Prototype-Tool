@@ -23,6 +23,7 @@ mod imported;
 mod joins;
 mod landscape;
 mod plant;
+mod randomize;
 mod search;
 mod menu;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -521,6 +522,14 @@ pub struct Made {
     pub replaced: usize,
 }
 
+impl Made {
+    /// What the panel says of it, the lawn's fall `facing` that many degrees.
+    pub fn told(&self, facing: i32) -> String {
+        let fall = self.fall.map_or("no room for a waterfall".to_string(), |tall| format!("a waterfall {tall} high, facing {facing} degrees"));
+        format!("Landscape {}: {} ponds, {fall}, {} plants", self.seed, self.ponds, self.plants.len())
+    }
+}
+
 /// A build that took longer than this, in milliseconds, has the next one of
 /// its form made on another thread (see [`State::refresh_behind`]): three
 /// frames or so, past which a wait shows as a stutter.
@@ -828,6 +837,12 @@ pub struct State {
     /// they are being built: Cancel takes the Randomize back if nothing
     /// has changed since (see [`State::cancel`]).
     randomized: Option<Snapshot>,
+    /// a Randomize composed behind the window (see [`State::begin_randomize`])
+    #[cfg(not(target_arch = "wasm32"))]
+    composing: Option<randomize::Composing>,
+    /// What the last Randomize MCP asked for made, or why it made nothing,
+    /// for MCP to answer with once it is done (see `mcp::Server`).
+    pub randomize_done: Option<Result<Made, String>>,
     /// The form being edited as the bricks on screen show it: what it
     /// was, how it was coloured and where it stood when they were built.
     /// Cancelling a build puts it back to this (see [`State::cancel`]).
@@ -1231,6 +1246,9 @@ impl State {
             owed: None,
             planting: None,
             randomized: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            composing: None,
+            randomize_done: None,
             shown: None,
             #[cfg(not(target_arch = "wasm32"))]
             opening: None,

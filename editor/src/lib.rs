@@ -727,6 +727,9 @@ pub fn run_form(launch: launch::Launch) {
         // (an arch on legs among the others, whose ground has moved since it was built, is built again: see `State::settle_legs`)
         state.settle_legs();
         let rebuilt = state.build_owed() || rebuilt;
+        // (a Randomize composed behind the window is made the landscape once it is done: see `State::begin_randomize`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_randomize() || rebuilt;
         // (a mesh file read behind the window is made a form once it has been: see `State::drop_mesh`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_opening() || rebuilt;
@@ -1188,7 +1191,8 @@ pub fn run_form(launch: launch::Launch) {
         // (a picture waits for the forms still being built behind the window, for a while: see `mcp::PICTURE_PATIENCE`)
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut() {
-            server.building = state.owed();
+            // (a lawn being composed by Randomize among them, which it is made a landscape of)
+            server.building = state.owed() + state.composing() as usize;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty() && visible.idle()) {
