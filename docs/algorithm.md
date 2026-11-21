@@ -7313,12 +7313,23 @@ Two things follow from a ramp being several ramps' worth:
   joined ramps finds otherwise, cell by cell over the ramps the join made
   (`report::rejoined`), so the figures are still those of its bricks:
   the bell's error moved by 1.75 cells cubed of 938.9, the solid the same.
+  A patterned form's figures are those of its plain copy (section 7.9),
+  which is joined beside it and moved the same way, so a pattern still
+  measures as the plain form does.
 - A blend or stripes colour a sloped brick where its middle is. A joined
   ramp keeps where its ramps met (`Built::seams`), and the paint cuts it
   there again wherever its ramps would not all have been its one colour
   (`Paint::run_on` in `editor/src/paint.rs`), so no ramp runs on across
   a change of colour and every colour is what it was (the user,
-  2026-11-21). The build is not made again when the paint changes.
+  2026-11-21). The build is not made again when the paint changes. A
+  seam is a place along the ramp's first axis across, and a turn may make
+  that its second, so a turned build carries each seam as the point of
+  the slope there, turned (`fit_volume::slope_point`, `spec::try_build`).
+- A piece of furniture names the bricks that carry a light by their
+  place in its model's list (`furniture::Model::lamps`). The join makes
+  each brick a union of whole laid bricks in another order, so the lamps
+  are found by place: a light is a lamp whose box holds a lamp of the
+  model where the build put it (`spec::placed`, `editor/src/brz.rs`).
 
 ### Brick size
 

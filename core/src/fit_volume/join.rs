@@ -104,11 +104,10 @@ const RUN_ON: bool = true;
 /// each, or none at all) into bricks of up to `longest` cells: runs end to
 /// end along an axis ([`join_runs`]), and, with [`RUN_ON`], [`join_all`].
 /// `seams` is made each place along a slope where ramps that run on were
-/// joined ([`Seams`]); none are unless `run_on`. Returns how many bricks
-/// fewer there are.
-pub(crate) fn join_alike(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, run_on: bool, seams: &mut Vec<(u32, i32)>) -> usize {
+/// joined ([`Seams`]). Returns how many bricks fewer there are.
+pub(crate) fn join_alike(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, seams: &mut Vec<(u32, i32)>) -> usize {
     seams.clear();
-    if RUN_ON && run_on {
+    if RUN_ON {
         return join_all(bricks, shades, longest, seams);
     }
     join_runs(bricks, shades, longest, None, None)
@@ -370,17 +369,34 @@ pub fn slope(b: &CellBrick) -> Option<(usize, [i32; 2], [i32; 2])> {
 pub fn ramp_between(b: &CellBrick, x0: i32, x1: i32) -> Option<CellBrick> {
     let (axis, from, to) = slope(b)?;
     let (u, v) = [(1, 2), (0, 2), (0, 1)][axis];
-    // (the slope is at `y` across `v` where it is at `x` along `u`: from `from` to `to` in proportion)
-    let across = |x: i32| {
-        let (run, rise) = ((to[0] - from[0]) as i64, (to[1] - from[1]) as i64);
-        let y = from[1] as i64 * run + (x - from[0]) as i64 * rise;
-        (y % run == 0).then(|| (y / run) as i32)
-    };
-    let (y0, y1) = (across(x0)?, across(x1)?);
+    let (y0, y1) = (across(from, to, x0)?, across(from, to, x1)?);
     let mut piece = *b;
     (piece.min[u], piece.ext[u]) = (x0.min(x1), (x1 - x0).abs());
     (piece.min[v], piece.ext[v]) = (y0.min(y1), (y1 - y0).abs());
     Some(piece)
+}
+
+/// Where a slope from `from` to `to` (as [`slope`] gives them) is across
+/// `v` where it is at `x` along `u`, in proportion; `None` if not at a
+/// whole cell.
+fn across(from: [i32; 2], to: [i32; 2], x: i32) -> Option<i32> {
+    let (run, rise) = ((to[0] - from[0]) as i64, (to[1] - from[1]) as i64);
+    let y = from[1] as i64 * run + (x - from[0]) as i64 * rise;
+    (y % run == 0).then(|| (y / run) as i32)
+}
+
+/// The point of ramp `b`'s slope where it is at `x` along `u`, on the low
+/// face of its box across the prism axis; `None` if `b` is not a plain
+/// ramp or the slope is not at a whole cell there. A seam ([`Seams`]) is
+/// a place along `u`, and a turn of the ramp may make its `u` the turned
+/// ramp's `v`: so a turned build carries each seam over as this point,
+/// turned, and reads the turned ramp's `u` of it (`spec::try_build`).
+pub fn slope_point(b: &CellBrick, x: i32) -> Option<[i32; 3]> {
+    let (axis, from, to) = slope(b)?;
+    let (u, v) = [(1, 2), (0, 2), (0, 1)][axis];
+    let mut p = b.min;
+    (p[u], p[v]) = (x, across(from, to, x)?);
+    Some(p)
 }
 
 /// Ramp `b` cut where the slope is at each of `at` (places along its
@@ -837,12 +853,12 @@ mod tests {
         let mut shades = vec![0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 3];
         let was = digest(&bricks, &shades);
         // (the slab's four boxes are one and the three ramps along x are one: five fewer)
-        assert_eq!(join_alike(&mut bricks, &mut shades, 4000, true, &mut Vec::new()), 5);
+        assert_eq!(join_alike(&mut bricks, &mut shades, 4000, &mut Vec::new()), 5);
         assert_eq!(digest(&bricks, &shades), was);
         assert!(bricks.contains(&brick(CUBE, [0, 0, 0], [5, 2, 1])) && bricks.contains(&brick(ramp, [0, 0, 5], [4, 1, 1])), "{bricks:?}");
         // and no longer than allowed
         let mut row: Vec<CellBrick> = (0..10).map(|x| brick(CUBE, [x, 0, 0], [1; 3])).collect();
-        join_alike(&mut row, &mut Vec::new(), 4, true, &mut Vec::new());
+        join_alike(&mut row, &mut Vec::new(), 4, &mut Vec::new());
         assert_eq!(row.iter().map(|b| b.ext[0]).collect::<Vec<_>>(), [4, 4, 2]);
     }
 
