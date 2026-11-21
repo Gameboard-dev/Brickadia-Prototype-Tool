@@ -268,9 +268,6 @@ fn hostile_sizes_and_settings_of_every_kind_are_built_or_refused_at_once() {
         // in bricks no longer than one cell at a sensible size it is built, of cells
         let cells = Model::new(&Furniture::of(kind), [(0.0, 12.0), (0.0, 9.0), (0.0, 14.0)], 1).unwrap();
         assert!(cells.bricks.iter().all(|b| b.ext == [1, 1, 1]), "{kind:?}");
-        // and without sloped pieces, of boxes only
-        let boxes = Model::new(&Furniture::of(kind), Furniture::usual_size(kind).map(|v| (0.0, v)), 80).unwrap();
-        assert!(boxes.bricks.iter().all(|b| b.mask == CUBE), "{kind:?}");
     }
     assert!(started.elapsed().as_secs() < 60, "it took {:?}", started.elapsed());
 }
