@@ -2070,6 +2070,17 @@ window instead (since then, both build them behind the window, many at once: see
 [the plants built many at once](#the-plants-built-many-at-once)). `get_workspace` with 958 forms took 11 s, a cost of the
 workspace's size and not of planting.
 
+That 11 s was a plant set down without bricks built again to say why it
+had none, which `get_workspace` no longer does for a plant still
+building. With 1001 forms it now takes about 0.1 s
+(`get_workspace_with_a_thousand_forms_answers_quickly`, which holds it
+under a second): copying the forms 0.3 ms, writing each one's settings
+14 ms, building the answer, 1.4 MB of JSON, 60 ms, and writing it out
+10 ms. A frame asks whether the workspace changed (`record`, and `jobs`
+while plants are built), and it copied every form's settings to compare
+them: 0.56 ms a frame at 1001 forms. It now compares them where they
+are (`State::is_as`), 0.09 ms.
+
 ### The plants built many at once
 
 Measured on 2026-11-21 on the same desktop (16 threads, release), by

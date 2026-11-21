@@ -187,7 +187,7 @@ impl State {
             let plants = self.others.iter().filter(|item| item.owed).all(|item| item.spec.form == Form::Tree);
             let name = format!("Building the {} ({} of {})", if plants { "plants" } else { "forms" }, (planting.total.saturating_sub(left) + 1).min(planting.total), planting.total);
             // (Cancel takes the Randomize back, which only the workspace as it left it can be)
-            let cancel = self.randomized.as_ref().filter(|after| **after == self.snapshot()).map(|_| Cancel::Plants);
+            let cancel = self.randomized.as_ref().filter(|after| self.is_as(after)).map(|_| Cancel::Plants);
             jobs.push(Job { name, began_ms: planting.began_ms, progress: planting.progress.clone(), cancel });
         }
         if let Some(search) = &self.search {
@@ -247,7 +247,7 @@ impl State {
             }
             Cancel::Plants => {
                 let after = self.randomized.take().ok_or("no Randomize is being built")?;
-                if after != self.snapshot() {
+                if !self.is_as(&after) {
                     return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
                 }
                 if let Some(owed) = self.owed.take() {

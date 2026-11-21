@@ -46,6 +46,19 @@ impl State {
         self.restore(forms);
     }
 
+    /// Whether the workspace is as `snapshot` holds it: `snapshot() ==
+    /// *snapshot`, without copying every form's settings to find out.
+    /// `record` asks it every frame and `jobs` every frame plants are
+    /// built, and the copy grows with the workspace.
+    pub(super) fn is_as(&self, snapshot: &Snapshot) -> bool {
+        let Some((first, rest)) = snapshot.split_first() else { return false };
+        rest.len() == self.others.len()
+            && self.others.iter().zip(rest).all(|(item, (spec, paint, place))| item.place == *place && item.paint == *paint && item.spec == *spec)
+            && first.2 == self.place
+            && first.1 == self.paint
+            && first.0 == self.full_spec()
+    }
+
     pub(super) fn snapshot(&self) -> Snapshot {
         std::iter::once((self.full_spec(), self.paint.clone(), self.place)).chain(self.others.iter().map(|i| (i.spec.clone(), i.paint.clone(), i.place))).collect()
     }
@@ -54,10 +67,12 @@ impl State {
     /// step that can be undone. Called once a frame while nothing is being
     /// dragged, so that a whole drag is one step and not one per pixel.
     pub fn record(&mut self) {
-        let now = self.snapshot();
-        if now == self.noted {
+        // (asked without a copy first: this is every frame, and a copy of a
+        // landscape's thousand plants' settings was most of a frame's input)
+        if self.is_as(&self.noted) {
             return;
         }
+        let now = self.snapshot();
         // Choosing another form to edit only reorders the workspace: that is
         // not a change to undo.
         let same_forms = now.len() == self.noted.len() && now.iter().all(|f| self.noted.contains(f)) && self.noted.iter().all(|f| now.contains(f));

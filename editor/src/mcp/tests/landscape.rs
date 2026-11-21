@@ -188,56 +188,75 @@ fn a_landscape_held_to_the_ceiling_says_what_it_left_out() {
     }
 }
 
-/// Not a test: `get_workspace` on a large landscape's workspace, about a
-/// thousand forms (`docs/performance.md`, "Randomize on a large lawn"),
-/// and what each part of it costs.
+/// `get_workspace` with a thousand forms, about what Randomize sets on a
+/// lawn 1000 by 800 (`docs/performance.md`, "Randomize on a large lawn"),
+/// answers in well under a second, and asking every frame whether the
+/// workspace changed (`record`) costs a fraction of a millisecond.
+///
+/// The thousand are a small lawn's plants, built, copied over and over,
+/// a fifth of them still building: building a large lawn's own would take
+/// the other tests' cores for seconds. Measured 2026-11-21: 95 ms for
+/// 819 plants (a 1.4 MB answer, most of it the settings of each form and
+/// the JSON itself), and `record` 0.1 ms with nothing changed. The bounds
+/// are 10 and 20 times those, on the clock, so a machine busy with the
+/// other tests does not fail it: they are for what it was before, 11 s
+/// (an owed plant built again to say why it had no bricks), and a copy
+/// of every form's settings each frame.
 #[test]
-#[ignore]
-fn timing_get_workspace_with_a_thousand_forms() {
+fn get_workspace_with_a_thousand_forms_answers_quickly() {
     use std::time::Instant;
-    let size: f64 = std::env::var("BRICKLOFT_LAWN").ok().and_then(|s| s.parse().ok()).unwrap_or(500.0);
-    let (x, y) = (size, size * 0.8);
-    let corners = json!([[-x, -y, 0.5], [x, -y, 0.5], [x, y, 0.5], [-x, y, 0.5]]);
+    let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
     let mut state = State::new();
-    state.most_plant_bricks = (crate::memory::HARD_MOST, "the hard maximum".into());
     apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
-    state.set_climate(brickloft_core::grass::land::Climate::Mediterranean);
-    let t = Instant::now();
-    apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 1, "foliage": 100 }), || 0.0).unwrap();
-    println!("randomize_lawn answered in {:?} with {} forms, {} still building", t.elapsed(), state.forms().len(), state.owed());
+    state.others.clear();
+    apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 3, "foliage": 60 }), || 0.0).unwrap();
     state.build_owed_now();
-    println!("every plant built after {:?}", t.elapsed());
-    for _ in 0..2 {
-        let t = Instant::now();
-        let told = apply(&mut state, "get_workspace", &json!({}), || 0.0).unwrap();
-        println!("get_workspace: {:?}, {} bytes", t.elapsed(), told.len());
+    let grown = state.others.len();
+    assert!(grown >= 4, "{grown} plants");
+    // (each plant again and again, a step further along each time, until there are a thousand; one in five not built yet)
+    for n in grown..1000 {
+        let of = &state.others[n % grown];
+        let owed = n % 5 == 0;
+        let item = crate::state::Item { spec: of.spec.clone(), paint: of.paint.clone(), place: [of.place[0] + 2 * n as i32, of.place[1], of.place[2]], built: if owed { Default::default() } else { of.built.clone() }, bounds: if owed { None } else { of.bounds }, picked: false, owed };
+        state.others.push(item);
     }
+    let took = (0..2).map(|_| {
+        let t = Instant::now();
+        let answer = apply(&mut state, "get_workspace", &json!({}), || 0.0).unwrap();
+        let took = t.elapsed();
+        let told: Value = serde_json::from_str(&answer).unwrap();
+        // (the frame's work is done in a call too, so those not built yet start building behind it: as many or fewer are left)
+        assert_eq!(told["forms"].as_array().unwrap().len(), 1001);
+        assert!(told["forms_still_building"].as_u64().unwrap_or(0) <= (grown..1000).filter(|n| n % 5 == 0).count() as u64, "{}", told["forms_still_building"]);
+        took
+    }).min().unwrap();
+    // where its time goes, printed for whoever runs it with --nocapture
     let t = Instant::now();
     let forms = state.forms();
-    println!("  forms(): {:?}", t.elapsed());
-    let t = Instant::now();
-    std::hint::black_box(super::tools::extents(&state));
-    println!("  extents: {:?}", t.elapsed());
+    let copied = t.elapsed();
     let t = Instant::now();
     for (spec, _, _) in &forms {
         std::hint::black_box(brickloft_core::report::spec_text(spec));
     }
-    println!("  spec_text of each: {:?}", t.elapsed());
+    let texts = t.elapsed();
     let t = Instant::now();
-    for (spec, _, _) in &forms {
-        std::hint::black_box((brickloft_core::glass::corners_used(spec), brickloft_core::glass::subject_used(spec), brickloft_core::glass::pattern_used(spec)));
+    let value = super::tools::workspace(&state);
+    let built = t.elapsed();
+    let t = Instant::now();
+    std::hint::black_box(value.to_string());
+    println!("get_workspace with 1001 forms: {took:?}; the forms copied {copied:?}, their settings written {texts:?}, the answer built {built:?} and written {:?}", t.elapsed());
+    assert!(took.as_secs_f64() < 1.0, "get_workspace with 1001 forms took {took:?}");
+    state.record();
+    let t = Instant::now();
+    for _ in 0..10 {
+        state.record();
     }
-    println!("  glass of each: {:?}", t.elapsed());
-    let t = Instant::now();
-    for (name, note) in State::NOTES {
-        let n = Instant::now();
-        std::hint::black_box(note(&state));
-        println!("  note {name}: {:?}", n.elapsed());
-    }
-    println!("  notes: {:?}", t.elapsed());
-    let t = Instant::now();
-    std::hint::black_box(super::tools::workspace(&state).to_string());
-    println!("  workspace(): {:?}", t.elapsed());
+    let still = t.elapsed() / 10;
+    // (as it was: a copy of every form, compared)
+    let (noted, t) = (state.forms(), Instant::now());
+    std::hint::black_box(state.forms() == noted);
+    println!("record with nothing changed: {still:?}, where a copy compared took {:?}", t.elapsed());
+    assert!(still.as_secs_f64() < 0.002, "record took {still:?} a frame with nothing changed");
 }
 
 /// Over MCP as in the panel: update_form giving a Randomized landscape a
