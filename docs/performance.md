@@ -311,11 +311,16 @@ under minus 0.65 holds every sample. A sample is then inside at the first
 part holding it. The answer is `eval`'s, bit for bit: checked on every
 kind (`a_trees_samples_are_found_exactly_as_eval_finds_them`), by the
 pinned plants, and by a print of the 6x oak and of all 722 plants of the
-1000 by 800 lawn before and after. A palm's trunk is left out of the
-shortcut: inside a length that slopes from one size to the next its value
-is a little more than the distance (0.67 at a point 0.65 from its
-surface), which that test found, so it is asked at every sample unless
-its box misses the cell. The fitter also stopped asking each surface
+1000 by 800 lawn before and after. A trunk's length (`Column`) was at
+first left out of the shortcut: inside a length that slopes from one
+size to the next its value was a little more than the distance (0.67 at
+a point 0.65 from its surface), so it was asked at every sample unless
+its box missed the cell. Its `slack` now takes in how fast each of its
+terms rises (`a_trunks_value_rises_no_faster_than_the_distance`), and it
+is in the shortcut too (runon43): every pinned plant, planting and oak
+print the same, and the same time (6x oak 5.0 s on one thread, a palm
+300 tall 0.31 s), since the box test had already settled most cells.
+The fitter also stopped asking each surface
 cell's 8 corners again, which it had from its block's lattice and threw
 away: 8 calls in every 72.
 

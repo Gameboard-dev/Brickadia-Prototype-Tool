@@ -299,7 +299,7 @@ impl Grown {
             let mut size = raw(0.0);
             while size > raw(above) {
                 let (a, b) = (foot + DVec3::Z * from, foot + DVec3::Z * (from + each));
-                self.parts.push(Part { shape: Shape::Column { a, b, ra: size, rb: size - 1.0, slack: 1.0 / (1.0 + (1.0 / each).powi(2)).sqrt(), cut: -1.0 }, shade });
+                self.parts.push(Part { shape: Shape::Column { a, b, ra: size, rb: size - 1.0, slack: slack_of(size, size - 1.0, each), cut: -1.0 }, shade });
                 from += each;
                 size -= 1.0;
                 path.push(b);
@@ -332,7 +332,7 @@ impl Grown {
                     self.parts.push(Part { shape: Shape::Column { a, b: m, ra: now, rb: now, slack: 1.0, cut: (now * std::f64::consts::SQRT_2).round() }, shade });
                 }
                 if slope > 0.0 {
-                    self.parts.push(Part { shape: Shape::Column { a: m, b, ra: now, rb: next, slack: 1.0 / (1.0 + ((now - next) / slope).powi(2)).sqrt(), cut: -1.0 }, shade });
+                    self.parts.push(Part { shape: Shape::Column { a: m, b, ra: now, rb: next, slack: slack_of(now, next, slope), cut: -1.0 }, shade });
                 }
             } else {
                 self.cone(a, b, thick(from).max(0.7), thick(to).max(0.7), shade);
@@ -342,4 +342,16 @@ impl Grown {
         }
         self.limb_record(path, radius, None, 0)
     }
+}
+
+/// The `slack` of a trunk's length that slopes in from size `ra` to `rb`
+/// over `h` up (`Shape::Column` with `cut < 0`): one over the steepest its
+/// terms rise, so that its value is never more than the distance. Its side
+/// rises `(ra - rb) / h` for each one up; its slanting faces, which go
+/// from the one size's octagon to the other's, `(on(ra) - on(rb)) / (h *
+/// sqrt 2)`, which is more where `on` steps by two (4 to 3).
+fn slack_of(ra: f64, rb: f64, h: f64) -> f64 {
+    let on = |r: f64| (r * std::f64::consts::SQRT_2).round();
+    let rise = ((ra - rb) / h).abs().max(((on(ra) - on(rb)) / (h * std::f64::consts::SQRT_2)).abs());
+    1.0 / (1.0 + rise * rise).sqrt()
 }

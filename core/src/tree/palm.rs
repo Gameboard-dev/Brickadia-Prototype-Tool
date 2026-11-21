@@ -71,7 +71,8 @@ pub(super) fn palm(g: &mut Grown, tree: &Tree, height: f64, spread: f64, date: b
         let run = (b - a).truncate().length() / (z1 - z0).max(1e-9);
         // (the last may be cut short by the top of the trunk, and widens by as much less)
         let (ra, rb) = (thick(z0) - 0.3, thick(z1) - 0.3 + if date { 1.3 } else { 0.65 } * (z1 - z0) / ring);
-        let slack = 1.0 / (1.0 + run * run + ((rb - ra) / (z1 - z0).max(1e-9)).powi(2)).sqrt();
+        // (its middle line moves `run` across for each one up and its size `taper`, and a side can rise by both at once)
+        let slack = 1.0 / (1.0 + (run + ((rb - ra) / (z1 - z0).max(1e-9)).abs()).powi(2)).sqrt();
         // its top cell is the scar: a ring of another colour
         let scar = (z1 - 1.0).max(z0);
         let at = a.lerp(b, (scar - z0) / (z1 - z0).max(1e-9));
