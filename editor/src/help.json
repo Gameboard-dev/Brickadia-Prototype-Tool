@@ -50,6 +50,7 @@
   "grass_height": "How far this touch raises the ground at its middle, in microbricks. Below 0 it lowers it.",
   "grass_level": "The height this touch flattens the ground to, in microbricks above the floor.",
   "grass_randomize": "Makes this lawn a landscape of ponds, a waterfall and plants, each plant a form of its own. Press again for another; Ctrl+Z takes it back.",
+  "grass_clear_plants": "Takes away every plant Randomize set on this landscape, those you have changed since among them; plants you added yourself stay. Ctrl+Z puts them back.",
   "grass_range": "How far the brush reaches from where it touches, in microbricks.",
   "grass_sharp": "The touch keeps its full height out to a steep edge, for a table, a pit or a terrace. It applies to touches still to be made.",
   "grid_at_an_angle": "This grid has been turned, so its forms are copied on a grid of their own. Level the grid puts it back on the world's.",

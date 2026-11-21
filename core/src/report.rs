@@ -288,6 +288,12 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                             return Ok(u64::MAX);
                         }
                         let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
+                        // (a cell wholly in or out of its brick's flat faces, as most of a large sloped brick's are, needs no samples)
+                        let lo = [0, 1, 2].map(|k| (corner[k] - b.min[k] as f64) / b.ext[k] as f64);
+                        let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - b.min[k] as f64) / b.ext[k] as f64);
+                        if let Some(within) = crate::shapes::box_within(info, lo, hi) {
+                            return Ok(if within { u64::MAX } else { 0 });
+                        }
                         Ok((0..K * K * K).fold(0u64, |bits, s| {
                             let p = corner + sample(s);
                             let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
@@ -1013,9 +1019,9 @@ mod tests {
         let maze = crate::maze::Maze { rings: 6, ..crate::maze::Maze::default() };
         let spec = Spec { form: crate::spec::Form::Maze, points: vec![DVec3::splat(0.5)], radius: 30_000.0, thick: 3.0, rise: Some(8.0), maze, most_cells: 1_000, ..Spec::default() };
         assert!(report(&spec).is_err());
-        let started = std::time::Instant::now();
-        let text = settings_report(&spec);
-        assert!(started.elapsed().as_secs_f64() < 0.5, "{:?}", started.elapsed());
+        // (processor time, which a machine busy with the other tests does not lengthen: see `par::meter`)
+        let (text, took) = crate::par::meter::processor_time(|| settings_report(&spec));
+        assert!(took.as_secs_f64() < 0.5, "{took:?} of processor time");
         assert!(text.lines().next().unwrap().contains("settings only") && !text.contains("[fit]"), "{text}");
         assert!(text.contains("\nmaze = theta,6,") && text.contains("\n#   kind = theta\n#   rings = 6\n"), "{text}");
         assert_eq!(spec_text(&parse_spec(&text).unwrap()), spec_text(&spec));

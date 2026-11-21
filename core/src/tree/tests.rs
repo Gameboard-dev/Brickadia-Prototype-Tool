@@ -431,14 +431,16 @@ fn a_tree_a_hundred_tall_builds_in_about_a_second() {
         let tall = height.min(100.0);
         let spec = Spec { radius: (spread * tall / height).round(), rise: Some(tall), ..spec(kind, 1) };
         // (on one thread: with more it is quicker, by how many the machine has)
-        let least = (0..4).map(|_| { let at = std::time::Instant::now(); crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap(); at.elapsed() }).min().unwrap();
-        println!("{name}, {tall} tall: {least:?}");
-        // (The slowest kind takes about 0.6 s alone. The bound is four
-        // times that because the other tests run beside this one: at
-        // 1.2 s it failed in a full run on a busy machine and passed
-        // by itself. The faults it is for cost more: before the parts
-        // were filed in buckets a pine took 2.9 s.)
-        assert!(least.as_secs_f64() < 2.5, "{name} took {least:?}");
+        // (processor time, which a machine busy with other tests does not lengthen: see `par::meter`)
+        let least = crate::par::meter::least(2, || crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap());
+        println!("{name}, {tall} tall: {least:?} of processor time");
+        // (The slowest kind, a flower head, measured 0.31 s of processor
+        // time (2026-11-21, after `Model::cell_bits`); the bound is two
+        // and a half times that. On the clock it had to be four times,
+        // with the other tests running beside it. The faults it is for
+        // cost more: before the parts were filed in buckets a pine took
+        // 2.9 s.)
+        assert!(least.as_secs_f64() < 0.8, "{name} took {least:?} of processor time");
     }
 }
 

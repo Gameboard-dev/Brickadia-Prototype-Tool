@@ -20,7 +20,7 @@ are in [extending.md](extending.md).
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` the water (streams and falls between ponds, where water stands and drains, `spill`, and its bricks, `pooled`); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
-| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`, with `Model::cell_bits`, a surface cell's samples a cell at a time for `fit_volume_with`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
@@ -28,7 +28,7 @@ are in [extending.md](extending.md).
 | `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
 | `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
-| `par.rs`, `progress.rs` | work over threads, progress and cancelling |
+| `par.rs`, `progress.rs` | work over threads, progress and cancelling; `par::meter`, the processor time of every thread a build uses, for the timing tests |
 | `volume.rs`, `volume/` | a solid sampled into sparse chunks of 16 cells and rebuilt only where it changes (`Volume`), and the strokes that add to it or cut it (`Stroke`, `stroked`, `ground`): for the caves |
 
 ## editor
@@ -37,7 +37,7 @@ are in [extending.md](extending.md).
 |---|---|
 | `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
 | `state.rs` | `State`, the workspace, and what every form shares: picking, adding, painting, loading a spec |
-| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
+| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `owed.rs` (the forms set down without bricks, a landscape's plants, built many at once behind the window, given their bricks in waves), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs` (and a join kept a form apiece, `painting::Part`, so the view makes again only the forms it changed), `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
 | `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `pair`, `tick`, `note_line`), the colours |
 | `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
 | `help.json` | the panel's help for each control not in a settings table, by name |
