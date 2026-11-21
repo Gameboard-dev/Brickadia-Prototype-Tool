@@ -7290,6 +7290,14 @@ builds, so that a touch of the brush lays again only the tiles it
 reaches, and a brick joined across two tiles would tie them. A run
 becomes the brick of it laid first, so a flipped form, which is its
 bricks mirrored one by one, keeps the same bricks in the same order.
+A run longer than the game's longest brick (4,000) is cut alike from
+both ends (`join::split_run`): the most bricks from each end that fit,
+then the same of what is left, and where the two would overlap, in two
+at its middle or in three about the brick the middle falls in. Cut from
+one end, a run of 4,500 was 4,000 and 500 and its mirror image 500 and
+4,000; now both are 2,250 and 2,250. A run whose middle part is odd
+takes a brick more than cutting from one end would (12,345: five, not
+four), a price only runs over 4,000 cells pay.
 The lawn prints hold each lawn's cells beside its bricks
 (`the_held_lawns_fill_the_room_they_did` in `grass/tests.rs`).
 

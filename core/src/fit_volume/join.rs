@@ -171,6 +171,7 @@ fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mu
     let mut gone: Vec<bool> = Vec::new();
     let (mut ends, mut live, mut wanted, mut kinds): (Vec<u64>, Vec<u64>, Vec<u64>, Vec<(u32, u64)>) = Default::default();
     let mut wanted_keys: Vec<[u64; 3]> = Vec::new();
+    let (mut lengths, mut pieces): (Vec<i32>, Vec<(usize, usize)>) = Default::default();
     // the step each axis was last joined along at, and the last step that joined anything
     let (mut joined_at, mut changed_at): ([Option<usize>; 3], Option<usize>) = ([None; 3], None);
     for step in 0..6 {
@@ -258,19 +259,27 @@ fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mu
         let mut joined = false;
         let mut at = 0;
         while at < sorted.len() {
-            let first = &sorted[at];
-            let (mut length, mut keep) = (first.length, first.index);
+            // the whole run, however long; then cut where `split_run` says
             let mut end = at + 1;
             while end < sorted.len() {
                 let (last, next) = (&sorted[end - 1], &sorted[end]);
-                if !alike(last, next) || start(last) + last.length != start(next) || length + next.length > longest {
+                if !alike(last, next) || start(last) + last.length != start(next) {
                     break;
                 }
-                length += next.length;
-                keep = keep.min(next.index);
                 end += 1;
             }
-            if end - at > 1 {
+            lengths.clear();
+            lengths.extend(sorted[at..end].iter().map(|e| e.length));
+            pieces.clear();
+            split_run(&lengths, longest, &mut pieces);
+            for &(lo, hi) in &pieces {
+                if hi - lo < 2 {
+                    continue;
+                }
+                let (at, end) = (at + lo, at + hi);
+                let first = &sorted[at];
+                let length: i32 = lengths[lo..hi].iter().sum();
+                let keep = sorted[at..end].iter().map(|e| e.index).min().unwrap_or(first.index);
                 if !joined {
                     gone.clear();
                     gone.resize(bricks.len(), false);
@@ -334,6 +343,57 @@ fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mu
         }
     }
     before - bricks.len()
+}
+
+/// A run of bricks end to end, of `lengths` in order, cut into pieces of
+/// up to `longest` (each a range of the run): the whole run if it is no
+/// longer. A longer one is cut alike from both ends, so that a form and
+/// its mirror image are cut alike (the user's request, 2026-11-21): the
+/// most bricks from the lower end that fit and the most from the upper
+/// end, then the same of what is left between. Where those two overlap,
+/// the run is no longer than two of `longest`, and it is cut in two at its
+/// middle if a brick ends there, or else on either side of the brick the
+/// middle falls in. Cut from the lower end alone, a run of 4,500 was 4,000
+/// and 500, and its mirror image 500 and 4,000: a solid the same, other
+/// bricks. A brick longer than `longest` alone is a piece of its own.
+fn split_run(lengths: &[i32], longest: i32, pieces: &mut Vec<(usize, usize)>) {
+    let longest = longest as i64;
+    let (mut lo, mut hi) = (0, lengths.len());
+    // (the pieces from the upper end, the uppermost first)
+    let mut from_top: Vec<(usize, usize)> = Vec::new();
+    while lo < hi {
+        let total: i64 = lengths[lo..hi].iter().map(|&l| l as i64).sum();
+        if total <= longest {
+            pieces.push((lo, hi));
+            break;
+        }
+        let (mut p, mut low) = (lo + 1, lengths[lo] as i64);
+        while p < hi && low + lengths[p] as i64 <= longest {
+            low += lengths[p] as i64;
+            p += 1;
+        }
+        let (mut s, mut high) = (hi - 1, lengths[hi - 1] as i64);
+        while s > lo && high + lengths[s - 1] as i64 <= longest {
+            s -= 1;
+            high += lengths[s] as i64;
+        }
+        if p <= s {
+            pieces.push((lo, p));
+            from_top.push((s, hi));
+            (lo, hi) = (p, s);
+            continue;
+        }
+        // (the brick `k` the middle falls in, or that starts there)
+        let (mut k, mut before) = (lo, 0i64);
+        while 2 * (before + lengths[k] as i64) <= total {
+            before += lengths[k] as i64;
+            k += 1;
+        }
+        let cuts = if 2 * before == total { [(lo, k), (k, hi), (hi, hi)] } else { [(lo, k), (k, k + 1), (k + 1, hi)] };
+        pieces.extend(cuts.into_iter().filter(|(a, b)| a < b));
+        break;
+    }
+    pieces.extend(from_top.into_iter().rev());
 }
 
 /// How many times [`run_on`] looks again, each after the last time joined
@@ -926,7 +986,41 @@ mod tests {
         // and no longer than allowed
         let mut row: Vec<CellBrick> = (0..10).map(|x| brick(CUBE, [x, 0, 0], [1; 3])).collect();
         join_alike(&mut row, &mut Vec::new(), 4, &mut Vec::new());
-        assert_eq!(row.iter().map(|b| b.ext[0]).collect::<Vec<_>>(), [4, 4, 2]);
+        // (as many cut from each end: `split_run`)
+        assert_eq!(row.iter().map(|b| b.ext[0]).collect::<Vec<_>>(), [4, 2, 4]);
+    }
+
+    /// A run longer than the longest brick is cut alike from both ends, so
+    /// a row and its mirror image are the same bricks mirrored: 4,500 cells
+    /// in two of 2,250, 4,503 in threes about the middle one, 9,001 and
+    /// 12,345 in pieces of 4,000 from each end and the rest between, cut
+    /// again the same way (a brick more than from one end: 12,345 is four
+    /// from one end, and five cut alike, as its middle 4,345 is odd).
+    #[test]
+    fn a_run_longer_than_the_longest_brick_is_cut_alike_from_both_ends() {
+        let mirrored = |row: &[CellBrick]| row.iter().map(|b| brick(b.mask, [-b.min[0] - b.ext[0], b.min[1], b.min[2]], b.ext)).collect::<Vec<_>>();
+        let sorted = |mut row: Vec<CellBrick>| { row.sort_by_key(|b| b.min); row };
+        for (pieces, each, want) in [(4500, 1, vec![2250, 2250]), (1501, 3, vec![2250, 3, 2250]), (9001, 1, vec![4000, 1001, 4000]), (12345, 1, vec![4000, 2172, 1, 2172, 4000]), (3000, 1, vec![3000])] {
+            for start in [0, 7] {
+                let row: Vec<CellBrick> = (0..pieces).map(|n| brick(CUBE, [start + n * each, 0, 0], [each, 1, 1])).collect();
+                let was = digest(&row, &[]);
+                let (mut joined, mut flipped) = (row.clone(), mirrored(&row));
+                join_alike(&mut joined, &mut Vec::new(), 4000, &mut Vec::new());
+                join_alike(&mut flipped, &mut Vec::new(), 4000, &mut Vec::new());
+                assert_eq!(digest(&joined, &[]), was);
+                let lengths: Vec<i32> = sorted(joined.clone()).iter().map(|b| b.ext[0]).collect();
+                assert!(lengths == want || lengths.iter().rev().eq(want.iter()), "{pieces} of {each}: {lengths:?}");
+                assert_eq!(sorted(mirrored(&flipped)), sorted(joined), "{pieces} of {each}: not the mirror image");
+            }
+        }
+        // ramps in a run along their prism axis too, and their mirror image
+        let ramp = all_masks().into_iter().find(|&m| shape_info(m).is_some_and(|s| s.kind == Kind::Ramp && s.axis == 0)).unwrap();
+        let row: Vec<CellBrick> = (0..4500).map(|n| brick(ramp, [n, 0, 0], [1, 2, 3])).collect();
+        let (mut joined, mut flipped) = (row.clone(), mirrored(&row));
+        join_alike(&mut joined, &mut Vec::new(), 4000, &mut Vec::new());
+        join_alike(&mut flipped, &mut Vec::new(), 4000, &mut Vec::new());
+        assert_eq!(sorted(joined.clone()).iter().map(|b| b.ext[0]).collect::<Vec<_>>(), [2250, 2250]);
+        assert_eq!(digest(&mirrored(&flipped), &[]), digest(&joined, &[]));
     }
 
     /// The first version of [`join_runs`] (9171496), which sorted indices
@@ -961,21 +1055,28 @@ mod tests {
                 // (taken before any brick is lengthened: what must match does not change as a run is joined)
                 let keys: Vec<_> = order.iter().map(|&i| key(i)).collect();
                 let mut gone = vec![false; bricks.len()];
+                // (cut as `join_runs` cuts a run longer than `longest`, `split_run`)
+                let mut runs = Vec::new();
                 let mut at = 0;
                 while at < order.len() {
-                    let first = order[at];
-                    let mut length = bricks[first].ext[axis];
                     let mut end = at + 1;
                     while end < order.len() {
                         let (last, next) = (order[end - 1], order[end]);
                         let (a, b) = (keys[end - 1], keys[end]);
                         let touching = bricks[last].min[axis] + bricks[last].ext[axis] == bricks[next].min[axis];
-                        if (a.0, a.1, a.2, a.3, a.4, a.5) != (b.0, b.1, b.2, b.3, b.4, b.5) || !touching || length + bricks[next].ext[axis] > longest {
+                        if (a.0, a.1, a.2, a.3, a.4, a.5) != (b.0, b.1, b.2, b.3, b.4, b.5) || !touching {
                             break;
                         }
-                        length += bricks[next].ext[axis];
                         end += 1;
                     }
+                    let mut pieces = Vec::new();
+                    split_run(&order[at..end].iter().map(|&i| bricks[i].ext[axis]).collect::<Vec<_>>(), longest, &mut pieces);
+                    runs.extend(pieces.into_iter().map(|(lo, hi)| (at + lo, at + hi)));
+                    at = end;
+                }
+                for (at, end) in runs {
+                    let first = order[at];
+                    let length: i32 = order[at..end].iter().map(|&i| bricks[i].ext[axis]).sum();
                     if end - at > 1 {
                         // The run becomes the one of its bricks laid first, and
                         // not the lowest: a form flipped is its bricks mirrored
@@ -991,7 +1092,6 @@ mod tests {
                         (bricks[keep].min[axis], bricks[keep].ext[axis]) = (bricks[first].min[axis], length);
                         changed = true;
                     }
-                    at = end;
                 }
                 if gone.iter().any(|g| *g) {
                     let mut k = 0;
