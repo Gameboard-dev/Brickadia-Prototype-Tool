@@ -251,7 +251,7 @@ impl State {
                     return Err("the workspace has changed since the Randomize, so it is not taken back: Ctrl + Z does that".into());
                 }
                 if let Some(owed) = self.owed.take() {
-                    owed.progress.cancel();
+                    owed.cancel();
                 }
                 self.planting = None;
                 self.undo();

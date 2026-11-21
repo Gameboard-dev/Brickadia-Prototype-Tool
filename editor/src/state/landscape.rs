@@ -284,7 +284,7 @@ impl State {
     ///
     /// All of it is one change, made between two notes of the workspace,
     /// so one Ctrl + Z takes it back. The plants are set down without
-    /// bricks and built behind the window one at a time
+    /// bricks and built behind the window, many at once
     /// ([`State::build_owed`]): built here, twenty trees stopped the
     /// window for a second or two.
     pub fn randomize_lawn(&mut self, seed: u64, density: i32) -> Result<Made, String> {
@@ -329,6 +329,8 @@ impl State {
         let before = self.others.len();
         self.others.retain(|other| !State::is_made(&other.spec, &other.paint, other.place, lawn));
         let replaced = before - self.others.len();
+        // (and the builds of the last plants still under way stop: see `owed`)
+        self.owed = None;
         // and those that belong on this ground are set down
         let ground = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())).ok_or("the lawn has no ground")?;
         // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
@@ -368,55 +370,76 @@ impl State {
         Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
     }
 
-    /// Build the forms that were set down without bricks, one at a time on
-    /// another thread, and put each one's bricks in place when they are
-    /// ready. Returns whether any were this time. Called once a frame.
+    /// Build the forms that were set down without bricks, many at once on
+    /// threads of their own, and put each one's bricks in place when they
+    /// are ready. Returns whether any were this time. Called once a frame:
+    /// it waits for nothing, and takes whatever has come since the last.
     ///
-    /// One at a time, because a plant's build already uses every core
-    /// (`brickloft_core::par`): two at once would each take twice as
-    /// long and the first would be seen no sooner.
+    /// Many at once, a thread a core, with each plant's own build on one
+    /// thread until fewer are left than cores (see `owed`): most plants
+    /// are small, and a small build gains little from sharing its work
+    /// out, where sixteen of them side by side gain sixteen times.
     ///
     /// The builds are one job with one progress bar ([`State::jobs`]):
-    /// how many of the forms are built, and how far the one under way has
+    /// how many of the forms are built, and how far those under way have
     /// got, out of how many there were when the first was begun.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed(&mut self) -> bool {
-        let (mut arrived, most) = (false, self.most_cells);
-        if let Some(owed) = self.owed.take() {
-            match owed.answer.try_recv() {
-                Ok(result) => {
-                    // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
-                    let built = result.unwrap_or_default();
-                    for item in self.others.iter_mut().filter(|item| item.owed && fitted(most, &item.spec) == owed.of) {
-                        (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
-                    }
-                    self.scene += 1;
-                    arrived = true;
+        let mut arrived = false;
+        if let Some(mut owed) = self.owed.take() {
+            for (asked, result) in owed.arrived() {
+                arrived |= Self::settle_owed(&mut self.others, asked, result);
+            }
+            // (forms set down since it began, which it is not building, begin it again with them: what it has built is kept)
+            let left = self.owed();
+            if !owed.finished() && left > 0 && left <= owed.unanswered() {
+                if let Some(planting) = &self.planting {
+                    let done = planting.total.saturating_sub(left) as f64 + owed.under_way();
+                    planting.progress.reach(done / planting.total.max(1) as f64);
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    if let Some(planting) = &self.planting {
-                        let left = self.others.iter().filter(|item| item.owed).count();
-                        let done = planting.total.saturating_sub(left) as f64 + owed.progress.fraction().unwrap_or(0.0) as f64;
-                        planting.progress.reach(done / planting.total.max(1) as f64);
-                    }
-                    self.owed = Some(owed);
-                    return false;
-                }
-                // (cancelled, or came to grief: built again below if it is still owed)
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                self.owed = Some(owed);
             }
         }
-        if let Some(next) = self.others.iter().find(|item| item.owed) {
-            let of = fitted(self.most_cells, &next.spec);
-            let (answer, progress) = build_elsewhere(of.clone(), true);
-            self.owed = Some(Owed { of, answer, progress });
-            if self.planting.is_none() {
-                self.planting = Some(Planting { progress: Progress::new(), began_ms: crate::now_ms(), total: self.owed() });
+        if arrived {
+            self.scene += 1;
+        }
+        if self.owed.is_none() {
+            if self.others.iter().any(|item| item.owed) {
+                self.owed = Some(owed::Owed::start(self.owed_in_order()));
+                if self.planting.is_none() {
+                    self.planting = Some(Planting { progress: Progress::new(), began_ms: crate::now_ms(), total: self.owed() });
+                }
+            } else {
+                (self.planting, self.randomized) = (None, None);
             }
-        } else {
-            (self.planting, self.randomized) = (None, None);
         }
         arrived
+    }
+
+    /// The forms set down without bricks, as the workspace holds each and
+    /// as it is built, the largest first: the last to begin are then the
+    /// quickest, and the cores are not left idle at the end while one
+    /// large tree is built on one of them. By height times spread, which
+    /// orders plants as their surface does; a form that is no plant last.
+    fn owed_in_order(&self) -> Vec<(Spec, Spec)> {
+        let size = |spec: &Spec| if spec.form == Form::Tree { spec.rise.unwrap_or(0.0) * spec.radius } else { 0.0 };
+        let mut forms: Vec<(Spec, Spec)> = self.others.iter().filter(|item| item.owed).map(|item| (item.spec.clone(), fitted(self.most_cells, &item.spec))).collect();
+        forms.sort_by(|a, b| size(&b.0).total_cmp(&size(&a.0)));
+        forms.dedup_by(|a, b| a.0 == b.0);
+        forms
+    }
+
+    /// Give the bricks of a build of `asked` to every form waiting for
+    /// them that is still `asked`. Returns whether any was.
+    fn settle_owed(others: &mut [Item], asked: &Spec, result: Result<Built, BuildError>) -> bool {
+        // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
+        let built = result.unwrap_or_default();
+        let mut any = false;
+        for item in others.iter_mut().filter(|item| item.owed && item.spec == *asked) {
+            (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
+            any = true;
+        }
+        any
     }
 
     /// [`State::build_owed`] where there are no threads: one form a frame, here.
@@ -431,22 +454,36 @@ impl State {
     }
 
     /// Build every form that was set down without bricks, here and now:
-    /// before the workspace is saved, copied or told to Claude, which
-    /// need every brick. Returns whether any were built.
+    /// before the workspace is saved or copied, which need every brick.
+    /// Returns whether any were built. As [`State::build_owed`] builds
+    /// them, many at once, and waiting for them here.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed_now(&mut self) -> bool {
-        if let Some(owed) = self.owed.take() {
-            owed.progress.cancel();
+        let mut any = false;
+        while self.owed() > 0 {
+            any |= self.build_owed();
+            if let Some(owed) = self.owed.as_mut() {
+                if let Some((asked, result)) = owed.next(std::time::Duration::from_millis(20)) {
+                    any |= Self::settle_owed(&mut self.others, asked, result);
+                }
+            }
         }
+        self.owed = None;
         (self.planting, self.randomized) = (None, None);
-        let (mut any, most) = (false, self.most_cells);
-        for item in self.others.iter_mut().filter(|item| item.owed) {
-            let built = build(&fitted(most, &item.spec)).unwrap_or_default();
-            (item.bounds, item.built, item.owed) = (bounds_of(&built), built, false);
-            any = true;
-        }
         if any {
             self.scene += 1;
         }
+        any
+    }
+
+    /// [`State::build_owed_now`] where there are no threads.
+    #[cfg(target_arch = "wasm32")]
+    pub fn build_owed_now(&mut self) -> bool {
+        let mut any = false;
+        while self.build_owed() {
+            any = true;
+        }
+        (self.planting, self.randomized) = (None, None);
         any
     }
 

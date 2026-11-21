@@ -22,6 +22,8 @@ mod landscape;
 mod plant;
 mod search;
 mod menu;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod owed;
 mod painting;
 pub use painting::*;
 pub use menu::*;
@@ -403,16 +405,6 @@ struct Behind {
     answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,
     progress: Arc<Progress>,
     began_ms: f64,
-}
-
-/// A build of one of the forms not being edited, under way on another
-/// thread: what it is of, where its answer will come, and how far it has
-/// got. (Read on the desktop only: see `Behind`.)
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-struct Owed {
-    of: Spec,
-    answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,
-    progress: Arc<Progress>,
 }
 
 /// A mesh file being read on another thread (see [`State::drop_mesh`]):
@@ -808,8 +800,8 @@ pub struct State {
     /// in practice, so that a test sees after one call what the work done
     /// here would have left.
     pub patience_ms: f64,
-    /// a build of one of the other forms under way on another thread (see [`State::build_owed`])
-    owed: Option<Owed>,
+    /// the builds of the other forms set down without bricks, under way on threads of their own (see [`State::build_owed`])
+    owed: Option<owed::Owed>,
     /// the forms set down without bricks being built, as one job (see [`State::jobs`])
     planting: Option<Planting>,
     /// The workspace just after a Randomize set its plants down, while
