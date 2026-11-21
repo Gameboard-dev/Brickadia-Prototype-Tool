@@ -1944,6 +1944,48 @@ interleaved. The faces glass of one colour hides (`faces::seen_bits`)
 are worked out on the window's thread at each change of a layer; their
 cost shows in brushing a glass lawn, not measured here.
 
+### Touch to screen with the bits on
+
+A touch of the brush on the lawn 300 by 240 took 325 ms from the touch to
+its bricks on the screen once the bits were worked out on a thread of
+their own, where it took 47 with the bits off: a changed tile was not
+given to the card until its bits came. Now (841da1a):
+
+- **Shown first.** A changed tile is given to the card in the frame its
+  bricks are made, every face drawn (`editor/src/given.rs`). The faces of
+  the tiles beside it that touch the box its bricks had are drawn too until
+  its bits come, so a face a brick gone used to hide shows no hole. When
+  the bits come the tile is given again with them, and the neighbours'
+  extra faces are taken away. An answer for a tile asked for again since
+  (a drag builds the lawn at every frame) is left for the next.
+- **Index changed in place.** The thread changes each changed tile's
+  covering faces for the bricks that came and went (`faces::Index::update`,
+  one merge a sorted list) in place of indexing the tile again whole, which
+  was most of a pass's 40 ms.
+- **Vulkan reads the same bits** (`set_tile_shown`); its copy of every
+  tile's bricks and its own bits on the window's thread are gone.
+
+Measured on 2026-11-21 (release, hidden, 1920 by 1080, paced, `scenes.py
+lawn86`, brickloft-notes/faces31 `t1-*`), before = 87bb9ff:
+
+| Renderer | Processor load before the run | Brushing: median / 1% (ms) | Touch to screen: median / most (ms) |
+|---|---|---|---|
+| OpenGL before | 63% (2 compiles) | 8.0 / 114.4 | 354 / 3,399 |
+| OpenGL after | 100% | 10.7 / 279.8 | 489 / 1,317 |
+| Vulkan before (it drew every face) | 100% (4 compiles) | 6.4 / 57.1 | 331 / 1,046 |
+| Vulkan after, bits on | 29% (quiet) | 5.4 / 75.2 | 98 / 327 |
+
+**Variance.** Two runs of one editor differed up to five times before. The
+cause is the other agents' work: before each run `quiet.py` waits up to
+4 minutes for no `rustc` or `link` and a total load under 30%, and in the
+runs above it found that only once; the load was 63 to 100% with two to
+four compiles going. Runs under that load are not comparable with each
+other, so the OpenGL rows above settle nothing: its slowest frames
+(170 ms in `sets`, 207 in `fill_rest`) are the window's thread starved.
+The one quiet run, Vulkan after, shows the touch in 98 ms median, from
+331. The interleaved second round (`t2-*`) and step 5's table (`r2-*`)
+were left running (`table-r2.sh`), each run with its load in `load.log`.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar
