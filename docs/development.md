@@ -67,7 +67,7 @@ in `core/tests/layout.rs`, fails when one is read and not listed):
 | Variable | What it does |
 |---|---|
 | `BRICKLOFT_MCP_PORT` | The port MCP listens on, as `--port` gives it; `--port` overrides it. |
-| `BRICKLOFT_FRAME_TIMES` | A file to write each frame's timings to: the stages of a frame on the processor and the card's own time ([performance.md](performance.md), step 0). Unset, timing costs nothing. |
+| `BRICKLOFT_FRAME_TIMES` | A file to write each frame's timings to: the stages of a frame on the processor and the card's own time ([performance.md](performance.md), step 0), and last (`thread_ms`, Windows) the window thread's own processor time in the frame, which other programs' load does not lengthen. Unset, timing costs nothing. |
 | `BRICKLOFT_FRAME_TIMES_UNPACED` | With timing on, draws frames as fast as the card can, without waiting for the display, so that a hidden editor's frames can be timed flat out. |
 | `BRICKLOFT_FACE_BITS` | Which faces of a brick are worked out as hidden and left out of drawing ([plan/rendering.md](plan/rendering.md), visible-face bits). `0` or `1`; its default is given there and in `editor/src/shown.rs`. For measuring what the bits save. |
 | `BRICKLOFT_TEST_RENDERER` | `gl` or `vulkan`: the renderer `editor/tests/hidden.rs` asks the hidden editor for. |

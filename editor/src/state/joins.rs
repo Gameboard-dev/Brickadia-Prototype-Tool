@@ -1,6 +1,7 @@
 //! Forms that touch: joined, blended, cut out, or pushed clear of each other.
 
 use super::*;
+use super::drawing::Colouring;
 
 /// A form's bricks where they stand: its place in units, the box that
 /// holds them all, and the cells of their boxes.
@@ -254,7 +255,7 @@ impl State {
     /// thread, which a join of the largest forms takes a few milliseconds
     /// for, and only where forms are joined at all.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], fitted: &[usize], paints: Vec<(Paint, Option<Bounds>)>, patience_ms: f64) -> Option<Joined> {
+    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], fitted: &[usize], colouring: impl FnOnce() -> Vec<Colouring>, patience_ms: f64) -> Option<Joined> {
         let wait = std::time::Duration::from_secs_f64(patience_ms.max(0.0) / 1000.0);
         let mut joining = self.joining.borrow_mut();
         if let Some(under_way) = joining.as_mut().filter(|j| j.key == key) {
@@ -288,14 +289,20 @@ impl State {
         let (answer_to, answer) = std::sync::mpsc::channel();
         let progress = Progress::new();
         let theirs = progress.clone();
+        let colouring = colouring();
         std::thread::spawn(move || {
             let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built: &**built, place: *place, grid: *grid }).collect();
             let start = crate::now_ms();
             if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
                 // (and what is left of the cut bricks coloured and joined up, here and not in the frame the join comes in: see `loose_joined`)
                 let mut parts = super::painting::parts(pieces, members.len());
-                for (part, (m, (paint, bounds))) in parts.iter_mut().zip(members.iter().zip(&paints)) {
-                    part.loose = Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), part.pieces.iter())));
+                for (part, (m, (by, _))) in parts.iter_mut().zip(members.iter().zip(&colouring)) {
+                    part.loose = Some(((by.paint.clone(), by.bounds), loose_joined((m.built, &by.paint, by.bounds, m.place, m.spec), part.pieces.iter())));
+                }
+                // (and each form's bricks coloured and sorted into tiles, but where its share is as it was in the last join: see `drawing`)
+                let drawings = brickloft_core::par::Threads::available().map(parts.len(), 4, |n| super::drawing::drawn(&parts[n], &members[n], &colouring[n]));
+                for (part, drawing) in parts.iter_mut().zip(drawings) {
+                    part.drawing = Some(drawing);
                 }
                 crate::timing::note("join", crate::now_ms() - start);
                 let _ = answer_to.send(parts);

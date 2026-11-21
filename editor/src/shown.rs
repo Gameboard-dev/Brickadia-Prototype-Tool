@@ -368,13 +368,14 @@ impl Shown {
         Shown { work, asked: 0, answered: 0, epochs: vec![0], count: 1, given: Default::default() }
     }
 
-    /// The tile `key` of `set` has these bricks now (none to take it away).
-    pub fn tile(&mut self, set: usize, key: Key, bricks: Vec<Drawn>) {
+    /// The tile `key` of `set` has these bricks now (none to take it away):
+    /// a list of its own, or one shared with `tiles::Tiles` and never copied.
+    pub fn tile(&mut self, set: usize, key: Key, bricks: impl Into<Arc<Vec<Drawn>>>) {
         if self.epochs.len() <= set {
             self.epochs.resize(set + 1, 0);
         }
         let epoch = self.epochs[set];
-        let bricks = Arc::new(bricks);
+        let bricks = bricks.into();
         // (given to the card at once where the bits come from a thread; worked out here, they come in this frame)
         let first = matches!(self.work, Work::Thread { .. });
         self.given.asked(set, key, bricks.clone(), self.asked + 1, first);

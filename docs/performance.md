@@ -2583,11 +2583,45 @@ MCP's `randomize_lawn` now answers as soon as the plants are set down,
 as the panel's does, and the plants build behind the window
 ([mcp.md](mcp.md#long-work)).
 
+#### Each form's share of a join drawn on the join's thread (waves39)
+
+The join's thread now colours each form's share, sorts the solid bricks
+from those seen through and sorts the solid ones into tiles
+(`state/drawing.rs`); a form whose share is the same pieces coloured the
+same way as in the last join keeps its drawing. The window's thread
+compares each tile with the one it holds and hands over the changed ones
+without copying them (`tiles::Tiles::adopt`; a tile is one shared list
+from `Tiles` to `shown`'s thread to the renderer). A drawing is used only
+while the form is coloured as it was made (`DrawnBy`: paint, box, water,
+picked or not); otherwise the window colours the form as before.
+
+Measured with `fill.py` (brickloft-notes/waves39), the 1000 by 800
+Mediterranean at 100% flora, 769 plants, 4.7 million bricks; the machine
+shared with other agents (load median 100% for the first run, 81% for
+the second). `thread_ms` is the window thread's own processor time in
+the frame (`QueryThreadCycleTime`, a new last column of
+`BRICKLOFT_FRAME_TIMES`), which another program's load does not lengthen:
+
+| | before (70e7cf6) | after |
+|---|---|---|
+| a frame a join came in (processor time) | 126 to 279 ms | 65 to 142 ms |
+| frames over 100 ms of processor time, call to finished picture | 13 | 4 |
+| Randomize's own frame | 3,666 ms | 3,248 ms (unchanged: not yet moved) |
+
+What is left in a join's frame (from probes, removed): the lawn's water
+built into seen bricks and their bits again though it did not change
+(20 to 40 ms), the edited lawn's bricks copied for each new join
+(`State::built` is not shared; 25 to 85 ms in the frame a wave begins a
+join), and the plants arriving drawn apart, coloured on the window's
+thread (20 to 50 ms). Every frame also spends about 12 ms in
+`settle_joins`, which makes the list of 771 forms once for each form.
+
 ## Still slow
 
-A landscape's plants arriving: a frame of 150 to 650 ms for each wave of
-them, as its lawn's bricks are coloured and given to the card again
-([the frames while the plants arrive](#the-frames-while-the-plants-arrive)).
+A landscape's plants arriving: a frame of 65 to 140 ms of processor
+time for each wave of them, with the lawn's tiles now coloured and sorted
+on the join's thread; the rest is listed under
+[each form's share of a join drawn on the join's thread](#each-forms-share-of-a-join-drawn-on-the-joins-thread-waves39).
 Randomize's own frame on a lawn 1000 by 800 is 3 to 4.8 s, the lawn
 composed and built again on the window's thread.
 

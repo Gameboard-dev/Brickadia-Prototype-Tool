@@ -14,6 +14,9 @@ mod bricks;
 pub use bricks::{Goes, Landing};
 mod arch;
 mod build;
+mod drawing;
+pub use drawing::Drawing;
+pub(crate) use drawing::drawn_colour;
 mod handles;
 mod history;
 mod imported;
@@ -786,7 +789,7 @@ pub struct State {
     /// with what they were put together from (see `pieces`).
     /// Each form's share, and whether that is a stand-in until the join
     /// being put together behind the window comes.
-    joins: std::cell::RefCell<Option<(Vec<JoinKey>, Vec<std::rc::Rc<Part>>, bool)>>,
+    joins: std::cell::RefCell<Option<(Vec<JoinKey>, Vec<Arc<Part>>, bool)>>,
     /// a join being put together behind the window (see `pieces`)
     #[cfg(not(target_arch = "wasm32"))]
     joining: std::cell::RefCell<Option<Joining>>,
@@ -1441,7 +1444,7 @@ impl State {
     /// those alter.
     // (the browser puts a join together here, and waits for nothing)
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-    fn pieces(&self, forms: &[Shown], patience_ms: f64) -> Vec<std::rc::Rc<Part>> {
+    fn pieces(&self, forms: &[Shown], patience_ms: f64) -> Vec<Arc<Part>> {
         // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
         let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
         // (a stand-in is asked again, since the join it stands in for may have come since; and is waited for only by a caller that must have the join, see `painted_whole`)
@@ -1464,7 +1467,17 @@ impl State {
         let members: Vec<Member> = fitted.iter().map(|&n| forms[n]).map(|(built, _, _, place, spec)| Member { spec, built, place, grid: join_grid(spec) }).collect();
         // (forms joined are put together behind the window, and drawn apart until they have been: see `union_elsewhere`)
         #[cfg(not(target_arch = "wasm32"))]
-        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, &fitted, fitted.iter().map(|&n| (forms[n].1.clone(), forms[n].2)).collect(), patience_ms) } else { Some(parts(brickloft_core::blend::union(&members), members.len())) };
+        let joined = if members.iter().any(|m| m.spec.blend.is_some()) {
+            // (each fitted form with what it is coloured by now, and its share of the last join where it is the same form there: see `drawing`)
+            let colouring = || {
+                let (waters, picked, last) = (self.waters(), self.picked(), self.joins.borrow());
+                let before = |n: usize| last.as_ref().filter(|(from, ..)| from.get(n).is_some_and(|was| was.0 == key[n].0 && was.1 == key[n].1)).map(|(_, parts, _)| parts[n].clone());
+                fitted.iter().map(|&n| (State::drawn_by(forms[n], n, &waters, &picked), before(n))).collect()
+            };
+            self.union_elsewhere(&key, &members, &fitted, colouring, patience_ms)
+        } else {
+            Some(parts(brickloft_core::blend::union(&members), members.len()))
+        };
         #[cfg(target_arch = "wasm32")]
         let joined = Some(parts(brickloft_core::blend::union(&members), members.len()));
         let Some(joined) = joined else {
@@ -1475,14 +1488,14 @@ impl State {
             *self.joins.borrow_mut() = Some((key, parts.clone(), true));
             return parts;
         };
-        let mut all: Vec<Option<std::rc::Rc<Part>>> = vec![None; forms.len()];
+        let mut all: Vec<Option<Arc<Part>>> = vec![None; forms.len()];
         for (member, part) in joined.into_iter().enumerate() {
-            all[fitted[member]] = Some(std::rc::Rc::new(part));
+            all[fitted[member]] = Some(Arc::new(part));
         }
         for (n, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
-            all[n] = Some(std::rc::Rc::new(Part::own(form, n)));
+            all[n] = Some(Arc::new(Part::own(form, n)));
         }
-        let parts: Vec<std::rc::Rc<Part>> = all.into_iter().map(Option::unwrap_or_default).collect();
+        let parts: Vec<Arc<Part>> = all.into_iter().map(Option::unwrap_or_default).collect();
         *self.joins.borrow_mut() = Some((key, parts.clone(), false));
         parts
     }
@@ -1496,13 +1509,13 @@ impl State {
     /// of that join and the new ones are drawn apart on it: drawn all
     /// apart, a lawn and its 770 plants were coloured and given to the
     /// card again whole for each arrival, and again when its join came.
-    fn stand_in(&self, forms: &[Shown], key: &[JoinKey]) -> Vec<std::rc::Rc<Part>> {
+    fn stand_in(&self, forms: &[Shown], key: &[JoinKey]) -> Vec<Arc<Part>> {
         let last = self.joins.borrow();
         let kept = last.as_ref().filter(|(from, ..)| arrived_only(from, key));
         forms.iter().enumerate().map(|(n, form)| match kept.filter(|(from, ..)| from[n] == key[n]) {
             Some((_, parts, _)) => parts[n].clone(),
-            None if brickloft_core::blend::carves(form.4) => std::rc::Rc::default(),
-            None => std::rc::Rc::new(Part::own(form, n)),
+            None if brickloft_core::blend::carves(form.4) => Arc::default(),
+            None => Arc::new(Part::own(form, n)),
         }).collect()
     }
 
