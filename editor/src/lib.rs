@@ -186,8 +186,8 @@ pub fn run_form(launch: launch::Launch) {
     // The panel, laid out by egui each frame and painted by the renderer (see `render::panel`).
     let mut gui = render::panel::Panel::default();
     // Which renderer draws the view, and why, for the panel (see `render::choose`).
-    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::probe);
-    let renderer = open_renderer(&window, &chosen);
+    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::vulkan_ready(), render::probe);
+    let (renderer, chosen) = open_renderer(&window, chosen);
     // The other forms' solid bricks: a set for each form, drawn as the
     // form being edited is (see `bricks`), its grid's turn one matrix for
     // the whole form and its bricks kept by tile, so that a change to one
@@ -1165,17 +1165,29 @@ pub fn run_form(launch: launch::Launch) {
     }
 }
 
-/// The renderer `chosen` on the window: OpenGL for now in every case (the
-/// Vulkan renderer is not finished, see `render::VULKAN_READY`).
+/// The renderer `chosen` on the window, and the choice as it came out:
+/// Vulkan, if it was chosen and opens, or else OpenGL, with the line in
+/// the panel saying why Vulkan could not be had.
 #[cfg(not(target_arch = "wasm32"))]
-fn open_renderer(window: &window::Desk, _chosen: &render::Chosen) -> Box<dyn render::Renderer> {
+fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
+    let mut chosen = chosen;
+    if chosen.kind == render::Kind::Vulkan {
+        let opened = match window.hidden_size() {
+            Some(size) => render::vulkan::Vulkan::hidden(size.width, size.height),
+            None => Err("the Vulkan renderer does not draw in a window yet".to_string()),
+        };
+        match opened {
+            Ok(vulkan) => return (Box::new(vulkan), chosen),
+            Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
+        }
+    }
     match render::gl::Gl::on_window(window.window(), window.hidden_size()) {
-        Ok(gl) => Box::new(gl),
+        Ok(gl) => (Box::new(gl), chosen),
         Err(e) => panic!("brickloft editor: could not open OpenGL on the window: {e}. A desktop with OpenGL 3.3 is needed."),
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open_renderer(window: &Window, _chosen: &render::Chosen) -> Box<dyn render::Renderer> {
-    Box::new(render::gl::Gl::in_browser(window.gl(), window.viewport()))
+fn open_renderer(window: &Window, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
+    (Box::new(render::gl::Gl::in_browser(window.gl(), window.viewport())), chosen)
 }

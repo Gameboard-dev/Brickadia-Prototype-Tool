@@ -84,6 +84,12 @@ impl Chosen {
 /// and the panel says so.
 pub const VULKAN_READY: bool = false;
 
+/// Whether the Vulkan renderer may be chosen: once it is ready, or before,
+/// for whoever is finishing it, with `BRICKLOFT_VULKAN_UNFINISHED=1`.
+pub fn vulkan_ready() -> bool {
+    VULKAN_READY || std::env::var("BRICKLOFT_VULKAN_UNFINISHED").as_deref() == Ok("1")
+}
+
 /// Choose the renderer: the one `asked` for with `--renderer`, or else
 /// Vulkan where `probe` finds a card that offers it, and OpenGL
 /// otherwise. In a browser, always OpenGL (WebGL). `ready` is whether the

@@ -169,6 +169,38 @@ struct Held {
     bits: Vec<u8>,
 }
 
+/// Each box a tile's bricks are drawn as, with the faces of it that can
+/// be seen, for a renderer to give the card: its look, its low corner and
+/// size on the form's lattice, its colour, and its visible-face bits.
+/// `bits` are each brick's (see `faces`); a brick with none is left out.
+/// Both renderers draw what this gives (`render::vulkan` too).
+pub fn parts(bricks: &[Drawn], bits: &[u8], mut each: impl FnMut(u16, [f32; 3], [f32; 3], [u8; 3], u8)) {
+    for ((b, colour, half), &bits) in bricks.iter().zip(bits) {
+        // (a brick with no face to show is not drawn at all)
+        if bits == 0 {
+            continue;
+        }
+        // (a placed brick a unit off its cells: half a cell further along that axis)
+        let off = half.map(|h| if h { 0.5 } else { 0.0 });
+        let ext = b.ext.map(|e| e as f32);
+        // (in each box it is drawn as: its own for most, a composed plate's parts for one of those, as shares of its box)
+        brickloft_core::special::each_drawn(b, |look, lo, part| {
+            // A part's side in its brick's side takes the brick's bit;
+            // a side of it inside the brick is always drawn (a seam,
+            // whose faces are drawn as they were: see `mesh::studded`).
+            let mut shown = 0u8;
+            for side in 0..6 {
+                let (a, high) = (side / 2, side % 2 == 1);
+                let on_side = if high { lo[a] + part[a] > 1.0 - 1e-4 } else { lo[a] < 1e-4 };
+                if !on_side || bits >> side & 1 == 1 {
+                    shown |= 1 << side;
+                }
+            }
+            each(look, [0, 1, 2].map(|k| b.min[k] as f32 + off[k] + lo[k] * ext[k]), [0, 1, 2].map(|k| part[k] * ext[k]), *colour, shown);
+        });
+    }
+}
+
 pub struct Bricks {
     context: Context,
     /// by look number: a corner mask, or a pole's, a round or an octagonal brick's look (see `brickloft_core::special::look`)
@@ -258,39 +290,18 @@ impl Bricks {
         // them), and not looked up in a map for every brick.
         let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
-        for ((b, [r, g, blue], half), &bits) in bricks.iter().zip(bits) {
-            // (a brick with no face to show is not drawn at all)
-            if bits == 0 {
-                continue;
+        parts(bricks, bits, |look, at, size, [r, g, blue], shown| {
+            let look = look as usize;
+            if list_of[look] == usize::MAX {
+                list_of[look] = sorted.len();
+                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
             }
-            // (a placed brick a unit off its cells: half a cell further along that axis)
-            let off = half.map(|h| if h { 0.5 } else { 0.0 });
-            // (in each box it is drawn as: its own for most, a composed plate's parts for one of those, as shares of its box)
-            brickloft_core::special::each_drawn(b, |look, lo, part| {
-                // A part's side in its brick's side takes the brick's bit;
-                // a side of it inside the brick is always drawn (a seam,
-                // whose faces are drawn as they were: see `mesh::studded`).
-                let mut shown = 0u8;
-                for side in 0..6 {
-                    let (a, high) = (side / 2, side % 2 == 1);
-                    let on_side = if high { lo[a] + part[a] > 1.0 - 1e-4 } else { lo[a] < 1e-4 };
-                    if !on_side || bits >> side & 1 == 1 {
-                        shown |= 1 << side;
-                    }
-                }
-                let look = look as usize;
-                if list_of[look] == usize::MAX {
-                    list_of[look] = sorted.len();
-                    sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
-                }
-                let (_, at, size, colour) = &mut sorted[list_of[look]];
-                let ext = b.ext.map(|e| e as f32);
-                at.push(vec3(b.min[0] as f32 + off[0] + lo[0] * ext[0], b.min[1] as f32 + off[1] + lo[1] * ext[1], b.min[2] as f32 + off[2] + lo[2] * ext[2]));
-                size.push(vec3(part[0] * ext[0], part[1] * ext[1], part[2] * ext[2]));
-                // (the visible-face bits in the colour's alpha, which these solid bricks have no other use for: see shaders/brick.vert)
-                colour.push(vec4(self.linear[*r as usize], self.linear[*g as usize], self.linear[*blue as usize], shown as f32));
-            });
-        }
+            let (_, ats, sizes, colour) = &mut sorted[list_of[look]];
+            ats.push(vec3(at[0], at[1], at[2]));
+            sizes.push(vec3(size[0], size[1], size[2]));
+            // (the visible-face bits in the colour's alpha, which these solid bricks have no other use for: see shaders/brick.vert)
+            colour.push(vec4(self.linear[r as usize], self.linear[g as usize], self.linear[blue as usize], shown as f32));
+        });
         // (a shape the tile had bricks of and has none of now)
         for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {
             shape.tiles.remove(&key);

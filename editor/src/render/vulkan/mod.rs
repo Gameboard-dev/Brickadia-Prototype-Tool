@@ -5,6 +5,13 @@
 //! drawing itself is in the spike (examples/vulkan_spike.rs) and moves
 //! here as the renderer is built.
 
+mod gpu;
+mod panel;
+mod renderer;
+mod store;
+
+pub use renderer::Vulkan;
+
 use super::Offer;
 use ash::vk;
 
