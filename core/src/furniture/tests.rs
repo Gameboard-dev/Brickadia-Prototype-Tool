@@ -398,11 +398,15 @@ fn a_bookcase_is_built_in_a_moment() {
     // (a guard against a slow way of laying it being put in, not a measurement: see docs/performance.md for those)
     let f = Furniture::of(Kind::Bookcase);
     let spec = |w: f64, d: f64, h: f64| Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture: f, ..Spec::default() };
-    let started = std::time::Instant::now();
-    for _ in 0..20 {
-        assert!(build(&spec(400.0, 12.0, 240.0)).unwrap().bricks.len() > 3000);
-    }
-    assert!(started.elapsed().as_millis() < 4000, "twenty library walls took {:?}", started.elapsed());
+    // (the processor time of every thread, which a machine busy with the other tests does not lengthen: see `par::meter`)
+    let ((), took) = crate::par::meter::processor_time(|| {
+        for _ in 0..200 {
+            assert!(build(&spec(400.0, 12.0, 240.0)).unwrap().bricks.len() > 3000);
+        }
+    });
+    println!("200 library walls: {took:?} of processor time");
+    // (62.5 ms measured, 2026-11-21: two and a half times that, as the other timing tests)
+    assert!(took.as_millis() < 160, "200 library walls took {took:?} of processor time");
 }
 
 /// Prints how long bookcases of three sizes take to build and how many

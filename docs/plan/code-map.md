@@ -19,7 +19,7 @@ are in [extending.md](extending.md).
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` the water (streams and falls between ponds, where water stands and drains, `spill`, and its bricks, `pooled`); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |
-| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
+| `tree.rs`, `tree/` | the Plant form: `PLANTS`, a row per kind; its settings table (`settings`); the solids it is the union of and the fitted `Model` (`model`, with `Model::cell_bits`, a surface cell's samples a cell at a time for `fit_volume_with`); how the pine, the palms and the broadleaf trees grow (`pine`, `palm`, `broadleaf`), the bushes and flowers (`garden`), a plant along a line (`lay`); a file per family (`fungus`, `jungle`, `succulent`, `bloom`, `potted`, `vine`, `small`, `over`) |
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
@@ -27,7 +27,7 @@ are in [extending.md](extending.md).
 | `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
 | `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
-| `par.rs`, `progress.rs` | work over threads, progress and cancelling |
+| `par.rs`, `progress.rs` | work over threads, progress and cancelling; `par::meter`, the processor time of every thread a build uses, for the timing tests |
 | `volume.rs`, `volume/` | a solid sampled into sparse chunks of 16 cells and rebuilt only where it changes (`Volume`), and the strokes that add to it or cut it (`Stroke`, `stroked`, `ground`): for the caves |
 
 ## editor

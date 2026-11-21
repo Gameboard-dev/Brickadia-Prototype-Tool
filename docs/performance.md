@@ -283,6 +283,7 @@ find the distance to the nearest part at about ten million samples (see
 | An oak's leaves as a union of small balls in place of smooth noise on large ones | oak 2.2 s | 0.9 s |
 | A sample's bucket found without rounding down | palm 0.47 s | 0.39 s |
 | How far the empty buckets are from the tree worked out on a grid 4 times coarser | 100 ms a tree | under 5 ms |
+| A surface cell's 64 samples found a cell at a time, asking only whether each is inside (`Model::cell_bits`) | oak 6x 14.6 s on one thread, 1.97 s on 16 | 7.0 s, 1.08 s |
 
 Buckets four cells wide suit a curve, whose segments are long. A pine's
 side shoots are two cells apart, and a bucket that wide listed about fifty
@@ -302,8 +303,26 @@ the compiler may not assume has the instruction for it. A sample's bucket
 needs three, and they were a fifth of a palm's time. Inside the grid the
 numbers are never negative, so dropping the fraction is the same answer.
 
+The fitter asks of a surface cell's samples only which are inside, and
+`eval` worked out each one's distance: the five or so parts filed in its
+bucket, the deepest of them, and the clear space round the tree. Now a
+cell's parts are gathered once from the buckets its samples are in, and a
+part whose value at the cell's middle is over 0.65 (the farthest sample)
+is dropped, since a part's value is never more than its distance; one
+under minus 0.65 holds every sample. A sample is then inside at the first
+part holding it. The answer is `eval`'s, bit for bit: checked on every
+kind (`a_trees_samples_are_found_exactly_as_eval_finds_them`), by the
+pinned plants, and by a print of the 6x oak and of all 722 plants of the
+1000 by 800 lawn before and after. A palm's trunk is left out of the
+shortcut: inside a length that slopes from one size to the next its value
+is a little more than the distance (0.67 at a point 0.65 from its
+surface), which that test found, so it is asked at every sample unless
+its box misses the cell. The fitter also stopped asking each surface
+cell's 8 corners again, which it had from its block's lattice and threw
+away: 8 calls in every 72.
+
 What is left is about 100 nanoseconds a sample, nine tenths of a build on
-one thread. The blocks of a fit are independent and the fitter divides
+one thread (before the cell-at-a-time samples above, which halve it). The blocks of a fit are independent and the fitter divides
 them among threads (see [Threads](#threads)), which takes a pine from 1.1
 seconds to 0.21 on 16 logical cores with the same bricks. Growing the tree
 and filing its parts, 50 milliseconds, and colouring its bricks, 20, are
@@ -2064,7 +2083,8 @@ would.
 | | Plants | Plant bricks | One at a time, every core each (before) | Many at once (after) | Alone on one thread, summed |
 |---|---|---|---|---|---|
 | Held to 1 million bricks | 206 | 834,430 | 10.1 s | 2.8 to 3.7 s | 32 to 36 s |
-| Held to 4 million | 722 | 3,330,657 | about 87 s (the table above, 788 plants) | 16.5 s | 157 s |
+| Held to 4 million | 722 | 3,330,657 | about 87 s (the table above, 788 plants) | 16.5 s (10.9 to 12.3 s on a quieter machine) | 157 s |
+| Held to 4 million, a surface cell's samples found a cell at a time | 722 | 3,330,657, the same bricks | | 3.9 s | |
 
 Before, each plant was built in turn with every core (`build_owed`, one
 at a time). A plant is small, most of a landscape's are a few thousand
@@ -2091,8 +2111,10 @@ Where a plant's one-thread time goes, by the stage its bar is in
 (`BRICKLOFT_ALONE`, 206 plants, 35.2 s): fitting 30.7 s (87%), colouring
 2.1 s, shaping 2.0 s, texturing 0.4 s. Fitting is mostly choosing each
 surface cell's brick from 64 samples of the plant's solid
-(`fit_volume::classify`), which is where a plant's own build could next be
-made quicker without changing its bricks.
+(`fit_volume::classify`), which is now found a cell at a time (see
+[trees](#trees)): the same 722 plants, the same bricks to the last (a
+print of every brick and colour, before and after), in 3.9 s where they
+took 10.9 to 12.3 s, run one after the other on the same machine.
 
 MCP's `randomize_lawn` now answers as soon as the plants are set down,
 as the panel's does, and the plants build behind the window

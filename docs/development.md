@@ -145,6 +145,16 @@ What the tests hold the code to:
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
+The timing tests hold a build's processor time to a bound and not its
+time on the clock: `par::meter` (test builds only) adds up the
+processor time of every thread a build shares its work out to
+(`GetThreadTimes` on Windows, `/proc/thread-self/schedstat` on Linux,
+the clock elsewhere). A machine busy with other tests or another build
+leaves it as it was, so they pass under load, and each bound is about
+two and a half times what it measured alone, so a build ten times
+slower fails. Windows counts it in ticks of 15.6 ms, so a test of
+short work times many goes of it together.
+
 ## Examine a fit
 
 A saved report can be rebuilt and measured again from the command line,
