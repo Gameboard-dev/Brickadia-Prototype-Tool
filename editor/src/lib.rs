@@ -15,6 +15,7 @@ pub mod faces;
 pub mod floor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gif;
+pub mod given;
 pub mod icon;
 pub mod import;
 pub mod jobs;
@@ -915,7 +916,9 @@ pub fn run_form(launch: launch::Launch) {
                             }
                             let place = state.others[n].place;
                             let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
-                            renderer.set_grid(n + 1, grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands));
+                            let grid = grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands);
+                            renderer.set_grid(n + 1, grid);
+                            visible.grid(n + 1, grid);
                         }
                         lap!(FillRest);
                         continue;
@@ -940,6 +943,7 @@ pub fn run_form(launch: launch::Launch) {
             }
             // (the edited form's water and its bricks seen through by their alpha with it)
             renderer.set_grid(0, own_way);
+            visible.grid(0, own_way);
             shadow_due = true;
         }
         // The tiles handed over above, or in a frame before, that have come
@@ -969,7 +973,12 @@ pub fn run_form(launch: launch::Launch) {
             }
         }
         // (a touch is drawn once every tile it changed has been given)
-        filled |= own_given && visible.idle();
+        filled |= own_given && visible.all_given();
+        // (the bricks with no face to show near the camera, whose faces are drawn there: see `given::NEAR`)
+        for ready in visible.near(camera.position()) {
+            renderer.set_tile_shown(ready.set, ready.key, &ready.bricks, &ready.bits);
+            shadow_due = true;
+        }
 
         // The shadow map is redrawn only when the bricks have changed, not
         // every frame: turning the camera does not move a shadow. And

@@ -373,8 +373,9 @@ impl Renderer for Gl {
     fn draw_scene(&mut self, camera: &Camera, scene: &Scene) {
         self.viewport = camera.viewport();
         // (what a click's pick and the shadows drew is not the scene's, and is not counted with it)
-        for set in &self.sets {
+        for set in &mut self.sets {
             set.geometry.take_drawn();
+            set.geometry.set_eye(camera.position());
         }
         let lights: [&dyn Light; 3] = [&self.ambient, &self.sun, &self.fill];
         // (the solid bricks, the floor and the brick carried, into whatever target is written)

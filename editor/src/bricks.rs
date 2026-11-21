@@ -230,6 +230,8 @@ pub struct Bricks {
     /// instances, triangles and draw calls drawn since [`Bricks::take_drawn`] last asked, for `timing`
     /// (three additions a draw call, whether timing is on or not)
     drawn: std::cell::Cell<[u64; 3]>,
+    /// the camera, in the world, near which hidden faces are drawn (see `given::NEAR`)
+    eye: Vec3,
 }
 
 impl Bricks {
@@ -239,7 +241,12 @@ impl Bricks {
         for (value, light) in linear.iter_mut().enumerate() {
             *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
         }
-        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default() }
+        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default(), eye: vec3(f32::MAX, f32::MAX, f32::MAX) }
+    }
+
+    /// Where the camera is: a brick's hidden faces near it are drawn (see `given::NEAR`).
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.eye = eye;
     }
 
     /// Where the form stands, and how its grid is turned: every brick is moved by this.
@@ -328,6 +335,9 @@ impl Geometry for Bricks {
     fn draw(&self, viewer: &dyn Viewer, program: &Program, render_states: RenderStates) {
         program.use_uniform("viewProjection", viewer.projection() * viewer.view());
         program.use_uniform("modelMatrix", self.transformation);
+        // (the camera on the lattice, the same in every pass: the shadows' too, where faces inside a solid change nothing, the solid's surface being nearer the sun)
+        let eye = self.transformation.invert().unwrap_or(Mat4::identity()) * self.eye.extend(1.0);
+        program.use_uniform("nearEye", vec4(eye.x / eye.w, eye.y / eye.w, eye.z / eye.w, crate::given::NEAR));
         // Only the tiles the camera can see. three-d leaves out a whole
         // object outside the view (`RenderTarget::render`), but the form
         // being edited is one object as large as all its tiles, so a lawn

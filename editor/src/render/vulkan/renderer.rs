@@ -22,7 +22,7 @@ use super::gpu::{self, range, Buffer, Gpu, Image, COLOUR, DEPTH};
 use super::panel::Panel;
 use super::store::{Block, Brick, Run, Store, BLOCK};
 use super::swapchain::Swapchain;
-use crate::faces::{self, Index};
+use crate::faces;
 use crate::render::{panel::Painted, Among, Counts, Egui, Hit, Layer, Renderer, Scene, Seen, LAYERS};
 
 // (the bricks seen through summed and laid over the rest, in a file of its own: see there)
@@ -297,24 +297,14 @@ struct Tile {
     high: Vec3,
 }
 
-/// A tile's bricks as they were given, kept so that which of their faces
-/// can be seen is worked out again when a tile beside them changes: as
-/// `bricks::Bricks` keeps them for OpenGL (its `Held`, `set_tile`).
-struct Held {
-    bricks: Vec<Drawn>,
-    index: Index,
-    bits: Vec<u8>,
-}
-
 struct Set {
     grid: Mat4,
     tiles: BTreeMap<Key, Tile>,
-    held: BTreeMap<Key, Held>,
 }
 
 impl Set {
     fn new() -> Set {
-        Set { grid: Mat4::identity(), tiles: BTreeMap::new(), held: BTreeMap::new() }
+        Set { grid: Mat4::identity(), tiles: BTreeMap::new() }
     }
 }
 
@@ -526,7 +516,6 @@ impl Vulkan {
             let push = [vk::PushConstantRange { stage_flags: stages, offset: 0, size: std::mem::size_of::<Push>() as u32 }];
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[brick_layout, frame_layout]).push_constant_ranges(&push), None).map_err(|e| e.to_string())?;
             // (a set a block of bricks: 64 blocks is 64 million bricks, far past any workspace measured; and five of the frame's)
-            const BLOCKS: u32 = 64;
             const FRAMES: u32 = 5;
             let sizes = [
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: BLOCKS + 3 * FRAMES },
@@ -755,7 +744,13 @@ impl Vulkan {
     /// Put `bricks` in the store: a run of them.
     fn put(&mut self, bricks: &[Brick]) -> Result<Run, String> {
         let (pool, layout) = (self.descriptors, self.brick_layout);
-        self.store.put(&self.gpu, bricks, |gpu| Vulkan::make_block(gpu, pool, layout))
+        let blocks = self.store.blocks.len();
+        let run = self.store.put(&self.gpu, bricks, |gpu| Vulkan::make_block(gpu, pool, layout));
+        // (a block more is worth a line: the store ran out of blocks when every change gave the tiles beside it again, see docs/performance.md, "Touch to screen with the bits on")
+        if self.store.blocks.len() > blocks && blocks >= 2 {
+            eprintln!("brickloft editor: Vulkan's brick store takes block {} of {} ({} MB each); the bricks drawn are {} MB", blocks + 1, BLOCKS, BLOCK as usize * std::mem::size_of::<Brick>() >> 20, self.sets.iter().flat_map(|set| set.tiles.values()).flat_map(|tile| tile.runs.iter()).map(|(_, run)| run.count as usize).sum::<usize>() * std::mem::size_of::<Brick>() >> 20);
+        }
+        run
     }
 
     /// The frame's camera and lights, for what is drawn next with `set`.
@@ -858,7 +853,7 @@ impl Vulkan {
                 let sets = self.sets.iter().enumerate().map(|(n, set)| (n, set.grid, Some(set), None)).chain(carried.map(|(at, look, run)| (usize::MAX, at, None, Some((look, run)))));
                 for (n, grid, set, one) in sets {
                     let eye_local = grid.invert().unwrap_or(Mat4::identity()) * eye.extend(1.0);
-                    let mut push = Push { model: grid.into(), eye_local: [eye_local.x, eye_local.y, eye_local.z, 1.0], first: 0, count: 0, look_face: 0, face_count: 0, per_group: 0, id: n as u32 };
+                    let mut push = Push { model: grid.into(), eye_local: [eye_local.x / eye_local.w, eye_local.y / eye_local.w, eye_local.z / eye_local.w, crate::given::NEAR], first: 0, count: 0, look_face: 0, face_count: 0, per_group: 0, id: n as u32 };
                     let tiles = set.into_iter().flat_map(|set| set.tiles.values()).filter(|tile| frustum.contains(AxisAlignedBoundingBox::new_with_positions(&[tile.low, tile.high]).transformed(grid)));
                     for (look, run) in tiles.flat_map(|tile| tile.runs.iter().copied()).chain(one).filter(|(look, _)| kind(*look) == pass) {
                         if !bound_pipeline {
@@ -933,14 +928,14 @@ impl Vulkan {
         }
     }
 
-    /// Give the card the bricks the tile `key` of `set` holds now, with the
-    /// faces of each that can be seen (as `bricks::Bricks::upload`).
-    fn upload(&mut self, set: usize, key: Key) {
+    /// Give the card the tile `key` of `set` as these bricks, with the
+    /// faces of each that can be seen (as `bricks::Bricks::set_tile`), in
+    /// place of what it had; none takes it away.
+    fn upload(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
         self.remove_tile(set, key);
-        let Some(held) = self.sets[set].held.get(&key) else { return };
         let mut by_look: BTreeMap<u16, Vec<Brick>> = BTreeMap::new();
         let (mut low, mut high) = (Vec3::new(f32::MAX, f32::MAX, f32::MAX), Vec3::new(f32::MIN, f32::MIN, f32::MIN));
-        crate::bricks::parts(&held.bricks, &held.bits, |look, at, size, [r, g, b], shown| {
+        crate::bricks::parts(bricks, bits, |look, at, size, [r, g, b], shown| {
             by_look.entry(look).or_default().push(Brick { at, colour: u32::from_le_bytes([r, g, b, 255]), size, faces: shown as u32 });
             low = Vec3::new(low.x.min(at[0]), low.y.min(at[1]), low.z.min(at[2]));
             high = Vec3::new(high.x.max(at[0] + size[0]), high.y.max(at[1] + size[1]), high.z.max(at[2] + size[2]));
@@ -986,6 +981,10 @@ impl Vulkan {
         Ok(())
     }
 }
+
+/// The most blocks of bricks the store may make (`store::BLOCK` bricks,
+/// 32 MB, each): one descriptor set each.
+const BLOCKS: u32 = 64;
 
 /// The sun's direction, as render::gl gives three-d's DirectionalLight.
 const SUN: Vec3 = Vec3::new(-0.45, 0.6, -1.0);
@@ -1045,51 +1044,16 @@ impl Renderer for Vulkan {
         }
     }
 
-    /// The tile's visible-face bits worked out here, on the window's
-    /// thread, against the tiles beside it (when
-    /// `BRICKLOFT_VULKAN_WINDOW_FACE_BITS=1`; else every face drawn). The
-    /// bits are to come from `shown`'s own thread through
-    /// `Renderer::set_tile_shown`, as OpenGL's do: until then this stays
-    /// off, since working them out on the window's thread slowed brushing.
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
-        let held = &mut self.sets[set].held;
-        if !std::env::var("BRICKLOFT_VULKAN_WINDOW_FACE_BITS").is_ok_and(|v| v == "1") {
-            held.remove(&key);
-            if !bricks.is_empty() {
-                held.insert(key, Held { bricks: bricks.to_vec(), index: Index::default(), bits: vec![faces::ALL; bricks.len()] });
-            }
-            return self.upload(set, key);
-        }
-        let was = held.remove(&key).map(|held| (held.index.low, held.index.high));
-        let index = Index::of(bricks);
-        let now = (!bricks.is_empty()).then_some((index.low, index.high));
-        if now.is_some() {
-            let near: Vec<&Index> = std::iter::once(&index).chain(held.values().map(|held| &held.index).filter(|other| other.meets(index.low, index.high))).collect();
-            let bits = faces::bits(bricks, &near);
-            held.insert(key, Held { bricks: bricks.to_vec(), index, bits });
-        }
-        self.upload(set, key);
-        // (the bricks beside the tile, as it reached before and reaches now)
-        let reach: Vec<([i32; 3], [i32; 3])> = was.into_iter().chain(now).collect();
-        let held = &self.sets[set].held;
-        let beside: Vec<Key> = held.iter().filter(|(other, h)| **other != key && reach.iter().any(|&(low, high)| h.index.meets(low, high))).map(|(other, _)| *other).collect();
-        for other in beside {
-            let held = &self.sets[set].held;
-            let this = &held[&other];
-            let near: Vec<&Index> = held.values().map(|h| &h.index).filter(|h| h.meets(this.index.low, this.index.high)).collect();
-            let mut found = Vec::new();
-            let again: Vec<(usize, u8)> = this.bricks.iter().enumerate().filter(|(_, d)| {
-                let (lo, hi) = faces::boxed(d);
-                reach.iter().any(|&(low, high)| (0..3).all(|k| lo[k] <= high[k] && low[k] <= hi[k]))
-            }).map(|(n, d)| (n, faces::bits_of(d, &near, &mut found))).filter(|&(n, bits)| this.bits[n] != bits).collect();
-            if !again.is_empty() {
-                let this = self.sets[set].held.get_mut(&other).expect("listed above");
-                for (n, bits) in again {
-                    this.bits[n] = bits;
-                }
-                self.upload(set, other);
-            }
-        }
+        self.set_tile_shown(set, key, bricks, &vec![faces::ALL; bricks.len()]);
+    }
+
+    /// The tile's bricks with their visible-face bits, as `shown`'s thread
+    /// works them out (the window's thread worked them out here before,
+    /// which slowed brushing: docs/performance.md, "Branch A, face bits
+    /// off the window's thread").
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+        self.upload(set, key, bricks, bits);
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {

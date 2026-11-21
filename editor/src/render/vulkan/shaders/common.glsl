@@ -18,7 +18,8 @@ layout(std430, set = 1, binding = 1) readonly buffer Faces { Face faces[]; };
 layout(std430, set = 1, binding = 2) readonly buffer Corners { vec4 corners[]; };
 
 // A draw: its set's grid (the bricks' lattice to the world), the eye on
-// that lattice, the bricks it takes from the buffer, for look.mesh where
+// that lattice (and in w how near it, in cells, a brick's hidden faces are
+// drawn: editor/src/given.rs, NEAR), the bricks it takes from the buffer, for look.mesh where
 // its look's faces are and how many bricks a workgroup takes, and for a
 // click's pick which set it is (pick.frag).
 layout(push_constant) uniform Push {
@@ -31,6 +32,15 @@ layout(push_constant) uniform Push {
     uint perGroup;
     uint id;
 } pc;
+
+// Whether the box is within eyeLocal.w of the eye, where every face of it
+// is drawn, hidden or not, so that from inside a solid the bricks round
+// the camera are seen (editor/src/given.rs, NEAR).
+bool nearEye(vec3 at, vec3 size)
+{
+    vec3 gap = max(max(at - pc.eyeLocal.xyz, pc.eyeLocal.xyz - (at + size)), vec3(0.0));
+    return dot(gap, gap) <= pc.eyeLocal.w * pc.eyeLocal.w;
+}
 
 // sRGB to linear light, as three-d converts a colour (Srgba::to_linear_srgb)
 vec3 linear(vec3 c)

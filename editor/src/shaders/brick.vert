@@ -14,6 +14,10 @@
 uniform mat4 viewProjection;
 // where the form stands, and how its grid is turned
 uniform mat4 modelMatrix;
+// the camera on the form's lattice (xyz), and how near it in cells a
+// brick's hidden faces are drawn (w; see given.rs, NEAR). Not named eye:
+// three-d's fragment shaders have a uniform of that name, of another type.
+uniform vec4 nearEye;
 
 // a corner of the shape, each coordinate from 0 to 1 across its box
 in vec3 position;
@@ -54,8 +58,12 @@ void main()
     // bricks.rs, `indexed`), so a corner of a hidden face is never one of
     // a face that shows. (Leaving a brick's hidden faces out of what is
     // drawn instead would need a mesh for each set of faces, 64 a shape.)
+    // Within eye.w of the camera every face is drawn, so that from inside
+    // a solid the bricks round the camera are seen (see given.rs, NEAR).
     int s = int(side + 0.5);
-    if (s < 6 && ((int(brick_colour.a + 0.5) >> s) & 1) == 0) {
+    vec3 gap = max(max(brick_at - nearEye.xyz, nearEye.xyz - (brick_at + brick_size)), vec3(0.0));
+    bool near = dot(gap, gap) <= nearEye.w * nearEye.w;
+    if (s < 6 && !near && ((int(brick_colour.a + 0.5) >> s) & 1) == 0) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }
     pos = world.xyz / world.w;

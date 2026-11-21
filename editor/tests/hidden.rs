@@ -327,3 +327,25 @@ fn three_panes_of_glass_each_lay_their_colour() {
     let shares = [0, 1, 2].map(|n| det(matrix(Some(n))) / whole);
     assert!(shares.iter().all(|&s| s > 0.25), "each pane's share of the stack (bottom, middle, top): {shares:?}; through all {all:?}, alone {alone:?}, the floor {floor:?}");
 }
+
+/// A camera inside a solid block sees the faces of the bricks round it, as
+/// LEGO Worlds shows them (the user, 2026-11-21: "you can see the bricks
+/// inside directly enclosing the camera"). Every face inside the block is
+/// hidden by its neighbour, and the block's outer faces look away from the
+/// camera, so without the faces near the camera drawn (`given::NEAR`) the
+/// middle of the view is what lies behind the block, and not its red.
+#[test]
+fn a_camera_inside_a_solid_block_sees_the_faces_round_it() {
+    let (_editor, port) = started();
+    // (bricks 2 across at most, so that the camera is among many; and nothing drawn over them, the red arrow among it)
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "cube", "radius": 24, "fill": "true", "max_ext": 2}, "colour": {"mode": "one", "colours": ["#e03030"]}}));
+    call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
+    let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+    assert_eq!(forms["forms"].as_array().map(|f| f.len()), Some(1), "the block alone: {forms}");
+    let c: Vec<f64> = forms["forms"][0]["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    // (off the middle of a cell, looking along a slant, so that faces of several bricks are in view)
+    let at = [c[0] + 0.3, c[1] + 0.2, c[2] + 0.1];
+    call(port, "move_camera", serde_json::json!({"path": [{"position": at, "look_at": [at[0] + 10.0, at[1] + 3.0, at[2] - 2.0]}]}));
+    let [r, g, b] = middle(port);
+    assert!(r > 1.5 * g && r > 1.5 * b && r > 20.0, "the middle of the view from inside the red block: {:?}", [r, g, b]);
+}

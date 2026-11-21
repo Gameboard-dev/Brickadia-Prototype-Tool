@@ -46,7 +46,7 @@ void main()
         b = bricks[pc.first + index];
         float eye = pc.eyeLocal[axis], low = b.at[axis], high = low + b.size[axis];
         side = eye < low ? 0u : 1u;
-        emit = (eye < low || eye > high) && (b.faces & (1u << (2u * axis + side))) != 0u && inView(b.at, b.size);
+        emit = (eye < low || eye > high) && ((b.faces & (1u << (2u * axis + side))) != 0u || nearEye(b.at, b.size)) && inView(b.at, b.size);
     }
     uint slot = 0u;
     if (emit) slot = atomicAdd(emitted, 1u);

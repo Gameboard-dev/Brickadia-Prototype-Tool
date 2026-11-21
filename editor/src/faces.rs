@@ -183,6 +183,83 @@ impl Index {
         Index { groups, low, high }
     }
 
+    /// The index of a tile whose bricks `gone` went and `came` came, made
+    /// from this one in place and not from every brick again: each way's
+    /// faces are already sorted, so the changes are sorted alone and
+    /// merged in, one pass a way, where `of_boxes` sorts every face again.
+    /// A touch of the brush changes a few hundred of a tile's 16,000
+    /// bricks, and a tile of the lawn 300 by 240 took some 7 ms to index
+    /// again whole (docs/performance.md, "Touch to screen with the bits
+    /// on").
+    ///
+    /// The box round the tile and each way's reach grow with what came
+    /// and do not shrink with what went: a box too large tests a few more
+    /// tiles, and a reach too long starts a search further back, both
+    /// right, only slower; a tile indexed again whole has them exact.
+    pub fn update(&mut self, gone: &[Boxed], came: &[Boxed]) {
+        let faces = |boxes: &[Boxed]| {
+            let mut raw: [Vec<(i32, [i32; 2], [i32; 2])>; 6] = Default::default();
+            for &(lo, hi, fills) in boxes {
+                for side in (0..6).filter(|side| fills >> side & 1 == 1) {
+                    let a = side / 2;
+                    let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+                    raw[side].push((if side % 2 == 1 { hi[a] } else { lo[a] }, [lo[b], hi[b]], [lo[c], hi[c]]));
+                }
+            }
+            raw
+        };
+        for (lo, hi, _) in came {
+            for k in 0..3 {
+                (self.low[k], self.high[k]) = (self.low[k].min(lo[k]), self.high[k].max(hi[k]));
+            }
+        }
+        let (gone, came) = (faces(gone), faces(came));
+        let key = |f: &Face| (f.plane, f.u[0], f.v[0], f.u[1], f.v[1]);
+        for g in 0..6 {
+            if gone[g].is_empty() && came[g].is_empty() {
+                continue;
+            }
+            for class in 0..CLASSES.len() {
+                for turned in [false, true] {
+                    let pick = |raw: &[(i32, [i32; 2], [i32; 2])]| {
+                        let mut out: Vec<Face> = raw.iter().filter(|(_, b, c)| class_of(*b, *c) == class).map(|&(plane, b, c)| if turned { Face { plane, u: c, v: b } } else { Face { plane, u: b, v: c } }).collect();
+                        out.sort_unstable_by_key(key);
+                        out
+                    };
+                    let (out, add) = (pick(&gone[g]), pick(&came[g]));
+                    if out.is_empty() && add.is_empty() {
+                        continue;
+                    }
+                    let way = &mut self.groups[g].classes[class][turned as usize];
+                    // (one pass: each face kept unless it is the next of those gone, the faces come put in where they sort)
+                    let mut merged = Vec::with_capacity(way.faces.len() + add.len());
+                    let (mut o, mut a) = (0, 0);
+                    let mut taken = vec![false; out.len()];
+                    for f in way.faces.iter() {
+                        let order = (f.plane, f.u[0], f.v[0]);
+                        while a < add.len() && (add[a].plane, add[a].u[0], add[a].v[0]) < order {
+                            merged.push(add[a]);
+                            a += 1;
+                        }
+                        while o < out.len() && (out[o].plane, out[o].u[0], out[o].v[0]) < order {
+                            o += 1;
+                        }
+                        // (faces that start at one place are sorted no further: the one gone is looked for among them)
+                        match (o..out.len()).take_while(|&n| (out[n].plane, out[n].u[0], out[n].v[0]) == order).find(|&n| !taken[n] && out[n].u[1] == f.u[1] && out[n].v[1] == f.v[1]) {
+                            Some(n) => taken[n] = true,
+                            None => merged.push(*f),
+                        }
+                    }
+                    merged.extend_from_slice(&add[a..]);
+                    for f in &add {
+                        way.reach = [way.reach[0].max(f.u[1] - f.u[0]), way.reach[1].max(f.v[1] - f.v[0])];
+                    }
+                    way.faces = merged;
+                }
+            }
+        }
+    }
+
     /// Whether this tile's box and the box from `low` to `high` meet,
     /// touching included: whether a brick of one can hide a face of the
     /// other.
@@ -433,6 +510,23 @@ mod tests {
         let (ia, ib) = (Index::of(&a), Index::of(&b));
         assert_eq!(bits(&a, &[&ia, &ib])[0], ALL & !2);
         assert_eq!(bits(&a, &[&ia])[0], ALL);
+    }
+
+    /// An index changed in place finds what one made afresh finds: a block
+    /// dug into and built onto, its bits against each the same.
+    #[test]
+    fn an_index_changed_in_place_is_one_made_again() {
+        let boxed_all = |bricks: &[Drawn]| bricks.iter().map(|d| { let (lo, hi) = boxed(d); (lo, hi, fills(&d.0)) }).collect::<Vec<Boxed>>();
+        let mut block: Vec<Drawn> = (0..6 * 6 * 4).map(|n| brick(CUBE, [n % 6, n / 6 % 6, n / 36], [1; 3])).collect();
+        block.push(brick(CUBE, [0, 0, 4], [6, 1, 1]));
+        let mut index = Index::of(&block);
+        for (dig, add) in [([2, 2, 3], brick(CUBE, [2, 2, 5], [1, 1, 1])), ([2, 3, 3], brick(CUBE, [0, 1, 4], [3, 1, 1])), ([0, 0, 0], brick(0x77, [3, 3, 4], [1, 1, 1]))] {
+            let gone: Vec<Drawn> = block.iter().copied().filter(|b| b.0.min == dig).collect();
+            block.retain(|b| b.0.min != dig);
+            block.push(add);
+            index.update(&boxed_all(&gone), &boxed_all(&[add]));
+            assert_eq!(bits(&block, &[&index]), bits_all(&block), "after digging {dig:?}");
+        }
     }
 
     /// A placed brick half a cell off is beside nothing whose face meets its own.

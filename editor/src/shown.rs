@@ -11,14 +11,13 @@
 //! beside it that the change may hide or show. What it hands back is given
 //! to the card a few milliseconds' worth a frame, a group at a time.
 //!
-//! A tile is not drawn until its bits come, and comes with the new bits of
-//! its neighbours, in one group: given first with every face and its bits
-//! later, a neighbour whose face it no longer covers would show a hole
-//! through it until they came. A group is the tiles of every change the
+//! A tile changed is given to the card at once, every face drawn, and the
+//! faces of the tiles beside it towards it with it (see `given`, which
+//! keeps what the card has); its bits come later, with the new bits of its
+//! neighbours, in one group. A group is the tiles of every change the
 //! thread took at once, each with its bits as they are after the last of
-//! them, so that what the card has is right whenever a whole group has
-//! been given. The cost is a frame or two more from a touch to its bricks
-//! drawn, while the thread works.
+//! them. Waiting for the bits to give a tile at all took a touch of the
+//! brush on the lawn 300 by 240 from 47 ms to 325 to show.
 //!
 //! The browser has no threads (`wasm32-unknown-unknown`), so there, and
 //! wherever a thread cannot be started, the same work is done in place, as
@@ -40,9 +39,16 @@ pub struct Ready {
     epoch: u64,
 }
 
+impl Ready {
+    /// A tile as the card is to have it, made on the frame loop's side (see `given`).
+    pub fn new(set: usize, key: Key, bricks: Arc<Vec<Drawn>>, bits: Vec<u8>) -> Ready {
+        Ready { set, key, bricks, bits, epoch: 0 }
+    }
+}
+
 /// What the frame loop asks of the thread, in the order it asks.
 enum Ask {
-    Tile { set: usize, key: Key, epoch: u64, bricks: Vec<Drawn> },
+    Tile { set: usize, key: Key, epoch: u64, bricks: Arc<Vec<Drawn>> },
     /// keep the sets up to this one, those past it taken away
     Sets(usize),
 }
@@ -99,7 +105,7 @@ impl Kept {
     /// 240 took 264 ms from the touch to its bricks drawn, where it took 47
     /// with no bits.
     fn take(&mut self, asks: Vec<Ask>, out: &mut Vec<Ready>) {
-        let mut last: BTreeMap<(usize, Key), (u64, Vec<Drawn>)> = BTreeMap::new();
+        let mut last: BTreeMap<(usize, Key), (u64, Arc<Vec<Drawn>>)> = BTreeMap::new();
         for ask in asks {
             match ask {
                 Ask::Tile { set, key, epoch, bricks } => {
@@ -112,7 +118,7 @@ impl Kept {
                 }
             }
         }
-        let mut by_set: BTreeMap<usize, Vec<(Key, u64, Vec<Drawn>)>> = BTreeMap::new();
+        let mut by_set: BTreeMap<usize, Vec<(Key, u64, Arc<Vec<Drawn>>)>> = BTreeMap::new();
         for ((set, key), (epoch, bricks)) in last {
             by_set.entry(set).or_default().push((key, epoch, bricks));
         }
@@ -131,9 +137,10 @@ impl Kept {
     /// they are is kept as the squares of ground they touch (see
     /// [`Near`]). Only the bricks that touch one are worked out again, in
     /// the changed tiles and in the tiles beside them. Each changed tile's
-    /// covering faces are indexed again whole (`faces::Index::of`, a few
-    /// milliseconds a tile).
-    fn change(&mut self, set: usize, changes: Vec<(Key, u64, Vec<Drawn>)>, out: &mut Vec<Ready>) {
+    /// covering faces are changed in place for the bricks that came and
+    /// went (`faces::Index::update`), or indexed again whole where most of
+    /// its bricks changed (`faces::Index::of`, a few milliseconds a tile).
+    fn change(&mut self, set: usize, changes: Vec<(Key, u64, Arc<Vec<Drawn>>)>, out: &mut Vec<Ready>) {
         if self.sets.len() <= set {
             self.sets.resize_with(set + 1, BTreeMap::new);
         }
@@ -144,7 +151,6 @@ impl Kept {
         // each changed tile, its bricks' bits as kept, and which of them are new
         let mut changed: Vec<(Key, u64, Vec<u8>, Vec<bool>)> = Vec::new();
         for (key, epoch, bricks) in changes {
-            let bricks = Arc::new(bricks);
             if !self.on {
                 out.push(Ready { set, key, bits: vec![faces::ALL; bricks.len()], bricks, epoch });
                 continue;
@@ -158,23 +164,37 @@ impl Kept {
                 }
             }
             let (mut bits, mut fresh) = (vec![faces::ALL; bricks.len()], vec![true; bricks.len()]);
+            let mut came: Vec<faces::Boxed> = Vec::new();
             for (n, d) in bricks.iter().enumerate() {
                 match before.get_mut(&shape(d)).and_then(|at| at.pop()) {
                     Some(at) => (bits[n], fresh[n]) = (was.as_ref().expect("found in it").bits[at], false),
-                    None => near.mark(d),
+                    None => {
+                        near.mark(d);
+                        came.push(shape(d));
+                    }
                 }
             }
             // (and the bricks that are gone)
+            let mut gone: Vec<faces::Boxed> = Vec::new();
             if let Some(was) = &was {
                 for at in before.values().flatten() {
                     near.mark(&was.bricks[*at]);
+                    gone.push(shape(&was.bricks[*at]));
                 }
             }
             if bricks.is_empty() {
                 out.push(Ready { set, key, bricks, bits: Vec::new(), epoch });
                 continue;
             }
-            let index = Index::of(&bricks);
+            // (changed in place where a few bricks changed: merging them in is one pass, where indexing whole sorts every face again)
+            let index = match was {
+                Some(was) if 2 * (came.len() + gone.len()) < bricks.len() => {
+                    let mut index = was.index;
+                    index.update(&gone, &came);
+                    index
+                }
+                _ => Index::of(&bricks),
+            };
             held.insert(key, Held { bricks, index, bits: Vec::new() });
             changed.push((key, epoch, bits, fresh));
         }
@@ -216,7 +236,7 @@ impl Kept {
 
 /// What a brick's bits and the bits it gives its neighbours go by: its box
 /// in half cells, and the sides of it it fills (see `faces`).
-type Shape = ([i32; 3], [i32; 3], u8);
+type Shape = faces::Boxed;
 
 fn shape(d: &Drawn) -> Shape {
     let (low, high) = faces::boxed(d);
@@ -290,6 +310,8 @@ pub struct Shown {
     epochs: Vec<u64>,
     /// how many sets there are now
     count: usize,
+    /// what the card has of each tile, and the tiles to give it at once (see `given`)
+    given: crate::given::Given,
 }
 
 impl Default for Shown {
@@ -303,8 +325,11 @@ impl Shown {
         let here = || Work::Here { kept: Kept::new(), answers: VecDeque::new() };
         #[cfg(target_arch = "wasm32")]
         let work = here();
+        // (with the bits off the thread has nothing to work out, and every tile is given as it is asked for)
         #[cfg(not(target_arch = "wasm32"))]
-        let work = {
+        let work = if !on() {
+            here()
+        } else {
             let (asks, taken) = std::sync::mpsc::channel::<Ask>();
             let (give, answers) = std::sync::mpsc::channel::<Answer>();
             let started = std::thread::Builder::new().name("visible faces".into()).spawn(move || {
@@ -337,7 +362,7 @@ impl Shown {
                 }
             }
         };
-        Shown { work, asked: 0, answered: 0, epochs: vec![0], count: 1 }
+        Shown { work, asked: 0, answered: 0, epochs: vec![0], count: 1, given: Default::default() }
     }
 
     /// The tile `key` of `set` has these bricks now (none to take it away).
@@ -346,6 +371,10 @@ impl Shown {
             self.epochs.resize(set + 1, 0);
         }
         let epoch = self.epochs[set];
+        let bricks = Arc::new(bricks);
+        // (given to the card at once where the bits come from a thread; worked out here, they come in this frame)
+        let first = matches!(self.work, Work::Thread { .. });
+        self.given.asked(set, key, bricks.clone(), self.asked + 1, first);
         self.ask(Ask::Tile { set, key, epoch, bricks });
     }
 
@@ -359,6 +388,7 @@ impl Shown {
                 *epoch += 1;
             }
             self.ask(Ask::Sets(count));
+            self.given.sets(count);
         }
         self.count = count;
     }
@@ -386,19 +416,42 @@ impl Shown {
 
     /// The next group of tiles ready for the card, if one is: give every
     /// tile of it before the frame is drawn (see the top of this file).
+    /// The tiles changed come first, each with every face (see `given`),
+    /// then those whose bits have come.
     pub fn next(&mut self) -> Option<Vec<Ready>> {
+        if let Some(group) = self.given.take_due() {
+            return Some(group);
+        }
         let answer = match &mut self.work {
             Work::Thread { answers, .. } => answers.try_recv().ok()?,
             Work::Here { answers, .. } => answers.pop_front()?,
         };
         self.answered += answer.asks;
         let epochs = &self.epochs;
-        Some(answer.tiles.into_iter().filter(|ready| epochs.get(ready.set) == Some(&ready.epoch) && ready.set < self.count).collect())
+        let tiles = answer.tiles.into_iter().filter(|ready| epochs.get(ready.set) == Some(&ready.epoch) && ready.set < self.count).collect();
+        Some(self.given.answered(tiles, self.answered))
     }
 
-    /// Whether every tile handed over has been handed back.
+    /// Whether every tile handed over has been handed back, and the card
+    /// has each with its own bits.
     pub fn idle(&self) -> bool {
-        self.asked == self.answered
+        self.asked == self.answered && self.given.settled()
+    }
+
+    /// Where the set stands, and how its grid is turned (see `given`).
+    pub fn grid(&mut self, set: usize, at: three_d::Mat4) {
+        self.given.grid(set, at);
+    }
+
+    /// The buried bricks near the camera at `eye` to give the card, where they change (see `given::NEAR`).
+    pub fn near(&mut self, eye: three_d::Vec3) -> Vec<Ready> {
+        self.given.near(eye)
+    }
+
+    /// Whether every tile handed over has been given to the card, with its
+    /// bits or with every face: what a touch waits for to be on the screen.
+    pub fn all_given(&self) -> bool {
+        self.given.all_given() && (matches!(self.work, Work::Thread { .. }) || self.asked == self.answered)
     }
 }
 
