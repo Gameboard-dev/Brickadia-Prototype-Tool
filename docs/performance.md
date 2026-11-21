@@ -450,12 +450,45 @@ against 0.15 s now.
 Every fitted build ends by joining alike neighbouring bricks
 (`fit_volume::join`, see algorithm.md, "Brick length"): for each axis,
 the bricks that could join are sorted by what must match and where they
-start, and each run end to end becomes one. That is three sorts of the
-build's boxes and ramps, at most twice over, and nothing else; no cell
-is looked at. Measured alone on this computer (2026-11-21), a fly
-agaric 250 tall, the largest plant the tests time, took 3.8 to 4.0 s
-with it, for 135,669 bricks where it was 138,085, against 4.0 to 4.8 s
-without it: the join's cost is under the run-to-run spread.
+start, and each run end to end becomes one. No cell is looked at.
+
+Only the bricks of a kind (shape, colour, place and size across the
+axis) with two of them end to end are sorted. Which kinds those are is
+found in one pass over the bricks with two tables of bits, a slot of a
+hash each, and in most builds it is a few: a wall of bookcases has none.
+What is sorted is each brick's key packed into three numbers beside its
+index, compared in a contiguous list, and an axis is not joined again
+when nothing has been joined since it last was. The first version sorted
+every box and ramp three times, twice over, looking each brick's key up
+afresh at every comparison. The bricks are the same, brick for brick and
+in order (`the_same_bricks_as_the_first_version`, and every build of the
+whole test suite checked against the first version once, 7,691 builds
+and 61.7 million bricks). Measured on this computer (2026-11-21), the
+join's own time in a build:
+
+| Form | Bricks | First version | Now |
+|---|---|---|---|
+| Wall of bookcases, 400 wide, 240 tall | 3,819 | 1.42 ms | 0.13 ms |
+| Bookcases 800 wide, 800 tall | 25,459 | 11.1 ms | 1.0 ms |
+| Oak, six times the usual size | 317,332 | 178 ms | 30 ms |
+| Solid sphere, radius 80 | 2,785 | 0.24 ms | 0.04 ms |
+| Pillar, Corinthian | 1,044 | 0.29 ms | 0.04 ms |
+| Hollow pyramid of odd size | 558 | 0.85 ms | 0.38 ms |
+
+The first version made a wall of bookcases, which is written down and
+not fitted, take 1.4 ms where it took 0.16 ms before the join, and failed
+its timing test. It takes 0.27 ms now: the join is a pass over the
+bricks, and a bookcase is laid in little more than one.
+
+A pyramid that is four slopes from base to top is four hip bricks, each
+holding half a million cells of a pyramid 240 across (the slope's reach,
+below, lets it be). Measuring the fit asked each of those cells' 64
+samples whether it was in its brick, and the build took 0.58 s where it
+had taken 0.30 s in 29 bricks. Now a cell wholly inside or wholly outside
+its brick's flat faces is settled by two sums over its corners
+(`shapes::box_within`), the samples' own answer exactly
+(`the_samples_of_a_box_are_as_box_within_says`, and every measurement of
+the core tests checked against the samples once): 0.17 s.
 
 How far one sloped piece of an outline may reach went from 80
 microbricks to the game's 4,000 at the same time. The outline search

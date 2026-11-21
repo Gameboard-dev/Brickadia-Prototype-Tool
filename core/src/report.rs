@@ -288,6 +288,12 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                             return Ok(u64::MAX);
                         }
                         let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
+                        // (a cell wholly in or out of its brick's flat faces, as most of a large sloped brick's are, needs no samples)
+                        let lo = [0, 1, 2].map(|k| (corner[k] - b.min[k] as f64) / b.ext[k] as f64);
+                        let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - b.min[k] as f64) / b.ext[k] as f64);
+                        if let Some(within) = crate::shapes::box_within(info, lo, hi) {
+                            return Ok(if within { u64::MAX } else { 0 });
+                        }
                         Ok((0..K * K * K).fold(0u64, |bits, s| {
                             let p = corner + sample(s);
                             let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
