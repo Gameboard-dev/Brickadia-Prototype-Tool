@@ -150,7 +150,18 @@ impl Gpu {
                 self.memory(needs.memory_type_bits, host | vk::MemoryPropertyFlags::DEVICE_LOCAL).or_else(|| self.memory(needs.memory_type_bits, host))
             };
             let kind = kind.ok_or("no memory the processor can write")?;
-            let memory = self.device.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(needs.size).memory_type_index(kind), None).map_err(|e| format!("no memory for a buffer of {size} bytes ({e})"))?;
+            // (the card's own memory the processor sees can run out first, 256 MB without resizable BAR: then the processor's)
+            let allocate = |kind| self.device.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(needs.size).memory_type_index(kind), None);
+            let fallback = self.memory(needs.memory_type_bits, host).filter(|&other| other != kind);
+            let memory = match (allocate(kind), fallback) {
+                (Ok(memory), _) => Ok(memory),
+                (Err(_), Some(other)) => allocate(other),
+                (Err(e), None) => Err(e),
+            };
+            let memory = memory.map_err(|e| {
+                self.device.destroy_buffer(buffer, None);
+                format!("no memory for a buffer of {size} bytes ({e})")
+            })?;
             self.device.bind_buffer_memory(buffer, memory, 0).map_err(|e| e.to_string())?;
             let mapped = self.device.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()).map_err(|e| e.to_string())? as *mut u8;
             Ok(Buffer { buffer, memory, mapped, size })
