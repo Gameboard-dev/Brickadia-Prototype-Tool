@@ -308,7 +308,11 @@ impl Renderer for Gl {
     }
 
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
-        self.sets[set].geometry.set_tile(key, bricks);
+        self.sets[set].geometry.set_tile(key, bricks, &vec![crate::faces::ALL; bricks.len()]);
+    }
+
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+        self.sets[set].geometry.set_tile(key, bricks, bits);
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {

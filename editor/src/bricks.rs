@@ -35,7 +35,6 @@
 //! it is given (docs/performance.md, "Step 0"), and most of a lawn's or a
 //! tree's faces are where one brick of it meets the next.
 
-use crate::faces::{self, Index};
 use crate::tiles::{Drawn, Key};
 use std::collections::BTreeMap;
 use three_d::*;
@@ -146,29 +145,6 @@ struct Batch {
     high: Vec3,
 }
 
-/// Whether hidden faces are worked out and left out: only when the
-/// environment variable `BRICKLOFT_FACE_BITS` is `1`.
-///
-/// Measured (docs/performance.md, "Branch A, fewer triangles"), the bits
-/// took the card's time for the Blades lawn 1000 by 800 from 11.1 ms to
-/// 8.4, and its slowest 1% of frames while brushing from 143 ms to 428:
-/// they are worked out on the window's thread when a tile is given to the
-/// card, 10 to 20 ms a tile, and a touch gives it several. Until they are
-/// worked out on another thread they are off, and every face is drawn.
-fn face_bits() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("BRICKLOFT_FACE_BITS").is_ok_and(|v| v == "1"))
-}
-
-/// A tile's bricks as they were given, kept so that which of their faces
-/// can be seen is worked out again when a tile beside them changes: the
-/// covering faces of them all (see `faces`), and each brick's bits.
-struct Held {
-    bricks: Vec<Drawn>,
-    index: Index,
-    bits: Vec<u8>,
-}
-
 /// Each box a tile's bricks are drawn as, with the faces of it that can
 /// be seen, for a renderer to give the card: its look, its low corner and
 /// size on the form's lattice, its colour, and its visible-face bits.
@@ -205,7 +181,6 @@ pub struct Bricks {
     context: Context,
     /// by look number: a corner mask, or a pole's, a round or an octagonal brick's look (see `brickloft_core::special::look`)
     shapes: BTreeMap<u16, Shape>,
-    held: BTreeMap<Key, Held>,
     transformation: Mat4,
     /// what each of the 256 values of a colour's red, green or blue is as light, which is what the shader works in
     linear: [f32; 256],
@@ -221,7 +196,7 @@ impl Bricks {
         for (value, light) in linear.iter_mut().enumerate() {
             *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
         }
-        Bricks { context: context.clone(), shapes: BTreeMap::new(), held: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default() }
+        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default() }
     }
 
     /// Where the form stands, and how its grid is turned: every brick is moved by this.
@@ -229,61 +204,11 @@ impl Bricks {
         self.transformation = transformation;
     }
 
-    /// Give the card the bricks of the tile `key` as they now are, in
-    /// place of what it had for that tile; none takes the tile away.
-    ///
-    /// Which faces can be seen is worked out for the tile's bricks, against
-    /// its own and its neighbours' (see `faces`). A brick of a tile beside
-    /// it whose box meets the tile's, as it was or as it is, may have a face
-    /// hidden or shown by the change: those are worked out again, and their
-    /// tile given to the card again only if one changed. (A tile not yet
-    /// given its new bricks still shows its old ones, which are what the
-    /// faces were worked out against, and when it is given them its
-    /// neighbours' edges are worked out again.)
-    pub fn set_tile(&mut self, key: Key, bricks: &[Drawn]) {
-        if !face_bits() {
-            self.held.remove(&key);
-            if !bricks.is_empty() {
-                self.held.insert(key, Held { bricks: bricks.to_vec(), index: Index::default(), bits: vec![faces::ALL; bricks.len()] });
-            }
-            return self.upload(key);
-        }
-        let was = self.held.remove(&key).map(|held| (held.index.low, held.index.high));
-        let index = Index::of(bricks);
-        let now = (!bricks.is_empty()).then_some((index.low, index.high));
-        if now.is_some() {
-            let bits = {
-                let near: Vec<&Index> = std::iter::once(&index).chain(self.held.values().map(|held| &held.index).filter(|other| other.meets(index.low, index.high))).collect();
-                faces::bits(bricks, &near)
-            };
-            self.held.insert(key, Held { bricks: bricks.to_vec(), index, bits });
-        }
-        self.upload(key);
-        // (the bricks beside the tile, as it reached before and reaches now)
-        let reach: Vec<([i32; 3], [i32; 3])> = was.into_iter().chain(now).collect();
-        let beside: Vec<Key> = self.held.iter().filter(|(other, held)| **other != key && reach.iter().any(|&(low, high)| held.index.meets(low, high))).map(|(other, _)| *other).collect();
-        for other in beside {
-            let held = &self.held[&other];
-            let near: Vec<&Index> = self.held.values().map(|h| &h.index).filter(|h| h.meets(held.index.low, held.index.high)).collect();
-            let mut found = Vec::new();
-            let again: Vec<(usize, u8)> = held.bricks.iter().enumerate().filter(|(_, d)| {
-                let (lo, hi) = faces::boxed(d);
-                reach.iter().any(|&(low, high)| (0..3).all(|k| lo[k] <= high[k] && low[k] <= hi[k]))
-            }).map(|(n, d)| (n, faces::bits_of(d, &near, &mut found))).filter(|&(n, bits)| held.bits[n] != bits).collect();
-            if !again.is_empty() {
-                let held = self.held.get_mut(&other).expect("listed above");
-                for (n, bits) in again {
-                    held.bits[n] = bits;
-                }
-                self.upload(other);
-            }
-        }
-    }
-
-    /// Give the card the bricks the tile `key` holds now, with the faces
-    /// of each that can be seen; none, if it holds none.
-    fn upload(&mut self, key: Key) {
-        let (bricks, bits): (&[Drawn], &[u8]) = self.held.get(&key).map_or((&[], &[]), |held| (&held.bricks, &held.bits));
+    /// Give the card the bricks of the tile `key` as they now are, with
+    /// each brick's visible-face bits (see `faces`, worked out on a thread
+    /// of their own by `shown`), in place of what it had for that tile;
+    /// none takes the tile away.
+    pub fn set_tile(&mut self, key: Key, bricks: &[Drawn], bits: &[u8]) {
         // Each brick with the others of its shape. Which list a shape's
         // bricks are in is read from a table of the look numbers there can
         // be (the 256 masks, and the round and octagonal bricks' after
