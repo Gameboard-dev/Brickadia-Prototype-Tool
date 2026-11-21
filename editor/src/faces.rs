@@ -148,14 +148,20 @@ pub struct Index {
 
 impl Index {
     pub fn of(bricks: &[Drawn]) -> Index {
+        Index::of_boxes(bricks.iter().map(|drawn| {
+            let (lo, hi) = boxed(drawn);
+            (lo, hi, fills(&drawn.0))
+        }))
+    }
+
+    /// [`Index::of`] for boxes given as they are (see [`Boxed`]).
+    pub fn of_boxes(boxes: impl Iterator<Item = Boxed>) -> Index {
         let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
         let mut raw: [Vec<(i32, [i32; 2], [i32; 2])>; 6] = Default::default();
-        for drawn in bricks {
-            let (lo, hi) = boxed(drawn);
+        for (lo, hi, fills) in boxes {
             for k in 0..3 {
                 (low[k], high[k]) = (low[k].min(lo[k]), high[k].max(hi[k]));
             }
-            let fills = fills(&drawn.0);
             for side in (0..6).filter(|side| fills >> side & 1 == 1) {
                 let a = side / 2;
                 let plane = if side % 2 == 1 { hi[a] } else { lo[a] };
@@ -258,6 +264,11 @@ fn whole(b: [i32; 2], c: [i32; 2], parts: &[([i32; 2], [i32; 2])]) -> bool {
 /// tiles `near` (its own among them).
 pub fn bits_of(drawn: &Drawn, near: &[&Index], found: &mut Vec<([i32; 2], [i32; 2])>) -> u8 {
     let (lo, hi) = boxed(drawn);
+    bits_of_box(lo, hi, near, found)
+}
+
+/// [`bits_of`] for the box from `lo` to `hi`, in half cells.
+fn bits_of_box(lo: [i32; 3], hi: [i32; 3], near: &[&Index], found: &mut Vec<([i32; 2], [i32; 2])>) -> u8 {
     let mut bits = 0;
     for side in 0..6 {
         let (a, high) = (side / 2, side % 2 == 1);
@@ -282,6 +293,51 @@ pub fn bits_of(drawn: &Drawn, near: &[&Index], found: &mut Vec<([i32; 2], [i32; 
     }
     bits
 }
+
+/// The visible-face bits of bricks seen through: a face is hidden where
+/// bricks of the same colour and alpha cover it wholly, both sides of a
+/// face they share, so a block of one glass shows its outer surfaces only
+/// and is not darkened by every brick inside it (the user, 2026-11-21:
+/// "if there is a transparent brick immediately behind the first, but of
+/// the exact same colour, then for all intents and purposes that inside
+/// face is hidden"). A face between two colours, or two alphas, stays, so
+/// each pane of a stack still lays its colour on what is behind.
+///
+/// Each box comes with a `key`: only boxes of one key cover each other.
+/// The caller keys by colour and alpha, and by form where a form's grid
+/// is turned (its lattice is not the others'). Opaque bricks are not
+/// here, so a brick seen through never hides theirs. Partial shapes cover
+/// only with the sides they fill wholly ([`fills`]), as solid bricks do.
+///
+/// Worked out for a whole layer at each change of it, an index a colour:
+/// the lawn 300 by 240 made see-through, 72,000 bricks, is measured in
+/// docs/performance.md ("See-through faces and layers").
+pub fn seen_bits(boxes: &[(Boxed, u64)]) -> Vec<u8> {
+    let mut keys: std::collections::HashMap<u64, Vec<usize>> = std::collections::HashMap::new();
+    for (n, (_, key)) in boxes.iter().enumerate() {
+        keys.entry(*key).or_default().push(n);
+    }
+    let mut out = vec![ALL; boxes.len()];
+    for list in keys.values() {
+        // (a brick alone in its colour has nothing to hide behind)
+        if list.len() < 2 {
+            continue;
+        }
+        let index = Index::of_boxes(list.iter().map(|&n| boxes[n].0));
+        let parts = brickloft_core::par::Threads::available().map_ranges(list.len(), 2_000, |range| {
+            let mut found = Vec::new();
+            list[range].iter().map(|&n| bits_of_box(boxes[n].0 .0, boxes[n].0 .1, &[&index], &mut found)).collect::<Vec<u8>>()
+        });
+        for (&n, bits) in list.iter().zip(parts.concat()) {
+            out[n] = bits;
+        }
+    }
+    out
+}
+
+/// A box as the covering faces take it: its low and high corners in half
+/// cells, and the sides of it that are filled wholly (see [`fills`]).
+pub type Boxed = ([i32; 3], [i32; 3], u8);
 
 /// [`bits_of`] for every brick of a tile, shared among the threads: a
 /// tile is some 16,000 bricks (`tiles::EACH`) and six searches a brick.
@@ -312,6 +368,26 @@ mod tests {
     fn the_sides_each_shape_fills() {
         // (bit 2a the low end of axis a: a ramp fills its two upright backs, a cut cube and an inner corner the three low sides, a hip its base)
         assert_eq!([CUBE, 0x77, 0x17, 0x7f, 0x07, 0x1f].map(|mask| fill_table()[mask as usize]), [ALL, 0b000101, 0, 0b010101, 0b010101, 0b010000]);
+    }
+
+    /// Two glass cubes of one colour side by side hide the faces they
+    /// share; of two colours, or two alphas, they keep them. A third box
+    /// of the first colour keyed apart (another form's turned grid) hides
+    /// nothing of theirs.
+    #[test]
+    fn same_glass_side_by_side_hides_the_faces_it_shares() {
+        let cube = |x: i32| -> Boxed { ([2 * x, 0, 0], [2 * x + 2, 2, 2], ALL) };
+        let red = u64::from_le_bytes([200, 30, 30, 65, 0, 0, 0, 0]);
+        let (green, redder) = (u64::from_le_bytes([30, 200, 30, 65, 0, 0, 0, 0]), u64::from_le_bytes([200, 30, 30, 105, 0, 0, 0, 0]));
+        // (bit 0 the low end of x, bit 1 the high end)
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), red)]), [ALL & !0b10, ALL & !0b01]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), green)]), [ALL, ALL]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), redder)]), [ALL, ALL]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), red | 1 << 40)]), [ALL, ALL]);
+        // (a wedge's slope covers nothing; its upright back does)
+        let wedge = |x: i32| -> Boxed { ([2 * x, 0, 0], [2 * x + 2, 2, 2], fill_table()[0x77]) };
+        assert_eq!(seen_bits(&[(cube(0), red), (wedge(1), red)])[0], ALL & !0b10);
+        assert_eq!(seen_bits(&[(wedge(0), red), (cube(1), red)])[1], ALL);
     }
 
     /// A cube in the middle of a 3 by 3 by 3 block shows nothing, and is

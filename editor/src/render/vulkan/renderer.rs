@@ -3,8 +3,8 @@
 //! (`store`), drawn by mesh shaders where the card has them (box.mesh for
 //! whole boxes, look.mesh for the other corner masks) and from each look's
 //! mesh by look.vert otherwise, lit as three-d lights them (brick.frag,
-//! light.glsl) with the sun's shadow map, the bricks seen through drawn
-//! far to near over them (seen.vert), and the panel painted by a pass of
+//! light.glsl) with the sun's shadow map, the bricks seen through summed
+//! in any order and laid over them (seen.vert, `record_glass`), and the panel painted by a pass of
 //! its own (`panel`). In a window each frame is copied to the window's
 //! swapchain at the end (`swapchain`); a hidden editor draws off the screen.
 //!
@@ -24,6 +24,10 @@ use super::store::{Block, Brick, Run, Store, BLOCK};
 use super::swapchain::Swapchain;
 use crate::faces::{self, Index};
 use crate::render::{panel::Painted, Among, Counts, Egui, Hit, Layer, Renderer, Scene, Seen, LAYERS};
+
+// (the bricks seen through summed and laid over the rest, in a file of its own: see there)
+#[path = "glass.rs"]
+mod glass;
 use crate::tiles::{Drawn, Key};
 use ash::vk;
 use brickloft_core::shapes::CUBE;
@@ -45,6 +49,10 @@ const PICK_SEEN_FRAG: &[u8] = include_bytes!("shaders/pick_seen.frag.spv");
 
 /// What a click's pick is drawn into: where it hit, and what (one more than its number).
 const PICKED: vk::Format = vk::Format::R32G32B32A32_SFLOAT;
+/// The pictures the bricks seen through are summed into: half floats, as OpenGL's (editor/src/through.rs, `Layers`).
+const SUMS: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+const GLASS_MIX_VERT: &[u8] = include_bytes!("shaders/glass_mix.vert.spv");
+const GLASS_MIX_FRAG: &[u8] = include_bytes!("shaders/glass_mix.frag.spv");
 
 /// Bricks a workgroup of box.mesh takes (its EACH).
 const EACH: u32 = 10;
@@ -91,16 +99,15 @@ struct SeenBrick {
     at: [[f32; 4]; 4],
     colour: u32,
     form: u32,
-    pad: [u32; 2],
+    /// which of its box's six sides are drawn (`render::Seen::bits`)
+    bits: u32,
+    pad: u32,
 }
 
-/// The bricks seen through of one look in one layer, and their box (in the
-/// layer's frame: the world's, or the edited form's grid's for its own).
+/// The bricks seen through of one look in one layer.
 struct SeenGroup {
     look: u16,
     bricks: Vec<SeenBrick>,
-    low: Vec3,
-    high: Vec3,
 }
 
 /// The shapes drawn beside the bricks, each a list of triangles' corners
@@ -397,6 +404,9 @@ struct Targets {
     colour: Image,
     depth: Image,
     samples: Option<Image>,
+    /// the two pictures the bricks seen through are summed into (see editor/src/through.rs), read by the pass that lays them over the rest; and where there is more than one sample a pixel, the samples they are resolved from
+    sums: [Image; 2],
+    sums_many: Option<[Image; 2]>,
 }
 
 impl Targets {
@@ -404,11 +414,15 @@ impl Targets {
         let colour = gpu.image(COLOUR, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC, vk::ImageAspectFlags::COLOR, width, height)?;
         let depth = gpu.image_sampled(DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, vk::ImageAspectFlags::DEPTH, width, height, samples)?;
         let many = if samples == vk::SampleCountFlags::TYPE_1 { None } else { Some(gpu.image_sampled(COLOUR, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, vk::ImageAspectFlags::COLOR, width, height, samples)?) };
-        Ok(Targets { colour, depth, samples: many })
+        let sum = || gpu.image(SUMS, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::STORAGE, vk::ImageAspectFlags::COLOR, width, height);
+        let sums = [sum()?, sum()?];
+        let sum_many = || gpu.image_sampled(SUMS, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, vk::ImageAspectFlags::COLOR, width, height, samples);
+        let sums_many = if samples == vk::SampleCountFlags::TYPE_1 { None } else { Some([sum_many()?, sum_many()?]) };
+        Ok(Targets { colour, depth, samples: many, sums, sums_many })
     }
 
     fn free(&self, gpu: &Gpu) {
-        for image in [&self.colour, &self.depth].into_iter().chain(self.samples.as_ref()) {
+        for image in [&self.colour, &self.depth].into_iter().chain(self.samples.as_ref()).chain(&self.sums).chain(self.sums_many.iter().flatten()) {
             gpu.free_image(image);
         }
     }
@@ -442,6 +456,11 @@ pub struct Vulkan {
     /// the bricks seen through, and their pick
     seen_pipeline: vk::Pipeline,
     pick_seen: vk::Pipeline,
+    /// the pass that lays the sums of the bricks seen through over the rest: its layout (the two sums, read as storage images), its set (written again when the targets are made again), and its pipeline
+    mix_layout: vk::DescriptorSetLayout,
+    mix_pipeline_layout: vk::PipelineLayout,
+    mix_set: vk::DescriptorSet,
+    mix_pipeline: vk::Pipeline,
     /// the sun's shadow map, what samples it, whether it has been put in the layout it is read in, and its matrix (three-d's shadowMVP) once drawn
     shadow_map: Image,
     shadow_sampler: vk::Sampler,
@@ -513,8 +532,14 @@ impl Vulkan {
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: BLOCKS + 3 * FRAMES },
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: FRAMES },
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: FRAMES },
+                vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: 2 },
             ];
-            let descriptors = d.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(BLOCKS + FRAMES).pool_sizes(&sizes), None).map_err(|e| e.to_string())?;
+            let descriptors = d.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(BLOCKS + FRAMES + 1).pool_sizes(&sizes), None).map_err(|e| e.to_string())?;
+            let image_binding = |n: u32| vk::DescriptorSetLayoutBinding::default().binding(n).descriptor_type(vk::DescriptorType::STORAGE_IMAGE).descriptor_count(1).stage_flags(vk::ShaderStageFlags::FRAGMENT);
+            let mix_layout = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&[image_binding(0), image_binding(1)]), None).map_err(|e| e.to_string())?;
+            let mix_pipeline_layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[mix_layout]), None).map_err(|e| e.to_string())?;
+            let mix_set = d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(descriptors).set_layouts(&[mix_layout])).map_err(|e| e.to_string())?[0];
+            Vulkan::write_mix_set(&gpu, mix_set, &targets);
             let (frag, marked, pick_frag) = (gpu.shader(BRICK_FRAG)?, gpu.shader(BRICK_MARKED_FRAG)?, gpu.shader(PICK_FRAG)?);
             let bricks = Brickways::new(&gpu, layout, Target::Scene { frag, marked, samples })?;
             let pick_bricks = Brickways::new(&gpu, layout, Target::Pick { frag: pick_frag })?;
@@ -538,8 +563,14 @@ impl Vulkan {
             // them, the faces towards the eye only, tested against depth and
             // writing none, blended by their alpha; picked as the solid are.
             let (seen_vert, seen_frag, pick_seen_frag) = (gpu.shader(SEEN_VERT)?, gpu.shader(SEEN_FRAG)?, gpu.shader(PICK_SEEN_FRAG)?);
-            let position = [(vk::Format::R32G32B32_SFLOAT, 0)];
-            let seen_pipeline = gpu::pipeline(&gpu, layout, &gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, seen_vert), (vk::ShaderStageFlags::FRAGMENT, seen_frag)], vertices: Some((4 * CORNER as u32, &position)), cull: vk::CullModeFlags::BACK, depth_test: true, depth_write: false, blend: Some(gpu::Blend::Alpha), colour: Some(COLOUR), depth: Some(DEPTH), samples })?;
+            // (each corner's place and the side of its box it lies in: see `Looks::new`)
+            let position = [(vk::Format::R32G32B32_SFLOAT, 0), (vk::Format::R32_SFLOAT, 20)];
+            // (summed into two pictures in any order, as OpenGL's: see editor/src/through.rs)
+            let seen_pipeline = gpu::pipeline(&gpu, layout, &gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, seen_vert), (vk::ShaderStageFlags::FRAGMENT, seen_frag)], vertices: Some((4 * CORNER as u32, &position)), cull: vk::CullModeFlags::BACK, depth_test: true, depth_write: false, blend: Some(gpu::Blend::Sum), colour: Some(SUMS), depth: Some(DEPTH), samples })?;
+            let (mix_vert, mix_frag) = (gpu.shader(GLASS_MIX_VERT)?, gpu.shader(GLASS_MIX_FRAG)?);
+            let mix_pipeline = gpu::pipeline(&gpu, mix_pipeline_layout, &gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, mix_vert), (vk::ShaderStageFlags::FRAGMENT, mix_frag)], vertices: None, cull: vk::CullModeFlags::NONE, depth_test: false, depth_write: false, blend: Some(gpu::Blend::Alpha), colour: Some(COLOUR), depth: Some(DEPTH), samples })?;
+            d.destroy_shader_module(mix_vert, None);
+            d.destroy_shader_module(mix_frag, None);
             let pick_seen = gpu::pipeline(&gpu, layout, &gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, seen_vert), (vk::ShaderStageFlags::FRAGMENT, pick_seen_frag)], vertices: Some((4 * CORNER as u32, &position)), cull: vk::CullModeFlags::BACK, depth_test: true, depth_write: true, blend: None, colour: Some(PICKED), depth: Some(DEPTH), samples: vk::SampleCountFlags::TYPE_1 })?;
             for module in [seen_vert, seen_frag, pick_seen_frag] {
                 d.destroy_shader_module(module, None);
@@ -583,6 +614,10 @@ impl Vulkan {
                 pick_unculled,
                 seen_pipeline,
                 pick_seen,
+                mix_layout,
+                mix_pipeline_layout,
+                mix_set,
+                mix_pipeline,
                 shadow_map,
                 shadow_sampler,
                 shadow_ready: false,
@@ -754,7 +789,8 @@ impl Vulkan {
                     let clear = vk::ClearValue { color: vk::ClearColorValue { float32: clear } };
                     match samples {
                         None => vk::RenderingAttachmentInfo::default().image_view(view).image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL).load_op(vk::AttachmentLoadOp::CLEAR).store_op(vk::AttachmentStoreOp::STORE).clear_value(clear),
-                        Some(many) => vk::RenderingAttachmentInfo::default().image_view(many).image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL).load_op(vk::AttachmentLoadOp::CLEAR).store_op(vk::AttachmentStoreOp::DONT_CARE).clear_value(clear).resolve_mode(vk::ResolveModeFlags::AVERAGE).resolve_image_view(view).resolve_image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
+                        // (the samples kept where the pass that lays the bricks seen through over them draws on: see `record_glass`)
+                        Some(many) => vk::RenderingAttachmentInfo::default().image_view(many).image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL).load_op(vk::AttachmentLoadOp::CLEAR).store_op(if keep_depth { vk::AttachmentStoreOp::STORE } else { vk::AttachmentStoreOp::DONT_CARE }).clear_value(clear).resolve_mode(vk::ResolveModeFlags::AVERAGE).resolve_image_view(view).resolve_image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
                     }
                 })
                 .into_iter()
@@ -854,38 +890,18 @@ impl Vulkan {
         drawn
     }
 
-    /// The bricks seen through of `layers`, in the order they are drawn,
-    /// into `out`, and the draws that take them: each look's in a layer,
-    /// with its layer's matrix. With an `eye`, far to near as three-d
-    /// orders them under OpenGL (its `cmp_render_order` and
-    /// `InstancedMesh::draw`): each look's mesh by its box's middle, and
-    /// within it each brick by its corner; without, as they were given (a
-    /// click's pick, which keeps the nearest whatever the order).
-    fn order_seen(&self, layers: &[Layer], eye: Option<Vec3>, out: &mut Vec<SeenBrick>) -> Vec<(Mat4, u16, u32, u32)> {
-        let mut groups: Vec<(Mat4, &SeenGroup, f32)> = Vec::new();
+    /// The bricks seen through of `layers` into `out`, and the draws that
+    /// take them: each look's in a layer, with its layer's matrix. In the
+    /// order they were given: they are summed in any order (see
+    /// editor/src/through.rs), and a click's pick keeps the nearest.
+    fn order_seen(&self, layers: &[Layer], out: &mut Vec<SeenBrick>) -> Vec<(Mat4, u16, u32, u32)> {
+        let mut draws = Vec::new();
         for &layer in layers {
             let model = if layer.own() { self.sets[0].grid } else { Mat4::identity() };
             for group in &self.seen[layer as usize] {
-                let middle = (model * ((group.low + group.high) * 0.5).extend(1.0)).truncate();
-                groups.push((model, group, eye.map_or(0.0, |eye| middle.distance2(eye))));
+                draws.push((model, group.look, out.len() as u32, group.bricks.len() as u32));
+                out.extend_from_slice(&group.bricks);
             }
-        }
-        if eye.is_some() {
-            groups.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-        }
-        let mut draws = Vec::with_capacity(groups.len());
-        for (model, group, _) in groups {
-            let first = out.len() as u32;
-            match eye {
-                Some(eye) => {
-                    let far: Vec<f32> = group.bricks.iter().map(|b| (model * Mat4::from(b.at)).w.truncate().distance2(eye)).collect();
-                    let mut order: Vec<usize> = (0..group.bricks.len()).collect();
-                    order.sort_by(|a, b| far[*b].partial_cmp(&far[*a]).unwrap_or(std::cmp::Ordering::Equal));
-                    out.extend(order.iter().map(|&n| group.bricks[n]));
-                }
-                None => out.extend_from_slice(&group.bricks),
-            }
-            draws.push((model, group.look, first, group.bricks.len() as u32));
         }
         draws
     }
@@ -963,6 +979,8 @@ impl Vulkan {
             swapchain.make(&self.gpu, size)?;
         }
         let made = Targets::new(&self.gpu, size, self.samples)?;
+        // (no frame in flight reads the old sums: every one was waited for above)
+        Vulkan::write_mix_set(&self.gpu, self.mix_set, &made);
         std::mem::replace(&mut self.targets, made).free(&self.gpu);
         self.size = size;
         Ok(())
@@ -1081,14 +1099,8 @@ impl Renderer for Vulkan {
     fn set_seen(&mut self, layer: Layer, bricks: &[Seen]) {
         let mut groups: BTreeMap<u16, SeenGroup> = BTreeMap::new();
         for brick in bricks {
-            let group = groups.entry(brick.look).or_insert_with(|| SeenGroup { look: brick.look, bricks: Vec::new(), low: Vec3::new(f32::MAX, f32::MAX, f32::MAX), high: Vec3::new(f32::MIN, f32::MIN, f32::MIN) });
-            group.bricks.push(SeenBrick { at: brick.at.into(), colour: u32::from_le_bytes(brick.colour), form: brick.form as u32, pad: [0; 2] });
-            // (the unit box's corners where the brick puts them: its share of the group's box)
-            for k in 0..8 {
-                let corner = (brick.at * three_d::vec4((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2 & 1) as f32, 1.0)).truncate();
-                group.low = Vec3::new(group.low.x.min(corner.x), group.low.y.min(corner.y), group.low.z.min(corner.z));
-                group.high = Vec3::new(group.high.x.max(corner.x), group.high.y.max(corner.y), group.high.z.max(corner.z));
-            }
+            let group = groups.entry(brick.look).or_insert_with(|| SeenGroup { look: brick.look, bricks: Vec::new() });
+            group.bricks.push(SeenBrick { at: brick.at.into(), colour: u32::from_le_bytes(brick.colour), form: brick.form as u32, bits: brick.bits as u32, pad: 0 });
         }
         self.seen[layer as usize] = groups.into_values().collect();
     }
@@ -1174,7 +1186,7 @@ impl Renderer for Vulkan {
         if let Among::Bricks { ghosts } = among {
             let layers: Vec<Layer> = [Layer::Ghosts].into_iter().filter(|_| ghosts).chain([Layer::Clear, Layer::ClearOwn]).collect();
             let mut bricks = Vec::new();
-            seen_draws = self.order_seen(&layers, None, &mut bricks);
+            seen_draws = self.order_seen(&layers, &mut bricks);
             if let Err(e) = self.pick_set.write_seen(&self.gpu, &bricks) {
                 eprintln!("brickloft editor: Vulkan could not pick among the bricks seen through: {e}");
                 seen_draws.clear();
@@ -1233,25 +1245,29 @@ impl Renderer for Vulkan {
         let eye = camera.position();
         self.slots[slot].scene.write(&self.frame_data(to_vulkan() * camera.projection() * camera.view(), eye));
         (self.rings, self.arrows) = (scene.rings, scene.arrows);
-        // (the water and the bricks seen through, then the ghosts: two orderings, as render::gl's two calls)
+        // (the water, the bricks seen through and the ghosts, every layer at once and in no order: summed, see editor/src/through.rs)
         let mut bricks = Vec::new();
-        let mut seen_draws = self.order_seen(&[Layer::Water, Layer::WaterOwn, Layer::Clear, Layer::ClearOwn], Some(eye), &mut bricks);
-        seen_draws.extend(self.order_seen(&[Layer::Ghosts], Some(eye), &mut bricks));
+        let mut seen_draws = self.order_seen(&[Layer::Water, Layer::WaterOwn, Layer::Clear, Layer::ClearOwn, Layer::Ghosts], &mut bricks);
         let set = self.slots[slot].scene.set;
         if let Err(e) = self.slots[slot].scene.write_seen(&self.gpu, &bricks) {
             eprintln!("brickloft editor: Vulkan could not draw the bricks seen through: {e}");
             seen_draws.clear();
         }
         let targets = &self.targets;
-        let colours: Vec<vk::Image> = std::iter::once(targets.colour.image).chain(targets.samples.as_ref().map(|s| s.image)).collect();
+        let glass = !seen_draws.is_empty();
+        let sums = targets.sums.iter().chain(targets.sums_many.iter().flatten()).filter(|_| glass).map(|s| s.image);
+        let colours: Vec<vk::Image> = std::iter::once(targets.colour.image).chain(targets.samples.as_ref().map(|s| s.image)).chain(sums).collect();
         self.fresh(&colours, targets.depth.image);
-        self.begin_pass(Some((targets.colour.view, targets.samples.as_ref().map(|s| s.view), [0.17, 0.19, 0.23, 1.0])), targets.depth.view, false, self.size, true);
+        // (the samples and the depth kept for the bricks seen through, if any)
+        self.begin_pass(Some((targets.colour.view, targets.samples.as_ref().map(|s| s.view), [0.17, 0.19, 0.23, 1.0])), targets.depth.view, glass, self.size, true);
         if let Some(at) = self.floor {
             self.record_shape(self.floor_pipeline, set, self.shapes.floor, at, [92, 96, 104], 0, true);
         }
         let frustum = Frustum::new(camera.projection() * camera.view());
         self.drawn = self.record_bricks(self.bricks.all(), set, &frustum, eye, scene.carried);
-        self.record_seen(self.seen_pipeline, set, &seen_draws);
+        if glass {
+            self.record_glass(set, &seen_draws);
+        }
         // the dots, rings and arrows, over everything
         for at in self.rings.into_iter().flatten().zip([[230, 60, 60], [70, 200, 80], [70, 120, 240]]) {
             self.record_shape(self.over_pipeline, set, self.shapes.ring, at.0, at.1, 0, false);
@@ -1437,7 +1453,7 @@ impl Drop for Vulkan {
         }
         unsafe {
             let d = &gpu.device;
-            let pipelines = self.bricks.all().into_iter().chain(self.pick_bricks.all()).chain(self.shadow_bricks.all()).flatten().chain([self.floor_pipeline, self.over_pipeline, self.pick_culled, self.pick_unculled, self.seen_pipeline, self.pick_seen]);
+            let pipelines = self.bricks.all().into_iter().chain(self.pick_bricks.all()).chain(self.shadow_bricks.all()).flatten().chain([self.floor_pipeline, self.over_pipeline, self.pick_culled, self.pick_unculled, self.seen_pipeline, self.pick_seen, self.mix_pipeline]);
             for pipeline in pipelines {
                 d.destroy_pipeline(pipeline, None);
             }
@@ -1451,6 +1467,8 @@ impl Drop for Vulkan {
             d.destroy_pipeline_layout(self.layout, None);
             d.destroy_descriptor_set_layout(self.brick_layout, None);
             d.destroy_descriptor_set_layout(self.frame_layout, None);
+            d.destroy_pipeline_layout(self.mix_pipeline_layout, None);
+            d.destroy_descriptor_set_layout(self.mix_layout, None);
         }
     }
 }

@@ -259,3 +259,71 @@ fn a_small_brick_pressed_in_its_middle_is_dragged_and_not_resized() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+/// The middle of a picture of the editor's view: the mean colour of the
+/// 8 by 8 pixels there, once every job behind the window has finished and
+/// the view has had a moment to be drawn.
+fn middle(port: u16) -> [f64; 3] {
+    let asked = Instant::now();
+    loop {
+        let jobs: serde_json::Value = serde_json::from_str(&call(port, "get_jobs", serde_json::json!({}))).unwrap();
+        if jobs["jobs"].as_array().is_none_or(|j| j.is_empty()) {
+            break;
+        }
+        assert!(asked.elapsed() < Duration::from_secs(120), "the jobs did not finish: {jobs}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let shot = post(port, r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"take_screenshot","arguments":{"max_width":4096}}}"#);
+    let png = unbase64(shot["result"]["content"][0]["data"].as_str().expect("no picture came"));
+    let mut reader = png::Decoder::new(&png[..]).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    let step = frame.line_size / frame.width as usize;
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut sum = [0.0; 3];
+    for y in h / 2 - 4..h / 2 + 4 {
+        for x in w / 2 - 4..w / 2 + 4 {
+            for k in 0..3 {
+                sum[k] += pixels[y * frame.line_size + x * step + k] as f64 / 64.0;
+            }
+        }
+    }
+    sum
+}
+
+/// Three panes of glass of different colours stacked over the floor, the
+/// middle one the form being edited: the pixel seen through all three
+/// holds a share of each pane's colour (as each alone lays it over the
+/// floor), the farthest included. Drawn in order by layer and tile, the
+/// edited pane was laid last whatever its place, and the user saw the
+/// panes of a stack go (2026-11-21); this stack measured shares of 0.19,
+/// 1.0 and 0.43 then, on both renderers (brickloft-notes/faces31), and
+/// 0.39, 0.51 and 0.71 summed in any order (see `through`).
+#[test]
+fn three_panes_of_glass_each_lay_their_colour() {
+    // (each picture from an editor of its own, the panes added bottom, top, middle: the last added is the form being edited)
+    let stack = |which: &[usize]| {
+        let (_editor, port) = started();
+        let colours = ["#e03030a0", "#30c040a0", "#3050e0a0"];
+        let pane = serde_json::json!({"form": "cube", "radius": 24, "fill": "true", "stretch": "1,1,0.0625"});
+        // (with no pane, a small cube far off, so that the floor is drawn as under the panes: an empty workspace's floor differs)
+        if which.is_empty() {
+            call(port, "add_form", serde_json::json!({"settings": {"form": "cube", "radius": 2}, "place": [400, 400, 0]}));
+        }
+        for &n in which {
+            call(port, "add_form", serde_json::json!({"settings": pane, "colour": {"mode": "one", "colours": [colours[n]]}, "place": [0, 0, 12 * n]}));
+        }
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [10, -60, 160], "look_at": [0, 0, 0]}]}));
+        middle(port)
+    };
+    let (all, alone, floor) = (stack(&[0, 2, 1]), [0, 1, 2].map(|n| stack(&[n])), stack(&[]));
+    // all = floor + Σ share × (alone − floor), solved for the shares by Cramer's rule
+    let column = |n: usize| [0, 1, 2].map(|k| alone[n][k] - floor[k]);
+    let target = [0, 1, 2].map(|k| all[k] - floor[k]);
+    let det = |m: [[f64; 3]; 3]| m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    let matrix = |swap: Option<usize>| -> [[f64; 3]; 3] { [0, 1, 2].map(|row| [0, 1, 2].map(|col| if Some(col) == swap { target[row] } else { column(col)[row] })) };
+    let whole = det(matrix(None));
+    let shares = [0, 1, 2].map(|n| det(matrix(Some(n))) / whole);
+    assert!(shares.iter().all(|&s| s > 0.25), "each pane's share of the stack (bottom, middle, top): {shares:?}; through all {all:?}, alone {alone:?}, the floor {floor:?}");
+}

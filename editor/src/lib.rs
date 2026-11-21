@@ -755,11 +755,11 @@ pub fn run_form(launch: launch::Launch) {
                 for (b, place) in &outlined {
                     let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, *place) * larger;
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
-                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [90, 200, 255, 110], form: 0 });
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [90, 200, 255, 110], form: 0, bits: faces::ALL });
                     });
                 }
                 if let Some((cell, at, _, room)) = carried {
-                    sorted.push(render::Seen { look: brickloft_core::special::look(&cell), at: at * larger, colour: if room { [255, 255, 255, 70] } else { [235, 70, 60, 150] }, form: 0 });
+                    sorted.push(render::Seen { look: brickloft_core::special::look(&cell), at: at * larger, colour: if room { [255, 255, 255, 70] } else { [235, 70, 60, 150] }, form: 0, bits: faces::ALL });
                 }
                 for (b, form, place) in &ghosts {
                     let at = match grids.get(*form).copied().flatten() {
@@ -768,7 +768,7 @@ pub fn run_form(launch: launch::Launch) {
                     };
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
                         // red, as what is taken away; fainter for a form that is not the one being edited
-                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [235, 90, 70, if *form == 0 { 90 } else { 45 }], form: *form });
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [235, 90, 70, if *form == 0 { 90 } else { 45 }], form: *form, bits: faces::ALL });
                     });
                 }
                 renderer.set_seen(render::Layer::Ghosts, &sorted);
@@ -802,6 +802,7 @@ pub fn run_form(launch: launch::Launch) {
                     // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
                     let (mut wet, mut clear): (Vec<render::Seen>, Vec<render::Seen>) = (Vec::new(), Vec::new());
+                    let (mut wet_boxes, mut clear_boxes): (Vec<(faces::Boxed, u64)>, Vec<(faces::Boxed, u64)>) = (Vec::new(), Vec::new());
                     // (each other form's solid bricks, as its set is given them: see `rest_bricks`)
                     let mut rest_drawn: Vec<Vec<tiles::Drawn>> = vec![Vec::new(); if own { 0 } else { state.others.len() }];
                     // The form being edited, coloured a tile at a time: the
@@ -877,10 +878,23 @@ pub fn run_form(launch: launch::Launch) {
                         };
                         // (in each box it is drawn as: one for most bricks, a composed plate's parts for one of those)
                         let Some([r, g, blue, how_solid]) = water else { continue };
+                        // (its box in half cells, and what covers it: bricks of its colour and alpha, on its form's grid where that is turned; see `faces::seen_bits`)
+                        let low = [0, 1, 2].map(|k| 2 * b.min[k] + place[k]);
+                        let boxed = ((low, [0, 1, 2].map(|k| low[k] + 2 * b.ext[k]), faces::fills(b)), u32::from_le_bytes([r, g, blue, how_solid]) as u64 | (grids.get(*form).copied().flatten().filter(|_| !own).map_or(0, |_| *form as u64 + 1) << 32));
+                        let is_clear = colour.is_some_and(|c| c[3] < paint::OPAQUE);
+                        // (a piece drawn in parts, a composed plate, is shown whole: `fills` takes it for cover nowhere)
+                        let whole = b.special.is_none();
                         brickloft_core::special::each_drawn(b, |look, lo, size| {
-                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear } else { &mut wet };
-                            into.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form });
+                            let (into, boxes) = if is_clear { (&mut clear, &mut clear_boxes) } else { (&mut wet, &mut wet_boxes) };
+                            into.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form, bits: faces::ALL });
+                            boxes.push((boxed.0, if whole { boxed.1 } else { u64::MAX - into.len() as u64 }));
                         });
+                    }
+                    // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`)
+                    for (layer, boxes) in [(&mut wet, &wet_boxes), (&mut clear, &clear_boxes)] {
+                        for (brick, bits) in layer.iter_mut().zip(faces::seen_bits(boxes)) {
+                            brick.bits = bits;
+                        }
                     }
                     lap!(Sets);
                     renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet);

@@ -178,6 +178,8 @@ pub struct Seen {
     pub at: Mat4,
     pub colour: [u8; 4],
     pub form: usize,
+    /// which of its look's box's six sides are drawn (`faces::seen_bits`): not those where glass of its colour meets it
+    pub bits: u8,
 }
 
 /// What a frame shows beside the bricks: the rings and the arrows, each

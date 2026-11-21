@@ -2,7 +2,7 @@
 //! Vulkan renderer (docs/plan/rendering.md, branch B), moved behind
 //! [`Renderer`] unchanged. It draws with three-d: the solid bricks
 //! through `bricks::Bricks` with `material::BrickMaterial`, the bricks
-//! seen through as three-d's instanced meshes, three-d's lights and shadow
+//! seen through by `through` (summed in any order), three-d's lights and shadow
 //! map, and the panel with `egui_glow`, as three-d's `GUI` paints it. It is
 //! the only renderer in a browser (WebGL 2), and the one a desktop falls
 //! back to where Vulkan cannot be had.
@@ -148,7 +148,9 @@ pub struct Gl {
     /// the solid bricks, a set a form: the edited form's first, then the others'
     sets: Vec<Gm<bricks::Bricks, material::BrickMaterial>>,
     /// the bricks seen through, an object a layer (see `through`)
-    seen: Vec<Gm<crate::through::Through, ColorMaterial>>,
+    seen: Vec<Gm<crate::through::Through, crate::through::Glass>>,
+    /// the pictures they are summed into, and laid over the rest from (see `through`)
+    layers: crate::through::Layers,
     carried: Option<(u16, Gm<InstancedMesh, material::BrickMaterial>)>,
     handles: Gm<InstancedMesh, ColorMaterial>,
     rings: Vec<Gm<Mesh, ColorMaterial>>,
@@ -201,15 +203,10 @@ impl Gl {
         // found glass nearly opaque and white (2026-11-18). A brick is
         // closed and wound outward (see `material::BrickMaterial::render_states`),
         // so one face of each brick is all the eye passes through on the way in.
-        // Each layer one object, its bricks kept by tile and drawn far to
-        // near a tile at a time (see `through`).
-        let seen = (0..LAYERS)
-            .map(|_| {
-                let mut object = Gm::new(crate::through::Through::new(&context), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }));
-                object.material.render_states.cull = Cull::Back;
-                object
-            })
-            .collect();
+        // Each layer one object, its bricks kept by tile and summed in any
+        // order, then laid over the rest (see `through`).
+        let seen = (0..LAYERS).map(|_| Gm::new(crate::through::Through::new(&context), crate::through::Glass)).collect();
+        let layers = crate::through::Layers::new(&context);
         let mut handles = Gm::new(InstancedMesh::new(&context, &Instances::default(), &CpuMesh::sphere(16)), ColorMaterial::new_opaque(&context, &CpuMaterial { albedo: Srgba::WHITE, ..Default::default() }));
         // drawn over the bricks whatever is in front: a sphere's centre dot would
         // otherwise be buried inside it, out of sight and out of reach
@@ -251,6 +248,7 @@ impl Gl {
             fill,
             sets,
             seen,
+            layers,
             carried: None,
             handles,
             rings,
@@ -374,31 +372,39 @@ impl Renderer for Gl {
 
     fn draw_scene(&mut self, camera: &Camera, scene: &Scene) {
         self.viewport = camera.viewport();
-        // (the tiles seen through of more than one colour that the camera has moved round, sorted again: see `through`)
-        for layer in &mut self.seen {
-            layer.geometry.arrange(camera.position());
-        }
         // (what a click's pick and the shadows drew is not the scene's, and is not counted with it)
         for set in &self.sets {
             set.geometry.take_drawn();
         }
         let lights: [&dyn Light; 3] = [&self.ambient, &self.sun, &self.fill];
-        let screen = self.target();
-        screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
-        screen.render(camera, &self.ground, &lights);
-        screen.render(camera, self.sets[1..].iter().filter(|set| set.geometry.count() > 0), &lights);
-        if let Some((_, mesh)) = self.carried.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && scene.carried) {
-            screen.render(camera, mesh, &lights);
+        // (the solid bricks, the floor and the brick carried, into whatever target is written)
+        let (ground, sets, carried) = (&self.ground, &self.sets, self.carried.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && scene.carried));
+        let solids = || {
+            ground.render(camera, &lights);
+            for set in sets[1..].iter().filter(|set| set.geometry.count() > 0) {
+                set.render(camera, &lights);
+            }
+            if let Some((_, mesh)) = carried {
+                mesh.render(camera, &lights);
+            }
+            if sets[0].geometry.count() > 0 {
+                sets[0].render(camera, &lights);
+            }
+            Ok::<(), RendererError>(())
+        };
+        // (the water, the bricks seen through and the ghosts, unlit, in any order: see `through`)
+        let seen: Vec<&dyn Object> = self.seen.iter().filter(|m| m.geometry.count() > 0).map(|m| m as &dyn Object).collect();
+        let screen = match &self.canvas {
+            Some(canvas) => canvas.target(),
+            None => RenderTarget::screen(&self.context, self.viewport.width, self.viewport.height),
+        };
+        if seen.is_empty() {
+            if let Err(e) = screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0)).write(solids) {
+                eprintln!("brickloft editor: a frame could not be drawn: {e}");
+            }
+        } else {
+            self.layers.draw(&screen, self.canvas.as_ref().map(|c| &c.depth), camera, solids, &seen);
         }
-        if self.sets[0].geometry.count() > 0 {
-            screen.render(camera, &self.sets[0], &lights);
-        }
-        // (the water and the bricks seen through, then the ghosts, unlit)
-        // (in two calls, as before: three-d orders the layers seen through of one call among themselves, far to near,
-        // and each layer its own tiles: see `through`)
-        let (water, ghosts) = self.seen.split_at(Layer::Ghosts as usize);
-        screen.render(camera, water.iter().filter(|m| m.geometry.count() > 0), &[]);
-        screen.render(camera, ghosts.iter().filter(|m| m.geometry.count() > 0), &[]);
         drop(screen);
         if let Some(rings) = scene.rings {
             for (ring, at) in self.rings.iter_mut().zip(rings) {

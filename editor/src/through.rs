@@ -1,22 +1,31 @@
 //! The bricks seen through, water, glass and the ghosts of a form taken
-//! away, kept by tile and drawn far to near a tile at a time.
+//! away, kept by tile and laid over the solid bricks in any order, by
+//! weighted blended order-independent transparency (McGuire and Bavoil,
+//! "Weighted Blended Order-Independent Transparency", JCGT 2(2), 2013,
+//! https://jcgt.org/published/0002/02/09/).
 //!
-//! They were three-d's `InstancedMesh`, one for each look in each layer,
-//! which at every move of the camera sorts every instance by its distance
-//! from it and gives the card all of them again, each colour put through
-//! a power function on the way: 17.7 ms of the processor at every frame of
-//! flying with the lawn 300 by 240 made see-through (docs/performance.md,
-//! "Other things found"). Here a layer's bricks are kept in tiles of
-//! space, given to the card once when they change, and each frame orders
-//! the tiles (a few dozen) and not the bricks.
+//! They were drawn far to near and blended each over the last. No order
+//! that costs little is right: kept by tile, a layer, and a look, a pane
+//! of one layer (the form being edited) between two of another was drawn
+//! before or after both, so that the user saw the middle of three panes
+//! of different colours go; sorting every brick by its distance at every
+//! move of the camera took 17.7 ms a frame at the lawn 300 by 240 made
+//! see-through (docs/performance.md, "Other things found"), and is still
+//! wrong where two bricks cross. Here each pixel sums, over every face
+//! the eye passes through, its colour times its alpha times a weight that
+//! falls with distance, the weights times the alphas, and the product of
+//! what each face lets through ([`Glass`], shaders/glass.frag); a pass
+//! over the screen then lays the weighted mean of the colours over what
+//! is behind by one less that product ([`Layers`], shaders/glass_mix.frag).
 //!
-//! Within a tile the bricks are drawn in the order they were given, which
-//! is right whatever the order where every brick of the tile is one
-//! colour and alpha: laying a colour over itself at one alpha comes to the
-//! same whichever is laid first. Water is one colour, and a lawn coloured
-//! see-through mostly so. A tile with more than one is sorted far to near
-//! again when the camera has turned round it or neared it by enough to
-//! change what is in front, a few tiles a frame (see [`Through::arrange`]).
+//! What is behind comes through exactly as it did. Where every face a
+//! pixel passes through is one colour and alpha (water; a lawn coloured
+//! see-through in one colour) the mean is that colour, and the picture is
+//! the one blending in order gave. Where colours differ each adds its
+//! share by its alpha (and a little more the nearer it is) and none is
+//! lost behind another: the look the user asked for. Glass meeting glass
+//! of its colour hides the face between (`faces::seen_bits`), so a block
+//! of it is as deep as its outer faces and not as every brick inside.
 //!
 //! A click on one says its form: each brick's instance is numbered across
 //! the whole layer (the shader adds the batch's first number, `first`),
@@ -26,54 +35,44 @@ use crate::render::Seen;
 use std::collections::BTreeMap;
 use three_d::*;
 
-/// The vertex shader, in its own file (see `bricks`).
+/// The shaders, in their own files (see `bricks`).
 const VERTEX: &str = include_str!("shaders/through.vert");
-
-/// How many bricks of tiles of more than one colour are sorted again in a
-/// frame at most: at some 50 ns a brick to sort and give the card, about
-/// 1 ms, so that turning the camera round a large mixed piece of glass
-/// spreads its sorting over a few frames and does not stall one.
-const SORT_A_FRAME: usize = 20_000;
-
-/// How far the camera may turn round a tile's middle, in radians, or how
-/// much nearer or further it may come as a share of its distance, before a
-/// tile of more than one colour is sorted again.
-const TURN: f32 = 0.15;
-const NEAR: f32 = 0.25;
+const SUM: &str = include_str!("shaders/glass.frag");
+const MIX_VERTEX: &str = include_str!("shaders/glass_mix.vert");
+const MIX: &str = include_str!("shaders/glass_mix.frag");
 
 /// The tiles a layer is cut into along its longer side on the ground, at
 /// most: each tile costs a draw call for each look in it at every frame
 /// (some 10 microseconds each in three-d), and cut 8 ways along each of
 /// three axes the lawn 300 by 240 made see-through took 4.8 ms a frame
-/// still where its meshes a look took 1.7.
+/// still where its meshes a look took 1.7. Tiles now only spare the card
+/// the bricks out of view; no order is kept among them.
 const ACROSS: f32 = 4.0;
 
-/// One look's shape: its corners and its triangles (see `bricks::outline`).
+/// One look's shape: its corners, the side of its box each lies in (6 for
+/// none), and its triangles (see `bricks::outline`).
 struct Look {
     positions: VertexBuffer<Vec3>,
+    side: VertexBuffer<f32>,
     triangles: ElementBuffer<u32>,
 }
 
-/// The bricks of one look in one tile, as the card has them, and as they
-/// were given, to sort them again.
+/// The bricks of one look in one tile, as the card has them.
 struct Batch {
     look: u16,
     rows: [InstanceBuffer<Vec4>; 3],
     colour: InstanceBuffer<Vec4>,
+    /// the sides of each that are drawn (`Seen::bits`), as numbers
+    bits: InstanceBuffer<f32>,
     /// the number of its first brick among the layer's (see the top of this file)
     first: u32,
-    at: Vec<Mat4>,
-    colours: Vec<Vec4>,
+    count: u32,
 }
 
 struct Tile {
     low: Vec3,
     high: Vec3,
     batches: Vec<Batch>,
-    /// whether its bricks are of more than one colour or alpha, and so must be drawn far to near
-    mixed: bool,
-    /// where the camera was when its bricks were last sorted
-    sorted_from: Option<Vec3>,
 }
 
 pub struct Through {
@@ -83,17 +82,11 @@ pub struct Through {
     /// the form of each brick, by its number among the layer's
     pub owners: Vec<usize>,
     transformation: Mat4,
-    /// what each of the 256 values of a colour's red, green or blue is as light (three-d's conversion, as `bricks` has it)
-    linear: [f32; 256],
 }
 
 impl Through {
     pub fn new(context: &Context) -> Through {
-        let mut linear = [0.0; 256];
-        for (value, light) in linear.iter_mut().enumerate() {
-            *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
-        }
-        Through { context: context.clone(), looks: BTreeMap::new(), tiles: Vec::new(), owners: Vec::new(), transformation: Mat4::identity(), linear }
+        Through { context: context.clone(), looks: BTreeMap::new(), tiles: Vec::new(), owners: Vec::new(), transformation: Mat4::identity() }
     }
 
     /// How many bricks it has.
@@ -125,21 +118,24 @@ impl Through {
             [p.x as i32, p.y as i32, 0]
         };
         let mut by_tile: BTreeMap<([i32; 3], u16), Vec<&Seen>> = BTreeMap::new();
-        for b in bricks {
+        // (a brick with no side to show is not given to the card)
+        for b in bricks.iter().filter(|b| b.bits != 0) {
             by_tile.entry((key(b), b.look)).or_default().push(b);
         }
         let mut tiles: BTreeMap<[i32; 3], Tile> = BTreeMap::new();
         for ((tile, look), list) in by_tile {
             let context = &self.context;
             self.looks.entry(look).or_insert_with(|| {
-                let (positions, triangles) = crate::bricks::outline(look);
-                Look { positions: VertexBuffer::new_with_data(context, &positions), triangles: ElementBuffer::new_with_data(context, &triangles) }
+                let (positions, side, triangles) = crate::bricks::outline(look);
+                Look { positions: VertexBuffer::new_with_data(context, &positions), side: VertexBuffer::new_with_data(context, &side), triangles: ElementBuffer::new_with_data(context, &triangles) }
             });
             let at: Vec<Mat4> = list.iter().map(|b| b.at).collect();
-            let colours: Vec<Vec4> = list.iter().map(|b| vec4(self.linear[b.colour[0] as usize], self.linear[b.colour[1] as usize], self.linear[b.colour[2] as usize], b.colour[3] as f32 / 255.0)).collect();
+            // (the colour as it is, 8-bit sRGB: it is summed and drawn as three-d's colour material drew it, which took it to linear light and back)
+            let colours: Vec<Vec4> = list.iter().map(|b| Vec4::from(b.colour.map(|c| c as f32 / 255.0))).collect();
+            let bits: Vec<f32> = list.iter().map(|b| b.bits as f32).collect();
             let first = self.owners.len() as u32;
             self.owners.extend(list.iter().map(|b| b.form));
-            let into = tiles.entry(tile).or_insert_with(|| Tile { low: vec3(f32::MAX, f32::MAX, f32::MAX), high: vec3(f32::MIN, f32::MIN, f32::MIN), batches: Vec::new(), mixed: false, sorted_from: None });
+            let into = tiles.entry(tile).or_insert_with(|| Tile { low: vec3(f32::MAX, f32::MAX, f32::MAX), high: vec3(f32::MIN, f32::MIN, f32::MIN), batches: Vec::new() });
             // (the tile's box, from each brick's unit box's eight corners turned and stretched by its matrix)
             for m in &at {
                 for c in 0..8 {
@@ -147,61 +143,11 @@ impl Through {
                     (into.low, into.high) = (vec3(into.low.x.min(p.x), into.low.y.min(p.y), into.low.z.min(p.z)), vec3(into.high.x.max(p.x), into.high.y.max(p.y), into.high.z.max(p.z)));
                 }
             }
-            into.mixed |= colours.iter().any(|c| *c != colours[0]) || into.batches.first().is_some_and(|other| other.colours[0] != colours[0]);
-            let rows = rows_of(context, &at);
-            into.batches.push(Batch { look, rows, colour: InstanceBuffer::new_with_data(context, &colours), first, at, colours });
+            let rows = [0, 1, 2].map(|r| InstanceBuffer::new_with_data(context, &at.iter().map(|m| m.row(r)).collect::<Vec<_>>()));
+            into.batches.push(Batch { look, rows, colour: InstanceBuffer::new_with_data(context, &colours), bits: InstanceBuffer::new_with_data(context, &bits), first, count: at.len() as u32 });
         }
         self.tiles = tiles.into_values().collect();
     }
-
-    /// Sort again, far to near from the camera at `eye`, the bricks of the
-    /// tiles of more than one colour that the camera has turned round or
-    /// neared enough since they were last sorted, up to [`SORT_A_FRAME`]
-    /// bricks a frame (see the top of this file).
-    pub fn arrange(&mut self, eye: Vec3) {
-        // (the eye in the layer's own frame, where its tiles are)
-        let Some(back) = self.transformation.invert() else { return };
-        let eye = (back * eye.extend(1.0)).truncate();
-        let mut sorted = 0;
-        for tile in self.tiles.iter_mut().filter(|t| t.mixed) {
-            let middle = (tile.low + tile.high) * 0.5;
-            let due = tile.sorted_from.map_or(true, |from| {
-                let (was, now) = (from - middle, eye - middle);
-                let turned = was.angle(now).0.abs() > TURN;
-                turned || (now.magnitude() - was.magnitude()).abs() > NEAR * was.magnitude()
-            });
-            if !due {
-                continue;
-            }
-            if sorted > SORT_A_FRAME {
-                break;
-            }
-            for batch in &mut tile.batches {
-                let far: Vec<f32> = batch.at.iter().map(|m| (m * vec4(0.5, 0.5, 0.5, 1.0)).truncate().distance2(eye)).collect();
-                let mut order: Vec<usize> = (0..batch.at.len()).collect();
-                order.sort_unstable_by(|&a, &b| far[b].total_cmp(&far[a]));
-                let (at, colours): (Vec<Mat4>, Vec<Vec4>) = order.iter().map(|&n| (batch.at[n], batch.colours[n])).unzip();
-                let range = batch.first as usize..batch.first as usize + at.len();
-                let owners: Vec<usize> = order.iter().map(|&n| self.owners[range.start + n]).collect();
-                self.owners[range].copy_from_slice(&owners);
-                // (the buffers the card has, filled again: as many bricks as before)
-                for (r, row) in batch.rows.iter_mut().enumerate() {
-                    row.fill(&at.iter().map(|m| m.row(r)).collect::<Vec<_>>());
-                }
-                batch.colour.fill(&colours);
-                (batch.at, batch.colours) = (at, colours);
-                sorted += order.len();
-            }
-            // (the tile's batches of one look each are drawn one after the other, which no sort of their bricks changes)
-            tile.sorted_from = Some(eye);
-        }
-    }
-}
-
-/// A list of matrices as the three rows the vertex shader reads (the
-/// fourth is always 0, 0, 0, 1), as three-d's own instanced mesh gives them.
-fn rows_of(context: &Context, at: &[Mat4]) -> [InstanceBuffer<Vec4>; 3] {
-    [0, 1, 2].map(|r| InstanceBuffer::new_with_data(context, &at.iter().map(|m| m.row(r)).collect::<Vec<_>>()))
 }
 
 impl<'a> IntoIterator for &'a Through {
@@ -217,31 +163,22 @@ impl Geometry for Through {
     fn draw(&self, viewer: &dyn Viewer, program: &Program, render_states: RenderStates) {
         program.use_uniform("viewProjection", viewer.projection() * viewer.view());
         program.use_uniform("modelMatrix", self.transformation);
-        // The tiles the camera can see, far to near by their middles. (A
-        // click's pass draws them in the same order, which it has no need
-        // of and which costs it nothing.)
+        // (the tiles the camera can see, in any order: see the top of this file)
         let frustum = Frustum::new(viewer.projection() * viewer.view());
-        let eye = viewer.position();
-        let mut order: Vec<(f32, &Tile)> = self
-            .tiles
-            .iter()
-            .map(|tile| (tile, AxisAlignedBoundingBox::new_with_positions(&[tile.low, tile.high]).transformed(self.transformation)))
-            .filter(|(_, aabb)| frustum.contains(*aabb))
-            .map(|(tile, aabb)| (aabb.center().distance2(eye), tile))
-            .collect();
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, tile) in order {
+        for tile in self.tiles.iter().filter(|tile| frustum.contains(AxisAlignedBoundingBox::new_with_positions(&[tile.low, tile.high]).transformed(self.transformation))) {
             for batch in &tile.batches {
                 let Some(look) = self.looks.get(&batch.look) else { continue };
                 program.use_vertex_attribute("position", &look.positions);
+                program.use_vertex_attribute("side", &look.side);
                 for (name, row) in ["row1", "row2", "row3"].iter().zip(&batch.rows) {
                     program.use_instance_attribute(name, row);
                 }
+                program.use_instance_attribute("bits", &batch.bits);
                 if program.requires_attribute("instance_color") {
                     program.use_instance_attribute("instance_color", &batch.colour);
                 }
                 program.use_uniform_if_required("first", batch.first as i32);
-                program.draw_elements_instanced(render_states, viewer.viewport(), &look.triangles, batch.at.len() as u32);
+                program.draw_elements_instanced(render_states, viewer.viewport(), &look.triangles, batch.count);
             }
         }
     }
@@ -273,5 +210,154 @@ impl Geometry for Through {
         if let Err(e) = render_with_effect(&self.context, viewer, self, material, lights, color_texture, depth_texture) {
             panic!("{}", e.to_string());
         }
+    }
+}
+
+/// How the bricks seen through are summed into [`Layers`]' two pictures
+/// (shaders/glass.frag): tested against the solid bricks' depth and
+/// writing none, so that every face behind another is summed too, their
+/// backs culled (each brick is closed and wound outward, so the eye
+/// passes one face of each on its way in).
+///
+/// One blend serves both pictures, as OpenGL ES and WebGL 2 have no blend
+/// for each target alone: colours are added, and alpha multiplied by one
+/// less the face's. The first picture's colour is the sum of colour times
+/// weight and its alpha what comes through; the second's red is the sum
+/// of the weights (its alpha, given 0, stays as it was).
+pub struct Glass;
+
+impl Material for Glass {
+    fn fragment_shader_source(&self, _lights: &[&dyn Light]) -> String {
+        SUM.to_string()
+    }
+
+    fn id(&self) -> EffectMaterialId {
+        // (`material::BrickMaterial` is 0x0A5C)
+        EffectMaterialId(0x0A5E)
+    }
+
+    fn use_uniforms(&self, program: &Program, viewer: &dyn Viewer, _lights: &[&dyn Light]) {
+        program.use_uniform("eye", viewer.position());
+    }
+
+    fn render_states(&self) -> RenderStates {
+        RenderStates {
+            write_mask: WriteMask::COLOR,
+            depth_test: DepthTest::Less,
+            cull: Cull::Back,
+            blend: Blend::Enabled {
+                source_rgb_multiplier: BlendMultiplierType::One,
+                source_alpha_multiplier: BlendMultiplierType::Zero,
+                destination_rgb_multiplier: BlendMultiplierType::One,
+                destination_alpha_multiplier: BlendMultiplierType::OneMinusSrcAlpha,
+                rgb_equation: BlendEquationType::Add,
+                alpha_equation: BlendEquationType::Add,
+            },
+        }
+    }
+
+    fn material_type(&self) -> MaterialType {
+        MaterialType::Transparent
+    }
+}
+
+/// The two pictures the bricks seen through are summed into (see the top
+/// of this file), half floats, as large as the frame; and, for a window,
+/// whose own depth no other target can test against, a multisampled
+/// target the solid bricks are drawn in, with a picture and a depth its
+/// samples are resolved into, which the sums are tested against and laid
+/// over. Made when first needed and again at each new size.
+pub struct Layers {
+    context: Context,
+    size: (u32, u32),
+    sums: Option<Texture2DArray>,
+    window: Option<(RenderTargetMultisample<[u8; 4], f32>, Texture2D, DepthTexture2D)>,
+    mix: Option<Program>,
+    /// a picture of one pixel, bound as `behind` where none is given: a sampler left unbound reads unit 0, where `sums` is, and two samplers of different kinds on one unit fail the draw (OpenGL 3.3, 2.11.7)
+    nothing: Texture2D,
+    /// the corners of the one triangle over the frame (see shaders/glass_mix.vert)
+    corners: VertexBuffer<Vec2>,
+}
+
+impl Layers {
+    pub fn new(context: &Context) -> Layers {
+        let nothing = Texture2D::new_empty::<[u8; 4]>(context, 1, 1, Interpolation::Nearest, Interpolation::Nearest, None, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
+        let corners = VertexBuffer::new_with_data(context, &[vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0)]);
+        Layers { context: context.clone(), size: (0, 0), sums: None, window: None, mix: None, nothing, corners }
+    }
+
+    /// Ready for a frame of `width` by `height`, with the window's targets when `window`.
+    fn fit(&mut self, width: u32, height: u32, window: bool) {
+        if self.size != (width, height) {
+            (self.size, self.sums, self.window) = ((width, height), None, None);
+        }
+        let context = &self.context;
+        self.sums.get_or_insert_with(|| Texture2DArray::new_empty::<[f16; 4]>(context, width, height, 2, Interpolation::Nearest, Interpolation::Nearest, None, Wrapping::ClampToEdge, Wrapping::ClampToEdge));
+        if window && self.window.is_none() {
+            // (the samples the window's surface has: three-d's `SurfaceSettings::default`)
+            let samples = RenderTargetMultisample::<[u8; 4], f32>::new(context, width, height, 4);
+            let picture = Texture2D::new_empty::<[u8; 4]>(context, width, height, Interpolation::Nearest, Interpolation::Nearest, None, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
+            let depth = DepthTexture2D::new::<f32>(context, width, height, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
+            self.window = Some((samples, picture, depth));
+        }
+        if self.mix.is_none() {
+            match Program::from_source(context, MIX_VERTEX, MIX) {
+                Ok(program) => self.mix = Some(program),
+                Err(e) => eprintln!("brickloft editor: the pass that lays the bricks seen through over the rest could not be made: {e}"),
+            }
+        }
+    }
+
+    /// Draw a frame with bricks seen through on `target` (the screen or a
+    /// hidden editor's canvas, with `depth` the canvas's depth, or none for
+    /// the screen): `solids` draws the rest, then each of `seen` is summed,
+    /// then the sums are laid over.
+    pub fn draw(&mut self, target: &RenderTarget, depth: Option<&DepthTexture2D>, camera: &Camera, solids: impl FnOnce() -> Result<(), RendererError>, seen: &[&dyn Object]) {
+        let viewport = camera.viewport();
+        self.fit(viewport.width, viewport.height, depth.is_none());
+        let clear = ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0);
+        let report = |e: RendererError| eprintln!("brickloft editor: a frame could not be drawn: {e}");
+        // (the rest, and the depth the sums are tested against)
+        let depth = match (depth, &self.window) {
+            (Some(depth), _) => {
+                if let Err(e) = target.clear(clear).write(solids) {
+                    report(e);
+                }
+                depth
+            }
+            (None, Some((samples, picture, depth))) => {
+                if let Err(e) = samples.clear(clear).write(solids) {
+                    report(e);
+                }
+                samples.resolve_color_to(&picture.as_color_target(None));
+                samples.resolve_depth_to(&depth.as_depth_target());
+                depth
+            }
+            (None, None) => return,
+        };
+        let Some(sums) = &self.sums else { return };
+        let summed = RenderTarget::new(sums.as_color_target(&[0, 1], None), depth.as_depth_target());
+        // (nothing summed, and everything behind let through)
+        summed.clear(ClearState::color(0.0, 0.0, 0.0, 1.0));
+        if let Err(e) = summed.write(|| {
+            for object in seen {
+                object.render(camera, &[]);
+            }
+            Ok::<(), RendererError>(())
+        }) {
+            report(e);
+        }
+        let Some(mix) = &self.mix else { return };
+        let picture = self.window.as_ref().map(|w| &w.1);
+        let states = RenderStates { write_mask: WriteMask::COLOR, depth_test: DepthTest::Always, cull: Cull::None, blend: Blend::TRANSPARENCY };
+        let _ = target.write(|| {
+            mix.use_vertex_attribute("corner", &self.corners);
+            mix.use_texture_array("sums", sums);
+            // (a window's solid bricks are in `picture`, and its screen has nothing yet; a canvas has them already)
+            mix.use_texture("behind", picture.unwrap_or(&self.nothing));
+            mix.use_uniform("behindGiven", picture.is_some() as i32);
+            mix.draw_arrays(states, viewport, 3);
+            Ok::<(), RendererError>(())
+        });
     }
 }

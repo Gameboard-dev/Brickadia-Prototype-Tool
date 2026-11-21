@@ -305,8 +305,12 @@ A face is hidden only when opaque corner-mask bricks whose opposite faces
 lie in the same plane cover it wholly between them. A mask covers a side of
 its box when the four corners on that side are among the corners it holds
 (`brickloft_core::shapes::shape_info`). The inner corner holds seven
-corners though its mask names three. See-through bricks never hide a face
-and are never hidden. Special pieces never hide a face: rounds, poles,
+corners though its mask names three. See-through bricks never hide an
+opaque brick's face. Among themselves, a see-through brick's face is hidden
+where bricks of exactly its colour and alpha cover it wholly, by the same
+test (`faces::seen_bits`, worked out for each layer as the frame loop
+makes it), so a block of one glass shows its outer faces only; faces
+between two colours or two alphas stay (the user, 2026-11-21). Special pieces never hide a face: rounds, poles,
 octagons, composed plates and studded pieces. Their own faces can be hidden
 by a covering neighbour, since a stud is a mark on the face and not raised
 geometry. A brick with no bit set is left out of the buffers.
@@ -444,11 +448,22 @@ same under both renderers.
   (device-local and host-visible, which the 4060 Ti offers with resizable
   BAR), so filling a tile is a copy into place.
 - **Transparency.** Seen-through bricks are drawn after the solid ones,
-  as today, culled to their front faces, tested against depth and leaving
-  none. Their tiles are drawn far to near; within a tile they are not
-  sorted. three-d sorts every instance at each camera move (17.7 ms a
-  frame for 150,000 in step 0), so this is faster, and the pictures
-  before and after say whether it looks different.
+  culled to their front faces, tested against depth and leaving none, by
+  weighted blended order-independent transparency (McGuire and Bavoil,
+  2013): each face adds its colour times alpha times a weight to one
+  half-float picture and multiplies what comes through into its alpha,
+  and adds its weight to a second; a pass over the frame lays the
+  weighted mean over the solid picture (`through.rs`, `shaders/glass*.frag`;
+  under Vulkan `seen.frag`, `glass_mix.frag`, `Vulkan::record_glass`). No
+  order is kept. Drawn far to near by tile and layer, a pane of the form
+  being edited was laid last whatever its place, and the user saw the
+  panes of a stack go (2026-11-21); sorting every brick costs 17.7 ms a
+  frame at 150,000 (step 0). Where every face a pixel passes through is
+  one colour and alpha the picture is the one blending in order gives; in
+  a stack of colours each adds its share. In a window, whose depth no
+  other target can test against, OpenGL draws the solid bricks into a
+  multisampled target of its own when anything is seen through, and lays
+  the result on the screen.
 - **Shadows.** A 2048 square depth map from the sun, cast again when the
   bricks change, as today, by the same brick pipelines with the sun as
   the camera, and sampled with the same filter as three-d's.

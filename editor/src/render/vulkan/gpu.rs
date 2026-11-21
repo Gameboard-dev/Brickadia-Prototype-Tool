@@ -243,6 +243,10 @@ pub enum Blend {
     Alpha,
     /// src + dst·(1 − α), as egui_glow draws the panel
     Premultiplied,
+    /// The bricks seen through summed into two pictures of `colour` at
+    /// once (see editor/src/through.rs): colours added, alphas multiplied
+    /// by one less the source's. The one blend that takes two targets.
+    Sum,
 }
 
 /// A pipeline as `look` says, drawn into one colour image and a depth image,
@@ -260,12 +264,21 @@ pub fn pipeline(gpu: &Gpu, layout: vk::PipelineLayout, look: &Look) -> Result<vk
     let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(look.samples);
     let depth = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(look.depth_test).depth_write_enable(look.depth_write).depth_compare_op(vk::CompareOp::LESS_OR_EQUAL);
     let blend_attachments = [match look.blend {
+        Some(Blend::Sum) => vk::PipelineColorBlendAttachmentState::default()
+            .blend_enable(true)
+            .src_color_blend_factor(vk::BlendFactor::ONE)
+            .dst_color_blend_factor(vk::BlendFactor::ONE)
+            .color_blend_op(vk::BlendOp::ADD)
+            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
+            .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+            .alpha_blend_op(vk::BlendOp::ADD)
+            .color_write_mask(vk::ColorComponentFlags::RGBA),
         None => vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA),
         Some(blend) => vk::PipelineColorBlendAttachmentState::default()
             .blend_enable(true)
             .src_color_blend_factor(match blend {
                 Blend::Alpha => vk::BlendFactor::SRC_ALPHA,
-                Blend::Premultiplied => vk::BlendFactor::ONE,
+                Blend::Premultiplied | Blend::Sum => vk::BlendFactor::ONE,
             })
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_blend_op(vk::BlendOp::ADD)
@@ -274,10 +287,13 @@ pub fn pipeline(gpu: &Gpu, layout: vk::PipelineLayout, look: &Look) -> Result<vk
             .alpha_blend_op(vk::BlendOp::ADD)
             .color_write_mask(vk::ColorComponentFlags::RGBA),
     }];
-    let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if look.colour.is_some() { &blend_attachments } else { &[] });
+    // (two pictures for the sums, one for the rest)
+    let targets = if matches!(look.blend, Some(Blend::Sum)) { 2 } else { look.colour.is_some() as usize };
+    let blend_attachments = vec![blend_attachments[0]; targets];
+    let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend_attachments);
     let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
-    let colour_formats: Vec<vk::Format> = look.colour.into_iter().collect();
+    let colour_formats: Vec<vk::Format> = look.colour.into_iter().cycle().take(targets).collect();
     let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&colour_formats).depth_attachment_format(look.depth.unwrap_or(vk::Format::UNDEFINED));
     let mesh = look.shaders.iter().any(|(stage, _)| *stage == vk::ShaderStageFlags::MESH_EXT);
     let mut info = vk::GraphicsPipelineCreateInfo::default().stages(&stages).viewport_state(&viewport).rasterization_state(&raster).multisample_state(&multisample).depth_stencil_state(&depth).color_blend_state(&blend).dynamic_state(&dynamic).layout(layout).push_next(&mut rendering);
