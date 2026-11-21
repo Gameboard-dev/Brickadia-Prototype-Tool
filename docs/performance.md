@@ -2040,6 +2040,7 @@ behind the window). The lawn's own bricks are 1.39 million.
 |---|---|---|---|---|---|---|
 | Before (one set of bounds for any lawn) | 20: 15 cypresses, 3 date palms, 2 agaves | 232,199 | 6 s | 367 MB | 19 MB | 5.9 / 8.4 ms |
 | The lawn's share alone (no ceiling) | 957: 269 trees, 284 bushes, 403 flowers | 4.1 million | 158 s | 1,281 MB | 159 MB | 23 / 15 ms |
+| After, at this computer's ceiling of 4 million reckoned bricks | 788: 219 trees, 239 bushes, 330 flowers | 3.4 million | 87 s | 1,145 MB | 171 MB | 21 / 12 ms |
 
 So a plant brick takes about 230 bytes of the editor's memory once the
 lawn's own growth (the 367 MB of the first row) is taken off, and about 41
