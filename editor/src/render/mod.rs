@@ -77,26 +77,26 @@ impl Chosen {
     }
 }
 
-/// Whether the Vulkan renderer can draw the editor yet. It cannot: the
-/// spike (examples/vulkan_spike.rs) draws bricks, but the panel, the
-/// shadows, the picking and the overlays are still to be written (see
-/// the plan's milestone 4). Until it can, the editor draws with OpenGL
-/// and the panel says so.
-pub const VULKAN_READY: bool = false;
+/// Whether the Vulkan renderer draws everything the OpenGL one does, and
+/// is used when asked for (`--renderer vulkan`): it does (brickloft-notes
+/// vulkan29), in a hidden editor and through a window's swapchain.
+pub const VULKAN_READY: bool = true;
 
-/// Whether the Vulkan renderer may be chosen: once it is ready, or before,
-/// for whoever is finishing it, with `BRICKLOFT_VULKAN_UNFINISHED=1`.
-pub fn vulkan_ready() -> bool {
-    VULKAN_READY || std::env::var("BRICKLOFT_VULKAN_UNFINISHED").as_deref() == Ok("1")
-}
+/// Whether the Vulkan renderer is chosen when none is asked for, where
+/// the card offers it. Not yet: its swapchain has been tried on a hidden
+/// window only, and a window that can be seen is for the user to try
+/// with `--renderer vulkan` before Vulkan becomes the default.
+pub const VULKAN_DEFAULT: bool = false;
 
 /// Choose the renderer: the one `asked` for with `--renderer`, or else
-/// Vulkan where `probe` finds a card that offers it, and OpenGL
-/// otherwise. In a browser, always OpenGL (WebGL). `ready` is whether the
-/// Vulkan renderer exists to be chosen ([`VULKAN_READY`]); the probe is
-/// asked only when its answer can change the choice or the line, since it
-/// opens Vulkan once, which takes some tens of milliseconds at start.
-pub fn choose(asked: Option<Kind>, browser: bool, ready: bool, probe: impl FnOnce() -> Result<Offer, String>) -> Chosen {
+/// Vulkan where `probe` finds a card that offers it and it is the
+/// default, and OpenGL otherwise. In a browser, always OpenGL (WebGL).
+/// `ready` is whether the Vulkan renderer exists to be chosen
+/// ([`VULKAN_READY`]), `default` whether it is chosen unasked
+/// ([`VULKAN_DEFAULT`]); the probe is asked only when its answer can change
+/// the choice or the line, since it opens Vulkan once, which takes some
+/// tens of milliseconds at start.
+pub fn choose(asked: Option<Kind>, browser: bool, ready: bool, default: bool, probe: impl FnOnce() -> Result<Offer, String>) -> Chosen {
     let gl = |why: String| Chosen { kind: Kind::Gl, why };
     if browser {
         return gl("a browser page has WebGL only".into());
@@ -105,6 +105,7 @@ pub fn choose(asked: Option<Kind>, browser: bool, ready: bool, probe: impl FnOnc
         Some(Kind::Gl) => return gl("--renderer gl asked for it".into()),
         // (not asked, and nothing to choose between: no probe, so the start costs nothing)
         None if !ready => return gl("the Vulkan renderer is not finished yet".into()),
+        None if !default => return gl("Vulkan is not the default yet (--renderer vulkan chooses it)".into()),
         _ => {}
     }
     let offered = |offer: &Offer| format!("{}, Vulkan {}{}", offer.card, offer.version, if offer.mesh_shaders { ", mesh shaders" } else { "" });
@@ -289,17 +290,20 @@ mod tests {
 
     #[test]
     fn the_choice_says_what_it_fell_back_from_and_why() {
-        // asked for nothing: Vulkan where the card offers it, once the renderer is ready
-        assert_eq!(choose(None, false, true, card), Chosen { kind: Kind::Vulkan, why: "A card, Vulkan 1.3, mesh shaders".into() });
-        assert_eq!(choose(None, false, true, none).line(), "Drawn with OpenGL: no Vulkan loader on this computer");
-        // asked for OpenGL, or in a browser: OpenGL, and no probe
+        // asked for nothing: Vulkan where the card offers it, once the renderer is ready and the default
+        assert_eq!(choose(None, false, true, true, card), Chosen { kind: Kind::Vulkan, why: "A card, Vulkan 1.3, mesh shaders".into() });
+        assert_eq!(choose(None, false, true, true, none).line(), "Drawn with OpenGL: no Vulkan loader on this computer");
+        // ready, not the default: OpenGL unasked, with no probe; Vulkan asked for
         let no_probe = || -> Result<Offer, String> { panic!("probed") };
-        assert_eq!(choose(Some(Kind::Gl), false, true, no_probe).line(), "Drawn with OpenGL: --renderer gl asked for it");
-        assert_eq!(choose(Some(Kind::Vulkan), true, true, no_probe).kind, Kind::Gl);
+        assert_eq!(choose(None, false, true, false, no_probe).line(), "Drawn with OpenGL: Vulkan is not the default yet (--renderer vulkan chooses it)");
+        assert_eq!(choose(Some(Kind::Vulkan), false, true, false, card).line(), "Drawn with Vulkan: A card, Vulkan 1.3, mesh shaders");
+        // asked for OpenGL, or in a browser: OpenGL, and no probe
+        assert_eq!(choose(Some(Kind::Gl), false, true, true, no_probe).line(), "Drawn with OpenGL: --renderer gl asked for it");
+        assert_eq!(choose(Some(Kind::Vulkan), true, true, true, no_probe).kind, Kind::Gl);
         // not ready: OpenGL, with no probe unless Vulkan was asked for, and then what the card offers
-        assert_eq!(choose(None, false, false, no_probe).line(), "Drawn with OpenGL: the Vulkan renderer is not finished yet");
-        assert_eq!(choose(Some(Kind::Vulkan), false, false, card).line(), "Drawn with OpenGL: --renderer vulkan asked for Vulkan, but the Vulkan renderer is not finished yet (this card offers it: A card, Vulkan 1.3, mesh shaders)");
-        assert_eq!(choose(Some(Kind::Vulkan), false, true, none).line(), "Drawn with OpenGL: --renderer vulkan asked for Vulkan, but no Vulkan loader on this computer");
+        assert_eq!(choose(None, false, false, false, no_probe).line(), "Drawn with OpenGL: the Vulkan renderer is not finished yet");
+        assert_eq!(choose(Some(Kind::Vulkan), false, false, false, card).line(), "Drawn with OpenGL: --renderer vulkan asked for Vulkan, but the Vulkan renderer is not finished yet (this card offers it: A card, Vulkan 1.3, mesh shaders)");
+        assert_eq!(choose(Some(Kind::Vulkan), false, true, false, none).line(), "Drawn with OpenGL: --renderer vulkan asked for Vulkan, but no Vulkan loader on this computer");
     }
 
     #[test]
