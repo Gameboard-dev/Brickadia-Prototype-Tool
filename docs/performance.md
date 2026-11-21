@@ -1986,6 +1986,131 @@ The one quiet run, Vulkan after, shows the touch in 98 ms median, from
 331. The interleaved second round (`t2-*`) and step 5's table (`r2-*`)
 were left running (`table-r2.sh`), each run with its load in `load.log`.
 
+### Branch A, both renderers with the bits on and off
+
+Measured on 2026-11-21 (release, hidden, 1920 by 1080, paced at 60 a
+second, `scenes.py`) with the editor of 841da1a, the visible-face bits on
+and with `BRICKLOFT_FACE_BITS=0` (brickloft-notes/faces31, `r2-*`,
+`table5.py`). Before each run `quiet.py` waited up to 4 minutes for no
+`rustc` or `link` and a total load under 30%; a run it did not find so is
+marked **not quiet**, and its figures are the other agents' work as much as
+the editor's. Card still is the card's median in ms; the frames are the
+larger of the processor's and the card's, median / slowest 1%; touch to
+screen is median / most.
+
+| Scene | Run | Load before | Bricks drawn | Card still | Still | Flying | Brushing | Touch to screen |
+|---|---|---|---|---|---|---|---|---|
+| Oak, 6 times its size | OpenGL, bits on | 28% | 285,694 | 8.0 | 8.0 / 21.2 | 8.0 / 12.3 |  |  |
+|  | OpenGL, bits off | 13% | 383,915 | 8.2 | 8.2 / 14.1 | 8.9 / 14.4 |  |  |
+|  | Vulkan, bits on | 18% | 285,694 | 7.0 | 7.0 / 8.7 | 7.3 / 8.9 |  |  |
+|  | Vulkan, bits off | 15% | 383,915 | 7.5 | 7.5 / 10.5 | 7.2 / 12.1 |  |  |
+| Pine, 6 times its size | OpenGL, bits on | 13% | 111,675 | 5.4 | 5.4 / 8.2 | 4.7 / 11.3 |  |  |
+|  | OpenGL, bits off | 15% | 120,773 | 5.9 | 5.9 / 7.2 | 5.9 / 12.6 |  |  |
+|  | Vulkan, bits on | 8% | 111,675 | 3.7 | 3.7 / 4.9 | 3.6 / 4.9 |  |  |
+|  | Vulkan, bits off | 16% | 120,773 | 3.9 | 3.9 / 6.5 | 5.4 / 6.7 |  |  |
+| Blades, 1000 by 800 | OpenGL, bits on | 26% | 1,476,928 | 6.2 | 6.2 / 6.5 | 6.3 / 7.1 | 11.6 / 99.0 | 569 / 2,949 |
+|  | OpenGL, bits off | 51% **not quiet** | 1,573,189 | 6.3 | 6.3 / 9.0 | 6.3 / 8.2 | 10.0 / 81.9 | 547 / 2,917 |
+|  | Vulkan, bits on | 17% | 1,476,928 | 7.8 | 7.8 / 9.4 | 7.7 / 9.5 | 10.2 / 309.8 | 416 / 13,177 |
+|  | Vulkan, bits off | 18% | 1,573,189 | 2.5 | 2.5 / 7.0 | 7.8 / 10.0 | 5.0 / 79.2 | 597 / 2,411 |
+| Blades, 600 by 480 | OpenGL, bits on | 26% | 541,328 | 8.4 | 8.4 / 10.0 | 8.0 / 10.7 | 8.5 / 113.3 | 316 / 1,038 |
+|  | OpenGL, bits off | 25% | 576,478 | 8.3 | 8.4 / 10.9 | 8.3 / 11.8 | 8.4 / 89.0 | 346 / 1,044 |
+|  | Vulkan, bits on | 79% **not quiet** | 541,328 | 7.1 | 7.1 / 10.5 | 7.1 / 10.9 | 3.9 / 37.0 | 232 / 552 |
+|  | Vulkan, bits off | 14% **not quiet** | 576,478 | 7.2 | 7.2 / 10.7 | 7.1 / 11.3 | 5.9 / 38.7 | 229 / 748 |
+| Plates, 600 by 480 | OpenGL, bits on | 11% | 1,103 | 1.6 | 1.6 / 5.1 | 1.7 / 5.6 | 2.8 / 15.1 | 328 / 482 |
+|  | OpenGL, bits off | 20% | 1,103 | 1.6 | 1.6 / 17.0 | 1.7 / 7.9 | 2.7 / 13.7 | 305 / 464 |
+|  | Vulkan, bits on | 22% | 1,103 | 1.2 | 1.4 / 4.2 | 1.7 / 4.9 | 2.5 / 65.6 | 536 / 7,084 |
+|  | Vulkan, bits off | 24% **not quiet** | 1,103 | 1.2 | 1.6 / 4.1 | 1.6 / 4.7 | 2.4 / 78.2 | 1000 / 3,843 |
+| Smooth union, sphere r 150 in oak 3x | OpenGL, bits on | 18% | 145,540 | 7.0 | 7.0 / 11.8 | 7.5 / 16.7 |  |  |
+|  | OpenGL, bits off | 21% | 181,481 | 4.8 | 5.1 / 10.0 | 7.1 / 10.4 |  |  |
+|  | Vulkan, bits on | 17% | 145,540 | 3.2 | 3.2 / 7.5 | 5.4 / 9.2 |  |  |
+|  | Vulkan, bits off | 100% **not quiet** | 181,481 | 7.1 | 7.2 / 11.4 | 7.0 / 10.5 |  |  |
+| Lawn 300 by 240 | OpenGL, bits on | 18% | 141,420 | 6.2 | 6.2 / 10.9 | 6.9 / 13.6 | 6.9 / 102.0 | 150 / 563 |
+|  | OpenGL, bits off | 100% **not quiet** | 150,510 | 7.3 | 7.9 / 21.8 | 10.1 / 37.3 | 8.7 / 158.4 | 296 / 1,217 |
+|  | Vulkan, bits on | 24% **not quiet** | 141,420 | 3.4 | 3.4 / 7.2 | 3.7 / 7.5 | 5.4 / 58.2 | 91 / 290 |
+|  | Vulkan, bits off | 20% **not quiet** | 150,510 | 4.4 | 4.4 / 8.5 | 4.9 / 9.0 | 6.4 / 106.9 | 314 / 1,188 |
+| Oak 6x on Blades 1000 by 800 | OpenGL, bits on | 100% **not quiet** | 1,476,928 | 6.4 | 6.4 / 10.2 | 8.7 / 21.4 |  |  |
+|  | OpenGL, bits off | 19% | 1,573,189 | 6.7 | 6.8 / 17.8 | 6.4 / 13.4 |  |  |
+|  | Vulkan, bits on | 24% | 1,476,928 | 7.5 | 7.5 / 9.0 | 4.7 / 9.2 |  |  |
+|  | Vulkan, bits off | 23% | 1,573,189 | 6.1 | 6.1 / 9.6 | 8.0 / 9.8 |  |  |
+| Lawn 300 by 240, see-through, one colour | OpenGL, bits on | 74% **not quiet** | 0 | 6.3 | 6.3 / 11.3 | 6.4 / 11.8 |  |  |
+|  | OpenGL, bits off | 12% | 0 | 5.5 | 5.5 / 10.1 | 6.8 / 10.7 |  |  |
+|  | Vulkan, bits on | 27% | 0 | 1.6 | 8.5 / 11.5 | 9.3 / 15.0 |  |  |
+|  | Vulkan, bits off | 23% | 0 | 1.6 | 6.7 / 11.0 | 13.1 / 34.9 |  |  |
+| The same, a blend of two | OpenGL, bits on | 7% | 0 | 6.6 | 6.7 / 10.4 | 7.1 / 11.1 |  |  |
+|  | OpenGL, bits off | 12% | 0 | 6.5 | 6.5 / 9.8 | 7.6 / 10.9 |  |  |
+|  | Vulkan, bits on | 16% | 0 | 5.1 | 11.3 / 16.0 | 11.5 / 18.3 |  |  |
+|  | Vulkan, bits off | 100% **not quiet** | 0 | 9.9 | 30.0 / 72.6 | 57.6 / 120.6 |  |  |
+
+What it says:
+
+- **The bits leave out** 26% of the oak's bricks, 8% of the pine's, 6% of
+  the lawns' and 20% of the smooth union's. On Vulkan, where both runs were
+  quiet, the card's still time falls by 3 to 7% (oak 7.5 to 7.0, pine 3.9
+  to 3.7); on the small lawn by 23% (4.4 to 3.4). OpenGL's card times are
+  8 ms on the oak where the same build drew it in 3.6 in "every corner mask
+  drawn from its own corners" above: other agents' editors drew on the same
+  card, so OpenGL's card column says little.
+- **Vulkan drew the glass lawn on the processor.** Card 1.6 ms, frame 8.5
+  (one colour) and 11.3 (two): copying the 150,000 bricks seen through into
+  the frame's buffer, every frame, took 7.3 ms. They are summed in any order
+  now, so nothing about them changes as the camera moves; they are written
+  into a frame's buffer only when they change (a257af0). Run again quiet
+  (`r3-vulkan-on`): the processor's part of a still frame 0.06 ms where it
+  was 7.3; the frame 5.7 / 10.5 in one colour and 5.7 / 8.9 in two, the
+  card's time.
+- **The large lawn's 13-second touch on Vulkan** (bits on) was load: its
+  builds took 631 ms where they take 193 to 223, so each touch came before
+  the last was built and the brushing ran together as two touches. Run
+  again quiet (`r3-*`): touches of 191 to 2,683 ms, median 499, with the
+  bits on and 203 to 2,711, median 944, with them off; builds 192 and 223.
+- **The brick store grows only with the bricks.** Vulkan's line for a third
+  or fourth block of 32 MB came on the large lawn and on the oak over it,
+  with the bits on and off alike, with 44 to 95 MB of bricks drawn. Four
+  blocks for 62 MB is the runs let go and held two frames, and gaps first
+  fit leaves; no other scene took a third block.
+
+### Touch to screen, quiet
+
+The touch is timed from the frame the edited form's bricks are first out
+of date to the frame its last build is given to the card (`timing`). A
+stroke of `scenes.py`'s brush is a press, three moves and a release, a
+frame each, so one touch is one to four builds of the lawn, each waited
+for. The 47 ms before the bits went to their own thread was timed a frame
+of the drag at a time: one build and its giving. `split.py` parts each
+touch into the builds of its drag and the time from the frame that takes
+the last build to the frame that shows it. The lawn 300 by 240, runs
+`r3-*` (a257af0, quiet unless marked):
+
+| Renderer | Load before | Touch: median / most | Builds a touch | Build median | After the last build: median / 90% |
+|---|---|---|---|---|---|
+| OpenGL, bits on | 23% | 114 / 450 | 1 | 31 | 58 / 77 |
+| OpenGL, bits off | 19% | 62 / 497 | 1 | 25 | 43 / 82 |
+| Vulkan, bits on | 16% | 101 / 282 | 2 | 24 | 41 / 52 |
+| Vulkan, bits off | 96% **not quiet** | 348 / 456 | 2 | 93 | 93 / 128 |
+
+The earlier rounds' quiet runs agree: Vulkan with the bits on 98 to 111 ms
+a touch and 45 after its last build (`t1`, `t2`); OpenGL 150 and 258 a
+touch, 57 and 77 after its last build (`r2`, `t2`).
+
+- **Vulkan meets the 47 ms**: 41 ms from its last build to the screen. The
+  rest of its 101 is the drag's builds, waited for one after another (two a
+  touch, 24 ms each), which the bits do not touch.
+- **OpenGL is 15 ms slower to show a build with the bits on** (58 against
+  43). A changed tile is given twice, with every face and then with its
+  bits, and so are the tiles beside it, with their faces towards it and
+  then without; on OpenGL each giving fills a tile's three instance buffers
+  again whole (giving the edited form's tiles, 18 ms a touch against 7
+  with the bits off), where Vulkan writes into a store the card reads in
+  place (23 ms a touch, given within the frame's budget). What it would
+  take to close: giving a tile's bits by themselves, in a buffer of their
+  own, so that the second giving is a byte a brick and not 28. Left, as
+  OpenGL is now the renderer where Vulkan is not offered.
+- **OpenGL's touch median with the bits on, 114 against 62 off**, is more
+  than the 15 ms: the window waits longer for its builds (58 ms a touch in
+  the build stage, 30 with the bits off), and a click's pick on OpenGL
+  reads a pixel back and waits for the card, up to 45 ms in one frame.
+  Neither is the face-bit path. Two quiet runs are not enough to say more.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar
