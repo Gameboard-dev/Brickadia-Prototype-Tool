@@ -36,7 +36,7 @@ are in [extending.md](extending.md).
 |---|---|
 | `lib.rs` | the frame loop: events, building, drawing, the MCP calls of the frame |
 | `state.rs` | `State`, the workspace, and what every form shares: picking, adding, painting, loading a spec |
-| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
+| `state/` | `menu.rs` the forms of the menu (`Menu`) and each form's start (`usual_*`, `preset`); a form's own work: `landscape.rs`, `plant.rs`, `arch.rs`, `imported.rs`, `bricks.rs` (the Bricks form); a concern each: `build.rs` (jobs, cancelling, failures, notes), `owed.rs` (the forms set down without bricks, a landscape's plants, built many at once behind the window), `handles.rs` (dots, rings, arrows, grids, dragging), `joins.rs`, `history.rs` (undo), `search.rs` (best fit); `tests/` by the same lines |
 | `panel.rs` | the side panel: `show`, the shared helpers (`helped`, `told`, `hint`, `seed_row`, `slider`, `decimal`, `pair`, `tick`, `note_line`), the colours |
 | `panel/` | a file per form's controls: `landscape.rs`, `plant.rs`, `furniture.rs`, `maze.rs`, `pillar.rs`, `arch.rs`, `texture.rs`; `tests.rs` |
 | `help.json` | the panel's help for each control not in a settings table, by name |

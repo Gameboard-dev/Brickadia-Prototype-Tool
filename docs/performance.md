@@ -2049,8 +2049,56 @@ of the card's; `memory.rs` reckons 400 and 64. Building is the cost: about
 of its own, which is why the ceiling is 4 million at the most
 (`memory::HARD_MOST`). While the plants are built over MCP the frame loop
 waits (one frame of 158 s); the panel's Randomize builds them behind the
-window instead. `get_workspace` with 958 forms took 11 s, a cost of the
+window instead (since then, both build them behind the window, many at once: see
+[the plants built many at once](#the-plants-built-many-at-once)). `get_workspace` with 958 forms took 11 s, a cost of the
 workspace's size and not of planting.
+
+### The plants built many at once
+
+Measured on 2026-11-21 on the same desktop (16 threads, release), by
+`timing_the_plants_of_a_large_landscape` in
+`editor/src/state/tests/landscape.rs` (ignored; `BRICKLOFT_LAWN`,
+`BRICKLOFT_CEILING`, `BRICKLOFT_ALONE`): a Mediterranean lawn 1000 by 800
+(this test's outline, not quite the MCP one above), every slider at 100,
+seed 1, the plants built by calling `build_owed` every 4 ms as frames
+would.
+
+| | Plants | Plant bricks | One at a time, every core each (before) | Many at once (after) | Alone on one thread, summed |
+|---|---|---|---|---|---|
+| Held to 1 million bricks | 206 | 834,430 | 10.1 s | 2.8 to 3.7 s | 32 to 36 s |
+| Held to 4 million | 722 | 3,330,657 | about 87 s (the table above, 788 plants) | 16.5 s | 157 s |
+
+Before, each plant was built in turn with every core (`build_owed`, one
+at a time). A plant is small, most of a landscape's are a few thousand
+bricks, and a small build shares little out: its blocks of cells are
+few, and what is shared waits for its slowest piece. Its sixteen threads
+made it about 3 times quicker than one. Now each plant is built on a
+thread of its own, a thread a core, below the window's priority
+(`state/owed.rs`), the largest first so that the cores are not left idle
+at the end; a plant's own build shares its work out only once fewer
+plants are left than cores. That is 5 times quicker on the large lawn and
+nearer 10 than 16 times the summed one-thread time, since the 16 threads
+are 8 cores of two threads each. A plant is the same bricks on any
+number of threads (see [threads](#threads)), and
+`plants_built_many_at_once_are_each_what_building_it_alone_gives` checks
+each against it built alone, on every core and on one.
+
+Calling `build_owed` took at most 1 to 13 ms and 0.2 ms at the slowest 1%
+of calls: it takes what has arrived and starts nothing heavy. What a frame
+does with the plants that arrived (colouring and handing every other
+form's bricks to the card again) is the drawing's, and was not measured
+here.
+
+Where a plant's one-thread time goes, by the stage its bar is in
+(`BRICKLOFT_ALONE`, 206 plants, 35.2 s): fitting 30.7 s (87%), colouring
+2.1 s, shaping 2.0 s, texturing 0.4 s. Fitting is mostly choosing each
+surface cell's brick from 64 samples of the plant's solid
+(`fit_volume::classify`), which is where a plant's own build could next be
+made quicker without changing its bricks.
+
+MCP's `randomize_lawn` now answers as soon as the plants are set down,
+as the panel's does, and the plants build behind the window
+([mcp.md](mcp.md#long-work)).
 
 ## Still slow
 
