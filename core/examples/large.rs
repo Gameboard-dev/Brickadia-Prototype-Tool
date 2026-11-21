@@ -42,7 +42,15 @@ fn tree(scale: f64, runs: usize) {
     let spec = oak(scale);
     for threads in [Threads::available(), Threads::ONE] {
         let (ms, built) = least(runs, || build_with(&spec, true, threads).unwrap());
-        println!("oak {scale}x, measured, {} threads: {ms:.0} ms, {} bricks", threads.count(), built.bricks.len());
+        // (with a print of its bricks and colours, to show a change to the fitter left them as they were)
+        let mut h = 0xcbf29ce484222325u64;
+        let mut take = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100000001b3);
+        for (b, shade) in built.bricks.iter().zip(built.shades.iter().chain(std::iter::repeat(&0))) {
+            take(b.mask as i64);
+            b.min.iter().chain(&b.ext).for_each(|v| take(*v as i64));
+            take(*shade as i64);
+        }
+        println!("oak {scale}x, measured, {} threads: {ms:.0} ms, {} bricks, print {h:016x}", threads.count(), built.bricks.len());
     }
 }
 

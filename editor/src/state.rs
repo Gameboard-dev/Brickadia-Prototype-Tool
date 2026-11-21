@@ -22,6 +22,8 @@ mod landscape;
 mod plant;
 mod search;
 mod menu;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod owed;
 mod painting;
 pub use painting::*;
 pub use menu::*;
@@ -160,7 +162,10 @@ pub struct Item {
     pub paint: Paint,
     /// where it stands, in units
     pub place: [i32; 3],
-    pub built: Built,
+    /// (shared, so that a join put together behind the window is given
+    /// the bricks of a lawn's 770 plants without their being copied: 3.4
+    /// million bricks, 50 ms or more of the frame each join began in)
+    pub built: Arc<Built>,
     pub bounds: Option<Bounds>,
     /// whether it is picked, with the form being edited, to be copied
     pub picked: bool,
@@ -403,16 +408,6 @@ struct Behind {
     answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,
     progress: Arc<Progress>,
     began_ms: f64,
-}
-
-/// A build of one of the forms not being edited, under way on another
-/// thread: what it is of, where its answer will come, and how far it has
-/// got. (Read on the desktop only: see `Behind`.)
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-struct Owed {
-    of: Spec,
-    answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,
-    progress: Arc<Progress>,
 }
 
 /// A mesh file being read on another thread (see [`State::drop_mesh`]):
@@ -789,7 +784,9 @@ pub struct State {
     blend_shown: (Option<f64>, bool),
     /// The bricks of the workspace's joined forms as last put together,
     /// with what they were put together from (see `pieces`).
-    joins: std::cell::RefCell<Option<(Vec<JoinKey>, std::rc::Rc<Vec<Piece>>, std::rc::Rc<Vec<Option<Loose>>>)>>,
+    /// Each form's share, and whether that is a stand-in until the join
+    /// being put together behind the window comes.
+    joins: std::cell::RefCell<Option<(Vec<JoinKey>, Vec<std::rc::Rc<Part>>, bool)>>,
     /// a join being put together behind the window (see `pieces`)
     #[cfg(not(target_arch = "wasm32"))]
     joining: std::cell::RefCell<Option<Joining>>,
@@ -808,8 +805,8 @@ pub struct State {
     /// in practice, so that a test sees after one call what the work done
     /// here would have left.
     pub patience_ms: f64,
-    /// a build of one of the other forms under way on another thread (see [`State::build_owed`])
-    owed: Option<Owed>,
+    /// the builds of the other forms set down without bricks, under way on threads of their own (see [`State::build_owed`])
+    owed: Option<owed::Owed>,
     /// the forms set down without bricks being built, as one job (see [`State::jobs`])
     planting: Option<Planting>,
     /// The workspace just after a Randomize set its plants down, while
@@ -827,7 +824,7 @@ pub struct State {
     #[cfg(not(target_arch = "wasm32"))]
     chores: Vec<Chore>,
     /// the bricks of forms the last change took out of the workspace, each with what it was built from (see `restore`)
-    spare: Vec<(Spec, Built, Option<Bounds>)>,
+    spare: Vec<(Spec, Arc<Built>, Option<Bounds>)>,
     /// how many times another form has been made the one being edited: a
     /// build begun for one form is not an answer for the next
     loaded: u64,
@@ -852,6 +849,13 @@ type Snapshot = Vec<Placed>;
 /// What a join was put together from: each form, where it stands, and
 /// enough of its bricks to tell a build from the one before it.
 type JoinKey = (Spec, [i32; 3], usize, bool);
+
+/// Whether the forms of join key `now` are those of `was`, the same but
+/// for some that had no bricks then: a form with none is no part of a
+/// join, so the join of `was` is the join of every other form of `now`.
+fn arrived_only(was: &[JoinKey], now: &[JoinKey]) -> bool {
+    was.len() == now.len() && was.iter().zip(now).all(|(was, now)| was == now || (was.2 == 0 && was.0 == now.0 && was.1 == now.1))
+}
 /// What a form's drawn bricks depend on (see [`State::drawn_from`]): how it
 /// is described and coloured, where it stands, whether it is picked, and
 /// how many bricks it was built of and how; and, while forms are joined,
@@ -1245,7 +1249,7 @@ impl State {
     /// [`State::build_owed`]).
     fn as_item(&self) -> Item {
         let owed = self.built_from.as_ref() != Some(&fitted(self.most_cells, &self.full_spec()));
-        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: self.built.clone(), bounds: self.bounds, picked: false, owed }
+        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: Arc::new(self.built.clone()), bounds: self.bounds, picked: false, owed }
     }
 
     /// Make `item` the form being edited, with the bricks it already has.
@@ -1257,7 +1261,7 @@ impl State {
         // (what a texture changed of the form edited before is not this form's to put back)
         self.raised = None;
         self.place = item.place;
-        self.built = item.built;
+        self.built = Arc::unwrap_or_clone(item.built);
         self.bounds = item.bounds;
         self.problem = None;
         // its bricks are current: nothing to rebuild until it is changed
@@ -1422,7 +1426,7 @@ impl State {
     /// view draws them as glass, so that the form can be seen and taken
     /// hold of, and nothing else is given them.
     pub fn ghosts(&self) -> Vec<(CellBrick, usize, [i32; 3])> {
-        let forms = std::iter::once((&self.built, self.place, &self.spec)).chain(self.others.iter().map(|i| (&i.built, i.place, &i.spec)));
+        let forms = std::iter::once((&self.built, self.place, &self.spec)).chain(self.others.iter().map(|i| (&*i.built, i.place, &i.spec)));
         forms.enumerate().filter(|(_, form)| brickloft_core::blend::carves(form.2)).flat_map(|(n, (built, place, _))| built.bricks.iter().map(move |b| (*b, n, place))).collect()
     }
 
@@ -1437,14 +1441,19 @@ impl State {
     /// those alter.
     // (the browser puts a join together here, and waits for nothing)
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-    fn pieces(&self, forms: &[Shown], patience_ms: f64) -> (std::rc::Rc<Vec<Piece>>, std::rc::Rc<Vec<Option<Loose>>>) {
+    fn pieces(&self, forms: &[Shown], patience_ms: f64) -> Vec<std::rc::Rc<Part>> {
         // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
         let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
-        if let Some((from, pieces, loose)) = &*self.joins.borrow() {
-            if *from == key {
-                return (pieces.clone(), loose.clone());
-            }
-        }
+        // (a stand-in is asked again, since the join it stands in for may have come since; and is waited for only by a caller that must have the join, see `painted_whole`)
+        let stand_in = match &*self.joins.borrow() {
+            Some((from, parts, false)) if *from == key => return parts.clone(),
+            Some((from, _, true)) => *from == key,
+            _ => false,
+        };
+        // (nor waited for where forms have only gained bricks since the last join, as a landscape's plants arriving: that join stands in for this one, see `stand_in`, and a lawn's join is a second, not the few milliseconds the wait is for)
+        let arriving = || self.joins.borrow().as_ref().is_some_and(|(from, ..)| arrived_only(from, &key));
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+        let patience_ms = if patience_ms < WHOLE_MS && (stand_in || arriving()) { 0.0 } else { patience_ms };
         // Placed bricks join nothing and nothing joins them, so a Bricks
         // form is left out of the union and its bricks come back as they
         // are. The union takes every brick on the cells it is built on, and
@@ -1455,28 +1464,46 @@ impl State {
         let members: Vec<Member> = fitted.iter().map(|&n| forms[n]).map(|(built, _, _, place, spec)| Member { spec, built, place, grid: join_grid(spec) }).collect();
         // (forms joined are put together behind the window, and drawn apart until they have been: see `union_elsewhere`)
         #[cfg(not(target_arch = "wasm32"))]
-        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, fitted.iter().map(|&n| (forms[n].1.clone(), forms[n].2)).collect(), patience_ms) } else { Some((brickloft_core::blend::union(&members), Vec::new())) };
+        let joined = if members.iter().any(|m| m.spec.blend.is_some()) { self.union_elsewhere(&key, &members, &fitted, fitted.iter().map(|&n| (forms[n].1.clone(), forms[n].2)).collect(), patience_ms) } else { Some(parts(brickloft_core::blend::union(&members), members.len())) };
         #[cfg(target_arch = "wasm32")]
-        let joined = Some((brickloft_core::blend::union(&members), Vec::new()));
+        let joined = Some(parts(brickloft_core::blend::union(&members), members.len()));
         let Some(joined) = joined else {
-            // Each form's own bricks, uncut, as a form being dragged is
-            // drawn, but for one taken away from others, which is drawn as
-            // glass (`ghosts`). Not kept: asked again once the join comes.
-            let apart = forms.iter().enumerate().filter(|(_, form)| !brickloft_core::blend::carves(form.4)).flat_map(|(member, form)| form.0.bricks.iter().enumerate().map(move |(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
-            return (std::rc::Rc::new(apart.collect()), std::rc::Rc::new(Vec::new()));
+            if stand_in {
+                return self.joins.borrow().as_ref().map(|(_, parts, _)| parts.clone()).unwrap_or_default();
+            }
+            let parts = self.stand_in(forms, &key);
+            *self.joins.borrow_mut() = Some((key, parts.clone(), true));
+            return parts;
         };
-        let (joined, loose_of_member) = joined;
-        let mut loose = vec![None; forms.len()];
-        for (member, done) in loose_of_member.into_iter().enumerate() {
-            loose[fitted[member]] = done;
+        let mut all: Vec<Option<std::rc::Rc<Part>>> = vec![None; forms.len()];
+        for (member, part) in joined.into_iter().enumerate() {
+            all[fitted[member]] = Some(std::rc::Rc::new(part));
         }
-        let mut all: Vec<Piece> = joined.into_iter().map(|p| Piece { member: fitted[p.member], ..p }).collect();
-        for (member, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
-            all.extend(form.0.bricks.iter().enumerate().map(|(n, brick)| Piece { brick: *brick, member, from: Some(n), loose: false }));
+        for (n, form) in forms.iter().enumerate().filter(|(_, form)| form.4.form == Form::Bricks) {
+            all[n] = Some(std::rc::Rc::new(Part::own(form, n)));
         }
-        let (pieces, loose) = (std::rc::Rc::new(all), std::rc::Rc::new(loose));
-        *self.joins.borrow_mut() = Some((key, pieces.clone(), loose.clone()));
-        (pieces, loose)
+        let parts: Vec<std::rc::Rc<Part>> = all.into_iter().map(Option::unwrap_or_default).collect();
+        *self.joins.borrow_mut() = Some((key, parts.clone(), false));
+        parts
+    }
+
+    /// What is drawn while a join is put together behind the window (see
+    /// `union_elsewhere`): each form's own bricks, uncut, as a form being
+    /// dragged is drawn, but for one taken away from others, which is
+    /// drawn as glass (`ghosts`). Where the last join drawn is of the same
+    /// forms but for some that had no bricks then, as when a landscape's
+    /// plants arrive (see `build_owed`), every other form keeps its share
+    /// of that join and the new ones are drawn apart on it: drawn all
+    /// apart, a lawn and its 770 plants were coloured and given to the
+    /// card again whole for each arrival, and again when its join came.
+    fn stand_in(&self, forms: &[Shown], key: &[JoinKey]) -> Vec<std::rc::Rc<Part>> {
+        let last = self.joins.borrow();
+        let kept = last.as_ref().filter(|(from, ..)| arrived_only(from, key));
+        forms.iter().enumerate().map(|(n, form)| match kept.filter(|(from, ..)| from[n] == key[n]) {
+            Some((_, parts, _)) => parts[n].clone(),
+            None if brickloft_core::blend::carves(form.4) => std::rc::Rc::default(),
+            None => std::rc::Rc::new(Part::own(form, n)),
+        }).collect()
     }
 
     /// Take on a saved form: its spec, and the menu choices that go with it.

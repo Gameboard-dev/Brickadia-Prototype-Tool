@@ -176,9 +176,19 @@ impl Threads {
             })
         };
         let mut results: Vec<Option<R>> = (0..pieces).map(|_| None).collect();
+        #[cfg(test)]
+        let meter = meter::current();
         std::thread::scope(|scope| {
             // this thread works too, so one fewer is started
-            let others: Vec<_> = (1..threads).map(|_| scope.spawn(take)).collect();
+            // (in a test, each thread's processor time is counted to the meter the caller set, if any: see `meter`)
+            #[cfg(test)]
+            let started = || {
+                let _counted = meter::Counted::start(meter.clone());
+                take()
+            };
+            #[cfg(not(test))]
+            let started = take;
+            let others: Vec<_> = (1..threads).map(|_| scope.spawn(started)).collect();
             let mine = take();
             let theirs = others.into_iter().flat_map(|thread| match thread.join() {
                 Ok(done) => done,
@@ -207,9 +217,164 @@ impl Threads {
     }
 }
 
+/// A test's measure of the processor time a build takes, on every thread
+/// it shares work out to: what a timing test holds to its bound.
+///
+/// The time on the clock (`Instant`) is what a player waits, but in a
+/// test it is also how busy the machine is: the tests run many at once,
+/// often while something else compiles, and a build whose threads wait
+/// for a core took two and three times as long as alone and failed its
+/// bound (`a_giant_mushroom_builds_in_a_few_seconds` most often). The
+/// processor time a thread is given is the same however long it waits,
+/// so a bound on it fails when the work itself grows, not the queue.
+///
+/// Each thread [`Threads::map_ranges`] starts adds its own processor
+/// time, at its end, to the meter of the thread that started it (a
+/// thread-local, passed on as `progress::current` is), and the caller
+/// adds its own. A thread's processor time is asked of the system:
+/// - Windows: `GetThreadTimes`, from kernel32, which the program links
+///   already. It counts in whole ticks of the system clock, 15.6 ms, each
+///   given to the thread running when it falls: right on average, so a
+///   test measures some hundreds of milliseconds, repeating short work.
+///   <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getthreadtimes>
+///   (`QueryThreadCycleTime` is finer but counts cycles, at a rate
+///   measured at 1.2 to 1.8 a nanosecond on one busy machine.)
+/// - Linux: the first number of `/proc/thread-self/schedstat`, the
+///   nanoseconds the thread has run.
+///   <https://docs.kernel.org/scheduler/sched-stats.html>
+/// - Elsewhere, the time on the clock of the caller's thread alone.
+#[cfg(test)]
+pub(crate) mod meter {
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    thread_local! {
+        static METER: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) };
+    }
+
+    /// The meter this thread's work is counted to, if any.
+    pub(crate) fn current() -> Option<Arc<AtomicU64>> {
+        METER.with(|m| m.borrow().clone())
+    }
+
+    /// This thread's processor time so far, in nanoseconds; `None` where
+    /// the system cannot say.
+    pub(crate) fn thread_time() -> Option<u64> {
+        #[cfg(windows)]
+        {
+            #[repr(C)]
+            #[derive(Default)]
+            struct FileTime {
+                low: u32,
+                high: u32,
+            }
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetCurrentThread() -> *mut std::ffi::c_void;
+                fn GetThreadTimes(thread: *mut std::ffi::c_void, created: *mut FileTime, ended: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
+            }
+            let (mut created, mut ended, mut kernel, mut user) = Default::default();
+            // SAFETY: the pseudo-handle of the calling thread, always valid, and four places to write to
+            let ok = unsafe { GetThreadTimes(GetCurrentThread(), &mut created, &mut ended, &mut kernel, &mut user) };
+            // (each in hundreds of nanoseconds)
+            let hundreds = |t: &FileTime| (t.high as u64) << 32 | t.low as u64;
+            (ok != 0).then(|| (hundreds(&kernel) + hundreds(&user)) * 100)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+            text.split_whitespace().next()?.parse().ok()
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            None
+        }
+    }
+
+    /// This thread counting its processor time to a meter until dropped,
+    /// and handing the meter on to any thread it starts; then the meter it
+    /// had before is put back.
+    pub(crate) struct Counted {
+        counting: Option<(Arc<AtomicU64>, u64)>,
+        before: Option<Arc<AtomicU64>>,
+    }
+
+    impl Counted {
+        pub(crate) fn start(meter: Option<Arc<AtomicU64>>) -> Counted {
+            let before = METER.with(|m| m.replace(meter.clone()));
+            Counted { counting: meter.zip(thread_time()), before }
+        }
+    }
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            if let Some((meter, from)) = &self.counting {
+                meter.fetch_add(thread_time().unwrap_or(*from).saturating_sub(*from), Ordering::Relaxed);
+            }
+            METER.with(|m| *m.borrow_mut() = self.before.take());
+        }
+    }
+
+    /// `work` done, and the processor time it took on every thread it
+    /// shared out to; where a thread's time cannot be asked, the time on
+    /// the clock.
+    pub(crate) fn processor_time<R>(work: impl FnOnce() -> R) -> (R, Duration) {
+        let total = Arc::new(AtomicU64::new(0));
+        let clock = std::time::Instant::now();
+        let out = {
+            let _counted = Counted::start(Some(total.clone()));
+            work()
+        };
+        let nanos = match thread_time() {
+            Some(_) => total.load(Ordering::Relaxed),
+            None => clock.elapsed().as_nanos() as u64,
+        };
+        (out, Duration::from_nanos(nanos))
+    }
+
+    /// The least processor time of `runs` goes of `work` (see
+    /// [`processor_time`]): what is left of a run's time when the machine
+    /// is busy is the cache and the memory it shares, and the least of
+    /// several is the run that lost least to them.
+    pub(crate) fn least<R>(runs: usize, mut work: impl FnMut() -> R) -> Duration {
+        (0..runs.max(1)).map(|_| processor_time(|| std::hint::black_box(work())).1).min().unwrap()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The meter counts the work of every thread a build shares out to,
+    /// work shared out again inside a thread among them, and not the time
+    /// spent waiting.
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn the_meter_counts_every_thread_and_not_waiting() {
+        // (spinning until the thread itself has had the time: a spin by the clock would count less on a busy machine)
+        let spin = |ms: u64| {
+            let from = meter::thread_time().unwrap();
+            while meter::thread_time().unwrap() - from < ms * 1_000_000 {
+                std::hint::spin_loop();
+            }
+        };
+        let ((), slept) = meter::processor_time(|| std::thread::sleep(std::time::Duration::from_millis(300)));
+        assert!(slept.as_millis() < 40, "a sleep of 300 ms measured {slept:?}");
+        // four pieces of 150 ms on four threads (the caller's one of them), one of them shared out again over two
+        let ((), four) = meter::processor_time(|| {
+            Threads::forced(4).map(4, 1, |i| {
+                if i == 0 {
+                    Threads::forced(2).map(2, 1, |_| spin(150));
+                } else {
+                    spin(150);
+                }
+            });
+        });
+        // (750 ms in all; each thread stops at its first tick of the clock past 150 ms, so up to 16 ms over each)
+        assert!((700..900).contains(&four.as_millis()), "750 ms of work on five threads measured {four:?}");
+    }
 
     #[test]
     fn results_are_in_order_whatever_the_number_of_threads() {

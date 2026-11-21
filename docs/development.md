@@ -76,6 +76,9 @@ in `core/tests/layout.rs`, fails when one is read and not listed):
 | `BRICKLOFT_VULKAN_MESH` | `0` draws every brick from its look's mesh, without mesh shaders, where the card has them, to compare the two paths. |
 | `BRICKLOFT_PRINT_MCP` | Set while running the MCP tests, prints the MCP text of a test's landscape, to read what an agent is told. |
 | `BRICKLOFT_WRITE_DOCS` | Set while running `the_docs_hold_every_setting_of_every_table`, writes the settings rows of [mcp.md](mcp.md) from the tables instead of checking them. |
+| `BRICKLOFT_LAWN` | For the timing of a large landscape (`timing_the_plants_of_a_large_landscape`, ignored): half the lawn's width in microbricks, 500 (a lawn 1000 by 800) unless given. |
+| `BRICKLOFT_CEILING` | For `timing_the_plants_of_a_large_landscape`: the most bricks its plants may be, in place of `memory::HARD_MOST`. |
+| `BRICKLOFT_ALONE` | Set for `timing_the_plants_of_a_large_landscape`: each plant is also built alone on one thread, for what that sums to, the slowest few, and the time by stage. |
 
 Once listening, the editor prints the port it took on its standard output,
 in one line: `brickloft mcp port 51234`. Connect to
@@ -141,6 +144,16 @@ What the tests hold the code to:
   the same functions the mouse and keys call, with no window.
 
 A fix for a bug comes with a test that fails when the bug is put back.
+
+The timing tests hold a build's processor time to a bound and not its
+time on the clock: `par::meter` (test builds only) adds up the
+processor time of every thread a build shares its work out to
+(`GetThreadTimes` on Windows, `/proc/thread-self/schedstat` on Linux,
+the clock elsewhere). A machine busy with other tests or another build
+leaves it as it was, so they pass under load, and each bound is about
+two and a half times what it measured alone, so a build ten times
+slower fails. Windows counts it in ticks of 15.6 ms, so a test of
+short work times many goes of it together.
 
 ## Examine a fit
 

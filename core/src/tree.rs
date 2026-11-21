@@ -85,6 +85,8 @@ pub use size::{resized, size_of, Held};
 mod tests_new_kinds;
 #[cfg(test)]
 mod tests_sized;
+#[cfg(test)]
+mod tests_cells;
 
 /// The golden angle, in radians: the turn between one leaf and the next
 /// that never lines two leaves up, so each has the most light (Vogel 1979).

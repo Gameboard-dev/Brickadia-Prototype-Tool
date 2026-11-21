@@ -75,7 +75,7 @@ the one that has run longer has the bar.
 | Work | When it is slow | What fills the bar | What Cancel does |
 |---|---|---|---|
 | Building the form being edited | A tree a few times its usual size, a large mesh, sphere or maze: seconds | Each stage of the build (shaping, fitting, measuring, texturing, colouring), by the pieces of work each is shared out in | Stops the build and puts the form back as its bricks on screen show it |
-| Building the plants of a landscape | Randomize on a large lawn: about a second for its plants | The plants built, and how far the one being built has got | Takes back the Randomize, if nothing has changed since |
+| Building the plants of a landscape | Randomize on a large lawn: a second or two for a usual lawn's plants, about 17 seconds for 4 million bricks of them | The plants built, and how far those being built have got | Takes back the Randomize, if nothing has changed since |
 | Joining forms | A sphere joined into a large tree's crown: several seconds | The joins fitted afresh, then the room given up, cell by cell | No Cancel |
 | Finding the best fit | A large form, which is built once for each value tried | The values tried, out of the most there can be | Stops the search; the form is as it was |
 | Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
@@ -1486,7 +1486,12 @@ brush:
   line under the list says so; change them again in the colours after. A
   lawn saved with its colours in one of grass's sets opens as that set's
   climate (Winter frozen); one in colours of its own keeps its climate and
-  its colours. Each climate's ground is
+  its colours. A landscape Randomize planted is planted again when its
+  climate changes, with the new climate's plants in its colours, on the
+  same ground and from the same seed: the plants Randomize set that you
+  have not changed are replaced, and the rest stay. One Ctrl + Z takes
+  back the climate and the planting together. A bare lawn only takes the
+  colours. Each climate's ground is
   chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
   the kinds that grow beside it among them. Each plant has its own seed,
@@ -1505,7 +1510,12 @@ brush:
   million). A note under **Randomize** says when a bound left plants
   out, how many and about how many bricks, and which bound. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
-  it all back. The plants appear one by one as they are built. **Another**
+  it all back. The plants appear as they are built, many at once behind
+  the window. **Clear plants** beside it takes away every plant Randomize
+  set on the landscape, those you have changed among them, and keeps those
+  you added yourself; it is greyed where there are none, and Ctrl + Z puts
+  them back. A plant keeps Randomize's mark through any change you make
+  to it, which is how it is known. **Another**
   beside the seed still changes the blades alone.
 - The waterfall faces the view: the first press takes the way the camera
   looks, to the nearest 5 degrees, and every later press keeps it, so

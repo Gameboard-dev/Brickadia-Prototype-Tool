@@ -1019,9 +1019,9 @@ mod tests {
         let maze = crate::maze::Maze { rings: 6, ..crate::maze::Maze::default() };
         let spec = Spec { form: crate::spec::Form::Maze, points: vec![DVec3::splat(0.5)], radius: 30_000.0, thick: 3.0, rise: Some(8.0), maze, most_cells: 1_000, ..Spec::default() };
         assert!(report(&spec).is_err());
-        let started = std::time::Instant::now();
-        let text = settings_report(&spec);
-        assert!(started.elapsed().as_secs_f64() < 0.5, "{:?}", started.elapsed());
+        // (processor time, which a machine busy with the other tests does not lengthen: see `par::meter`)
+        let (text, took) = crate::par::meter::processor_time(|| settings_report(&spec));
+        assert!(took.as_secs_f64() < 0.5, "{took:?} of processor time");
         assert!(text.lines().next().unwrap().contains("settings only") && !text.contains("[fit]"), "{text}");
         assert!(text.contains("\nmaze = theta,6,") && text.contains("\n#   kind = theta\n#   rings = 6\n"), "{text}");
         assert_eq!(spec_text(&parse_spec(&text).unwrap()), spec_text(&spec));

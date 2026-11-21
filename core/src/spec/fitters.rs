@@ -303,7 +303,11 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             };
             // (a tree's share of a progress bar, as timed: see `build_at`)
             let colours = matches!(field, Field::Tree(_));
-            let fit = crate::progress::part(0.0, if colours { 0.88 } else { 1.0 }, crate::progress::Stage::Fitting, || fit_volume(&|p| field.eval(p), *min, *max, &opts));
+            let fit = crate::progress::part(0.0, if colours { 0.88 } else { 1.0 }, crate::progress::Stage::Fitting, || match field {
+                // (a tree says which of a cell's samples are inside faster than it gives each one's distance: see `tree::Model::cell_bits`)
+                Field::Tree(tree) => fit_volume::fit_volume_with(&|p| tree.eval(p), &|cell| tree.cell_bits(cell), *min, *max, &opts),
+                _ => fit_volume(&|p| field.eval(p), *min, *max, &opts),
+            });
             // a tree's bricks each have the colour of the part they are of
             let (bricks, shades) = match field {
                 Field::Tree(tree) => crate::progress::part(0.88, 1.0, crate::progress::Stage::Colouring, || tree.colour(fit.bricks, spec.max_ext, spec.most_cells, threads)),

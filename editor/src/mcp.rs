@@ -71,6 +71,11 @@ const SOCKET_WAIT: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(2);
 /// How long the frame loop is given to carry out a tool call.
 const CALL_WAIT: Duration = Duration::from_secs(30);
+/// How long a picture waits for the forms still being built behind the
+/// window (a landscape's plants: see `State::build_owed`) before it is
+/// taken with them missing, and says so. Well inside [`CALL_WAIT`], so
+/// that the picture comes and not a call that did not answer in time.
+const PICTURE_PATIENCE: Duration = Duration::from_secs(20);
 /// How long a hidden editor waits with no request before it closes itself
 /// (see `lib::run_form`). An agent that stopped without calling `quit`
 /// would otherwise leave an editor drawing sixty frames a second that the
@@ -110,7 +115,8 @@ fn tools_text() -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     Text(String),
-    Picture(Vec<u8>),
+    /// a PNG, and what it leaves out, if anything
+    Picture(Vec<u8>, Option<String>),
 }
 
 type Answered = Result<Answer, String>;
@@ -130,13 +136,18 @@ pub struct Server {
     /// take, whether it is to have the panel in it, and where to send it. A
     /// picture can only be taken once the frame has been drawn, which is
     /// after the calls are carried out.
-    waiting: Vec<(u32, bool, Sender<Answered>)>,
+    /// Also when each was asked for (see `building`).
+    waiting: Vec<(u32, bool, Sender<Answered>, Instant)>,
     /// How many of those have waited a whole frame. A picture is of the
     /// frame after the one it was asked in: the panel of the frame it was
     /// asked in was laid out before the call was read, with whatever notice
     /// the call before it had put up, and the notice of a call is not part
     /// of what the caller asked to see.
     ripe: usize,
+    /// How many forms are still being built behind the window, set by the
+    /// frame loop each frame: a picture waits for them, for at most
+    /// [`PICTURE_PATIENCE`], as it waits for the camera's flight.
+    pub building: usize,
     /// Whether the `quit` tool may close the editor: only a hidden one,
     /// which an agent started for itself. A window is the player's, and an
     /// agent that closed it would take the player's unsaved work with it.
@@ -254,7 +265,7 @@ impl Server {
                 }
             }
         });
-        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began, board }, port))
+        Ok((Server { calls, stop, waiting: Vec::new(), ripe: 0, building: 0, may_quit: false, quitting: None, pointing: Default::default(), pointed: None, pointer_at: [0.0; 2], pointer_held: None, open, heard, began, board }, port))
     }
 
     /// Whether the editor is to close now: `quit` has been called, and its
@@ -317,7 +328,7 @@ impl Server {
             } else if call.name == "take_screenshot" {
                 let width = call.arguments.get("max_width").and_then(Value::as_u64).map_or(USUAL_WIDTH, |w| (w as u32).clamp(64, WIDEST));
                 let panel = call.arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
-                self.waiting.push((width, panel, call.answer));
+                self.waiting.push((width, panel, call.answer, Instant::now()));
             } else {
                 // (the call itself on the board while it is carried out: how far it has got is not measured, since it may build several forms in turn, but how long it has run is told)
                 let mut jobs = state.jobs();
@@ -366,7 +377,14 @@ impl Server {
     /// Whether anyone is waiting for a picture of the window: with the
     /// panel in it, or of the view before the panel is drawn over it.
     pub fn wants_picture(&self, panel: bool) -> bool {
-        self.waiting[..self.ripe].iter().any(|w| w.1 == panel)
+        self.waiting[..self.ripe].iter().any(|w| self.due(w, panel))
+    }
+
+    /// Whether the picture `w` asked for is to be taken now, with the
+    /// panel in it or not: once nothing is being built behind the window,
+    /// or once it has waited as long as it may.
+    fn due(&self, w: &(u32, bool, Sender<Answered>, Instant), panel: bool) -> bool {
+        w.1 == panel && (self.building == 0 || w.3.elapsed() >= PICTURE_PATIENCE)
     }
 
     /// Give those waiting for it the picture of the window as it was just
@@ -374,13 +392,14 @@ impl Server {
     /// each one no wider than it asked for.
     pub fn give_picture(&mut self, panel: bool, width: u32, height: u32, pixels: &[[u8; 4]]) {
         let mut late = self.waiting.split_off(self.ripe);
-        let (ready, mut still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting).into_iter().partition(|w| w.1 == panel);
+        let (ready, mut still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting).into_iter().partition(|w| self.due(w, panel));
         self.ripe = still.len();
         still.append(&mut late);
         self.waiting = still;
-        for (widest, _, answer) in ready {
+        let missing = (self.building > 0).then(|| format!("{} forms are still being built behind the window and are not in this picture, which waited {} seconds for them: get_jobs tells how far they have got.", self.building, PICTURE_PATIENCE.as_secs()));
+        for (widest, _, answer, _) in ready {
             let (w, h, smaller) = shrunk(width, height, pixels, widest);
-            let _ = answer.send(crate::send::png_of(w, h, &smaller).map(Answer::Picture));
+            let _ = answer.send(crate::send::png_of(w, h, &smaller).map(|png| Answer::Picture(png, missing.clone())));
         }
     }
 }
@@ -635,7 +654,8 @@ fn answer(body: &str, call: &dyn Fn(&str, &Value) -> Answered) -> Option<Value> 
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             match call(name, &arguments) {
                 Ok(Answer::Text(text)) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
-                Ok(Answer::Picture(png)) => json!({ "content": [{ "type": "image", "data": base64(&png), "mimeType": "image/png" }], "isError": false }),
+                Ok(Answer::Picture(png, None)) => json!({ "content": [{ "type": "image", "data": base64(&png), "mimeType": "image/png" }], "isError": false }),
+                Ok(Answer::Picture(png, Some(missing))) => json!({ "content": [{ "type": "image", "data": base64(&png), "mimeType": "image/png" }, { "type": "text", "text": missing }], "isError": false }),
                 Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
             }
         }

@@ -30,6 +30,6 @@ Standing rules:
 - **Read long files by ranges** found with a search, never whole.
 - **Tests:** `cargo test --workspace --release --no-fail-fast`. The save
   round trips, the MCP tests, the pinned lawn prints and plantings must
-  pass unchanged. `a_giant_mushroom_builds_in_a_few_seconds` and
-  `a_large_pillar_is_quick` flake under load: rerun them alone.
+  pass unchanged. Timing tests measure processor time with
+  `par::meter`, which load does not lengthen, not the clock.
 - **Docs** are plain and short; a change updates the docs it touches.

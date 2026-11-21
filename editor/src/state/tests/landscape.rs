@@ -462,7 +462,7 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     state.others[1].spec.rise = Some(state.others[1].spec.rise.unwrap() + 6.0);
     let (moved, changed) = (state.others[0].place, state.others[1].spec.clone());
     let by_hand = Spec { points: vec![cell(0.0, 0.0, 0.0)], radius: 8.0, rise: Some(30.0), tree: brickloft_core::tree::Tree::of(Kind::Boxwood), ..state.others[2].spec.clone() };
-    state.others.push(Item { spec: Spec { weights: Vec::new(), ..by_hand.clone() }, paint: Paint::default(), place: [state.place[0] + 300, state.place[1], state.place[2]], built: Built::default(), bounds: None, picked: false, owed: true });
+    state.others.push(Item { spec: Spec { weights: Vec::new(), ..by_hand.clone() }, paint: Paint::default(), place: [state.place[0] + 300, state.place[1], state.place[2]], built: Default::default(), bounds: None, picked: false, owed: true });
     let next = state.randomize_lawn(4, 60).unwrap();
     assert_eq!(next.replaced, made.plants.len() - 2);
     assert!(state.others.iter().any(|o| o.place == moved) && state.others.iter().any(|o| o.spec == changed) && state.others.iter().any(|o| o.spec.weights.is_empty() && o.spec.tree.kind == Kind::Boxwood));
@@ -766,4 +766,177 @@ fn a_wide_island_randomizes_and_one_over_the_most_cells_says_so() {
     assert!(!refused.contains("too small") && refused.contains("2,000,000") && refused.contains("Most cells in one form") && refused.contains("Make it smaller") && !refused.contains("Brick size"), "{refused}");
     let needs: i64 = refused.split(" would need ").nth(1).and_then(|rest| rest.split(' ').next()).map(|n| n.replace(',', "").parse().unwrap()).unwrap();
     assert!(needs > 2_000_000 && needs < brickloft_core::spec::USUAL_MOST_CELLS, "{refused}");
+}
+
+/// Not a test: the plants of a large landscape, the 1000 by 800
+/// Mediterranean at 100 (`docs/performance.md`, "Randomize on a large
+/// lawn"), built behind the window as the frames would build them: how
+/// long until the last arrives, and the longest a frame waited on
+/// `build_owed`. With `BRICKLOFT_ALONE=1`, each plant is also built by
+/// itself on one thread, for what that sums to and the slowest few.
+#[test]
+#[ignore]
+fn timing_the_plants_of_a_large_landscape() {
+    use std::time::Instant;
+    let size: f64 = std::env::var("BRICKLOFT_LAWN").ok().and_then(|s| s.parse().ok()).unwrap_or(500.0);
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    let (x, y) = (size, size * 0.8);
+    let lawn = Spec { points: vec![cell(-x, -y, 0.0), cell(x, -y, 0.0), cell(x, y, 0.0), cell(-x, y, 0.0)], closed: true, protrude: true, radius: 4.0, ..state.full_spec() };
+    state.load_spec(lawn);
+    state.refresh(|| 0.0);
+    state.set_climate(brickloft_core::grass::land::Climate::Mediterranean);
+    // (this computer's ceiling, as the editor finds it: see `memory`)
+    state.most_plant_bricks = (std::env::var("BRICKLOFT_CEILING").ok().and_then(|s| s.parse().ok()).unwrap_or(crate::memory::HARD_MOST), "the hard maximum".into());
+    let g = &mut state.spec.grass;
+    (g.bushes, g.flowers, g.fungi) = (100, 100, 100);
+    let t = Instant::now();
+    state.randomize_lawn(1, 100).unwrap();
+    println!("lawn {}x{}: {} bricks; Randomize {:?}; {} plants", 2.0 * x, 2.0 * y, state.built.bricks.len(), t.elapsed(), state.owed());
+    let specs: Vec<Spec> = state.others.iter().map(|o| fitted(state.most_cells, &o.spec)).collect();
+    if std::env::var("BRICKLOFT_ALONE").is_ok() {
+        let mut each: Vec<(f64, usize, usize)> = Vec::new();
+        // (where the time goes, by the stage its bar is in, looked at every tenth of a millisecond from another thread)
+        let stages = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::<&'static str, f64>::new()));
+        for (k, spec) in specs.iter().enumerate() {
+            let progress = brickloft_core::progress::Progress::new();
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let watcher = {
+                let (progress, done, stages) = (progress.clone(), done.clone(), stages.clone());
+                std::thread::spawn(move || {
+                    let mut last = Instant::now();
+                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_micros(100));
+                        let now = Instant::now();
+                        *stages.lock().unwrap().entry(progress.stage().word()).or_default() += (now - last).as_secs_f64() * 1000.0;
+                        last = now;
+                    }
+                })
+            };
+            let t = Instant::now();
+            let built = brickloft_core::progress::run(&progress, || brickloft_core::spec::build_with(spec, true, brickloft_core::par::Threads::ONE)).unwrap().unwrap_or_default();
+            each.push((t.elapsed().as_secs_f64() * 1000.0, built.bricks.len(), k));
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            watcher.join().unwrap();
+        }
+        println!("by stage (ms): {:?}", stages.lock().unwrap());
+        let sum: f64 = each.iter().map(|e| e.0).sum();
+        each.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!("alone on one thread: {sum:.0} ms in all, {:.0} ms over 16 threads; slowest: {:?}", sum / 16.0, &each[..each.len().min(8)].iter().map(|e| (e.0 as i64, e.1, brickloft_core::tree::KINDS[specs[e.2].tree.kind as usize].1)).collect::<Vec<_>>());
+    }
+    let (t, mut longest, mut frames) = (Instant::now(), 0.0f64, Vec::new());
+    while state.owed() > 0 {
+        let frame = Instant::now();
+        state.build_owed();
+        let took = frame.elapsed().as_secs_f64() * 1000.0;
+        (longest, frames) = (longest.max(took), { frames.push(took); frames });
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    frames.sort_by(f64::total_cmp);
+    let bricks: usize = state.others.iter().map(|o| o.built.bricks.len()).sum();
+    // (a print of every plant's bricks and colours, in the workspace's order: a change to the fitter must leave it as it was)
+    let mut h = 0xcbf29ce484222325u64;
+    let mut take = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100000001b3);
+    for o in &state.others {
+        for (b, shade) in o.built.bricks.iter().zip(o.built.shades.iter().chain(std::iter::repeat(&0))) {
+            take(b.mask as i64);
+            b.min.iter().chain(&b.ext).for_each(|v| take(*v as i64));
+            take(*shade as i64);
+        }
+    }
+    println!("built behind the window: {:?} for {bricks} bricks, print {h:016x}; build_owed took at most {longest:.2} ms, the slowest 1% {:.2} ms, over {} calls", t.elapsed(), frames[frames.len() * 99 / 100], frames.len());
+}
+
+/// A landscape's plants are built many at once behind the window, each on
+/// a thread of its own (`state::owed`), and each is the bricks building
+/// it alone gives: the same bricks, colours and figures to the last bit,
+/// whatever was built beside it. The workspace's plants are compared with
+/// each built by itself on every core, and with one built on one thread.
+#[test]
+fn plants_built_many_at_once_are_each_what_building_it_alone_gives() {
+    let mut state = a_lawn();
+    state.randomize_lawn(3, 100).unwrap();
+    let count = state.owed();
+    assert!(count >= 16, "{count} plants: too few to keep every core busy");
+    wait_for_plants(&mut state);
+    for (k, other) in state.others.iter().enumerate() {
+        let spec = fitted(state.most_cells, &other.spec);
+        for threads in [brickloft_core::par::Threads::available(), brickloft_core::par::Threads::ONE] {
+            let alone = brickloft_core::spec::build_with(&spec, true, threads).unwrap_or_default();
+            assert!(other.built.bricks == alone.bricks && other.built.shades == alone.shades, "plant {k} ({:?}) differs from it built alone on {threads:?}", other.spec.tree.kind);
+            assert!(other.built.solid.to_bits() == alone.solid.to_bits() && other.built.error.to_bits() == alone.error.to_bits() && other.built.grain == alone.grain, "plant {k}'s figures differ");
+            assert_eq!(other.bounds, bounds_of(&alone));
+        }
+    }
+}
+
+/// The user, 2026-11-21: "Changing the Climate should also update all
+/// plants colours to follow ... Just trigger randomization on a new
+/// Climate." A landscape Randomize planted is planted again for its new
+/// climate: the plants Randomize set and nobody changed are replaced by
+/// the new climate's, a plant changed by hand stays, the ground is as it
+/// was, and one Ctrl + Z takes back the climate and the planting
+/// together. A bare lawn only takes the colours.
+#[test]
+fn a_new_climate_plants_the_landscape_again_on_the_same_ground() {
+    use brickloft_core::grass::land::Climate;
+    use brickloft_core::tree::Kind;
+    let mut state = a_lawn();
+    state.record();
+    state.randomize_lawn(3, 60).unwrap();
+    state.build_owed_now();
+    state.record();
+    // a plant changed by hand, a bigger one
+    state.others[0].spec.radius += 2.0;
+    state.record();
+    let mine = (state.others[0].spec.clone(), state.others[0].place);
+    let (before, pulls) = (state.forms(), state.spec.pulls.clone());
+    let ground = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+    state.set_climate(Climate::Desert);
+    state.record();
+    let desert = [Kind::Saguaro, Kind::Yucca, Kind::Candelabra, Kind::OrganPipe, Kind::PricklyPear, Kind::Agave, Kind::Barrel, Kind::Aloe];
+    assert!(state.others.iter().any(|o| (o.spec.clone(), o.place) == mine), "the plant changed by hand was taken away");
+    let new: Vec<Kind> = state.others.iter().filter(|o| (o.spec.clone(), o.place) != mine).map(|o| o.spec.tree.kind).collect();
+    assert!(new.len() >= 4 && new.iter().all(|k| desert.contains(k)), "not the desert's plants: {new:?}");
+    assert!(state.owed() == new.len(), "the new plants are built behind the window");
+    // the same ground: no touch of it changed, and every cell as high
+    let heights = |g: &brickloft_core::grass::Ground| { let (lo, hi) = g.cells(); (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| g.at(x, y).map(|p| (p.height.to_bits(), p.top, p.water))).collect::<Vec<_>>() };
+    let after = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+    assert!(state.spec.pulls == pulls && heights(&after) == heights(&ground), "the ground was composed again");
+    // one undo: the climate and the planting both
+    assert!(state.undo());
+    assert!(state.forms() == before && state.spec.grass.climate == Climate::Temperate);
+    // a bare lawn takes the colours alone
+    let mut bare = a_lawn();
+    bare.set_climate(Climate::Desert);
+    assert!(bare.others.is_empty() && bare.owed() == 0);
+}
+
+/// The user, 2026-11-21: "There should also be a 'Clear Plants' button
+/// for Landscape." It takes away every plant Randomize set on the
+/// landscape, one changed by hand among them, keeps a plant added by
+/// hand, stops what was being built, and is one step Ctrl + Z takes back.
+#[test]
+fn clear_plants_takes_away_randomizes_plants_and_keeps_ones_added_by_hand() {
+    let mut state = a_lawn();
+    state.record();
+    let made = state.randomize_lawn(3, 60).unwrap();
+    state.build_owed();
+    state.record();
+    // a plant changed by hand, and one added by hand on the lawn
+    state.others[0].spec.radius += 2.0;
+    let (spec, paint) = State::plant_form(brickloft_core::tree::Kind::Oak, 40.0, 12.0, 9, 0);
+    let place = state.others[1].place;
+    state.others.push(Item { spec, paint, place, built: Default::default(), bounds: None, picked: false, owed: true });
+    state.record();
+    let before = state.forms();
+    assert_eq!(state.randomized_plants(), made.plants.len());
+    assert_eq!(state.clear_plants(), made.plants.len());
+    state.record();
+    assert!(state.others.len() == 1 && state.others[0].spec.weights.is_empty() && state.randomized_plants() == 0, "{} forms left", state.others.len());
+    assert!(state.jobs().iter().all(|job| !job.name.contains("plants")));
+    assert!(state.undo() && state.forms() == before);
+    // nothing to clear on a bare lawn
+    assert_eq!(a_lawn().randomized_plants(), 0);
 }

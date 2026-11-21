@@ -989,14 +989,16 @@ fn what_is_kept_of_lawns_is_bounded_and_safe_to_build_from_on_several_threads_at
 /// Allowing for a machine busy with other things: a touch from what was kept is some tenth of a build from nothing, and is asked to be under half.
 #[test]
 fn a_touch_on_a_large_lawn_is_quicker_from_what_was_kept() {
-    use std::time::Instant;
     let spec = sized(300.0, 240.0, 24).snapped();
     let mut touched = spec.clone();
     touched.pulls.push((DVec3::new(60.5, -40.5, 0.5), DVec3::new(18.0, 0.0, 7.0)));
-    let whole = (0..4).map(|_| { let at = Instant::now(); std::hint::black_box(fresh_of(&touched, Threads::ONE)); at.elapsed() }).min().unwrap();
+    // (processor time, which a machine busy with the other tests does not lengthen: see `par::meter`)
+    // (all of the goes, each way, counted together: a touch takes less than a tick of the 15.6 ms Windows counts it in)
+    let whole = crate::par::meter::processor_time(|| (0..4).for_each(|_| { std::hint::black_box(fresh_of(&touched, Threads::ONE)); })).1 / 4;
     let mut lawn = kept::Lawn::default();
     laid_from(&mut lawn, &spec, Threads::ONE);
-    let kept = (0..8).map(|n| { let at = Instant::now(); std::hint::black_box(laid_from(&mut lawn, if n % 2 == 0 { &touched } else { &spec }, Threads::ONE)); at.elapsed() }).min().unwrap();
+    let kept = crate::par::meter::processor_time(|| (0..16).for_each(|n| { std::hint::black_box(laid_from(&mut lawn, if n % 2 == 0 { &touched } else { &spec }, Threads::ONE)); })).1 / 16;
+    println!("a touch: {kept:?} from what was kept, {whole:?} from nothing, of processor time");
     assert!(kept * 2 < whole, "a touch took {kept:?} from what was kept and {whole:?} from nothing");
 }
 
@@ -1037,16 +1039,19 @@ fn a_deep_touch_on_a_large_lawn_is_quick() {
     let as_deep = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -23.0, 0.0)]].concat(), ..lawn.clone() };
     let deeper = Spec { pulls: [lawn.pulls.clone(), vec![touch(90.5, -6.5, 24.0, -26.0, 0.0)]].concat(), ..lawn.clone() };
     let mut kept = kept::Lawn::default();
-    for (name, touched, most) in [("as deep", &as_deep, 0.5), ("deeper", &deeper, 1.5)] {
+    // (0.070 and 0.066 s of processor time measured, 2026-11-21: two and a half times those; on the clock, 0.5 and 1.5 s)
+    for (name, touched, most) in [("as deep", &as_deep, 0.18), ("deeper", &deeper, 0.17)] {
         laid_from(&mut kept, &lawn, Threads::available());
-        let took = (0..2).map(|_| {
-            let started = std::time::Instant::now();
-            std::hint::black_box(laid_from(&mut kept, touched, Threads::available()));
-            let took = started.elapsed().as_secs_f64();
+        // (the processor time of every thread, which a machine busy with
+        // the other tests does not lengthen (see `par::meter`): the mean of
+        // four, since 16 threads each count in ticks of 15.6 ms on Windows)
+        let took = (0..4).map(|_| {
+            let ((), took) = crate::par::meter::processor_time(|| { std::hint::black_box(laid_from(&mut kept, touched, Threads::available())); });
             laid_from(&mut kept, &lawn, Threads::available());
-            took
-        }).fold(f64::INFINITY, f64::min);
-        assert!(took < most, "a dig {name} took {took:.2} s");
+            took.as_secs_f64()
+        }).sum::<f64>() / 4.0;
+        println!("a dig {name}: {took:.3} s of processor time");
+        assert!(took < most, "a dig {name} took {took:.3} s of processor time");
     }
 }
 
