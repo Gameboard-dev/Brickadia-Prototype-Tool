@@ -2088,14 +2088,14 @@ missing. Opening the same file there again brings the form back.
 | **Size (longest side)** | The length of the model's longest side in microbricks. The light blue dot sets it by dragging, and Ctrl + scroll changes it too. The model stays standing on its foot. | Twice the size is about four times the bricks and the time, and eight times the memory. The bricks follow the surface more closely, since they are the same size on a larger model. |
 | **Up in the file** | Which of the file's axes points up. It is guessed when the file is opened: Z for a mesh that looks made by a network from a picture, else the axis the mesh has a flat underside along, else Y for `.glb` and `.obj` files and Z for `.ply`. | Changing it reads the file again. |
 | **Generation Type** | **Smoothed** lays ramps and corner pieces in the model's faces, stretched to the whole-number slope nearest each face. **Blocks** uses cubes alone. **Regions** is Smoothed with each flat face that has noise on it found whole and laid as one plane on the grid, moved up to half a microbrick. | On the figure 100 tall, Smoothed is 4,462 bricks at 1.8% discrepancy and Blocks is 1,355 at 4.2% with four times the area of steps. Blocks is two to four times as fast. On a house with a rough roof, Regions is a quarter to a half of Smoothed's bricks, at 0.2 to 1.4 points more discrepancy; on the meshes a network made that were tried, it finds next to nothing flat enough and changes little (see [the algorithm](algorithm.md#713-meshes-made-by-other-programs)). |
-| **Fill the inside** | Ticked, the inside is brick, in boxes as large as **Longest brick** allows. Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
+| **Fill the inside** | Ticked, the inside is brick, in boxes as large as the game allows (4,000 microbricks along each side). Unticked, it is empty behind a wall of the **Shell thickness**, measured inwards from the cells the surface passes through. The wall is never thinner than that, up to 1.7 times as thick along a diagonal, and stepped on its inner face. | The inside costs few bricks either way. |
 | **Drop loose pieces under** | Leaves out every piece of the build smaller than this that touches no other piece, or that hangs on the rest by a neck two microbricks through or less: the scraps that float round a model made from a photograph. Such a model starts at 12, any other at 0. | The largest piece always stays, and so does a part that is thin all along, such as a chair's leg. A lump on a thicker neck stays too. |
 | **Smooth the surface** | How many times over the model's surface is smoothed before bricks are fitted, which takes small bumps off it and rounds its corners a little. 0 to begin with. | On a cottage made by a network, 40 times over was 4% fewer bricks and 8% less step, a little further from the file's surface. Changing it reads the file again. |
 | **Colours** | How many colours the model's own are reduced to, up to 32. 0 leaves them out. A single brick of one colour among bricks of another is given its neighbours' colour. | More colours are more bricks, since a brick is one colour: the figure is 3,264 bricks in 4 colours and 3,940 in 32. |
 
 A stretched piece is laid only where it stands no further from the model
-than the single pieces it replaces. **Longest brick** applies as it does
-to every form, and so does the brick size: a model is fitted in single
+than the single pieces it replaces. The brick size applies as it does to
+every form: a model is fitted in single
 microbricks, and in larger bricks only when it would need more cells than
 **Most cells in one form** allows (see [Brick size](#brick-size)).
 Bricks of 2 are about a quarter as many as bricks of 1 and twice as
@@ -2191,14 +2191,31 @@ The user removed it on 2026-11-21: "Do not sacrifice geometric fidelity
 for sake of lower brick count. It's unnecessary. Brickadia and our own
 renderer already implement optimizations to make it so."
 
-Three settings at the top of the panel, under **Reset this form**, set
+Within that fit, alike neighbouring cells are joined into as few bricks
+as fill the same room: each brick as long as the game allows, 4,000
+microbricks (800 studs) along any side, which every microbrick shape
+takes. Joining changes the brick count and never the shape, cell for cell
+and piece for piece of every slope. Every fitted form is joined so as its
+last step, whichever fitter laid it; placed bricks and a landscape's are
+not (a landscape is laid tile by tile, so a touch of the brush lays only
+the tiles it reaches). A **Longest brick** setting (80 by
+default) held bricks shorter until the user removed it on 2026-11-21. A
+save that still carries it is refused, the setting named as one that no
+longer exists, as is a save with any setting removed before it (Brick
+size, Brick budget, Simplify, Use ramps and corner pieces); over MCP,
+`max_ext` and the others are refused the same way. One sloped piece of
+an outline, a pyramid or a mesh may also reach as far as the game
+allows, where it was held to 80 microbricks: a gentle slope is laid as
+long ramps that follow it, closer to the form than the steps it was
+(see [algorithm.md](algorithm.md#brick-length)).
+
+Two settings at the top of the panel, under **Reset this form**, set
 the limits every form is built within:
 
 | Setting | What it does |
 |---|---|
 | **Sliders go up to** | how far every size slider reaches (radius, height, thickness, depth), from 20 to 25,000 microbricks, 1000 by default. Lower it for a finer slider. The dots drag as far, up to 12,500 from the middle. 25,000 is the largest any form may be across; a fixed ceiling keeps every length well inside the game's whole-number positions and every table sized by a length finite. A form within it may still be refused as too many cells: an oak 2000 tall builds in coarser bricks, and one 20,000 tall is refused. |
 | **Most cells in one form** | the most cells one form may take up at its brick size, 32,000,000 by default. Type any number, or drag. A form over it at single microbricks is built in larger bricks (below), and is refused only when it is over even at the largest brick size it may be built in. Each cell can take 3 bytes while the form is built, so a higher limit can use a lot of memory and time: 32,000,000 cells held about 90 MB. A limit past what the computer will give is refused before the build begins, with the memory it would need. The setting is kept on this computer, in the same file as **Tooltips**, and never in a save. |
-| **Longest brick** | the longest edge one brick may have, 1 to 4000 microbricks and 80 by default. The game accepts 4000, which is 800 studs. Longer bricks mean fewer of them. |
 
 The panel shows the brick count by kind, the **discrepancy** and how long
 the fit took.

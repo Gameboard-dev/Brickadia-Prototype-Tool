@@ -26,6 +26,7 @@
 //! - [`special`] the bricks that are not corner masks: the pole, the round and octagonal bricks
 //! - [`orient`] maps each brick to a game asset, orientation and size
 //! - [`report`] writes a form and its fit out as text, to be read back or inspected
+//! - [`occupied`] the solid a brick list fills, cell by cell, exactly: to show that joining bricks moved no surface
 //! - [`surface`] measures a build's outside against the form's: steps and slopes
 
 pub mod blend;
@@ -42,6 +43,7 @@ pub mod glass;
 pub mod grass;
 pub mod maze;
 pub mod mesh;
+pub mod occupied;
 pub mod orient;
 pub mod par;
 pub mod pattern;

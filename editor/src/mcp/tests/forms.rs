@@ -111,6 +111,12 @@ fn what_cannot_be_built_is_refused_and_changes_nothing() {
         assert_eq!(state.forms(), before, "{bad} changed the workspace");
     }
     assert!(apply(&mut state, "add_form", &json!({ "settings": { "radius": 5 } }), || 0.0).is_err(), "a form of no kind was added");
+    // a setting since removed is named as gone, with what is done instead
+    for (key, label, instead) in brickloft_core::report::error::REMOVED {
+        let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": { key: 40 } }), || 0.0).unwrap_err();
+        assert_eq!(refused, format!("`{key}` is the {label} setting, which no longer exists: {instead}"));
+        assert_eq!(state.forms(), before, "{key} changed the workspace");
+    }
     assert!(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": vec![[0, 0, 0]; 100] } }), || 0.0).is_err());
 }
 

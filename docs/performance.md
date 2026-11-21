@@ -464,6 +464,30 @@ list. The first version tried all twelve ramps at every cell and searched a
 sorted list for each lookup. It took 3.1 s for a sphere of radius 50,
 against 0.15 s now.
 
+### Alike bricks joined, and a slope's reach
+
+Every fitted build ends by joining alike neighbouring bricks
+(`fit_volume::join`, see algorithm.md, "Brick length"): for each axis,
+the bricks that could join are sorted by what must match and where they
+start, and each run end to end becomes one. That is three sorts of the
+build's boxes and ramps, at most twice over, and nothing else; no cell
+is looked at. Measured alone on this computer (2026-11-21), a fly
+agaric 250 tall, the largest plant the tests time, took 3.8 to 4.0 s
+with it, for 135,669 bricks where it was 138,085, against 4.0 to 4.8 s
+without it: the join's cost is under the run-to-run spread.
+
+How far one sloped piece of an outline may reach went from 80
+microbricks to the game's 4,000 at the same time. The outline search
+(`fit_planar`, `Search::cheapest`) stops looking back along a stretch
+once a side would reach past it, so a longer reach looks further back
+on long gentle stretches. The forms that changed shape for it were
+quick before and after: the gentle spline of `core/tests/reach.rs` took
+0.08 s and takes 0.14 s, and the others it measures are within a
+hundredth of a second of what they were. The slowest form the tests
+time that it reaches is the same fly agaric, whose cap is turned
+outlines: at a reach of 80 it took 4.0 to 4.2 s, at 4,000 4.5 to 4.8 s
+before the join came in, the same bricks.
+
 ### Measuring
 
 Only totals are kept when building. A report keeps 16 bytes for each cell,

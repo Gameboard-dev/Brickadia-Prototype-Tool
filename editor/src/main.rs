@@ -6,7 +6,10 @@
 //! are for an agent that runs the editor to test it: see `brickloft_editor::launch`.
 
 fn main() {
-    // (first of all, so that a crash while starting is on record too)
+    // (first of all, so that a crash while starting is on record too; the
+    // page has no file to log to, and `crash` is not built for it, so the
+    // web build, which builds this too, stopped here)
+    #[cfg(not(target_arch = "wasm32"))]
     brickloft_editor::crash::log_to_file();
     use brickloft_editor::launch;
     let args: Vec<String> = std::env::args().skip(1).collect();

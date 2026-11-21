@@ -268,7 +268,12 @@ The settings Claude can give:
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
-| `max_ext` | The longest brick |
+
+Settings that were removed are refused by name, saying the setting no
+longer exists and what is done instead: `max_ext` (Longest brick),
+`grain` (Brick size), `budget` (Brick budget), `simplify` and `wedges`
+(Use ramps and corner pieces). A save that carries one is refused the
+same way.
 
 Forms are fitted one at a time, so two forms set in the same place
 overlap, and the game refuses a brick that overlaps another. To build one

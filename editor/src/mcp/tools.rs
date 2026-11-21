@@ -121,6 +121,10 @@ pub(super) fn changed(spec: &Spec, changes: &Map<String, Value>) -> Result<Spec,
         if !key.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
             return Err(format!("`{key}` is not a setting"));
         }
+        // (a setting since removed is named as one, without the line of the text it would be on here)
+        if let Some(gone) = brickloft_core::report::error::removed(key) {
+            return Err(gone);
+        }
         let value = match key.as_str() {
             "grid_degrees" => {
                 let turns: Vec<f64> = value.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();

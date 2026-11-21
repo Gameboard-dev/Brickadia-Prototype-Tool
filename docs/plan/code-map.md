@@ -15,7 +15,8 @@ are in [extending.md](extending.md).
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |
 | `report.rs` | measuring a fit, and the report |
 | `curves.rs`, `sdf.rs`, `shapes.rs`, `orient.rs` | curves, solids as distance functions, the brick shapes, a shape to the game's asset |
-| `fit_*.rs` | the fitters: cell by cell, flat outlines (its tests in `fit_planar/tests.rs`), round, pyramid, stacked, lathe |
+| `fit_*.rs` | the fitters: cell by cell, flat outlines (its tests in `fit_planar/tests.rs`), round, pyramid, stacked, lathe; `fit_volume/join.rs` joins alike neighbouring bricks of every fitted build into one, the last pass of `spec::build_at` |
+| `occupied.rs` | the room a brick list fills, cell by cell and exactly (`cells`, `digest`): the proof that a change which only cuts the same room into other bricks moved nothing (`core/tests/same_shape.rs`) |
 | `blend.rs`, `blend/` | joined forms fitted as one where they meet |
 | `grass.rs` | the Landscape: the lawn laid out by rule, water, cliffs, the brush |
 | `grass/` | `settings.rs` its settings table (and, with `maze/settings.rs`, the pattern for every form's); `water.rs` the water (streams and falls between ponds, where water stands and drains, `spill`, and its bricks, `pooled`); `blades.rs` the blades, stones and reeds laid tile by tile (`Rule`); `land.rs` Randomize; `plated.rs` the plated style; `style.rs` styles; `kept.rs` what is kept between builds |

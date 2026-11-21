@@ -217,6 +217,8 @@ fn volute_turns(v: f64, eye: f64) -> usize {
 #[derive(Clone, Copy, Debug)]
 pub struct Lay {
     pub max_ext: i32,
+    /// how far one sloped piece of an outline may reach ([`crate::spec::REACH`])
+    pub reach: i32,
     pub threads: Threads,
     /// the most cells a slab's box may span ([`crate::spec::Spec::most_cells`])
     pub most_cells: i64,
@@ -305,7 +307,7 @@ impl Slab {
                 (boxes([lo[0], lo[1], self.z0], [hi[0], hi[1], self.z1], lay.max_ext), volume, 0.0)
             }
             Shape::Prism { plan } => {
-                let opts = fit_planar::Opts { max_ext: lay.max_ext, threads: lay.threads };
+                let opts = fit_planar::Opts { max_ext: lay.max_ext, reach: lay.reach, threads: lay.threads };
                 let fit = fit_planar(&|x, y| plan(DVec2::new(x, y)), self.lo, self.hi, &opts);
                 let mut bricks = Vec::new();
                 for piece in &fit.pieces {

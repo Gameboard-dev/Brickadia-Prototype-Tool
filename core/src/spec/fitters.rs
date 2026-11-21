@@ -265,7 +265,7 @@ pub(super) fn volume(
 pub(super) fn turned(spec: &Spec, solid: &Solid, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
     let Solid::Lathe { profile, axis, far, low, high, .. } = solid else { return None };
     let section = |out: f64, up: f64| profile.eval(DVec2::new(out, up));
-    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, short_sides, max_ext: spec.max_ext, threads };
+    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, short_sides, max_ext: spec.max_ext, reach: spec.reach, threads };
     fit_lathe(&lathe)
 }
 
@@ -286,12 +286,12 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         // (nor a lawn: it is these bricks)
         Solid::Grass(lawn) => Built { bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone() },
         Solid::Maze(walls) => {
-            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.max_ext, spec.most_cells, threads);
+            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.max_ext, spec.reach, spec.most_cells, threads);
             Built { bricks, solid, error, path, grain: 1, unmeasured: false, shades }
         }
         Solid::Mesh(stood) => {
             // (a brick's price is in cells of the finest lattice: `g` cubed of them to a cell of this one)
-            let laid = stood.built(spec.max_ext, threads);
+            let laid = stood.built(spec.max_ext, spec.reach, threads);
             Built { bricks: laid.bricks, solid: laid.solid, error: laid.error, path, grain: 1, unmeasured: false, shades: laid.shades }
         }
         Solid::Volume { field, min, max } => {
@@ -391,7 +391,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         } => {
             let mut bricks = Vec::new();
             let mut shades = Vec::new();
-            let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
+            let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
             let fit = match (&spec.stones, &spec.mosaic) {
                 // each stone its own outline, where a solid form is one
                 (Some(stones), _) => crate::pattern::lay_stones(&|p| region.eval(p), stones, *axis, *min, *max, *w0, *depth, &opts, &mut bricks, &mut shades),
@@ -415,7 +415,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             }
         }
         Solid::Pipe { top, full, chamfer, rise, axis, first, layers, min, max, .. } => {
-            let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
+            let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
             let narrower = |x: f64, y: f64| top.eval(DVec2::new(x, y));
             let fit = fit_planar_towards(&|x, y| full.eval(DVec2::new(x, y)), *min, *max, &opts, Some((&narrower, *chamfer)));
             let pipe = crate::fit_stack::Pipe { wall: &fit.pieces, top: &narrower, chamfer: *chamfer, rise: *rise, axis: *axis, first: *first, layers: *layers, max_ext: spec.max_ext };
@@ -463,6 +463,7 @@ pub(super) fn fit_layer(
     let (ua, va) = plane_axes(axis);
     let opts = fit_planar::Opts {
         max_ext: spec.max_ext,
+        reach: spec.reach,
         threads,
     };
     let fit = fit_planar(&|x, y| region.eval(DVec2::new(x, y)), min, max, &opts);

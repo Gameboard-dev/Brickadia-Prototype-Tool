@@ -637,10 +637,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
             });
             most_cells(ui, state);
-            helped(ui, help("longest_brick"), |ui| {
-                ui.label("Longest brick");
-                ui.add(egui::DragValue::new(&mut state.spec.max_ext).range(1..=4000).speed(1.0));
-            });
         }
         // One limit for every slider that sets a size. Each had its own (a
         // depth to 64 beside a radius to 60), so the limit shown was not the

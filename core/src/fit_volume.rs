@@ -16,6 +16,9 @@ use crate::shapes::{all_masks, inside_sampled, least_unshared, shape_info, CellB
 use glam::DVec3;
 use std::sync::OnceLock;
 
+mod join;
+pub(crate) use join::join_alike;
+
 /// Samples per cell, each way: 4 x 4 x 4 fills one u64, so a cell's
 /// disagreement with a candidate is one XOR and one population count.
 /// https://doc.rust-lang.org/std/primitive.u64.html#method.count_ones
