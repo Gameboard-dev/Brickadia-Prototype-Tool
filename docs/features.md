@@ -2185,7 +2185,10 @@ Within that fit, alike neighbouring cells are joined into as few bricks
 as fill the same room: each brick as long as the game allows, 4,000
 microbricks (800 studs) along any side, which every microbrick shape
 takes. Joining changes the brick count and never the shape, cell for cell
-and piece for piece of every slope. A **Longest brick** setting (80 by
+and piece for piece of every slope. Every fitted form is joined so as its
+last step, whichever fitter laid it; placed bricks and a landscape's are
+not (a landscape is laid tile by tile, so a touch of the brush lays only
+the tiles it reaches). A **Longest brick** setting (80 by
 default) held bricks shorter until the user removed it on 2026-11-21. A
 save that still carries it is refused, the setting named as one that no
 longer exists, as is a save with any setting removed before it (Brick
