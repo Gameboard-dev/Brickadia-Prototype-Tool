@@ -7293,6 +7293,18 @@ bricks mirrored one by one, keeps the same bricks in the same order.
 The lawn prints hold each lawn's cells beside its bricks
 (`the_held_lawns_fill_the_room_they_did` in `grass/tests.rs`).
 
+Ramps that run on, two ramps end to end along their own slope, could be
+one longer ramp of the same slope where the box under the upper one is
+wholly boxes of their colour and the box over the lower one is empty
+(`fit_volume::join::run_on`). It is written and tested, the solid the
+same cell for cell, and switched off (`RUN_ON`): with it on, 3% to 5%
+fewer bricks on spheres and domes, 2% on a turned bell and an arch, 0.5%
+on trees. Two things hold it back: a ramp joined to 3 cells across its
+slope is measured with samples on its slope rounded otherwise, which
+moved a bell's measured error by 1.75 cells cubed with the same solid,
+and a maze's marked way, beside a pair of stones' slope, made the stones
+other bricks than with the way unmarked.
+
 ### Brick size
 
 A form fitted at brick size $`g`$ is shrunk by $`g`$, fitted, and its
