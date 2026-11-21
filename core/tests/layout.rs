@@ -109,3 +109,39 @@ fn the_docs_hold_every_setting_of_every_table() {
     assert!(missing.is_empty(), "{}", missing.join("
 "));
 }
+
+/// The user, 2026-11-21: "Any launch arguments should be documented."
+/// Every `--option` the editor's launch reads (`editor/src/launch.rs`, its
+/// tests left out, which name options it refuses) and every
+/// `BRICKLOFT_…` environment variable read anywhere in the source is named
+/// in docs/development.md, so a new one fails here until it is written up.
+#[test]
+fn every_launch_option_and_variable_is_documented() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let docs = std::fs::read_to_string(root.join("docs/development.md")).unwrap();
+    let launch = std::fs::read_to_string(root.join("editor/src/launch.rs")).unwrap();
+    let launch = launch.split("#[cfg(test)]").next().unwrap();
+    let mut missing = Vec::new();
+    // (the options: a quoted "--name", not the bare "--" that ends them)
+    for part in launch.split('"').skip(1).step_by(2) {
+        if part.len() > 2 && part.starts_with("--") && part[2..].chars().all(|c| c.is_ascii_lowercase() || c == '-') && !docs.contains(&format!("`{part}")) {
+            missing.push(part.to_string());
+        }
+    }
+    let mut files = Vec::new();
+    for dir in ["core/src", "editor/src", "core/tests", "editor/tests"] {
+        sources(&root.join(dir), &mut files);
+    }
+    for (_, text) in &files {
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("BRICKLOFT_") {
+            let name: String = rest[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+            rest = &rest[at + name.len()..];
+            if name.len() > "BRICKLOFT_".len() && !name.ends_with('_') && !docs.contains(&name) && !missing.contains(&name) {
+                missing.push(name);
+            }
+        }
+    }
+    assert!(missing.is_empty(), "read by the editor but not in docs/development.md: {missing:?}");
+}
+

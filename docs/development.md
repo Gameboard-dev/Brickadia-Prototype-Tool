@@ -59,6 +59,23 @@ them, and a word it does not know stops it with that list, so a mistyped
 | `--size WxH` | Draws at W by H pixels: a hidden editor's frame, 1280x800 unless given, or the inside of a window, which otherwise opens maximised. |
 | `--renderer gl` or `--renderer vulkan` | Draws with OpenGL or with Vulkan, to test one. Unless given, the editor draws with Vulkan where the card offers it (a Vulkan 1.3 device; mesh shaders are used where present) and with OpenGL otherwise, or where Vulkan will not open; a line in the panel says which draws the view and why. The Vulkan renderer draws everything OpenGL does, in a window or hidden ([plan/rendering.md](plan/rendering.md), branch B); `render::VULKAN_DEFAULT` makes it the default, as the user asked on 2026-11-21. A browser page always draws with OpenGL (WebGL). With `--renderer vulkan` the line says "Drawn with Vulkan" and the card. `BRICKLOFT_TEST_RENDERER=vulkan` runs `editor/tests/hidden.rs` with `--renderer vulkan`. For trying the window's paths in a hidden editor: `BRICKLOFT_VULKAN_SWAPCHAIN=1` shows each frame on the hidden window through a swapchain as well, and `BRICKLOFT_VULKAN_SAMPLES=4` draws four samples a pixel as a window does. `BRICKLOFT_VULKAN_MESH=0` draws every brick from its look's mesh where the card has mesh shaders. |
 
+Environment variables the editor and its tests read. Each is optional, and
+every one is listed here (a test, `every_launch_option_and_variable_is_documented`
+in `core/tests/layout.rs`, fails when one is read and not listed):
+
+| Variable | What it does |
+|---|---|
+| `BRICKLOFT_MCP_PORT` | The port MCP listens on, as `--port` gives it; `--port` overrides it. |
+| `BRICKLOFT_FRAME_TIMES` | A file to write each frame's timings to: the stages of a frame on the processor and the card's own time ([performance.md](performance.md), step 0). Unset, timing costs nothing. |
+| `BRICKLOFT_FRAME_TIMES_UNPACED` | With timing on, draws frames as fast as the card can, without waiting for the display, so that a hidden editor's frames can be timed flat out. |
+| `BRICKLOFT_FACE_BITS` | Which faces of a brick are worked out as hidden and left out of drawing ([plan/rendering.md](plan/rendering.md), visible-face bits). `0` or `1`; its default is given there and in `editor/src/shown.rs`. For measuring what the bits save. |
+| `BRICKLOFT_TEST_RENDERER` | `gl` or `vulkan`: the renderer `editor/tests/hidden.rs` asks the hidden editor for. |
+| `BRICKLOFT_VULKAN_SWAPCHAIN` | `1` shows a hidden editor's frames on its window through a swapchain as well, to try the window's path without a window that can be seen. |
+| `BRICKLOFT_VULKAN_SAMPLES` | `4` draws four samples a pixel in a hidden editor, as a window does. |
+| `BRICKLOFT_VULKAN_MESH` | `0` draws every brick from its look's mesh, without mesh shaders, where the card has them, to compare the two paths. |
+| `BRICKLOFT_PRINT_MCP` | Set while running the MCP tests, prints the MCP text of a test's landscape, to read what an agent is told. |
+| `BRICKLOFT_WRITE_DOCS` | Set while running `the_docs_hold_every_setting_of_every_table`, writes the settings rows of [mcp.md](mcp.md) from the tables instead of checking them. |
+
 Once listening, the editor prints the port it took on its standard output,
 in one line: `brickloft mcp port 51234`. Connect to
 `http://127.0.0.1:51234/mcp`, and call the `quit` tool when done
