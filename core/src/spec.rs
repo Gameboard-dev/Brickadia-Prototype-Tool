@@ -903,6 +903,20 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             p[k] = twice - p[k];
         }
     }
+    // Alike neighbours joined into one brick, whichever pass laid them
+    // (`fit_volume::join`): the solid is the same cell for cell, in fewer
+    // bricks. After the mirror, so a flipped form is joined as it stands,
+    // and before the scale-up, so the limit is in this spec's cells. Placed
+    // bricks never come here (`try_build`), and are never joined: they are
+    // the bricks someone chose. Nor a landscape's: it is laid tile by tile
+    // and kept between builds (`grass::kept`), so that a touch of the brush
+    // lays again only the tiles it reaches, and its bricks are the lawn's
+    // own (`spec::lawn`); a brick joined across two tiles would tie them.
+    // A measured fit keeps its figures, which are of the room the bricks
+    // fill and not of how many there are.
+    if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
+        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext);
+    }
     for b in &mut built.bricks {
         b.min = b.min.map(|v| v * grain);
         b.ext = b.ext.map(|v| v * grain);

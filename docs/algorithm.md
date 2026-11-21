@@ -7279,6 +7279,20 @@ builds, the furniture and the representative forms keep the cells
 `same_shape.rs`), in no more bricks; the gentle spline alone was
 re-pinned, for the reach the user lifted.
 
+Last, every fitted build's alike neighbours are joined whichever fitter
+laid them (`fit_volume::join`): two bricks of the same shape, the same
+way round and the same colour number, side by side along an axis the
+shape is the same all along (any axis for a box, the prism axis for a
+ramp), with the same face where they meet. Every other shape narrows
+along every axis, so no other pair can be one brick. A placed brick is
+never joined: those are the bricks someone chose. Nor is a landscape's: it is laid tile by tile and kept between
+builds, so that a touch of the brush lays again only the tiles it
+reaches, and a brick joined across two tiles would tie them. A run
+becomes the brick of it laid first, so a flipped form, which is its
+bricks mirrored one by one, keeps the same bricks in the same order.
+The lawn prints hold each lawn's cells beside its bricks
+(`the_held_lawns_fill_the_room_they_did` in `grass/tests.rs`).
+
 ### Brick size
 
 A form fitted at brick size $`g`$ is shrunk by $`g`$, fitted, and its
