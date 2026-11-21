@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, why it was built in bricks larger than a microbrick (`size_set_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -264,7 +264,7 @@ The settings Claude can give:
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
-| `grain`, `budget`, `simplify`, `max_ext` | Brick size, brick budget, simplification and the longest brick |
+| `max_ext` | The longest brick |
 
 Forms are fitted one at a time, so two forms set in the same place
 overlap, and the game refuses a brick that overlaps another. To build one
@@ -485,7 +485,7 @@ four plants takes about 0.3 s.
 | `extra` | 1 or 0: a dining table's stretchers, a coffee table's shelf, a side table's drawer, a desk's second pedestal, a chair's arms, a bench's or a bar stool's back, a cupboard's drawer row, a chest's two small top drawers, a bed's footboard, a picture's mount, a four-poster's curtains, a staircase's balusters, hand rail and newels |
 | `shine` | 1 or 0: whether a lamp's lights carry a real light in the game as well as glowing: one to a lamp, up to three in a Tiffany lamp, and in a chandelier 8, 16 or 24 by its size, spread evenly over its flames |
 | `span` | a width of the kind's parts in microbricks, 4 to 120, 32 if not given: a bench's cushions. As many whole cushions as fit lie along the seat, a seam of one microbrick between each two, the leftover shared between the ends; so the usual bench (34 long) has one and a bench twice as long two. Wider than the seat, one cushion the seat's length |
-| `bevel` | 1 or 0: a bench's cushions bevelled round their top edge with ramps and corner pieces, or flat. Where `wedges` is false it is set to 0, and `order_set_because` says why |
+| `bevel` | 1 or 0: a bench's cushions bevelled round their top edge with ramps and corner pieces, or flat |
 
 The kinds are `bookcase`, `cupboard`, `drawers`, `dining`, `coffee`,
 `side`, `desk`, `chair`, `bench`, `barstool`, `sofa`, `lamp`, `chandelier`, `sconce`, `bed`,
@@ -554,7 +554,7 @@ books:
 ```
 
 A bookcase has no discrepancy and answers at once. `thick`, `depth`,
-`fill`, `tube`, `rise`, `mirror`, `pulls`, `grain`, `mosaic` and `stones`
+`fill`, `tube`, `rise`, `mirror`, `pulls`, `mosaic` and `stones`
 do nothing to it, and it is joined to other forms by cutting alone.
 
 `mosaic` takes five values, and for bricks and cobblestone six more may
@@ -582,8 +582,7 @@ for both `uneven` values, because cobbles all alike are a grid of squares.
 A tile pattern colours a form and does not reshape it. It is laid through
 a flat form, on the flat part of a form that is not flat all over, and on
 the four sides of a box 6 microbricks or more through its shortest
-length. A form with a `mosaic` is built at single microbricks whatever
-its `budget`, unless a `grain` is given.
+length.
 
 For example, this call lays a floor of bevelled bricks in a half-brick
 bond, 80 microbricks by 60 and 4 deep. The cube's `radius` is half its
@@ -634,8 +633,7 @@ top of its capital, left out for the order's own.
 A pillar too thin for its order is set to the simpler order it is built
 as (Ionic and Corinthian need 12 across, a cushion 8, and anything under 6
 is a pier), and the workspace says why in `order_set_because`. An arch's
-column is set the same way, and so is a bench's `bevel`, which is set to 0
-where `wedges` is false.
+column is set the same way.
 
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the
@@ -760,9 +758,10 @@ sides are steps of whole cells. A glazed sphere is whole cubes alone,
 with no ramps or wedges on its curved faces; an arch's curved faces and a
 circle's outline keep their ramps and wedges.
 
-Glass is laid at single microbricks whatever `grain` and `budget` say,
-because its bars are one or two microbricks wide. A dome of radius 30 is
-about 2,600 bricks and one of radius 60 about 10,700, each built in under
+Glass is laid at single microbricks only, because its bars are one or two
+microbricks wide and in larger bricks there would be no bars; a glazed
+form over `most_cells_in_one_form` is refused, not built in larger
+bricks. A dome of radius 30 is about 2,600 bricks and one of radius 60 about 10,700, each built in under
 a tenth of a second. The smallest domes are a few triangles, and always
 have a frame. A filled or round-tube arch, a round-tube circle and a cube with
 points added to it are built plain.
@@ -868,9 +867,8 @@ touch no other piece, and 0 keeps everything. `colours` is how many
 colours the mesh's own are reduced to, 12 if left out, and 0 leaves them
 out. `smooth` is how many times over the surface is smoothed before it
 is fitted, 0 to 60, 0 if left out. The form's `radius` is half the length of the mesh's longest side
-(24 if left out), its one point is its foot, `fill` false leaves a shell
-`thick` through, and `simplify` above 0 trades closeness for fewer
-bricks. A mesh added with no `colour` comes in its own colours.
+(24 if left out), its one point is its foot, and `fill` false leaves a
+shell `thick` through. A mesh added with no `colour` comes in its own colours.
 
 A call that cannot be built is refused whole, with the reason, and changes
 nothing. Claude then sees why (for example "the form is too large to

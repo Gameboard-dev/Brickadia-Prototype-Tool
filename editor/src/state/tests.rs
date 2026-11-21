@@ -174,15 +174,12 @@ fn reset_puts_back_the_sizes_and_choices_as_well_as_the_dots() {
     state.spec.mirror = [true, true, false];
     state.spec.flip = [true, false, true];
     state.spec.radius = 31.0;
-    let fit = (state.spec.simplify, state.spec.budget);
     state.reset();
     let fresh = Spec::default();
     assert_eq!((state.spec.stretch, state.spec.symmetric, state.spec.flip), (fresh.stretch, fresh.symmetric, fresh.flip));
     assert_eq!(state.spec.mirror, fresh.mirror);
     assert_eq!(state.spec.radius, fresh.radius.floor() + 0.5, "a pyramid starts half a cell over a whole radius");
     assert_eq!(state.spec.points, dots);
-    // and leaves how it is fitted alone
-    assert_eq!((state.spec.simplify, state.spec.budget), fit);
     // The texture and the colours too (the user, 2026-11-20): to none,
     // and to the form's own colours, the plain colour for an arch, a
     // maze's plain walls' for a maze.
@@ -466,7 +463,7 @@ fn a_bookcase() -> State {
 /// How many shelves, bays and books the bookcase being edited has.
 fn counted(state: &State) -> (usize, usize, usize) {
     let spec = state.full_spec().snapped();
-    let count = brickloft_core::furniture::Model::new(&spec.furniture, brickloft_core::spec::cube_sides(&spec, spec.points[0]), spec.max_ext, spec.wedges).unwrap().count;
+    let count = brickloft_core::furniture::Model::new(&spec.furniture, brickloft_core::spec::cube_sides(&spec, spec.points[0]), spec.max_ext).unwrap().count;
     (count.shelves, count.bays, count.books)
 }
 

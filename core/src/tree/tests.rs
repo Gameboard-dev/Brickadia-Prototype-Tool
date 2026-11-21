@@ -17,7 +17,7 @@ fn new_in_phase_8(kind: Kind) -> bool {
 
 fn spec(kind: Kind, seed: u64) -> Spec {
     let (height, spread) = Tree::usual_size(kind);
-    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), grain: 0, tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
 }
 
 /// Where a build's time goes, printed: run with `--nocapture`. Not a
@@ -370,11 +370,11 @@ fn hostile_settings_build_a_tree_or_are_refused() {
         let tiny = build(&Spec { radius: 0.5, rise: Some(0.5), ..spec(kind, 1) }).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(!tiny.bricks.is_empty(), "{name}");
     }
-    // (at single microbricks, asked for by name; left to itself it is built at a larger size)
-    let vast = crate::spec::try_build(&Spec { grain: 1, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }, true, crate::par::Threads::available());
+    // (at single microbricks it is refused; left to itself it is built at a larger size)
+    let vast = crate::spec::build_in(&Spec { radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }, 1);
     assert!(matches!(vast, Err(crate::spec::BuildError::TooLarge { .. })));
     let at = std::time::Instant::now();
-    let vast = build(&Spec { grain: 0, radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }).unwrap();
+    let vast = build(&Spec { radius: 900.0, rise: Some(900.0), ..spec(Kind::Pine, 1) }).unwrap();
     println!("a pine 900 tall: grain {}, {} bricks, {:?}", vast.grain, vast.bricks.len(), at.elapsed());
     assert!(vast.grain > 1);
 }

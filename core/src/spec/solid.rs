@@ -330,7 +330,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
         }
         Form::Cube => cube::cube(spec, need()?[0]),
         // (its box is a cube's, so that its dots and sizes are a cube's too; it has no curve to draw)
-        Form::Furniture => Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&spec.furniture, cube::sides(spec, need()?[0]), spec.max_ext, spec.wedges)?)), Vec::new())),
+        Form::Furniture => Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&spec.furniture, cube::sides(spec, need()?[0]), spec.max_ext)?)), Vec::new())),
         Form::Maze => {
             // (a rug is not wrapped along walls, and a hedge takes no pattern: see `maze::walls`)
             let walls = crate::maze::walls::Walls::new(&spec.maze, need()?[0], spec.radius, spec.thick, spec.rise, &spec.tree, spec.mosaic.is_some())?;
@@ -340,7 +340,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
         }
         Form::Pillar => {
             let foot = need()?[0];
-            let lay = crate::pillar::Lay { max_ext: spec.max_ext, wedges: spec.wedges, threads, most_cells: spec.most_cells };
+            let lay = crate::pillar::Lay { max_ext: spec.max_ext, threads, most_cells: spec.most_cells };
             Ok((Solid::Pillar(Box::new(crate::pillar::Model::new(&spec.pillar, foot, spec.radius, spec.rise, lay)?)), Vec::new()))
         }
         // (nothing is fitted to placed bricks, and they join nothing: see `try_build`)
@@ -362,7 +362,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
                 };
                 let floor = foot.z.floor();
                 let sides = [side(foot.x, spread * spec.stretch.x.max(0.05)), side(foot.y, spread), (floor, floor + height.round().max(1.0))];
-                return Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&piece, sides, spec.max_ext, spec.wedges)?)), Vec::new()));
+                return Ok((Solid::Furniture(Box::new(crate::furniture::Model::new(&piece, sides, spec.max_ext)?)), Vec::new()));
             }
             // Refused by its size before it is grown: a tree's parts are
             // as many as its size has room for. This is a guard against

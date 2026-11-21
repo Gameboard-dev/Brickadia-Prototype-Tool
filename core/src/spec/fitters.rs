@@ -121,7 +121,7 @@ pub(super) fn tube_count(spec: &Spec) -> i32 {
     let round_area = PI * radius * radius;
     let octagon = |count: i32| ((count * count - 2 * chamfer_of(count).pow(2)) as f64 - round_area).abs();
     let (below, above) = ((spec.thick.floor() as i32).max(1), (spec.thick.ceil() as i32).max(1));
-    let pipe = spec.wedges && !spec.protrude;
+    let pipe = !spec.protrude;
     if !pipe { (spec.thick.round() as i32).max(1) } else if octagon(below) <= octagon(above) { below } else { above }
 }
 
@@ -154,7 +154,7 @@ pub(super) fn stacked(
     // as for a flat band: centred on a lattice line if an even number of
     // cells across, on a row of cells if odd (see `planar`)
     // (how many cells across: see `tube_count`)
-    let pipe = spec.wedges && !spec.protrude;
+    let pipe = !spec.protrude;
     let count = tube_count(spec);
     let (moved, extend) = lay_band(spec, &path, closed, off_lattice(&path, closed, ua, count), axis);
     let flat: Vec<DVec3> = moved.iter().map(|p| DVec3::new(p[ua], p[va], 0.0)).collect();
@@ -262,11 +262,11 @@ pub(super) fn volume(
 
 /// A turned form laid out one of the two ways `fit_lathe` knows; `None` if
 /// `solid` is not one or cannot be laid out so.
-pub(super) fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
+pub(super) fn turned(spec: &Spec, solid: &Solid, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
     let Solid::Lathe { profile, axis, far, low, high, .. } = solid else { return None };
     let section = |out: f64, up: f64| profile.eval(DVec2::new(out, up));
-    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, brick_cost: spec.simplify / (g * g), short_sides, max_ext: spec.max_ext, threads };
-    fit_lathe(&lathe).filter(|_| spec.wedges)
+    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, short_sides, max_ext: spec.max_ext, threads };
+    fit_lathe(&lathe)
 }
 
 /// Fit bricks to a form that has been shrunk by `g` (see [`build_at`]).
@@ -286,18 +286,18 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         // (nor a lawn: it is these bricks)
         Solid::Grass(lawn) => Built { bricks: lawn.bricks.clone(), solid: lawn.volume, error: 0.0, path, grain: 1, unmeasured: false, shades: lawn.shades.clone() },
         Solid::Maze(walls) => {
-            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.wedges, spec.max_ext, spec.most_cells, threads);
+            let (bricks, shades, solid, error) = walls.built(spec.mosaic.as_ref(), spec.max_ext, spec.most_cells, threads);
             Built { bricks, solid, error, path, grain: 1, unmeasured: false, shades }
         }
         Solid::Mesh(stood) => {
             // (a brick's price is in cells of the finest lattice: `g` cubed of them to a cell of this one)
-            let laid = stood.built(spec.wedges, spec.max_ext, spec.simplify / (g * g * g), threads);
+            let laid = stood.built(spec.max_ext, threads);
             Built { bricks: laid.bricks, solid: laid.solid, error: laid.error, path, grain: 1, unmeasured: false, shades: laid.shades }
         }
         Solid::Volume { field, min, max } => {
             let opts = fit_volume::Opts {
                 max_ext: spec.max_ext,
-                wedges: spec.wedges,
+                wedges: true,
                 stretch: true,
                 threads,
             };
@@ -329,7 +329,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             let ways = [false, true].map(|short_sides| {
                 // (half of a progress bar's share each: see `build_at`)
                 let half = if short_sides { 0.5 } else { 0.0 };
-                let bricks = crate::progress::part(half, half + 0.1, crate::progress::Stage::Fitting, || turned(spec, solid, g, short_sides, threads))?;
+                let bricks = crate::progress::part(half, half + 0.1, crate::progress::Stage::Fitting, || turned(spec, solid, short_sides, threads))?;
                 let mut built = Built { bricks, solid: 0.0, error: 0.0, path: Vec::new(), grain: 1, unmeasured: true, shades: Vec::new() };
                 // The two totals only: the record a report keeps of every
                 // cell took most of the time here, and was thrown away. And
@@ -345,7 +345,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
                 None => fit(spec, &Solid::Volume { field: field.clone(), min: *min, max: *max }, path, g, threads),
             }
         }
-        Solid::Pyramid { bricks, field, min, max } => match bricks.clone().filter(|_| spec.wedges) {
+        Solid::Pyramid { bricks, field, min, max } => match bricks.clone() {
             Some(bricks) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
             None => fit(spec, &Solid::Volume { field: field.clone(), min: *min, max: *max }, path, g, threads),
         },
@@ -354,7 +354,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             field,
             min,
             max,
-        } => match crate::progress::part(0.0, 0.1, crate::progress::Stage::Fitting, || fit_round_on(round, threads)).filter(|_| spec.wedges) {
+        } => match crate::progress::part(0.0, 0.1, crate::progress::Stage::Fitting, || fit_round_on(round, threads)) {
             Some(bricks) => Built {
                 bricks,
                 solid: 0.0,
@@ -387,7 +387,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         } => {
             let mut bricks = Vec::new();
             let mut shades = Vec::new();
-            let opts = fit_planar::Opts { brick_cost: spec.simplify / (g * g), max_ext: spec.max_ext, wedges: spec.wedges, threads };
+            let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
             let fit = match (&spec.stones, &spec.mosaic) {
                 // each stone its own outline, where a solid form is one
                 (Some(stones), _) => crate::pattern::lay_stones(&|p| region.eval(p), stones, *axis, *min, *max, *w0, *depth, &opts, &mut bricks, &mut shades),
@@ -397,7 +397,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
                     sink_back_face(mosaic, *axis, *w0, *depth, 0, &mut bricks, &mut shades);
                     fit
                 }
-                (None, None) => fit_layer(spec, region, *axis, *min, *max, *w0, *depth, g, threads, &mut bricks),
+                (None, None) => fit_layer(spec, region, *axis, *min, *max, *w0, *depth, threads, &mut bricks),
             };
             let depth = *depth as f64;
             Built {
@@ -411,7 +411,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             }
         }
         Solid::Pipe { top, full, chamfer, rise, axis, first, layers, min, max, .. } => {
-            let opts = fit_planar::Opts { brick_cost: spec.simplify / (g * g), max_ext: spec.max_ext, wedges: true, threads };
+            let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
             let narrower = |x: f64, y: f64| top.eval(DVec2::new(x, y));
             let fit = fit_planar_towards(&|x, y| full.eval(DVec2::new(x, y)), *min, *max, &opts, Some((&narrower, *chamfer)));
             let pipe = crate::fit_stack::Pipe { wall: &fit.pieces, top: &narrower, chamfer: *chamfer, rise: *rise, axis: *axis, first: *first, layers: *layers, max_ext: spec.max_ext };
@@ -427,7 +427,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         } => {
             let mut bricks = Vec::new();
             for (region, w0, depth) in layers {
-                fit_layer(spec, region, *axis, *min, *max, *w0, *depth, g, threads, &mut bricks);
+                fit_layer(spec, region, *axis, *min, *max, *w0, *depth, threads, &mut bricks);
             }
             // measured against the round tube by the caller
             Built {
@@ -453,15 +453,12 @@ pub(super) fn fit_layer(
     max: [i32; 2],
     w0: i32,
     depth: i32,
-    g: f64,
     threads: Threads,
     bricks: &mut Vec<CellBrick>,
 ) -> fit_planar::Fit {
     let (ua, va) = plane_axes(axis);
     let opts = fit_planar::Opts {
-        brick_cost: spec.simplify / (g * g),
         max_ext: spec.max_ext,
-        wedges: spec.wedges,
         threads,
     };
     let fit = fit_planar(&|x, y| region.eval(DVec2::new(x, y)), min, max, &opts);

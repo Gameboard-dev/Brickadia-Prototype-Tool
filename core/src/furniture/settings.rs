@@ -124,8 +124,8 @@ settings! {
         /// the game's ramps and corner pieces: a bench's cushions. After
         /// `span` in a save; a line without it is flat.
         bevel: flag = false => {
-            help: "bench: Bevels the top edge of each cushion all round with ramps and corner pieces. Unticked, the cushions are flat. It needs Use ramps and corner pieces: without them it is unticked, and the panel says why.",
-            mcp: "a bench's cushions bevelled on their top edge with ramps and corner pieces, or flat; with `wedges` false it is set to 0 and `order_set_because` says why",
+            help: "bench: Bevels the top edge of each cushion all round with ramps and corner pieces. Unticked, the cushions are flat.",
+            mcp: "a bench's cushions bevelled on their top edge with ramps and corner pieces, or flat",
         }
     }
 }

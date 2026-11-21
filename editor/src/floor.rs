@@ -212,7 +212,7 @@ mod tests {
         let ground = legs_ground(&[placed(&cube, &cubed, [0, 0, 0])], gap);
         assert_eq!(ground, -15.0 - gap);
         assert_eq!(legs_ground(&[], gap), 0.0);
-        let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-9.5, 40.5, 20.5), DVec3::new(10.5, 40.5, 20.5)], thick: 4.0, depth: 4, grain: 1, legs: Some(Legs { ground, ..Legs::default() }), ..Spec::default() };
+        let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-9.5, 40.5, 20.5), DVec3::new(10.5, 40.5, 20.5)], thick: 4.0, depth: 4, legs: Some(Legs { ground, ..Legs::default() }), ..Spec::default() };
         let arched = build(&arch).unwrap();
         assert_eq!(arched.bricks.iter().map(|b| b.min[2]).min(), Some(ground as i32));
         let forms = [placed(&cube, &cubed, [0, 0, 0]), placed(&arch, &arched, [0, 0, 0])];

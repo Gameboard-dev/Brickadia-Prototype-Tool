@@ -629,13 +629,12 @@ mod tests {
     use crate::shapes::{all_masks, CUBE};
     use crate::spec::{build, Form, Spec};
 
-    fn sphere(radius: f64, wedges: bool) -> Spec {
+    fn sphere(radius: f64) -> Spec {
         Spec {
             form: Form::Sphere,
             points: vec![DVec3::splat(0.5)],
             radius,
             fill: true,
-            wedges,
             ..Spec::default()
         }
     }
@@ -716,20 +715,9 @@ mod tests {
             assert!((s.area / 1018.0 - 1.0).abs() < 0.6, "area {}", s.area);
             s
         };
-        let (cubes, wedges) = (measure(&sphere(9.0, false)), measure(&sphere(9.0, true)));
-        assert!(
-            cubes.stepped / cubes.area > 0.3,
-            "cubes: {} of {}",
-            cubes.stepped,
-            cubes.area
-        );
-        assert!(
-            wedges.stepped < cubes.stepped * 0.8,
-            "wedges {} vs cubes {}",
-            wedges.stepped,
-            cubes.stepped
-        );
-        assert!(wedges.mean_angle < cubes.mean_angle);
+        // (it was measured against the same sphere in cubes alone, before forms were always built with ramps: 0.3 of its area was steps)
+        let wedges = measure(&sphere(9.0));
+        assert!(wedges.stepped / wedges.area < 0.3 * 0.8, "wedges: {} of {}", wedges.stepped, wedges.area);
         // a cube's faces are square to itself: nothing is off at all
         let cube = Spec {
             form: Form::Spline,

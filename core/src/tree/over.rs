@@ -185,7 +185,7 @@ mod tests {
 
     /// An arch 60 across between its feet, 10 thick and 12 deep, plain or as hedge.
     fn arch(kind: ArchType, hedge: bool) -> Spec {
-        Spec { form: Form::Arch(kind), points: vec![DVec3::new(-29.5, 0.5, 0.5), DVec3::new(30.5, 0.5, 0.5)], thick: 10.0, depth: 12, hedge, grain: 0, tree: Tree::of(Kind::Hedge), ..Spec::default() }
+        Spec { form: Form::Arch(kind), points: vec![DVec3::new(-29.5, 0.5, 0.5), DVec3::new(30.5, 0.5, 0.5)], thick: 10.0, depth: 12, hedge, tree: Tree::of(Kind::Hedge), ..Spec::default() }
     }
 
     /// Every cell any brick of a build has a part in.
@@ -259,8 +259,8 @@ mod tests {
         let spec = arch(ArchType::Round, true);
         let (one, again) = (build(&spec).unwrap(), build(&spec).unwrap());
         assert_eq!((&one.bricks, &one.shades), (&again.bricks, &again.shades));
-        // at single microbricks, whatever the budget of bricks: coarser, its tufts are blocks
-        assert_eq!((one.grain, build(&Spec { budget: 300, ..spec.clone() }).unwrap().grain), (1, 1));
+        // at single microbricks: coarser, its tufts are blocks
+        assert_eq!(one.grain, 1);
         assert_ne!(build(&Spec { tree: Tree { seed: 2, ..spec.tree }, ..spec.clone() }).unwrap().bricks, one.bricks);
         // on any number of threads
         let on = |threads: crate::par::Threads| crate::spec::build_with(&spec, true, threads).unwrap();
@@ -280,8 +280,8 @@ mod tests {
         let vast = Spec { points: vec![DVec3::new(-450.5, 0.5, 0.5), DVec3::new(450.5, 0.5, 0.5)], thick: 40.0, depth: 40, ..spec.clone() };
         let built = build(&vast).unwrap();
         assert!(built.grain > 1 && !built.bricks.is_empty(), "grain {}", built.grain);
-        // (asked for at single microbricks by name, it is refused with what to change)
-        assert!(matches!(crate::spec::try_build(&Spec { grain: 1, ..vast }, true, crate::par::Threads::available()), Err(crate::spec::BuildError::TooMuchHedge { maze: false, .. })));
+        // (at single microbricks it is refused, with what to change)
+        assert!(matches!(crate::spec::build_in(&vast, 1), Err(crate::spec::BuildError::TooMuchHedge { maze: false, .. })));
         // a plain arch takes no notice of the hedge's settings, and a form that is no arch none of `hedge`
         assert_eq!(build(&arch(ArchType::Round, false)).unwrap().bricks, build(&Spec { tree: Tree { seed: 9, ..spec.tree }, ..arch(ArchType::Round, false) }).unwrap().bricks);
         let ball = Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 8.0, ..Spec::default() };

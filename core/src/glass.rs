@@ -618,16 +618,15 @@ enum Faces {
     /// it is not: a sphere or a dome, at the user's request.
     Cubes,
     /// The best of `fit_volume`'s shapes for the cell, as the plain form's
-    /// cells are fitted, wedges among them where `true` (the form's own
-    /// Wedges setting): an arch's and a circle's faces.
-    Sloped(bool),
+    /// cells are fitted: an arch's and a circle's faces.
+    Sloped,
 }
 
 /// How a glazed form's own faces are laid: cubes on a sphere, sloped on an
 /// arch and a circle. A box's are whole cells either way.
 fn faces(spec: &Spec) -> Faces {
     match spec.form {
-        Form::Arch(_) | Form::Circle | Form::Spline | Form::Bezier => Faces::Sloped(spec.wedges),
+        Form::Arch(_) | Form::Circle | Form::Spline | Form::Bezier => Faces::Sloped,
         _ => Faces::Cubes,
     }
 }
@@ -652,9 +651,8 @@ impl Choice {
     /// least disagreement, then the shape whose corners best match the
     /// solid's, ties broken as `fit_volume::classify` breaks them (see
     /// `least_unshared`).
-    fn of(bits: u64, corners: u8, wedges: bool) -> Choice {
-        let all = patterns();
-        let offered = if wedges { all } else { &all[..2] };
+    fn of(bits: u64, corners: u8) -> Choice {
+        let offered = patterns();
         let mut scores = [(0u32, 0u32); 30];
         for (score, (mask, pattern)) in scores.iter_mut().zip(offered) {
             *score = ((bits ^ pattern).count_ones(), (corners ^ mask).count_ones());
@@ -728,7 +726,7 @@ impl Cell {
     /// The cell fitted against the solid `f` (negative inside) with the
     /// best of `fit_volume`'s shapes, wedges among them if `wedges`; `None`
     /// where the solid does not reach it.
-    fn fitted(&self, f: &impl Fn(DVec3) -> f64, wedges: bool) -> Option<Choice> {
+    fn fitted(&self, f: &impl Fn(DVec3) -> f64) -> Option<Choice> {
         let corner = self.corner.map(f);
         if corner.iter().all(|&v| v > CELL_REACH) {
             return None;
@@ -739,14 +737,14 @@ impl Cell {
         // (strictly inside, as `fit_volume` samples)
         let bits = (0..64).fold(0u64, |bits, s| bits | ((f(self.point[s]) < 0.0) as u64) << s);
         let corners = (0..8).fold(0u8, |m, c| m | ((corner[c] <= 0.0) as u8) << c);
-        Some(Choice::of(bits, corners, wedges))
+        Some(Choice::of(bits, corners))
     }
 
     /// The cell laid against the solid `f` as `faces` says.
     fn against(&self, f: &impl Fn(DVec3) -> f64, faces: Faces) -> Option<Choice> {
         match faces {
             Faces::Cubes => self.kept(f),
-            Faces::Sloped(wedges) => self.fitted(f, wedges),
+            Faces::Sloped => self.fitted(f),
         }
     }
 

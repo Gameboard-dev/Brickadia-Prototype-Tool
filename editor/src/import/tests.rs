@@ -532,8 +532,6 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     let mut state = State::new();
     state.form = Menu::Imported;
     state.preset();
-    // (at single microbricks, where a smaller size is fewer bricks: left to the budget, a larger model is fitted in larger bricks)
-    state.spec.grain = 1;
     settle(&mut state);
     // no file yet: nothing is drawn, and the form says why
     assert!(state.built.bricks.is_empty() && state.problem.as_deref() == Some(MeshError::NoFile.to_string().as_str()), "{:?}", state.problem);
@@ -558,7 +556,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     let (handle, dot) = *state.handles().iter().find(|h| h.0 == crate::state::Handle::Radius).unwrap();
     let (low, high) = state.bounds.unwrap();
     assert!((dot.x - high[0] as f64).abs() <= 1.0 && dot.z == 24.0 && low[2] == 0, "the dot is at {dot} and the bricks reach from {low:?} to {high:?}");
-    // a change of size or of brick size builds it again from the mesh in hand: the file is not read or indexed again
+    // a change of size builds it again from the mesh in hand: the file is not read or indexed again
     let mesh = state.spec.import.mesh.clone().unwrap();
     // the dot dragged half way in halves its size
     let eye = dot + brickloft_core::DVec3::new(0.0, -200.0, 0.0);
@@ -568,9 +566,7 @@ fn a_mesh_is_opened_in_the_editor_built_behind_the_window_and_saved_by_its_name(
     // and it stands where it stood
     assert_eq!(state.bounds.map(|b| (b.0[2], b.1[2])), Some((0, 24)));
     let smaller = state.built.bricks.len();
-    state.spec.grain = 2;
-    settle(&mut state);
-    assert!(smaller < first && state.built.bricks.len() < smaller && state.built.grain == 2, "{first} bricks, then {smaller}, then {} at brick size {}", state.built.bricks.len(), state.built.grain);
+    assert!(smaller < first, "{first} bricks, then {smaller}");
     assert!(Arc::ptr_eq(&mesh, state.spec.import.mesh.as_ref().unwrap()) && Arc::ptr_eq(&mesh, &open(&name, state.spec.import.up, state.spec.import.smooth).unwrap()));
     // fewer colours asked for are the mesh's own again, as many as asked
     state.spec.import.colours = 3;

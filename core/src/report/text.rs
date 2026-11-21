@@ -106,7 +106,6 @@ fn written(spec: &Spec, named: bool) -> String {
     line("protrude", spec.protrude.to_string());
     line("plane", spec.plane.to_string());
     line("cut", spec.cut.map_or("none".into(), |(lo, hi)| format!("{},{}", number(lo), number(hi))));
-    line("wedges", spec.wedges.to_string());
     line("flip", spec.flip.map(|f| f.to_string()).join(","));
     line("symmetric", spec.symmetric.to_string());
     line("mirror", spec.mirror.map(|f| f.to_string()).join(","));
@@ -117,9 +116,6 @@ fn written(spec: &Spec, named: bool) -> String {
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
-    line("simplify", number(spec.simplify));
-    line("grain", spec.grain.to_string());
-    line("budget", spec.budget.to_string());
     line("max_ext", spec.max_ext.to_string());
     // whether it is joined to the forms it stands in, and how far the fillet between them reaches
     line("blend", spec.blend.map_or("none".into(), number));
@@ -243,7 +239,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                     Some((lo, hi))
                 }
             }
-            "wedges" => spec.wedges = flag("wedges", value)?,
             "symmetric" => spec.symmetric = flag("symmetric", value)?,
             "turned" => spec.turned = (whole("turned", value)?.rem_euclid(24)) as u8,
             "grid_at" => {
@@ -270,9 +265,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 pulls_line = line;
             }
             "pull_reach" => spec.pull_reach = num("pull_reach", value)?,
-            "simplify" => spec.simplify = num("simplify", value)?,
-            "grain" => spec.grain = whole("grain", value)? as i32,
-            "budget" => spec.budget = whole("budget", value)?.max(0) as usize,
             "max_ext" => spec.max_ext = whole("max_ext", value)? as i32,
             "blend" => {
                 spec.blend = if value == "none" {
@@ -396,7 +388,6 @@ mosaic = {values}
                 tube: true,
                 protrude: true,
                 plane: 0,
-                wedges: false,
                 flip: [true, false, true],
                 symmetric: true,
                 mirror: [false, true, false],
@@ -406,9 +397,6 @@ mosaic = {values}
                 on_grid: 2,
                 pulls: Vec::new(),
                 pull_reach: 6.5,
-                simplify: 0.25,
-                grain: 0,
-                budget: 2500,
                 thick: 3.5,
                 depth: 7,
                 radius: 12.5,
@@ -571,7 +559,6 @@ tube = true
 protrude = true
 plane = 0
 cut = -0.5,inf
-wedges = false
 flip = true,false,true
 symmetric = true
 mirror = false,true,false
@@ -581,9 +568,6 @@ grid_at = 3,-1.5,20
 on_grid = 2
 pulls =\x20
 pull_reach = 6.5
-simplify = 0.25
-grain = 0
-budget = 2500
 max_ext = 40
 blend = 2.5
 carve = true
@@ -614,7 +598,6 @@ stones = 6.5,1.5,0.25,99
             protrude: true,
             plane: 0,
             cut: Some((-0.5, f64::INFINITY)),
-            wedges: false,
             flip: [true, false, true],
             symmetric: true,
             mirror: [false, true, false],
@@ -624,9 +607,6 @@ stones = 6.5,1.5,0.25,99
             on_grid: 2,
             pulls: Vec::new(),
             pull_reach: 6.5,
-            simplify: 0.25,
-            grain: 0,
-            budget: 2500,
             max_ext: 40,
             blend: Some(2.5),
             carve: true,

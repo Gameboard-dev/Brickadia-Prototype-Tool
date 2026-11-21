@@ -9,7 +9,7 @@ are in [extending.md](extending.md).
 
 | Module | What it is |
 |---|---|
-| `spec.rs` | `Spec`, a form's settings, and `build` and its passes: brick size, mirrors, symmetry, settling |
+| `spec.rs` | `Spec`, a form's settings, and `build` and its passes: brick size (the finest that fits, `finest_that_fits`), mirrors, symmetry, settling |
 | `spec/` | `form.rs` what each form is (`Form`, `FORMS`, `Form::facts`); `solid.rs` the solid a form is (`Solid`, `Probe`, its curve, mirror, a hedge's or a strip's band); `fitters.rs` which fitter a solid goes to, and the fit; `faces.rs` tile patterns on a form's flat faces and a box's sides; `grown.rs` the Plant's and the Landscape's models from a spec; `cube.rs` the cube; `legs.rs` an arch's legs; `error.rs` `BuildError`; `tests.rs` |
 | `settings.rs` | the `settings!` macro: a form's settings as one table (whole numbers, decimals, ticks, seeds, words, pairs) and `Field`, what the editor needs of each |
 | `report/` | the save format: `text.rs` (`spec_text`, `parse_spec`), `fields.rs` (each comma setting's values in order), `error.rs` (`ReadError`) |

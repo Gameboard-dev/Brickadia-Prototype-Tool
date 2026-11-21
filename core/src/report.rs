@@ -770,7 +770,6 @@ mod tests {
             points: vec![at(0.0, 0.0, 6.0)],
             radius: 6.0,
             fill: true,
-            simplify: 0.25,
             ..Spec::default()
         };
         let text = report(&spec).unwrap();
@@ -913,7 +912,6 @@ mod tests {
                     rise,
                     thick,
                     depth: 1,
-                    simplify: 0.25,
                     ..Spec::default()
                 };
                 let built = build(&spec).unwrap();
@@ -953,7 +951,6 @@ mod tests {
             points: vec![at(0.0, 0.0, 0.0)],
             radius: 9.0,
             fill: true,
-            simplify: 0.25,
             ..Spec::default()
         };
         let built = build(&spec).unwrap();

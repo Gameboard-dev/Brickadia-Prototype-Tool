@@ -12,7 +12,6 @@ pub(super) struct Room<'a> {
     pub hi: [i32; 3],
     pub set: Set,
     pub f: Furniture,
-    pub slopes: bool,
     /// the bricks that carry a light in the game (see `Model::lamps`), by their place in `lay`
     pub lamps: Vec<usize>,
     /// for a plant fitted into the piece (see `pots::grow`): the volume of its shape, the volume where its bricks disagree with it, and the volume of its bricks
@@ -65,9 +64,9 @@ impl Room<'_> {
     }
 
     /// Whether a sloped piece `across` by `tall` in section may be laid:
-    /// sloped pieces are wanted, and a brick may be that long.
+    /// a brick may be that long.
     pub fn sloped(&self, across: i32, tall: i32) -> bool {
-        self.slopes && across >= 1 && tall >= 1 && across.max(tall) <= self.lay.longest
+        across >= 1 && tall >= 1 && across.max(tall) <= self.lay.longest
     }
 }
 
