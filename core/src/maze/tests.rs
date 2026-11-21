@@ -176,9 +176,9 @@ fn hostile_settings_are_refused_or_brought_within_bounds() {
     let start = std::time::Instant::now();
     let huge = build(&Spec { thick: 2.0, rise: Some(4.0), ..spec(Maze { rings: RINGS.1, divisions: MOST_DIVISIONS, grow: 1, ..Maze::default() }, crate::spec::MAX_SPAN) });
     assert!(huge.is_err_and(|e| e.contains("too large")), "the largest maze was built");
-    // too much hedge is refused by name
-    let hedge = build(&Spec { thick: 20.0, rise: Some(60.0), ..spec(Maze { hedge: true, rings: 8, ..Maze::default() }, 400.0) });
-    assert!(hedge.is_err_and(|e| e.contains("hedge")));
+    // too much hedge is refused by name at single microbricks (and steps up from there: see `a_maze_of_too_much_hedge_for_single_microbricks_is_built_at_a_larger_size`)
+    let hedge = crate::spec::build_in(&Spec { thick: 20.0, rise: Some(60.0), ..spec(Maze { hedge: true, rings: 8, ..Maze::default() }, 400.0) }, 1);
+    assert!(hedge.is_err_and(|e| String::from(e).contains("hedge")));
     // a size no form may be
     assert!(build(&spec(Maze::default(), 5000.0)).is_err());
     // (a busy machine is allowed for: each of these is a fraction of a second on an idle one)

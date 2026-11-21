@@ -233,11 +233,15 @@ fn a_maze_is_added_and_changed_and_a_hostile_one_refused() {
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,-7,9999,-2,3,725,99,5,0", "radius": 60, "thick": 2 } }), || 0.0).unwrap();
     assert_eq!(state.forms()[0].0.maze, Maze { kind: Kind::Theta, rings: 2, divisions: 64, grow: 0, seed: 3, entrance: 5, floor: 8, solution: true, hedge: false, path: false });
     let before = state.forms();
-    for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 }), "hedge"), (json!({ "radius": 1e9 }), "too large")] {
+    for (hostile, why) in [(json!({ "maze": "theta,40,64,1", "radius": 1000, "thick": 2 }), "too large"), (json!({ "maze": "theta,40", "radius": 100 }), "corridors"), (json!({ "radius": 1e9 }), "too large")] {
         let refused = apply(&mut state, "update_form", &json!({ "index": 0, "settings": hostile }), || 0.0).unwrap_err();
         assert!(refused.contains(why), "{hostile}: {refused}");
         assert_eq!(state.forms(), before);
     }
+    // too much hedge for single microbricks is built in larger ones, and says why
+    let stepped = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "maze": "theta,10,4,0,1,0,0,0,1", "radius": 600, "thick": 30, "rise": 200 } }), || 0.0).unwrap());
+    let why = stepped["forms"][0]["size_set_because"].as_str().unwrap_or_default();
+    assert!(state.built.grain > 1 && why.contains("hedge"), "brick size {}: {why}", state.built.grain);
 }
 
 #[test]
@@ -505,9 +509,9 @@ fn a_tree_is_added_by_its_kind_alone_at_its_usual_size_and_in_its_own_colours() 
     }
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": "pine,1,5000,-3,999,7", "radius": 12, "rise": 30 } }), || 0.0).unwrap();
     assert_eq!(state.forms()[0].0.tree, Tree { fullness: 100, count: 4, bend: 100, extras: true, ..Tree::of(Kind::Pine) });
-    // a tree too large to build is refused, and the workspace is as it was
+    // a tree too large to build at any brick size is refused, and the workspace is as it was
     let before = state.forms();
-    assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 990, "rise": 990 } }), || 0.0).is_err());
+    assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": 5000, "rise": 5000 } }), || 0.0).is_err());
     assert_eq!(state.forms(), before);
     // a bush and a flower are kinds of the same form, each at its own size and in its own colours
     for (kind, name) in brickloft_core::tree::KINDS {
