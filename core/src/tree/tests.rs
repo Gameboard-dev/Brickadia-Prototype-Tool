@@ -431,15 +431,59 @@ fn a_tree_a_hundred_tall_builds_in_about_a_second() {
         let tall = height.min(100.0);
         let spec = Spec { radius: (spread * tall / height).round(), rise: Some(tall), ..spec(kind, 1) };
         // (on one thread: with more it is quicker, by how many the machine has)
-        let least = (0..4).map(|_| { let at = std::time::Instant::now(); crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap(); at.elapsed() }).min().unwrap();
-        println!("{name}, {tall} tall: {least:?}");
-        // (The slowest kind takes about 0.6 s alone. The bound is four
-        // times that because the other tests run beside this one: at
-        // 1.2 s it failed in a full run on a busy machine and passed
-        // by itself. The faults it is for cost more: before the parts
-        // were filed in buckets a pine took 2.9 s.)
-        assert!(least.as_secs_f64() < 2.5, "{name} took {least:?}");
+        // (processor time, which a machine busy with other tests does not lengthen: see `par::meter`)
+        let least = crate::par::meter::least(2, || crate::spec::build_with(&spec, true, crate::par::Threads::ONE).unwrap());
+        println!("{name}, {tall} tall: {least:?} of processor time");
+        // (The slowest kind, a flower head, measured 0.31 s of processor
+        // time (2026-11-21, after `Model::cell_bits`); the bound is two
+        // and a half times that. On the clock it had to be four times,
+        // with the other tests running beside it. The faults it is for
+        // cost more: before the parts were filed in buckets a pine took
+        // 2.9 s.)
+        assert!(least.as_secs_f64() < 0.8, "{name} took {least:?} of processor time");
     }
+}
+
+/// `Model::cell_bits`, which the fitter asks of a tree's cells in place
+/// of `eval` at each sample, finds exactly the samples `eval` does, bit
+/// for bit: on every kind grown (kept under 30 tall, for the time), a
+/// hedge grown over a solid (`within`), and the plants cut off at a side
+/// (`cut`). Every cell within a cell and a half of the surface is asked,
+/// which is every cell the fitter asks about and more.
+#[test]
+fn a_trees_samples_are_found_exactly_as_eval_finds_them() {
+    let base = DVec3::new(0.5, 0.5, 0.5);
+    let mut models: Vec<(String, Model)> = KINDS.iter().filter(|(kind, _)| !matches!(kind.plant().grow, Grow::Pot)).map(|&(kind, name)| {
+        let (height, spread) = Tree::usual_size(kind);
+        let tall = height.min(30.0);
+        (name.to_string(), Model::new(&Tree { seed: 3, ..Tree::of(kind) }, base, tall, spread * tall / height))
+    }).collect();
+    let ball = Over { solid: std::sync::Arc::new(|p: DVec3| p.distance(DVec3::new(0.0, 0.0, 10.0)) - 12.0), lo: DVec3::new(-12.0, -12.0, -2.0), hi: DVec3::new(12.0, 12.0, 22.0), half: 12.0 };
+    models.push(("hedge over a ball".into(), Model::over(&Tree::of(Kind::Hedge), base, &ball)));
+    models.push(("bracket without extras".into(), Model::new(&Tree { extras: false, ..Tree::of(Kind::Bracket) }, base, 20.0, 12.0)));
+    let n = models.len();
+    assert!(models[n - 2].1.within.is_some() && models[n - 1].1.cut.is_some());
+    let (mut asked, mut inside) = (0usize, 0usize);
+    for (name, model) in &models {
+        let (lo, hi) = model.bounds();
+        let (lo, hi) = (lo.floor() - 2.0, hi.ceil() + 2.0);
+        for z in lo.z as i32..hi.z as i32 {
+            for y in lo.y as i32..hi.y as i32 {
+                for x in lo.x as i32..hi.x as i32 {
+                    let cell = DVec3::new(x as f64, y as f64, z as f64);
+                    if model.eval(cell + 0.5).abs() > 1.5 {
+                        continue;
+                    }
+                    let want = crate::fit_volume::cell_bits(&|p| model.eval(p), cell);
+                    assert_eq!(model.cell_bits(cell), want, "{name}, the cell at {cell}");
+                    asked += 1;
+                    inside += want.count_ones() as usize;
+                }
+            }
+        }
+    }
+    // (and asked of enough: some samples in and some out, and cells by the thousand)
+    assert!(asked > 100_000 && inside > asked * 2 && inside < asked * 62, "{asked} cells, {inside} samples inside");
 }
 
 /// The bricks of one colour number of a plant built at its usual size, as their middles.

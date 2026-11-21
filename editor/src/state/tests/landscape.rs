@@ -835,7 +835,17 @@ fn timing_the_plants_of_a_large_landscape() {
     }
     frames.sort_by(f64::total_cmp);
     let bricks: usize = state.others.iter().map(|o| o.built.bricks.len()).sum();
-    println!("built behind the window: {:?} for {bricks} bricks; build_owed took at most {longest:.2} ms, the slowest 1% {:.2} ms, over {} calls", t.elapsed(), frames[frames.len() * 99 / 100], frames.len());
+    // (a print of every plant's bricks and colours, in the workspace's order: a change to the fitter must leave it as it was)
+    let mut h = 0xcbf29ce484222325u64;
+    let mut take = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100000001b3);
+    for o in &state.others {
+        for (b, shade) in o.built.bricks.iter().zip(o.built.shades.iter().chain(std::iter::repeat(&0))) {
+            take(b.mask as i64);
+            b.min.iter().chain(&b.ext).for_each(|v| take(*v as i64));
+            take(*shade as i64);
+        }
+    }
+    println!("built behind the window: {:?} for {bricks} bricks, print {h:016x}; build_owed took at most {longest:.2} ms, the slowest 1% {:.2} ms, over {} calls", t.elapsed(), frames[frames.len() * 99 / 100], frames.len());
 }
 
 /// A landscape's plants are built many at once behind the window, each on
