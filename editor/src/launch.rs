@@ -38,7 +38,7 @@ const SIDES: std::ops::RangeInclusive<u32> = 64..=8192;
 
 /// What the program takes, said when it is given something else.
 pub const USAGE: &str = "\
-usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan]
+usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--renderer gl|vulkan] [--most-plant-bricks N]
 
   form        which form to open on, by its place in the menu counted from 0
   --claude    listen for Claude (MCP) from the start
@@ -51,7 +51,11 @@ usage: brickloft [form] [--claude] [--port N] [--hidden] [--size WxH] [--rendere
               (1280x800 unless given), or a window's inside
   --renderer  draw with OpenGL (gl) or Vulkan (vulkan), for testing; chosen
               by what the graphics card offers unless given. The panel says
-              which is in use, and why";
+              which is in use, and why
+  --most-plant-bricks N
+              the most bricks Randomize may give a landscape's plants on
+              this computer, in place of the hard 4 million; the share of
+              its memory still holds (see memory.rs)";
 
 /// How the editor is started.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,13 +72,15 @@ pub struct Launch {
     pub size: Option<[u32; 2]>,
     /// the renderer asked for, to test it: `None` to choose by what the card offers (see `render::choose`)
     pub renderer: Option<crate::render::Kind>,
+    /// the most bricks a landscape's plants may be, in place of `memory::HARD_MOST`
+    pub most_plant_bricks: Option<f64>,
 }
 
 impl Default for Launch {
     /// As the program starts with nothing after its name, and as the
     /// browser page starts.
     fn default() -> Launch {
-        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None }
+        Launch { form: Menu::Cube, claude: false, port: PORT, hidden: false, size: None, renderer: None, most_plant_bricks: None }
     }
 }
 
@@ -101,6 +107,10 @@ pub fn parse(args: &[String], port_from_env: Option<&str>) -> Result<Launch, Str
             "--renderer" => {
                 let word = value()?;
                 launch.renderer = Some(crate::render::Kind::parse(&word).ok_or(format!("--renderer is gl or vulkan, not {word:?}"))?);
+            }
+            "--most-plant-bricks" => {
+                let word = value()?;
+                launch.most_plant_bricks = Some(word.parse::<u64>().ok().filter(|n| *n > 0).ok_or(format!("--most-plant-bricks is a whole number of bricks above 0, not {word:?}"))? as f64);
             }
             unknown if unknown.starts_with('-') => return Err(format!("{unknown} is not an option this program has")),
             // The first number is the form, as it always was, and one past
@@ -193,6 +203,8 @@ mod tests {
         assert_eq!(launch("--renderer vulkan").renderer, Some(crate::render::Kind::Vulkan));
         assert_eq!(launch("--renderer=gl").renderer, Some(crate::render::Kind::Gl));
         assert!(parse(&words("--renderer dx12"), None).is_err());
+        assert_eq!(launch("--most-plant-bricks 30000000").most_plant_bricks, Some(3e7));
+        assert!(parse(&words("--most-plant-bricks 0"), None).is_err() && parse(&words("--most-plant-bricks many"), None).is_err());
         // a size without --hidden is the window's
         assert_eq!(launch("--size=800X600"), Launch { size: Some([800, 600]), ..Launch::default() });
         for refused in ["--size 10x10", "--size 9000x600", "--size 800", "--size x", "--size 800x600x2"] {

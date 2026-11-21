@@ -2363,3 +2363,6 @@ fn sand_lies_only_within_the_shore_width_of_water() {
 
 /// The lawn 1000 by 800 of step 0: what is kept of it, and its touches.
 mod large;
+
+/// A large lawn's planting: its bounds grow with it and are shared among the groups.
+mod planting;

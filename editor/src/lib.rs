@@ -21,6 +21,8 @@ pub mod jobs;
 pub mod launch;
 pub mod material;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod memory;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod mesh;
 #[cfg(not(target_arch = "wasm32"))]
@@ -186,7 +188,13 @@ pub fn run_form(launch: launch::Launch) {
     // The panel, laid out by egui each frame and painted by the renderer (see `render::panel`).
     let mut gui = render::panel::Panel::default();
     // Which renderer draws the view, and why, for the panel (see `render::choose`).
-    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::VULKAN_DEFAULT, render::probe);
+    // (the card's memory, where Vulkan is asked about it, for the ceiling on a landscape's plants: see `memory`)
+    let mut card_memory = None;
+    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::VULKAN_DEFAULT, || {
+        let offer = render::probe();
+        card_memory = offer.as_ref().ok().map(|offer| offer.memory);
+        offer
+    });
     let (renderer, chosen) = open_renderer(&window, chosen);
     // The other forms' solid bricks: a set for each form, drawn as the
     // form being edited is (see `bricks`), its grid's turn one matrix for
@@ -245,6 +253,11 @@ pub fn run_form(launch: launch::Launch) {
     let mut state = State::new();
     // which renderer draws the view, and why, for the panel (see `render::choose`)
     state.renderer_line = chosen.line();
+    // (the most bricks a landscape's plants may be on this computer; a browser page keeps the fixed one `State::new` gives)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        state.most_plant_bricks = memory::most_plant_bricks(launch.most_plant_bricks, card_memory);
+    }
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;

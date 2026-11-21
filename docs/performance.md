@@ -2028,6 +2028,30 @@ rebuilds only the editor, quickly, while the fitters still run at nearly
 full speed in tests. The window, the rendering and the panel come from one
 crate, `three-d`, with only the features in use switched on.
 
+## Randomize on a large lawn
+
+Measured on 2026-11-21 (16 threads, 32 GB, an RTX 4060 Ti, Vulkan,
+release), a Mediterranean lawn 1000 by 800 with every slider at 100,
+seed 1, made a landscape over MCP (`randomize_lawn`, which builds every
+plant before it answers; the panel's Randomize builds them one at a time
+behind the window). The lawn's own bricks are 1.39 million.
+
+| | Plants | Plant bricks | Randomize and build | Memory grown | Card's memory grown | Frame, processor / card |
+|---|---|---|---|---|---|---|
+| Before (one set of bounds for any lawn) | 20: 15 cypresses, 3 date palms, 2 agaves | 232,199 | 6 s | 367 MB | 19 MB | 5.9 / 8.4 ms |
+| The lawn's share alone (no ceiling) | 957: 269 trees, 284 bushes, 403 flowers | 4.1 million | 158 s | 1,281 MB | 159 MB | 23 / 15 ms |
+| After, at this computer's ceiling of 4 million reckoned bricks | 788: 219 trees, 239 bushes, 330 flowers | 3.4 million | 87 s | 1,145 MB | 171 MB | 21 / 12 ms |
+
+So a plant brick takes about 230 bytes of the editor's memory once the
+lawn's own growth (the 367 MB of the first row) is taken off, and about 41
+of the card's; `memory.rs` reckons 400 and 64. Building is the cost: about
+27,000 bricks a second, since most plants are small and each is a build
+of its own, which is why the ceiling is 4 million at the most
+(`memory::HARD_MOST`). While the plants are built over MCP the frame loop
+waits (one frame of 158 s); the panel's Randomize builds them behind the
+window instead. `get_workspace` with 958 forms took 11 s, a cost of the
+workspace's size and not of planting.
+
 ## Still slow
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a

@@ -151,3 +151,26 @@ fn the_landscapes_mcp_text_comes_from_its_table() {
         println!("{grass}");
     }
 }
+
+/// The user, 2026-11-21: "The user should also be warned if bricks are not
+/// placed because of a cap." A landscape whose plants are held to the most
+/// bricks this computer gives them says so as `plants_held_because`: how
+/// many were left out, about how many bricks, and by which bound; and one
+/// held by nothing says nothing.
+#[test]
+fn a_landscape_held_to_the_ceiling_says_what_it_left_out() {
+    let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
+    for (ceiling, held) in [(f64::INFINITY, false), (20_000.0, true)] {
+        let mut state = State::new();
+        state.most_plant_bricks = (ceiling, "a test's".into());
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+        let said: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 3, "foliage": 100 }), || 0.0).unwrap()).unwrap();
+        let note = &said["forms"][0]["plants_held_because"];
+        assert_eq!(note.is_string(), held, "{note}");
+        if held {
+            let why = note.as_str().unwrap();
+            assert!(why.contains("were left out") && why.contains("20,000") && why.contains("a test's") && why.contains("trees"), "{why}");
+            assert_eq!(state.planting_note(), Some(why));
+        }
+    }
+}
