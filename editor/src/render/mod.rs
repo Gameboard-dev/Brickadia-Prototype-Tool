@@ -247,6 +247,14 @@ pub trait Renderer {
     fn sets(&mut self, others: usize);
     /// A tile's solid bricks as they now are, in place of what it had; none takes the tile away.
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]);
+    /// [`Renderer::set_tile`] with each brick's visible-face bits, as
+    /// `shown` works them out (format in docs/plan/rendering.md): a brick
+    /// with none is left out, and a face whose bit is clear may be. A
+    /// renderer that does not read them yet draws every face.
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+        let _ = bits;
+        self.set_tile(set, key, bricks);
+    }
     /// Where a set stands, and how its grid is turned: every brick of it is
     /// moved by this (set 0's seen-through layers with it).
     fn set_grid(&mut self, set: usize, at: Mat4);

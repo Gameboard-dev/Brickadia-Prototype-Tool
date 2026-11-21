@@ -1027,12 +1027,15 @@ impl Renderer for Vulkan {
         }
     }
 
-    /// As `bricks::Bricks::set_tile`: the tile's visible-face bits worked
-    /// out against the tiles beside it, and theirs again where it reaches
-    /// (when `BRICKLOFT_FACE_BITS=1`, as OpenGL; else every face drawn).
+    /// The tile's visible-face bits worked out here, on the window's
+    /// thread, against the tiles beside it (when
+    /// `BRICKLOFT_VULKAN_WINDOW_FACE_BITS=1`; else every face drawn). The
+    /// bits are to come from `shown`'s own thread through
+    /// `Renderer::set_tile_shown`, as OpenGL's do: until then this stays
+    /// off, since working them out on the window's thread slowed brushing.
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
         let held = &mut self.sets[set].held;
-        if !crate::bricks::face_bits() {
+        if !std::env::var("BRICKLOFT_VULKAN_WINDOW_FACE_BITS").is_ok_and(|v| v == "1") {
             held.remove(&key);
             if !bricks.is_empty() {
                 held.insert(key, Held { bricks: bricks.to_vec(), index: Index::default(), bits: vec![faces::ALL; bricks.len()] });

@@ -46,6 +46,7 @@ are in [extending.md](extending.md).
 | `paint.rs`, `palette.rs` | colouring a form; the brick palette |
 | `brz.rs`, `store.rs`, `send.rs`, `gif.rs` | the game's prefab file, saved forms, reports and screenshots, GIFs |
 | `bricks.rs`, `tiles.rs`, `mesh.rs`, `material.rs`, `shaders/` | drawing: instanced bricks, tiles of ground, brick meshes, the shader (in its own files) |
+| `faces.rs`, `shown.rs`, `through.rs` | which faces of a brick can be seen (the bits); the thread that works them out and hands each tile back with them; the bricks seen through, by tile, far to near |
 | `render/` | which renderer draws the view and why (`choose`, the panel's line), and the `Renderer` trait the frame loop draws through, with plain data; `gl.rs` the OpenGL renderer (three-d's objects, the shadow map, picking, the panel through `egui_glow`); `input.rs` the window's events as the editor's own `Frame`; `panel.rs` egui laid out apart from its painting; `vulkan/` the Vulkan renderer: `renderer.rs` (bricks by set and tile, the shadow map, the bricks seen through, picks, two frames in flight), `gpu.rs` (the device, a window's surface, buffers, images, pipelines), `store.rs` (blocks of bricks the card reads where they are written), `swapchain.rs` (the window's images, each frame blitted in), `panel.rs` (egui's pass), `shaders/` (GLSL with its `.spv` beside it, built by `build-shaders.sh`) |
 | `camera.rs`, `floor.rs`, `ruler.rs`, `window.rs` | the view |
 

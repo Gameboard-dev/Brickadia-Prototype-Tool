@@ -56,14 +56,19 @@ void main()
 
     // A studded brick's mark, and how near the rim of its face the pixel
     // is (the mark rides in x's tens, which the rim, 0 to 1, never reaches).
-    // (A box's face drawn from its four corners, as a cube is, carries in
-    // place of its rim where across the face the pixel is, x below 0: see
-    // brick.vert. Its rim is worked out here as the four triangles from the
-    // face's middle that the other shapes are cut into have it, 0 on each
-    // edge and 1 at the middle, so its lines are the same.)
-    vec2 inFace = vec2(-1.0 - uvs.x, uvs.y);
+    // (A corner mask's face drawn from its own corners carries in place of
+    // its rim where across the face the pixel is, x below 0: from -1 to -2
+    // across a parallelogram, from -3 to -4 across a triangle, where it and
+    // y are the pixel's barycentric weights (see brick.vert, and bricks.rs,
+    // `corners`). Its rim is worked out here as the triangles from the
+    // face's middle that the other shapes are cut into have it, the
+    // middle's weight in the one the pixel is in: 0 on each edge and 1 at
+    // the middle, so its lines are the same.)
+    bool triangle = uvs.x < -2.5;
+    vec2 inFace = vec2((triangle ? -3.0 : -1.0) - uvs.x, uvs.y);
     float studded = uvs.x < -0.5 ? 0.0 : floor(uvs.x * 0.1);
-    float rim = uvs.x < -0.5 ? 1.0 - max(abs(2.0 * inFace.x - 1.0), abs(2.0 * inFace.y - 1.0)) : uvs.x - 10.0 * studded;
+    float rim = triangle ? 3.0 * min(min(inFace.x, inFace.y), 1.0 - inFace.x - inFace.y)
+        : (uvs.x < -0.5 ? 1.0 - max(abs(2.0 * inFace.x - 1.0), abs(2.0 * inFace.y - 1.0)) : uvs.x - 10.0 * studded);
 
     // The game's stud mark on a round brick's end (the user asked for it,
     // 2026-11-18), and on a studded brick's top and underside, a stud's
