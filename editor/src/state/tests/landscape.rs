@@ -612,6 +612,30 @@ fn randomize_behind_the_window_is_what_randomize_here_makes() {
     assert!(behind.undo() && behind.forms() == before && behind.others.is_empty());
 }
 
+/// A landscape's lawn is coloured and sorted into tiles on the thread that
+/// composed it, as the window draws it apart while its plants' join is put
+/// together (`State::stand_in`), and the view takes that drawing: what the
+/// window's thread would have made, some 80 ms of the frame the landscape
+/// came in on the lawn 1000 by 800 (finish42).
+#[test]
+fn a_randomized_lawn_is_drawn_on_the_thread_that_composed_it() {
+    let mut state = a_lawn();
+    state.record();
+    state.begin_randomize(3, 60, true).unwrap();
+    wait_for_randomize(&mut state);
+    assert!(state.randomize_done.take().unwrap().is_ok() && !state.others.is_empty());
+    let part = state.apart.get(&(Arc::as_ptr(&state.built) as usize)).map(|(_, part)| part.clone()).expect("the lawn drawn on its thread");
+    let drawing = part.drawing.clone().unwrap();
+    state.patience_ms = 0.0;
+    let (painted, drawings) = state.painted_of(&|form| form == 0);
+    // (unless its plants' join has come already, which draws it on its own thread)
+    if state.joins.borrow().as_ref().unwrap().2 {
+        assert!(painted.is_empty(), "coloured on the window's thread");
+        assert!(Arc::ptr_eq(drawings[0].as_ref().unwrap(), &drawing));
+    }
+    super::joins::drawn_as_the_window_draws(&state, 0, &drawing);
+}
+
 /// A lawn changed while Randomize composes it keeps the change, and is
 /// not made the landscape composed from what it was; a Randomize stopped
 /// while it is composed leaves the lawn as it was (waves40).

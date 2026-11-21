@@ -107,6 +107,63 @@ pub(super) fn lots<'a>(built: &'a Built, spec: &Spec, place: [i32; 3]) -> Vec<(s
     by_odd.into_iter().map(|(odd, bricks)| (std::borrow::Cow::Owned(bricks), [0, 1, 2].map(|k| place[k] + odd[k]))).collect()
 }
 
+/// Whether bricks `a`, of a form standing at `a_at` (in units) whose
+/// cells fill the box `a_box`, share any room with bricks `b` at `b_at`
+/// filling `b_box`: what [`Standing::meets`] answers for `b`'s cells,
+/// looked for only where the two boxes overlap.
+///
+/// `Standing` lists every cell of the form it holds once anything comes
+/// inside its box. For a lawn 1000 by 800, which a landscape puts in
+/// place with another form standing on it, that was 4.8 million cells
+/// hashed in the frame the landscape came, 1.3 s of it (finish42). Here
+/// each form's bricks are only tested against the shared box, and the
+/// cells listed are those of `a` inside it, as many as the smaller form
+/// has at most.
+pub(super) fn overlap(a: &[CellBrick], a_box: Option<Bounds>, a_at: [i32; 3], b: &[CellBrick], b_box: Option<Bounds>, b_at: [i32; 3]) -> bool {
+    let (Some(a_box), Some(b_box)) = (a_box, b_box) else { return false };
+    // (the box both fill, in units: a cell `c` of a form at `p` is the units 2c + p to 2c + p + 2)
+    let low = [0, 1, 2].map(|k| (2 * a_box.0[k] + a_at[k]).max(2 * b_box.0[k] + b_at[k]));
+    let high = [0, 1, 2].map(|k| (2 * a_box.1[k] + a_at[k]).min(2 * b_box.1[k] + b_at[k]));
+    if (0..3).any(|k| low[k] >= high[k]) {
+        return false;
+    }
+    // (a brick's cells that reach into the shared box, along each axis: from the first whose far side is past `low`, to the last whose near side is before `high`)
+    let within = |brick: &CellBrick, at: [i32; 3]| -> Option<[std::ops::Range<i32>; 3]> {
+        // (most of a lawn's bricks lie wholly outside it, told by their box before their cells are reckoned)
+        if (0..3).any(|k| 2 * brick.min[k] + at[k] >= high[k] || 2 * (brick.min[k] + brick.ext[k]) + at[k] <= low[k]) {
+            return None;
+        }
+        let span = [0, 1, 2].map(|k| ((low[k] - at[k] - 2).div_euclid(2) + 1).max(brick.min[k])..(high[k] - at[k] + 1).div_euclid(2).min(brick.min[k] + brick.ext[k]));
+        span.iter().all(|r| !r.is_empty()).then_some(span)
+    };
+    let mut mine = std::collections::HashSet::new();
+    for brick in a {
+        if let Some([x, y, z]) = within(brick, a_at) {
+            for cz in z {
+                for cy in y.clone() {
+                    mine.extend(x.clone().map(|cx| [cx, cy, cz]));
+                }
+            }
+        }
+    }
+    if mine.is_empty() {
+        return false;
+    }
+    // (each cell of `b` in it, as `Standing::meets` looks: in `a`'s cells, an odd unit off lying across two along that axis)
+    let off = [0, 1, 2].map(|k| b_at[k] - a_at[k]);
+    b.iter().filter_map(|brick| within(brick, b_at)).any(|[x, y, z]| {
+        z.clone().any(|cz| {
+            y.clone().any(|cy| {
+                x.clone().any(|cx| {
+                    let units = [2 * cx + off[0], 2 * cy + off[1], 2 * cz + off[2]];
+                    let (first, more) = (units.map(|u| u.div_euclid(2)), units.map(|u| u.rem_euclid(2)));
+                    (0..=more[2]).any(|dz| (0..=more[1]).any(|dy| (0..=more[0]).any(|dx| mine.contains(&[first[0] + dx, first[1] + dy, first[2] + dz]))))
+                })
+            })
+        })
+    })
+}
+
 /// Every cell in the boxes of some bricks.
 pub(super) fn cells_of(bricks: &[CellBrick]) -> impl Iterator<Item = [i32; 3]> + '_ {
     bricks.iter().flat_map(|b| {
@@ -163,8 +220,8 @@ impl State {
         if self.others.is_empty() || self.is_bricks() {
             return;
         }
-        let mine = Standing::new(&self.built.bricks, self.place);
-        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && !State::is_placed(o) && mine.meets(cells_of(&o.built.bricks), o.place)).map(|o| o.spec.blend.is_some()).collect();
+        // (within the box each pair shares, see `overlap`: a landscape's lawn put in place listed its 4.8 million cells)
+        let met: Vec<bool> = self.others.iter().filter(|o| self.in_my_way(&o.spec) && !State::is_placed(o) && overlap(&self.built.bricks, self.bounds, self.place, &o.built.bricks, o.bounds, o.place)).map(|o| o.spec.blend.is_some()).collect();
         let was = self.spec.blend;
         if met.is_empty() {
             self.spec.blend = None;

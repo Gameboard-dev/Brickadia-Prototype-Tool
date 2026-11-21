@@ -288,14 +288,18 @@ impl State {
     /// were taken away. The new plants have no bricks, and are built
     /// behind the window ([`State::build_owed`]).
     fn plant_lawn(&mut self, seed: u64) -> Result<(Vec<(brickloft_core::tree::Kind, [i32; 3], f64, f64)>, usize), String> {
-        let planting = self.planting_now(seed);
+        let planting = self.planting_now(seed).map(|planting| {
+            let plants = sown(&self.spec, &planting);
+            (planting, plants)
+        });
         self.set_plants(seed, planting)
     }
 
     /// [`State::plant_lawn`] with the plants found already, `planting`
-    /// (from `seed`), or why none could be: found behind the window by a
-    /// Randomize (see `randomize`).
-    pub(super) fn set_plants(&mut self, seed: u64, planting: Result<brickloft_core::grass::land::Planting, String>) -> Result<(Vec<(brickloft_core::tree::Kind, [i32; 3], f64, f64)>, usize), String> {
+    /// (from `seed`) and each made a form by [`sown`], or why none could
+    /// be: found and made behind the window by a Randomize (see
+    /// `randomize`).
+    pub(super) fn set_plants(&mut self, seed: u64, planting: Result<(brickloft_core::grass::land::Planting, Vec<Sown>), String>) -> Result<(Vec<(brickloft_core::tree::Kind, [i32; 3], f64, f64)>, usize), String> {
         // the plants the last Randomize made, and has not seen changed, go
         let lawn = self.place;
         let before = self.others.len();
@@ -304,37 +308,65 @@ impl State {
         // (and the builds of the last plants still under way stop: see `owed`)
         self.owed = None;
         // and those that belong on this ground are set down
-        let planting = planting?;
-        // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
-        let season = crate::paint::grass_set_of(self.spec.grass.climate);
-        let mut plants = Vec::new();
+        let (planting, sown) = planting?;
         // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
         self.planting_note = held_note(&planting, &self.most_plant_bricks.1).map(|note| (seed, note));
-        for planted in planting.plants {
-            // (no flowers or fungi under snow)
-            use brickloft_core::tree::Category;
-            if season == 4 && matches!(planted.kind.plant().category, Category::Flower | Category::Fungi) {
-                continue;
-            }
-            let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
-            // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech, a willow and a kapok as full of leaf as they come, see `plant_form`)
-            if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow | brickloft_core::tree::Kind::Kapok) {
-                spec.tree.fullness = planted.fullness;
-            }
-            (spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.count, planted.bend, planted.trunk);
-            // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
-            (spec.grid, spec.grid_at, spec.on_grid, spec.blend) = (self.spec.grid, self.spec.grid_at, self.spec.on_grid, Some(0.0));
-            // (its leaves walked through or not as the landscape says, see `Grass::soft`)
-            spec.tube = self.spec.grass.soft;
-            let from_lawn = [2 * planted.cell[0], 2 * planted.cell[1], 2 * (planted.top - 1 + planted.lift)];
+        let mut plants = Vec::with_capacity(sown.len());
+        for Sown { spec, paint, from_lawn, kind, height, spread } in sown {
             let place = [0, 1, 2].map(|k| lawn[k] + from_lawn[k]);
-            spec.weights = State::mark_of(&spec, &paint, from_lawn);
-            plants.push((planted.kind, place, planted.height, planted.spread));
+            plants.push((kind, place, height, spread));
             self.others.push(Item { spec, paint, place, built: Default::default(), bounds: None, picked: false, owed: true });
         }
         Ok((plants, replaced))
     }
+}
 
+/// A plant as Randomize sets it down on a lawn, made by [`sown`]: its
+/// settings, marked as made ([`State::mark_of`]), its colours, where it
+/// stands from the lawn's place, in units, and what Randomize says of it.
+pub(super) struct Sown {
+    spec: Spec,
+    paint: Paint,
+    from_lawn: [i32; 3],
+    kind: brickloft_core::tree::Kind,
+    height: f64,
+    spread: f64,
+}
+
+/// The plants of `planting` made forms for the lawn whose spec is `lawn`:
+/// on its grid, in its climate's season, leaves walked through as it says,
+/// each marked. A pure function of the two, so that a Randomize makes
+/// them on its thread with the rest of the landscape (`randomize::compose`):
+/// made in the frame the landscape came, the 769 plants' marks (each its
+/// settings written out and hashed) were some 30 ms of it (finish42).
+pub(super) fn sown(lawn: &Spec, planting: &brickloft_core::grass::land::Planting) -> Vec<Sown> {
+    // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
+    let season = crate::paint::grass_set_of(lawn.grass.climate);
+    let mut sown = Vec::with_capacity(planting.plants.len());
+    for planted in &planting.plants {
+        // (no flowers or fungi under snow)
+        use brickloft_core::tree::Category;
+        if season == 4 && matches!(planted.kind.plant().category, Category::Flower | Category::Fungi) {
+            continue;
+        }
+        let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
+        // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech, a willow and a kapok as full of leaf as they come, see `plant_form`)
+        if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow | brickloft_core::tree::Kind::Kapok) {
+            spec.tree.fullness = planted.fullness;
+        }
+        (spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.count, planted.bend, planted.trunk);
+        // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
+        (spec.grid, spec.grid_at, spec.on_grid, spec.blend) = (lawn.grid, lawn.grid_at, lawn.on_grid, Some(0.0));
+        // (its leaves walked through or not as the landscape says, see `Grass::soft`)
+        spec.tube = lawn.grass.soft;
+        let from_lawn = [2 * planted.cell[0], 2 * planted.cell[1], 2 * (planted.top - 1 + planted.lift)];
+        spec.weights = State::mark_of(&spec, &paint, from_lawn);
+        sown.push(Sown { spec, paint, from_lawn, kind: planted.kind, height: planted.height, spread: planted.spread });
+    }
+    sown
+}
+
+impl State {
     /// Plant the landscape being edited again for the climate it now has,
     /// on its ground as it is, from the seed of its last Randomize: what a
     /// change of climate does (the user, 2026-11-21, "Changing the Climate
