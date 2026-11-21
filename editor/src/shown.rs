@@ -65,6 +65,7 @@ struct Answer {
 /// a frame (some 45 nanoseconds a brick, see `tiles`), so that a change of
 /// every tile of a large lawn comes in many groups, given over many
 /// frames, and not in one.
+#[cfg(not(target_arch = "wasm32"))]
 const GROUP: usize = 4 * crate::tiles::EACH;
 
 /// Whether hidden faces are worked out and left out: unless the
@@ -295,6 +296,8 @@ impl Near {
 
 /// Where the work is done: on a thread of its own, or here.
 enum Work {
+    // (none in a browser, which has no threads)
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Thread { asks: std::sync::mpsc::Sender<Ask>, answers: std::sync::mpsc::Receiver<Answer> },
     Here { kept: Kept, answers: VecDeque<Answer> },
 }

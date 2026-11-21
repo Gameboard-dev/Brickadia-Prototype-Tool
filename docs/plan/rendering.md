@@ -313,7 +313,25 @@ makes it), so a block of one glass shows its outer faces only; faces
 between two colours or two alphas stay (the user, 2026-11-21). Special pieces never hide a face: rounds, poles,
 octagons, composed plates and studded pieces. Their own faces can be hidden
 by a covering neighbour, since a stud is a mark on the face and not raised
-geometry. A brick with no bit set is left out of the buffers.
+geometry. A brick with no bit set is left out of the buffers, except near
+the camera (below).
+
+**Faces near the camera.** Within `given::NEAR`, 4 cells, of the camera
+every face of a brick is drawn, its bits or not, so that from inside a
+solid the bricks round the camera are seen, as LEGO Worlds shows them (the
+user, 2026-11-21). The distance is from the camera to the nearest point of
+the brick's box, on the set's lattice: OpenGL's `brick.vert` takes it as
+the uniform `nearEye` (the camera on the lattice, and the radius in w),
+Vulkan's `look.vert`, `look.mesh` and `box.mesh` as the push constant
+`eyeLocal`'s w (`nearEye` in `common.glsl`). The buried bricks, which are
+in no buffer, are given within 8 cells of the camera as a tile of their
+own (`given::Given::near`, the key `NEAR_KEY`, bits `BURIED`), picked again
+when the camera has moved 4 cells or a tile's bits came; a pick looks at
+the few tiles whose box is that near. Why 4: the lawns' and the trees'
+bricks are 1 to 4 cells across, so 4 reaches past the brick the camera is
+in to the ones round it; from outside a solid the faces drawn lie behind
+its surface and change no pixel, while their number grows as the cube of
+the radius.
 
 The OpenGL renderer carries the bits in the alpha of `brick_colour`, as a
 float from 0 to 63. A composed piece is drawn as several parts. A part's
@@ -325,8 +343,20 @@ the tiles beside it.
 They are worked out on a thread of their own (`editor/src/shown.rs`): the
 frame loop hands it each changed tile, and it hands the tile back with its
 bits, and with the new bits of the tiles beside it, in one group, which
-the frame loop gives the renderer through `Renderer::set_tile_shown`. A
-renderer that reads no bits yet takes that as `set_tile`, every face drawn.
+the frame loop gives the renderer through `Renderer::set_tile_shown`. Both
+renderers read them. The thread keeps each tile's covering faces
+(`faces::Index`) and changes them in place for the bricks that came and
+went (`Index::update`), indexing a tile again whole only where most of its
+bricks changed.
+
+A changed tile is not kept from the card until its bits come: the frame
+loop gives it at once, every face drawn (`editor/src/given.rs`, which keeps
+what the card has of each tile), and the faces of the tiles beside it that
+touch the box its bricks had are drawn too until its bits come, so that a
+face a brick gone used to hide shows no hole meanwhile. An answer for a
+tile asked for again since is left for the next. A touch is on the screen
+when its tiles are given (`Shown::all_given`); pictures for Claude wait
+until every tile has its own bits (`Shown::idle`).
 They are on by default; `BRICKLOFT_FACE_BITS=0` draws every face, to
 measure what they save. Worked out on the window's thread they made
 brushing slower (docs/performance.md, "Branch A, fewer triangles" and
@@ -635,8 +665,8 @@ unlit and blended, ordered far to near as three-d orders them; the floor;
 the dots, rings and arrows; the carried brick; a click's pick into a
 target one pixel large; the panel and the recording mark by a pass of
 their own; the pixels read back; the card's time by timestamps. The
-visible-face bits are worked out per tile and its neighbours as
-`bricks.rs` does, under the same `BRICKLOFT_FACE_BITS` switch. Two frames
+visible-face bits come from `shown`'s thread (`set_tile_shown`), as
+OpenGL's do, under the same `BRICKLOFT_FACE_BITS` switch. Two frames
 are in flight, each with its own command buffer, fence and per-frame
 buffers; a run of bricks a tile lets go is freed two frames later, so a
 tile changing never waits for the card.
