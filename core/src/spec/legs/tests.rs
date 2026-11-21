@@ -334,8 +334,8 @@ fn the_users_thick_arch_stands_on_smooth_columns() {
 #[test]
 fn a_tube_arch_stands_on_straight_tubes_to_the_ground() {
     for kind in [ArchType::Round, ArchType::Pointed] {
-        for (thick, wedges) in [(4.0, false), (6.0, true)] {
-            let spec = Spec { tube: true, wedges, ..arch(kind, thick, 4, Some(legs())) };
+        for thick in [4.0, 6.0] {
+            let spec = Spec { tube: true, ..arch(kind, thick, 4, Some(legs())) };
             assert!(refused(&spec).is_none(), "{kind:?}");
             let built = build(&spec).unwrap();
             let at = cells(&built.bricks);

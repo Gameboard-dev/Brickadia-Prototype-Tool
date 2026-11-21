@@ -216,7 +216,7 @@ pub(super) fn grow(r: &mut Room, plant: Plant, foot: DVec3, lo: [i32; 3], hi: [i
     let min = [0, 1, 2].map(|k| (low[k].floor() as i32 - 1).max(lo[k]));
     let max = [0, 1, 2].map(|k| (top[k].ceil() as i32 + 1).min(hi[k]));
     let threads = crate::par::Threads::available();
-    let fit = crate::fit_volume::fit_volume(&field, min, max, &crate::fit_volume::Opts { max_ext: r.lay.longest, wedges: r.slopes, stretch: true, threads });
+    let fit = crate::fit_volume::fit_volume(&field, min, max, &crate::fit_volume::Opts { max_ext: r.lay.longest, wedges: true, stretch: true, threads });
     let (bricks, shades): (Vec<CellBrick>, Vec<u8>) = grown.colour(fit.bricks, r.lay.longest, crate::spec::USUAL_MOST_CELLS, threads);
     // (the usual limit, for the loose cells merged as they are coloured: a potted plant is a piece of furniture's size, far within it)
     // (what the plant's shape holds, how far its bricks are from it, and what its bricks hold: see `Model::new`)

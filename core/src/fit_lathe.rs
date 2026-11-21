@@ -201,7 +201,7 @@ pub fn fit_lathe(lathe: &Lathe) -> Option<Vec<CellBrick>> {
         return None;
     }
     let limit = lathe.max_ext.max(1);
-    let opts = Opts { brick_cost: lathe.brick_cost, max_ext: limit, wedges: true, threads: lathe.threads };
+    let opts = Opts { brick_cost: lathe.brick_cost, max_ext: limit, threads: lathe.threads };
 
     // 1. the section as an outline, measured in whole cells out from the least radius
     let across = (lathe.far - least).ceil() as i32 + 2;

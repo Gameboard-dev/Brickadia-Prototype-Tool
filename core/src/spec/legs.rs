@@ -469,7 +469,7 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
         }
         if let Some((order, d)) = stance.column {
             let axis = column_axis(stance, foot);
-            let lay = Lay { max_ext, wedges: spec.wedges, threads, most_cells: spec.most_cells };
+            let lay = Lay { max_ext, threads, most_cells: spec.most_cells };
             if let Some(column) = Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay) {
                 let filler = opening.as_ref().map(|opening| between(stance, foot, opening, &column.bricks, (ground + stance.plinth, top - tall), max_ext)).unwrap_or_default();
                 add(column.bricks, None, built);

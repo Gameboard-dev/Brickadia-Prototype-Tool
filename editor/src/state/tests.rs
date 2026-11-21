@@ -466,7 +466,7 @@ fn a_bookcase() -> State {
 /// How many shelves, bays and books the bookcase being edited has.
 fn counted(state: &State) -> (usize, usize, usize) {
     let spec = state.full_spec().snapped();
-    let count = brickloft_core::furniture::Model::new(&spec.furniture, brickloft_core::spec::cube_sides(&spec, spec.points[0]), spec.max_ext, spec.wedges).unwrap().count;
+    let count = brickloft_core::furniture::Model::new(&spec.furniture, brickloft_core::spec::cube_sides(&spec, spec.points[0]), spec.max_ext).unwrap().count;
     (count.shelves, count.bays, count.books)
 }
 

@@ -312,15 +312,11 @@ impl State {
     }
 
     /// The width an order is chosen by and the order chosen: a pillar's
-    /// diameter and order, an arch's thinner side and its column's. For
-    /// furniture, whose one fallback so far is a bench's bevelled cushions
-    /// laid flat where ramps are turned off, whether ramps are on (1) or
-    /// off (0): the note goes once they are turned on.
+    /// diameter and order, an arch's thinner side and its column's.
     pub fn order_and_width(&self) -> (f64, Option<brickloft_core::pillar::Order>) {
         match self.form {
             Menu::Pillar => (2.0 * self.spec.radius, Some(self.spec.pillar.order)),
             Menu::Arch => (self.spec.thick.min(self.spec.depth as f64), self.spec.legs.and_then(|l| l.column)),
-            Menu::Furniture => (self.spec.wedges as i32 as f64, None),
             _ => (0.0, None),
         }
     }

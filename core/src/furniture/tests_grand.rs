@@ -8,7 +8,7 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 
 fn made(f: &Furniture, [w, d, h]: [i32; 3]) -> Model {
-    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80, true).unwrap_or_else(|e| panic!("{f:?} at {w} by {d} by {h}: {e}"))
+    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80).unwrap_or_else(|e| panic!("{f:?} at {w} by {d} by {h}: {e}"))
 }
 
 /// Every cell of a piece, with its colour.
@@ -363,7 +363,7 @@ fn a_tiffany_shade_is_smooth_bright_and_on_a_round_bronze_base() {
         }
     }
     // with sloped pieces turned off, cubes and round bricks only
-    let flat = Model::new(&of(Kind::Tiffany, 2), [(0.0, 14.0), (0.0, 14.0), (0.0, 20.0)], 80, false).unwrap();
+    let flat = Model::new(&of(Kind::Tiffany, 2), [(0.0, 14.0), (0.0, 14.0), (0.0, 20.0)], 80).unwrap();
     assert!(flat.bricks.iter().all(|b| b.mask == crate::shapes::CUBE));
     // (the glass's alpha and colours are the editor's, and tested there: `paint`'s a_tiffany_lamps_glass_is_clear_and_of_many_bright_colours)
 }

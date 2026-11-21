@@ -3,7 +3,7 @@
 //! A [`Spec`] is everything the editor lets a player change. [`build`] turns
 //! it into a curve, the curve into a solid, and the solid into bricks, picking
 //! the planar fitter whenever the form is a flat outline pushed straight
-//! through the grid (it can stretch wedges; the volume fitter cannot yet).
+//! through the grid (it can stretch ramps; the volume fitter cannot yet).
 
 use crate::curves::{arch, catmull_rom, circle3, rational_bezier, ArchType, Circle, Control};
 use crate::fit_lathe::{fit_lathe, Lathe};
@@ -29,8 +29,7 @@ pub use legs::{no_columns, refused as legs_refused, takes_columns, tube_parts, L
 
 /// Make a pillar's order, or an arch's column, the order it is built as
 /// where the form is too thin for the one asked, and say why (see
-/// `pillar::settle` and `legs::settle`), or a bench's bevelled cushions
-/// flat where ramps are turned off (`furniture::settle`), or a stained
+/// `pillar::settle` and `legs::settle`), or a stained
 /// form's picture where none can be drawn, or a spline's glass where it
 /// cannot be glazed (`glass::settle`); `None` where nothing changed.
 /// What the editor and MCP call before a form is built, so that a setting
@@ -39,7 +38,6 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     match spec.form {
         Form::Pillar => crate::pillar::settle(&mut spec.pillar, 2.0 * spec.radius),
         Form::Arch(_) => legs::settle(spec),
-        Form::Furniture => crate::furniture::settle(&mut spec.furniture, spec.wedges),
         _ => None,
     }
     // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)
@@ -102,7 +100,6 @@ pub struct Spec {
     /// Sphere: keep only heights `lo..hi` relative to its centre. A dome is
     /// `(0, ∞)`; a segment has both ends finite.
     pub cut: Option<(f64, f64)>,
-    pub wedges: bool,
     /// Mirror the finished form along x, y or z, about the middle of its
     /// points: a dome becomes a bowl, an arc bends the other way.
     pub flip: [bool; 3],
@@ -253,7 +250,6 @@ impl Default for Spec {
             protrude: false,
             plane: 2,
             cut: None,
-            wedges: true,
             flip: [false; 3],
             symmetric: false,
             mirror: [false; 3],

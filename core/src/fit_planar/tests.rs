@@ -241,7 +241,7 @@ fn a_brick_cost_trades_fit_for_fewer_bricks() {
 }
 
 #[test]
-fn stretched_wedges_beat_unit_pieces_and_squares_alone() {
+fn stretched_wedges_beat_unit_pieces() {
     let units = fit_planar(
         &ring,
         [-23, -23],
@@ -251,17 +251,6 @@ fn stretched_wedges_beat_unit_pieces_and_squares_alone() {
             ..Opts::default()
         },
     );
-    let squares_only = fit_planar(
-        &ring,
-        [-23, -23],
-        [23, 23],
-        &Opts {
-            wedges: false,
-            ..Opts::default()
-        },
-    );
-    assert!(squares_only.pieces.iter().all(|p| p.mask == 15));
-    assert!(squares_only.error > units.error);
     let full = fit_planar(&ring, [-23, -23], [23, 23], &Opts::default());
     assert!(
         full.error < units.error * 0.8,

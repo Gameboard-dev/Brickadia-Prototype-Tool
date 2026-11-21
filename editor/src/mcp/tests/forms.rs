@@ -762,24 +762,6 @@ fn a_bookcase_is_added_by_its_form_alone_and_resized_and_refilled() {
 }
 
 #[test]
-fn a_bench_asked_for_bevelled_cushions_without_ramps_is_set_flat_and_says_why() {
-    let mut state = State::new();
-    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
-    // (a cushioned bench, bevelled, two cushions long)
-    let bench = json!({ "settings": { "form": "furniture", "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1", "radius": 5, "stretch": [6.8, 1, 1.1] } });
-    let added = said(apply(&mut state, "add_form", &bench, || 0.0).unwrap());
-    assert!(state.spec.furniture.bevel && added["forms"][0]["order_set_because"].is_null());
-    assert!(state.built.bricks.iter().any(|b| b.mask != brickloft_core::shapes::CUBE), "no bevel");
-    // without ramps and corner pieces it cannot be bevelled: set flat, and told why (the user's rule, 2026-11-19)
-    let flat = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": false } }), || 0.0).unwrap());
-    assert!(!state.spec.furniture.bevel && flat["forms"][0]["settings"]["furniture"].as_str().unwrap().ends_with(",32,0"), "{}", flat["forms"][0]["settings"]);
-    assert!(flat["forms"][0]["order_set_because"].as_str().is_some_and(|why| why.contains("ramps")), "{}", flat["forms"][0]);
-    // with them back the reason goes, and the bevel can be ticked again
-    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "wedges": true, "furniture": "bench,1,2,0,11,34,3,1,1,85,0,0,2,0,1,32,1" } }), || 0.0).unwrap();
-    assert!(state.spec.furniture.bevel && state.fallback_note().is_none());
-}
-
-#[test]
 fn every_kind_of_furniture_is_added_by_its_name_and_changed_by_its_settings() {
     use brickloft_core::furniture::{Furniture, KINDS};
     let mut state = State::new();

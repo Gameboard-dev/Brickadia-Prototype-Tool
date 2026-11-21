@@ -106,7 +106,6 @@ fn written(spec: &Spec, named: bool) -> String {
     line("protrude", spec.protrude.to_string());
     line("plane", spec.plane.to_string());
     line("cut", spec.cut.map_or("none".into(), |(lo, hi)| format!("{},{}", number(lo), number(hi))));
-    line("wedges", spec.wedges.to_string());
     line("flip", spec.flip.map(|f| f.to_string()).join(","));
     line("symmetric", spec.symmetric.to_string());
     line("mirror", spec.mirror.map(|f| f.to_string()).join(","));
@@ -243,7 +242,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                     Some((lo, hi))
                 }
             }
-            "wedges" => spec.wedges = flag("wedges", value)?,
             "symmetric" => spec.symmetric = flag("symmetric", value)?,
             "turned" => spec.turned = (whole("turned", value)?.rem_euclid(24)) as u8,
             "grid_at" => {
@@ -396,7 +394,6 @@ mosaic = {values}
                 tube: true,
                 protrude: true,
                 plane: 0,
-                wedges: false,
                 flip: [true, false, true],
                 symmetric: true,
                 mirror: [false, true, false],
@@ -571,7 +568,6 @@ tube = true
 protrude = true
 plane = 0
 cut = -0.5,inf
-wedges = false
 flip = true,false,true
 symmetric = true
 mirror = false,true,false
@@ -614,7 +610,6 @@ stones = 6.5,1.5,0.25,99
             protrude: true,
             plane: 0,
             cut: Some((-0.5, f64::INFINITY)),
-            wedges: false,
             flip: [true, false, true],
             symmetric: true,
             mirror: [false, true, false],

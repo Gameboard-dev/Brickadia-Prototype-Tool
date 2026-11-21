@@ -1014,7 +1014,6 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve && !s.tube {
             helped(ui, help("simplify"), |ui| ui.add(Slider::new(&mut s.simplify, 0.0..=1.5).text("Simplify")));
         }
-        helped(ui, help("ramps_and_corners"), |ui| ui.checkbox(&mut s.wedges, "Use ramps and corner pieces"));
         }
 
         ui.separator();

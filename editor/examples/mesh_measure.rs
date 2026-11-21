@@ -102,10 +102,10 @@ fn main() {
     let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}"));
     let price = setting("simplify").unwrap_or(0.0);
     let start = std::time::Instant::now();
-    let single = stood.built(true, 80, price, Threads::ONE);
+    let single = stood.built(80, price, Threads::ONE);
     let one = ms(start);
     let start = std::time::Instant::now();
-    let laid = stood.built(true, 80, price, all);
+    let laid = stood.built(80, price, all);
     let many = ms(start);
     assert_eq!((&single.bricks, &single.shades), (&laid.bricks, &laid.shades), "the bricks differ with the number of threads");
     let m = match &given {

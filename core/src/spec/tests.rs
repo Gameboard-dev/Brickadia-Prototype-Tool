@@ -917,8 +917,7 @@ fn a_round_tube_is_a_pipe_with_chamfered_edges() {
     // a torus is a pipe along a circle
     let torus = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, tube: true, ..Spec::default() };
     let (_, ring_steps) = stepped(&torus);
-    let (_, cell_steps) = stepped(&Spec { wedges: false, ..torus.clone() });
-    assert!(ring_steps < 0.06 && ring_steps < cell_steps / 2.0, "pipe {ring_steps}, cubes {cell_steps}");
+    assert!(ring_steps < 0.06, "pipe {ring_steps}");
 }
 
 #[test]
@@ -1045,9 +1044,7 @@ fn a_pyramid_is_built_exactly_from_a_handful_of_bricks() {
     let oblong = check(&Spec { stretch: DVec3::new(2.0, 1.0, 1.0), flip: [false, false, true], ..spec.clone() });
     let size = |k: usize| oblong.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - oblong.bricks.iter().map(|b| b.min[k]).min().unwrap();
     assert_eq!([size(0), size(1), size(2)], [35, 17, 8]);
-    // with cubes alone it is still a pyramid, in steps
-    let steps = check(&Spec { wedges: false, ..spec.clone() });
-    assert!(steps.bricks.iter().all(|b| b.mask == CUBE) && steps.bricks.len() >= 6);
+
     // Not filled, it is a tent: the same outside, a valley up each
     // inside ridge, and still exactly the form it is measured against.
     let tent = check(&Spec { radius: 12.5, rise: Some(12.0), thick: 4.0, fill: false, ..spec.clone() });
@@ -1089,9 +1086,7 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
     let (_, solid) = stepped(&Spec { fill: true, ..bell.clone() });
     let (_, dome) = stepped(&Spec { points: vec![at(0.0, 0.0, 14.0), at(9.0, 0.0, 11.0), at(14.0, 0.0, 0.0)], fill: true, ..bell.clone() });
     assert!(solid < 0.1 && dome < 0.06, "solid {solid}, dome {dome}");
-    // cubes alone are still the staircase, and an axis between the two grids is still fitted cell by cell
-    let (_, cubes) = stepped(&Spec { wedges: false, ..bell.clone() });
-    assert!(cubes > 0.4, "cubes {cubes}");
+    // an axis between the two grids is still fitted cell by cell
     check(&Spec { points: vec![DVec3::new(0.5, 0.0, 14.5), DVec3::new(9.5, 0.0, 11.5), DVec3::new(14.5, 0.0, 0.5)], fill: true, ..bell.clone() });
     // Shells with creases: a bowl with a lip turned outwards, and a
     // vase with a neck and a flared mouth. The crest of each lip, where
