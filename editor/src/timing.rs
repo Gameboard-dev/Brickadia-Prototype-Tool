@@ -173,7 +173,7 @@ pub struct Timing {
 /// over the run. `GetThreadTimes` was the other way, and moves in steps
 /// of the system's tick, 15.6 ms, too coarse for a frame.
 /// <https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime>
-fn thread_cycles() -> (u64, u64) {
+pub(crate) fn thread_cycles() -> (u64, u64) {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         #[link(name = "kernel32")]
