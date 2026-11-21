@@ -11,12 +11,24 @@
 //! (<https://iquilezles.org/articles/smin/>, the quadratic one):
 //!
 //! ```text
-//! h = max(k - |a - b|, 0)        smin(a, b) = min(a, b) - h * h / (4 * k)
+//! h = max(k - |a - b|, 0)        smin(a, b) = min(a, b) - w * h * h / (4 * k)
+//!
+//! w = s(1 - cos(phi)),   s(t) = 3t^2 - 2t^3 for t in 0..1, 0 below, 1 above
 //! ```
 //!
 //! `k` is the joined form's blend. At 0 this is the plain union, with a sharp
 //! crease. Above 0 the crease is filled by a fillet that leaves each surface
-//! `k` cells from the other. That solid is fitted cell by cell
+//! `k` cells from the other. `phi` is the angle between the two surfaces'
+//! normals in the crease nearest the place, and `w` the share of the fillet
+//! it gets: none where the two faces lie in one plane, all of it where they
+//! meet square or sharper (see [`crease`], which says how `phi` is found and
+//! why there). The smooth minimum alone, `w = 1`, adds material wherever
+//! the two distances are close, whatever the angle: two cubes side by side
+//! with their tops level had a ridge of wedges stood along the seam, up to
+//! `k / 4` proud of both faces; and of two boxes one inside the other,
+//! their tops a cell or two apart, the higher top was raised all over. A
+//! round union of a fixed
+//! radius lifts a level seam the same way. That solid is fitted cell by cell
 //! (`fit_volume`'s method) in a *zone*: the cells near where the two
 //! surfaces meet, and no others (see [`seeds`]). Two passes of the join's
 //! own follow the cell by cell fit: each cell is chosen again so as to make
@@ -94,10 +106,13 @@
 //! is the smooth minimum turned over:
 //!
 //! ```text
-//! smax(a, -b) = -smin(-a, b) = max(a, -b) + h * h / (4 * k)
+//! smax(a, -b) = -smin(-a, b) = max(a, -b) + w * h * h / (4 * k)
 //! ```
 //!
 //! which rounds the rim of the hole as a join's fillet rounds its crease.
+//! It had the mirror of the ridge: a form taken away whose face lay on a
+//! face of the other cut a groove `k / 4` deep along it. Its fillet is
+//! shared out by the same angle, taken between `-a` and `b`.
 //! Three things differ from a form that adds.
 //!
 //! - None of its own bricks are built. Its bricks are still what cuts the
@@ -137,6 +152,9 @@ use crate::par::Threads;
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
 use crate::shapes::{least_unshared, shape_info, CellBrick, Kind, Special, CUBE};
 use crate::spec::{Built, Probe, Spec};
+use crease::{Shares, PAIRS};
+#[cfg(test)]
+use crease::blended;
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
 
@@ -259,6 +277,7 @@ fn fillet(a: f64, b: f64, k: f64) -> f64 {
     // (not `h.max(0.0)`: two forms both "far" differ by a number that is no number, which must count as no fillet)
     if h > 0.0 { h * h / (4.0 * k) } else { 0.0 }
 }
+
 
 type Box3 = ([i32; 3], [i32; 3]);
 
@@ -499,6 +518,16 @@ struct Joined {
     carve: [Option<f64>; MOST],
     /// how many of the forms' cells one cell of the join's lattice is, each way (see [`common_size`])
     size: f64,
+    /// The fillets weighed by [`crease`]: two parts that add, `(i, j)` with
+    /// `i < j` and a blend above 0, or a part taken away and what is left of
+    /// the others, `(i, i)`. Their shares are in this order.
+    pairs: Vec<(usize, usize)>,
+    /// which of `pairs` two parts are, by `slot[i][j]` (0 for two that have no fillet)
+    slot: [[usize; MOST]; MOST],
+    /// shares with every join's fillet whole and every hole's rim sharp (see [`surely`])
+    adding: Shares,
+    /// the deepest a rim of a hole is rounded: a quarter of the largest blend of a part taken away
+    rim: f64,
 }
 
 impl Joined {
@@ -520,10 +549,11 @@ impl Joined {
         d
     }
 
-    /// The joined solid's distance where its parts' own distances are `d`:
-    /// negative inside.
+    /// The joined solid's distance where its parts' own distances are `d`
+    /// and its fillets' shares `w`: negative inside.
     ///
-    /// For two forms it is their smooth minimum. For more, each form's
+    /// For two forms it is their smooth minimum, its fillet scaled by its
+    /// share (see [`crease`]). For more, each form's
     /// distance is lowered by the largest of its fillets with the others,
     /// and the least of those is taken. Folding the smooth minimum over
     /// the forms one after another, the usual way, gives a result that
@@ -534,19 +564,19 @@ impl Joined {
     /// once for the same reason: the result is raised to the largest of
     /// their negated distances, and by the largest of its fillets with
     /// them.
-    fn together(&self, d: &[f64; MOST]) -> f64 {
+    fn together(&self, d: &[f64; MOST], w: &Shares) -> f64 {
         let n = self.parts.len();
         let adds = |i: &usize| self.carve[*i].is_none();
         let mut least = f64::INFINITY;
         for i in (0..n).filter(adds) {
-            let most = (0..n).filter(|j| *j != i && adds(j)).map(|j| fillet(d[i], d[j], self.k[i][j])).fold(0.0, f64::max);
+            let most = (0..n).filter(|j| *j != i && adds(j)).map(|j| fillet(d[i], d[j], self.k[i][j]) * w[self.slot[i][j]]).fold(0.0, f64::max);
             least = least.min(d[i] - most);
         }
         let (mut cut, mut round) = (f64::NEG_INFINITY, 0.0f64);
         for i in 0..n {
             if let Some(k) = self.carve[i] {
                 cut = cut.max(-d[i]);
-                round = round.max(fillet(least, -d[i], k));
+                round = round.max(fillet(least, -d[i], k) * w[self.slot[i][i]]);
             }
         }
         least.max(cut) + round
@@ -700,11 +730,16 @@ const SMOOTH: f64 = 0.05;
 
 /// What a cell holds if its middle is far enough from the joined solid's
 /// surface to say without sampling it: nothing or a cube.
+///
+/// The fillets' shares are not known at the middle, and asking for them at
+/// every cell of the zone would cost more than it saves. The solid's
+/// distance is bounded instead: it is no less than with every join's
+/// fillet whole and every hole's rim sharp, and no more than with no
+/// join's fillet and every rim rounded its deepest.
 fn surely(solid: &Joined, middle: &[f64; MOST]) -> Option<u8> {
-    let whole = solid.together(middle);
-    if whole > SURE {
+    if solid.together(middle, &solid.adding) > SURE {
         Some(0)
-    } else if whole < -SURE {
+    } else if solid.together(middle, &[0.0; PAIRS]) + solid.rim < -SURE {
         Some(CUBE)
     } else {
         None
@@ -778,10 +813,13 @@ fn between_at_samples(v: &[f64; 8]) -> [f64; K * K * K] {
 /// give), that form is asked at every sample as before.
 ///
 /// `middle` is every form's distance at the cell's middle and `at_corner`
-/// gives every form's distance at one of its corners. A corner is shared
-/// by eight cells, so the caller that fits many cells works each corner
-/// out once (see [`refit`]).
-fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_corner: impl Fn(usize) -> [f64; MOST]) -> (u8, Option<Crossed>) {
+/// gives every form's distance at one of its corners, and the shares of
+/// the fillets there (see [`crease`]). A corner is shared by eight cells,
+/// so the caller that fits many cells works each corner out once (see
+/// [`refit`]). The shares are worked out between the corners as a form's
+/// distance is: a share changes little across a cell, and asking for it
+/// at a sample is a dozen distances.
+fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_corner: impl Fn(usize) -> ([f64; MOST], Shares)) -> (u8, Option<Crossed>) {
     let n = solid.parts.len();
     if let Some(sure) = surely(solid, middle) {
         return (sure, None);
@@ -789,11 +827,24 @@ fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_co
     // each part's distance at the eight corners, and whether it is smooth across the cell
     let mut corner = [[0.0f64; 8]; MOST];
     let mut smooth = [false; MOST];
+    let pairs = solid.pairs.len();
+    let mut share = [[0.0f64; 8]; PAIRS];
+    let mut shares = [[0.0; PAIRS]; 8];
     for c in 0..8 {
-        let all = at_corner(c);
+        let all;
+        (all, shares[c]) = at_corner(c);
         for i in 0..n {
             corner[i][c] = all[i];
         }
+        for s in 0..pairs {
+            share[s][c] = shares[c][s];
+        }
+    }
+    // (a share the same at all eight corners, as it is far from any crease, is that share at every sample)
+    let shared: Vec<Option<[f64; K * K * K]>> = share[..pairs].iter().map(|v| v.iter().any(|w| *w != v[0]).then(|| between_at_samples(v))).collect();
+    let mut w = [0.0; PAIRS];
+    for s in 0..pairs {
+        w[s] = share[s][0];
     }
     for i in 0..n {
         // (a form that is "far" at any of them is no number to work out between)
@@ -809,14 +860,19 @@ fn fit_cell(solid: &Joined, at: DVec3, wedges: bool, middle: &[f64; MOST], at_co
         for i in 0..n {
             d[i] = own[i][s];
         }
+        for (p, shared) in shared.iter().enumerate() {
+            if let Some(shared) = shared {
+                w[p] = shared[s];
+            }
+        }
         // strictly inside, as the volume fitter has it
-        bits |= ((solid.together(&d) < 0.0) as u64) << s;
+        bits |= ((solid.together(&d, &w) < 0.0) as u64) << s;
     }
     let whole: [f64; 8] = std::array::from_fn(|c| {
         for i in 0..n {
             d[i] = corner[i][c];
         }
-        solid.together(&d)
+        solid.together(&d, &shares[c])
     });
     let corners = (0..8).fold(0u8, |m, c| m | ((whole[c] <= 0.0) as u8) << c);
     // how the solid's distance changes across the cell along each axis: the mean over the four edges that run that way
@@ -896,7 +952,19 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
         let spec = members[part.member].spec;
         *carve = carves(spec).then(|| blend_of(spec, &Spec::default()).unwrap_or(0.0) / size as f64);
     }
-    let solid = Joined { parts, k, carve, size: size as f64 };
+    // the fillets to weigh, and where each one's share is kept (see `crease`)
+    let (mut pairs, mut slot, mut adding) = (Vec::new(), [[0; MOST]; MOST], [0.0; PAIRS]);
+    for i in 0..parts.len() {
+        for j in i..parts.len() {
+            let weighed = if i == j { carve[i].is_some_and(|k| k > 0.0) } else { carve[i].is_none() && carve[j].is_none() && k[i][j] > 0.0 };
+            if weighed {
+                (slot[i][j], slot[j][i], adding[pairs.len()]) = (pairs.len(), pairs.len(), (i != j) as u8 as f64);
+                pairs.push((i, j));
+            }
+        }
+    }
+    let rim = carve.iter().flatten().fold(0.0f64, |most, k| most.max(k / 4.0));
+    let solid = Joined { parts, k, carve, size: size as f64, pairs, slot, adding, rim };
     // (nothing left to take anything away from)
     if solid.carve[..solid.parts.len()].iter().all(|c| c.is_some()) {
         return;
@@ -986,19 +1054,36 @@ fn refit(members: &[Member], cluster: &[usize], pieces: &mut [Vec<Piece>], threa
     corners.sort_unstable();
     corners.dedup();
     let step = step.then(0.3, 0.45, Stage::Joining);
-    let at_corners: Vec<[f64; MOST]> = threads.map(corners.len(), 4 * CELLS_A_THREAD, |at| {
-        let c = corners[at];
-        solid.each(DVec3::new((origin[0] + (c % (n[0] + 1)) as i32) as f64, (origin[1] + (c / (n[0] + 1) % (n[1] + 1)) as i32) as f64, (origin[2] + (c / ((n[0] + 1) * (n[1] + 1))) as i32) as f64))
-    });
+    let corner_at = |c: usize| DVec3::new((origin[0] + (c % (n[0] + 1)) as i32) as f64, (origin[1] + (c / (n[0] + 1) % (n[1] + 1)) as i32) as f64, (origin[2] + (c / ((n[0] + 1) * (n[1] + 1))) as i32) as f64);
+    let at_corners: Vec<[f64; MOST]> = threads.map(corners.len(), 4 * CELLS_A_THREAD, |at| solid.each(corner_at(corners[at])));
+    // The fillets' shares at the same corners, kept only for the pairs
+    // there are: in a join of two forms, one number a corner.
+    let pairs = solid.pairs.len();
+    let shares: Vec<f64> = if pairs == 0 {
+        Vec::new()
+    } else {
+        threads.map(corners.len(), CELLS_A_THREAD, |at| solid.shares(corner_at(corners[at]), &at_corners[at])[..pairs].to_vec()).concat()
+    };
     let step = step.then(0.45, 0.75, Stage::Joining);
     let fitted: Vec<(u8, Option<Crossed>)> = threads.map(wanted.len(), CELLS_A_THREAD, |at| {
         let i = wanted[at];
         // (found by halving: the corners are in order, and every one asked for here is among them)
-        fit_cell(&solid, place(i), wedges, &middles[at], |c| at_corners[corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled")])
+        fit_cell(&solid, place(i), wedges, &middles[at], |c| {
+            let at = corners.binary_search(&corner_number(i, c)).expect("a corner of a cell to be sampled");
+            let mut w = [0.0; PAIRS];
+            w[..pairs].copy_from_slice(&shares[at * pairs..(at + 1) * pairs]);
+            (at_corners[at], w)
+        })
     });
     let _step = step.then(0.75, 1.0, Stage::Joining);
     // (the few cells fitted one at a time below ask at their own corners)
-    let fit_at = |i: usize| fit_cell(&solid, place(i), wedges, &solid.each(place(i) + 0.5), |c| solid.each(corner_of(place(i), c)));
+    let fit_at = |i: usize| {
+        fit_cell(&solid, place(i), wedges, &solid.each(place(i) + 0.5), |c| {
+            let at = corner_of(place(i), c);
+            let d = solid.each(at);
+            (d, solid.shares(at, &d))
+        })
+    };
     let mut shape = vec![0u8; mark.len()];
     let mut crossed: Vec<(usize, Crossed)> = Vec::new();
     for (&i, &(mask, found)) in wanted.iter().zip(&fitted) {
@@ -1383,6 +1468,7 @@ pub fn holds(brick: &CellBrick, p: DVec3) -> bool {
     shape_info(brick.mask).is_some_and(|info| crate::shapes::inside_shape(info, t[0], t[1], t[2]))
 }
 
+mod crease;
 mod even;
 mod stretch;
 #[cfg(test)]

@@ -1837,6 +1837,44 @@ An answer within that time is taken in the same frame, as it was when the
 work was done in the frame loop. Starting the thread costs 50 to 100
 microseconds (see [Threads](#threads)), which is nothing beside a frame.
 
+## The fillet shared out by the angle
+
+The Smooth union's fillet is now scaled by the angle at which the two
+surfaces meet, so that two faces in one plane get none (see
+[algorithm.md](algorithm.md), "The joined solid", and
+[core/src/blend/crease.rs](../core/src/blend/crease.rs)). At each corner of a cell the
+surface crosses, where some fillet may reach, each form is asked four
+more times for which way it rises, and the two forms of each crease three
+times more. The cells' samples work the share out between the corners,
+as they do the forms' own distances. Nothing changes where no fillet is
+weighed: a sharp join (blend 0), and a join by cutting alone.
+
+Measured with `an_ordinary_join_is_put_together_in_a_few_milliseconds`
+(the least of seven joins, six runs of the test, the old and new code taken
+in turn), on a machine busy with two other agents' builds. In ms, one
+thread / 16:
+
+| Join | Blend | Before | After |
+|---|---|---|---|
+| A sphere of 20 in a cube of 17 | 0 | 5.0 / 5.3 | 5.6 / 5.4 |
+| | 2 | 6.9 / 5.9 | 9.9 / 8.3 |
+| | 6 | 14.2 / 10.8 | 19.9 / 13.0 |
+| Two spheres of 20 | 0 | 11.8 / 9.5 | 12.7 / 9.6 |
+| | 2 | 13.3 / 10.2 | 17.8 / 12.1 |
+| | 6 | 18.9 / 13.7 | 25.8 / 15.9 |
+
+A third to a half more on one thread where there is a fillet, and a
+fifth on 16. The step 0 joins (`cargo run --release -p brickloft-core
+--example large -- join` and `join60`) are a sphere in an oak, and a tree
+is joined by cutting alone, so nothing there is weighed: 194 / 217 ms
+before and 198 / 214 after for the sphere of 150, 18 / 15 and 13 / 12 for
+the sphere of 60 (16 threads / 1), and their prints are the same,
+`20c93bbc6f2487ab` and `e9e3c43347b14cbe`.
+
+Taking the share at each sample instead of between the corners would ask
+for a dozen distances at each of 64 samples a cell. Taking one share for a
+whole cell would let two cells that share a corner disagree about it.
+
 ## Compile times
 
 | Step | Time |
