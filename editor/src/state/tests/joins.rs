@@ -147,7 +147,7 @@ fn a_form_cut_out_of_another_builds_none_of_its_own_bricks_and_comes_back_with_u
 #[test]
 fn a_form_joined_half_a_microbrick_off_is_moved_onto_the_other_forms_cells() {
     let fresh = |state: &State| {
-        let own: Vec<&[CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &*o.built)).map(|b| b.bricks.as_slice()).collect();
+        let own: Vec<&[CellBrick]> = std::iter::once(&*state.built).chain(state.others.iter().map(|o| &*o.built)).map(|b| b.bricks.as_slice()).collect();
         state.painted().iter().filter(|b| b.0.mask != brickloft_core::shapes::CUBE && !own[b.2].contains(&b.0)).count()
     };
     let mut state = a_cube();
@@ -365,20 +365,67 @@ fn drawn_like_the_window() {
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let all = state.painted();
     let (painted, drawings) = state.painted_of(&|_| true);
     assert!(painted.is_empty() && drawings.iter().all(Option::is_some), "every fitted form is drawn on the join's thread");
-    let (waters, picked) = (state.waters(), state.picked());
     for (form, drawing) in drawings.iter().enumerate() {
-        let drawing = drawing.as_ref().unwrap();
-        let mine = all.iter().filter(|b| b.2 == form);
-        let solid: Vec<crate::tiles::Drawn> = mine.clone().filter(|b| seen_through(&waters, b.1, form).is_none()).map(|b| (b.0, drawn_colour(b.1, (form > 0).then_some(picked[form])), [false; 3])).collect();
-        let seen: Vec<_> = mine.filter(|b| seen_through(&waters, b.1, form).is_some()).map(|b| (b.0, b.1)).collect();
-        assert!(!solid.is_empty());
-        assert_eq!(drawing.solid, crate::tiles::sorted(solid.into_iter(), drawing.solid.side), "form {form}'s solid bricks");
-        assert_eq!(*drawing.seen, seen, "form {form}'s bricks seen through");
+        drawn_as_the_window_draws(&state, form, drawing.as_ref().unwrap());
     }
+    // (and drawn again from the same pieces, its bricks seen through are the last drawing's, which the view then lays not again: see `own_seen_laid` in lib.rs)
+    let parts = state.joins.borrow().as_ref().unwrap().1.clone();
+    let shown = (&*state.built, &state.paint, state.bounds, state.place, &state.spec);
+    let last = drawings[0].as_ref().unwrap();
+    let again = super::drawing::draw(shown, &parts[0], last.by.clone(), Some(last));
+    assert!(Arc::ptr_eq(&again.seen, &last.seen) && again.solid == last.solid);
     state.others[0].picked = true;
     let (painted, drawings) = state.painted_of(&|_| true);
     assert!(drawings[0].is_some() && drawings[1].is_none() && painted.iter().all(|b| b.2 == 1));
+}
+
+/// `drawing` is form `form` of `state` as the window's thread colours and
+/// sorts it (see `drawn_like_the_window`).
+fn drawn_as_the_window_draws(state: &State, form: usize, drawing: &super::drawing::Drawing) {
+    let all = state.painted();
+    let (waters, picked) = (state.waters(), state.picked());
+    let mine = all.iter().filter(|b| b.2 == form);
+    let solid: Vec<crate::tiles::Drawn> = mine.clone().filter(|b| seen_through(&waters, b.1, form).is_none()).map(|b| (b.0, drawn_colour(b.1, (form > 0).then_some(picked[form])), [false; 3])).collect();
+    let seen: Vec<_> = mine.filter(|b| seen_through(&waters, b.1, form).is_some()).map(|b| (b.0, b.1)).collect();
+    assert!(!solid.is_empty());
+    assert_eq!(drawing.solid, crate::tiles::sorted(solid.into_iter(), drawing.solid.side), "form {form}'s solid bricks");
+    assert_eq!(*drawing.seen, seen, "form {form}'s bricks seen through");
+}
+
+/// A plant built behind the window is coloured and sorted into tiles on
+/// the thread that built it, as it is drawn apart while the join of its
+/// wave is put together (`State::stand_in`), and the view takes that
+/// drawing: what the window's thread would have made (waves40).
+#[test]
+fn a_form_built_behind_the_window_is_drawn_apart_on_its_thread_as_the_window_draws_it() {
+    let mut state = a_sphere_in_a_cube();
+    let cube = state.others[0].spec.clone();
+    let paint = Paint { mode: crate::paint::Mode::Blend, ..Paint::default() };
+    let far = [0, 1, 2].map(|k| state.others[0].place[k] + [400, 0, 0][k]);
+    state.others.push(Item { spec: cube.clone(), paint: paint.clone(), place: far, built: Default::default(), bounds: None, picked: false, owed: true });
+    state.prints();
+    // its bricks come, as `owed`'s thread sends them
+    let built = brickloft_core::spec::build(&cube).unwrap();
+    let part = Part::drawn_apart((&built, &paint, bounds_of(&built), [0; 3], &cube));
+    let mut apart = std::mem::take(&mut state.apart);
+    assert!(State::settle_owed(&mut state.others, &mut apart, &cube, Ok((built, part))));
+    state.apart = apart;
+    state.patience_ms = 0.0;
+    state.prints();
+    assert!(state.joins.borrow().as_ref().unwrap().2, "drawn apart while its join is put together");
+    let (painted, drawings) = state.painted_of(&|form| form == 2);
+    assert!(painted.is_empty(), "coloured on the window's thread");
+    drawn_as_the_window_draws(&state, 2, drawings[2].as_ref().unwrap());
+    // and forgotten once the join that covers it has come
+    for _ in 0..6000 {
+        if state.poll_join() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    state.prints();
+    state.build_owed();
+    assert!(state.apart.is_empty());
 }

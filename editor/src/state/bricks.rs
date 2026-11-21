@@ -334,7 +334,7 @@ impl State {
     /// for a large lawn, a fraction of a millisecond, and only when the
     /// pointer moves.
     fn box_under(&self, form: usize, at: DVec3, dir: DVec3, grid: &Spec, place: [i32; 3]) -> Option<Units> {
-        let (spec, built, theirs) = if form == 0 { (&self.spec, &self.built, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &*o.built, o.place))? };
+        let (spec, built, theirs) = if form == 0 { (&self.spec, &*self.built, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &*o.built, o.place))? };
         let (p, way) = (into_grid(grid, at) * 2.0, turned_way(grid.grid, dir, true));
         let off = [0, 1, 2].map(|k| theirs[k] - place[k]);
         let boxes: Vec<Units> = if spec.form == Form::Bricks { spec.bricks.iter().map(|b| placed(b, off)).collect() } else { built.bricks.iter().map(|b| units(b.min, b.ext, off)).collect() };

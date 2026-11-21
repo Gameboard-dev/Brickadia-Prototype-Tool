@@ -497,11 +497,15 @@ impl State {
             self.prints();
         }
         let joining = self.joining.borrow().as_ref().is_some_and(|j| j.ready.is_none());
+        // (the plants drawn apart forgotten once a join covers them: one has come and is the workspace's, and none is under way)
+        if !joining && !self.apart.is_empty() && !self.joins.borrow().as_ref().is_some_and(|(.., stand_in)| *stand_in) {
+            self.apart.clear();
+        }
         if let Some(mut owed) = self.owed.take() {
             // (and a wave at most a second: each is the lawn's bricks coloured and given to the card again, a few hundred milliseconds of one frame)
             let due = all || (!joining && crate::now_ms() - owed.settled_ms >= WAVE_MS);
             for (asked, result) in owed.arrived(due) {
-                arrived |= Self::settle_owed(&mut self.others, asked, result);
+                arrived |= Self::settle_owed(&mut self.others, &mut self.apart, asked, result);
             }
             // (forms set down since it began, which it is not building, begin it again with them: what it has built is kept)
             let left = self.owed();
@@ -536,24 +540,29 @@ impl State {
     /// large tree is built on one of them. By height times spread, which
     /// orders plants as their surface does; a form that is no plant last.
     #[cfg(not(target_arch = "wasm32"))]
-    fn owed_in_order(&self) -> Vec<(Spec, Spec)> {
+    fn owed_in_order(&self) -> Vec<(Spec, Spec, Paint)> {
         let size = |spec: &Spec| if spec.form == Form::Tree { spec.rise.unwrap_or(0.0) * spec.radius } else { 0.0 };
-        let mut forms: Vec<(Spec, Spec)> = self.others.iter().filter(|item| item.owed).map(|item| (item.spec.clone(), fitted(self.most_cells, &item.spec))).collect();
+        let mut forms: Vec<(Spec, Spec, Paint)> = self.others.iter().filter(|item| item.owed).map(|item| (item.spec.clone(), fitted(self.most_cells, &item.spec), item.paint.clone())).collect();
         forms.sort_by(|a, b| size(&b.0).total_cmp(&size(&a.0)));
         forms.dedup_by(|a, b| a.0 == b.0);
         forms
     }
 
     /// Give the bricks of a build of `asked` to every form waiting for
-    /// them that is still `asked`. Returns whether any was.
+    /// them that is still `asked`, and keep them as drawn apart in `apart`
+    /// (see [`State::stand_in`]). Returns whether any was.
     #[cfg(not(target_arch = "wasm32"))]
-    fn settle_owed(others: &mut [Item], asked: &Spec, result: Result<Built, BuildError>) -> bool {
+    pub(super) fn settle_owed(others: &mut [Item], apart: &mut std::collections::HashMap<usize, (Arc<Built>, Arc<Part>)>, asked: &Spec, result: Result<(Built, Part), BuildError>) -> bool {
         // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
-        let built = Arc::new(result.unwrap_or_default());
+        let (built, part) = result.map_or((Built::default(), None), |(built, part)| (built, Some(part)));
+        let built = Arc::new(built);
         let mut any = false;
         for item in others.iter_mut().filter(|item| item.owed && item.spec == *asked) {
             (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
             any = true;
+        }
+        if let Some(part) = part.filter(|_| any) {
+            apart.insert(Arc::as_ptr(&built) as usize, (built, Arc::new(part)));
         }
         any
     }
@@ -580,7 +589,7 @@ impl State {
             any |= self.settle_owed_now(true);
             if let Some(owed) = self.owed.as_mut() {
                 if let Some((asked, result)) = owed.next(std::time::Duration::from_millis(20)) {
-                    any |= Self::settle_owed(&mut self.others, asked, result);
+                    any |= Self::settle_owed(&mut self.others, &mut self.apart, asked, result);
                 }
             }
         }

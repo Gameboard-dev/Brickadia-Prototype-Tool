@@ -471,14 +471,19 @@ fn clusters(members: &[Member], boxes: &[Option<Box3>], order: &[usize]) -> Vec<
 pub fn settled(members: &[Member], which: usize, lean: [i32; 3]) -> [i32; 3] {
     let me = &members[which];
     let all_of = |m: &Member| m.built.bricks.iter().map(|b| in_units(b, m.place)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
-    let (Some(mine), true, true) = (all_of(me), me.spec.blend.is_some(), me.built.shades.is_empty()) else { return me.place };
+    // (the cheap tests first: a box is a pass over every brick, a lawn's 1.4 M of them, and this runs for each form every frame)
+    if me.spec.blend.is_none() || !me.built.shades.is_empty() {
+        return me.place;
+    }
+    let Some(mine) = all_of(me) else { return me.place };
     // how far each form's box reaches into this one's, along the axis it reaches least: less than nothing for a gap
     let mut best: Option<(i32, [i32; 3], i32)> = None;
     for (at, other) in members.iter().enumerate() {
-        let (Some(theirs), Some(k)) = (all_of(other), blend_of(me.spec, other.spec)) else { continue };
         if at == which || other.grid != me.grid || !other.built.shades.is_empty() {
             continue;
         }
+        let Some(k) = blend_of(me.spec, other.spec) else { continue };
+        let Some(theirs) = all_of(other) else { continue };
         let shared = (0..3).map(|k| mine.1[k].min(theirs.1[k]) - mine.0[k].max(theirs.0[k])).min().unwrap();
         if shared > -(2.0 * reach(k)).ceil() as i32 && best.is_none_or(|b| shared > b.0) {
             best = Some((shared, other.place, if other.built.grain == me.built.grain { me.built.grain.max(1) } else { 1 }));

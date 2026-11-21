@@ -555,7 +555,10 @@ pub struct State {
     pub segment: (f64, f64),
     /// snap handles to half cells (single game units) instead of whole cells
     pub fine_snap: bool,
-    pub built: Built,
+    /// (in an `Arc`, so a join's thread and history are given it, not a copy:
+    /// a lawn's is 1.4 M bricks, which took 24-86 ms to copy in the frame a
+    /// plant wave began a join)
+    pub built: Arc<Built>,
     pub build_ms: f64,
     pub problem: Option<String>,
     /// Why the form's order (a pillar's, or an arch's column's) was made a
@@ -790,6 +793,15 @@ pub struct State {
     /// Each form's share, and whether that is a stand-in until the join
     /// being put together behind the window comes.
     joins: std::cell::RefCell<Option<(Vec<JoinKey>, Vec<Arc<Part>>, bool)>>,
+    /// Forms set down without bricks and built since the last join came,
+    /// each as its own share (its bricks uncut) coloured and sorted into
+    /// tiles on its build's thread, by the bricks it was built as (the
+    /// pointer of `Item::built`, which the `Arc` held here keeps from
+    /// being reused): what `stand_in` draws a plant apart as while the join
+    /// of its wave is put together, which was coloured and tiled on the
+    /// window's thread (60 to 86 ms a wave on a large lawn; waves40).
+    /// Emptied once a join that covers them has come.
+    apart: std::collections::HashMap<usize, (Arc<Built>, Arc<Part>)>,
     /// a join being put together behind the window (see `pieces`)
     #[cfg(not(target_arch = "wasm32"))]
     joining: std::cell::RefCell<Option<Joining>>,
@@ -1139,7 +1151,7 @@ impl State {
             cut: Cut::Whole,
             segment: (2.0, 6.0),
             fine_snap: false,
-            built: Built::default(),
+            built: Arc::default(),
             build_ms: 0.0,
             problem: None,
             fallback: None,
@@ -1210,6 +1222,7 @@ impl State {
             left_out: Vec::new(),
             blend_shown: (None, false),
             joins: std::cell::RefCell::new(None),
+            apart: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             joining: std::cell::RefCell::new(None),
             moving: false,
@@ -1252,7 +1265,7 @@ impl State {
     /// [`State::build_owed`]).
     fn as_item(&self) -> Item {
         let owed = self.built_from.as_ref() != Some(&fitted(self.most_cells, &self.full_spec()));
-        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: Arc::new(self.built.clone()), bounds: self.bounds, picked: false, owed }
+        Item { spec: self.full_spec(), paint: self.paint.clone(), place: self.place, built: self.built.clone(), bounds: self.bounds, picked: false, owed }
     }
 
     /// Make `item` the form being edited, with the bricks it already has.
@@ -1264,7 +1277,7 @@ impl State {
         // (what a texture changed of the form edited before is not this form's to put back)
         self.raised = None;
         self.place = item.place;
-        self.built = Arc::unwrap_or_clone(item.built);
+        self.built = item.built;
         self.bounds = item.bounds;
         self.problem = None;
         // its bricks are current: nothing to rebuild until it is changed
@@ -1369,7 +1382,7 @@ impl State {
         let wanted = fitted(self.most_cells, &self.full_spec());
         self.built_from = (whole && wanted == asked).then_some(wanted);
         self.bounds = bounds_of(&fresh);
-        self.built = fresh;
+        self.built = Arc::new(fresh);
         // (and joined to what it was set down in, as a build at the next frame would have joined it: see `rebuild`)
         if self.built_from.is_some() {
             self.join_where_touching([0; 3], false);
@@ -1429,7 +1442,7 @@ impl State {
     /// view draws them as glass, so that the form can be seen and taken
     /// hold of, and nothing else is given them.
     pub fn ghosts(&self) -> Vec<(CellBrick, usize, [i32; 3])> {
-        let forms = std::iter::once((&self.built, self.place, &self.spec)).chain(self.others.iter().map(|i| (&*i.built, i.place, &i.spec)));
+        let forms = std::iter::once((&*self.built, self.place, &self.spec)).chain(self.others.iter().map(|i| (&*i.built, i.place, &i.spec)));
         forms.enumerate().filter(|(_, form)| brickloft_core::blend::carves(form.2)).flat_map(|(n, (built, place, _))| built.bricks.iter().map(move |b| (*b, n, place))).collect()
     }
 
@@ -1515,7 +1528,11 @@ impl State {
         forms.iter().enumerate().map(|(n, form)| match kept.filter(|(from, ..)| from[n] == key[n]) {
             Some((_, parts, _)) => parts[n].clone(),
             None if brickloft_core::blend::carves(form.4) => Arc::default(),
-            None => Arc::new(Part::own(form, n)),
+            // (a plant arrived since the last join: as its build's thread drew it, see `apart`)
+            None => match self.apart.get(&(form.0 as *const Built as usize)) {
+                Some((_, part)) => part.clone(),
+                None => Arc::new(Part::own(form, n)),
+            },
         }).collect()
     }
 

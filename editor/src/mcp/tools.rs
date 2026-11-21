@@ -259,7 +259,7 @@ pub(super) fn extents(state: &State) -> Vec<Option<Extent>> {
 /// The workspace as Claude is told it: every form, the one being edited first.
 pub(super) fn workspace(state: &State) -> Value {
     let forms = state.forms();
-    let built = std::iter::once(&state.built).chain(state.others.iter().map(|o| &*o.built));
+    let built = std::iter::once(&*state.built).chain(state.others.iter().map(|o| &*o.built));
     // (a form set down without bricks, a plant of a Randomize, while its bricks are built behind the window: see `State::build_owed`)
     let building: Vec<bool> = std::iter::once(false).chain(state.others.iter().map(|o| o.owed)).collect();
     let extents = extents(state);

@@ -25,8 +25,8 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Mutex;
 
 /// What one build sends back: which form of the list it is, and its bricks
-/// or why there are none.
-type Answer = (usize, Result<Built, BuildError>);
+/// or why there are none, with them drawn apart (see [`Part::drawn_apart`]).
+type Answer = (usize, Result<(Built, Part), BuildError>);
 
 /// The builds of forms set down without bricks, under way on threads of
 /// their own. Dropped, they stop: a build under way stops at its next
@@ -52,9 +52,9 @@ pub(super) struct Owed {
 
 impl Owed {
     /// Begin building `forms`, each as the workspace holds it and as it is
-    /// to be built, in the order given.
-    pub(super) fn start(forms: Vec<(Spec, Spec)>) -> Owed {
-        let (asked, fitted): (Vec<Spec>, Vec<Spec>) = forms.into_iter().unzip();
+    /// to be built, with its paint, in the order given.
+    pub(super) fn start(forms: Vec<(Spec, Spec, Paint)>) -> Owed {
+        let (asked, fitted): (Vec<Spec>, Vec<(Spec, Spec, Paint)>) = forms.into_iter().map(|form| (form.0.clone(), form)).unzip();
         let cores = brickloft_core::par::Threads::available().count();
         let threads = cores.min(fitted.len()).max(1);
         let (send, answers) = std::sync::mpsc::channel();
@@ -87,8 +87,13 @@ impl Owed {
                     // A build that panics is a form with no bricks, as one
                     // that fails is, and not a thread gone with its answer
                     // never sent, which would leave the bar waiting.
-                    let spec = &fitted[k];
-                    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| brickloft_core::progress::run(&progress, || brickloft_core::spec::try_build(spec, true, share))));
+                    let (asked, spec, paint) = &fitted[k];
+                    // (and drawn apart here, as it is drawn while the join of its wave is put together: see `State::stand_in`)
+                    let drawn = |built: Built| {
+                        let part = Part::drawn_apart((&built, paint, bounds_of(&built), [0; 3], asked));
+                        (built, part)
+                    };
+                    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| brickloft_core::progress::run(&progress, || brickloft_core::spec::try_build(spec, true, share).map(drawn))));
                     if let Ok(mut running) = running.lock() {
                         running[me] = None;
                     }
@@ -117,7 +122,7 @@ impl Owed {
     /// landscape's plants puts its lawn and every plant together again,
     /// as one join, on a thread of its own, and a change while one was
     /// under way stopped it and began another.
-    pub(super) fn arrived(&mut self, settle: bool) -> Vec<(&Spec, Result<Built, BuildError>)> {
+    pub(super) fn arrived(&mut self, settle: bool) -> Vec<(&Spec, Result<(Built, Part), BuildError>)> {
         loop {
             match self.answers.try_recv() {
                 Ok(answer) => self.held.push(answer),
@@ -149,7 +154,7 @@ impl Owed {
     }
 
     /// Wait for the next answer, for at most `longest`.
-    pub(super) fn next(&mut self, longest: std::time::Duration) -> Option<(&Spec, Result<Built, BuildError>)> {
+    pub(super) fn next(&mut self, longest: std::time::Duration) -> Option<(&Spec, Result<(Built, Part), BuildError>)> {
         match self.answers.recv_timeout(longest) {
             Ok((k, result)) => {
                 self.answered += 1;

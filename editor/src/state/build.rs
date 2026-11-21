@@ -128,7 +128,7 @@ impl State {
         match result {
             Ok(built) => {
                 self.bounds = bounds_of(&built);
-                self.built = built;
+                self.built = Arc::new(built);
                 self.problem = None;
                 self.join_where_touching([0; 3], false);
             }
@@ -517,7 +517,7 @@ impl State {
             Ok(built) => {
                 // worked out once per build, not once per frame
                 self.bounds = bounds_of(&built);
-                self.built = built;
+                self.built = Arc::new(built);
                 self.problem = None;
                 self.join_where_touching([0; 3], false);
             }
