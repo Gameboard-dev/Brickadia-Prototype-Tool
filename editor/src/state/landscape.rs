@@ -535,6 +535,7 @@ impl State {
     /// quickest, and the cores are not left idle at the end while one
     /// large tree is built on one of them. By height times spread, which
     /// orders plants as their surface does; a form that is no plant last.
+    #[cfg(not(target_arch = "wasm32"))]
     fn owed_in_order(&self) -> Vec<(Spec, Spec)> {
         let size = |spec: &Spec| if spec.form == Form::Tree { spec.rise.unwrap_or(0.0) * spec.radius } else { 0.0 };
         let mut forms: Vec<(Spec, Spec)> = self.others.iter().filter(|item| item.owed).map(|item| (item.spec.clone(), fitted(self.most_cells, &item.spec))).collect();
@@ -545,6 +546,7 @@ impl State {
 
     /// Give the bricks of a build of `asked` to every form waiting for
     /// them that is still `asked`. Returns whether any was.
+    #[cfg(not(target_arch = "wasm32"))]
     fn settle_owed(others: &mut [Item], asked: &Spec, result: Result<Built, BuildError>) -> bool {
         // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
         let built = Arc::new(result.unwrap_or_default());
@@ -562,7 +564,7 @@ impl State {
         let most = self.most_cells;
         let Some(item) = self.others.iter_mut().find(|item| item.owed) else { return false };
         let built = build(&fitted(most, &item.spec)).unwrap_or_default();
-        (item.bounds, item.built, item.owed) = (bounds_of(&built), built, false);
+        (item.bounds, item.built, item.owed) = (bounds_of(&built), std::sync::Arc::new(built), false);
         self.scene += 1;
         true
     }
