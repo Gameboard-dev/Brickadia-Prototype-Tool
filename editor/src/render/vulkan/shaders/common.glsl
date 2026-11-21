@@ -8,21 +8,12 @@
 struct Brick { vec3 at; uint colour; vec3 size; uint faces; };
 layout(std430, set = 0, binding = 0) readonly buffer Bricks { Brick bricks[]; };
 
-// The frame's camera and lights, the same for every draw.
-layout(std140, set = 0, binding = 3) uniform Frame {
-    mat4 viewProjection;
-    vec4 eye;
-    // the lights as three-d's: each direction the light travels (xyz) and colour times intensity (rgb)
-    vec4 sunDirection;
-    vec4 sunColour;
-    vec4 fillDirection;
-    vec4 fillColour;
-    vec4 ambientColour;
-} frame;
+#include "frame.glsl"
 
 // A draw: its set's grid (the bricks' lattice to the world), the eye on
-// that lattice, the bricks it takes from the buffer, and for look.mesh where
-// its look's faces are and how many bricks a workgroup takes.
+// that lattice, the bricks it takes from the buffer, for look.mesh where
+// its look's faces are and how many bricks a workgroup takes, and for a
+// click's pick which set it is (pick.frag).
 layout(push_constant) uniform Push {
     mat4 model;
     vec4 eyeLocal;
@@ -31,7 +22,7 @@ layout(push_constant) uniform Push {
     uint lookFace;
     uint faceCount;
     uint perGroup;
-    uint pad;
+    uint id;
 } pc;
 
 // sRGB to linear light, as three-d converts a colour (Srgba::to_linear_srgb)
