@@ -181,6 +181,8 @@ pub struct Seen {
     pub at: Mat4,
     pub colour: [u8; 4],
     pub form: usize,
+    /// which of its look's box's six sides are drawn (`faces::seen_bits`): not those where glass of its colour meets it
+    pub bits: u8,
 }
 
 /// What a frame shows beside the bricks: the rings and the arrows, each
@@ -250,6 +252,23 @@ pub trait Renderer {
     fn sets(&mut self, others: usize);
     /// A tile's solid bricks as they now are, in place of what it had; none takes the tile away.
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]);
+    /// [`Renderer::set_tile`] with each brick's visible-face bits, as
+    /// `shown` works them out (format in docs/plan/rendering.md): a brick
+    /// with none is left out, and a face whose bit is clear may be. A
+    /// renderer that does not read them yet draws every face. The bricks
+    /// as `given` holds them: the same allocation as last given is the same
+    /// bricks, which OpenGL then gives only new bits (see `bricks`).
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
+        let _ = bits;
+        self.set_tile(set, key, bricks);
+    }
+    /// Give the card again in whole one tile given new bits alone where a
+    /// brick is now drawn not at all, so that it is left out (OpenGL: see
+    /// `bricks::Bricks::tidy`); called when nothing waits to be given.
+    /// Whether there was one.
+    fn tidy(&mut self) -> bool {
+        false
+    }
     /// Where a set stands, and how its grid is turned: every brick of it is
     /// moved by this (set 0's seen-through layers with it).
     fn set_grid(&mut self, set: usize, at: Mat4);

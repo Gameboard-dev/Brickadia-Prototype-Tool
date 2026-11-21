@@ -305,24 +305,68 @@ A face is hidden only when opaque corner-mask bricks whose opposite faces
 lie in the same plane cover it wholly between them. A mask covers a side of
 its box when the four corners on that side are among the corners it holds
 (`brickloft_core::shapes::shape_info`). The inner corner holds seven
-corners though its mask names three. See-through bricks never hide a face
-and are never hidden. Special pieces never hide a face: rounds, poles,
+corners though its mask names three. See-through bricks never hide an
+opaque brick's face. Among themselves, a see-through brick's face is hidden
+where bricks of exactly its colour and alpha cover it wholly, by the same
+test (`faces::seen_bits`, worked out for each layer as the frame loop
+makes it), so a block of one glass shows its outer faces only; faces
+between two colours or two alphas stay (the user, 2026-11-21). Special pieces never hide a face: rounds, poles,
 octagons, composed plates and studded pieces. Their own faces can be hidden
 by a covering neighbour, since a stud is a mark on the face and not raised
-geometry. A brick with no bit set is left out of the buffers.
+geometry. A brick with no bit set is left out of the buffers, except near
+the camera (below).
 
-The OpenGL renderer carries the bits in the alpha of `brick_colour`, as a
-float from 0 to 63. A composed piece is drawn as several parts. A part's
+**Faces near the camera.** Within `given::NEAR`, 4 cells, of the camera
+every face of a brick is drawn, its bits or not, so that from inside a
+solid the bricks round the camera are seen, as LEGO Worlds shows them (the
+user, 2026-11-21). The distance is from the camera to the nearest point of
+the brick's box, on the set's lattice: OpenGL's `brick.vert` takes it as
+the uniform `nearEye` (the camera on the lattice, and the radius in w),
+Vulkan's `look.vert`, `look.mesh` and `box.mesh` as the push constant
+`eyeLocal`'s w (`nearEye` in `common.glsl`). The buried bricks, which are
+in no buffer, are given within 8 cells of the camera as a tile of their
+own (`given::Given::near`, the key `NEAR_KEY`, bits `BURIED`), picked again
+when the camera has moved 4 cells or a tile's bits came; a pick looks at
+the few tiles whose box is that near. Why 4: the lawns' and the trees'
+bricks are 1 to 4 cells across, so 4 reaches past the brick the camera is
+in to the ones round it; from outside a solid the faces drawn lie behind
+its surface and change no pixel, while their number grows as the cube of
+the radius.
+
+The OpenGL renderer carries the bits in an instance buffer of their own,
+`brick_bits`, a byte a brick, apart from the corner, size and colour: a
+tile given again with the same bricks (the same allocation `given` holds)
+is given only its bits, so that show-first's second giving of a tile and
+its neighbours is a byte a brick and not 37. A brick given whose bits have
+come to none stays in the buffers with bit 7 set (`bricks::GONE`), drawn
+not at all, until the tile is given again in whole when nothing waits
+(`Bricks::tidy`). A composed piece is drawn as several parts. A part's
 side that lies on its brick's side takes the brick's bit; any other side of
 the part is always drawn. The bits are worked out per tile when the tile is
 laid out, in `editor/src/faces.rs`, against the bricks of the tile and of
 the tiles beside it.
 
-In the OpenGL renderer they are off unless `BRICKLOFT_FACE_BITS=1`: the
-vertex shader still works every corner of a collapsed face, so they save
-only the bricks they leave out, and working them out on the window's
-thread made brushing slower (docs/performance.md, "Branch A, fewer
-triangles"). `faces::bits` and `faces::Index` are what a renderer calls.
+They are worked out on a thread of their own (`editor/src/shown.rs`): the
+frame loop hands it each changed tile, and it hands the tile back with its
+bits, and with the new bits of the tiles beside it, in one group, which
+the frame loop gives the renderer through `Renderer::set_tile_shown`. Both
+renderers read them. The thread keeps each tile's covering faces
+(`faces::Index`) and changes them in place for the bricks that came and
+went (`Index::update`), indexing a tile again whole only where most of its
+bricks changed.
+
+A changed tile is not kept from the card until its bits come: the frame
+loop gives it at once, every face drawn (`editor/src/given.rs`, which keeps
+what the card has of each tile), and the faces of the tiles beside it that
+touch the box its bricks had are drawn too until its bits come, so that a
+face a brick gone used to hide shows no hole meanwhile. An answer for a
+tile asked for again since is left for the next. A touch is on the screen
+when its tiles are given (`Shown::all_given`); pictures for Claude wait
+until every tile has its own bits (`Shown::idle`).
+They are on by default; `BRICKLOFT_FACE_BITS=0` draws every face, to
+measure what they save. Worked out on the window's thread they made
+brushing slower (docs/performance.md, "Branch A, fewer triangles" and
+"Branch A, face bits off the window's thread").
 
 ### Branch B's design
 
@@ -440,11 +484,22 @@ same under both renderers.
   (device-local and host-visible, which the 4060 Ti offers with resizable
   BAR), so filling a tile is a copy into place.
 - **Transparency.** Seen-through bricks are drawn after the solid ones,
-  as today, culled to their front faces, tested against depth and leaving
-  none. Their tiles are drawn far to near; within a tile they are not
-  sorted. three-d sorts every instance at each camera move (17.7 ms a
-  frame for 150,000 in step 0), so this is faster, and the pictures
-  before and after say whether it looks different.
+  culled to their front faces, tested against depth and leaving none, by
+  weighted blended order-independent transparency (McGuire and Bavoil,
+  2013): each face adds its colour times alpha times a weight to one
+  half-float picture and multiplies what comes through into its alpha,
+  and adds its weight to a second; a pass over the frame lays the
+  weighted mean over the solid picture (`through.rs`, `shaders/glass*.frag`;
+  under Vulkan `seen.frag`, `glass_mix.frag`, `Vulkan::record_glass`). No
+  order is kept. Drawn far to near by tile and layer, a pane of the form
+  being edited was laid last whatever its place, and the user saw the
+  panes of a stack go (2026-11-21); sorting every brick costs 17.7 ms a
+  frame at 150,000 (step 0). Where every face a pixel passes through is
+  one colour and alpha the picture is the one blending in order gives; in
+  a stack of colours each adds its share. In a window, whose depth no
+  other target can test against, OpenGL draws the solid bricks into a
+  multisampled target of its own when anything is seen through, and lays
+  the result on the screen.
 - **Shadows.** A 2048 square depth map from the sun, cast again when the
   bricks change, as today, by the same brick pipelines with the sun as
   the camera, and sampled with the same filter as three-d's.
@@ -612,12 +667,14 @@ lit as three-d lights them, with the sun's shadow map drawn as three-d's
 `generate_shadow_map` draws it; the stud marks, a ramp's specks and a
 round brick's ends (only the looks drawn from their mesh carry marks, so
 the mesh shaders' fragment shader has none); the bricks seen through,
-unlit and blended, ordered far to near as three-d orders them; the floor;
+unlit and summed in any order (see "Glass in any order" in
+docs/performance.md), each frame's copy of them written again only when
+they change; the floor;
 the dots, rings and arrows; the carried brick; a click's pick into a
 target one pixel large; the panel and the recording mark by a pass of
 their own; the pixels read back; the card's time by timestamps. The
-visible-face bits are worked out per tile and its neighbours as
-`bricks.rs` does, under the same `BRICKLOFT_FACE_BITS` switch. Two frames
+visible-face bits come from `shown`'s thread (`set_tile_shown`), as
+OpenGL's do, under the same `BRICKLOFT_FACE_BITS` switch. Two frames
 are in flight, each with its own command buffer, fence and per-frame
 buffers; a run of bricks a tile lets go is freed two frames later, so a
 tile changing never waits for the card.

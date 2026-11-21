@@ -31,6 +31,12 @@ use std::sync::OnceLock;
 /// Every face shown: what a brick is given when nothing is worked out.
 pub const ALL: u8 = 0b11_1111;
 
+/// The key in [`seen_bits`] of a box that covers nothing and is covered
+/// by nothing: a piece of a brick drawn in parts, shown whole. One key for
+/// them all, rather than one each, so that a layer kept a form at a time
+/// (see `lib.rs`) needs no numbering across its forms.
+pub const ALONE: u64 = u64::MAX;
+
 /// The sides of its box `brick` fills wholly, as visible-face bits are
 /// numbered: the sides it can hide a neighbour's face behind.
 pub fn fills(brick: &CellBrick) -> u8 {
@@ -148,14 +154,20 @@ pub struct Index {
 
 impl Index {
     pub fn of(bricks: &[Drawn]) -> Index {
+        Index::of_boxes(bricks.iter().map(|drawn| {
+            let (lo, hi) = boxed(drawn);
+            (lo, hi, fills(&drawn.0))
+        }))
+    }
+
+    /// [`Index::of`] for boxes given as they are (see [`Boxed`]).
+    pub fn of_boxes(boxes: impl Iterator<Item = Boxed>) -> Index {
         let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
         let mut raw: [Vec<(i32, [i32; 2], [i32; 2])>; 6] = Default::default();
-        for drawn in bricks {
-            let (lo, hi) = boxed(drawn);
+        for (lo, hi, fills) in boxes {
             for k in 0..3 {
                 (low[k], high[k]) = (low[k].min(lo[k]), high[k].max(hi[k]));
             }
-            let fills = fills(&drawn.0);
             for side in (0..6).filter(|side| fills >> side & 1 == 1) {
                 let a = side / 2;
                 let plane = if side % 2 == 1 { hi[a] } else { lo[a] };
@@ -175,6 +187,83 @@ impl Index {
         .into_iter();
         let groups = [(); 6].map(|_| Group { classes: [(); 4].map(|_| [(); 2].map(|_| ways.next().expect("eight ways a group"))) });
         Index { groups, low, high }
+    }
+
+    /// The index of a tile whose bricks `gone` went and `came` came, made
+    /// from this one in place and not from every brick again: each way's
+    /// faces are already sorted, so the changes are sorted alone and
+    /// merged in, one pass a way, where `of_boxes` sorts every face again.
+    /// A touch of the brush changes a few hundred of a tile's 16,000
+    /// bricks, and a tile of the lawn 300 by 240 took some 7 ms to index
+    /// again whole (docs/performance.md, "Touch to screen with the bits
+    /// on").
+    ///
+    /// The box round the tile and each way's reach grow with what came
+    /// and do not shrink with what went: a box too large tests a few more
+    /// tiles, and a reach too long starts a search further back, both
+    /// right, only slower; a tile indexed again whole has them exact.
+    pub fn update(&mut self, gone: &[Boxed], came: &[Boxed]) {
+        let faces = |boxes: &[Boxed]| {
+            let mut raw: [Vec<(i32, [i32; 2], [i32; 2])>; 6] = Default::default();
+            for &(lo, hi, fills) in boxes {
+                for side in (0..6).filter(|side| fills >> side & 1 == 1) {
+                    let a = side / 2;
+                    let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+                    raw[side].push((if side % 2 == 1 { hi[a] } else { lo[a] }, [lo[b], hi[b]], [lo[c], hi[c]]));
+                }
+            }
+            raw
+        };
+        for (lo, hi, _) in came {
+            for k in 0..3 {
+                (self.low[k], self.high[k]) = (self.low[k].min(lo[k]), self.high[k].max(hi[k]));
+            }
+        }
+        let (gone, came) = (faces(gone), faces(came));
+        let key = |f: &Face| (f.plane, f.u[0], f.v[0], f.u[1], f.v[1]);
+        for g in 0..6 {
+            if gone[g].is_empty() && came[g].is_empty() {
+                continue;
+            }
+            for class in 0..CLASSES.len() {
+                for turned in [false, true] {
+                    let pick = |raw: &[(i32, [i32; 2], [i32; 2])]| {
+                        let mut out: Vec<Face> = raw.iter().filter(|(_, b, c)| class_of(*b, *c) == class).map(|&(plane, b, c)| if turned { Face { plane, u: c, v: b } } else { Face { plane, u: b, v: c } }).collect();
+                        out.sort_unstable_by_key(key);
+                        out
+                    };
+                    let (out, add) = (pick(&gone[g]), pick(&came[g]));
+                    if out.is_empty() && add.is_empty() {
+                        continue;
+                    }
+                    let way = &mut self.groups[g].classes[class][turned as usize];
+                    // (one pass: each face kept unless it is the next of those gone, the faces come put in where they sort)
+                    let mut merged = Vec::with_capacity(way.faces.len() + add.len());
+                    let (mut o, mut a) = (0, 0);
+                    let mut taken = vec![false; out.len()];
+                    for f in way.faces.iter() {
+                        let order = (f.plane, f.u[0], f.v[0]);
+                        while a < add.len() && (add[a].plane, add[a].u[0], add[a].v[0]) < order {
+                            merged.push(add[a]);
+                            a += 1;
+                        }
+                        while o < out.len() && (out[o].plane, out[o].u[0], out[o].v[0]) < order {
+                            o += 1;
+                        }
+                        // (faces that start at one place are sorted no further: the one gone is looked for among them)
+                        match (o..out.len()).take_while(|&n| (out[n].plane, out[n].u[0], out[n].v[0]) == order).find(|&n| !taken[n] && out[n].u[1] == f.u[1] && out[n].v[1] == f.v[1]) {
+                            Some(n) => taken[n] = true,
+                            None => merged.push(*f),
+                        }
+                    }
+                    merged.extend_from_slice(&add[a..]);
+                    for f in &add {
+                        way.reach = [way.reach[0].max(f.u[1] - f.u[0]), way.reach[1].max(f.v[1] - f.v[0])];
+                    }
+                    way.faces = merged;
+                }
+            }
+        }
     }
 
     /// Whether this tile's box and the box from `low` to `high` meet,
@@ -258,6 +347,11 @@ fn whole(b: [i32; 2], c: [i32; 2], parts: &[([i32; 2], [i32; 2])]) -> bool {
 /// tiles `near` (its own among them).
 pub fn bits_of(drawn: &Drawn, near: &[&Index], found: &mut Vec<([i32; 2], [i32; 2])>) -> u8 {
     let (lo, hi) = boxed(drawn);
+    bits_of_box(lo, hi, near, found)
+}
+
+/// [`bits_of`] for the box from `lo` to `hi`, in half cells.
+fn bits_of_box(lo: [i32; 3], hi: [i32; 3], near: &[&Index], found: &mut Vec<([i32; 2], [i32; 2])>) -> u8 {
     let mut bits = 0;
     for side in 0..6 {
         let (a, high) = (side / 2, side % 2 == 1);
@@ -282,6 +376,51 @@ pub fn bits_of(drawn: &Drawn, near: &[&Index], found: &mut Vec<([i32; 2], [i32; 
     }
     bits
 }
+
+/// The visible-face bits of bricks seen through: a face is hidden where
+/// bricks of the same colour and alpha cover it wholly, both sides of a
+/// face they share, so a block of one glass shows its outer surfaces only
+/// and is not darkened by every brick inside it (the user, 2026-11-21:
+/// "if there is a transparent brick immediately behind the first, but of
+/// the exact same colour, then for all intents and purposes that inside
+/// face is hidden"). A face between two colours, or two alphas, stays, so
+/// each pane of a stack still lays its colour on what is behind.
+///
+/// Each box comes with a `key`: only boxes of one key cover each other.
+/// The caller keys by colour and alpha, and by form where a form's grid
+/// is turned (its lattice is not the others'). Opaque bricks are not
+/// here, so a brick seen through never hides theirs. Partial shapes cover
+/// only with the sides they fill wholly ([`fills`]), as solid bricks do.
+///
+/// Worked out for a whole layer at each change of it, an index a colour:
+/// the lawn 300 by 240 made see-through, 72,000 bricks, is measured in
+/// docs/performance.md ("See-through faces and layers").
+pub fn seen_bits(boxes: &[(Boxed, u64)]) -> Vec<u8> {
+    let mut keys: std::collections::HashMap<u64, Vec<usize>> = std::collections::HashMap::new();
+    for (n, (_, key)) in boxes.iter().enumerate().filter(|(_, (_, key))| *key != ALONE) {
+        keys.entry(*key).or_default().push(n);
+    }
+    let mut out = vec![ALL; boxes.len()];
+    for list in keys.values() {
+        // (a brick alone in its colour has nothing to hide behind)
+        if list.len() < 2 {
+            continue;
+        }
+        let index = Index::of_boxes(list.iter().map(|&n| boxes[n].0));
+        let parts = brickloft_core::par::Threads::available().map_ranges(list.len(), 2_000, |range| {
+            let mut found = Vec::new();
+            list[range].iter().map(|&n| bits_of_box(boxes[n].0 .0, boxes[n].0 .1, &[&index], &mut found)).collect::<Vec<u8>>()
+        });
+        for (&n, bits) in list.iter().zip(parts.concat()) {
+            out[n] = bits;
+        }
+    }
+    out
+}
+
+/// A box as the covering faces take it: its low and high corners in half
+/// cells, and the sides of it that are filled wholly (see [`fills`]).
+pub type Boxed = ([i32; 3], [i32; 3], u8);
 
 /// [`bits_of`] for every brick of a tile, shared among the threads: a
 /// tile is some 16,000 bricks (`tiles::EACH`) and six searches a brick.
@@ -312,6 +451,26 @@ mod tests {
     fn the_sides_each_shape_fills() {
         // (bit 2a the low end of axis a: a ramp fills its two upright backs, a cut cube and an inner corner the three low sides, a hip its base)
         assert_eq!([CUBE, 0x77, 0x17, 0x7f, 0x07, 0x1f].map(|mask| fill_table()[mask as usize]), [ALL, 0b000101, 0, 0b010101, 0b010101, 0b010000]);
+    }
+
+    /// Two glass cubes of one colour side by side hide the faces they
+    /// share; of two colours, or two alphas, they keep them. A third box
+    /// of the first colour keyed apart (another form's turned grid) hides
+    /// nothing of theirs.
+    #[test]
+    fn same_glass_side_by_side_hides_the_faces_it_shares() {
+        let cube = |x: i32| -> Boxed { ([2 * x, 0, 0], [2 * x + 2, 2, 2], ALL) };
+        let red = u64::from_le_bytes([200, 30, 30, 65, 0, 0, 0, 0]);
+        let (green, redder) = (u64::from_le_bytes([30, 200, 30, 65, 0, 0, 0, 0]), u64::from_le_bytes([200, 30, 30, 105, 0, 0, 0, 0]));
+        // (bit 0 the low end of x, bit 1 the high end)
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), red)]), [ALL & !0b10, ALL & !0b01]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), green)]), [ALL, ALL]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), redder)]), [ALL, ALL]);
+        assert_eq!(seen_bits(&[(cube(0), red), (cube(1), red | 1 << 40)]), [ALL, ALL]);
+        // (a wedge's slope covers nothing; its upright back does)
+        let wedge = |x: i32| -> Boxed { ([2 * x, 0, 0], [2 * x + 2, 2, 2], fill_table()[0x77]) };
+        assert_eq!(seen_bits(&[(cube(0), red), (wedge(1), red)])[0], ALL & !0b10);
+        assert_eq!(seen_bits(&[(wedge(0), red), (cube(1), red)])[1], ALL);
     }
 
     /// A cube in the middle of a 3 by 3 by 3 block shows nothing, and is
@@ -357,6 +516,23 @@ mod tests {
         let (ia, ib) = (Index::of(&a), Index::of(&b));
         assert_eq!(bits(&a, &[&ia, &ib])[0], ALL & !2);
         assert_eq!(bits(&a, &[&ia])[0], ALL);
+    }
+
+    /// An index changed in place finds what one made afresh finds: a block
+    /// dug into and built onto, its bits against each the same.
+    #[test]
+    fn an_index_changed_in_place_is_one_made_again() {
+        let boxed_all = |bricks: &[Drawn]| bricks.iter().map(|d| { let (lo, hi) = boxed(d); (lo, hi, fills(&d.0)) }).collect::<Vec<Boxed>>();
+        let mut block: Vec<Drawn> = (0..6 * 6 * 4).map(|n| brick(CUBE, [n % 6, n / 6 % 6, n / 36], [1; 3])).collect();
+        block.push(brick(CUBE, [0, 0, 4], [6, 1, 1]));
+        let mut index = Index::of(&block);
+        for (dig, add) in [([2, 2, 3], brick(CUBE, [2, 2, 5], [1, 1, 1])), ([2, 3, 3], brick(CUBE, [0, 1, 4], [3, 1, 1])), ([0, 0, 0], brick(0x77, [3, 3, 4], [1, 1, 1]))] {
+            let gone: Vec<Drawn> = block.iter().copied().filter(|b| b.0.min == dig).collect();
+            block.retain(|b| b.0.min != dig);
+            block.push(add);
+            index.update(&boxed_all(&gone), &boxed_all(&[add]));
+            assert_eq!(bits(&block, &[&index]), bits_all(&block), "after digging {dig:?}");
+        }
     }
 
     /// A placed brick half a cell off is beside nothing whose face meets its own.

@@ -1841,6 +1841,357 @@ Not done: the bricks seen through (water, glass, a form taken away) are
 still three-d's `InstancedMesh`, which sorts every instance again at
 every move of the camera (17.7 ms a frame for 150,000).
 
+### Branch A, face bits off the window's thread
+
+Measured on 2026-11-21 as step 0 was (release, hidden, 1920 by 1080,
+`BRICKLOFT_FRAME_TIMES`, paced), with step 0's scripts, from
+`brickloft-notes/gl30/`. Other agents ran editors on the same machine and
+card throughout: with none of these runs going, the card was 24 to 41%
+busy. So the card's figures move by 2 to 3 times between runs of the same
+build (the Blades lawn 600 by 480, still: 26.1, 3.9 and 6.6 ms before);
+where a scene was run more than once, each run is given. "Before" is
+652006d, where the bits were off.
+
+The visible-face bits (`faces.rs`) were worked out on the window's thread
+as each tile was given to the card, which took brushing's slowest 1% of
+frames from 143 ms to 428 on the large lawn, and so were off. Now
+`shown.rs` works them out on a thread of its own and hands each tile back
+with them, and they are on (`BRICKLOFT_FACE_BITS=0` turns them off):
+
+- The frame loop hands every set's changed tiles to the thread, and gives
+  the card what comes back, a few milliseconds' worth a frame, a group at
+  a time (`Renderer::set_tile_shown`).
+- A tile comes back with the new bits of the tiles beside it, in one
+  group. Given first with every face and its bits after, a neighbour whose
+  face it no longer covers would show a hole through it until they came.
+- The thread takes every change that has come since it last looked, keeps
+  only the last of each tile, and works out the tiles beside them once
+  (first version: one change at a time, every neighbour again for each).
+- A brick that is what it was (the same box and the same sides filled)
+  keeps its bits unless a brick that changed, in its tile or another,
+  touches it, found by the squares of ground 16 cells a side that changed
+  bricks touch. A touch of the brush lays every tile it reaches out again
+  but changes a small part of each. Each changed tile's covering faces are
+  still indexed again whole, 7 ms or so a tile of the small lawn.
+- Pictures for Claude wait until every tile handed over is back.
+
+| Scene | Bricks drawn | Triangles drawn | Still: median / 1% | Flying: median / 1% | Brushing: median / 1% | Touch to screen: median / most |
+|---|---|---|---|---|---|---|
+| Oak, 6 times its size | 383,915 → 285,694 | 5.9 → 4.7 M | 4.9 / 9.9, 7.0 / 11.3, 5.4 / 8.5 → 4.4 / 9.4, 5.6 / 8.0, 5.3 / 7.4 | 5.1 / 10.1 → 7.2 / 9.6, 5.3 / 7.4 | | |
+| Pine, 6 times its size | 120,773 → 111,675 | 2.0 → 1.9 M | 6.3 / 9.8 → 2.9 / 7.7 | 6.5 / 8.2 → 2.9 / 11.0 | | |
+| Blades, 1000 by 800 | 1,573,189 → 1,476,928 | 22.6 → 21.5 M | 7.0 / 15.0, 8.1 / 29.5 → 6.7 / 7.3, 12.1 / 13.6 | 7.0 / 11.2, 8.1 / 10.1 → 6.5 / 12.2, 11.7 / 27.9 | 10.7 / 75.9, 16.4 / 74.8 → 13.3 / 84.8, 15.8 / 88.7 | 557 / 2,574, 525 / 2,648 → 264 / 10,986 |
+| Blades, 600 by 480 | 576,478 → 541,328 | 8.3 → 7.9 M | 4.6 / 12.6, 6.6 / 9.4 → 3.7 / 5.6, 8.0 / 9.7, 6.5 / 15.7 | 3.7 / 9.7, 7.0 / 30.7 → 3.7 / 7.6, 8.2 / 9.6 | 6.1 / 144.7, 8.0 / 36.9, 6.7 / 35.5 → 8.0 / 29.8, 5.4 / 34.9, 8.1 / 59.6 | 181 / 3,754, 198 / 471 → 221 / 1,807, 241 / 1,812 |
+| Plates, 600 by 480 | 1,103 | 0.03 M | 1.5 / 6.0 → 1.1 / 2.6 | 1.6 / 5.9 → 1.2 / 1.9 | 2.4 / 13.5 → 2.4 / 8.8 | 309 / 482 → 306 / 389 |
+| Smooth union, sphere r 150 in oak 3x | 181,481 → 145,540 | 2.7 → 2.3 M | 3.3 / 4.8 → 3.3 / 6.6 | 3.3 / 8.1 → 3.3 / 6.8 | | |
+| Lawn 300 by 240 | 150,510 → 141,420 | 2.2 → 2.1 M | 1.8 / 8.9 → 1.9 / 3.4 | 1.8 / 7.1 → 1.8 / 3.3 | 2.4 / 51.8 → 2.4 / 57.0 | 47 / 245 → 325 / 1,028 |
+| Oak 6x on Blades 1000 by 800 | 1,573,189 → 1,476,928 (the lawn) | 22.6 → 21.5 M | 7.1 / 16.5 → 10.3 / 11.1, 7.0 / 11.0 | 7.1 / 7.1 → 6.5 / 10.9 | | |
+
+Frames in ms, the larger of the processor's and the card's, paced at 60
+a second; the slowest 1% is the 99th percentile. Several figures in a cell
+are several runs.
+
+What it says:
+
+- **Brushing no longer slows down.** Its slowest 1% is what it was with
+  the bits off (36 to 60 ms on the lawn 600 by 480 where it was 36 to
+  145; 85 to 89 on the large lawn where it was 75), and not the 428 ms of
+  the bits on the window's thread.
+- **The bits leave out 6 to 26% of the bricks** (the oak 26%, the lawns
+  6%) and 4 to 20% of the triangles. What the card gains is lost in the
+  other agents' load, except for the oak (card 4.2 to 5.9 ms before, 3.4
+  to 3.7 after).
+- **A touch takes longer to show**: on the lawn 300 by 240, 325 ms
+  median where it was 47. Part is the measure: with the bits off each
+  frame of a stroke's drag gave its bricks at once and was timed alone,
+  and now a touch is timed until the thread has nothing left, which is
+  after the drag's last build. Part is real: each pass of the thread
+  over a touch of that lawn takes some 40 ms, nearly all indexing the
+  changed tiles' covering faces again, and a drag gives it two or three.
+  An index kept up to date and not made again would take most of that
+  away (not done).
+
+### Branch A, every corner mask drawn from its own corners
+
+The cube was drawn from its faces' own corners, 24, where its faces cut
+into triangles from their middles were 30 (`bricks::quads`). Every other
+shape was still cut from its faces' middles, and the ramps, wedges and
+corners are 41% of the large lawn's bricks and 61% of the oak's. Now
+every corner mask is drawn from its faces' corners (`bricks::corners`): a
+ramp or a wedge is 18 corners where it was 23. Every face of a corner
+mask has its corners at corners of the unit box, and a plane holds at most
+four of those, which make a rectangle: so a face is a triangle or a
+parallelogram. Each corner carries where across its face it is, and
+`brick.frag` works the rim out as the triangles from the middle had it:
+for a parallelogram the larger of |2u - 1| and |2v - 1| taken from 1, for
+a triangle 3 times the least of its barycentric weights. The test
+`every_corner_mask_is_drawn_from_its_corners` checks that each mask is
+drawn so, over the same surface, each triangle facing as before.
+
+| Scene | Triangles drawn | Card, still | Still: median / 1% | Flying: median / 1% | Brushing: median / 1% |
+|---|---|---|---|---|---|
+| Oak, 6 times its size | 4.7 → 2.5 M | 3.7, 3.4 → 3.6, 3.2 | 5.6 / 8.0, 5.3 / 7.4 → 5.1 / 13.4, 4.7 / 8.7 | 5.3 / 7.4, 7.6 / 16.0 → 4.9 / 8.0, 4.9 / 9.3 | |
+| Pine, 6 times its size | 1.9 → 0.9 M | 0.9 → 0.7 | 2.9 / 7.7 → 2.7 / 3.5 | 2.9 / 11.0 → 2.9 / 31.9 | |
+| Blades, 1000 by 800 | 21.5 → 15.2 M | 10.4, 12.1 → 19.0 | 10.4 / 22.1, 12.1 / 13.6 → 19.0 / 24.7 | 12.1 / 20.5, 11.7 / 27.9 → 18.8 / 24.3 | 20.7 / 437, 15.8 / 88.7 → 28.8 / 170.9 |
+| Blades, 600 by 480 | 7.9 → 5.6 M | 8.0, 6.5 → 4.1, 6.9 | 8.0 / 9.7, 6.5 / 15.7 → 5.1 / 37.6, 7.2 / 9.5 | 8.2 / 9.6, 7.4 / 13.0 → 3.7 / 10.3, 6.8 / 12.2 | 5.4 / 34.9, 8.1 / 59.6 → 5.3 / 32.5, 6.7 / 32.5 |
+| Smooth union, sphere r 150 in oak 3x | 2.3 → 1.3 M | 1.4 → 1.2 | 3.3 / 6.6 → 3.8 / 9.7 | 3.3 / 6.8 → 3.3 / 5.6 | |
+| Lawn 300 by 240 | 2.1 → 1.5 M | 1.1 → 0.7 | 1.9 / 3.4 → 1.6 / 2.5 | 1.8 / 3.3 → 1.6 / 4.5 | 2.4 / 57.0 → 2.2 / 47.8 |
+
+"Before" is the face bits off the window's thread, above. The triangles
+fall by 30 to 53%; the corners the card shades, which is what it is
+limited by, by some 20% for each ramp, wedge or corner. Where the card
+was not shared the gain shows (the small lawn's card 1.1 to 0.7 ms, the
+pine's 0.9 to 0.7); on the scenes the other agents' load fell on, it is
+within what that load moves.
+
+The large lawn's run with the corners came while the card was busiest
+(its card 19 ms still, where the same build drew 15.2 million triangles
+and the build before, with 21.5 million, took 10 to 12): that figure is
+the load, and wants running again on a quiet machine.
+
+### Branch A, see-through bricks by tile
+
+The bricks seen through (water, glass, a form taken away, the bricks
+picked) were three-d's `InstancedMesh`, one for each look in each layer,
+which sorts every instance by its distance from the camera at every move
+of it and gives the card all of them again. Now each layer is one object
+(`through.rs`, `shaders/through.vert`): its bricks kept in squares of
+ground, four along its longer side, a batch for each look in each; given
+to the card when they change; and each frame the squares the camera can
+see are drawn far to near. Within a square the bricks are drawn as they
+were given, which is right where they are all one colour and alpha (a
+colour laid over itself comes to the same whichever is first): water is,
+and a lawn coloured see-through mostly is. A square of more than one is
+sorted again when the camera has turned more than 0.15 radians round it
+or come a quarter nearer or further, 20,000 bricks a frame at most. A
+click on one still says its form: each brick is numbered across its layer.
+
+Measured with the lawn 300 by 240 coloured see-through (150,000 bricks,
+the scene of "Other things found" above), in one colour and in a blend of
+two, each build run twice in turn:
+
+| Scene | Still: median / 1% | Flying: median / 1% | Skimming: median / 1% |
+|---|---|---|---|
+| Lawn 300 by 240 in one see-through colour | 1.8 / 10.5, 1.7 / 2.5 → 2.7 / 6.4, 2.1 / 3.2 | 20.3 / 28.4, 20.0 / 28.5 → 2.5 / 6.6, 2.1 / 3.4 | 20.3 / 29.5, 20.4 / 31.9 → 2.2 / 6.2, 1.6 / 2.8 |
+| The same in a blend of two | 1.9 / 2.0, 2.2 / 2.5 → 2.2 / 3.4, 2.4 / 3.3 | 27.1 / 39.4, 27.3 / 37.4 → 3.1 / 6.5, 3.4 / 6.8 | 27.7 / 43.2, 27.7 / 38.3 → 3.0 / 5.2, 3.7 / 7.1 |
+
+Flying and skimming are eight to ten times faster: the frame no longer
+waits on the processor sorting. Still is half a millisecond slower: a
+draw call for each look in each square (a first cut in cubes of space,
+eight along each axis, took 4.8 ms still). The pictures in one colour are
+the same to the pixel; in a blend of two, 15 to 36% of the pixels differ
+by more than 8 levels (`brickloft-notes/gl30/{corners,through2}-glass86-*.png`):
+150,000 see-through bricks are many layers deep, and the order the two
+colours are laid in is now by square and look, where it was by look and
+brick.
+
+### Branch A, glass in any order
+
+The bricks seen through are summed in any order and laid over the rest
+(weighted blended order-independent transparency; `through.rs`, Vulkan's
+`record_glass`), in place of drawing them far to near by layer, tile and
+look. Three panes of different colours stacked over the floor, the middle
+one the form being edited, 960 by 720 (brickloft-notes/faces31, `mid.py`,
+`glass.py`): the share of each pane's own colour in the pixel through all
+three, bottom, middle and top, was 0.19, 1.00 and 0.43 on both renderers
+(the edited pane laid last), and is 0.39, 0.51 and 0.71 whichever pane is
+edited. A pane alone gives the same pixel as before, exactly.
+
+Cost, the lawn 300 by 240 coloured see-through in one colour (`glass86`)
+and a blend of two (`glassmix86`), median / slowest 1% in ms, one run
+each (two for the after runs), 1920 by 1080:
+
+| | Card still | Still | Flying | Skim |
+|---|---|---|---|---|
+| OpenGL before, one colour | 6.2 | 6.2 / 11.0 | 7.8 / 9.3 | 4.3 / 8.4 |
+| OpenGL after, one colour | 0.8, 5.9 | 3.2 / 11.7, 17.3 / 44.2 | 5.0 / 11.1, 16.1 / 35.1 | 7.3 / 16.5, 11.0 / 21.7 |
+| OpenGL before, two colours | 6.9 | 6.9 / 8.9 | 7.5 / 12.2 | 5.8 / 11.6 |
+| OpenGL after, two colours | 9.6, 5.3 | 18.6 / 47.1, 7.5 / 21.1 | 9.5 / 52.4, 7.6 / 19.9 | 24.8 / 65.7, 8.5 / 24.1 |
+| Vulkan before, one colour | 1.7 | 13.1 / 21.7 | 13.9 / 20.4 | 14.8 / 23.9 |
+| Vulkan after, one colour | 5.7 | 9.5 / 14.6 | 9.0 / 24.2 | 9.9 / 16.8 |
+| Vulkan before, two colours | 5.5 | 19.9 / 27.6 | 22.1 / 38.3 | 28.3 / 41.3 |
+| Vulkan after, two colours | 2.1, 7.1 | 15.0 / 60.6, 24.5 / 57.5 | 18.5 / 77.3, 15.9 / 39.4 | 18.9 / 94.4, 13.5 / 26.6 |
+
+These settle nothing: two runs of one editor on one scene differ up to
+five times (OpenGL one colour, still 3.2 against 17.3), with only the
+desktop's programs on the card (4% busy idle). The work per frame is the
+same for one colour and for two now (no sort), so the two rows of each
+run should match, and do not. To be measured again with several runs
+interleaved. The faces glass of one colour hides (`faces::seen_bits`)
+are worked out on the window's thread at each change of a layer; their
+cost shows in brushing a glass lawn, not measured here.
+
+### Touch to screen with the bits on
+
+A touch of the brush on the lawn 300 by 240 took 325 ms from the touch to
+its bricks on the screen once the bits were worked out on a thread of
+their own, where it took 47 with the bits off: a changed tile was not
+given to the card until its bits came. Now (841da1a):
+
+- **Shown first.** A changed tile is given to the card in the frame its
+  bricks are made, every face drawn (`editor/src/given.rs`). The faces of
+  the tiles beside it that touch the box its bricks had are drawn too until
+  its bits come, so a face a brick gone used to hide shows no hole. When
+  the bits come the tile is given again with them, and the neighbours'
+  extra faces are taken away. An answer for a tile asked for again since
+  (a drag builds the lawn at every frame) is left for the next.
+- **Index changed in place.** The thread changes each changed tile's
+  covering faces for the bricks that came and went (`faces::Index::update`,
+  one merge a sorted list) in place of indexing the tile again whole, which
+  was most of a pass's 40 ms.
+- **Vulkan reads the same bits** (`set_tile_shown`); its copy of every
+  tile's bricks and its own bits on the window's thread are gone.
+
+Measured on 2026-11-21 (release, hidden, 1920 by 1080, paced, `scenes.py
+lawn86`, brickloft-notes/faces31 `t1-*`), before = 87bb9ff:
+
+| Renderer | Processor load before the run | Brushing: median / 1% (ms) | Touch to screen: median / most (ms) |
+|---|---|---|---|
+| OpenGL before | 63% (2 compiles) | 8.0 / 114.4 | 354 / 3,399 |
+| OpenGL after | 100% | 10.7 / 279.8 | 489 / 1,317 |
+| Vulkan before (it drew every face) | 100% (4 compiles) | 6.4 / 57.1 | 331 / 1,046 |
+| Vulkan after, bits on | 29% (quiet) | 5.4 / 75.2 | 98 / 327 |
+
+**Variance.** Two runs of one editor differed up to five times before. The
+cause is the other agents' work: before each run `quiet.py` waits up to
+4 minutes for no `rustc` or `link` and a total load under 30%, and in the
+runs above it found that only once; the load was 63 to 100% with two to
+four compiles going. Runs under that load are not comparable with each
+other, so the OpenGL rows above settle nothing: its slowest frames
+(170 ms in `sets`, 207 in `fill_rest`) are the window's thread starved.
+The one quiet run, Vulkan after, shows the touch in 98 ms median, from
+331. The interleaved second round (`t2-*`) and step 5's table (`r2-*`)
+were left running (`table-r2.sh`), each run with its load in `load.log`.
+
+### Branch A, both renderers with the bits on and off
+
+Measured on 2026-11-21 (release, hidden, 1920 by 1080, paced at 60 a
+second, `scenes.py`) with the editor of 841da1a, the visible-face bits on
+and with `BRICKLOFT_FACE_BITS=0` (brickloft-notes/faces31, `r2-*`,
+`table5.py`). Before each run `quiet.py` waited up to 4 minutes for no
+`rustc` or `link` and a total load under 30%; a run it did not find so is
+marked **not quiet**, and its figures are the other agents' work as much as
+the editor's. Card still is the card's median in ms; the frames are the
+larger of the processor's and the card's, median / slowest 1%; touch to
+screen is median / most.
+
+| Scene | Run | Load before | Bricks drawn | Card still | Still | Flying | Brushing | Touch to screen |
+|---|---|---|---|---|---|---|---|---|
+| Oak, 6 times its size | OpenGL, bits on | 28% | 285,694 | 8.0 | 8.0 / 21.2 | 8.0 / 12.3 |  |  |
+|  | OpenGL, bits off | 13% | 383,915 | 8.2 | 8.2 / 14.1 | 8.9 / 14.4 |  |  |
+|  | Vulkan, bits on | 18% | 285,694 | 7.0 | 7.0 / 8.7 | 7.3 / 8.9 |  |  |
+|  | Vulkan, bits off | 15% | 383,915 | 7.5 | 7.5 / 10.5 | 7.2 / 12.1 |  |  |
+| Pine, 6 times its size | OpenGL, bits on | 13% | 111,675 | 5.4 | 5.4 / 8.2 | 4.7 / 11.3 |  |  |
+|  | OpenGL, bits off | 15% | 120,773 | 5.9 | 5.9 / 7.2 | 5.9 / 12.6 |  |  |
+|  | Vulkan, bits on | 8% | 111,675 | 3.7 | 3.7 / 4.9 | 3.6 / 4.9 |  |  |
+|  | Vulkan, bits off | 16% | 120,773 | 3.9 | 3.9 / 6.5 | 5.4 / 6.7 |  |  |
+| Blades, 1000 by 800 | OpenGL, bits on | 26% | 1,476,928 | 6.2 | 6.2 / 6.5 | 6.3 / 7.1 | 11.6 / 99.0 | 569 / 2,949 |
+|  | OpenGL, bits off | 51% **not quiet** | 1,573,189 | 6.3 | 6.3 / 9.0 | 6.3 / 8.2 | 10.0 / 81.9 | 547 / 2,917 |
+|  | Vulkan, bits on | 17% | 1,476,928 | 7.8 | 7.8 / 9.4 | 7.7 / 9.5 | 10.2 / 309.8 | 416 / 13,177 |
+|  | Vulkan, bits off | 18% | 1,573,189 | 2.5 | 2.5 / 7.0 | 7.8 / 10.0 | 5.0 / 79.2 | 597 / 2,411 |
+| Blades, 600 by 480 | OpenGL, bits on | 26% | 541,328 | 8.4 | 8.4 / 10.0 | 8.0 / 10.7 | 8.5 / 113.3 | 316 / 1,038 |
+|  | OpenGL, bits off | 25% | 576,478 | 8.3 | 8.4 / 10.9 | 8.3 / 11.8 | 8.4 / 89.0 | 346 / 1,044 |
+|  | Vulkan, bits on | 79% **not quiet** | 541,328 | 7.1 | 7.1 / 10.5 | 7.1 / 10.9 | 3.9 / 37.0 | 232 / 552 |
+|  | Vulkan, bits off | 14% **not quiet** | 576,478 | 7.2 | 7.2 / 10.7 | 7.1 / 11.3 | 5.9 / 38.7 | 229 / 748 |
+| Plates, 600 by 480 | OpenGL, bits on | 11% | 1,103 | 1.6 | 1.6 / 5.1 | 1.7 / 5.6 | 2.8 / 15.1 | 328 / 482 |
+|  | OpenGL, bits off | 20% | 1,103 | 1.6 | 1.6 / 17.0 | 1.7 / 7.9 | 2.7 / 13.7 | 305 / 464 |
+|  | Vulkan, bits on | 22% | 1,103 | 1.2 | 1.4 / 4.2 | 1.7 / 4.9 | 2.5 / 65.6 | 536 / 7,084 |
+|  | Vulkan, bits off | 24% **not quiet** | 1,103 | 1.2 | 1.6 / 4.1 | 1.6 / 4.7 | 2.4 / 78.2 | 1000 / 3,843 |
+| Smooth union, sphere r 150 in oak 3x | OpenGL, bits on | 18% | 145,540 | 7.0 | 7.0 / 11.8 | 7.5 / 16.7 |  |  |
+|  | OpenGL, bits off | 21% | 181,481 | 4.8 | 5.1 / 10.0 | 7.1 / 10.4 |  |  |
+|  | Vulkan, bits on | 17% | 145,540 | 3.2 | 3.2 / 7.5 | 5.4 / 9.2 |  |  |
+|  | Vulkan, bits off | 100% **not quiet** | 181,481 | 7.1 | 7.2 / 11.4 | 7.0 / 10.5 |  |  |
+| Lawn 300 by 240 | OpenGL, bits on | 18% | 141,420 | 6.2 | 6.2 / 10.9 | 6.9 / 13.6 | 6.9 / 102.0 | 150 / 563 |
+|  | OpenGL, bits off | 100% **not quiet** | 150,510 | 7.3 | 7.9 / 21.8 | 10.1 / 37.3 | 8.7 / 158.4 | 296 / 1,217 |
+|  | Vulkan, bits on | 24% **not quiet** | 141,420 | 3.4 | 3.4 / 7.2 | 3.7 / 7.5 | 5.4 / 58.2 | 91 / 290 |
+|  | Vulkan, bits off | 20% **not quiet** | 150,510 | 4.4 | 4.4 / 8.5 | 4.9 / 9.0 | 6.4 / 106.9 | 314 / 1,188 |
+| Oak 6x on Blades 1000 by 800 | OpenGL, bits on | 100% **not quiet** | 1,476,928 | 6.4 | 6.4 / 10.2 | 8.7 / 21.4 |  |  |
+|  | OpenGL, bits off | 19% | 1,573,189 | 6.7 | 6.8 / 17.8 | 6.4 / 13.4 |  |  |
+|  | Vulkan, bits on | 24% | 1,476,928 | 7.5 | 7.5 / 9.0 | 4.7 / 9.2 |  |  |
+|  | Vulkan, bits off | 23% | 1,573,189 | 6.1 | 6.1 / 9.6 | 8.0 / 9.8 |  |  |
+| Lawn 300 by 240, see-through, one colour | OpenGL, bits on | 74% **not quiet** | 0 | 6.3 | 6.3 / 11.3 | 6.4 / 11.8 |  |  |
+|  | OpenGL, bits off | 12% | 0 | 5.5 | 5.5 / 10.1 | 6.8 / 10.7 |  |  |
+|  | Vulkan, bits on | 27% | 0 | 1.6 | 8.5 / 11.5 | 9.3 / 15.0 |  |  |
+|  | Vulkan, bits off | 23% | 0 | 1.6 | 6.7 / 11.0 | 13.1 / 34.9 |  |  |
+| The same, a blend of two | OpenGL, bits on | 7% | 0 | 6.6 | 6.7 / 10.4 | 7.1 / 11.1 |  |  |
+|  | OpenGL, bits off | 12% | 0 | 6.5 | 6.5 / 9.8 | 7.6 / 10.9 |  |  |
+|  | Vulkan, bits on | 16% | 0 | 5.1 | 11.3 / 16.0 | 11.5 / 18.3 |  |  |
+|  | Vulkan, bits off | 100% **not quiet** | 0 | 9.9 | 30.0 / 72.6 | 57.6 / 120.6 |  |  |
+
+What it says:
+
+- **The bits leave out** 26% of the oak's bricks, 8% of the pine's, 6% of
+  the lawns' and 20% of the smooth union's. On Vulkan, where both runs were
+  quiet, the card's still time falls by 3 to 7% (oak 7.5 to 7.0, pine 3.9
+  to 3.7); on the small lawn by 23% (4.4 to 3.4). OpenGL's card times are
+  8 ms on the oak where the same build drew it in 3.6 in "every corner mask
+  drawn from its own corners" above: other agents' editors drew on the same
+  card, so OpenGL's card column says little.
+- **Vulkan drew the glass lawn on the processor.** Card 1.6 ms, frame 8.5
+  (one colour) and 11.3 (two): copying the 150,000 bricks seen through into
+  the frame's buffer, every frame, took 7.3 ms. They are summed in any order
+  now, so nothing about them changes as the camera moves; they are written
+  into a frame's buffer only when they change (a257af0). Run again quiet
+  (`r3-vulkan-on`): the processor's part of a still frame 0.06 ms where it
+  was 7.3; the frame 5.7 / 10.5 in one colour and 5.7 / 8.9 in two, the
+  card's time.
+- **The large lawn's 13-second touch on Vulkan** (bits on) was load: its
+  builds took 631 ms where they take 193 to 223, so each touch came before
+  the last was built and the brushing ran together as two touches. Run
+  again quiet (`r3-*`): touches of 191 to 2,683 ms, median 499, with the
+  bits on and 203 to 2,711, median 944, with them off; builds 192 and 223.
+- **The brick store grows only with the bricks.** Vulkan's line for a third
+  or fourth block of 32 MB came on the large lawn and on the oak over it,
+  with the bits on and off alike, with 44 to 95 MB of bricks drawn. Four
+  blocks for 62 MB is the runs let go and held two frames, and gaps first
+  fit leaves; no other scene took a third block.
+
+### Touch to screen, quiet
+
+The touch is timed from the frame the edited form's bricks are first out
+of date to the frame its last build is given to the card (`timing`). A
+stroke of `scenes.py`'s brush is a press, three moves and a release, a
+frame each, so one touch is one to four builds of the lawn, each waited
+for. The 47 ms before the bits went to their own thread was timed a frame
+of the drag at a time: one build and its giving. `split.py` parts each
+touch into the builds of its drag and the time from the frame that takes
+the last build to the frame that shows it. The lawn 300 by 240, runs
+`r3-*` (a257af0, quiet unless marked):
+
+| Renderer | Load before | Touch: median / most | Builds a touch | Build median | After the last build: median / 90% |
+|---|---|---|---|---|---|
+| OpenGL, bits on | 23% | 114 / 450 | 1 | 31 | 58 / 77 |
+| OpenGL, bits off | 19% | 62 / 497 | 1 | 25 | 43 / 82 |
+| Vulkan, bits on | 16% | 101 / 282 | 2 | 24 | 41 / 52 |
+| Vulkan, bits off | 96% **not quiet** | 348 / 456 | 2 | 93 | 93 / 128 |
+
+The earlier rounds' quiet runs agree: Vulkan with the bits on 98 to 111 ms
+a touch and 45 after its last build (`t1`, `t2`); OpenGL 150 and 258 a
+touch, 57 and 77 after its last build (`r2`, `t2`).
+
+- **Vulkan meets the 47 ms**: 41 ms from its last build to the screen. The
+  rest of its 101 is the drag's builds, waited for one after another (two a
+  touch, 24 ms each), which the bits do not touch.
+- **OpenGL is 15 ms slower to show a build with the bits on** (58 against
+  43). A changed tile is given twice, with every face and then with its
+  bits, and so are the tiles beside it, with their faces towards it and
+  then without; on OpenGL each giving fills a tile's three instance buffers
+  again whole (giving the edited form's tiles, 18 ms a touch against 7
+  with the bits off), where Vulkan writes into a store the card reads in
+  place (23 ms a touch, given within the frame's budget). What it would
+  take to close: giving a tile's bits by themselves, in a buffer of their
+  own, so that the second giving is a byte a brick and not 28. Done since
+  (faces31, round 4): OpenGL's bits are a buffer of their own, `brick_bits`,
+  and a tile given again with the same bricks is given only its bits; a
+  brick whose bits came to none is drawn not at all until `Bricks::tidy`
+  gives the tile again whole when nothing waits (docs/plan/rendering.md,
+  "Visible-face bits"). Not yet measured: the machine was never quiet that
+  round (144 compilers running), and a run under that load did not finish.
+- **OpenGL's touch median with the bits on, 114 against 62 off**, is more
+  than the 15 ms: the window waits longer for its builds (58 ms a touch in
+  the build stage, 30 with the bits off), and a click's pick on OpenGL
+  reads a pixel back and waits for the card, up to 45 ms in one frame.
+  Neither is the face-bit path. Two quiet runs are not enough to say more.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar

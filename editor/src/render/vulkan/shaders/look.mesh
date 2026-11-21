@@ -46,7 +46,7 @@ void main()
         face = faces[pc.lookFace + lane % pc.faceCount];
         vec3 corner = b.at + corners[face.firstCorner].xyz * b.size;
         // (a box stretched along its axes turns a normal by the inverse of the stretch)
-        emit = dot(face.normal.xyz / b.size, pc.eyeLocal.xyz - corner) > 0.0 && (face.side > 5u || (b.faces & (1u << face.side)) != 0u) && inView(b.at, b.size);
+        emit = dot(face.normal.xyz / b.size, pc.eyeLocal.xyz - corner) > 0.0 && (face.side > 5u || (b.faces & (1u << face.side)) != 0u || nearEye(b.at, b.size)) && inView(b.at, b.size);
     }
     uint v0 = 0u, t0 = 0u;
     if (emit) {

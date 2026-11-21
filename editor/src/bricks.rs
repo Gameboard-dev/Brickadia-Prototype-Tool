@@ -34,10 +34,20 @@
 //! not given to the card. Step 0 found the card limited by the triangles
 //! it is given (docs/performance.md, "Step 0"), and most of a lawn's or a
 //! tree's faces are where one brick of it meets the next.
+//!
+//! The bits are in a buffer of their own, a byte a brick, apart from the
+//! corner, size and colour. A tile changed is given at once with every
+//! face and then again when its bits come, and its neighbours twice with
+//! it (see `given`): that second giving, of the same bricks, refilled all
+//! three of the other buffers, 15 ms of the 58 from a touch's last build
+//! to the screen on the lawn 300 by 240 (docs/performance.md, "Touch to
+//! screen, quiet"). Given the same bricks, only the bits are given; a
+//! brick given whose bits are now none stays, drawn not at all ([`GONE`]),
+//! until the tile is given again in whole when nothing waits ([`Bricks::tidy`]).
 
-use crate::faces::{self, Index};
 use crate::tiles::{Drawn, Key};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use three_d::*;
 
 /// The vertex shader, in its own file so that it is edited, highlighted
@@ -92,37 +102,80 @@ fn indexed(mesh: &crate::mesh::ShapeMesh) -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Ve
     (positions, rim, decal, side, triangles)
 }
 
-/// The cube's mesh as [`indexed`] gives it, but with each face two
-/// triangles of its four corners, 24 corners where the faces cut from
-/// their middles are 30: the vertex shader's work goes by the corners it
-/// is given, not by the triangles they make (the Vulkan branch's spike,
-/// docs/plan/rendering.md, "What the spike found": an indexed cube of 24
-/// corners took the large lawn's card time from 13.2 to 9.3 ms). A face's
-/// rim, 0 on its edges and 1 at its middle, is no longer a corner's to
-/// carry: each corner carries a rim of -1 and where across its face it is
-/// (in its stud mark's second and third numbers), and brick.frag works
-/// the rim out as the four triangles from the middle had it. The spike
-/// found 41% of the large lawn's bricks and 61% of the oak's other corner
-/// masks, and most of the rest are cubes.
-fn quads() -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Vec<f32>, Vec<u32>) {
+/// A corner mask's mesh as [`indexed`] gives it, but with each face drawn
+/// from its own corners alone, and not cut into triangles from its middle:
+/// a square face two triangles of four corners where it was four of five,
+/// a three-cornered face one triangle of three where it was three of four.
+/// The vertex shader's work goes by the corners it is given, not by the
+/// triangles they make (the Vulkan branch's spike, docs/plan/rendering.md,
+/// "What the spike found": an indexed cube of 24 corners took the large
+/// lawn's card time from 13.2 to 9.3 ms). So a cube is 24 corners where it
+/// was 30, and a ramp or a wedge 18 where it was 23. The spike found 41% of
+/// the large lawn's bricks and 61% of the oak's corner masks other than
+/// the cube.
+///
+/// A face's rim, 0 on its edges and 1 at its middle, is no longer a
+/// corner's to carry: each corner carries where across its face it is (in
+/// its stud mark's second and third numbers) and a rim below 0 that says
+/// how, and brick.frag works the rim out as the triangles from the middle
+/// had it. Every face of a corner mask has its corners at corners of the
+/// unit box, and a plane holds at most four of those, which make a
+/// rectangle; so a face is a triangle or a parallelogram, and either is
+/// the same shape on every brick, however it is stretched:
+///
+/// - a parallelogram (rim -1): its corners at 0,0, 1,0, 1,1 and 0,1 across
+///   it, and its rim 1 - the larger of |2u - 1| and |2v - 1|, which is the
+///   weight of the middle in the triangle from the middle the pixel is in;
+/// - a triangle (rim -2): its corners at 1,0, 0,1 and 0,0, which are its
+///   barycentric weights u, v and 1 - u - v, and its rim 3 times the least
+///   of them, which is the weight of its middle in the same way.
+///
+/// None where the mesh is not of such faces, or carries a mark: that shape
+/// is drawn as [`indexed`] gives it.
+fn corners(mesh: &crate::mesh::ShapeMesh) -> Option<(Vec<Vec3>, Vec<f32>, Vec<Vec3>, Vec<f32>, Vec<u32>)> {
     let (mut positions, mut rim, mut decal, mut side, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for s in 0..6 {
-        let (a, high) = (s / 2, s % 2 == 1);
-        let first = positions.len() as u32;
-        // (round the face anticlockwise seen from outside it, which the back faces culled go by: the axes after `a` turn that way seen from its high side)
-        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        for k in 0..4 {
-            let [p, q] = corners[if high { k } else { 3 - k }];
-            let mut at = [0.0f32; 3];
-            (at[a], at[(a + 1) % 3], at[(a + 2) % 3]) = (if high { 1.0 } else { 0.0 }, p, q);
-            positions.push(vec3(at[0], at[1], at[2]));
-            rim.push(-1.0);
-            decal.push(vec3(0.0, p, q));
-            side.push(s as f32);
-        }
-        triangles.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+    if mesh.decal.iter().any(|d| *d != [0.0; 3]) || mesh.positions.len() % 3 != 0 {
+        return None;
     }
-    (positions, rim, decal, side, triangles)
+    let mut t = 0;
+    while t < mesh.positions.len() {
+        // (a face's triangles come together, each its middle, then two of its corners in turn round it: see `mesh::shape_mesh`)
+        let (middle, normal) = (mesh.positions[t], mesh.normals[t]);
+        let mut ring: Vec<[f32; 3]> = Vec::new();
+        while t < mesh.positions.len() && mesh.positions[t] == middle && mesh.normals[t] == normal && mesh.rim[t] == 1.0 {
+            ring.push(mesh.positions[t + 1]);
+            t += 3;
+        }
+        let across: &[[f32; 2]] = match ring.len() {
+            3 => &[[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
+            4 if (0..3).all(|k| (ring[0][k] + ring[2][k] - ring[1][k] - ring[3][k]).abs() < 1e-5) => &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            _ => return None,
+        };
+        let first = positions.len() as u32;
+        for (p, [u, v]) in ring.iter().zip(across) {
+            positions.push(vec3(p[0], p[1], p[2]));
+            rim.push(if ring.len() == 3 { -2.0 } else { -1.0 });
+            decal.push(vec3(0.0, *u, *v));
+            side.push(side_of(*p, normal));
+        }
+        // (round the face as the triangles from its middle went, which the back faces culled go by)
+        for k in 1..ring.len() as u32 - 1 {
+            triangles.extend([first, first + k, first + k + 1]);
+        }
+    }
+    Some((positions, rim, decal, side, triangles))
+}
+
+/// A look's corners and its triangles, three corners each, as the bricks
+/// seen through are drawn (see `through`): from its faces' corners where
+/// [`corners`] can, each corner once, and nothing of rims or marks, which
+/// the bricks seen through do not draw; with the side of its box each
+/// corner's face lies in, so that the faces glass of one colour hides
+/// (`faces::seen_bits`) can be left out.
+pub fn outline(look: u16) -> (Vec<Vec3>, Vec<f32>, Vec<u32>) {
+    let mesh = crate::mesh::look_mesh(look);
+    let (positions, _, _, side, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
+    (positions, side, triangles)
 }
 
 /// The side of the unit box a corner at `p` of a face looking along
@@ -140,34 +193,30 @@ fn side_of(p: [f32; 3], normal: [f32; 3]) -> f32 {
 struct Batch {
     at: InstanceBuffer<Vec3>,
     size: InstanceBuffer<Vec3>,
-    colour: InstanceBuffer<Vec4>,
+    colour: InstanceBuffer<Vec3>,
+    /// each one's faces shown (brick.vert's `brick_bits`), apart from the rest so that new bits alone are a byte a brick
+    bits: InstanceBuffer<u8>,
+    /// each one's brick, as its number in the tile's bricks times 64 plus the sides of it inside its brick (always drawn), for new bits alone
+    from: Vec<u32>,
     /// the box round them, before the set is moved to where the form stands
     low: Vec3,
     high: Vec3,
 }
 
-/// Whether hidden faces are worked out and left out: only when the
-/// environment variable `BRICKLOFT_FACE_BITS` is `1`.
-///
-/// Measured (docs/performance.md, "Branch A, fewer triangles"), the bits
-/// took the card's time for the Blades lawn 1000 by 800 from 11.1 ms to
-/// 8.4, and its slowest 1% of frames while brushing from 143 ms to 428:
-/// they are worked out on the window's thread when a tile is given to the
-/// card, 10 to 20 ms a tile, and a touch gives it several. Until they are
-/// worked out on another thread they are off, and every face is drawn.
-pub(crate) fn face_bits() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("BRICKLOFT_FACE_BITS").is_ok_and(|v| v == "1"))
+/// A tile's bricks as last given in whole, so that new bits for the same
+/// bricks are given alone (see the module's doc).
+struct Held {
+    /// held as `given` holds it, so it is the same allocation while it is the same bricks
+    bricks: Arc<Vec<Drawn>>,
+    /// which bricks were given (their bits not none then), a bit each
+    kept: Vec<u64>,
+    /// the bits last given alone, while a brick given is drawn not at all ([`GONE`]): the tile is then given again in whole by [`Bricks::tidy`]
+    loose: Option<Vec<u8>>,
 }
 
-/// A tile's bricks as they were given, kept so that which of their faces
-/// can be seen is worked out again when a tile beside them changes: the
-/// covering faces of them all (see `faces`), and each brick's bits.
-struct Held {
-    bricks: Vec<Drawn>,
-    index: Index,
-    bits: Vec<u8>,
-}
+/// A brick's faces shown with this bit set: the brick is drawn not at all.
+/// It was given, and its bits have since come to none (see [`Held`]).
+pub const GONE: u8 = 0b1000_0000;
 
 /// Each box a tile's bricks are drawn as, with the faces of it that can
 /// be seen, for a renderer to give the card: its look, its low corner and
@@ -175,7 +224,14 @@ struct Held {
 /// `bits` are each brick's (see `faces`); a brick with none is left out.
 /// Both renderers draw what this gives (`render::vulkan` too).
 pub fn parts(bricks: &[Drawn], bits: &[u8], mut each: impl FnMut(u16, [f32; 3], [f32; 3], [u8; 3], u8)) {
-    for ((b, colour, half), &bits) in bricks.iter().zip(bits) {
+    parts_of(bricks, bits, |look, at, size, colour, shown, _| each(look, at, size, colour, shown));
+}
+
+/// [`parts`], with each part's brick as its number in `bricks` times 64,
+/// plus the sides of the part inside its brick: its bits are those sides
+/// and its brick's, whatever the brick's bits.
+fn parts_of(bricks: &[Drawn], bits: &[u8], mut each: impl FnMut(u16, [f32; 3], [f32; 3], [u8; 3], u8, u32)) {
+    for (n, ((b, colour, half), &bits)) in bricks.iter().zip(bits).enumerate() {
         // (a brick with no face to show is not drawn at all)
         if bits == 0 {
             continue;
@@ -188,15 +244,15 @@ pub fn parts(bricks: &[Drawn], bits: &[u8], mut each: impl FnMut(u16, [f32; 3], 
             // A part's side in its brick's side takes the brick's bit;
             // a side of it inside the brick is always drawn (a seam,
             // whose faces are drawn as they were: see `mesh::studded`).
-            let mut shown = 0u8;
+            let mut inside = 0u8;
             for side in 0..6 {
                 let (a, high) = (side / 2, side % 2 == 1);
                 let on_side = if high { lo[a] + part[a] > 1.0 - 1e-4 } else { lo[a] < 1e-4 };
-                if !on_side || bits >> side & 1 == 1 {
-                    shown |= 1 << side;
+                if !on_side {
+                    inside |= 1 << side;
                 }
             }
-            each(look, [0, 1, 2].map(|k| b.min[k] as f32 + off[k] + lo[k] * ext[k]), [0, 1, 2].map(|k| part[k] * ext[k]), *colour, shown);
+            each(look, [0, 1, 2].map(|k| b.min[k] as f32 + off[k] + lo[k] * ext[k]), [0, 1, 2].map(|k| part[k] * ext[k]), *colour, inside | bits & ALL_SIDES, (n as u32) << 6 | inside as u32);
         });
     }
 }
@@ -205,14 +261,22 @@ pub struct Bricks {
     context: Context,
     /// by look number: a corner mask, or a pole's, a round or an octagonal brick's look (see `brickloft_core::special::look`)
     shapes: BTreeMap<u16, Shape>,
-    held: BTreeMap<Key, Held>,
     transformation: Mat4,
     /// what each of the 256 values of a colour's red, green or blue is as light, which is what the shader works in
     linear: [f32; 256],
     /// instances, triangles and draw calls drawn since [`Bricks::take_drawn`] last asked, for `timing`
     /// (three additions a draw call, whether timing is on or not)
     drawn: std::cell::Cell<[u64; 3]>,
+    /// the camera, in the world, near which hidden faces are drawn (see `given::NEAR`)
+    eye: Vec3,
+    /// each tile's bricks as last given in whole
+    held: BTreeMap<Key, Held>,
+    /// the tiles given new bits alone in which a brick is drawn not at all (see [`Bricks::tidy`])
+    loose: BTreeSet<Key>,
 }
+
+/// The six sides' bits of a brick's visible-face bits (the seventh is `given::BURIED`).
+const ALL_SIDES: u8 = crate::faces::ALL;
 
 impl Bricks {
     pub fn new(context: &Context) -> Bricks {
@@ -221,7 +285,12 @@ impl Bricks {
         for (value, light) in linear.iter_mut().enumerate() {
             *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
         }
-        Bricks { context: context.clone(), shapes: BTreeMap::new(), held: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default() }
+        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default(), eye: vec3(f32::MAX, f32::MAX, f32::MAX), held: BTreeMap::new(), loose: BTreeSet::new() }
+    }
+
+    /// Where the camera is: a brick's hidden faces near it are drawn (see `given::NEAR`).
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.eye = eye;
     }
 
     /// Where the form stands, and how its grid is turned: every brick is moved by this.
@@ -229,87 +298,78 @@ impl Bricks {
         self.transformation = transformation;
     }
 
-    /// Give the card the bricks of the tile `key` as they now are, in
-    /// place of what it had for that tile; none takes the tile away.
-    ///
-    /// Which faces can be seen is worked out for the tile's bricks, against
-    /// its own and its neighbours' (see `faces`). A brick of a tile beside
-    /// it whose box meets the tile's, as it was or as it is, may have a face
-    /// hidden or shown by the change: those are worked out again, and their
-    /// tile given to the card again only if one changed. (A tile not yet
-    /// given its new bricks still shows its old ones, which are what the
-    /// faces were worked out against, and when it is given them its
-    /// neighbours' edges are worked out again.)
-    pub fn set_tile(&mut self, key: Key, bricks: &[Drawn]) {
-        if !face_bits() {
-            self.held.remove(&key);
-            if !bricks.is_empty() {
-                self.held.insert(key, Held { bricks: bricks.to_vec(), index: Index::default(), bits: vec![faces::ALL; bricks.len()] });
-            }
-            return self.upload(key);
-        }
-        let was = self.held.remove(&key).map(|held| (held.index.low, held.index.high));
-        let index = Index::of(bricks);
-        let now = (!bricks.is_empty()).then_some((index.low, index.high));
-        if now.is_some() {
-            let bits = {
-                let near: Vec<&Index> = std::iter::once(&index).chain(self.held.values().map(|held| &held.index).filter(|other| other.meets(index.low, index.high))).collect();
-                faces::bits(bricks, &near)
-            };
-            self.held.insert(key, Held { bricks: bricks.to_vec(), index, bits });
-        }
-        self.upload(key);
-        // (the bricks beside the tile, as it reached before and reaches now)
-        let reach: Vec<([i32; 3], [i32; 3])> = was.into_iter().chain(now).collect();
-        let beside: Vec<Key> = self.held.iter().filter(|(other, held)| **other != key && reach.iter().any(|&(low, high)| held.index.meets(low, high))).map(|(other, _)| *other).collect();
-        for other in beside {
-            let held = &self.held[&other];
-            let near: Vec<&Index> = self.held.values().map(|h| &h.index).filter(|h| h.meets(held.index.low, held.index.high)).collect();
-            let mut found = Vec::new();
-            let again: Vec<(usize, u8)> = held.bricks.iter().enumerate().filter(|(_, d)| {
-                let (lo, hi) = faces::boxed(d);
-                reach.iter().any(|&(low, high)| (0..3).all(|k| lo[k] <= high[k] && low[k] <= hi[k]))
-            }).map(|(n, d)| (n, faces::bits_of(d, &near, &mut found))).filter(|&(n, bits)| held.bits[n] != bits).collect();
-            if !again.is_empty() {
-                let held = self.held.get_mut(&other).expect("listed above");
-                for (n, bits) in again {
-                    held.bits[n] = bits;
+    /// Give the card the bricks of the tile `key` as they now are, with
+    /// each brick's visible-face bits (see `faces`, worked out on a thread
+    /// of their own by `shown`), in place of what it had for that tile;
+    /// none takes the tile away. The same bricks as last given (the same
+    /// allocation) with no brick shown that was left out are given only
+    /// their bits.
+    pub fn set_tile(&mut self, key: Key, bricks: &Arc<Vec<Drawn>>, bits: &[u8]) {
+        if let Some(held) = self.held.get_mut(&key).filter(|held| Arc::ptr_eq(&held.bricks, bricks) && bits.len() == bricks.len()) {
+            if bits.iter().enumerate().all(|(n, &b)| b == 0 || held.kept[n / 64] >> (n % 64) & 1 == 1) {
+                let mut gone = false;
+                for batch in self.shapes.values_mut().filter_map(|shape| shape.tiles.get_mut(&key)) {
+                    let shown: Vec<u8> = batch
+                        .from
+                        .iter()
+                        .map(|&from| match bits[(from >> 6) as usize] {
+                            0 => {
+                                gone = true;
+                                GONE
+                            }
+                            b => from as u8 & ALL_SIDES | b & ALL_SIDES,
+                        })
+                        .collect();
+                    batch.bits.fill(&shown);
                 }
-                self.upload(other);
+                held.loose = gone.then(|| bits.to_vec());
+                if gone {
+                    self.loose.insert(key);
+                } else {
+                    self.loose.remove(&key);
+                }
+                return;
             }
         }
-    }
-
-    /// Give the card the bricks the tile `key` holds now, with the faces
-    /// of each that can be seen; none, if it holds none.
-    fn upload(&mut self, key: Key) {
-        let (bricks, bits): (&[Drawn], &[u8]) = self.held.get(&key).map_or((&[], &[]), |held| (&held.bricks, &held.bits));
+        self.loose.remove(&key);
+        if bricks.is_empty() {
+            self.held.remove(&key);
+        } else {
+            let mut kept = vec![0u64; bricks.len().div_ceil(64)];
+            for (n, _) in bits.iter().enumerate().filter(|(_, b)| **b != 0) {
+                kept[n / 64] |= 1 << (n % 64);
+            }
+            self.held.insert(key, Held { bricks: bricks.clone(), kept, loose: None });
+        }
         // Each brick with the others of its shape. Which list a shape's
         // bricks are in is read from a table of the look numbers there can
         // be (the 256 masks, and the round and octagonal bricks' after
         // them), and not looked up in a map for every brick.
-        let mut sorted: Vec<(u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec4>)> = Vec::new();
+        type Sorted = (u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<u8>, Vec<u32>);
+        let mut sorted: Vec<Sorted> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
-        parts(bricks, bits, |look, at, size, [r, g, blue], shown| {
+        parts_of(bricks, bits, |look, at, size, [r, g, blue], shown, from| {
             let look = look as usize;
             if list_of[look] == usize::MAX {
                 list_of[look] = sorted.len();
-                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
+                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()));
             }
-            let (_, ats, sizes, colour) = &mut sorted[list_of[look]];
+            let (_, ats, sizes, colour, bits, froms) = &mut sorted[list_of[look]];
             ats.push(vec3(at[0], at[1], at[2]));
             sizes.push(vec3(size[0], size[1], size[2]));
-            // (the visible-face bits in the colour's alpha, which these solid bricks have no other use for: see shaders/brick.vert)
-            colour.push(vec4(self.linear[r as usize], self.linear[g as usize], self.linear[blue as usize], shown as f32));
+            colour.push(vec3(self.linear[r as usize], self.linear[g as usize], self.linear[blue as usize]));
+            bits.push(shown);
+            froms.push(from);
         });
         // (a shape the tile had bricks of and has none of now)
         for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {
             shape.tiles.remove(&key);
         }
-        for (look, at, size, colour) in sorted {
+        for (look, at, size, colour, bits, from) in sorted {
             let context = &self.context;
             let shape = self.shapes.entry(look).or_insert_with(|| {
-                let (positions, rim, decal, side, triangles) = if look == brickloft_core::shapes::CUBE as u16 { quads() } else { indexed(&crate::mesh::look_mesh(look)) };
+                let mesh = crate::mesh::look_mesh(look);
+                let (positions, rim, decal, side, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
                 Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &rim), decal: VertexBuffer::new_with_data(context, &decal), side: VertexBuffer::new_with_data(context, &side), triangles: ElementBuffer::new_with_data(context, &triangles), tiles: BTreeMap::new() }
             });
             let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));
@@ -320,14 +380,27 @@ impl Bricks {
                     batch.at.fill(&at);
                     batch.size.fill(&size);
                     batch.colour.fill(&colour);
-                    (batch.low, batch.high) = (low, high);
+                    batch.bits.fill(&bits);
+                    (batch.from, batch.low, batch.high) = (from, low, high);
                 }
                 None => {
-                    shape.tiles.insert(key, Batch { at: InstanceBuffer::new_with_data(context, &at), size: InstanceBuffer::new_with_data(context, &size), colour: InstanceBuffer::new_with_data(context, &colour), low, high });
+                    shape.tiles.insert(key, Batch { at: InstanceBuffer::new_with_data(context, &at), size: InstanceBuffer::new_with_data(context, &size), colour: InstanceBuffer::new_with_data(context, &colour), bits: InstanceBuffer::new_with_data(context, &bits), from, low, high });
                 }
             }
         }
         self.shapes.retain(|_, shape| !shape.tiles.is_empty());
+    }
+
+    /// Give one tile again in whole whose bricks drawn not at all ([`GONE`])
+    /// are still given, so that they are left out: called when nothing
+    /// waits to be given, so that it costs a touch nothing. Whether there
+    /// was one.
+    pub fn tidy(&mut self) -> bool {
+        let Some(key) = self.loose.pop_first() else { return false };
+        let Some((bricks, bits)) = self.held.get_mut(&key).and_then(|held| Some((held.bricks.clone(), held.loose.take()?))) else { return true };
+        self.held.remove(&key);
+        self.set_tile(key, &bricks, &bits);
+        true
     }
 
     /// How many bricks the card has.
@@ -359,6 +432,9 @@ impl Geometry for Bricks {
     fn draw(&self, viewer: &dyn Viewer, program: &Program, render_states: RenderStates) {
         program.use_uniform("viewProjection", viewer.projection() * viewer.view());
         program.use_uniform("modelMatrix", self.transformation);
+        // (the camera on the lattice, the same in every pass: the shadows' too, where faces inside a solid change nothing, the solid's surface being nearer the sun)
+        let eye = self.transformation.invert().unwrap_or(Mat4::identity()) * self.eye.extend(1.0);
+        program.use_uniform("nearEye", vec4(eye.x / eye.w, eye.y / eye.w, eye.z / eye.w, crate::given::NEAR));
         // Only the tiles the camera can see. three-d leaves out a whole
         // object outside the view (`RenderTarget::render`), but the form
         // being edited is one object as large as all its tiles, so a lawn
@@ -383,8 +459,11 @@ impl Geometry for Bricks {
                 }
                 program.use_instance_attribute("brick_at", &batch.at);
                 program.use_instance_attribute("brick_size", &batch.size);
-                // (every pass: the colour's alpha says which faces to leave out, in the shadows' and a click's as well)
-                program.use_instance_attribute("brick_colour", &batch.colour);
+                // (every pass: the bits say which faces to leave out, in the shadows' and a click's as well)
+                program.use_instance_attribute("brick_bits", &batch.bits);
+                if program.requires_attribute("brick_colour") {
+                    program.use_instance_attribute("brick_colour", &batch.colour);
+                }
                 program.draw_elements_instanced(render_states, viewer.viewport(), &shape.triangles, batch.at.instance_count());
                 let ([instances, triangles, calls], n) = (self.drawn.get(), batch.at.instance_count() as u64);
                 self.drawn.set([instances + n, triangles + n * (shape.triangles.count() / 3) as u64, calls + 1]);
@@ -419,5 +498,37 @@ impl Geometry for Bricks {
         if let Err(e) = render_with_effect(&self.context, viewer, self, material, lights, color_texture, depth_texture) {
             panic!("{}", e.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every corner mask is drawn from its faces' own corners, in fewer
+    /// corners than from their middles, over the same surface, each
+    /// triangle facing the way its face does (which the back faces culled
+    /// go by).
+    #[test]
+    fn every_corner_mask_is_drawn_from_its_corners() {
+        let area = |p: &[Vec3], t: [u32; 3]| (p[t[1] as usize] - p[t[0] as usize]).cross(p[t[2] as usize] - p[t[0] as usize]);
+        let mut shapes = 0;
+        for mask in (0..=255u8).filter(|&m| brickloft_core::shapes::shape_info(m).is_some()) {
+            let mesh = crate::mesh::shape_mesh(mask);
+            let (fan, _, _, _, fan_triangles) = indexed(&mesh);
+            let (positions, rim, _, _, triangles) = corners(&mesh).unwrap_or_else(|| panic!("mask {mask:#04x} is not drawn from its corners"));
+            assert!(positions.len() < fan.len(), "mask {mask:#04x}: {} corners, from the middles {}", positions.len(), fan.len());
+            assert!(rim.iter().all(|r| *r < -0.5));
+            let sum = |p: &[Vec3], t: &[u32]| t.chunks(3).map(|t| area(p, [t[0], t[1], t[2]]).magnitude()).sum::<f32>();
+            assert!((sum(&positions, &triangles) - sum(&fan, &fan_triangles)).abs() < 1e-4, "mask {mask:#04x}: another surface");
+            // (each new triangle faces as the triangles of the fan in the same plane do)
+            for t in triangles.chunks(3) {
+                let n = area(&positions, [t[0], t[1], t[2]]).normalize();
+                let along = fan_triangles.chunks(3).map(|f| area(&fan, [f[0], f[1], f[2]]).normalize()).any(|m| m.dot(n) > 0.999);
+                assert!(along, "mask {mask:#04x}: a triangle faces the other way");
+            }
+            shapes += 1;
+        }
+        assert!(shapes > 20, "{shapes}");
     }
 }

@@ -14,12 +14,17 @@
 uniform mat4 viewProjection;
 // where the form stands, and how its grid is turned
 uniform mat4 modelMatrix;
+// the camera on the form's lattice (xyz), and how near it in cells a
+// brick's hidden faces are drawn (w; see given.rs, NEAR). Not named eye:
+// three-d's fragment shaders have a uniform of that name, of another type.
+uniform vec4 nearEye;
 
 // a corner of the shape, each coordinate from 0 to 1 across its box
 in vec3 position;
 // how near the rim of its face the corner is: 0 on it, 1 at the middle; or
-// -1 for a corner of a face drawn from its four corners alone, whose rim
-// brick.frag works out from where across the face it is (in decal.y, z)
+// for a corner of a face drawn from its own corners alone, whose rim
+// brick.frag works out from where across the face it is (in decal.y, z),
+// -1 for a parallelogram and -2 for a triangle (see bricks.rs, `corners`)
 in float rim;
 // the stud mark of its face: which (0 none, 1 top, 2 underside) and where
 // across the end, in studs; or for a studded brick (30 + k its top, 40 + k
@@ -31,12 +36,15 @@ in vec3 decal;
 // visible-face bits are (0 the low end of x, 1 its high end, then y, then
 // z), or 6 for a face in none (a slope, a curve)
 in float side;
-// the brick: its lowest corner, its size, and its colour (linear), with in
-// place of its alpha which of its box's six sides can be seen, a bit each
-// (see faces.rs, and docs/plan/rendering.md, "Visible-face bits")
+// the brick: its lowest corner, its size, and its colour (linear); and
+// which of its box's six sides can be seen, a bit each (see faces.rs, and
+// docs/plan/rendering.md, "Visible-face bits"), with bit 7 set for a brick
+// drawn not at all (bricks.rs, GONE), in a buffer of their own so that new
+// bits are given alone
 in vec3 brick_at;
 in vec3 brick_size;
-in vec4 brick_colour;
+in vec3 brick_colour;
+in uint brick_bits;
 
 out vec3 pos;
 out vec2 uvs;
@@ -53,8 +61,12 @@ void main()
     // bricks.rs, `indexed`), so a corner of a hidden face is never one of
     // a face that shows. (Leaving a brick's hidden faces out of what is
     // drawn instead would need a mesh for each set of faces, 64 a shape.)
+    // Within eye.w of the camera every face is drawn, so that from inside
+    // a solid the bricks round the camera are seen (see given.rs, NEAR).
     int s = int(side + 0.5);
-    if (s < 6 && ((int(brick_colour.a + 0.5) >> s) & 1) == 0) {
+    vec3 gap = max(max(brick_at - nearEye.xyz, nearEye.xyz - (brick_at + brick_size)), vec3(0.0));
+    bool near = dot(gap, gap) <= nearEye.w * nearEye.w;
+    if ((brick_bits & 128u) != 0u || (s < 6 && !near && ((brick_bits >> uint(s)) & 1u) == 0u)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }
     pos = world.xyz / world.w;
@@ -78,11 +90,12 @@ void main()
         uvs = vec2(rim + 10.0 * mark, decal.y * studs[(k + 1) % 3]);
         col = vec4(brick_colour.rgb, decal.z * studs[(k + 2) % 3] / 255.0);
     }
-    // A cube's face, drawn from its four corners (see bricks.rs, `quads`):
-    // its rim below 0, and where across the face the corner is in place of
-    // a stud mark, which brick.frag makes the rim of.
+    // A face drawn from its own corners (see bricks.rs, `corners`): its
+    // rim below 0, and where across the face the corner is in place of a
+    // stud mark, which brick.frag makes the rim of. A parallelogram's first
+    // place goes out from -1 down to -2, a triangle's from -3 down to -4.
     if (rim < -0.5) {
-        uvs = vec2(-1.0 - decal.y, decal.z);
+        uvs = vec2((rim < -1.5 ? -3.0 : -1.0) - decal.y, decal.z);
         col = vec4(brick_colour.rgb, 0.0);
     }
     instance_id = gl_InstanceID;

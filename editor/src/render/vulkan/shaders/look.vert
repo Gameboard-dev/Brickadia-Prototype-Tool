@@ -51,5 +51,5 @@ void main()
         markAt = decal.yz;
     }
     uint f = uint(face + 0.5);
-    gl_Position = f < 6u && (b.faces & (1u << f)) == 0u ? vec4(2.0, 2.0, 2.0, 1.0) : frame.viewProjection * world;
+    gl_Position = f < 6u && (b.faces & (1u << f)) == 0u && !nearEye(b.at, b.size) ? vec4(2.0, 2.0, 2.0, 1.0) : frame.viewProjection * world;
 }

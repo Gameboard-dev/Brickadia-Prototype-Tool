@@ -15,6 +15,7 @@ pub mod faces;
 pub mod floor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gif;
+pub mod given;
 pub mod icon;
 pub mod import;
 pub mod jobs;
@@ -36,10 +37,12 @@ pub mod render;
 pub mod ruler;
 pub mod send;
 pub mod settings;
+pub mod shown;
 pub mod state;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window;
+pub mod through;
 pub mod tiles;
 pub mod timing;
 
@@ -138,10 +141,9 @@ pub(crate) fn now_ms() -> f64 {
 
 use paint::UNPAINTED;
 
-/// How long a frame gives tiles of the form being edited to the card, in
-/// ms, past the first tile (see where `own_waiting` is emptied): a sixth of
-/// a frame at 60 a second, about 130,000 bricks at the 45 ns a brick it
-/// was measured at.
+/// How long a frame gives tiles to the card, in ms, past the first group
+/// of them (see where `visible` is emptied): a sixth of a frame at 60 a
+/// second, about 130,000 bricks at the 45 ns a brick it was measured at.
 const OWN_FILL_MS: f64 = 6.0;
 
 /// Where a part of a brick is drawn: the brick's matrix `at` (its unit
@@ -206,8 +208,10 @@ pub fn run_form(launch: launch::Launch) {
     // arrival of a large union's join 37 to 47 ms (docs/performance.md).
     // Here, the tiles each was last given (see `tiles`).
     let mut rest_tiles: Vec<tiles::Tiles> = Vec::new();
-    // each other form's water and its bricks seen through by their alpha, as last made (see `stale_rest`)
-    let (mut rest_wet, mut rest_clear): (Vec<Vec<render::Seen>>, Vec<Vec<render::Seen>>) = (Vec::new(), Vec::new());
+    // each other form's water and its bricks seen through by their alpha, as last made (see `stale_rest`),
+    // with each one's box and key for the faces glass of its colour hides (see `faces::seen_bits`)
+    type SeenKept = (Vec<render::Seen>, Vec<(faces::Boxed, u64)>);
+    let (mut rest_wet, mut rest_clear): (Vec<SeenKept>, Vec<SeenKept>) = (Vec::new(), Vec::new());
     let mut own_tiles = tiles::Tiles::default();
     // The form being edited as built, kept by tile, and coloured a tile
     // at a time where its colours go by each brick alone (see
@@ -217,9 +221,11 @@ pub fn run_form(launch: launch::Launch) {
     let mut own_parts = tiles::Parts::default();
     let mut own_painted_by: Option<state::Painter> = None;
     let mut own_through: std::collections::BTreeMap<tiles::Key, Vec<(brickloft_core::shapes::CellBrick, Option<paint::Rgba>)>> = std::collections::BTreeMap::new();
-    // The tiles coloured and not yet given to the card, which are given a
-    // few milliseconds' worth a frame (see where they are given).
-    let mut own_waiting: std::collections::BTreeMap<tiles::Key, Vec<tiles::Drawn>> = std::collections::BTreeMap::new();
+    // Every set's tiles go to the card through this, which works out the
+    // faces of their bricks that can be seen on a thread of its own and
+    // hands each tile back with them, to be given to the card a few
+    // milliseconds' worth a frame (see `shown`, and where they are given).
+    let mut visible = shown::Shown::new();
     // what each set was last made from
     let mut shown_from: [Option<Vec<state::DrawnFrom>>; 2] = [None, None];
     // The bricks of a form that is taken away from others (`State::ghosts`):
@@ -767,11 +773,11 @@ pub fn run_form(launch: launch::Launch) {
                 for (b, place) in &outlined {
                     let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, *place) * larger;
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
-                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [90, 200, 255, 110], form: 0 });
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [90, 200, 255, 110], form: 0, bits: faces::ALL });
                     });
                 }
                 if let Some((cell, at, _, room)) = carried {
-                    sorted.push(render::Seen { look: brickloft_core::special::look(&cell), at: at * larger, colour: if room { [255, 255, 255, 70] } else { [235, 70, 60, 150] }, form: 0 });
+                    sorted.push(render::Seen { look: brickloft_core::special::look(&cell), at: at * larger, colour: if room { [255, 255, 255, 70] } else { [235, 70, 60, 150] }, form: 0, bits: faces::ALL });
                 }
                 for (b, form, place) in &ghosts {
                     let at = match grids.get(*form).copied().flatten() {
@@ -780,7 +786,7 @@ pub fn run_form(launch: launch::Launch) {
                     };
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
                         // red, as what is taken away; fainter for a form that is not the one being edited
-                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [235, 90, 70, if *form == 0 { 90 } else { 45 }], form: *form });
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [235, 90, 70, if *form == 0 { 90 } else { 45 }], form: *form, bits: faces::ALL });
                     });
                 }
                 renderer.set_seen(render::Layer::Ghosts, &sorted);
@@ -815,14 +821,22 @@ pub fn run_form(launch: launch::Launch) {
                     shown_from[set] = Some(now);
                     // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
-                    let (mut wet, mut clear): (Vec<render::Seen>, Vec<render::Seen>) = (Vec::new(), Vec::new());
+                    let (mut wet, mut clear): (SeenKept, SeenKept) = Default::default();
                     // (each other form's solid bricks, as its set is given them: see `rest_bricks`)
                     let mut rest_drawn: Vec<Vec<tiles::Drawn>> = vec![Vec::new(); if own { 0 } else { state.others.len() }];
                     // (and its water and bricks seen through, kept for it until it changes; those of the forms made again cleared)
+                    // (whether any of those was or is seen through: a plant arriving among a lawn's 770 has none, and the
+                    // layers it would give the card again, and the faces hidden in them, are as they were; see below)
+                    let mut seen_changed = false;
                     if !own {
                         for kept in [&mut rest_wet, &mut rest_clear] {
-                            kept.resize_with(state.others.len(), Vec::new);
-                            kept.iter_mut().zip(&stale_rest).filter(|(_, stale)| **stale).for_each(|(seen, _)| seen.clear());
+                            seen_changed |= kept.iter().skip(state.others.len()).any(|seen| !seen.0.is_empty());
+                            kept.resize_with(state.others.len(), Default::default);
+                            for (seen, _) in kept.iter_mut().zip(&stale_rest).filter(|(_, stale)| **stale) {
+                                seen_changed |= !seen.0.is_empty();
+                                seen.0.clear();
+                                seen.1.clear();
+                            }
                         }
                     }
                     // The form being edited, coloured a tile at a time: the
@@ -831,7 +845,7 @@ pub fn run_form(launch: launch::Launch) {
                     if let Some(painter) = painter.as_ref().filter(|_| own) {
                         // (from the other way, what it gave the card is taken back)
                         for key in own_tiles.keys() {
-                            renderer.set_tile(0, *key, &[]);
+                            visible.tile(0, *key, Vec::new());
                         }
                         own_tiles = tiles::Tiles::default();
                         let fresh = own_painted_by.as_ref() != Some(painter);
@@ -839,9 +853,8 @@ pub fn run_form(launch: launch::Launch) {
                         own_painted_by = Some(painter.clone());
                         lap!(Take);
                         for key in &changed.gone {
-                            renderer.set_tile(0, *key, &[]);
+                            visible.tile(0, *key, Vec::new());
                             own_through.remove(key);
-                            own_waiting.remove(key);
                         }
                         for key in &changed.now {
                             let (mut drawn, mut through) = (Vec::with_capacity(own_parts.of(key).len()), Vec::new());
@@ -854,7 +867,7 @@ pub fn run_form(launch: launch::Launch) {
                                     }
                                 });
                             }
-                            own_waiting.insert(*key, drawn);
+                            visible.tile(0, *key, drawn);
                             if through.is_empty() {
                                 own_through.remove(key);
                             } else {
@@ -862,14 +875,12 @@ pub fn run_form(launch: launch::Launch) {
                             }
                         }
                         lap!(Painted);
-                        filled |= own_waiting.is_empty() && !changed.gone.is_empty();
                     } else if own {
                         for key in own_parts.keys() {
-                            renderer.set_tile(0, *key, &[]);
+                            visible.tile(0, *key, Vec::new());
                         }
                         (own_parts, own_painted_by) = (tiles::Parts::default(), None);
                         own_through.clear();
-                        own_waiting.clear();
                     }
                     // (the bricks seen through of a form coloured a tile at a time are those its tiles keep)
                     let kept_through = own_through.values().flatten().filter(|_| own && painter.is_some()).map(|(b, colour)| (*b, *colour, 0, state.place));
@@ -901,37 +912,59 @@ pub fn run_form(launch: launch::Launch) {
                         };
                         // (in each box it is drawn as: one for most bricks, a composed plate's parts for one of those)
                         let Some([r, g, blue, how_solid]) = water else { continue };
+                        // (its box in half cells, and what covers it: bricks of its colour and alpha, on its form's grid where that is turned; see `faces::seen_bits`)
+                        let low = [0, 1, 2].map(|k| 2 * b.min[k] + place[k]);
+                        let boxed = ((low, [0, 1, 2].map(|k| low[k] + 2 * b.ext[k]), faces::fills(b)), u32::from_le_bytes([r, g, blue, how_solid]) as u64 | (grids.get(*form).copied().flatten().filter(|_| !own).map_or(0, |_| *form as u64 + 1) << 32));
+                        let is_clear = colour.is_some_and(|c| c[3] < paint::OPAQUE);
+                        // (a piece drawn in parts, a composed plate, is shown whole: `fills` takes it for cover nowhere)
+                        let key = if b.special.is_none() { boxed.1 } else { faces::ALONE };
                         let (wet, clear) = if own { (&mut wet, &mut clear) } else { (&mut rest_wet[*form - 1], &mut rest_clear[*form - 1]) };
+                        seen_changed = true;
                         brickloft_core::special::each_drawn(b, |look, lo, size| {
-                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut *clear } else { &mut *wet };
-                            into.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form });
+                            let into = if is_clear { &mut *clear } else { &mut *wet };
+                            into.0.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form, bits: faces::ALL });
+                            into.1.push((boxed.0, key));
                         });
                     }
-                    lap!(Sets);
-                    if !own {
-                        (wet, clear) = (rest_wet.concat(), rest_clear.concat());
+                    // (the other forms' layers whole, from what each kept, when any of them changed)
+                    if !own && seen_changed {
+                        let whole = |kept: &[SeenKept]| (kept.iter().flat_map(|k| k.0.iter().copied()).collect(), kept.iter().flat_map(|k| k.1.iter().copied()).collect());
+                        (wet, clear) = (whole(&rest_wet), whole(&rest_clear));
                     }
-                    renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet);
-                    renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear);
+                    // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`; over the whole layer, since
+                    // glass of one form hides the face it shares with another's)
+                    if own || seen_changed {
+                        for layer in [&mut wet, &mut clear] {
+                            for (brick, bits) in layer.0.iter_mut().zip(faces::seen_bits(&layer.1)) {
+                                brick.bits = bits;
+                            }
+                        }
+                        renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet.0);
+                        renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear.0);
+                    }
+                    lap!(Sets);
                     if !own {
                         // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
                         rest_tiles.truncate(rest_drawn.len());
                         rest_tiles.resize_with(rest_drawn.len(), tiles::Tiles::default);
                         renderer.sets(rest_drawn.len());
+                        visible.sets(rest_drawn.len());
                         for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
                             // (a form whose bricks are as they were keeps its tiles: none of its bricks were asked for)
                             if stale_rest[n] {
                                 let changed = tiles.take(drawn.into_iter());
                                 for key in &changed.gone {
-                                    renderer.set_tile(n + 1, *key, &[]);
+                                    visible.tile(n + 1, *key, Vec::new());
                                 }
                                 for key in &changed.now {
-                                    renderer.set_tile(n + 1, *key, tiles.of(key));
+                                    visible.tile(n + 1, *key, tiles.of(key).to_vec());
                                 }
                             }
                             let place = state.others[n].place;
                             let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
-                            renderer.set_grid(n + 1, grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands));
+                            let grid = grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands);
+                            renderer.set_grid(n + 1, grid);
+                            visible.grid(n + 1, grid);
                         }
                         lap!(FillRest);
                         continue;
@@ -946,39 +979,57 @@ pub fn run_form(launch: launch::Launch) {
                     let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue], [0, 1, 2].map(|k| place[k] - state.place[k] == 1)) }));
                     lap!(Take);
                     for key in &changed.gone {
-                        renderer.set_tile(0, *key, &[]);
+                        visible.tile(0, *key, Vec::new());
                     }
                     for key in &changed.now {
-                        renderer.set_tile(0, *key, own_tiles.of(key));
+                        visible.tile(0, *key, own_tiles.of(key).to_vec());
                     }
                     lap!(FillOwn);
-                    filled |= !changed.now.is_empty() || !changed.gone.is_empty();
                 }
             }
             // (the edited form's water and its bricks seen through by their alpha with it)
             renderer.set_grid(0, own_way);
+            visible.grid(0, own_way);
             shadow_due = true;
         }
-        // The edited form's tiles coloured above, given to the card a few
-        // milliseconds' worth a frame. A touch that changes most tiles of
-        // a large lawn (one that digs it past its Max depth grows the slope
-        // all round it) gave the card every brick in one frame: 58 ms for
-        // the Blades lawn 600 by 480 and 120 for the one 1000 by 800. Given
-        // a part a frame, the old bricks of the tiles not yet given show
-        // for those few frames beside the new.
-        if !own_waiting.is_empty() {
+        // The tiles handed over above, or in a frame before, that have come
+        // back with their visible-face bits (see `shown`), given to the card
+        // a few milliseconds' worth a frame, a whole group at a time. A
+        // touch that changes most tiles of a large lawn (one that digs it
+        // past its Max depth grows the slope all round it) gave the card
+        // every brick in one frame: 58 ms for the Blades lawn 600 by 480 and
+        // 120 for the one 1000 by 800. Given a part a frame, the old bricks
+        // of the tiles not yet given show for those few frames beside the new.
+        let mut own_given = false;
+        let from = now_ms();
+        while let Some(group) = visible.next() {
+            // (a group all of whose tiles were of a set since taken away)
+            if group.is_empty() {
+                continue;
+            }
             lap!(Other);
-            let from = now_ms();
-            while let Some((key, drawn)) = own_waiting.pop_first() {
-                renderer.set_tile(0, key, &drawn);
-                if now_ms() - from > OWN_FILL_MS {
-                    break;
-                }
+            for ready in &group {
+                renderer.set_tile_shown(ready.set, ready.key, &ready.bricks, &ready.bits);
+                own_given |= ready.set == 0;
             }
             lap!(FillOwn);
-            filled |= own_waiting.is_empty();
+            shadow_due = true;
+            if now_ms() - from > OWN_FILL_MS {
+                break;
+            }
+        }
+        // (a touch is drawn once every tile it changed has been given)
+        filled |= own_given && visible.all_given();
+        // (and when nothing waits, a tile given new bits alone in which a brick is drawn not at all is given again without it: see `bricks`)
+        if !own_given && !state.busy && visible.idle() {
+            renderer.tidy();
+        }
+        // (the bricks with no face to show near the camera, whose faces are drawn there: see `given::NEAR`)
+        for ready in visible.near(camera.position()) {
+            renderer.set_tile_shown(ready.set, ready.key, &ready.bricks, &ready.bits);
             shadow_due = true;
         }
+
         // The shadow map is redrawn only when the bricks have changed, not
         // every frame: turning the camera does not move a shadow. And
         // while something is being dragged, no more than thirty times a
@@ -1116,7 +1167,7 @@ pub fn run_form(launch: launch::Launch) {
             server.building = state.owed();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty()) {
+        if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty() && visible.idle()) {
             server.give_picture(false, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1160,7 +1211,7 @@ pub fn run_form(launch: launch::Launch) {
         // and to Claude, if it has asked to see the window: once the camera
         // has got to where it was sent, not from somewhere on the way
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(true) && state.flight.is_empty()) {
+        if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(true) && state.flight.is_empty() && visible.idle()) {
             server.give_picture(true, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());
         }
         #[cfg(not(target_arch = "wasm32"))]
