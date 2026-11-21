@@ -48,7 +48,7 @@ enum Ask {
 }
 
 /// What the thread hands back: how many asks it took, and the group of
-/// tiles they changed.
+/// tiles they changed, each once.
 struct Answer {
     asks: u64,
     tiles: Vec<Ready>,
@@ -87,38 +87,83 @@ impl Kept {
         Kept { sets: Vec::new(), on: on() }
     }
 
-    /// Take the tile `key` of `set` as it now is, and put into `out` it and
-    /// each tile beside it whose bricks' bits the change altered.
+    /// Take the changes asked for, and put into `out` each tile changed and
+    /// each tile beside them whose bricks' bits the changes altered, each
+    /// once, with its bits as they are after them all.
     ///
-    /// Which faces can be seen is worked out for the tile's bricks, against
-    /// its own and its neighbours'. A brick of a tile beside it whose box
-    /// meets the tile's, as it was or as it is, may have a face hidden or
-    /// shown by the change: those are worked out again.
-    fn tile(&mut self, set: usize, key: Key, epoch: u64, bricks: Vec<Drawn>, out: &mut Vec<Ready>) {
+    /// Only the last change of a tile counts: a touch of the brush that
+    /// is dragged builds the lawn again at each frame of the drag, and the
+    /// tiles of the builds before the last are not worked out at all. And
+    /// the tiles beside are worked out once for all the changes, not once
+    /// for each: worked out a change at a time, a touch of the lawn 300 by
+    /// 240 took 264 ms from the touch to its bricks drawn, where it took 47
+    /// with no bits.
+    fn take(&mut self, asks: Vec<Ask>, out: &mut Vec<Ready>) {
+        let mut last: BTreeMap<(usize, Key), (u64, Vec<Drawn>)> = BTreeMap::new();
+        for ask in asks {
+            match ask {
+                Ask::Tile { set, key, epoch, bricks } => {
+                    last.insert((set, key), (epoch, bricks));
+                }
+                // (a set taken away takes the changes asked for it before with it)
+                Ask::Sets(count) => {
+                    last.retain(|(set, _), _| *set < count);
+                    self.sets.truncate(count);
+                }
+            }
+        }
+        let mut by_set: BTreeMap<usize, Vec<(Key, u64, Vec<Drawn>)>> = BTreeMap::new();
+        for ((set, key), (epoch, bricks)) in last {
+            by_set.entry(set).or_default().push((key, epoch, bricks));
+        }
+        for (set, changes) in by_set {
+            self.change(set, changes, out);
+        }
+    }
+
+    /// [`Kept::take`] for the changes to one set.
+    ///
+    /// Which faces can be seen is worked out for each changed tile's
+    /// bricks, against its own and its neighbours' as they are after every
+    /// change. A brick of a tile beside them whose box meets a changed
+    /// tile's, as it was or as it is, may have a face hidden or shown by
+    /// the change: those are worked out again.
+    fn change(&mut self, set: usize, changes: Vec<(Key, u64, Vec<Drawn>)>, out: &mut Vec<Ready>) {
         if self.sets.len() <= set {
             self.sets.resize_with(set + 1, BTreeMap::new);
         }
-        let (held, bricks) = (&mut self.sets[set], Arc::new(bricks));
-        if !self.on {
-            out.push(Ready { set, key, bits: vec![faces::ALL; bricks.len()], bricks, epoch });
-            return;
+        let held = &mut self.sets[set];
+        // (the set's tiles beside the changes are as the latest of them asked: they share one number, see `Shown::sets`)
+        let epoch = changes.iter().map(|c| c.1).max().unwrap_or(0);
+        let (mut reach, mut changed) = (Vec::new(), Vec::new());
+        for (key, epoch, bricks) in changes {
+            let bricks = Arc::new(bricks);
+            if !self.on {
+                out.push(Ready { set, key, bits: vec![faces::ALL; bricks.len()], bricks, epoch });
+                continue;
+            }
+            if let Some(was) = held.remove(&key) {
+                reach.push((was.index.low, was.index.high));
+            }
+            if bricks.is_empty() {
+                out.push(Ready { set, key, bricks, bits: Vec::new(), epoch });
+                continue;
+            }
+            let index = Index::of(&bricks);
+            reach.push((index.low, index.high));
+            held.insert(key, Held { bricks, index, bits: Vec::new() });
+            changed.push((key, epoch));
         }
-        let was = held.remove(&key).map(|held| (held.index.low, held.index.high));
-        let index = Index::of(&bricks);
-        let now = (!bricks.is_empty()).then_some((index.low, index.high));
-        let bits = if now.is_some() {
-            let near: Vec<&Index> = std::iter::once(&index).chain(held.values().map(|held| &held.index).filter(|other| other.meets(index.low, index.high))).collect();
-            faces::bits(&bricks, &near)
-        } else {
-            Vec::new()
-        };
-        out.push(Ready { set, key, bricks: bricks.clone(), bits: bits.clone(), epoch });
-        if now.is_some() {
-            held.insert(key, Held { bricks, index, bits });
+        for (key, epoch) in &changed {
+            let h = &held[key];
+            let near: Vec<&Index> = held.values().map(|other| &other.index).filter(|other| other.meets(h.index.low, h.index.high)).collect();
+            let bits = faces::bits(&h.bricks, &near);
+            let h = held.get_mut(key).expect("put in above");
+            h.bits = bits;
+            out.push(Ready { set, key: *key, bricks: h.bricks.clone(), bits: h.bits.clone(), epoch: *epoch });
         }
-        // (the bricks beside the tile, as it reached before and reaches now)
-        let reach: Vec<([i32; 3], [i32; 3])> = was.into_iter().chain(now).collect();
-        let beside: Vec<Key> = held.iter().filter(|(other, h)| **other != key && reach.iter().any(|&(low, high)| h.index.meets(low, high))).map(|(other, _)| *other).collect();
+        // (the bricks beside the changed tiles, as they reached before and reach now)
+        let beside: Vec<Key> = held.iter().filter(|(other, h)| !changed.iter().any(|(key, _)| key == *other) && reach.iter().any(|&(low, high)| h.index.meets(low, high))).map(|(other, _)| *other).collect();
         for other in beside {
             let h = &held[&other];
             let near: Vec<&Index> = held.values().map(|h| &h.index).filter(|i| i.meets(h.index.low, h.index.high)).collect();
@@ -143,24 +188,6 @@ impl Kept {
             }
         }
     }
-
-    fn take(&mut self, ask: Ask, out: &mut Vec<Ready>) {
-        match ask {
-            Ask::Tile { set, key, epoch, bricks } => self.tile(set, key, epoch, bricks, out),
-            Ask::Sets(count) => self.sets.truncate(count),
-        }
-    }
-}
-
-/// Each tile in a group once, as the last change in it left the tile: a
-/// tile changed and then its neighbour's bits changed again by the next
-/// tile is given to the card once, not twice.
-fn once_each(tiles: Vec<Ready>) -> Vec<Ready> {
-    let mut last: BTreeMap<(usize, Key), Ready> = BTreeMap::new();
-    for ready in tiles {
-        last.insert((ready.set, ready.key), ready);
-    }
-    last.into_values().collect()
 }
 
 /// Where the work is done: on a thread of its own, or here.
@@ -201,19 +228,20 @@ impl Shown {
                 let mut kept = Kept::new();
                 // (each wait takes every ask that has come since, up to a group's worth of bricks: see `GROUP`)
                 while let Ok(first) = taken.recv() {
-                    let (mut asks, mut bricks, mut tiles) = (0u64, 0usize, Vec::new());
+                    let (mut asks, mut bricks) = (Vec::new(), 0usize);
                     let mut next = Some(first);
                     while let Some(ask) = next.take() {
-                        asks += 1;
                         if let Ask::Tile { bricks: b, .. } = &ask {
                             bricks += b.len();
                         }
-                        kept.take(ask, &mut tiles);
+                        asks.push(ask);
                         if bricks < GROUP {
                             next = taken.try_recv().ok();
                         }
                     }
-                    if give.send(Answer { asks, tiles: once_each(tiles) }).is_err() {
+                    let (count, mut tiles) = (asks.len() as u64, Vec::new());
+                    kept.take(asks, &mut tiles);
+                    if give.send(Answer { asks: count, tiles }).is_err() {
                         return;
                     }
                 }
@@ -268,7 +296,7 @@ impl Shown {
         };
         if let Work::Here { kept, answers } = &mut self.work {
             let mut tiles = Vec::new();
-            kept.take(ask, &mut tiles);
+            kept.take(vec![ask], &mut tiles);
             answers.push_back(Answer { asks: 1, tiles });
         }
     }
