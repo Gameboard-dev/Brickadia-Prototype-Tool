@@ -595,6 +595,29 @@ The spike beats the vertex path by a clear margin, so integration goes
 ahead (milestones 3 and 4), with mesh shaders for every corner-mask look
 and not only the whole box.
 
+#### Integration, so far (2026-11-21)
+
+The frame loop draws through `render::Renderer` with plain data
+(`editor/src/render/mod.rs`), and today's three-d drawing is
+`render/gl.rs`, unchanged: its pictures match the code before to the
+pixel. The window's events reach the frame loop as the editor's own
+`Frame` (`render/input.rs`, from three-d's generator) and the panel is
+laid out apart from its painting (`render/panel.rs`), so neither needs an
+OpenGL context.
+
+The Vulkan renderer (`render/vulkan/`) draws off the screen only, so far:
+the solid bricks by mesh shader (whole boxes and the other corner masks)
+or from their look's mesh, lit as three-d lights them; the floor; the
+dots, rings and arrows; the carried brick; a click's pick into a target
+one pixel large; the panel and the recording mark by a pass of its own;
+the pixels read back; the card's time by timestamps. Not yet: a window's
+swapchain, the shadow map, the stud marks and decals, the bricks seen
+through, the visible-face bits. Until then `VULKAN_READY` is false, and
+the Vulkan renderer is used only with `--renderer vulkan` and
+`BRICKLOFT_VULKAN_UNFINISHED=1`, in a hidden editor. The hidden-editor
+tests run on it with `BRICKLOFT_TEST_RENDERER=vulkan` (and the same
+variable).
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the
