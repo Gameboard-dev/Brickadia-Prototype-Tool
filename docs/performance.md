@@ -2114,9 +2114,53 @@ each against it built alone, on every core and on one.
 
 Calling `build_owed` took at most 1 to 13 ms and 0.2 ms at the slowest 1%
 of calls: it takes what has arrived and starts nothing heavy. What a frame
-does with the plants that arrived (colouring and handing every other
-form's bricks to the card again) is the drawing's, and was not measured
-here.
+does with the plants that arrived is measured below.
+
+#### The frames while the plants arrive
+
+Measured on 2026-11-21 in the hidden editor (release, 16 threads, the
+machine shared with other work), by `fill_frames.py` in the plants34
+notes: a Mediterranean lawn 1000 by 800 added over MCP, `randomize_lawn`
+with seed 1 and foliage 100, 771 forms and 4.76 million bricks in the
+end. Each frame's length from `BRICKLOFT_FRAME_TIMES`, from the
+Randomize to the frame the last join came in (the finished picture). The
+Randomize's own frame, 3 to 4.8 s, is left out: it is the lawn composed
+and built again, before any plant.
+
+| | Frames over 100 ms | Time in them | Slowest | Slowest 1% | Median | Finished picture |
+|---|---|---|---|---|---|---|
+| Every plant's pieces filed in one pass a form (before d72a15a) | most | | 18 s | | 3.8 s | 36 s |
+| One pass for all (d72a15a), two runs | 7 and 22 | 4.1 and 14.7 s | 0.69 and 1.36 s | 0.65 and 1.2 s | 21 ms | 11.7 and 24.1 s |
+| In waves, a join a form apiece (151739f), two runs between those | 7 and 6 | 2.1 and 1.7 s | 0.55 and 0.65 s | 0.26 and 0.19 s | 20 ms | 11.2 and 12.7 s |
+
+Each plant is joined to the lawn, so a plant arriving changed the join
+of the lawn and every plant. The join was begun again on its thread,
+stopping the one under way, and while it was put together every form was
+drawn apart: each arrival was all 4.7 million bricks coloured, sorted
+into the forms' sets and compared with the card's, and again when the
+join came, 0.4 to 1.4 s a frame. Now:
+
+- plants built while a join is under way are held, and given their
+  bricks when it comes, at most once a second (`WAVE_MS`), the last at
+  once (`State::build_owed`);
+- a join is kept a form apiece with a print of each form's pieces
+  (`painting::Part`), and the view colours and gives the card again only
+  the forms whose print, or whose description, colour or place, changed
+  (`State::prints`, `drawn_from`);
+- while a join is put together, the forms that have only gained bricks
+  since the last are drawn apart on it (`State::stand_in`), and it is not
+  waited for;
+- a join's thread shares the other forms' bricks (`Item::built` is an
+  `Arc`) where it copied 3.4 million of them.
+
+What is left is a frame of 150 to 650 ms for each wave, six or seven in a
+fill. The lawn is the form being edited, and a wave cuts it where the
+plants stand, so its 1.4 million bricks are coloured (50 to 100 ms),
+sorted (30 to 80 ms), compared tile by tile (30 to 45 ms) and the changed
+tiles given to the card (50 to 90 ms) in one frame, with the new plants'
+tiles (55 to 155 ms). Under 100 ms needs that work done on the join's
+thread, or the lawn's tiles changed only where a wave cuts it
+([Still slow](#still-slow)).
 
 Where a plant's one-thread time goes, by the stage its bar is in
 (`BRICKLOFT_ALONE`, 206 plants, 35.2 s): fitting 30.7 s (87%), colouring
@@ -2132,6 +2176,12 @@ as the panel's does, and the plants build behind the window
 ([mcp.md](mcp.md#long-work)).
 
 ## Still slow
+
+A landscape's plants arriving: a frame of 150 to 650 ms for each wave of
+them, as its lawn's bricks are coloured and given to the card again
+([the frames while the plants arrive](#the-frames-while-the-plants-arrive)).
+Randomize's own frame on a lawn 1000 by 800 is 3 to 4.8 s, the lawn
+composed and built again on the window's thread.
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

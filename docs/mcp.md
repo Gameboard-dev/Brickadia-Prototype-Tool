@@ -205,12 +205,16 @@ A landscape's plants are the exception: `randomize_lawn` answers as soon
 as they are set down, and they are built behind the window, many at once,
 as the panel's Randomize builds them. Its `landscape` says how many are
 `plants_still_building`; `get_workspace` marks each `still_building` until
-its bricks come, and answers at once; `get_jobs` lists them as `Building
+its bricks come, and answers at once. The bricks come in waves, at most
+one a second and each once the join of the lawn and the plants before it
+is put together, so a plant built may be `still_building` for a second
+or two more; the last are given at once. `get_jobs` lists them as `Building
 the plants`, and `cancel_job` with `plants` takes the Randomize back.
 `take_screenshot` waits for them, for up to 20 seconds, so that the picture
 is of the landscape with its plants. On a lawn 1000 by 800 with every
-slider at 100 (3.3 million plant bricks) they take about 17 seconds on a
-desktop with 16 threads; on a usual lawn, a second or two.
+slider at 100 (3.3 million plant bricks) the picture is finished, the
+last join come, 11 to 13 seconds after the Randomize on a desktop with
+16 threads; on a usual lawn, a second or two.
 
 `cancel_job` also stops the other work a player may start: `plants`
 takes back a Randomize while its plants are being built, `search` stops a
