@@ -403,15 +403,12 @@ impl State {
     /// was a copy when a copy was wanted and something to undo when it was
     /// not: a second rug, with its pattern and colours, where a wall was
     /// meant. A copy has a button and a key of its own now (see
-    /// [`State::add_copy`]). How the form being edited is fitted (its
-    /// longest brick, its brick size) is carried over, being a choice
-    /// about the build more than about one form.
+    /// [`State::add_copy`]).
     pub(super) fn fresh_cube(&self) -> Spec {
         let fresh = Spec::default();
         let radius = fresh.radius.floor() + 0.5; // as `preset_settings` starts one
         let (points, _) = usual_points(Menu::Cube, radius);
-        let s = &self.spec;
-        Spec { form: Form::Cube, points, radius, fill: true, max_ext: s.max_ext, ..fresh }
+        Spec { form: Form::Cube, points, radius, fill: true, ..fresh }
     }
 
     /// The number of a grid no form is on yet.

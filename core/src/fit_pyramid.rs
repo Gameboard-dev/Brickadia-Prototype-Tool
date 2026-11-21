@@ -40,6 +40,8 @@ pub struct Pyramid {
     pub half: [f64; 2],
     pub height: f64,
     pub max_ext: i32,
+    /// how far a slope may run from one level to the next ([`crate::spec::REACH`])
+    pub reach: i32,
     /// hollow, with walls about this thick measured straight up; `None` for solid
     pub shell: Option<f64>,
 }
@@ -74,8 +76,30 @@ impl Pyramid {
 impl Pyramid {
     /// How many levels it is cut into, and how far its slopes run along x
     /// and y from its top to its base.
+    ///
+    /// As many as keep each level's slope within [`Pyramid::reach`], the
+    /// longest brick that was (see `spec::REACH`): a level whose edge falls
+    /// between cells puts it on the nearest, so the count of levels shapes
+    /// the slopes. A solid pyramid whose levels all meet its slopes on whole
+    /// cells is four flat slopes however many levels it is cut into, and
+    /// then it is cut into as few as the game's longest brick allows, which
+    /// is the same shape in fewer bricks. A hollow one keeps its levels: its
+    /// hollow is two of them lower.
     fn levels(&self, at: &Snapped) -> (i32, [i32; 2]) {
-        let limit = self.max_ext.max(1);
+        let (levels, run) = self.levels_within(at, self.reach);
+        let flat = |l: i32| run.iter().all(|r| r % l == 0) && at.height % l == 0;
+        if self.shell.is_none() && levels > 1 && flat(levels) {
+            let (fewer, _) = self.levels_within(at, self.max_ext);
+            if flat(fewer) {
+                return (fewer, run);
+            }
+        }
+        (levels, run)
+    }
+
+    /// [`Pyramid::levels`] with every slope's run held within `limit`.
+    fn levels_within(&self, at: &Snapped, limit: i32) -> (i32, [i32; 2]) {
+        let limit = limit.max(1);
         let run = [0, 1].map(|k| (at.half[k] - at.top[k]) as i32);
         // as few levels as keep every brick within the limit, and no more
         // than there are cells to give each level one
@@ -175,7 +199,7 @@ mod tests {
     #[test]
     fn a_hollow_pyramid_is_a_tent_with_a_valley_up_each_inside_ridge() {
         for (base, half, height, thick, max_ext) in [(DVec3::new(0.5, 0.5, 0.5), [12.5, 12.5], 12.0, 4.0, 80), (DVec3::new(0.0, 0.0, 0.0), [18.0, 12.0], 12.0, 3.0, 80), (DVec3::new(0.0, 0.0, 0.0), [30.0, 30.0], 30.0, 6.0, 8)] {
-            let pyramid = Pyramid { base, half, height, max_ext, shell: Some(thick) };
+            let pyramid = Pyramid { base, half, height, max_ext, reach: max_ext, shell: Some(thick) };
             let (bricks, outer, inner) = (fit_pyramid(&pyramid).unwrap(), pyramid.snapped().unwrap(), pyramid.hollow().unwrap());
             assert!(bricks.iter().all(|b| b.ext.iter().all(|e| *e <= max_ext)));
             // a hip on each ridge outside and an inner corner on each inside
@@ -197,14 +221,14 @@ mod tests {
             }
         }
         // too small for a hollow, it is solid
-        let small = Pyramid { base: DVec3::ZERO, half: [2.0, 2.0], height: 2.0, max_ext: 80, shell: Some(1.0) };
+        let small = Pyramid { base: DVec3::ZERO, half: [2.0, 2.0], height: 2.0, max_ext: 80, reach: 80, shell: Some(1.0) };
         assert!(small.hollow().is_none());
         assert_eq!(fit_pyramid(&small).unwrap().len(), fit_pyramid(&Pyramid { shell: None, ..small }).unwrap().len());
     }
 
     #[test]
     fn a_pyramid_on_a_lattice_point_is_four_hips() {
-        let bricks = fit_pyramid(&Pyramid { base: DVec3::new(4.0, -2.0, 1.0), half: [6.0, 9.0], height: 5.0, max_ext: 80, shell: None }).unwrap();
+        let bricks = fit_pyramid(&Pyramid { base: DVec3::new(4.0, -2.0, 1.0), half: [6.0, 9.0], height: 5.0, max_ext: 80, reach: 80, shell: None }).unwrap();
         assert_eq!((bricks.len(), count(&bricks, Kind::Hip)), (4, 4));
         assert!(bricks.iter().all(|b| b.ext == [6, 9, 5] && b.min[2] == 1));
     }
@@ -212,7 +236,7 @@ mod tests {
     #[test]
     fn a_pyramid_is_exactly_its_four_slopes() {
         for (base, half, height, max_ext) in [(DVec3::new(0.5, 0.5, 0.5), [8.5, 8.5], 8.0, 80), (DVec3::new(0.5, 3.0, 2.0), [6.5, 4.0], 9.0, 80), (DVec3::new(0.0, 0.0, 0.0), [30.0, 20.0], 24.0, 8)] {
-            let pyramid = Pyramid { base, half, height, max_ext, shell: None };
+            let pyramid = Pyramid { base, half, height, max_ext, reach: max_ext, shell: None };
             let (bricks, at) = (fit_pyramid(&pyramid).unwrap(), pyramid.snapped().unwrap());
             assert!(bricks.iter().all(|b| b.ext.iter().all(|e| *e <= max_ext)), "a brick is longer than {max_ext}");
             assert!(count(&bricks, Kind::Hip) >= 4 && count(&bricks, Kind::Tet) + count(&bricks, Kind::Cut) == 0);
@@ -234,6 +258,6 @@ mod tests {
 
     #[test]
     fn a_pyramid_off_the_grid_is_left_to_the_other_fitter() {
-        assert!(fit_pyramid(&Pyramid { base: DVec3::new(0.3, 0.5, 0.0), half: [6.0, 6.0], height: 5.0, max_ext: 80, shell: None }).is_none());
+        assert!(fit_pyramid(&Pyramid { base: DVec3::new(0.3, 0.5, 0.0), half: [6.0, 6.0], height: 5.0, max_ext: 80, reach: 80, shell: None }).is_none());
     }
 }

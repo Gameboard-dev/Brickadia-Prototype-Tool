@@ -70,14 +70,14 @@ fn pattern_of(known: &Patterns, mask: u8, ext: [usize; 3]) -> Arc<Vec<u64>> {
 
 /// The stretched pieces whose sloped face lies the way `normal` points,
 /// to within a few degrees: their masks and sizes.
-fn candidates(normal: DVec3, poses: &[(u8, Kind, [i8; 3])], max_ext: usize) -> Vec<(u8, [usize; 3])> {
+fn candidates(normal: DVec3, poses: &[(u8, Kind, [i8; 3])], reach: usize) -> Vec<(u8, [usize; 3])> {
     let size = normal.abs();
     let mut all = Vec::new();
     let degrees = |a: DVec3, b: DVec3| a.normalize().dot(b.normalize()).clamp(-1.0, 1.0).acos().to_degrees();
     // the solid lies on the side the surface faces away from
     let wanted = |active: [bool; 3]| [0, 1, 2].map(|k| if active[k] { -normal[k].signum() as i8 } else { 0 });
     let mut family = |kinds: &[Kind], active: [bool; 3], longest: usize| {
-        let longest = longest.min(max_ext);
+        let longest = longest.min(reach);
         let flat = DVec3::from_array([0, 1, 2].map(|k| if active[k] { size[k] } else { 0.0 }));
         let reach = |k: usize| if active[k] { 1..=longest } else { 1..=1 };
         let mut found: Vec<(f64, [usize; 3])> = Vec::new();
@@ -147,7 +147,7 @@ struct Cand {
 /// thin sheet whole (see `scan`), and a piece that agreed with more of
 /// their samples would be one that left the sheet out again.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), shape: &mut [u8], sampled: &[(usize, u64)], n: [usize; 3], max_ext: usize, kept: &[usize], threads: Threads) -> (Vec<CellBrick>, i64, f64, f64) {
+pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), shape: &mut [u8], sampled: &[(usize, u64)], n: [usize; 3], max_ext: usize, reach: usize, kept: &[usize], threads: Threads) -> (Vec<CellBrick>, i64, f64, f64) {
     let mut lap = clock();
     let strides = [1, n[0], n[0] * n[1]];
     let mut unit = [0u64; 256];
@@ -171,7 +171,7 @@ pub(super) fn guided(surface: &(dyn Fn(usize, DVec3) -> (DVec3, DVec3) + Sync), 
             let at = [cell % n[0], cell / n[0] % n[1], cell / (n[0] * n[1])];
             let middle = DVec3::new(at[0] as f64 + 0.5, at[1] as f64 + 0.5, at[2] as f64 + 0.5);
             let (on, normal) = surface(k, middle);
-            for (mask, ext) in candidates(normal, &poses, max_ext) {
+            for (mask, ext) in candidates(normal, &poses, reach) {
                 let pattern = pattern_of(&known, mask, ext);
                 let info = shape_info(mask).expect("a shape");
                 // which axes the face slopes along, and what its plane adds up to (see `measure`)

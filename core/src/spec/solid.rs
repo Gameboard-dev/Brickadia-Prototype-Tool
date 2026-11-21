@@ -305,7 +305,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
             let base = need()?[0];
             let half = [spec.radius * spec.stretch.x.max(0.05), spec.radius * spec.stretch.y.max(0.05)];
             // not filled, it is hollow: a tent with walls `thick` through, measured straight up
-            let pyramid = Pyramid { base, half, height: spec.rise.unwrap_or(spec.radius), max_ext: spec.max_ext, shell: (!spec.fill).then_some(spec.thick) };
+            let pyramid = Pyramid { base, half, height: spec.rise.unwrap_or(spec.radius), max_ext: spec.max_ext, reach: spec.reach, shell: (!spec.fill).then_some(spec.thick) };
             // measured against the pyramid as the lattice has it; off the
             // half-cell grid it has no such place and is fitted as it stands
             let (field, lo, hi) = match pyramid.snapped() {
@@ -340,7 +340,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
         }
         Form::Pillar => {
             let foot = need()?[0];
-            let lay = crate::pillar::Lay { max_ext: spec.max_ext, threads, most_cells: spec.most_cells };
+            let lay = crate::pillar::Lay { max_ext: spec.max_ext, reach: spec.reach, threads, most_cells: spec.most_cells };
             Ok((Solid::Pillar(Box::new(crate::pillar::Model::new(&spec.pillar, foot, spec.radius, spec.rise, lay)?)), Vec::new()))
         }
         // (nothing is fitted to placed bricks, and they join nothing: see `try_build`)

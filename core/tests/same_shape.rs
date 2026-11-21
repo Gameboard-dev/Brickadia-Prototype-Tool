@@ -47,6 +47,8 @@ fn form(name: &str) -> Spec {
             s
         }
         "maze" => spec("form = maze\npoints = 0.5,0.5,0.5\nradius = 144"),
+        "pyramid 240" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 120\nrise = 90\nfill = true"),
+        "gentle spline" => spec("form = spline\npoints = 0.5,0.5,0.5;150.5,2.5,0.5;300.5,3.5,0.5\nthick = 4\ndepth = 2"),
         "pillar" => spec("form = pillar\npoints = 0.5,0.5,0\nradius = 10\npillar = corinthian"),
         _ => panic!("no form {name}"),
     }
@@ -60,7 +62,7 @@ fn measured(name: &str) -> (usize, usize, u64) {
 }
 
 /// (name, bricks at 465de9a, cells, shape digest)
-const WERE: [(&str, usize, usize, u64); 15] = [
+const WERE: [(&str, usize, usize, u64); 17] = [
     ("sphere r30 filled", 937, 121769, 10558889540330026267),
     ("sphere r30 shell", 1637, 46996, 12153082209812576899),
     ("sphere r80 filled", 3067, 2191233, 7012399268602076917),
@@ -75,6 +77,8 @@ const WERE: [(&str, usize, usize, u64); 15] = [
     ("landscape blades", 5550, 13931, 5207859957325177790),
     ("landscape plates", 248, 16141, 16771107444131335773),
     ("maze", 1361, 229620, 5267922475844494373),
+    ("pyramid 240", 29, 1793370, 16807877322513774436),
+    ("gentle spline", 17, 2794, 14822932018877810032),
     ("pillar", 1160, 58476, 10789422350285419970),
 ];
 
@@ -123,4 +127,6 @@ held! {
     a_landscape_of_plates_keeps_its_shape: "landscape plates",
     a_maze_keeps_its_shape: "maze",
     a_pillar_keeps_its_shape: "pillar",
+    a_large_pyramid_keeps_its_shape: "pyramid 240",
+    a_gently_sloping_spline_keeps_its_shape: "gentle spline",
 }

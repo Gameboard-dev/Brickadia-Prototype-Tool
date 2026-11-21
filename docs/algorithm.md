@@ -7235,6 +7235,47 @@ three slopes meet. In the plane, a price swapped several short triangles
 for one long one and the outline stayed continuous; on a surface made of
 one-cell bricks there is nothing longer to swap to.
 
+### Brick length
+
+A brick may be 4,000 microbricks long along any side (`bricks::MOST`):
+800 studs, 8,000 game units. That is the game's own limit, the same for
+every microbrick shape on every axis (micro brick, wedge, every corner
+and half corner) and for the studded brick; the user built a brick that
+long in the game. The studded ramps and corners, the pole and the
+rounded microbricks state no limit of their own, and are held to the
+same; the game's arch is the one brick known to be shorter (80 along
+each side), and no fitter lays it. A **Longest brick**
+setting held every brick to 80 by default until the user removed it on
+2026-11-21. `Spec::max_ext` is that limit in a form's own cells, fewer
+at a larger brick size, and is no longer a setting.
+
+A longer brick changes no shape where it only joins alike cells: boxes
+of whole cells (`fit_volume::merge` and the outline and column fitters'
+runs through a band's depth), and ramps end to end along their prism
+axis. Those all take the game's limit now. A limit that says which
+slopes may be tried is another matter: a piece that reaches further lays
+a gentler slope, and so moves the surface. The user's rule for the change
+was "the same occupied shape, cell for cell and piece for piece of each
+sloped surface, made of fewer bricks", so each such limit keeps what it
+was:
+
+| Limit | Where | What it bounds | Kept, and why |
+|---|---|---|---|
+| `spec::REACH`, 80 microbricks | `fit_planar` (outlines, turned profiles, columns, mazes, patterns), `fit_pyramid`, `mesh::guided` | how far one sloped piece of an outline, or one level of a pyramid's slope, or a mesh's ramp at a larger brick size, may reach | Kept: it was the Longest brick, and a reach of 4,000 lays a band rising one cell in a hundred as one slope where it was steps and slopes of 80 (`core/tests/same_shape.rs`, "gentle spline"). A solid pyramid whose levels all meet its slopes on whole cells is four flat slopes however many levels it has, and is laid in as few as the game's limit allows: a pyramid 240 across, 29 bricks, is 9. |
+| `LONGEST`, 6 cells | `blend::stretch` | the stretched ramps, tetrahedra and cut cubes tried on a join's slopes | Kept: a longer one is a gentler slope. The ramps it lays are joined along their level axis up to the game's limit. |
+| `MAX_STRETCH`, 6 cells | `fit_volume::stretch_ramps` | a ramp stretched across its slope | Kept, for the same reason; the ramps are joined along their prism axis up to the game's limit. |
+| `LONGEST_RAMP` 12, `LONGEST_CORNER` 6 cells | `mesh::guided`, `mesh::regions` | the rise and run of a mesh's stretched ramps and corner pieces | Kept, for the same reason; joined along the prism axis up to the game's limit. |
+| `MOST_LONG`, 4 studs | `grass::plated` | a plated landscape's ramp | Kept: a longer ramp is a gentler slope, and a choice made for how the ground looks. |
+
+The proof that no shape moved is `occupied`: it turns a brick list into
+the part of each cell it fills, exactly, in whole numbers (a whole cell,
+a convex piece by its corners, or for an inner corner the cell less one).
+A ramp stretched along its axis and the one-cell ramps it replaces give
+the same cells; a surface moved by any amount does not. The pinned
+builds, the furniture and fifteen representative forms keep the cells
+465de9a built (`core/tests/pinned.rs`, `pinned_furniture.rs`,
+`same_shape.rs`), in no more bricks.
+
 ### Brick size
 
 A form fitted at brick size $`g`$ is shrunk by $`g`$, fitted, and its

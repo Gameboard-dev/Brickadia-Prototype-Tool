@@ -102,7 +102,7 @@ pub(super) fn pattern_flat_faces(spec: &Spec, built: &mut Built, threads: Thread
     }
     let mut shades = vec![0u8; bricks.len()];
     // (the threads are for the tiles drawn on each face, see `pattern::drawn`: finding the faces is done here, on one)
-    let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
+    let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
     let laid_from = bricks.len();
     crate::pattern::lay_mosaic_on(&flat, mosaic, axis, low, high - low, &opts, &mut bricks, &mut shades);
     sink_back_face(mosaic, axis, low, high - low, laid_from, &mut bricks, &mut shades);
@@ -191,7 +191,7 @@ pub(super) fn sunk_box(spec: &Spec, mosaic: &crate::pattern::Mosaic, built: &mut
         }
     }
     // the shell: each face's pattern without its mortar, cut where a face before it has a cell
-    let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
+    let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
     let flat_pattern = crate::pattern::Mosaic { bevel: false, sunk: false, ..*mosaic };
     let mut taken: std::collections::HashSet<[i32; 3]> = std::collections::HashSet::new();
     for axis in [2, 0, 1] {
@@ -402,7 +402,7 @@ pub(super) fn pattern_side_faces(spec: &Spec, built: &mut Built, threads: Thread
         shades.push(shade);
     }
     // (the threads are for the tiles drawn on each face, see `pattern::drawn`: finding the faces is done here, on one)
-    let opts = fit_planar::Opts { max_ext: spec.max_ext, threads };
+    let opts = fit_planar::Opts { max_ext: spec.max_ext, reach: spec.reach, threads };
     for (side, layer, flat, outwards, deep) in &faces {
         if !deep {
             crate::pattern::lay_mosaic_on(flat, mosaic, *side, *layer, 1, &opts, &mut bricks, &mut shades);

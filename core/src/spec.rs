@@ -115,7 +115,18 @@ pub struct Spec {
     /// side's is, and a point added to one side of a circle appears on the
     /// other too.
     pub mirror: [bool; 3],
+    /// The longest a brick may be along any axis, in this spec's cells: the
+    /// game's longest brick, [`crate::bricks::MOST`] microbricks, and so
+    /// fewer cells in a spec shrunk to a larger brick size (see `coarse`).
+    /// Not a setting: the Longest brick setting it was (80 by default) was
+    /// removed (the user, 2026-11-21), since a longer brick changes no shape
+    /// and the game takes any length up to that.
     pub max_ext: i32,
+    /// How far one sloped piece of an outline, a pyramid's slope or a mesh's
+    /// stretched ramp may reach, in this spec's cells: [`REACH`]
+    /// microbricks, fewer in a spec shrunk to a larger brick size. Not a
+    /// setting either; see [`REACH`] for why it is not the longest brick.
+    pub reach: i32,
     /// How the finished form is turned, in quarter turns: one of the game's
     /// 24 orientations (`shapes::ORIENT`), [`UPRIGHT`] for not at all. The
     /// form is fitted as it stands and its bricks are turned afterwards,
@@ -264,7 +275,8 @@ impl Default for Spec {
             pillar: crate::pillar::Pillar::default(),
             legs: None,
             bricks: Default::default(),
-            max_ext: 80,
+            max_ext: crate::bricks::MOST,
+            reach: REACH,
             most_cells: USUAL_MOST_CELLS,
         }
     }
@@ -297,6 +309,24 @@ pub struct Built {
     /// every other form, whose colouring is the editor's own affair.
     pub shades: Vec<u8>,
 }
+
+/// How far one sloped piece may reach, in microbricks: along an outline
+/// (`fit_planar`, and the turned profiles, columns, mazes and patterns laid
+/// with it), along a pyramid's slope from one level to the next
+/// (`fit_pyramid`), and along a mesh's stretched ramps (`mesh::guided`).
+///
+/// It was the Longest brick setting, 80 by default, until the user removed
+/// that setting (2026-11-21) and every brick became free to be as long as
+/// the game allows ([`crate::bricks::MOST`]). Everywhere else the longest
+/// brick only says how far alike cells are joined into one brick, which
+/// changes no shape. Here it says which slopes may be tried: a longer reach
+/// lets a gentler slope be laid as one piece where it is now a run of
+/// shorter ones and flats, and so moves the surface. The user's rule for
+/// that change was "the same occupied shape, cell for cell and piece for
+/// piece, made of fewer bricks", so these keep the reach they had.
+/// (`core/tests/same_shape.rs`, "gentle spline", is a band rising one cell
+/// in a hundred whose shape a reach of 4,000 changes.)
+pub const REACH: i32 = 80;
 
 /// The furthest apart, in cells, a form's points may be, and the largest its
 /// radius or rise may be. Checked before anything is computed: a point
@@ -673,6 +703,7 @@ fn coarse(spec: &Spec, grain: i32) -> Spec {
     coarse.legs = spec.legs.map(|l| Legs { ground: l.ground / g, plinth: (l.plinth as f64 / g).round() as i32, ..l });
     coarse.depth = ((spec.depth as f64 / g).round() as i32).max(1);
     coarse.max_ext = (spec.max_ext / grain.max(1)).max(1);
+    coarse.reach = (spec.reach / grain.max(1)).max(1);
     // (a loose piece is as many microbricks across at any brick size: in larger bricks, fewer of them)
     coarse.import.loose = (spec.import.loose as f64 / g).ceil() as i32;
     coarse.snapped()
