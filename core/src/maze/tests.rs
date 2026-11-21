@@ -492,10 +492,14 @@ fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_ever
         // one layer a cell thick on the floor, the strip too, and a strip only if the way is marked
         assert!(stones.len() > 100 && stones.iter().chain(&strip).all(|(b, _)| b.min[2] == floor && b.ext[2] == 1), "{name}: {} stone bricks", stones.len());
         assert_eq!(strip.is_empty(), !solution, "{name}: {} bricks of strip", strip.len());
-        // clear of the hedges: no cell of a stone's bricks' boxes within two of the footprint
-        let foot: HashSet<[i32; 2]> = others.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        // The cells the bricks fill, any part of, and not their boxes: a ramp
+        // joined from ramps that run on has open air in its box beyond its
+        // slope (`fit_volume::join`).
+        let filled = |bricks: &[(&crate::shapes::CellBrick, &u8)]| -> Vec<[i32; 3]> { crate::occupied::cells(&bricks.iter().map(|(b, _)| **b).collect::<Vec<_>>(), &[]).into_iter().map(|c| c.0).collect() };
+        // clear of the hedges: no cell of a stone within two of the footprint
+        let foot: HashSet<[i32; 2]> = filled(&others).into_iter().map(|c| [c[0], c[1]]).collect();
         let near_foot = |[x, y]: [i32; 2], by: i32| (-by..=by).any(|dx| (-by..=by).any(|dy| foot.contains(&[x + dx, y + dy])));
-        let boxed: Vec<[i32; 2]> = stones.iter().flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect();
+        let boxed: Vec<[i32; 2]> = filled(&stones).into_iter().map(|c| [c[0], c[1]]).collect();
         assert!(boxed.iter().all(|c| !near_foot(*c, 2)), "{name}: a stone within two cells of a hedge at {:?}", boxed.iter().find(|c| near_foot(**c, 2)));
         // apart: the cells their bricks hold, each with its stone's number
         let mut held: std::collections::HashMap<[i32; 2], u8> = std::collections::HashMap::new();
@@ -561,10 +565,16 @@ fn a_footpath_is_stepping_stones_apart_from_each_other_and_the_hedges_along_ever
             let cells = |bricks: &[(&crate::shapes::CellBrick, &u8)]| -> HashSet<[i32; 2]> { bricks.iter().filter(|(b, _)| b.min[2] <= floor && floor < b.min[2] + b.ext[2]).flat_map(|(b, _)| (0..b.ext[0] * b.ext[1]).map(move |k| [b.min[0] + k % b.ext[0], b.min[1] + k / b.ext[0]])).collect() };
             let (way, under) = (cells(&strip), cells(&stones).union(&cells(&others)).copied().collect::<HashSet<_>>());
             assert!(way.len() > 100 && way.is_disjoint(&under), "{name}: {} cells of strip, {:?} under a stone or a hedge", way.len(), way.intersection(&under).next());
-            // the stones as they are with the way unmarked, each in its own colour: none in the strip's
+            // The stones as they are with the way unmarked, each in its own
+            // colour: none in the strip's. The room they fill and its colours,
+            // cell by cell, and not their bricks: where the strip runs beside
+            // the slope of two stones' ramps that run on, it is in the box the
+            // one ramp would have, so they are not joined there
+            // (`fit_volume::join`), and are with the way unmarked.
             let unmarked = build(&Spec { thick: 10.0, rise: Some(14.0), ..spec(Maze { solution: false, ..maze }, 72.0) }).unwrap();
             let alone: Vec<_> = unmarked.bricks.iter().zip(&unmarked.shades).filter(|(b, s)| b.min[2] >= floor && **s >= PATH).collect();
-            assert!(alone == stones, "{name}: the stones are not as they are with the way unmarked");
+            let room = |bricks: &[(&crate::shapes::CellBrick, &u8)]| crate::occupied::cells(&bricks.iter().map(|(b, _)| **b).collect::<Vec<_>>(), &bricks.iter().map(|(_, s)| **s).collect::<Vec<_>>());
+            assert!(room(&alone) == room(&stones), "{name}: the stones are not as they are with the way unmarked");
             // and, with the stones it runs under, one line: one group of touching cells of the strip and the stones holds every cell of the strip
             let line: HashSet<[i32; 2]> = way.union(&cells(&stones)).copied().collect();
             let mut seen: HashSet<[i32; 2]> = HashSet::new();

@@ -90,39 +90,64 @@ fn axes(b: &CellBrick) -> u8 {
     }
 }
 
-/// Whether [`join_alike`] joins ramps that run on ([`run_on`]). Not yet:
-/// the solid is the same cell for cell (`core/tests/same_shape.rs` held
-/// every form with it on, 2026-11-21), but two things are left. A ramp
-/// joined to 3 cells across its slope is measured (`report::measure`)
-/// dividing by 3, so the samples that lie on its slope round otherwise
-/// than in the one-cell ramps, and a turned bell's measured error moved by
-/// 1.75 cells cubed of 938.9 with the same solid. And a maze's marked way
-/// lies in the box of a pair of its stones, beside their slope, so the
-/// stones were other bricks with the way marked than unmarked, which a
-/// test holds them to. See brickloft-notes/fit37/handoff.md.
-const RUN_ON: bool = false;
+/// Whether [`join_alike`] joins ramps that run on ([`run_on`]): on since
+/// 2026-11-21. The solid is the same cell for cell
+/// (`core/tests/same_shape.rs`); a measured fit's figures are moved by what
+/// measuring the joined ramps finds otherwise (`report::rejoined`), since
+/// the samples on a slope that count as inside are the middle half of each
+/// brick's face; and a blend or stripes cut a joined ramp again where its
+/// ramps met wherever they would not have been one colour
+/// (`editor/src/paint.rs`, `Paint::run_on`), by its [`Seams`].
+const RUN_ON: bool = true;
 
 /// Join alike neighbours among `bricks` (with `shades`, one colour number
 /// each, or none at all) into bricks of up to `longest` cells: runs end to
 /// end along an axis ([`join_runs`]), and, with [`RUN_ON`], [`join_all`].
-/// Returns how many bricks fewer there are.
-pub(crate) fn join_alike(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32) -> usize {
-    if RUN_ON {
-        return join_all(bricks, shades, longest);
+/// `seams` is made each place along a slope where ramps that run on were
+/// joined ([`Seams`]); none are unless `run_on`. Returns how many bricks
+/// fewer there are.
+pub(crate) fn join_alike(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, run_on: bool, seams: &mut Vec<(u32, i32)>) -> usize {
+    seams.clear();
+    if RUN_ON && run_on {
+        return join_all(bricks, shades, longest, seams);
     }
-    join_runs(bricks, shades, longest, None)
+    join_runs(bricks, shades, longest, None, None)
+}
+
+/// Where ramps that run on were joined, for each ramp they became, by its
+/// index: places along its first axis across, `u` (see [`ramp_between`]).
+/// The ramp is the same solid cut there ([`split_ramp`]), and a paint that
+/// changes colour along the slope cuts it there again, so that it is
+/// coloured as the ramps it was joined from were (the user, 2026-11-21:
+/// colours stay exact). Few ramps have any, so they are kept apart.
+type Seams = std::collections::BTreeMap<u32, Vec<i32>>;
+
+/// `seams` with the bricks `gone` taken out of the list: each kept index
+/// less the number gone before it.
+fn renumber(seams: &mut Seams, gone: &[bool]) {
+    if seams.is_empty() {
+        return;
+    }
+    let mut before = Vec::with_capacity(gone.len());
+    let mut n = 0u32;
+    for g in gone {
+        before.push(n);
+        n += *g as u32;
+    }
+    *seams = std::mem::take(seams).into_iter().filter(|(i, _)| !gone[*i as usize]).map(|(i, at)| (i - before[i as usize], at)).collect();
 }
 
 /// Runs end to end along an axis ([`join_runs`]), then ramps that run on
 /// along their slope ([`run_on`]), and the runs again where that joined
 /// any. Returns how many bricks fewer there are.
-fn join_all(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32) -> usize {
+fn join_all(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, out: &mut Vec<(u32, i32)>) -> usize {
     let before = bricks.len();
-    join_runs(bricks, shades, longest, None);
-    let mut changed = Vec::new();
-    if run_on(bricks, shades, longest, &mut changed) > 0 {
-        join_runs(bricks, shades, longest, Some(&mut changed));
+    join_runs(bricks, shades, longest, None, None);
+    let (mut changed, mut seams) = (Vec::new(), Seams::new());
+    if run_on(bricks, shades, longest, &mut changed, &mut seams) > 0 {
+        join_runs(bricks, shades, longest, Some(&mut changed), Some(&mut seams));
     }
+    out.extend(seams.into_iter().flat_map(|(i, at)| at.into_iter().map(move |x| (i, x))));
     before - bricks.len()
 }
 
@@ -133,8 +158,9 @@ fn join_all(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32) -> 
 /// and only those flagged have changed since: only the kinds of those are
 /// looked at, since every other run was joined then. On a large tree this
 /// is a few milliseconds where all of them took thirty. A brick a run
-/// becomes is flagged in turn.
-fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mut changed: Option<&mut Vec<bool>>) -> usize {
+/// becomes is flagged in turn. With `seams`, a run of ramps keeps the
+/// seams of every ramp in it (each the same across, so at places alike).
+fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mut changed: Option<&mut Vec<bool>>, mut seams: Option<&mut Seams>) -> usize {
     let before = bricks.len();
     let coloured = !shades.is_empty();
     debug_assert!(!coloured || shades.len() == bricks.len(), "a colour number for every brick or none");
@@ -264,11 +290,22 @@ fn join_runs(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, mu
                 if let Some(changed) = changed.as_deref_mut() {
                     changed[keep as usize] = true;
                 }
+                if let Some(seams) = seams.as_deref_mut().filter(|seams| !seams.is_empty()) {
+                    let mut all: Vec<i32> = sorted[at..end].iter().filter_map(|e| seams.remove(&e.index)).flatten().collect();
+                    if !all.is_empty() {
+                        all.sort_unstable();
+                        all.dedup();
+                        seams.insert(keep, all);
+                    }
+                }
             }
             at = end;
         }
         if joined {
             changed_at = Some(step);
+            if let Some(seams) = seams.as_deref_mut() {
+                renumber(seams, &gone);
+            }
             let mut k = 0;
             bricks.retain(|_| {
                 k += 1;
@@ -310,7 +347,7 @@ const RUN_ON_TIMES: u8 = 12;
 /// ramp of the same mask whose `from` is this one's `to`, of the same
 /// slope, lies on the line of this one's slope, further along it. `None`
 /// for any other brick.
-fn slope(b: &CellBrick) -> Option<(usize, [i32; 2], [i32; 2])> {
+pub fn slope(b: &CellBrick) -> Option<(usize, [i32; 2], [i32; 2])> {
     if !b.special.is_none() || b.mask == CUBE {
         return None;
     }
@@ -325,10 +362,68 @@ fn slope(b: &CellBrick) -> Option<(usize, [i32; 2], [i32; 2])> {
     Some((axis, from, to))
 }
 
-/// A box of cells: its lowest cell and one past its highest.
-type Room = ([i32; 3], [i32; 3]);
+/// The piece of ramp `b` between two places `x0` and `x1` along its slope,
+/// each a place along its first axis across (`u`) where ramps that run on
+/// met: a ramp of the same shape and slope, from where the slope is at `x0`
+/// to where it is at `x1`. `None` if `b` is not a plain ramp, or the slope
+/// is not at a whole cell there.
+pub fn ramp_between(b: &CellBrick, x0: i32, x1: i32) -> Option<CellBrick> {
+    let (axis, from, to) = slope(b)?;
+    let (u, v) = [(1, 2), (0, 2), (0, 1)][axis];
+    // (the slope is at `y` across `v` where it is at `x` along `u`: from `from` to `to` in proportion)
+    let across = |x: i32| {
+        let (run, rise) = ((to[0] - from[0]) as i64, (to[1] - from[1]) as i64);
+        let y = from[1] as i64 * run + (x - from[0]) as i64 * rise;
+        (y % run == 0).then(|| (y / run) as i32)
+    };
+    let (y0, y1) = (across(x0)?, across(x1)?);
+    let mut piece = *b;
+    (piece.min[u], piece.ext[u]) = (x0.min(x1), (x1 - x0).abs());
+    (piece.min[v], piece.ext[v]) = (y0.min(y1), (y1 - y0).abs());
+    Some(piece)
+}
 
-fn room(b: &CellBrick) -> Room {
+/// Ramp `b` cut where the slope is at each of `at` (places along its
+/// first axis across, `u`, as [`ramp_between`]): a ramp of the same shape
+/// and slope between each two cuts, and the box beside each lower piece
+/// and under the rest, which the one ramp held. The same solid cell for
+/// cell, as two ramps that run on and the box between them are one ramp
+/// ([`run_on`]). The pieces from the lower end of the slope up, each ramp
+/// before its box. `None` if `b` is not a plain ramp, or a cut is not at
+/// a whole cell or is outside it.
+pub fn split_ramp(b: &CellBrick, at: &[i32]) -> Option<Vec<CellBrick>> {
+    let (axis, from, to) = slope(b)?;
+    let v = [2, 2, 1][axis];
+    let up = (to[0] - from[0]).signum();
+    let mut cuts: Vec<i32> = at.iter().copied().filter(|&x| x != from[0] && x != to[0]).collect();
+    if cuts.iter().any(|&x| (x - from[0]) * up < 0 || (to[0] - x) * up < 0) {
+        return None;
+    }
+    // (from the lower end up)
+    cuts.sort_unstable_by_key(|&x| (x - from[0]) * up);
+    cuts.dedup();
+    let mut pieces = Vec::with_capacity(cuts.len() * 2 + 1);
+    let mut start = from[0];
+    for &x in cuts.iter().chain([to[0]].iter()) {
+        let piece = ramp_between(b, start, x)?;
+        pieces.push(piece);
+        if x != to[0] {
+            // beside this piece across `u`, and from where it ends across `v` to the ramp's upper end
+            let mut room = piece;
+            room.mask = CUBE;
+            let (y, end) = (if to[1] > from[1] { piece.min[v] + piece.ext[v] } else { piece.min[v] }, to[1]);
+            (room.min[v], room.ext[v]) = (y.min(end), (end - y).abs());
+            pieces.push(room);
+        }
+        start = x;
+    }
+    Some(pieces)
+}
+
+/// A box of cells: its lowest cell and one past its highest.
+pub(crate) type Room = ([i32; 3], [i32; 3]);
+
+pub(crate) fn room(b: &CellBrick) -> Room {
     (b.min, [0, 1, 2].map(|q| b.min[q] + b.ext[q]))
 }
 
@@ -348,7 +443,7 @@ struct Pair {
 /// reach it, so that a brick looks only at the boxes near it, and a brick
 /// far from all of them at none. About eight buckets a box, of a side a
 /// power of two, at least 8 cells.
-struct Grid {
+pub(crate) struct Grid {
     lo: [i32; 3],
     hi: [i32; 3],
     shift: u32,
@@ -358,7 +453,7 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(rooms: &[Room]) -> Grid {
+    pub(crate) fn new(rooms: &[Room]) -> Grid {
         let (mut lo, mut hi) = rooms[0];
         for r in rooms {
             (lo, hi) = ([0, 1, 2].map(|k| lo[k].min(r.0[k])), [0, 1, 2].map(|k| hi[k].max(r.1[k])));
@@ -408,7 +503,7 @@ impl Grid {
 
     /// Each of the grid's boxes (by its place in the list it was made of)
     /// that `r` meets, once each, with the room they share.
-    fn meeting(&self, r: Room, mut f: impl FnMut(usize, Room), rooms: &[Room]) {
+    pub(crate) fn meeting(&self, r: Room, mut f: impl FnMut(usize, Room), rooms: &[Room]) {
         if (0..3).any(|q| r.1[q] <= self.lo[q] || r.0[q] >= self.hi[q]) {
             return;
         }
@@ -464,7 +559,8 @@ impl Grid {
 /// The joined ramp is the one of the two laid first: a flipped form, its
 /// bricks mirrored one by one in the same order, keeps the same order.
 /// Each brick that changes is flagged in `changed` (made one flag a
-/// brick), for [`join_runs`]. Returns how many bricks fewer there are.
+/// brick), for [`join_runs`], and each joined ramp's [`Seams`] put in
+/// `seams`. Returns how many bricks fewer there are.
 ///
 /// Every brick is looked at once, the first time; after that, only the
 /// ramps paired then and the bricks in the way of their slopes. A joined
@@ -473,7 +569,7 @@ impl Grid {
 /// and the boxes between and on the other side lie in the box round the
 /// whole slope they are on. Looking at all 317,000 bricks of a large oak
 /// each time took 20 ms a time, five times.
-fn run_on(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, changed: &mut Vec<bool>) -> usize {
+fn run_on(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, changed: &mut Vec<bool>, seams: &mut Seams) -> usize {
     let before = bricks.len();
     changed.clear();
     changed.resize(bricks.len(), false);
@@ -492,13 +588,14 @@ fn run_on(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32, chang
         if time == 0 {
             (ramps, near) = in_the_way(bricks, &pairs);
         }
-        if !take(bricks, shades, &pairs, &near, &mut gone, changed) {
+        if !take(bricks, shades, &pairs, &near, &mut gone, changed, seams) {
             break;
         }
         ramps.retain(|&i| !gone[i as usize]);
         near.retain(|&k| !gone[k as usize]);
     }
     if gone.iter().any(|g| *g) {
+        renumber(seams, &gone);
         let keep = |k: &mut usize| {
             *k += 1;
             !gone[*k - 1]
@@ -606,8 +703,8 @@ fn along_slopes(pairs: &[Pair], mut f: impl FnMut(&[usize])) {
 /// Join those of `pairs` that may be (see [`run_on`]), finding what is in
 /// their way among the bricks `near`, along each slope from its lower end:
 /// `gone` the bricks joined into another or cut away whole, `changed` each
-/// one changed. Whether any were joined.
-fn take(bricks: &mut [CellBrick], shades: &[u8], pairs: &[Pair], near: &[u32], gone: &mut [bool], changed: &mut [bool]) -> bool {
+/// one changed, and `seams` each joined ramp's. Whether any were joined.
+fn take(bricks: &mut [CellBrick], shades: &[u8], pairs: &[Pair], near: &[u32], gone: &mut [bool], changed: &mut [bool], seams: &mut Seams) -> bool {
     let shade = |i: usize| shades.get(i).copied().unwrap_or(0);
     // each pair's box between, then its box on the other side
     let rooms: Vec<Room> = pairs.iter().flat_map(|p| [p.between, p.open]).collect();
@@ -673,6 +770,11 @@ fn take(bricks: &mut [CellBrick], shades: &[u8], pairs: &[Pair], near: &[u32], g
         bricks[i.min(j)] = ramp;
         changed[i.min(j)] = true;
         gone[i.max(j)] = true;
+        // (the seams of both, and where they meet: the upper end of the lower one's slope)
+        let mut at: Vec<i32> = [i, j].iter().filter_map(|k| seams.remove(&(*k as u32))).flatten().collect();
+        at.push(slope(&a).expect("a ramp").2[0]);
+        at.sort_unstable();
+        seams.insert(i.min(j) as u32, at);
         let (lo, hi) = p.between;
         for &(k, _) in boxes(n) {
             let k = k as usize;
@@ -696,6 +798,11 @@ mod tests {
     use super::*;
     use crate::occupied::digest;
     use crate::shapes::{all_masks, Special};
+
+    /// [`super::join_all`], its seams left out.
+    fn join_all(bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, longest: i32) -> usize {
+        super::join_all(bricks, shades, longest, &mut Vec::new())
+    }
 
     fn brick(mask: u8, min: [i32; 3], ext: [i32; 3]) -> CellBrick {
         CellBrick { mask, special: Special::NONE, min, ext }
@@ -730,12 +837,12 @@ mod tests {
         let mut shades = vec![0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 3];
         let was = digest(&bricks, &shades);
         // (the slab's four boxes are one and the three ramps along x are one: five fewer)
-        assert_eq!(join_alike(&mut bricks, &mut shades, 4000), 5);
+        assert_eq!(join_alike(&mut bricks, &mut shades, 4000, true, &mut Vec::new()), 5);
         assert_eq!(digest(&bricks, &shades), was);
         assert!(bricks.contains(&brick(CUBE, [0, 0, 0], [5, 2, 1])) && bricks.contains(&brick(ramp, [0, 0, 5], [4, 1, 1])), "{bricks:?}");
         // and no longer than allowed
         let mut row: Vec<CellBrick> = (0..10).map(|x| brick(CUBE, [x, 0, 0], [1; 3])).collect();
-        join_alike(&mut row, &mut Vec::new(), 4);
+        join_alike(&mut row, &mut Vec::new(), 4, true, &mut Vec::new());
         assert_eq!(row.iter().map(|b| b.ext[0]).collect::<Vec<_>>(), [4, 4, 2]);
     }
 
@@ -882,12 +989,12 @@ mod tests {
             let longest = [2, 3, 5, 4000][round % 4];
             let mut plain = bricks.clone();
             let (mut a, mut a_shades, mut b, mut b_shades) = (bricks.clone(), shades.clone(), bricks, shades);
-            let fewer = join_runs(&mut a, &mut a_shades, longest, None);
+            let fewer = join_runs(&mut a, &mut a_shades, longest, None, None);
             assert_eq!(fewer, first_version(&mut b, &mut b_shades, longest));
             assert!(a == b && a_shades == b_shades, "round {round}: other bricks");
             // and with no colour numbers
             let mut first = plain.clone();
-            join_runs(&mut plain, &mut Vec::new(), longest, None);
+            join_runs(&mut plain, &mut Vec::new(), longest, None, None);
             first_version(&mut first, &mut Vec::new(), longest);
             assert!(plain == first, "round {round}, uncoloured: other bricks");
             joined += fewer;
@@ -952,9 +1059,16 @@ mod tests {
             for (p, q) in [(1, 1), (2, 1), (1, 3), (2, 5)] {
                 let mut eight = stairs(mask, [5, -3, 7], 8, p, q, 4);
                 let was = digest(&eight, &[]);
-                join_all(&mut eight, &mut Vec::new(), 4000);
+                let mut seams = Vec::new();
+                super::join_all(&mut eight, &mut Vec::new(), 4000, &mut seams);
                 assert_eq!(digest(&eight, &[]), was);
                 assert_eq!(eight.len(), 1, "{mask:#x}, {p} by {q}: {eight:?}");
+                // seams where the eight met, and cut there the eight ramps again, and the same solid
+                let at: Vec<i32> = seams.iter().map(|s| s.1).collect();
+                assert!(seams.iter().all(|s| s.0 == 0) && at.len() == 7, "{mask:#x}, {p} by {q}: {seams:?}");
+                let cut = split_ramp(&eight[0], &at).unwrap();
+                assert_eq!(digest(&cut, &[]), was);
+                assert_eq!(cut.iter().filter(|b| b.mask == mask && b.ext == eight[0].ext.map(|e| if e == 4 { 4 } else { e / 8 })).count(), 8, "{mask:#x}, {p} by {q}: {cut:?}");
             }
             // and no longer than allowed
             let mut eight = stairs(mask, [0, 0, 0], 8, 1, 1, 1);
@@ -1060,10 +1174,21 @@ mod tests {
             }
             assert!(!shared(&bricks));
             let was = digest(&bricks, &shades);
-            let (mut joined, mut joined_shades) = (bricks.clone(), shades.clone());
-            fewer += join_all(&mut joined, &mut joined_shades, 4000);
+            let (mut joined, mut joined_shades, mut seams) = (bricks.clone(), shades.clone(), Vec::new());
+            fewer += super::join_all(&mut joined, &mut joined_shades, 4000, &mut seams);
             assert_eq!(digest(&joined, &joined_shades), was, "round {round}: the solid changed");
             assert!(!shared(&joined), "round {round}: two bricks share a cell");
+            // each joined ramp cut again where its ramps met: the same solid, and no cell shared
+            assert!(seams.windows(2).all(|w| w[0] < w[1]), "round {round}: seams out of order");
+            let (mut cut, mut cut_shades) = (Vec::new(), Vec::new());
+            for (i, b) in joined.iter().enumerate() {
+                let at: Vec<i32> = seams.iter().filter(|s| s.0 as usize == i).map(|s| s.1).collect();
+                let pieces = if at.is_empty() { vec![*b] } else { split_ramp(b, &at).unwrap_or_else(|| panic!("round {round}: seams {at:?} not on {b:?}")) };
+                cut_shades.extend(pieces.iter().map(|_| joined_shades[i]));
+                cut.extend(pieces);
+            }
+            assert_eq!(digest(&cut, &cut_shades), was, "round {round}: cut at its seams, the solid changed");
+            assert!(!shared(&cut), "round {round}: cut at its seams, two bricks share a cell");
             for axis in 0..3 {
                 let (mut flipped, mut flipped_shades) = (mirror(&bricks, axis), shades.clone());
                 join_all(&mut flipped, &mut flipped_shades, 4000);

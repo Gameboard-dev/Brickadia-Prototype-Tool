@@ -7293,17 +7293,32 @@ bricks mirrored one by one, keeps the same bricks in the same order.
 The lawn prints hold each lawn's cells beside its bricks
 (`the_held_lawns_fill_the_room_they_did` in `grass/tests.rs`).
 
-Ramps that run on, two ramps end to end along their own slope, could be
-one longer ramp of the same slope where the box under the upper one is
-wholly boxes of their colour and the box over the lower one is empty
-(`fit_volume::join::run_on`). It is written and tested, the solid the
-same cell for cell, and switched off (`RUN_ON`): with it on, 3% to 5%
-fewer bricks on spheres and domes, 2% on a turned bell and an arch, 0.5%
-on trees. Two things hold it back: a ramp joined to 3 cells across its
-slope is measured with samples on its slope rounded otherwise, which
-moved a bell's measured error by 1.75 cells cubed with the same solid,
-and a maze's marked way, beside a pair of stones' slope, made the stones
-other bricks than with the way unmarked.
+Ramps that run on, two ramps end to end along their own slope, are one
+longer ramp of the same slope where the box under the upper one is wholly
+boxes of their colour and the box over the lower one is empty
+(`fit_volume::join::run_on`, on since 2026-11-21). The solid is the same
+cell for cell (`core/tests/same_shape.rs`). Measured on the forms of
+`same_shape.rs`: the sphere r30 shell 1,637 to 1,517 bricks, r80 shell
+8,553 to 8,241, r80 filled 2,785 to 2,745, the dome 1,304 to 1,248, the
+turned bell 1,778 to 1,754, the arch of span 240 166 to 160, the maze
+1,361 to 1,347, the pillar 1,044 to 1,036, the oak six times its size
+317,332 to 315,949.
+
+Two things follow from a ramp being several ramps' worth:
+
+- Measuring (`report::measure`) counts the middle half of the samples on
+  a brick's sloped face as inside, and the one ramp's middle half is not
+  its ramps' halves. A form whose figures are what measuring finds (a
+  turned form, a sphere, a pyramid) has them moved by what measuring the
+  joined ramps finds otherwise, cell by cell over the ramps the join made
+  (`report::rejoined`), so the figures are still those of its bricks:
+  the bell's error moved by 1.75 cells cubed of 938.9, the solid the same.
+- A blend or stripes colour a sloped brick where its middle is. A joined
+  ramp keeps where its ramps met (`Built::seams`), and the paint cuts it
+  there again wherever its ramps would not all have been its one colour
+  (`Paint::run_on` in `editor/src/paint.rs`), so no ramp runs on across
+  a change of colour and every colour is what it was (the user,
+  2026-11-21). The build is not made again when the paint changes.
 
 ### Brick size
 

@@ -1055,7 +1055,17 @@ impl Paint {
     /// `axis` (a box, or a slope that lies across it), so that each piece
     /// is the same shape cut shorter; one sloped along the way keeps its one
     /// colour. Any other way of colouring leaves the brick whole.
-    pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool) -> Vec<(CellBrick, Option<Rgba>)> {
+    ///
+    /// But for a ramp joined from ramps that run on, sloped along `axis`:
+    /// `seams` are where they met (`brickloft_core::spec::Built::seams`),
+    /// and it is cut again there wherever the ramps it was joined from
+    /// would not all have been its one colour (see [`Paint::run_on`]).
+    pub fn cut_along(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool, seams: &[i32]) -> Vec<(CellBrick, Option<Rgba>)> {
+        if !seams.is_empty() && matches!(self.mode, Mode::Blend | Mode::Stripes) && self.colours.len() >= 2 {
+            if let Some(pieces) = self.run_on(brick, lo, hi, axis, back, seams) {
+                return pieces;
+            }
+        }
         let whole = || vec![(*brick, self.colour_along(brick, lo, hi, axis, back))];
         let even = (0..8u8).all(|c| (brick.mask >> c & 1) == (brick.mask >> (c ^ (1 << axis)) & 1));
         // (and never a pole, a round or octagonal brick or a rounded microbrick, which keeps its one colour: a fixed one cut shorter is no brick of the game's, and the user asked that they stay whole, 2026-11-18)
@@ -1073,6 +1083,65 @@ impl Paint {
             }
         }
         pieces
+    }
+
+    /// A ramp joined from ramps that run on (`brickloft_core::fit_volume`),
+    /// sloped along `axis`, cut where they met (`seams`, places along its
+    /// slope) into as few ramps as keep every colour what it was before
+    /// they were joined, and the boxes between; each piece coloured as
+    /// [`Paint::cut_along`] colours it. `None` for any other brick, or one
+    /// that lies across `axis`, which is cut layer by layer as it is.
+    ///
+    /// The user's rule (2026-11-21): no ramp that runs on across a change
+    /// of a blend's or stripes' colour, so that colours stay exact. The
+    /// ramps of a run are taken from its lower end, as many at a time as
+    /// are one colour in every layer along `axis` they span, which is the
+    /// colour of the ramp they make; a ramp of its own is as it was before
+    /// it was joined, coloured where its middle is. What was a box between
+    /// them is a box again, cut layer by layer. The ramps are joined in the
+    /// build, which a change of paint does not build again, and only cut
+    /// apart here, where the paint is known.
+    fn run_on(&self, brick: &CellBrick, lo: [i32; 3], hi: [i32; 3], axis: usize, back: bool, seams: &[i32]) -> Option<Vec<(CellBrick, Option<Rgba>)>> {
+        use brickloft_core::fit_volume::{ramp_between, ramp_slope, split_ramp};
+        let (prism, from, to) = ramp_slope(brick)?;
+        if prism == axis {
+            return None;
+        }
+        // where its ramps start and end, from the lower end of the slope up
+        let up = (to[0] - from[0]).signum();
+        let mut at: Vec<i32> = seams.iter().copied().filter(|&x| (x - from[0]) * up > 0 && (to[0] - x) * up > 0).collect();
+        at.sort_unstable_by_key(|&x| (x - from[0]) * up);
+        at.dedup();
+        let ends: Vec<i32> = std::iter::once(from[0]).chain(at).chain(std::iter::once(to[0])).collect();
+        // one colour in every layer along `axis` it spans, and that its own
+        let one_colour = |piece: &CellBrick| {
+            let colour = self.colour_along(piece, lo, hi, axis, back);
+            (piece.min[axis]..piece.min[axis] + piece.ext[axis]).all(|layer| {
+                let mut slice = *piece;
+                (slice.min[axis], slice.ext[axis]) = (layer, 1);
+                self.colour_along(&slice, lo, hi, axis, back) == colour
+            })
+        };
+        let mut cuts = Vec::new();
+        let mut start = 0;
+        while start + 1 < ends.len() {
+            let mut end = start + 1;
+            while end + 1 < ends.len() && ramp_between(brick, ends[start], ends[end + 1]).is_some_and(|piece| one_colour(&piece)) {
+                end += 1;
+            }
+            if end + 1 < ends.len() {
+                cuts.push(ends[end]);
+            }
+            start = end;
+        }
+        let mut out = Vec::new();
+        for piece in split_ramp(brick, &cuts)? {
+            match piece.mask == brick.mask {
+                true => out.push((piece, self.colour_along(&piece, lo, hi, axis, back))),
+                false => out.extend(self.cut_along(&piece, lo, hi, axis, back, &[])),
+            }
+        }
+        Some(out)
     }
 }
 
@@ -1191,7 +1260,7 @@ mod tests {
         // a cube of 20 cells laid as one brick, blended up it through three colours
         let cube = CellBrick { special: Special::NONE, mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
         let three = Paint { colours: vec![RED, GREEN, BLUE], ..paint(Mode::Blend) };
-        let pieces = three.cut_along(&cube, [0; 3], [20; 3], 2, false);
+        let pieces = three.cut_along(&cube, [0; 3], [20; 3], 2, false, &[]);
         // every colour of the three is there, in order from the foot, and the pieces fill the brick exactly
         let colours: Vec<Rgba> = pieces.iter().map(|p| p.1.unwrap()).collect();
         assert!(colours.len() > 6 && colours[0] == RED && colours.contains(&GREEN) && *colours.last().unwrap() == BLUE, "{colours:?}");
@@ -1199,14 +1268,14 @@ mod tests {
         assert!(pieces.windows(2).all(|w| w[0].0.min[2] + w[0].0.ext[2] == w[1].0.min[2] && w[0].1 != w[1].1));
         // stripes 3 wide: cut every 3 cells
         let stripes = paint(Mode::Stripes);
-        assert_eq!(stripes.cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 7);
+        assert_eq!(stripes.cut_along(&cube, [0; 3], [20; 3], 2, false, &[]).len(), 7);
         // one colour, or a slope that runs along the way: left whole
-        assert_eq!(paint(Mode::Solid).cut_along(&cube, [0; 3], [20; 3], 2, false).len(), 1);
+        assert_eq!(paint(Mode::Solid).cut_along(&cube, [0; 3], [20; 3], 2, false, &[]).len(), 1);
         let ramp = CellBrick { special: Special::NONE, mask: 0b0011_1111, ..cube };
-        assert_eq!(three.cut_along(&ramp, [0; 3], [20; 3], 2, false).len(), 1);
+        assert_eq!(three.cut_along(&ramp, [0; 3], [20; 3], 2, false, &[]).len(), 1);
         // a pole up the blend is left whole, in the colour at its middle, as every brick that is not a corner mask is
         let pole = CellBrick { special: Special::new(brickloft_core::special::Piece::Pole, brickloft_core::shapes::UPRIGHT), ..cube };
-        assert_eq!(three.cut_along(&pole, [0; 3], [20; 3], 2, false), vec![(pole, three.colour_along(&pole, [0; 3], [20; 3], 2, false))]);
+        assert_eq!(three.cut_along(&pole, [0; 3], [20; 3], 2, false, &[]), vec![(pole, three.colour_along(&pole, [0; 3], [20; 3], 2, false))]);
     }
 
     #[test]
@@ -1234,7 +1303,7 @@ mod tests {
         // one hue, solid to clear: the brick is cut wherever the alpha changes, and nowhere else
         let cube = CellBrick { special: Special::NONE, mask: 0xff, min: [0, 0, 0], ext: [20, 20, 20] };
         let clearing = Paint { colours: vec![BLUE, [0, 0, 200, 0]], ..paint(Mode::Blend) };
-        let pieces = clearing.cut_along(&cube, [0; 3], [20; 3], 2, false);
+        let pieces = clearing.cut_along(&cube, [0; 3], [20; 3], 2, false, &[]);
         assert!(pieces.len() == STEPS as usize + 1 && pieces.iter().all(|p| p.1.unwrap()[..3] == BLUE[..3]), "{pieces:?}");
         assert!(pieces.windows(2).all(|w| w[0].1.unwrap()[3] > w[1].1.unwrap()[3]));
         // stripes and a pattern give each colour its own alpha
@@ -1288,6 +1357,36 @@ mod tests {
         assert_eq!(brickloft_core::glass::intensity(PANE_ALPHA), if brickloft_core::glass::CLEARER_AT_HIGHER { 8 } else { 2 });
         // drawn as the Transparency slider drew a pane at 80%, and never not at all
         assert_eq!((drawn_alpha(PANE_ALPHA), drawn_alpha(0), drawn_alpha(254)), (65, 25, 225));
+    }
+
+    /// A ramp joined from eight ramps that run on, sloped up through
+    /// stripes three layers wide: cut again where they met, into ramps
+    /// that each lie in one stripe and boxes cut layer by layer, so that
+    /// every layer of every piece is the colour it was before the eight
+    /// were joined; the same solid; and whole where the paint is one
+    /// colour, or the stripes run along its prism axis.
+    #[test]
+    fn a_ramp_that_runs_on_is_cut_again_where_stripes_change() {
+        use brickloft_core::fit_volume::ramp_slope;
+        use brickloft_core::shapes::{all_masks, shape_info, Kind};
+        let mask = all_masks().into_iter().find(|m| shape_info(*m).is_some_and(|s| s.kind == Kind::Ramp && s.axis == 1)).unwrap();
+        let ramp = CellBrick { special: Special::NONE, mask, min: [0, 0, 0], ext: [8, 4, 8] };
+        let (_, from, to) = ramp_slope(&ramp).unwrap();
+        // (where each of the eight one-cell ramps started along x, but the lowest)
+        let seams: Vec<i32> = (1..8).map(|k| from[0] + k * (to[0] - from[0]).signum()).collect();
+        let stripes = paint(Mode::Stripes);
+        let pieces = stripes.cut_along(&ramp, [0; 3], [8; 3], 2, false, &seams);
+        assert_eq!(brickloft_core::occupied::digest(&pieces.iter().map(|p| p.0).collect::<Vec<_>>(), &[]), brickloft_core::occupied::digest(&[ramp], &[]));
+        let ramps: Vec<_> = pieces.iter().filter(|p| p.0.mask == mask).collect();
+        assert!(ramps.len() > 1 && ramps.len() < 8, "{pieces:?}");
+        for (piece, colour) in &pieces {
+            for z in piece.min[2]..piece.min[2] + piece.ext[2] {
+                let layer = CellBrick { min: [0, 0, z], ext: [1, 1, 1], ..*piece };
+                assert_eq!(stripes.colour_along(&layer, [0; 3], [8; 3], 2, false), *colour, "{piece:?} at layer {z}");
+            }
+        }
+        assert_eq!(paint(Mode::Solid).cut_along(&ramp, [0; 3], [8; 3], 2, false, &seams).len(), 1);
+        assert_eq!(stripes.cut_along(&ramp, [0; 3], [8; 3], 1, false, &seams).len(), 2);
     }
 
     #[test]

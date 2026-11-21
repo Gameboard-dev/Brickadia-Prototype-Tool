@@ -66,8 +66,9 @@ pub(crate) fn drawn_colour(colour: Option<Rgba>, dim: Option<bool>) -> [u8; 3] {
 
 /// `brick` of `form`, coloured `colour`, as it is drawn: a brick of a
 /// blend or stripes cut where the colour changes along it (see
-/// `Paint::cut_along`), each piece its own colour; any other whole.
-pub(super) fn cut(form: Shown, brick: &CellBrick, colour: Option<Rgba>, mut put: impl FnMut(CellBrick, Option<Rgba>)) {
+/// `Paint::cut_along`), each piece its own colour; any other whole. `from`
+/// is the brick of the form's build it is, if it is one whole.
+pub(super) fn cut(form: Shown, brick: &CellBrick, from: Option<usize>, colour: Option<Rgba>, mut put: impl FnMut(CellBrick, Option<Rgba>)) {
     let (built, paint, bounds, _, spec) = form;
     let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
     if patterned || !matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
@@ -75,7 +76,9 @@ pub(super) fn cut(form: Shown, brick: &CellBrick, colour: Option<Rgba>, mut put:
     }
     let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
     let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-    for (piece, colour) in paint.cut_along(brick, lo, hi, axis, back) {
+    // (where it was joined from ramps that run on, if it is that brick whole)
+    let seams = from.filter(|&n| built.bricks.get(n) == Some(brick)).map(|n| built.seams_of(n)).unwrap_or_default();
+    for (piece, colour) in paint.cut_along(brick, lo, hi, axis, back, &seams) {
         put(piece, colour);
     }
 }
@@ -87,7 +90,7 @@ pub(super) fn cut(form: Shown, brick: &CellBrick, colour: Option<Rgba>, mut put:
 /// thread did, if by this paint).
 pub(super) fn each_coloured(form: Shown, part: &Part, mut put: impl FnMut(CellBrick, Option<Rgba>, Option<usize>)) {
     for piece in part.pieces.iter().filter(|piece| !piece.loose) {
-        cut(form, &piece.brick, colour_of(form, piece.from, &piece.brick), |brick, colour| put(brick, colour, piece.from));
+        cut(form, &piece.brick, piece.from, colour_of(form, piece.from, &piece.brick), |brick, colour| put(brick, colour, piece.from));
     }
     match part.loose.as_ref().filter(|((paint, bounds), _)| paint == form.1 && *bounds == form.2) {
         Some((_, done)) => done.iter().for_each(|(cell, colour)| put(*cell, *colour, None)),

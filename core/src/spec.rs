@@ -308,6 +308,22 @@ pub struct Built {
     /// pattern's colours each brick is, in the order of `bricks`. Empty for
     /// every other form, whose colouring is the editor's own affair.
     pub shades: Vec<u8>,
+    /// Where ramps that run on were joined into one (`fit_volume::join`):
+    /// a brick's index, and a place along its slope's first axis across,
+    /// in order of index. Its ramp is the same solid cut there
+    /// (`fit_volume::split_ramp`), and a blend or stripes that change
+    /// colour along the slope cut it there, so that it is coloured as the
+    /// ramps it was joined from were (`editor/src/paint.rs`).
+    pub seams: Vec<(u32, i32)>,
+}
+
+impl Built {
+    /// The places along its slope where brick `i` was joined from ramps
+    /// that run on (see [`Built::seams`]); none for most bricks.
+    pub fn seams_of(&self, i: usize) -> Vec<i32> {
+        let from = self.seams.partition_point(|s| (s.0 as usize) < i);
+        self.seams[from..].iter().take_while(|s| s.0 as usize == i).map(|s| s.1).collect()
+    }
 }
 
 /// How far one sloped piece may reach, in microbricks: along an outline
@@ -819,7 +835,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     let is_glazed = glazed.is_some();
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
+        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
         (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
@@ -844,6 +860,11 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             pattern_side_faces(&coarse, &mut built, threads);
         });
     }
+    // Whether the fit's figures are what `report::measure` finds of these
+    // bricks: a turned form's, measured as it was laid out (`fitters::fit`),
+    // and those measured below. The join then moves them as it moves what
+    // measuring finds (`report::rejoined`).
+    let mut by_report = measured && !is_glazed && built.shades.is_empty() && matches!(solid, Solid::Lathe { .. });
     let form = Probe::of(solid);
     // (a mirrored form is its own mirror image, so its bricks are held to it too)
     // (not a build laid in a pattern's colours, which name its bricks one by one)
@@ -865,6 +886,8 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             Ok((volume, wrong)) => {
                 built.solid = volume;
                 built.error = wrong;
+                // (a patterned form's figures are its plain bricks', which are not joined)
+                by_report = plain.is_none();
             }
             Err(e) => match field {
                 Some(field) => {
@@ -891,14 +914,21 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             built.solid += added;
         }
     }
-    for (k, twice) in mirrors(&coarse).into_iter().enumerate() {
-        let Some(twice) = twice else { continue };
-        for b in &mut built.bricks {
-            b.min[k] = twice as i32 - b.min[k] - b.ext[k];
-            // each corner of the box changes ends along this axis
-            b.mask = crate::shapes::mirror_mask(b.mask, k);
-            b.special = b.special.mirrored(k);
+    let flips = mirrors(&coarse);
+    let flip = |bricks: &mut [CellBrick]| {
+        for (k, twice) in flips.iter().enumerate() {
+            let Some(twice) = twice else { continue };
+            for b in bricks.iter_mut() {
+                b.min[k] = *twice as i32 - b.min[k] - b.ext[k];
+                // each corner of the box changes ends along this axis
+                b.mask = crate::shapes::mirror_mask(b.mask, k);
+                b.special = b.special.mirrored(k);
+            }
         }
+    };
+    flip(&mut built.bricks);
+    for (k, twice) in flips.iter().enumerate() {
+        let Some(twice) = twice else { continue };
         for p in &mut built.path {
             p[k] = twice - p[k];
         }
@@ -913,13 +943,30 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // lays again only the tiles it reaches, and its bricks are the lawn's
     // own (`spec::lawn`); a brick joined across two tiles would tie them.
     // A measured fit keeps its figures, which are of the room the bricks
-    // fill and not of how many there are.
+    // fill and not of how many there are; but where they are what measuring
+    // the bricks finds, they are moved by what measuring them joined finds
+    // otherwise (`report::rejoined`), at the form's place before the flip.
     if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
-        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext);
+        let before = (by_report && !built.bricks.is_empty()).then(|| built.bricks.clone());
+        // (Not ramps that run on in a piece of furniture: which of its
+        // bricks carries a light is said by its place in the model's list
+        // (`furniture::Model::lamps`, `editor/src/brz.rs`), and with them
+        // joined a Tiffany lamp's bulb lost its light. Runs alone have not
+        // moved one so far; finding the lamps by place would let them in.)
+        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, coarse.form != Form::Furniture, &mut built.seams);
+        if let Some(mut before) = before {
+            let mut after = built.bricks.clone();
+            flip(&mut before);
+            flip(&mut after);
+            built.error += crate::report::rejoined(&form, &before, &after)? as f64 / (fit_volume::K * fit_volume::K * fit_volume::K) as f64;
+        }
     }
     for b in &mut built.bricks {
         b.min = b.min.map(|v| v * grain);
         b.ext = b.ext.map(|v| v * grain);
+    }
+    for s in &mut built.seams {
+        s.1 *= grain;
     }
     for p in &mut built.path {
         *p *= g;

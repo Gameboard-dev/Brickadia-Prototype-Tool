@@ -519,6 +519,19 @@ time that it reaches is the same fly agaric, whose cap is turned
 outlines: at a reach of 80 it took 4.0 to 4.2 s, at 4,000 4.5 to 4.8 s
 before the join came in, the same bricks.
 
+Ramps that run on are joined too since 2026-11-21 (docs/algorithm.md,
+"Brick length"): a second pass after the runs, then the runs again over
+only the kinds of bricks it changed. Fewer bricks, the same solid: the
+sphere r30 shell 1,637 to 1,517, r80 shell 8,553 to 8,241, the dome
+1,304 to 1,248, the 54 pinned plants 113,604 to 112,851, the oak six
+times its size 317,332 to 315,949. The join's time with it, by the
+clock on a busy machine when it was written (brickloft-notes/fit37):
+0.05 to 0.29 ms on the r30 shell, 0.13 to 0.56 ms on the r80 shell, 51
+to 54 ms on the oak, whose build is about 1.2 s. Its time by processor
+(`par::meter`) is still to be taken. A form measured as laid out also
+has the ramps the join made measured again (`report::rejoined`), a few
+hundred cells.
+
 ### Measuring
 
 Only totals are kept when building. A report keeps 16 bytes for each cell,

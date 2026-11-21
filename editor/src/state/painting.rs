@@ -25,6 +25,11 @@ pub struct Painter {
     pub place: [i32; 3],
     /// its pond's water, as [`State::waters`] has it
     water: Option<(crate::paint::Rgba, u8)>,
+    /// for a blend or stripes, where each ramp joined from ramps that run
+    /// on was joined, by its place, size and shape (see
+    /// `brickloft_core::spec::Built::seams`): a painter is handed a brick
+    /// and not its index. Few bricks have any, and none for other paints.
+    seams: Vec<(([i32; 3], [i32; 3], u8), Vec<i32>)>,
 }
 
 impl Painter {
@@ -32,7 +37,27 @@ impl Painter {
         let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
         // (a plant's blend or stripes run up it, from its foot, however it has been turned)
         let along = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water }
+        let layered = !patterned && matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes);
+        let mut seams: Vec<(([i32; 3], [i32; 3], u8), Vec<i32>)> = Vec::new();
+        if layered {
+            for &(i, x) in &built.seams {
+                let b = &built.bricks[i as usize];
+                match seams.last_mut() {
+                    Some((key, at)) if *key == (b.min, b.ext, b.mask) => at.push(x),
+                    _ => seams.push(((b.min, b.ext, b.mask), vec![x])),
+                }
+            }
+            seams.sort_unstable_by_key(|s| s.0);
+        }
+        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams }
+    }
+
+    /// Where `brick` was joined from ramps that run on: see [`Painter::seams`].
+    fn seams_of(&self, brick: &CellBrick) -> &[i32] {
+        match self.seams.binary_search_by_key(&(brick.min, brick.ext, brick.mask), |s| s.0) {
+            Ok(n) => &self.seams[n].1,
+            Err(_) => &[],
+        }
     }
 
     /// Colour `brick`, of shade `shade` (any, where the form has no
@@ -45,7 +70,7 @@ impl Painter {
         }
         let ((lo, hi), (axis, back)) = (self.bounds.unwrap_or(([0; 3], [1; 3])), self.along);
         if matches!(self.paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
-            for (piece, colour) in self.paint.cut_along(brick, lo, hi, axis, back) {
+            for (piece, colour) in self.paint.cut_along(brick, lo, hi, axis, back, self.seams_of(brick)) {
                 put(piece, colour);
             }
         } else {
@@ -353,7 +378,7 @@ impl State {
         // it (see `drawing::cut`). (Each put straight into `all`: returned
         // as a list of its own, a lawn of 1.5 million bricks was as many
         // lists made and thrown away.)
-        let cut = |form: usize, brick: &CellBrick, colour: Option<crate::paint::Rgba>, at: [i32; 3], all: &mut Vec<Painted>| super::drawing::cut(forms[form], brick, colour, |piece, colour| all.push((piece, colour, form, at)));
+        let cut = |form: usize, brick: &CellBrick, from: Option<usize>, colour: Option<crate::paint::Rgba>, at: [i32; 3], all: &mut Vec<Painted>| super::drawing::cut(forms[form], brick, from, colour, |piece, colour| all.push((piece, colour, form, at)));
         let mut drawings = vec![None; forms.len()];
         // (nothing joined: every form's bricks are its own, and there is nothing to put together)
         //
@@ -376,7 +401,7 @@ impl State {
                     continue;
                 }
                 for (n, brick) in built.bricks.iter().enumerate() {
-                    cut(form, brick, colour_of(form, Some(n), brick), stands(form, Some(n)), &mut all);
+                    cut(form, brick, Some(n), colour_of(form, Some(n), brick), stands(form, Some(n)), &mut all);
                 }
             }
             return (all, drawings);
