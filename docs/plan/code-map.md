@@ -46,6 +46,7 @@ are in [extending.md](extending.md).
 | `paint.rs`, `palette.rs` | colouring a form; the brick palette |
 | `brz.rs`, `store.rs`, `send.rs`, `gif.rs` | the game's prefab file, saved forms, reports and screenshots, GIFs |
 | `bricks.rs`, `tiles.rs`, `mesh.rs`, `material.rs`, `shaders/` | drawing: instanced bricks, tiles of ground, brick meshes, the shader (in its own files) |
+| `render/` | which renderer draws the view and why (`choose`, the panel's line), and the `Renderer` trait the frame loop draws through, with plain data; `gl.rs` the OpenGL renderer (three-d's objects, the shadow map, picking, the panel through `egui_glow`); `input.rs` the window's events as the editor's own `Frame`; `panel.rs` egui laid out apart from its painting; `vulkan/` the Vulkan renderer |
 | `camera.rs`, `floor.rs`, `ruler.rs`, `window.rs` | the view |
 
 ## Checklists

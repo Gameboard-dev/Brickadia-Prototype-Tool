@@ -1199,15 +1199,12 @@ impl Drop for Controls {
 /// never in the recording. Drawn with the panel it would be in every
 /// recording that has the panel; left out of just the frames recorded it
 /// would flicker, at the rate of the recording.
-pub struct Mark(three_d::GUI);
+#[derive(Default)]
+pub struct Mark(crate::render::panel::Panel);
 
 impl Mark {
-    pub fn new(context: &three_d::Context) -> Mark {
-        Mark(three_d::GUI::new(context))
-    }
-
-    /// Draw it over what is on `screen`, in the top right corner.
-    pub fn draw(&mut self, screen: &three_d::RenderTarget, time_ms: f64, viewport: three_d::Viewport, pixels_per_point: f32, status: &Status) {
+    /// Lay it out in the top right corner, for the renderer to draw over the frame.
+    pub fn draw(&mut self, time_ms: f64, viewport: three_d::Viewport, pixels_per_point: f32, status: &Status) -> Option<crate::render::panel::Painted> {
         use three_d::egui;
         let whole = status.seconds.max(0.0) as u64;
         let counted = format!("{}:{:02}   {} picture{}", whole / 60, whole % 60, status.pictures, if status.pictures == 1 { "" } else { "s" });
@@ -1226,9 +1223,7 @@ impl Mark {
                 });
             });
         });
-        if let Err(e) = screen.write(|| self.0.render()) {
-            eprintln!("brickloft editor: could not draw the recording mark: {e}");
-        }
+        self.0.take()
     }
 }
 

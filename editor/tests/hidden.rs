@@ -28,6 +28,16 @@ impl Drop for Running {
 /// The answer is read to the end of its last chunk and the connection then
 /// closed from this end, as a client does, rather than waited on until the
 /// editor gives up on it (see `mcp::respond`).
+/// The renderer the editor is asked for: `BRICKLOFT_TEST_RENDERER=vulkan`
+/// runs these tests with Vulkan (`--renderer vulkan`), and by default the
+/// editor chooses as it would for the player.
+fn renderer() -> Vec<String> {
+    match std::env::var("BRICKLOFT_TEST_RENDERER") {
+        Ok(name) if !name.is_empty() => vec!["--renderer".into(), name],
+        _ => Vec::new(),
+    }
+}
+
 fn post(port: u16, body: &str) -> serde_json::Value {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
@@ -70,6 +80,7 @@ fn a_hidden_editor_answers_on_the_port_it_prints_draws_at_its_size_and_quits() {
     let (width, height) = (320, 200);
     let started = Command::new(env!("CARGO_BIN_EXE_brickloft"))
         .args(["--hidden", "--port", "0", "--size", &format!("{width}x{height}")])
+        .args(renderer())
         .env_remove("BRICKLOFT_MCP_PORT")
         .stdout(Stdio::piped())
         .spawn()
@@ -132,6 +143,7 @@ fn a_hidden_editor_answers_on_the_port_it_prints_draws_at_its_size_and_quits() {
 fn started() -> (Running, u16) {
     let started = Command::new(env!("CARGO_BIN_EXE_brickloft"))
         .args(["--claude", "--hidden", "--port", "0"])
+        .args(renderer())
         .env_remove("BRICKLOFT_MCP_PORT")
         .stdout(Stdio::piped())
         .spawn()

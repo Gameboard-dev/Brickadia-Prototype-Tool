@@ -1,5 +1,6 @@
 //! Where a frame's time goes: the processor's time in each stage of the
-//! frame loop, the graphics card's own time from OpenGL timer queries, and
+//! frame loop, the graphics card's own time from the renderer's clock
+//! ([`CardClock`]: OpenGL timer queries, or Vulkan timestamps), and
 //! how much was drawn, one line a frame in a CSV file. Step 0 of
 //! docs/plan/rendering.md, and the figures in docs/performance.md
 //! ("Step 0") were taken with it.
@@ -15,7 +16,7 @@
 //! The processor's stages are laps: [`Timing::lap`] gives the time since
 //! the last lap to the stage named, so the stages add up to the frame's
 //! whole time and nothing is counted twice. The card's stages are timer
-//! queries (`GL_TIME_ELAPSED`), which may not be nested, so they are taken
+//! queries (`GL_TIME_ELAPSED` under OpenGL), which may not be nested, so they are taken
 //! one after the other: the shadow map, the scene, and the panel. A
 //! query's answer is not waited for, which would stop the processor until
 //! the card had caught up and so measure something else. It is asked for
@@ -29,8 +30,22 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use three_d::context::HasContext;
-use three_d::Context;
+
+/// The graphics card's clock, as a renderer keeps it: OpenGL's timer
+/// queries (`render::gl`) or Vulkan's timestamps (`render::vulkan`). A
+/// timing is a ticket, started and stopped around what the card is given,
+/// and read a few frames later once [`CardClock::ready`] says the card has
+/// answered, so that the processor never waits for the card to measure it.
+pub trait CardClock {
+    /// Start timing the card's work from here; `None` if no timer could be had.
+    fn start(&mut self) -> Option<u32>;
+    /// Stop the timing started last, and send the commands so far to the card.
+    fn stop(&mut self);
+    /// Whether the card has answered for `ticket`.
+    fn ready(&mut self, ticket: u32) -> bool;
+    /// What `ticket` measured, in ms, waiting if the card has not answered; the ticket is then free.
+    fn read(&mut self, ticket: u32) -> f64;
+}
 
 /// A stage of the frame, as the processor spends it.
 #[derive(Clone, Copy)]
@@ -113,7 +128,7 @@ struct Line {
     start: f64,
     since_last: f64,
     cpu: [f64; STAGES],
-    queries: [Option<three_d::context::Query>; CARDS],
+    queries: [Option<u32>; CARDS],
     card: [f64; CARDS],
     /// bricks the card has (the edited form's, the others' and the water's instances)
     bricks: [u64; 2],
@@ -128,13 +143,11 @@ struct Line {
 }
 
 pub struct Timing {
-    context: Context,
     out: std::io::BufWriter<std::fs::File>,
     line: Line,
     lap_at: f64,
     open: Option<Card>,
     waiting: VecDeque<Line>,
-    spare: Vec<three_d::context::Query>,
     /// a touch made and not yet on the screen: the start of the frame it was made in
     touched: Option<f64>,
     frames: u64,
@@ -145,7 +158,7 @@ impl Timing {
     /// written; `None` otherwise, which is the usual. A file that cannot be
     /// made is said on the standard error, once, and the editor runs on
     /// untimed.
-    pub fn from_env(context: &Context) -> Option<Timing> {
+    pub fn from_env() -> Option<Timing> {
         if !on() {
             return None;
         }
@@ -161,7 +174,7 @@ impl Timing {
         use std::io::Write;
         let stages = NAMES.map(|name| format!("cpu_{name}")).join(",");
         let _ = writeln!(out, "frame,start_ms,since_last_ms,{stages},cpu_total,gpu_shadow,gpu_scene,gpu_egui,gpu_total,own_bricks,other_instances,drawn_instances,drawn_triangles,draw_calls,rebuilt,build_ms,join_ms,touch_ms,called");
-        Some(Timing { context: context.clone(), out, line: Line::default(), lap_at: crate::now_ms(), open: None, waiting: VecDeque::new(), spare: Vec::new(), touched: None, frames: 0 })
+        Some(Timing { out, line: Line::default(), lap_at: crate::now_ms(), open: None, waiting: VecDeque::new(), touched: None, frames: 0 })
     }
 
     /// A frame begins.
@@ -181,18 +194,11 @@ impl Timing {
     }
 
     /// Start timing the card's work on `card`, until [`Timing::card_end`].
-    pub fn card_begin(&mut self, card: Card) {
-        let gl = &self.context;
-        let query = match self.spare.pop() {
-            Some(query) => query,
-            None => match unsafe { gl.create_query() } {
-                Ok(query) => query,
-                Err(_) => return,
-            },
-        };
-        unsafe { gl.begin_query(three_d::context::TIME_ELAPSED, query) };
-        self.line.queries[card as usize] = Some(query);
-        self.open = Some(card);
+    pub fn card_begin(&mut self, card: Card, clock: &mut dyn CardClock) {
+        if let Some(ticket) = clock.start() {
+            self.line.queries[card as usize] = Some(ticket);
+            self.open = Some(card);
+        }
     }
 
     /// The end of what [`Timing::card_begin`] began timing. The commands so
@@ -203,12 +209,9 @@ impl Timing {
     /// thing drawn, was timed at up to a whole frame's wait, 16 to 30 ms.
     /// A flush does not wait for the card, so the processor's times stay
     /// as they were.
-    pub fn card_end(&mut self) {
+    pub fn card_end(&mut self, clock: &mut dyn CardClock) {
         if self.open.take().is_some() {
-            unsafe {
-                self.context.end_query(three_d::context::TIME_ELAPSED);
-                self.context.flush();
-            }
+            clock.stop();
         }
     }
 
@@ -259,9 +262,9 @@ impl Timing {
 
     /// The frame ends: its line waits for its queries, and the lines of
     /// earlier frames whose queries have come back are written.
-    pub fn end(&mut self) {
+    pub fn end(&mut self, clock: &mut dyn CardClock) {
         self.lap(Stage::Other);
-        self.card_end();
+        self.card_end(clock);
         if let Ok(mut noted) = NOTED.lock() {
             for (what, ms) in noted.drain(..) {
                 match what {
@@ -272,9 +275,8 @@ impl Timing {
         }
         self.waiting.push_back(std::mem::take(&mut self.line));
         self.line.start = self.waiting.back().map_or(0.0, |l| l.start);
-        let gl = self.context.clone();
         while let Some(front) = self.waiting.front() {
-            let came = front.queries.iter().flatten().all(|q| unsafe { gl.get_query_parameter_u32(*q, three_d::context::QUERY_RESULT_AVAILABLE) } != 0);
+            let came = front.queries.iter().flatten().all(|q| clock.ready(*q));
             // (a dozen frames ahead of the card, the processor waits for the oldest: drawing flat out, a hidden
             // editor never swaps buffers, which is where a window's processor waits, and would run on ahead)
             if !came && self.waiting.len() < 12 {
@@ -284,8 +286,7 @@ impl Timing {
             for (k, query) in line.queries.iter().enumerate() {
                 if let Some(q) = *query {
                     // (waits, if it has not come)
-                    line.card[k] = (unsafe { gl.get_query_parameter_u64(q, three_d::context::QUERY_RESULT) }) as f64 / 1e6;
-                    self.spare.push(q);
+                    line.card[k] = clock.read(q);
                 }
             }
             self.write(&line);

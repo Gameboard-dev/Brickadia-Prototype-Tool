@@ -324,6 +324,300 @@ only the bricks they leave out, and working them out on the window's
 thread made brushing slower (docs/performance.md, "Branch A, fewer
 triangles"). `faces::bits` and `faces::Index` are what a renderer calls.
 
+### Branch B's design
+
+Written on 2026-11-20, before the spike. The spike below says whether
+the rest is worth building.
+
+#### What a renderer must do
+
+The editor today draws through three-d objects held in the frame loop
+([editor/src/lib.rs](../../editor/src/lib.rs)): a mesh for each brick look
+for the other forms, `bricks::Bricks` for the form being edited, sets for
+water, glass and ghosts, the floor, the handles, the rings and the
+arrows, the brick carried from the palette, the shadow map, a click's
+pick, the screenshots and the panel. A renderer behind a trait must do
+all of these, and the frame loop must say what to draw as plain data,
+not as three-d objects. The trait, in `editor/src/render/mod.rs`, is
+this, in outline:
+
+```rust
+pub trait Renderer {
+    /// "Vulkan" or "OpenGL", and why this one was chosen, for the panel's line.
+    fn chosen(&self) -> &Chosen;
+    /// A set of bricks on one grid: the form being edited, or one other form.
+    fn set_grid(&mut self, set: SetId, transformation: Mat4);
+    /// A tile's bricks, each with its six visible-face bits, solid and seen through apart.
+    fn set_tile(&mut self, set: SetId, key: tiles::Key, bricks: &[Drawn], faces: &[u8]);
+    fn remove_set(&mut self, set: SetId);
+    /// Cast the shadows again, from the bricks as they now are.
+    fn shadows_due(&mut self);
+    /// Draw a frame: the camera, the overlays and the panel's shapes.
+    fn draw(&mut self, frame: &FrameScene, panel: PanelShapes) -> Result<(), String>;
+    /// What is under a pixel: a handle, an arrow, a ring, or a brick of a set.
+    fn pick(&mut self, pixel: (f32, f32), among: Pickable) -> Option<Hit>;
+    /// The frame as drawn, with or without the panel, for screenshots, GIFs and Claude.
+    fn read_pixels(&mut self, with_panel: bool) -> Vec<[u8; 4]>;
+}
+```
+
+`FrameScene` holds the camera (view, projection, position, viewport),
+the lights (fixed today: the sun, the fill and the ambient light), the
+floor's matrix, the handles (a place, a size and a colour each), the
+rings' and arrows' matrices when shown, and the carried brick. The
+bricks themselves are retained: they are given once and changed by tile,
+because a frame that gave the card every brick again would cost what
+step 0 measured for the first fill, 269 ms.
+
+The brick sets follow branch A's first step, every form through the fast
+path with one matrix a grid: a set is one form's bricks on its grid,
+in tiles, and each brick carries its look, corner, size, colour and the
+six visible-face bits whose format branch A defined (in its section
+"Visible-face bits, shared by both branches"). Seen-through bricks
+(water, ice, glass, ghosts) are a part of the same set, drawn after the
+solid ones.
+
+The OpenGL renderer (`editor/src/render/gl.rs`) is today's code moved
+behind the trait: the three-d objects of the frame loop, `bricks.rs`,
+`material.rs` and the shaders, unchanged. The browser build has only
+this one.
+
+#### The window and its events
+
+The editor already owns its winit window and event loop
+([editor/src/window.rs](../../editor/src/window.rs), `Desk`), and makes the
+OpenGL context from it with three-d's `WindowedContext`. Vulkan needs the
+same window's native handle to make a surface: on Windows its `HWND` and
+`HINSTANCE`, which winit 0.28 gives through `raw-window-handle` 0.5, a crate
+the editor already builds through winit. So `Desk` keeps the window and
+the event loop for both renderers and makes either an OpenGL context or a
+Vulkan surface from it. A hidden editor has no surface at all under
+Vulkan: it draws into images of its own, which Vulkan allows with no
+window (OpenGL needed the hidden window only to have a context).
+
+Two pieces of three-d need a GL context and are not used under Vulkan.
+`FrameInputGenerator::generate` puts a GL context in each `FrameInput`, and
+three-d's `GUI` paints egui with `egui_glow`. So the frame loop is given
+a `Frame` of the editor's own (the events, the times, the viewport and
+the pixel ratio, which is what it reads of `FrameInput`), and the events
+are turned from winit's into three-d's and from three-d's into egui's
+input by two short functions in `editor/src/render/input.rs`, written
+after three-d 0.19's own (MIT). The OpenGL path keeps three-d's `GUI`.
+
+#### The panel under Vulkan
+
+No existing crate fits. `egui-ash-renderer` 0.13, the one maintained,
+is built for egui 0.36 where the editor has 0.34 (from three-d 0.19), and
+it depends on `thiserror`, a procedural macro crate, which the project's
+rules exclude. egui's output is a list of triangle meshes with a clip
+rectangle and a texture each, and a few texture changes a frame; drawing
+it is one pipeline, a vertex and an index buffer filled each frame, the
+font texture and a scissor a mesh. It is written in
+`editor/src/render/vulkan/panel.rs`, with its two shaders in their own
+files, blending in gamma space as `egui_glow` does, so the panel looks the
+same under both renderers.
+
+#### How Vulkan draws the bricks
+
+- **Boxes by mesh shader.** A brick whose look is the whole box (mask
+  `CUBE`) is most bricks of a lawn or a tree. A mesh shader
+  (`VK_EXT_mesh_shader`) reads the brick's numbers and emits only the
+  faces that look towards the camera and whose bit is set: three at
+  most, two triangles each, where today a cube is 24 triangles (four a
+  face, from its middle, for the edge lines). The edge line is worked out
+  in the fragment shader from where the pixel lies on its face, which is
+  what the middle vertex carried. A mesh shader also drops a brick
+  outside the view, and a task shader drops a group of bricks.
+- **The other corner masks by mesh shader too** (added after the spike,
+  below): each look's faces in a table, a face emitted only if it looks at
+  the eye and its bit is set.
+- **Every other look by vertex shader.** Rounds, poles and studded
+  pieces keep their mesh from `mesh::look_mesh`, drawn instanced as today, with a face number on each vertex so that the vertex shader
+  collapses a hidden face (branch A's step 2 done the same way).
+- **Without mesh shaders** the boxes take the vertex path too. Mesh
+  shaders are used where present and not required.
+- **Buffers stay mapped** in memory the card reads directly
+  (device-local and host-visible, which the 4060 Ti offers with resizable
+  BAR), so filling a tile is a copy into place.
+- **Transparency.** Seen-through bricks are drawn after the solid ones,
+  as today, culled to their front faces, tested against depth and leaving
+  none. Their tiles are drawn far to near; within a tile they are not
+  sorted. three-d sorts every instance at each camera move (17.7 ms a
+  frame for 150,000 in step 0), so this is faster, and the pictures
+  before and after say whether it looks different.
+- **Shadows.** A 2048 square depth map from the sun, cast again when the
+  bricks change, as today, by the same brick pipelines with the sun as
+  the camera, and sampled with the same filter as three-d's.
+- **Lighting, studs and decals.** The fragment shader is today's
+  [brick.frag](../../editor/src/shaders/brick.frag) with three-d's lighting
+  (`calculate_lighting`), tone mapping and colour mapping written out in
+  GLSL 4.5, so the two renderers give the same colours.
+- **Picking.** A click draws the pickable things once more into a target
+  one pixel large, writing which set and which brick, and reads it back;
+  a click costs the same however many bricks there are.
+- **Overlays.** The floor, the handles (spheres drawn over everything),
+  the rings and the arrows are small meshes made once, drawn with a
+  plain lit pipeline.
+- **Screenshots and GIFs** copy the frame's image to a buffer the
+  processor reads.
+
+#### Choosing the renderer
+
+When the window opens the editor tries Vulkan, unless it runs in a
+browser or `--renderer gl` is given, and uses it if all of these hold:
+
+1. the Vulkan loader is there (`vulkan-1.dll`), loaded at run time by
+   `ash`, so a computer without Vulkan still starts;
+2. a device offers Vulkan 1.3 (dynamic rendering, synchronization 2);
+3. it has a queue that draws and shows on the window's surface, and the
+   surface takes an 8-bit BGRA or RGBA format.
+
+Otherwise it opens OpenGL as today. The panel says which and why in one
+line, such as "Drawn with Vulkan (NVIDIA GeForce RTX 4060 Ti, mesh
+shaders)", "Drawn with OpenGL: no Vulkan loader on this computer", or
+"Drawn with OpenGL, as --renderer gl asked". `--renderer vulkan` that
+cannot be met falls back the same way, and the line says it was asked
+for and why it could not be had.
+
+#### Dependencies
+
+| Crate | Why | Compile cost |
+|---|---|---|
+| `ash` 0.38, `default-features = false`, features `loaded` and `std` | the Vulkan calls, loaded at run time | 18 s once, release or debug, then cached; it brings `libloading` 0.8 and `windows-link`, which the editor builds already |
+| `raw-window-handle` 0.5 | the window's native handle | none: winit 0.28 builds it already |
+
+Measured on 2026-11-20 by building `ash` alone in an empty crate.
+Nothing else is added: no egui renderer (above), no memory allocator
+(`gpu-allocator` 0.28 also brings `thiserror`, and the renderer makes a
+few large allocations that need none), and no shader compiler. The
+shaders are GLSL in their own files under
+`editor/src/render/vulkan/shaders/`, compiled to SPIR-V by `glslc` from
+the Vulkan SDK, with the `.spv` files checked in beside their sources and
+a script to build them again (`build-shaders.sh`), so that building the
+editor needs no SDK.
+
+#### What the spike found
+
+The spike is [editor/examples/vulkan_spike.rs](../../editor/examples/vulkan_spike.rs),
+with its shaders beside it in `editor/examples/vulkan_spike/`. It builds
+step 0's scenes through the editor's own MCP calls, takes the solid
+bricks the editor would give the card (`State::painted`, in the tiles of
+`tiles::Tiles`, each box from `special::each_drawn`), works out their
+visible-face bits, and draws them five ways with Vulkan, timed by the
+card's timestamps. It draws off the screen at 1920 by 1080 with no
+multisampling, as step 0's hidden editor did, flat out. Run on
+2026-11-20 on the user's machine:
+
+```
+cargo run --release -p brickloft-editor --example vulkan_spike -- blades1000 --out DIR
+```
+
+The five ways:
+
+- **all**: what the editor does today, every face of every brick from its
+  look's mesh, instanced, back faces culled. A cube is 24 triangles,
+  72 corners, not indexed.
+- **faces**: the same with hidden faces collapsed by their bits in the
+  vertex shader. This is branch A's step 2 as planned.
+- **indexed**: as faces, with the whole-box bricks drawn from an indexed
+  cube of 24 corners and 12 triangles, the edge line worked out in the
+  fragment shader. This is the most the vertex path can do for a box.
+- **mesh**: the whole-box bricks built by a mesh shader that emits only
+  the faces that look at the eye and are visible, at most three faces and
+  six triangles a brick, the other looks as in faces.
+- **meshall**: as mesh, with the other corner-mask looks (the wedges and
+  corners, 41% of the lawn's bricks and 61% of the oak's) built by a
+  mesh shader from their faces too, a face emitted only if it looks at the
+  eye and is visible. Rounds, poles and studded pieces stay on the vertex
+  path.
+
+The card's time in ms, median and slowest 1%, with step 0's OpenGL time
+for the same scene beside it:
+
+| Scene | Bricks | Step 0, OpenGL | all | faces | indexed | mesh | meshall |
+|---|---|---|---|---|---|---|---|
+| Oak 6x, still | 384,117 | 6.5 | 3.70 / 4.73 | 2.99 / 3.96 | 2.36 / 3.22 | 1.89 / 2.76 | **0.59 / 0.93** |
+| Oak 6x, flying | | 6.9 | 3.70 / 4.72 | 2.98 / 3.95 | 2.35 / 3.24 | 1.89 / 2.70 | **0.59 / 0.98** |
+| Blades 1000 by 800, still | 1,570,752 | 14.9 | 13.62 / 14.11 | 13.20 / 13.65 | 9.29 / 9.78 | 5.55 / 6.56 | **1.53 / 2.30** |
+| Blades 1000 by 800, flying | | 14.9 | 13.64 / 14.18 | 13.20 / 13.62 | 9.24 / 9.76 | 5.56 / 6.55 | **1.56 / 2.26** |
+| Blades, skimming low | | 8.7 | 6.83 / 13.58 | 6.53 / 12.94 | 4.48 / 9.06 | 2.93 / 6.12 | **0.72 / 1.63** |
+| Oak on the lawn, still | 1,954,801 | 19.1 | 17.12 / 17.75 | 16.14 / 16.56 | 10.32 / 11.09 | 7.51 / 8.16 | **2.07 / 2.74** |
+| Oak on the lawn, flying | | 19.1 | 17.10 / 17.93 | 15.76 / 16.52 | 10.30 / 10.93 | 7.28 / 8.14 | **2.11 / 2.85** |
+
+What this says:
+
+1. **The vertex path is limited by the corners it shades, not by the
+   triangles it draws.** The face bits hide 43% of the lawn's faces and
+   take the triangles from 33.9 to 18.5 million, but the card's time
+   falls by 3%: a collapsed face's corners are still shaded, 72 a cube.
+   An indexed cube (24 corners) is what saves time on the vertex path,
+   30% on the lawn. Branch A should know this: its step 2 as planned
+   gains little on the lawn without fewer corners a face.
+2. **Mesh shaders gain where the vertex path cannot.** Drawn alone, the
+   lawn's 917,000 whole boxes take 0.53 ms by mesh shader and 3.2 to 3.7
+   by the indexed cube. With the other corner masks built the same way,
+   the large lawn takes 1.5 ms where the best vertex path takes 9.3 and
+   OpenGL today 14.9, and the oak on the lawn 2.1 ms where they take 10.3
+   and 19.1. That is a margin of 4 to 6 times over the best the vertex
+   path does here, and 7 to 10 over today.
+3. **Vulkan alone gains a little.** Drawn as today (all), Vulkan takes
+   13.6 ms for the lawn where OpenGL took 14.9. The oak's 3.7 against 6.5
+   is partly the spike's plainer lighting: no shadow map, no studs, a
+   simpler light (see the caveats).
+4. **Filling the card is quick with mapped memory**: the lawn's 1.54
+   million bricks, 47 MB at 32 bytes a brick, are written in 13 to 20 ms,
+   where step 0 measured 269 ms for the first fill through OpenGL.
+5. **The pictures are the same** to within 0.1 to 1% of their pixels by
+   more than 8 levels of 255, the differences along the edge lines, where
+   a face of two triangles and a face of four from its middle round the
+   line's width differently. The pictures are in
+   `brickloft-notes/opt-vulkan24/` (`SCENE-MODE.png`), for the user to
+   judge.
+
+The caveats:
+
+- The spike's fragment shader is plainer than the editor's (no shadow
+  map, no stud marks, Lambert light in place of three-d's physical one).
+  Step 0 found the card limited by triangles and not pixels, so this
+  favours no mode, but the times are of the bricks alone: the panel and
+  the shadow map come on top, as in step 0's "card: scene".
+- The visible-face bits are worked out more simply than branch A's: only
+  whole-box solid bricks hide a face. Branch A's hide a little more,
+  which favours faces, indexed and the mesh shaders alike.
+- The proxy for branch A runs on Vulkan, not OpenGL. Branch A's own
+  numbers on OpenGL are the ones to compare with when they come.
+- The card was shared with other programs (another branch's editor ran
+  at times), so single runs varied by up to 20%. The table is one run of
+  each scene with every mode in it; the order of the modes held in every
+  run.
+
+The spike beats the vertex path by a clear margin, so integration goes
+ahead (milestones 3 and 4), with mesh shaders for every corner-mask look
+and not only the whole box.
+
+#### Integration, so far (2026-11-21)
+
+The frame loop draws through `render::Renderer` with plain data
+(`editor/src/render/mod.rs`), and today's three-d drawing is
+`render/gl.rs`, unchanged: its pictures match the code before to the
+pixel. The window's events reach the frame loop as the editor's own
+`Frame` (`render/input.rs`, from three-d's generator) and the panel is
+laid out apart from its painting (`render/panel.rs`), so neither needs an
+OpenGL context.
+
+The Vulkan renderer (`render/vulkan/`) draws off the screen only, so far:
+the solid bricks by mesh shader (whole boxes and the other corner masks)
+or from their look's mesh, lit as three-d lights them; the floor; the
+dots, rings and arrows; the carried brick; a click's pick into a target
+one pixel large; the panel and the recording mark by a pass of its own;
+the pixels read back; the card's time by timestamps. Not yet: a window's
+swapchain, the shadow map, the stud marks and decals, the bricks seen
+through, the visible-face bits. Until then `VULKAN_READY` is false, and
+the Vulkan renderer is used only with `--renderer vulkan` and
+`BRICKLOFT_VULKAN_UNFINISHED=1`, in a hidden editor. The hidden-editor
+tests run on it with `BRICKLOFT_TEST_RENDERER=vulkan` (and the same
+variable).
+
 ## How the branches are compared
 
 Both branches run the step 0 scenes on the user's machine and report the

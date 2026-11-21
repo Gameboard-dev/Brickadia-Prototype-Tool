@@ -30,6 +30,7 @@ pub mod palette;
 pub mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod places;
+pub mod render;
 pub mod ruler;
 pub mod send;
 pub mod settings;
@@ -77,7 +78,7 @@ pub fn start() {
 /// has a window, since OpenGL is reached through one, but it is never
 /// shown: winit makes it without the flag that puts a window on the screen
 /// and in the taskbar, and the editor draws off the screen instead (see
-/// `window::Canvas`). The usual way to have OpenGL with no window at all,
+/// `render::gl`; Vulkan needs no window to draw off the screen). The usual way to have OpenGL with no window at all,
 /// a context of its own with no surface (EGL's surfaceless contexts, or
 /// WGL's pbuffers), is one system's way each, and three-d builds its
 /// context from a window only.
@@ -107,11 +108,10 @@ fn open_window(launch: &launch::Launch) -> Result<window::Desk, WindowError> {
     };
     let winit_window = builder.build(&event_loop)?;
     match launch.size.filter(|_| launch.hidden) {
-        // (with no multisampling: the hidden window's own surface is never drawn in)
-        Some([w, h]) => window::Desk::from_winit_window(winit_window, event_loop, SurfaceSettings { multisamples: 0, ..SurfaceSettings::default() }).map(|desk| desk.hidden(w, h)),
+        Some([w, h]) => Ok(window::Desk::new(winit_window, event_loop).hidden(w, h)),
         None => {
             winit_window.focus_window();
-            window::Desk::from_winit_window(winit_window, event_loop, SurfaceSettings::default())
+            Ok(window::Desk::new(winit_window, event_loop))
         }
     }
 }
@@ -142,37 +142,6 @@ use paint::UNPAINTED;
 /// was measured at.
 const OWN_FILL_MS: f64 = 6.0;
 
-/// Which form a brick a click lands on belongs to: every brick of a set
-/// of one form's (the form being edited's, or another's, see `bricks`),
-/// or each brick its own, listed by instance (three-d's meshes, which hold
-/// the bricks of a shape from every form).
-#[derive(Clone, Copy)]
-enum Owner<'a> {
-    Form(usize),
-    Each(&'a [usize]),
-}
-
-impl Owner<'_> {
-    fn form(self, instance: u32) -> Option<usize> {
-        match self {
-            Owner::Form(form) => Some(form),
-            Owner::Each(owners) => owners.get(instance as usize).copied(),
-        }
-    }
-}
-
-/// The meshes of a set that have bricks, each with the forms its bricks belong to: what a click on the view is tried against.
-fn with_bricks<'a, M: Material>(meshes: &'a [Gm<InstancedMesh, M>], owners: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a dyn Geometry, Owner<'a>)> {
-    meshes.iter().zip(owners).filter(|(mesh, _)| mesh.geometry.instance_count() > 0).map(|(mesh, owners)| (&mesh.geometry as &dyn Geometry, Owner::Each(owners)))
-}
-
-/// The sets of bricks of the form being edited and of the others that
-/// have bricks, each with its form: what a click is tried against first.
-fn solid_sets<'a>(own: &'a bricks::Bricks, rest: &'a [(Gm<bricks::Bricks, material::BrickMaterial>, tiles::Tiles)]) -> impl Iterator<Item = (&'a dyn Geometry, Owner<'a>)> {
-    let rest = rest.iter().enumerate().filter(|(_, (set, _))| set.geometry.count() > 0).map(|(n, (set, _))| (&set.geometry as &dyn Geometry, Owner::Form(n + 1)));
-    rest.chain((own.count() > 0).then_some((own as &dyn Geometry, Owner::Form(0))))
-}
-
 /// Where a part of a brick is drawn: the brick's matrix `at` (its unit
 /// box to the world) narrowed to the part's box within it, `lo` and `size`
 /// as shares of the brick's (see `brickloft_core::special::each_drawn`).
@@ -182,22 +151,6 @@ fn within(at: Mat4, lo: [f32; 3], size: [f32; 3]) -> Mat4 {
         return at;
     }
     at * Mat4::from_translation(vec3(lo[0], lo[1], lo[2])) * Mat4::from_nonuniform_scale(size[0], size[1], size[2])
-}
-
-/// What a brick of a look with studded faces carries to three-d's shader
-/// so that each of its faces has a stud for every stud across it, `k`
-/// being the world axis those faces look along (`mesh::stud_axis`) and
-/// `at` the matrix of the box it is drawn as: the texture transform that
-/// multiplies the place across by the box's studs along the axis after
-/// `k`, and its studs along the next axis as a colour's alpha, out of 255
-/// (see `mesh::ShapeMesh::packed`). The box's size along each axis is the
-/// length of its matrix's column, which a grid turned at an angle does not
-/// change. (At most 255 studs: a larger box is drawn in boxes that size,
-/// see `brickloft_core::studded::MOST_STUDS`.)
-fn studs_of(k: usize, at: Mat4) -> (Mat3, u8) {
-    let studs = [at.x, at.y, at.z].map(|column| column.truncate().magnitude() / brickloft_core::studded::STUD as f32);
-    let along = studs[(k + 1) % 3];
-    (Mat3::new(1.0, 0.0, 0.0, 0.0, along, 0.0, 0.0, 0.0, 1.0), studs[(k + 2) % 3].round().clamp(0.0, 255.0) as u8)
 }
 
 fn v(p: DVec3) -> Vec3 {
@@ -223,74 +176,18 @@ pub fn run_form(launch: launch::Launch) {
         Ok(window) => window,
         Err(e) => panic!("brickloft editor: could not open a WebGL2 window: {e}. A browser with WebGL2 (or a desktop with OpenGL 3.3) is needed."),
     };
-    let context = window.gl();
     let (form, claude) = (launch.form, launch.claude);
     #[cfg(not(target_arch = "wasm32"))]
     let hidden = launch.hidden;
-    // What a hidden editor draws in, in place of its window (see `window::Canvas`).
-    #[cfg(not(target_arch = "wasm32"))]
-    let canvas = window.canvas();
 
     // Brickadia's up is Z, so the camera's is too
     let mut camera = Camera::new_perspective(window.viewport(), vec3(22.0, -42.0, 26.0), vec3(0.0, 0.0, 6.0), vec3(0.0, 0.0, 1.0), degrees(45.0), 0.5, 4000.0);
     let mut controls = camera::Controls::new(&camera);
-    let mut gui = GUI::new(&context);
-    // A sun that casts shadows, a weak light from the other side so that
-    // faces turned away from the sun still differ from one another, and a
-    // little ambient light so that nothing is black.
-    let ambient = AmbientLight::new(&context, 0.32, Srgba::WHITE);
-    let mut sun = DirectionalLight::new(&context, 2.6, Srgba::new_opaque(255, 247, 235), vec3(-0.45, 0.6, -1.0));
-    let fill_light = DirectionalLight::new(&context, 0.55, Srgba::new_opaque(200, 215, 255), vec3(0.7, -0.5, -0.35));
-
-    // One instanced mesh per pose of each brick shape (125 in all): a
-    // build is drawn in at most that many draw calls, one for each pose in
-    // use, however many bricks it has. A mesh per brick would be a draw
-    // call per brick, which is what limits WebGL long before triangles do.
-    //
-    // Two sets of them: one for the form being edited and one for all the
-    // others. With one set, every change to the workspace gave every brick
-    // of every form to the graphics card again: measured with a lawn of
-    // 86,000 bricks standing by, 35 to 200 ms for each step of dragging a
-    // single cube. A set is now made again only when what it shows has
-    // changed (see `State::drawn_from`), and the form being edited is
-    // moved by moving its set, which gives the card one matrix. A set for
-    // every form would spare a little more, when one of the others changes
-    // while not being edited, at 125 more draw calls a form.
-    //
-    // That is how the other forms are drawn. The form being edited is the
-    // one that changes, at every touch of a brush or step of a slider, so
-    // its bricks go to the card by a shorter way: one object for all its
-    // shapes, with a shader of its own (see `bricks`), and for a very
-    // large form in tiles of ground of which only the changed are given
-    // again (see `tiles`).
-    // Every look a brick may have: the corner masks, and after them the
-    // pole, round and octagonal bricks in each way they may lie and at
-    // each level of detail (see `brickloft_core::special::look`). A mesh
-    // with no bricks is not drawn (see where they are rendered), so the
-    // looks no form uses cost a few buffers made once.
-    let looks = brickloft_core::special::looks();
-    // (with the stud marks for the solid bricks' material; without them for
-    // the glass, water and ghosts, whose colour's alpha is how clear they
-    // are and would be changed by an alpha carrying a mark)
-    let shape_marked = |look: u16, marked: bool| {
-        let shape = mesh::look_mesh(look);
-        // The first texture coordinate carries how near the rim of its
-        // face a vertex is. The second, and on a round brick the vertex
-        // colour's alpha, carry its stud marks (see `mesh::ShapeMesh::packed`).
-        // A look with no marks has 0 for the second and no vertex colours,
-        // as before there were marks, so its mesh and its shader are as they
-        // were. The vertex colour's red, green and blue are white: the
-        // brick's colour is the instance's, multiplied by them.
-        let (uvs, alpha) = shape.packed();
-        CpuMesh {
-            positions: Positions::F32(shape.positions.iter().map(|p| vec3(p[0], p[1], p[2])).collect()),
-            normals: Some(shape.normals.iter().map(|n| vec3(n[0], n[1], n[2])).collect()),
-            // (unmarked, the rim alone: a studded brick's mark rides in the first coordinate's tens)
-            uvs: Some(uvs.iter().zip(&shape.rim).map(|([first, mark], rim)| if marked { vec2(*first, *mark) } else { vec2(*rim, 0.0) }).collect()),
-            colors: alpha.filter(|_| marked).map(|alpha| alpha.into_iter().map(|a| Srgba::new(255, 255, 255, a)).collect()),
-            ..Default::default()
-        }
-    };
+    // The panel, laid out by egui each frame and painted by the renderer (see `render::panel`).
+    let mut gui = render::panel::Panel::default();
+    // Which renderer draws the view, and why, for the panel (see `render::choose`).
+    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::vulkan_ready(), render::probe);
+    let (renderer, chosen) = open_renderer(&window, chosen);
     // The other forms' solid bricks: a set for each form, drawn as the
     // form being edited is (see `bricks`), its grid's turn one matrix for
     // the whole form and its bricks kept by tile, so that a change to one
@@ -299,9 +196,8 @@ pub fn run_form(launch: launch::Launch) {
     // matrix a brick: making the Blades lawn 1000 by 800 one of them, when
     // another form became the one edited, took one frame 393 ms, and each
     // arrival of a large union's join 37 to 47 ms (docs/performance.md).
-    let mut rest_bricks: Vec<(Gm<bricks::Bricks, material::BrickMaterial>, tiles::Tiles)> = Vec::new();
-    // (a closure that captures nothing, so `move` copies it into the frame loop, where the brick being carried in from the bar is drawn)
-    let shape_of = move |look: u16| shape_marked(look, false);
+    // Here, the tiles each was last given (see `tiles`).
+    let mut rest_tiles: Vec<tiles::Tiles> = Vec::new();
     let mut own_tiles = tiles::Tiles::default();
     // The form being edited as built, kept by tile, and coloured a tile
     // at a time where its colours go by each brick alone (see
@@ -314,7 +210,6 @@ pub fn run_form(launch: launch::Launch) {
     // The tiles coloured and not yet given to the card, which are given a
     // few milliseconds' worth a frame (see where they are given).
     let mut own_waiting: std::collections::BTreeMap<tiles::Key, Vec<tiles::Drawn>> = std::collections::BTreeMap::new();
-    let mut own_bricks = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
     // what each set was last made from
     let mut shown_from: [Option<Vec<state::DrawnFrom>>; 2] = [None, None];
     // The bricks of a form that is taken away from others (`State::ghosts`):
@@ -323,7 +218,8 @@ pub fn run_form(launch: launch::Launch) {
     // as tinted glass, unlit, so the hole shows through its own form. The
     // meshes are a second set and not more instances of the first: a mesh
     // is drawn with one material, and glass is drawn after everything solid.
-    let mut ghost_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = looks.iter().map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
+    // drawn as glass: whether any are, so that a workspace with none left need not say so again
+    let mut ghosts_shown = false;
     // The bricks seen through (`state::seen_through`): the water and ice of
     // ponds, so that the basin shows under them, and every brick whose
     // colour is less than opaque, a glazed form's panes among them. Sets
@@ -344,63 +240,11 @@ pub fn run_form(launch: launch::Launch) {
     // water to the bed under it, as it always has, but a form whose colour
     // is all less than opaque would have nothing to click on if its bricks
     // let the click through as well.
-    let mut water_meshes: Vec<Gm<InstancedMesh, ColorMaterial>> = (0..4).flat_map(|_| looks.iter()).map(|&look| Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_of(look)), ColorMaterial::new_transparent(&context, &CpuMaterial { albedo: Srgba::new(255, 255, 255, 255), ..Default::default() }))).collect();
-    // The seen-through bricks (water, ice, glass, and the ghosts of forms
-    // taken away) show the faces that look towards the camera only. Both
-    // sides were drawn, so a pane of glass was four faces deep through a
-    // glass box (the near pane's front and back, the far pane's back and
-    // front), each laid over the last: the user found glass nearly opaque
-    // and white (2026-11-18). A brick is closed and wound outward (see
-    // `material::BrickMaterial::render_states`), so one face of each brick
-    // is all the eye passes through on the way in.
-    for object in water_meshes.iter_mut().chain(ghost_meshes.iter_mut()) {
-        object.material.render_states.cull = Cull::Back;
-    }
-    let mut handle_mesh = Gm::new(
-        InstancedMesh::new(&context, &Instances::default(), &CpuMesh::sphere(16)),
-        ColorMaterial::new_opaque(&context, &CpuMaterial { albedo: Srgba::WHITE, ..Default::default() }),
-    );
-    // drawn over the bricks whatever is in front: a sphere's centre dot would
-    // otherwise be buried inside it, out of sight and out of reach
-    handle_mesh.material.render_states.depth_test = DepthTest::Always;
-    // The three rings that turn the grid of the form being edited, by any
-    // angle: red about x, green about y, blue about z. One mesh, lying
-    // about z, turned to face each axis. Drawn over the bricks, as the
-    // arrows are, since they are no larger and start inside the form.
-    let (ring_corners, ring_triangles) = mesh::ring_mesh(0.035);
-    let ring = CpuMesh { positions: Positions::F32(ring_corners.iter().map(|c| vec3(c[0], c[1], c[2])).collect()), indices: Indices::U32(ring_triangles), ..Default::default() };
-    let mut rings: Vec<Gm<Mesh, ColorMaterial>> = [Srgba::new_opaque(230, 60, 60), Srgba::new_opaque(70, 200, 80), Srgba::new_opaque(70, 120, 240)]
-        .into_iter()
-        .map(|albedo| {
-            let mut ring = Gm::new(Mesh::new(&context, &ring), ColorMaterial::new_opaque(&context, &CpuMaterial { albedo, ..Default::default() }));
-            ring.material.render_states.depth_test = DepthTest::Always;
-            ring
-        })
-        .collect();
-    // The three arrows that move the form being edited: red along x, green
-    // along y, blue along z. Drawn over the bricks, like the dots, since
-    // they start inside the form. They also show which way the axes run,
-    // which a second set of arrows fixed at the origin once did.
-    let mut arrows: Vec<Gm<Mesh, ColorMaterial>> = [Srgba::new_opaque(230, 60, 60), Srgba::new_opaque(70, 200, 80), Srgba::new_opaque(70, 120, 240)]
-        .into_iter()
-        .map(|albedo| {
-            let mut arrow = Gm::new(Mesh::new(&context, &CpuMesh::arrow(0.9, 0.45, 16)), ColorMaterial::new_opaque(&context, &CpuMaterial { albedo, ..Default::default() }));
-            arrow.material.render_states.depth_test = DepthTest::Always;
-            arrow
-        })
-        .collect();
-    // the floor the build stands on, to catch its shadow
-    let mut ground = Gm::new(
-        Mesh::new(&context, &CpuMesh::square()),
-        PhysicalMaterial::new_opaque(&context, &CpuMaterial { albedo: Srgba::new_opaque(92, 96, 104), roughness: 0.95, metallic: 0.0, ..Default::default() }),
-    );
-    // Drawn from above only. From underneath the floor is not there at all,
-    // so a camera lowered through it looks straight up into the form
-    // instead of at the floor's underside.
-    ground.material.render_states.cull = Cull::Back;
     let mut shown_gap = f64::NAN;
 
     let mut state = State::new();
+    // which renderer draws the view, and why, for the panel (see `render::choose`)
+    state.renderer_line = chosen.line();
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
@@ -425,27 +269,15 @@ pub fn run_form(launch: launch::Launch) {
         state.form = form;
         state.preset();
     }
-    // The brick carried from the palette, drawn where it would land as the
-    // bricks are drawn, lit and in its colour (see `palette::carry`): one
-    // mesh of its shape, made again only when another shape is carried.
-    let mut carried_mesh: Option<(u16, Gm<InstancedMesh, material::BrickMaterial>)> = None;
-    // and where it was last worked out for: the brick and the pointer
+    // The brick carried from the palette is drawn where it would land as the
+    // bricks are drawn, lit and in its colour (see `palette::carry`): where
+    // it was last worked out for, the brick and the pointer
     let mut carried_at: Option<(u16, egui::Pos2)> = None;
     let mut dragging: Option<Handle> = None;
     let mut shown_handles: Vec<(Handle, DVec3)> = Vec::new();
     let mut shown_eye = (Vec3::zero(), Vec3::zero());
     let mut first = true;
     let mut shown_scene = state.scene;
-    // for each shape's mesh of bricks drawn as glass, which of the
-    // workspace's forms each of its bricks belongs to, so that a click on a
-    // brick says which form was hit (a solid brick's set is its form's)
-    let mut ghost_owners: Vec<Vec<usize>> = vec![Vec::new(); looks.len()];
-    // and for those seen through by their colour's alpha, the other forms' and then the edited one's (`water_meshes`)
-    let mut seen_owners: Vec<Vec<usize>> = vec![Vec::new(); 2 * looks.len()];
-    // where in `water_meshes` those seen through by their alpha begin
-    let seen_at = 2 * looks.len();
-    // which look is which place in a set
-    let place_of: std::collections::HashMap<u16, usize> = looks.iter().enumerate().map(|(n, &look)| (look, n)).collect();
     // whether the shadows are of bricks that have since changed, and when they were last cast
     let (mut shadow_due, mut shadow_at) = (false, f64::NEG_INFINITY);
 
@@ -457,8 +289,8 @@ pub fn run_form(launch: launch::Launch) {
     #[cfg(not(target_arch = "wasm32"))]
     let dropped = window.dropped();
     // Where each frame's time goes, written to the file BRICKLOFT_FRAME_TIMES names, and nothing when it names none (see `timing`).
-    let mut timing = timing::Timing::from_env(&context);
-    window.render_loop(move |mut frame| {
+    let mut timing = timing::Timing::from_env();
+    let body = move |mut frame: render::Frame, renderer: &mut dyn render::Renderer| -> bool {
         // (the time since the last lap to `stage`: a test of an `Option` when timing is off)
         macro_rules! lap {
             ($stage:ident) => {
@@ -501,8 +333,8 @@ pub fn run_form(launch: launch::Launch) {
             match event {
                 // Alt + right click on a touch of a lawn's brush takes it off again (no other form has added points)
                 Event::MousePress { button: MouseButton::Right, position, modifiers, handled, .. } if !*handled && modifiers.alt => {
-                    if let Ok(Some(hit)) = pick(&context, &camera, *position, &handle_mesh, Cull::Back) {
-                        if let Some((Handle::Pull(which), _)) = shown_handles.get(hit.instance_id as usize) {
+                    if let Some(render::Hit::Handle(n)) = renderer.pick(&camera, *position, render::Among::Handles) {
+                        if let Some((Handle::Pull(which), _)) = shown_handles.get(n) {
                             state.remove_pull_at(*which);
                             *handled = true;
                         }
@@ -515,14 +347,13 @@ pub fn run_form(launch: launch::Launch) {
                     *handled = true;
                 }
                 Event::MousePress { button: MouseButton::Left, position, modifiers, handled, .. } if !*handled => {
-                    if let Ok(Some(hit)) = pick(&context, &camera, *position, &handle_mesh, Cull::Back) {
-                        dragging = shown_handles.get(hit.instance_id as usize).map(|h| h.0);
+                    if let Some(render::Hit::Handle(n)) = renderer.pick(&camera, *position, render::Among::Handles) {
+                        dragging = shown_handles.get(n).map(|h| h.0);
                         *handled = dragging.is_some();
                     }
                     // then the arrows, which move the form along one axis
                     if dragging.is_none() && state.show_arrows && state.gizmo().is_some() {
-                        if let Ok(Some(hit)) = pick(&context, &camera, *position, arrows.iter().map(|a| &a.geometry), Cull::Back) {
-                            let axis = hit.geometry_id as usize;
+                        if let Some(render::Hit::Axis(axis)) = renderer.pick(&camera, *position, render::Among::Arrows) {
                             let (origin, dir) = (camera.position_at_pixel(*position), camera.view_direction_at_pixel(*position));
                             if axis < 3 && state.hold_arrow(axis, d(origin), d(dir)) {
                                 dragging = Some(Handle::Slide(axis));
@@ -532,8 +363,7 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     // then the rings: dragging one round turns the form's grid about its axis
                     if dragging.is_none() && !*handled && state.show_rings && state.rings().is_some() {
-                        if let Ok(Some(hit)) = pick(&context, &camera, *position, rings.iter().map(|r| &r.geometry), Cull::None) {
-                            let axis = hit.geometry_id as usize;
+                        if let Some(render::Hit::Axis(axis)) = renderer.pick(&camera, *position, render::Among::Rings) {
                             let (origin, dir) = (camera.position_at_pixel(*position), camera.view_direction_at_pixel(*position));
                             if axis < 3 && state.hold_ring(axis, d(origin), d(dir)) {
                                 dragging = Some(Handle::Spin(axis));
@@ -546,49 +376,42 @@ pub fn run_form(launch: launch::Launch) {
                     // being edited, and either way dragging from there moves
                     // it. Where the press landed is what the drag holds on to.
                     if dragging.is_none() && !*handled {
-                        // the meshes that have bricks, in the order they are given to `pick`: the solid ones, then the glass ones
                         // (a form that is taken away is taken hold of by its glass, whichever of it or the bricks round its hole is nearer)
-                        // (each with the forms its bricks belong to; `None` for the form being edited, whose bricks are all its own)
-                        let drawn: Vec<(&dyn Geometry, Owner)> = solid_sets(&own_bricks.geometry, &rest_bricks).chain(with_bricks(&ghost_meshes, &ghost_owners)).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
-                        let hit = pick(&context, &camera, *position, drawn.iter().map(|(m, _)| *m), Cull::Back);
-                        if let Ok(Some(hit)) = hit {
-                            let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owner)| owner.form(hit.instance_id));
-                            if let Some(form) = form {
-                                // With Alt, on the form being edited: on grass,
-                                // a touch of the brush is made there, and dragged
-                                // from there. On any other form nothing happens,
-                                // not even a move: Alt + click once added a point
-                                // to any form to pull it out of shape, which was
-                                // removed because it gave bad results everywhere
-                                // but the lawn's terrain, and a click that moved
-                                // the form instead would be a surprise.
-                                // (Alt, and Shift for marking forms: Shift is what
-                                // every other program picks several things with,
-                                // and it was taken here by the adding of points)
-                                // A press on a placed brick picks it (with Shift, adds it to those picked, or lets it go), and drags the picked: see `state::bricks`. Another Bricks form is edited first. (Its dots and arrows, which resize and slide it, were tried above.)
-                                let placed = (form == 0 && state.is_bricks()) || (form > 0 && !modifiers.shift && state.others.get(form - 1).is_some_and(|o| o.spec.form == brickloft_core::spec::Form::Bricks));
-                                if modifiers.alt && form == 0 {
-                                    dragging = state.add_pull(d(hit.position));
-                                } else if placed {
-                                    if form > 0 {
-                                        state.activate(form - 1);
-                                    }
-                                    let towards = d(camera.view_direction_at_pixel(*position));
-                                    if state.click_brick(d(hit.position), towards, modifiers.shift) == Some(true) && !modifiers.shift {
-                                        dragging = Some(Handle::Bricks);
-                                    }
-                                } else if modifiers.shift && form > 0 {
-                                    // with Shift, another form is picked as well as the one being edited, or let go
-                                    state.toggle_pick(form - 1);
-                                } else {
-                                    if form > 0 {
-                                        state.activate(form - 1);
-                                    }
-                                    state.take_hold(d(hit.position));
-                                    dragging = Some(Handle::Move);
+                        if let Some(render::Hit::Brick { form, at }) = renderer.pick(&camera, *position, render::Among::Bricks { ghosts: true }) {
+                            // With Alt, on the form being edited: on grass,
+                            // a touch of the brush is made there, and dragged
+                            // from there. On any other form nothing happens,
+                            // not even a move: Alt + click once added a point
+                            // to any form to pull it out of shape, which was
+                            // removed because it gave bad results everywhere
+                            // but the lawn's terrain, and a click that moved
+                            // the form instead would be a surprise.
+                            // (Alt, and Shift for marking forms: Shift is what
+                            // every other program picks several things with,
+                            // and it was taken here by the adding of points)
+                            // A press on a placed brick picks it (with Shift, adds it to those picked, or lets it go), and drags the picked: see `state::bricks`. Another Bricks form is edited first. (Its dots and arrows, which resize and slide it, were tried above.)
+                            let placed = (form == 0 && state.is_bricks()) || (form > 0 && !modifiers.shift && state.others.get(form - 1).is_some_and(|o| o.spec.form == brickloft_core::spec::Form::Bricks));
+                            if modifiers.alt && form == 0 {
+                                dragging = state.add_pull(d(at));
+                            } else if placed {
+                                if form > 0 {
+                                    state.activate(form - 1);
                                 }
-                                *handled = true;
+                                let towards = d(camera.view_direction_at_pixel(*position));
+                                if state.click_brick(d(at), towards, modifiers.shift) == Some(true) && !modifiers.shift {
+                                    dragging = Some(Handle::Bricks);
+                                }
+                            } else if modifiers.shift && form > 0 {
+                                // with Shift, another form is picked as well as the one being edited, or let go
+                                state.toggle_pick(form - 1);
+                            } else {
+                                if form > 0 {
+                                    state.activate(form - 1);
+                                }
+                                state.take_hold(d(at));
+                                dragging = Some(Handle::Move);
                             }
+                            *handled = true;
                         }
                     }
                 }
@@ -779,7 +602,7 @@ pub fn run_form(launch: launch::Launch) {
                 // and closes itself: nobody can see it to close it.
                 if server.closed() {
                     timing = None;
-                    return FrameOutput { exit: true, ..FrameOutput::default() };
+                    return true;
                 }
                 // (a change over MCP, a touch of the brush among them, is timed until its bricks are drawn)
                 if let Some(t) = timing.as_mut() {
@@ -787,7 +610,7 @@ pub fn run_form(launch: launch::Launch) {
                 }
                 if hidden && server.idle() > mcp::LEFT_BEHIND {
                     eprintln!("brickloft: a hidden editor has had no MCP request for {} minutes, so it closes itself.", mcp::LEFT_BEHIND.as_secs() / 60);
-                    return FrameOutput { exit: true, ..FrameOutput::default() };
+                    return true;
                 }
                 if called.iter().any(|name| name == "take_screenshot") {
                     // a picture is of the editor, not of the notice that one was asked for
@@ -837,12 +660,9 @@ pub fn run_form(launch: launch::Launch) {
         // would land, and placed there when let go (see `palette::carry`):
         // where the ray through the pointer's pixel meets a brick, or else
         // the floor. (Not the brick carried, which is in none of these.)
-        let hit_at = |pixel: PhysicalPoint| {
-            let drawn: Vec<(&dyn Geometry, Owner)> = solid_sets(&own_bricks.geometry, &rest_bricks).chain(with_bricks(&water_meshes[seen_at..], &seen_owners)).collect();
-            pick(&context, &camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten().and_then(|hit| {
-                let form = drawn.get(hit.geometry_id as usize).and_then(|(_, owner)| owner.form(hit.instance_id))?;
-                Some((d(hit.position), form))
-            })
+        let hit_at = |pixel: PhysicalPoint| match renderer.pick(&camera, pixel, render::Among::Bricks { ghosts: false }) {
+            Some(render::Hit::Brick { form, at }) => Some((d(at), form)),
+            _ => None,
         };
         if let Some(said) = palette::carry(&mut state, &camera, frame.device_pixel_ratio, asked.place, asked.carrying, &mut carried_at, hit_at) {
             state.toast = Some((said, None));
@@ -899,8 +719,7 @@ pub fn run_form(launch: launch::Launch) {
             let edited = state.full_spec();
             let forms: Vec<floor::Placed> = state.others.iter().map(|i| (&i.spec, i.place, i.bounds)).chain([(&edited, state.place, state.bounds)]).collect();
             let at = floor::drawn(&forms, state.floor_gap);
-            ground.geometry = Mesh::new(&context, &floor::mesh());
-            ground.set_transformation(Mat4::from_translation(vec3(0.0, 0.0, at - 0.02)));
+            renderer.set_floor(Mat4::from_translation(vec3(0.0, 0.0, at - 0.02)));
         }
         if rebuilt || first || shown_scene != state.scene {
             shown_scene = state.scene;
@@ -914,8 +733,6 @@ pub fn run_form(launch: launch::Launch) {
             // extent, then move it to the brick's corner (its form may
             // stand an odd unit, half a cell, off the cells)
             let on_lattice = |b: &brickloft_core::shapes::CellBrick, place: [i32; 3]| Mat4::from_translation(vec3(b.min[0] as f32 + place[0] as f32 / 2.0, b.min[1] as f32 + place[1] as f32 / 2.0, b.min[2] as f32 + place[2] as f32 / 2.0)) * Mat4::from_nonuniform_scale(b.ext[0] as f32, b.ext[1] as f32, b.ext[2] as f32);
-            // (each brick is put with the others of its shape in one pass over them all)
-            let by_shape = || -> Vec<(Instances, Vec<Srgba>, Vec<usize>)> { (0..looks.len()).map(|_| (Instances::default(), Vec::new(), Vec::new())).collect() };
             // (made again only when there are any, or were: most workspaces have no form that is taken away)
             let ghosts = state.ghosts();
             // (and the bricks picked in a Bricks form, outlined in a light blue glass a hair larger than each)
@@ -927,40 +744,19 @@ pub fn run_form(launch: launch::Launch) {
                 let grid = if q != state::LEVEL { Mat4::from_translation(vec3(at[0] as f32, at[1] as f32, at[2] as f32)) * Mat4::from(Quat::new(q[3] as f32, q[0] as f32, q[1] as f32, q[2] as f32)) } else { Mat4::identity() };
                 (cell, grid * on_lattice(&cell, place), colour, room)
             });
-            let look = carried.map(|(cell, ..)| brickloft_core::special::look(&cell));
-            if carried_mesh.as_ref().map(|m| m.0) != look {
-                carried_mesh = look.map(|look| (look, Gm::new(InstancedMesh::new(&context, &Instances::default(), &shape_marked(look, true)), material::BrickMaterial::default())));
-            }
-            if let (Some((carried_look, mesh)), Some((_, at, [r, g, b, _], room))) = (carried_mesh.as_mut(), carried) {
-                let shown = match (room, crate::mesh::look_stud_axis(*carried_look)) {
-                    (false, _) => Instances::default(),
-                    (true, None) => Instances { transformations: vec![at], colors: Some(vec![Srgba::new_opaque(r, g, b)]), ..Default::default() },
-                    (true, Some(k)) => {
-                        let (studs, across) = studs_of(k, at);
-                        Instances { transformations: vec![at], texture_transformations: Some(vec![studs]), colors: Some(vec![Srgba::new(r, g, b, across)]) }
-                    }
-                };
-                mesh.geometry.set_instances(&shown);
-            }
-            if !ghosts.is_empty() || !outlined.is_empty() || carried.is_some() || ghost_meshes.iter().any(|m| m.geometry.instance_count() > 0) {
-                let mut sorted = by_shape();
+            renderer.set_carried(carried.map(|(cell, ..)| brickloft_core::special::look(&cell)), carried.filter(|c| c.3).map(|(_, at, [r, g, b, _], _)| (at, [r, g, b])));
+            if !ghosts.is_empty() || !outlined.is_empty() || carried.is_some() || ghosts_shown {
+                let mut sorted: Vec<render::Seen> = Vec::new();
                 let larger = Mat4::from_translation(vec3(0.5, 0.5, 0.5)) * Mat4::from_scale(1.06) * Mat4::from_translation(vec3(-0.5, -0.5, -0.5));
                 // (each brick in the boxes it is drawn as: one for most, a composed plate's parts for one of those)
                 for (b, place) in &outlined {
                     let at = grids.first().copied().flatten().unwrap_or(Mat4::identity()) * on_lattice(b, *place) * larger;
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
-                        let Some((instances, colours, owner)) = place_of.get(&look).map(|&n| &mut sorted[n]) else { return };
-                        instances.transformations.push(within(at, lo, size));
-                        colours.push(Srgba::new(90, 200, 255, 110));
-                        owner.push(0);
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [90, 200, 255, 110], form: 0 });
                     });
                 }
                 if let Some((cell, at, _, room)) = carried {
-                    if let Some((instances, colours, owner)) = place_of.get(&brickloft_core::special::look(&cell)).map(|&n| &mut sorted[n]) {
-                        instances.transformations.push(at * larger);
-                        colours.push(if room { Srgba::new(255, 255, 255, 70) } else { Srgba::new(235, 70, 60, 150) });
-                        owner.push(0);
-                    }
+                    sorted.push(render::Seen { look: brickloft_core::special::look(&cell), at: at * larger, colour: if room { [255, 255, 255, 70] } else { [235, 70, 60, 150] }, form: 0 });
                 }
                 for (b, form, place) in &ghosts {
                     let at = match grids.get(*form).copied().flatten() {
@@ -968,18 +764,12 @@ pub fn run_form(launch: launch::Launch) {
                         None => on_lattice(b, *place),
                     };
                     brickloft_core::special::each_drawn(b, |look, lo, size| {
-                        let Some((instances, colours, owner)) = place_of.get(&look).map(|&n| &mut sorted[n]) else { return };
-                        instances.transformations.push(within(at, lo, size));
                         // red, as what is taken away; fainter for a form that is not the one being edited
-                        colours.push(Srgba::new(235, 90, 70, if *form == 0 { 90 } else { 45 }));
-                        owner.push(*form);
+                        sorted.push(render::Seen { look, at: within(at, lo, size), colour: [235, 90, 70, if *form == 0 { 90 } else { 45 }], form: *form });
                     });
                 }
-                for ((object, (mut instances, colours, owner)), owned) in ghost_meshes.iter_mut().zip(sorted).zip(ghost_owners.iter_mut()) {
-                    instances.colors = Some(colours);
-                    object.geometry.set_instances(&instances);
-                    *owned = owner;
-                }
+                renderer.set_seen(render::Layer::Ghosts, &sorted);
+                ghosts_shown = !sorted.is_empty();
             }
             // The form being edited is drawn from where it stands: its
             // bricks are placed as if it stood at the origin of a level
@@ -1008,8 +798,7 @@ pub fn run_form(launch: launch::Launch) {
                     shown_from[set] = Some(now);
                     // (water is in its own set, and so casts no shadow on its bed and is not what a click lands on;
                     // a brick seen through by its alpha casts no shadow either, and is clicked on)
-                    let mut wet = by_shape();
-                    let mut clear = by_shape();
+                    let (mut wet, mut clear): (Vec<render::Seen>, Vec<render::Seen>) = (Vec::new(), Vec::new());
                     // (each other form's solid bricks, as its set is given them: see `rest_bricks`)
                     let mut rest_drawn: Vec<Vec<tiles::Drawn>> = vec![Vec::new(); if own { 0 } else { state.others.len() }];
                     // The form being edited, coloured a tile at a time: the
@@ -1018,7 +807,7 @@ pub fn run_form(launch: launch::Launch) {
                     if let Some(painter) = painter.as_ref().filter(|_| own) {
                         // (from the other way, what it gave the card is taken back)
                         for key in own_tiles.keys() {
-                            own_bricks.geometry.set_tile(*key, &[]);
+                            renderer.set_tile(0, *key, &[]);
                         }
                         own_tiles = tiles::Tiles::default();
                         let fresh = own_painted_by.as_ref() != Some(painter);
@@ -1026,7 +815,7 @@ pub fn run_form(launch: launch::Launch) {
                         own_painted_by = Some(painter.clone());
                         lap!(Take);
                         for key in &changed.gone {
-                            own_bricks.geometry.set_tile(*key, &[]);
+                            renderer.set_tile(0, *key, &[]);
                             own_through.remove(key);
                             own_waiting.remove(key);
                         }
@@ -1052,7 +841,7 @@ pub fn run_form(launch: launch::Launch) {
                         filled |= own_waiting.is_empty() && !changed.gone.is_empty();
                     } else if own {
                         for key in own_parts.keys() {
-                            own_bricks.geometry.set_tile(*key, &[]);
+                            renderer.set_tile(0, *key, &[]);
                         }
                         (own_parts, own_painted_by) = (tiles::Parts::default(), None);
                         own_through.clear();
@@ -1089,47 +878,29 @@ pub fn run_form(launch: launch::Launch) {
                         // (in each box it is drawn as: one for most bricks, a composed plate's parts for one of those)
                         let Some([r, g, blue, how_solid]) = water else { continue };
                         brickloft_core::special::each_drawn(b, |look, lo, size| {
-                            let Some(n) = place_of.get(&look).copied() else { return };
-                            let at = within(at, lo, size);
-                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear[n] } else { &mut wet[n] };
-                            into.0.transformations.push(at);
-                            into.1.push(Srgba::new(r, g, blue, how_solid));
-                            into.2.push(*form);
+                            let into = if colour.is_some_and(|c| c[3] < paint::OPAQUE) { &mut clear } else { &mut wet };
+                            into.push(render::Seen { look, at: within(at, lo, size), colour: [r, g, blue, how_solid], form: *form });
                         });
                     }
                     lap!(Sets);
-                    for (object, (mut instances, colours, _)) in water_meshes[set * looks.len()..(set + 1) * looks.len()].iter_mut().zip(wet) {
-                        // (a shape with no water before and none now is left alone)
-                        if !colours.is_empty() || object.geometry.instance_count() > 0 {
-                            instances.colors = Some(colours);
-                            object.geometry.set_instances(&instances);
-                        }
-                    }
-                    let these = seen_at + set * looks.len()..seen_at + (set + 1) * looks.len();
-                    for ((object, (mut instances, colours, owner)), owned) in water_meshes[these].iter_mut().zip(clear).zip(&mut seen_owners[set * looks.len()..(set + 1) * looks.len()]) {
-                        if !colours.is_empty() || object.geometry.instance_count() > 0 {
-                            instances.colors = Some(colours);
-                            object.geometry.set_instances(&instances);
-                        }
-                        *owned = owner;
-                    }
+                    renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet);
+                    renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear);
                     if !own {
                         // Each other form's set: the tiles whose bricks changed (see `tiles`), and where the form stands and how its grid is turned.
-                        rest_bricks.truncate(rest_drawn.len());
-                        while rest_bricks.len() < rest_drawn.len() {
-                            rest_bricks.push((Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default()), tiles::Tiles::default()));
-                        }
-                        for (n, ((set, tiles), drawn)) in rest_bricks.iter_mut().zip(rest_drawn).enumerate() {
+                        rest_tiles.truncate(rest_drawn.len());
+                        rest_tiles.resize_with(rest_drawn.len(), tiles::Tiles::default);
+                        renderer.sets(rest_drawn.len());
+                        for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
                             let changed = tiles.take(drawn.into_iter());
                             for key in &changed.gone {
-                                set.geometry.set_tile(*key, &[]);
+                                renderer.set_tile(n + 1, *key, &[]);
                             }
                             for key in &changed.now {
-                                set.geometry.set_tile(*key, tiles.of(key));
+                                renderer.set_tile(n + 1, *key, tiles.of(key));
                             }
                             let place = state.others[n].place;
                             let stands = vec3(place[0] as f32 / 2.0, place[1] as f32 / 2.0, place[2] as f32 / 2.0);
-                            set.geometry.set_transformation(grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands));
+                            renderer.set_grid(n + 1, grids.get(n + 1).copied().flatten().unwrap_or(Mat4::identity()) * Mat4::from_translation(stands));
                         }
                         lap!(FillRest);
                         continue;
@@ -1144,21 +915,17 @@ pub fn run_form(launch: launch::Launch) {
                     let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue], [0, 1, 2].map(|k| place[k] - state.place[k] == 1)) }));
                     lap!(Take);
                     for key in &changed.gone {
-                        own_bricks.geometry.set_tile(*key, &[]);
+                        renderer.set_tile(0, *key, &[]);
                     }
                     for key in &changed.now {
-                        own_bricks.geometry.set_tile(*key, own_tiles.of(key));
+                        renderer.set_tile(0, *key, own_tiles.of(key));
                     }
                     lap!(FillOwn);
                     filled |= !changed.now.is_empty() || !changed.gone.is_empty();
                 }
             }
-            own_bricks.geometry.set_transformation(own_way);
-            // (the edited form's water and its bricks seen through by their alpha: the second set of each)
-            let (water, seen) = water_meshes.split_at_mut(seen_at);
-            for object in water[looks.len()..].iter_mut().chain(&mut seen[looks.len()..]) {
-                object.geometry.set_transformation(own_way);
-            }
+            // (the edited form's water and its bricks seen through by their alpha with it)
+            renderer.set_grid(0, own_way);
             shadow_due = true;
         }
         // The edited form's tiles coloured above, given to the card a few
@@ -1172,7 +939,7 @@ pub fn run_form(launch: launch::Launch) {
             lap!(Other);
             let from = now_ms();
             while let Some((key, drawn)) = own_waiting.pop_first() {
-                own_bricks.geometry.set_tile(key, &drawn);
+                renderer.set_tile(0, key, &drawn);
                 if now_ms() - from > OWN_FILL_MS {
                     break;
                 }
@@ -1191,31 +958,22 @@ pub fn run_form(launch: launch::Launch) {
             (shadow_due, shadow_at) = (false, now_ms());
             lap!(Other);
             if let Some(t) = timing.as_mut() {
-                t.card_begin(timing::Card::Shadow);
+                t.card_begin(timing::Card::Shadow, renderer.clock());
             }
-            let casters: Vec<&dyn Geometry> = solid_sets(&own_bricks.geometry, &rest_bricks).map(|(set, _)| set).collect();
-            if let Err(e) = sun.generate_shadow_map(2048, casters) {
+            if let Err(e) = renderer.cast_shadows() {
                 eprintln!("brickloft editor: no shadows this time: {e}");
             }
             if let Some(t) = timing.as_mut() {
-                t.card_end();
+                t.card_end(renderer.clock());
             }
             lap!(Shadow);
-        }
-        // (what the shadows drew is not the scene's, and is not counted with it)
-        if timing.is_some() {
-            own_bricks.geometry.take_drawn();
-            for (set, _) in &rest_bricks {
-                set.geometry.take_drawn();
-            }
         }
         let handles = if state.show_dots { state.handles() } else { Vec::new() };
         // (a placed brick's side dots are kept a few pixels across, so they are drawn again when the camera moves or turns)
         let faced = handles.iter().any(|(h, _)| matches!(h, Handle::Face(_)));
         if handles != shown_handles || first || (faced && (camera.position(), camera.view_direction()) != shown_eye) {
             shown_eye = (camera.position(), camera.view_direction());
-            let mut instances = Instances::default();
-            let mut colours = Vec::new();
+            let mut shown = Vec::with_capacity(handles.len());
             for (handle, at) in &handles {
                 // A placed brick's side dots follow the size of their face, up to a most (see `State::face_dot`), but never
                 // under 3 points in radius, from how many pixels a cell spans where the dot is, so that one far off can still be grabbed.
@@ -1227,16 +985,15 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     _ => 0.7,
                 };
-                instances.transformations.push(Mat4::from_translation(v(*at)) * Mat4::from_scale(size));
-                colours.push(match handle {
-                    Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => Srgba::new_opaque(250, 250, 250),
-                    Handle::Point(_) => Srgba::new_opaque(255, 220, 60),
-                    Handle::Pull(_) => Srgba::new_opaque(255, 140, 40),
-                    Handle::Radius | Handle::Rise | Handle::Side(_) | Handle::Face(_) => Srgba::new_opaque(70, 230, 240),
-                });
+                let colour = match handle {
+                    Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => [250, 250, 250],
+                    Handle::Point(_) => [255, 220, 60],
+                    Handle::Pull(_) => [255, 140, 40],
+                    Handle::Radius | Handle::Rise | Handle::Side(_) | Handle::Face(_) => [70, 230, 240],
+                };
+                shown.push((Mat4::from_translation(v(*at)) * Mat4::from_scale(size), colour));
             }
-            instances.colors = Some(colours);
-            handle_mesh.geometry.set_instances(&instances);
+            renderer.set_handles(&shown);
             shown_handles = handles;
         }
         first = false;
@@ -1290,55 +1047,30 @@ pub fn run_form(launch: launch::Launch) {
             };
         }
 
-        let lights: [&dyn Light; 3] = [&ambient, &sun, &fill_light];
-        // (a hidden editor's frame is drawn off the screen, at the size asked for: see `window::Canvas`)
-        #[cfg(not(target_arch = "wasm32"))]
-        let screen = canvas.as_ref().map_or_else(|| frame.screen(), window::Canvas::target);
-        #[cfg(target_arch = "wasm32")]
-        let screen = frame.screen();
         lap!(Other);
         if let Some(t) = timing.as_mut() {
-            t.card_begin(timing::Card::Scene);
+            t.card_begin(timing::Card::Scene, renderer.clock());
         }
-        screen.clear(ClearState::color_and_depth(0.17, 0.19, 0.23, 1.0, 1.0));
-        screen.render(&camera, &ground, &lights);
-        screen.render(&camera, rest_bricks.iter().map(|(set, _)| set).filter(|set| set.geometry.count() > 0), &lights);
-        if let Some((_, mesh)) = carried_mesh.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && state.carried.is_some()) {
-            screen.render(&camera, mesh, &lights);
-        }
-        if own_bricks.geometry.count() > 0 {
-            screen.render(&camera, &own_bricks, &lights);
-        }
-        screen.render(&camera, water_meshes.iter().filter(|m| m.geometry.instance_count() > 0), &[]);
-        screen.render(&camera, ghost_meshes.iter().filter(|m| m.geometry.instance_count() > 0), &[]);
-        if let Some((middle, wide)) = state.rings().filter(|_| state.show_rings) {
-            // the ring's mesh lies about z, one wide: turned to face its axis and grown to clear the form
-            let faces = [Mat4::from_angle_y(degrees(90.0)), Mat4::from_angle_x(degrees(90.0)), Mat4::identity()];
-            for (ring, face) in rings.iter_mut().zip(faces) {
-                ring.set_transformation(Mat4::from_translation(v(middle)) * face * Mat4::from_scale(wide as f32));
-            }
-            screen.render(&camera, &rings, &lights);
-        }
-        if let Some((middle, reach)) = state.gizmo().filter(|_| state.show_arrows) {
-            // the arrow's mesh lies along x, one long: turned to its axis and stretched to its length
+        // the ring's mesh lies about z, one wide: turned to face its axis and grown to clear the form
+        let rings = state.rings().filter(|_| state.show_rings).map(|(middle, wide)| [Mat4::from_angle_y(degrees(90.0)), Mat4::from_angle_x(degrees(90.0)), Mat4::identity()].map(|face| Mat4::from_translation(v(middle)) * face * Mat4::from_scale(wide as f32)));
+        // the arrow's mesh lies along x, one long: turned to its axis and stretched to its length
+        let arrows = state.gizmo().filter(|_| state.show_arrows).map(|(middle, reach)| {
             let turns = [Mat4::identity(), Mat4::from_angle_z(degrees(90.0)), Mat4::from_angle_y(degrees(-90.0))];
-            for ((arrow, turn), length) in arrows.iter_mut().zip(turns).zip(reach) {
+            [0, 1, 2].map(|k| {
+                let length = reach[k] as f32;
                 // (as thick as suits its length, so that a small one is not a blob)
-                let thick = (length as f32 / 10.0).clamp(0.12, 0.6);
-                arrow.set_transformation(Mat4::from_translation(v(middle)) * turn * Mat4::from_nonuniform_scale(length as f32, thick, thick));
-            }
-            screen.render(&camera, &arrows, &lights);
-        }
-        screen.render(&camera, &handle_mesh, &lights);
+                let thick = (length / 10.0).clamp(0.12, 0.6);
+                Mat4::from_translation(v(middle)) * turns[k] * Mat4::from_nonuniform_scale(length, thick, thick)
+            })
+        });
+        renderer.draw_scene(&camera, &render::Scene { rings, arrows, carried: state.carried.is_some() });
         if let Some(t) = timing.as_mut() {
-            t.card_end();
+            t.card_end(renderer.clock());
             t.lap(timing::Stage::Scene);
             // What was drawn: each form's bricks as its set counted them.
-            for set in std::iter::once(&own_bricks).chain(rest_bricks.iter().map(|(set, _)| set)) {
-                let [instances, triangles, calls] = set.geometry.take_drawn();
-                t.drawn(instances, triangles, calls);
-            }
-            t.bricks(own_bricks.geometry.count() as u64, rest_bricks.iter().map(|(set, _)| set.geometry.count() as u64).chain(water_meshes.iter().map(|m| m.geometry.instance_count() as u64)).sum());
+            let counts = renderer.counts();
+            t.drawn(counts.drawn[0], counts.drawn[1], counts.drawn[2]);
+            t.bricks(counts.own, counts.others);
             lap!(Other);
         }
         // the button is in the panel, so its picture has the panel in it
@@ -1346,15 +1078,14 @@ pub fn run_form(launch: launch::Launch) {
         // Read back from the frame as drawn so far, before the window shows
         // it. The alternative, asking Windows for a picture of the window,
         // is one more system interface and cannot leave the panel out.
-        // https://docs.rs/three-d/latest/three_d/core/render_target/struct.RenderTarget.html#method.read_color
         // (and to Claude, if it asked for the view without the panel: see below)
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty()) {
-            server.give_picture(false, frame.viewport.width, frame.viewport.height, &screen.read_color());
+            server.give_picture(false, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());
         }
         #[cfg(not(target_arch = "wasm32"))]
         if shot == Some(false) {
-            state.toast = Some((send::save_screenshot(frame.viewport.width, frame.viewport.height, &screen.read_color()), None));
+            state.toast = Some((send::save_screenshot(frame.viewport.width, frame.viewport.height, &renderer.read_pixels()), None));
         }
         // A GIF recording (see `gif`) is started or stopped here, and takes
         // its pictures as a screenshot does: of the view before the panel is
@@ -1367,19 +1098,18 @@ pub fn run_form(launch: launch::Launch) {
                 state.alert = Some(("Not recording", why));
             }
             if state.gif.wants(false, gif_at) {
-                state.gif.give(frame.viewport.width, frame.viewport.height, || screen.read_color(), gif_at);
+                state.gif.give(frame.viewport.width, frame.viewport.height, || renderer.read_pixels(), gif_at);
             }
         }
         lap!(Other);
         if let Some(t) = timing.as_mut() {
-            t.card_begin(timing::Card::Egui);
+            t.card_begin(timing::Card::Egui, renderer.clock());
         }
-        if let Err(e) = screen.write(|| gui.render()) {
-            // the panel failing to draw should not take the view down with it
-            eprintln!("brickloft editor: could not draw the panel: {e}");
+        if let Some(painted) = gui.take() {
+            renderer.draw_egui(render::Egui::Panel, &painted);
         }
         if let Some(t) = timing.as_mut() {
-            t.card_end();
+            t.card_end(renderer.clock());
             t.lap(timing::Stage::Egui);
             // (a touch is on the screen once the bricks it asked for have been given to the card and drawn)
             #[cfg(not(target_arch = "wasm32"))]
@@ -1389,18 +1119,18 @@ pub fn run_form(launch: launch::Launch) {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if shot == Some(true) {
-            state.toast = Some((send::save_screenshot(frame.viewport.width, frame.viewport.height, &screen.read_color()), None));
+            state.toast = Some((send::save_screenshot(frame.viewport.width, frame.viewport.height, &renderer.read_pixels()), None));
         }
         // and to Claude, if it has asked to see the window: once the camera
         // has got to where it was sent, not from somewhere on the way
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(true) && state.flight.is_empty()) {
-            server.give_picture(true, frame.viewport.width, frame.viewport.height, &screen.read_color());
+            server.give_picture(true, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             if state.gif.wants(true, gif_at) {
-                state.gif.give(frame.viewport.width, frame.viewport.height, || screen.read_color(), gif_at);
+                state.gif.give(frame.viewport.width, frame.viewport.height, || renderer.read_pixels(), gif_at);
             }
             match state.gif.poll(gif_at) {
                 Some(gif::Said::Done(said)) => state.toast = Some((said, None)),
@@ -1410,14 +1140,54 @@ pub fn run_form(launch: launch::Launch) {
             // the mark of a recording, drawn last: after every picture of
             // the window has been read back, so that it is in none of them
             if let Some(status) = state.gif.status(gif_at) {
-                gif_mark.get_or_insert_with(|| gif::Mark::new(&context)).draw(&screen, frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, &status);
+                if let Some(painted) = gif_mark.get_or_insert_with(gif::Mark::default).draw(frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, &status) {
+                    renderer.draw_egui(render::Egui::Mark, &painted);
+                }
             }
         }
         #[cfg(target_arch = "wasm32")]
         let _ = (shot, filled);
         if let Some(t) = timing.as_mut() {
-            t.end();
+            t.end(renderer.clock());
         }
-        FrameOutput::default()
-    });
+        false
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    window.render_loop(renderer, body);
+    // (a browser page's frames come from three-d's own window, as three-d's `FrameInput`)
+    #[cfg(target_arch = "wasm32")]
+    {
+        let (mut renderer, mut body) = (renderer, body);
+        window.render_loop(move |input| {
+            let frame = render::Frame { events: input.events, elapsed_time: input.elapsed_time, accumulated_time: input.accumulated_time, viewport: input.viewport, device_pixel_ratio: input.device_pixel_ratio };
+            FrameOutput { exit: body(frame, renderer.as_mut()), ..FrameOutput::default() }
+        });
+    }
+}
+
+/// The renderer `chosen` on the window, and the choice as it came out:
+/// Vulkan, if it was chosen and opens, or else OpenGL, with the line in
+/// the panel saying why Vulkan could not be had.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
+    let mut chosen = chosen;
+    if chosen.kind == render::Kind::Vulkan {
+        let opened = match window.hidden_size() {
+            Some(size) => render::vulkan::Vulkan::hidden(size.width, size.height),
+            None => Err("the Vulkan renderer does not draw in a window yet".to_string()),
+        };
+        match opened {
+            Ok(vulkan) => return (Box::new(vulkan), chosen),
+            Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
+        }
+    }
+    match render::gl::Gl::on_window(window.window(), window.hidden_size()) {
+        Ok(gl) => (Box::new(gl), chosen),
+        Err(e) => panic!("brickloft editor: could not open OpenGL on the window: {e}. A desktop with OpenGL 3.3 is needed."),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_renderer(window: &Window, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
+    (Box::new(render::gl::Gl::in_browser(window.gl(), window.viewport())), chosen)
 }

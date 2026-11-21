@@ -460,7 +460,7 @@ fn over_view(state: &State, p: Pos2) -> bool {
 /// what the view finds at one of its pixels, the brick met and its form's
 /// number (the GPU's pick, in the editor). Returns what to say when a brick
 /// is let go.
-pub fn carry(state: &mut State, camera: &three_d::Camera, ratio: f32, place: Option<(u16, Pos2)>, carrying: Option<(u16, Pos2)>, last: &mut Option<(u16, Pos2)>, hit: impl Fn(three_d::PhysicalPoint) -> Option<(DVec3, usize)>) -> Option<String> {
+pub fn carry(state: &mut State, camera: &three_d::Camera, ratio: f32, place: Option<(u16, Pos2)>, carrying: Option<(u16, Pos2)>, last: &mut Option<(u16, Pos2)>, mut hit: impl FnMut(three_d::PhysicalPoint) -> Option<(DVec3, usize)>) -> Option<String> {
     // (what is carried is an entry of the palette: an asset at a size)
     let entry = |n: u16| entries().get(n as usize).copied().unwrap_or(Entry { asset: n, size: [1; 3], label: "" });
     if let Some((n, at)) = place {

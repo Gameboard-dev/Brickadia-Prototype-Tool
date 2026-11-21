@@ -18,13 +18,19 @@
 //! stays.
 //!
 //! A hidden editor (`--hidden`, see `launch`) runs its frames here too,
-//! with no window on the screen, and draws them in a [`Canvas`].
+//! with no window on the screen, and draws them off the screen.
+//!
+//! The window is the renderer's to draw in (see `render`): OpenGL makes a
+//! context on it, Vulkan a surface. So the events are turned into frames
+//! here with no graphics context (`render::input`), and each frame is
+//! given the renderer to draw with.
 
+use crate::render::{input::Events, Frame, Renderer};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use three_d::{Context, DepthTexture2D, FrameInput, FrameInputGenerator, FrameOutput, Interpolation, RenderTarget, SurfaceSettings, Texture2D, Viewport, WindowError, WindowedContext, Wrapping};
+use three_d::Viewport;
 use winit::event::{Event, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 
@@ -32,7 +38,6 @@ use winit::event_loop::{ControlFlow, EventLoop};
 pub struct Desk {
     window: winit::window::Window,
     event_loop: EventLoop<()>,
-    gl: WindowedContext,
     dropped: Rc<RefCell<Vec<PathBuf>>>,
     /// the size a hidden editor draws at; `None` for a window on the screen
     hidden: Option<Viewport>,
@@ -47,32 +52,26 @@ pub struct Desk {
 const HIDDEN_FRAME: Duration = Duration::from_micros(1_000_000 / 60);
 
 impl Desk {
-    /// As `three_d::Window::from_winit_window`: with no multisampling if
-    /// the system will not give a surface with it.
-    pub fn from_winit_window(window: winit::window::Window, event_loop: EventLoop<()>, mut settings: SurfaceSettings) -> Result<Desk, WindowError> {
-        let mut gl = WindowedContext::from_winit_window(&window, settings);
-        if gl.is_err() {
-            settings.multisamples = 0;
-            gl = WindowedContext::from_winit_window(&window, settings);
-        }
-        Ok(Desk { window, event_loop, gl: gl?, dropped: Rc::default(), hidden: None })
+    pub fn new(window: winit::window::Window, event_loop: EventLoop<()>) -> Desk {
+        Desk { window, event_loop, dropped: Rc::default(), hidden: None }
     }
 
     /// The same, for a window that is never shown: each frame is drawn at
-    /// `width` by `height` pixels in a [`Canvas`], and laid out at one
+    /// `width` by `height` pixels off the screen, and laid out at one
     /// pixel to a point whatever the screen's scale, so that the picture is
     /// the same on every computer.
     pub fn hidden(self, width: u32, height: u32) -> Desk {
         Desk { hidden: Some(Viewport::new_at_origo(width, height)), ..self }
     }
 
-    /// What a hidden editor draws in, at its size; `None` for a window.
-    pub fn canvas(&self) -> Option<Canvas> {
-        self.hidden.map(|size| Canvas::new(&self.gl, size))
+    /// The size a hidden editor draws at; `None` for a window.
+    pub fn hidden_size(&self) -> Option<Viewport> {
+        self.hidden
     }
 
-    pub fn gl(&self) -> Context {
-        (*self.gl).clone()
+    /// The window, for a renderer to draw in.
+    pub fn window(&self) -> &winit::window::Window {
+        &self.window
     }
 
     pub fn viewport(&self) -> Viewport {
@@ -87,7 +86,8 @@ impl Desk {
         self.dropped.clone()
     }
 
-    /// Call `frame` for every frame, for as long as the window is open.
+    /// Call `frame` for every frame, with the renderer to draw it with,
+    /// for as long as the window is open, or until it returns true.
     ///
     /// A window is drawn when winit says it is to be redrawn. Whether a
     /// window that is not on the screen is told so is the system's choice
@@ -95,9 +95,9 @@ impl Desk {
     /// draws by the clock instead, every [`HIDDEN_FRAME`], once winit has
     /// handed over the events that came.
     /// https://docs.rs/winit/0.28/winit/event/enum.Event.html#variant.MainEventsCleared
-    pub fn render_loop<F: 'static + FnMut(FrameInput) -> FrameOutput>(self, mut frame: F) {
-        let Desk { window, event_loop, gl, dropped, hidden } = self;
-        let mut input = FrameInputGenerator::from_winit_window(&window);
+    pub fn render_loop<F: 'static + FnMut(Frame, &mut dyn Renderer) -> bool>(self, mut renderer: Box<dyn Renderer>, mut frame: F) {
+        let Desk { window, event_loop, dropped, hidden } = self;
+        let mut input = Events::from_winit_window(&window);
         let mut due = Instant::now();
         // (none between frames, to measure what the card can do flat out: see `timing::unpaced`)
         let pace = if crate::timing::unpaced() { Duration::ZERO } else { HIDDEN_FRAME };
@@ -107,12 +107,13 @@ impl Desk {
                 Some(size) => {
                     // (woken early by an event, it waits on for the rest of the frame)
                     if Instant::now() >= due {
-                        let mut given = input.generate(&gl);
-                        (given.viewport, given.window_width, given.window_height, given.device_pixel_ratio) = (size, size.width, size.height, 1.0);
-                        if frame(given).exit {
+                        let mut given = input.generate();
+                        (given.viewport, given.device_pixel_ratio) = (size, 1.0);
+                        if frame(given, renderer.as_mut()) {
                             *control_flow = ControlFlow::Exit;
                             return;
                         }
+                        renderer.present();
                         // (a frame that took longer than one is followed at once, not by a burst to catch up)
                         due = (due + pace).max(Instant::now());
                     }
@@ -120,27 +121,19 @@ impl Desk {
                 }
             },
             Event::RedrawRequested(_) if hidden.is_none() => {
-                let output = frame(input.generate(&gl));
-                if output.exit {
+                if frame(input.generate(), renderer.as_mut()) {
                     *control_flow = ControlFlow::Exit;
                     return;
                 }
-                if output.swap_buffers {
-                    // (a frame that could not be shown is tried again with the next: the window may be between sizes)
-                    let _ = gl.swap_buffers();
-                }
-                if output.wait_next_event {
-                    *control_flow = ControlFlow::Wait;
-                } else {
-                    *control_flow = ControlFlow::Poll;
-                    window.request_redraw();
-                }
+                renderer.present();
+                *control_flow = ControlFlow::Poll;
+                window.request_redraw();
             }
             Event::WindowEvent { ref event, .. } => {
                 input.handle_winit_window_event(event);
                 match event {
-                    WindowEvent::Resized(size) => gl.resize(*size),
-                    WindowEvent::ScaleFactorChanged { new_inner_size, .. } => gl.resize(**new_inner_size),
+                    WindowEvent::Resized(size) => renderer.resize(size.width, size.height),
+                    WindowEvent::ScaleFactorChanged { new_inner_size, .. } => renderer.resize(new_inner_size.width, new_inner_size.height),
                     WindowEvent::CloseRequested => *control_flow = ControlFlow::Exit,
                     // (several files dropped together come one event each)
                     WindowEvent::DroppedFile(path) => dropped.borrow_mut().push(path.clone()),
@@ -149,42 +142,5 @@ impl Desk {
             }
             _ => {}
         });
-    }
-}
-
-/// A picture off the screen that a hidden editor draws each frame in, in
-/// place of its window, with the depth buffer the drawing needs: a colour
-/// texture and a depth texture of one size, made once.
-///
-/// A window that is never shown has a surface of its own, but what is
-/// drawn there cannot be relied on to stay: OpenGL leaves the pixels of a
-/// window that are not on the screen undefined ("pixel ownership"), and
-/// some drivers do not keep them, so a screenshot read back from it could
-/// be blank. A texture's pixels are the program's own on every driver.
-/// https://registry.khronos.org/OpenGL/specs/gl/glspec33.core.pdf (4.1.1, Pixel Ownership Test)
-///
-/// It is not multisampled, as the window's surface is, so the edges of
-/// bricks in a hidden editor's pictures are not smoothed. Smoothing would
-/// take a multisampled target, which three-d draws in only through
-/// `write`, where everything the frame loop draws through the target it is
-/// given would have to be drawn another way.
-pub struct Canvas {
-    color: Texture2D,
-    depth: DepthTexture2D,
-}
-
-impl Canvas {
-    fn new(context: &Context, size: Viewport) -> Canvas {
-        // (read back pixel for pixel, never sampled: no filtering and no mipmaps)
-        let color = Texture2D::new_empty::<[u8; 4]>(context, size.width, size.height, Interpolation::Nearest, Interpolation::Nearest, None, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
-        let depth = DepthTexture2D::new::<f32>(context, size.width, size.height, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
-        Canvas { color, depth }
-    }
-
-    /// Where a frame is drawn, as the screen is for a window. Made for each
-    /// frame, since it borrows the textures; a framebuffer is a name and two
-    /// attachments, which costs nothing beside a frame's drawing.
-    pub fn target(&self) -> RenderTarget<'_> {
-        RenderTarget::new(self.color.as_color_target(None), self.depth.as_depth_target())
     }
 }

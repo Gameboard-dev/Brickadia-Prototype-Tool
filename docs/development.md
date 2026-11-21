@@ -57,6 +57,7 @@ them, and a word it does not know stops it with that list, so a mistyped
 | `--port N` | Listens on port N in place of 7878; port 0 takes any free port. The environment variable `BRICKLOFT_MCP_PORT` gives a port too, and `--port` overrides it. |
 | `--hidden` | Shows no window and puts nothing in the taskbar; the editor is driven over MCP alone. It implies `--claude`, and listens on a free port unless a port is given, so it never takes the port of the user's own editor. |
 | `--size WxH` | Draws at W by H pixels: a hidden editor's frame, 1280x800 unless given, or the inside of a window, which otherwise opens maximised. |
+| `--renderer gl` or `--renderer vulkan` | Draws with OpenGL or with Vulkan, to test one. Unless given, the editor chooses by what the graphics card offers, and a line in the panel says which draws the view and why. The Vulkan renderer is not finished, so for now the editor draws with OpenGL, and with `--renderer vulkan` the line says what the card would offer it ([plan/rendering.md](plan/rendering.md), branch B). To work on it, set `BRICKLOFT_VULKAN_UNFINISHED=1` as well: a hidden editor then draws with Vulkan as far as it goes. `BRICKLOFT_TEST_RENDERER=vulkan` runs `editor/tests/hidden.rs` with `--renderer vulkan`. |
 
 Once listening, the editor prints the port it took on its standard output,
 in one line: `brickloft mcp port 51234`. Connect to
