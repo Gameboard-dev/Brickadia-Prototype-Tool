@@ -29,6 +29,7 @@
 
 use brickloft_core::shapes::CellBrick;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// What one brick is drawn from: the brick, its colour, and along which
 /// axes it is drawn half a cell further than its cell: a placed brick that
@@ -65,11 +66,35 @@ pub type Key = [i32; 2];
 /// sides of zero is in two tiles each way however large they are.
 const WHOLE: i32 = i32::MAX;
 
+/// A form's bricks by tile, each tile's list shared: by the view, by
+/// `shown`'s thread, by the renderer that keeps it (`bricks::Held`) and,
+/// where a form was coloured and sorted on another thread, by the
+/// [`Sorted`] it came in. A tile was copied to be handed over, 1.4 million
+/// bricks of a lawn at each wave of its plants (waves39); shared, a tile
+/// that is as it was is the same list, and handing one over copies none.
 #[derive(Default)]
 pub struct Tiles {
     /// how many cells a tile is along each side now, or [`WHOLE`]; 0 before any bricks have been taken
     side: i32,
-    held: BTreeMap<Key, Vec<Drawn>>,
+    held: BTreeMap<Key, Arc<Vec<Drawn>>>,
+}
+
+/// A form's bricks sorted into tiles away from the window's thread (see
+/// [`sorted`]), for [`Tiles::adopt`]: the side, and each tile's bricks.
+#[derive(Debug, Default, PartialEq)]
+pub struct Sorted {
+    pub side: i32,
+    pub tiles: BTreeMap<Key, Arc<Vec<Drawn>>>,
+}
+
+/// `bricks` sorted into tiles as [`Tiles::take`] sorts them for a form
+/// whose tiles were `was` cells a side (0 for none), on any thread: what a
+/// join's thread does for each form, so that the window's thread is left
+/// to compare the tiles (see `state::drawing`).
+pub fn sorted(bricks: impl Iterator<Item = Drawn> + Clone, was: i32) -> Sorted {
+    let (mut side, mut held) = (was, BTreeMap::<Key, Vec<Drawn>>::new());
+    sort(&mut side, &mut held, bricks, |drawn| [drawn.0.min[0], drawn.0.min[1]], false);
+    Sorted { side, tiles: held.into_iter().map(|(key, tile)| (key, Arc::new(tile))).collect() }
 }
 
 /// What [`Tiles::take`] found changed.
@@ -119,9 +144,42 @@ impl Tiles {
         sort(&mut self.side, &mut self.held, bricks, |drawn| [drawn.0.min[0], drawn.0.min[1]], false)
     }
 
+    /// Take the form's bricks as sorted elsewhere ([`sorted`]), and say
+    /// which tiles differ from what was held, as [`Tiles::take`] does: a
+    /// tile is the same if it is the very list held, or its bricks are the
+    /// same in the same order (then the list held is kept, which the card
+    /// has). Tiles of another side are other tiles, all of them changed.
+    pub fn adopt(&mut self, sorted: &Sorted) -> Changed {
+        let mut changed = Changed::default();
+        let mut held = std::mem::take(&mut self.held);
+        if sorted.side != self.side {
+            changed.gone = std::mem::take(&mut held).into_keys().collect();
+            self.side = sorted.side;
+        }
+        for (key, tile) in &sorted.tiles {
+            match held.remove(key) {
+                Some(was) if Arc::ptr_eq(&was, tile) || was == *tile => {
+                    self.held.insert(*key, was);
+                }
+                _ => {
+                    changed.now.push(*key);
+                    self.held.insert(*key, tile.clone());
+                }
+            }
+        }
+        changed.gone.extend(held.into_keys());
+        changed.gone.retain(|key| !sorted.tiles.contains_key(key));
+        changed
+    }
+
     /// The bricks held for a tile.
     pub fn of(&self, key: &Key) -> &[Drawn] {
         self.held.get(key).map_or(&[], |bricks| bricks)
+    }
+
+    /// The bricks held for a tile, shared and not copied: for `shown`.
+    pub fn shared(&self, key: &Key) -> Arc<Vec<Drawn>> {
+        self.held.get(key).cloned().unwrap_or_default()
     }
 
     /// The tiles held.
@@ -189,7 +247,7 @@ impl Parts {
 /// (every tile there is now, with `fresh`). `corner` is the cell an item's
 /// lowest corner is in, which its tile goes by. `side` is the side of the
 /// tiles held.
-fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<T>>, items: impl Iterator<Item = T> + Clone, corner: impl Fn(&T) -> [i32; 2], fresh: bool) -> Changed {
+fn sort<T: PartialEq + Clone, H: Held<T>>(side_held: &mut i32, held: &mut BTreeMap<Key, H>, items: impl Iterator<Item = T> + Clone, corner: impl Fn(&T) -> [i32; 2], fresh: bool) -> Changed {
     // (once through them for how many there are and how far they reach, which the tiles' size goes by)
     let (mut count, mut lo, mut hi) = (0, [i32::MAX; 2], [i32::MIN; 2]);
     for item in items.clone() {
@@ -229,7 +287,7 @@ fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<
     for item in items {
         let key = if side == WHOLE { [0, 0] } else { corner(&item).map(|c| c.div_euclid(side)) };
         if hand.as_ref().is_none_or(|(at, ..)| *at != key) {
-            let was = held.get(&key).map_or(empty, |was| was.as_slice());
+            let was = held.get(&key).map_or(empty, |was| was.items());
             if let Some((at, fill, _)) = hand.replace((key, now.remove(&key).unwrap_or(Fill::Same(0)), was)) {
                 now.insert(at, fill);
             }
@@ -255,17 +313,16 @@ fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<
     for (key, fill) in now {
         let tile = match fill {
             Fill::Same(n) => {
-                let mut was = held.remove(&key).unwrap_or_default();
+                let was = held.remove(&key).unwrap_or_else(|| H::from(Vec::new()));
                 // (a tile that ended early has lost its last items: changed)
-                if n < was.len() || fresh {
+                if n < was.items().len() || fresh {
                     changed.now.push(key);
                 }
-                was.truncate(n);
-                was
+                was.truncated(n)
             }
             Fill::New(tile) => {
                 changed.now.push(key);
-                tile
+                H::from(tile)
             }
         };
         kept.insert(key, tile);
@@ -274,6 +331,36 @@ fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<
     changed.gone.retain(|key| !changed.now.contains(key));
     *held = kept;
     changed
+}
+
+/// A tile's list as [`sort`] holds it: a list of its own ([`Parts`]) or
+/// a shared one ([`Tiles`]).
+trait Held<T>: From<Vec<T>> {
+    fn items(&self) -> &[T];
+    /// the first `n` items (a shared list is copied only where it is cut short, which a tile that lost its last bricks is)
+    fn truncated(self, n: usize) -> Self;
+}
+
+impl<T> Held<T> for Vec<T> {
+    fn items(&self) -> &[T] {
+        self
+    }
+    fn truncated(mut self, n: usize) -> Self {
+        self.truncate(n);
+        self
+    }
+}
+
+impl<T: Clone> Held<T> for Arc<Vec<T>> {
+    fn items(&self) -> &[T] {
+        self
+    }
+    fn truncated(self, n: usize) -> Self {
+        if n >= self.len() {
+            return self;
+        }
+        Arc::new(self[..n].to_vec())
+    }
 }
 
 #[cfg(test)]

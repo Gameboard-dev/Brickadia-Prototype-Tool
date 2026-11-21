@@ -810,7 +810,8 @@ pub fn run_form(launch: launch::Launch) {
                 lap!(Other);
                 // (the form being edited coloured a tile at a time where it can be, below, and not here)
                 let painter = if stale[1] { state.own_painter() } else { None };
-                let bricks = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale_rest[form - 1] });
+                // (and a form coloured and sorted into tiles on its join's thread is not coloured here: see `state::Drawing`)
+                let (bricks, drawings) = state.painted_of(&|form| if form == 0 { stale[1] && painter.is_none() } else { stale_rest[form - 1] });
                 lap!(Painted);
                 let picked = state.picked();
                 // each form's water, and whether a brick is seen through: its colour and how solid it is drawn
@@ -884,7 +885,10 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     // (the bricks seen through of a form coloured a tile at a time are those its tiles keep)
                     let kept_through = own_through.values().flatten().filter(|_| own && painter.is_some()).map(|(b, colour)| (*b, *colour, 0, state.place));
-                    for (b, colour, form, place) in bricks.iter().copied().filter(|b| (b.2 == 0) == own).chain(kept_through) {
+                    // (and those of a form drawn on its join's thread, which are in its drawing and not among the bricks)
+                    let place_of = |form: usize| if form == 0 { state.place } else { state.others[form - 1].place };
+                    let drawn_through = drawings.iter().enumerate().filter(|(form, _)| (*form == 0) == own).flat_map(|(form, d)| d.iter().flat_map(move |d| d.seen.iter().map(move |(b, colour)| (*b, *colour, form, place_of(form)))));
+                    for (b, colour, form, place) in bricks.iter().copied().filter(|b| (b.2 == 0) == own).chain(kept_through).chain(drawn_through) {
                         let (b, colour, form, place) = (&b, &colour, &form, &place);
                         let water = seen(colour, *form);
                         // (a solid brick needs no matrix: see `bricks`; the form being edited's are given it below, and another form's
@@ -896,11 +900,8 @@ pub fn run_form(launch: launch::Launch) {
                                 // edited are shown a little darker, to tell them
                                 // apart (and those picked with the one being
                                 // edited, to be copied, only a little)
-                                let [r, g, blue, _] = colour.unwrap_or(UNPAINTED);
-                                let dim = if picked.get(*form).copied().unwrap_or(false) { 0.9 } else { 0.72 };
-                                let shade = |c: u8| (c as f32 * dim) as u8;
                                 let stands = state.others[*form - 1].place;
-                                drawn.push((*b, [shade(r), shade(g), shade(blue)], [0, 1, 2].map(|k| place[k] - stands[k] == 1)));
+                                drawn.push((*b, state::drawn_colour(*colour, Some(picked.get(*form).copied().unwrap_or(false))), [0, 1, 2].map(|k| place[k] - stands[k] == 1)));
                             }
                             continue;
                         }
@@ -952,12 +953,15 @@ pub fn run_form(launch: launch::Launch) {
                         for (n, (tiles, drawn)) in rest_tiles.iter_mut().zip(rest_drawn).enumerate() {
                             // (a form whose bricks are as they were keeps its tiles: none of its bricks were asked for)
                             if stale_rest[n] {
-                                let changed = tiles.take(drawn.into_iter());
+                                let changed = match &drawings[n + 1] {
+                                    Some(drawing) => tiles.adopt(&drawing.solid),
+                                    None => tiles.take(drawn.into_iter()),
+                                };
                                 for key in &changed.gone {
                                     visible.tile(n + 1, *key, Vec::new());
                                 }
                                 for key in &changed.now {
-                                    visible.tile(n + 1, *key, tiles.of(key).to_vec());
+                                    visible.tile(n + 1, *key, tiles.shared(key));
                                 }
                             }
                             let place = state.others[n].place;
@@ -976,13 +980,16 @@ pub fn run_form(launch: launch::Launch) {
                     // The form being edited: the tiles whose bricks are not
                     // what the card has, and no others (see `tiles`).
                     // (a placed brick a unit off its form's cells stands that unit past the form: see `State::painted`)
-                    let changed = own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| { let [r, g, blue, _] = colour.unwrap_or(UNPAINTED); (*b, [r, g, blue], [0, 1, 2].map(|k| place[k] - state.place[k] == 1)) }));
+                    let changed = match &drawings[0] {
+                        Some(drawing) => own_tiles.adopt(&drawing.solid),
+                        None => own_tiles.take(bricks.iter().filter(|b| b.2 == 0 && seen(&b.1, 0).is_none()).map(|(b, colour, _, place)| (*b, state::drawn_colour(*colour, None), [0, 1, 2].map(|k| place[k] - state.place[k] == 1)))),
+                    };
                     lap!(Take);
                     for key in &changed.gone {
                         visible.tile(0, *key, Vec::new());
                     }
                     for key in &changed.now {
-                        visible.tile(0, *key, own_tiles.of(key).to_vec());
+                        visible.tile(0, *key, own_tiles.shared(key));
                     }
                     lap!(FillOwn);
                 }

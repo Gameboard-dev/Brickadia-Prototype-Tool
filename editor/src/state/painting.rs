@@ -89,9 +89,11 @@ pub(super) type Loose = ((Paint, Option<Bounds>), Vec<(CellBrick, Option<crate::
 
 /// One form's share of a join: its pieces; what is left of its cut bricks,
 /// joined up and coloured on the join's own thread (none where it was put
-/// together here); and a print of the pieces, which the view compares to
+/// together here); a print of the pieces, which the view compares to
 /// tell whether this form's bricks need colouring and giving to the card
-/// again (see [`State::prints`]).
+/// again (see [`State::prints`]); and the pieces coloured and sorted into
+/// tiles on the join's thread, for the view (see `drawing`; none where
+/// the join was put together here, or the form is not one it fitted).
 ///
 /// Kept a form apiece, where it was one list of every form's: a plant
 /// arriving on a lawn of 770 then had every brick of the workspace
@@ -102,13 +104,14 @@ pub(super) struct Part {
     pub(super) pieces: Vec<Piece>,
     pub(super) loose: Option<Loose>,
     pub(super) print: u64,
+    pub(super) drawing: Option<Arc<super::drawing::Drawing>>,
 }
 
 impl Part {
     /// Form `n`'s own bricks, uncut, as its share.
     pub(super) fn own(form: &Shown, n: usize) -> Part {
         let pieces: Vec<Piece> = form.0.bricks.iter().enumerate().map(|(k, brick)| Piece { brick: *brick, member: n, from: Some(k), loose: false }).collect();
-        Part { print: print_of(&pieces), pieces, loose: None }
+        Part { print: print_of(&pieces), pieces, loose: None, drawing: None }
     }
 }
 
@@ -170,7 +173,7 @@ pub(super) fn parts(pieces: Vec<Piece>, members: usize) -> Vec<Part> {
     for piece in pieces {
         parts[piece.member].push(piece);
     }
-    parts.into_iter().map(|pieces| Part { print: print_of(&pieces), pieces, loose: None }).collect()
+    parts.into_iter().map(|pieces| Part { print: print_of(&pieces), pieces, loose: None, drawing: None }).collect()
 }
 
 /// The colour of a brick of `form`: of its build's brick `from`, or of
@@ -262,7 +265,7 @@ impl State {
     }
 
     pub fn painted(&self) -> Vec<Painted> {
-        self.painted_waiting(self.patience_ms, &|_| true)
+        self.painted_waiting(self.patience_ms, &|_| true, false).0
     }
 
     /// [`State::painted`] for the forms `want` says yes to (0 is the one
@@ -270,8 +273,13 @@ impl State {
     /// bricks. The view makes its two sets again apart (see `lib.rs`): a
     /// touch of the brush on the form being edited coloured every brick of
     /// the others as well, to be thrown away.
-    pub fn painted_of(&self, want: &dyn Fn(usize) -> bool) -> Vec<Painted> {
-        self.painted_waiting(self.patience_ms, want)
+    ///
+    /// A form whose share of a join was coloured and sorted into tiles on
+    /// the join's thread by what it is coloured by now is not coloured
+    /// here: its drawing is given in its place, by the form's number (see
+    /// `drawing`), and none of its bricks is in the list.
+    pub fn painted_of(&self, want: &dyn Fn(usize) -> bool) -> (Vec<Painted>, Vec<Option<Arc<Drawing>>>) {
+        self.painted_waiting(self.patience_ms, want, true)
     }
 
     /// [`State::painted`] with every join put together, however long that
@@ -279,7 +287,7 @@ impl State {
     /// joined ones and not the forms drawn apart while a join is put
     /// together behind the window (see `union_elsewhere`).
     pub fn painted_whole(&self) -> Vec<Painted> {
-        self.painted_waiting(WHOLE_MS, &|_| true)
+        self.painted_waiting(WHOLE_MS, &|_| true, false).0
     }
 
     /// Whether the forms are drawn joined (see [`State::painted`]): some
@@ -324,8 +332,10 @@ impl State {
         Some(Painter::of(&self.built, &self.paint, self.bounds, self.place, &spec, self.waters()[0]))
     }
 
-    /// [`State::painted`], waiting `patience_ms` for a join, for the forms `want` says yes to.
-    fn painted_waiting(&self, patience_ms: f64, want: &dyn Fn(usize) -> bool) -> Vec<Painted> {
+    /// [`State::painted`], waiting `patience_ms` for a join, for the forms
+    /// `want` says yes to; with `drawn`, a form's drawing in place of its
+    /// bricks where it has one (see [`State::painted_of`]).
+    fn painted_waiting(&self, patience_ms: f64, want: &dyn Fn(usize) -> bool, drawn: bool) -> (Vec<Painted>, Vec<Option<Arc<Drawing>>>) {
         let spec = self.full_spec();
         let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
         // (room for them all at the start: grown as they came, a lawn's 1.5 million were copied over and over as the list doubled)
@@ -340,20 +350,11 @@ impl State {
             [0, 1, 2].map(|k| place[k] + odd[k])
         };
         // A brick of a blend or stripes cut where the colour changes along
-        // it (see `Paint::cut_along`): each piece its own colour. Any other
-        // brick whole, in `colour`. (Each put straight into `all`: returned
+        // it (see `drawing::cut`). (Each put straight into `all`: returned
         // as a list of its own, a lawn of 1.5 million bricks was as many
         // lists made and thrown away.)
-        let cut = |form: usize, brick: &CellBrick, colour: Option<crate::paint::Rgba>, at: [i32; 3], all: &mut Vec<Painted>| {
-            let (built, paint, bounds, _, spec) = forms[form];
-            let patterned = paint.mode == crate::paint::Mode::Pattern && built.shades.len() == built.bricks.len();
-            if patterned || !matches!(paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
-                return all.push((*brick, colour, form, at));
-            }
-            let (lo, hi) = bounds.unwrap_or(([0; 3], [1; 3]));
-            let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
-            all.extend(paint.cut_along(brick, lo, hi, axis, back).into_iter().map(|(piece, colour)| (piece, colour, form, at)));
-        };
+        let cut = |form: usize, brick: &CellBrick, colour: Option<crate::paint::Rgba>, at: [i32; 3], all: &mut Vec<Painted>| super::drawing::cut(forms[form], brick, colour, |piece, colour| all.push((piece, colour, form, at)));
+        let mut drawings = vec![None; forms.len()];
         // (nothing joined: every form's bricks are its own, and there is nothing to put together)
         //
         // Nor while a form is being dragged, unless one is cut out of
@@ -378,22 +379,21 @@ impl State {
                     cut(form, brick, colour_of(form, Some(n), brick), stands(form, Some(n)), &mut all);
                 }
             }
-            return all;
+            return (all, drawings);
         }
         let parts = self.pieces(&forms, patience_ms);
+        // (what each form is coloured by now, which a drawing is used only if it was made by)
+        let (waters, picked) = if drawn { (self.waters(), self.picked()) } else { Default::default() };
         for (form, &shown) in forms.iter().enumerate().filter(|(n, _)| want(*n)) {
             let part = &parts[form];
-            for piece in part.pieces.iter().filter(|piece| !piece.loose) {
-                cut(form, &piece.brick, colour_of(form, piece.from, &piece.brick), stands(form, piece.from), &mut all);
+            if let Some(drawing) = part.drawing.as_ref().filter(|d| drawn && d.by == State::drawn_by(shown, form, &waters, &picked)) {
+                drawings[form] = Some(drawing.clone());
+                continue;
             }
-            // what is left of the cut bricks: as the join's thread coloured it, if by this paint
-            let place = shown.3;
-            match part.loose.as_ref().filter(|((paint, bounds), _)| paint == shown.1 && *bounds == shown.2) {
-                Some((_, done)) => all.extend(done.iter().map(|(cell, colour)| (*cell, *colour, form, place))),
-                None => all.extend(loose_joined(shown, part.pieces.iter()).into_iter().map(|(cell, colour)| (cell, colour, form, place))),
-            }
+            // (the pieces, then what is left of the cut bricks: as the join's thread coloured it, if by this paint)
+            super::drawing::each_coloured(shown, part, |brick, colour, from| all.push((brick, colour, form, stands(form, from))));
         }
-        all
+        (all, drawings)
     }
 
 }

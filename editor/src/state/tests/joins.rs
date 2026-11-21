@@ -211,12 +211,12 @@ fn a_join_is_put_together_once_and_not_for_every_change_of_colour() {
     state.paint.colours = vec![[200, 30, 30, 255]];
     state.others[0].picked = true;
     let recoloured = state.painted();
-    assert!(std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]), "a change of colour put the join together again");
+    assert!(Arc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]), "a change of colour put the join together again");
     assert!(recoloured.iter().any(|b| b.1 == Some([200, 30, 30, 255])));
     // moving a form, or changing its blend, does
     state.spec.blend = Some(1.0);
     state.painted();
-    assert!(!std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]));
+    assert!(!Arc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]));
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn a_form_given_its_bricks_is_drawn_on_the_last_join_and_the_others_are_not_made
     state.patience_ms = 0.0;
     let standing_in = state.prints();
     let parts = state.joins.borrow().as_ref().unwrap().1.clone();
-    assert!((0..2).all(|n| std::rc::Rc::ptr_eq(&parts[n], &kept[n])), "the forms that had bricks were not drawn on the last join");
+    assert!((0..2).all(|n| Arc::ptr_eq(&parts[n], &kept[n])), "the forms that had bricks were not drawn on the last join");
     assert_eq!(standing_in[..2], before[..2]);
     assert_eq!(parts[2].pieces.len(), state.others[1].built.bricks.len(), "the new form is drawn apart, whole");
     // and the join, when it comes, is the forms as one, with the two it does not touch as they were
@@ -345,4 +345,40 @@ fn a_form_given_its_bricks_is_drawn_on_the_last_join_and_the_others_are_not_made
     assert!(!state.joins.borrow().as_ref().unwrap().2);
     assert_eq!(state.prints()[..2], before[..2], "a form far from the others changed their bricks");
     assert_eq!(whole.iter().filter(|b| b.2 == 2).count(), state.others[1].built.bricks.len());
+}
+
+/// A form's share of a join coloured and sorted into tiles on the join's
+/// thread (`state::drawing`) is what the window's thread makes of the same
+/// bricks: the solid bricks in the same colours, tiles and order, and the
+/// same bricks seen through. A drawing made by another colouring is not
+/// given: a form picked since is coloured by the window again (waves39).
+#[test]
+fn drawn_like_the_window() {
+    let mut state = a_sphere_in_a_cube();
+    state.spec.blend = Some(2.0);
+    // (a join behind the window, as a lawn's is)
+    state.patience_ms = 0.0;
+    state.prints();
+    for _ in 0..6000 {
+        if state.poll_join() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let all = state.painted();
+    let (painted, drawings) = state.painted_of(&|_| true);
+    assert!(painted.is_empty() && drawings.iter().all(Option::is_some), "every fitted form is drawn on the join's thread");
+    let (waters, picked) = (state.waters(), state.picked());
+    for (form, drawing) in drawings.iter().enumerate() {
+        let drawing = drawing.as_ref().unwrap();
+        let mine = all.iter().filter(|b| b.2 == form);
+        let solid: Vec<crate::tiles::Drawn> = mine.clone().filter(|b| seen_through(&waters, b.1, form).is_none()).map(|b| (b.0, drawn_colour(b.1, (form > 0).then_some(picked[form])), [false; 3])).collect();
+        let seen: Vec<_> = mine.filter(|b| seen_through(&waters, b.1, form).is_some()).map(|b| (b.0, b.1)).collect();
+        assert!(!solid.is_empty());
+        assert_eq!(drawing.solid, crate::tiles::sorted(solid.into_iter(), drawing.solid.side), "form {form}'s solid bricks");
+        assert_eq!(*drawing.seen, seen, "form {form}'s bricks seen through");
+    }
+    state.others[0].picked = true;
+    let (painted, drawings) = state.painted_of(&|_| true);
+    assert!(drawings[0].is_some() && drawings[1].is_none() && painted.iter().all(|b| b.2 == 1));
 }
