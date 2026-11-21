@@ -393,6 +393,9 @@ pub enum Handle {
 /// has got, for its progress bar, and when it began by the editor's clock
 /// (`crate::now_ms`), which the bar goes by: `started` is by whatever clock
 /// the caller of `refresh_behind` gives, which a test gives as 0.
+/// (Read by the desktop's code alone, which takes a build's answer from
+/// its thread: in a browser these fields are kept but not read.)
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Behind {
     of: Spec,
     started: f64,
@@ -404,7 +407,8 @@ struct Behind {
 
 /// A build of one of the forms not being edited, under way on another
 /// thread: what it is of, where its answer will come, and how far it has
-/// got.
+/// got. (Read on the desktop only: see `Behind`.)
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Owed {
     of: Spec,
     answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,

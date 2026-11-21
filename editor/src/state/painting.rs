@@ -90,6 +90,8 @@ pub(super) type Loose = ((Paint, Option<Bounds>), Vec<(CellBrick, Option<crate::
 /// A join as its own thread sends it: the pieces, and for each form joined
 /// (by its number among the forms joined) what is left of its cut bricks,
 /// joined up and coloured there; none where it was put together here.
+/// (Desktop only, as `State::union_elsewhere` is.)
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) type Joined = (Vec<Piece>, Vec<Option<Loose>>);
 
 /// The colour of a brick of `form`: of its build's brick `from`, or of
