@@ -953,15 +953,10 @@ pub fn run_form(launch: launch::Launch) {
                         (wet, clear) = (whole(&rest_wet), whole(&rest_clear));
                     }
                     // (the faces where glass meets glass of its colour, hidden: see `faces::seen_bits`; over the whole layer, since
-                    // glass of one form hides the face it shares with another's)
+                    // glass of one form hides the face it shares with another's; worked out on `shown`'s thread, and given to the card below when they come)
                     if (own && !own_seen_same) || seen_changed {
-                        for layer in [&mut wet, &mut clear] {
-                            for (brick, bits) in layer.0.iter_mut().zip(faces::seen_bits(&layer.1)) {
-                                brick.bits = bits;
-                            }
-                        }
-                        renderer.set_seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, &wet.0);
-                        renderer.set_seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, &clear.0);
+                        visible.seen(if own { render::Layer::WaterOwn } else { render::Layer::Water }, wet.0, wet.1);
+                        visible.seen(if own { render::Layer::ClearOwn } else { render::Layer::Clear }, clear.0, clear.1);
                     }
                     lap!(Sets);
                     if !own {
@@ -1044,6 +1039,10 @@ pub fn run_form(launch: launch::Launch) {
             if now_ms() - from > OWN_FILL_MS {
                 break;
             }
+        }
+        // (and the layers seen through whose faces hidden have come: see `shown`)
+        for (layer, bricks) in visible.take_seen() {
+            renderer.set_seen(layer, &bricks);
         }
         // (a touch is drawn once every tile it changed has been given)
         filled |= own_given && visible.all_given();
