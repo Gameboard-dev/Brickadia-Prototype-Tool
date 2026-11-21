@@ -225,6 +225,8 @@ struct FrameSet {
     set: vk::DescriptorSet,
     data: Buffer,
     seen: Buffer,
+    /// which giving of the bricks seen through `seen` holds (see `Vulkan::seen_given`)
+    seen_given: u64,
 }
 
 impl FrameSet {
@@ -239,7 +241,7 @@ impl FrameSet {
             let mut writes: Vec<vk::WriteDescriptorSet> = buffers.iter().zip(&infos).map(|((binding, _, kind), info)| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*binding).descriptor_type(*kind).buffer_info(info)).collect();
             writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(3).descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER).image_info(&image));
             gpu.device.update_descriptor_sets(&writes, &[]);
-            Ok(FrameSet { set, data, seen })
+            Ok(FrameSet { set, data, seen, seen_given: u64::MAX })
         }
     }
 
@@ -259,6 +261,8 @@ impl FrameSet {
             unsafe { gpu.device.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(self.set).dst_binding(4).descriptor_type(vk::DescriptorType::STORAGE_BUFFER).buffer_info(&info)], &[]) };
         }
         unsafe { std::ptr::copy_nonoverlapping(bricks.as_ptr() as *const u8, self.seen.mapped, bytes) };
+        // (a pick's set is written for each pick: it holds no giving)
+        self.seen_given = u64::MAX;
         Ok(())
     }
 
@@ -471,6 +475,10 @@ pub struct Vulkan {
     carried: Option<(u16, Run, Mat4)>,
     sets: Vec<Set>,
     seen: [Vec<SeenGroup>; LAYERS],
+    /// counted up at each `set_seen`: a frame's set is written again only when it holds an older giving. Summed in any
+    /// order, the bricks seen through need not be laid out again as the camera moves, and copying 150,000 of them into
+    /// each frame's buffer took 7.3 ms of a still frame's 8.5 on the see-through lawn (docs/performance.md)
+    seen_given: u64,
     commands: vk::CommandPool,
     slots: [Slot; 2],
     /// the frame being recorded, or next to be: its place in flight is `frame % 2`
@@ -622,6 +630,7 @@ impl Vulkan {
                 carried: None,
                 sets: vec![Set::new()],
                 seen: Default::default(),
+                seen_given: 0,
                 commands,
                 slots,
                 frame: 0,
@@ -889,13 +898,17 @@ impl Vulkan {
     /// take them: each look's in a layer, with its layer's matrix. In the
     /// order they were given: they are summed in any order (see
     /// editor/src/through.rs), and a click's pick keeps the nearest.
-    fn order_seen(&self, layers: &[Layer], out: &mut Vec<SeenBrick>) -> Vec<(Mat4, u16, u32, u32)> {
-        let mut draws = Vec::new();
+    /// With no `out`, only the draws: the bricks are where they were.
+    fn order_seen(&self, layers: &[Layer], mut out: Option<&mut Vec<SeenBrick>>) -> Vec<(Mat4, u16, u32, u32)> {
+        let (mut draws, mut first) = (Vec::new(), 0);
         for &layer in layers {
             let model = if layer.own() { self.sets[0].grid } else { Mat4::identity() };
             for group in &self.seen[layer as usize] {
-                draws.push((model, group.look, out.len() as u32, group.bricks.len() as u32));
-                out.extend_from_slice(&group.bricks);
+                draws.push((model, group.look, first, group.bricks.len() as u32));
+                first += group.bricks.len() as u32;
+                if let Some(out) = out.as_deref_mut() {
+                    out.extend_from_slice(&group.bricks);
+                }
             }
         }
         draws
@@ -1067,6 +1080,7 @@ impl Renderer for Vulkan {
             group.bricks.push(SeenBrick { at: brick.at.into(), colour: u32::from_le_bytes(brick.colour), form: brick.form as u32, bits: brick.bits as u32, pad: 0 });
         }
         self.seen[layer as usize] = groups.into_values().collect();
+        self.seen_given += 1;
     }
 
     fn set_carried(&mut self, look: Option<u16>, shown: Option<(Mat4, [u8; 3])>) {
@@ -1150,7 +1164,7 @@ impl Renderer for Vulkan {
         if let Among::Bricks { ghosts } = among {
             let layers: Vec<Layer> = [Layer::Ghosts].into_iter().filter(|_| ghosts).chain([Layer::Clear, Layer::ClearOwn]).collect();
             let mut bricks = Vec::new();
-            seen_draws = self.order_seen(&layers, &mut bricks);
+            seen_draws = self.order_seen(&layers, Some(&mut bricks));
             if let Err(e) = self.pick_set.write_seen(&self.gpu, &bricks) {
                 eprintln!("brickloft editor: Vulkan could not pick among the bricks seen through: {e}");
                 seen_draws.clear();
@@ -1210,12 +1224,19 @@ impl Renderer for Vulkan {
         self.slots[slot].scene.write(&self.frame_data(to_vulkan() * camera.projection() * camera.view(), eye));
         (self.rings, self.arrows) = (scene.rings, scene.arrows);
         // (the water, the bricks seen through and the ghosts, every layer at once and in no order: summed, see editor/src/through.rs)
+        // (written into this frame's set only when given anew since it was last written: see `seen_given`)
+        let fresh = self.slots[slot].scene.seen_given != self.seen_given;
         let mut bricks = Vec::new();
-        let mut seen_draws = self.order_seen(&[Layer::Water, Layer::WaterOwn, Layer::Clear, Layer::ClearOwn, Layer::Ghosts], &mut bricks);
+        let mut seen_draws = self.order_seen(&[Layer::Water, Layer::WaterOwn, Layer::Clear, Layer::ClearOwn, Layer::Ghosts], fresh.then_some(&mut bricks));
         let set = self.slots[slot].scene.set;
-        if let Err(e) = self.slots[slot].scene.write_seen(&self.gpu, &bricks) {
-            eprintln!("brickloft editor: Vulkan could not draw the bricks seen through: {e}");
-            seen_draws.clear();
+        if fresh {
+            match self.slots[slot].scene.write_seen(&self.gpu, &bricks) {
+                Ok(()) => self.slots[slot].scene.seen_given = self.seen_given,
+                Err(e) => {
+                    eprintln!("brickloft editor: Vulkan could not draw the bricks seen through: {e}");
+                    seen_draws.clear();
+                }
+            }
         }
         let targets = &self.targets;
         let glass = !seen_draws.is_empty();

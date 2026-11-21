@@ -661,7 +661,9 @@ lit as three-d lights them, with the sun's shadow map drawn as three-d's
 `generate_shadow_map` draws it; the stud marks, a ramp's specks and a
 round brick's ends (only the looks drawn from their mesh carry marks, so
 the mesh shaders' fragment shader has none); the bricks seen through,
-unlit and blended, ordered far to near as three-d orders them; the floor;
+unlit and summed in any order (see "Glass in any order" in
+docs/performance.md), each frame's copy of them written again only when
+they change; the floor;
 the dots, rings and arrows; the carried brick; a click's pick into a
 target one pixel large; the panel and the recording mark by a pass of
 their own; the pixels read back; the card's time by timestamps. The
