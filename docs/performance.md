@@ -2629,14 +2629,73 @@ join), and the plants arriving drawn apart, coloured on the window's
 thread (20 to 50 ms). Every frame also spends about 12 ms in
 `settle_joins`, which makes the list of 771 forms once for each form.
 
+#### The rest of a wave's frame off the window's thread (waves40)
+
+Each of those, done:
+
+- `settle_joins` makes the list of forms once and writes each settled
+  place into it (`blend::settled` reads only the places), and `settled`
+  makes a form's box, a pass over its bricks, only for forms that could
+  line up (a blend, no pattern, the same grid): about 12 ms a frame with
+  771 forms, before;
+- `State::built` is an `Arc`, so a join's thread is given the edited
+  lawn's 1.4 million bricks and not a copy;
+- a drawing's bricks seen through are shared with the form's last
+  drawing where they are the same (`Drawing::seen`), and the view does not
+  lay the edited form's water again while its drawing gives the same list
+  by the same water (`own_seen_laid` in `lib.rs`);
+- the bricks of the form being edited and of the others are found by one
+  `partition_point` in the list, which is in form order, and not by a pass
+  over every brick for each set;
+- a plant built behind the window is coloured and sorted into tiles on
+  the thread that built it, as it is drawn apart while the join of its
+  wave is put together (`Part::drawn_apart`, `State::apart`, used by
+  `stand_in`); the parts are let go once a join that covers them has
+  come.
+
+Measured with `fill.py` (brickloft-notes/waves40), the same fill, both
+runs on the same afternoon (load median 65% and 76%); the same 4,699,964
+bricks in the end:
+
+| | before (15e6721) | after |
+|---|---|---|
+| window thread's processor time a frame, median | 22.9 ms | 8.6 ms |
+| slowest 1% | 116 ms | 35 ms |
+| frames over 100 ms of processor time, Randomize's own among them | 7 | 1 |
+| Randomize's own frame | 3,304 ms | 3,140 ms (not yet moved) |
+| finished picture after the call | 19.8 s | 17.0 s |
+
+#### Randomize off the window's thread (waves40)
+
+Randomize's own frame was the lawn composed (`land::compose`), built
+again and planted (`land::planted`) on the window's thread: 3.1 to 3.7 s
+of its processor time on the 1000 by 800 lawn. That work is now one pure
+function of the lawn's settings (`state/randomize.rs`, `compose`), which
+the panel's press and MCP's `randomize_lawn` run on a thread of their own
+with a bar; the window draws the old lawn meanwhile and puts the
+landscape in place when it is done, if the lawn has not changed since
+(`poll_randomize`, `finish_randomize`). The lawn is built with its new
+foliage and number, which change none of its bricks, so the next frame
+does not build it again for them, as it did. The landscape is the one a
+Randomize here and now makes (`randomize_behind_the_window_is_what_randomize_here_makes`).
+The window's share of a press on the test lawn is a few milliseconds of
+its thread (`randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window`,
+in processor time).
+
+Measured with `fill.py` (brickloft-notes/waves40, run r2, load median
+47%): the call's frame 25 ms of the window thread's processor time, where
+it was 3,140 ms (run f1, the same day). The frame that puts the landscape
+in place is still 793 ms (632 of them in the build stage, which is where
+`poll_randomize` runs), and the frame that answers the call 125 ms: what
+in `finish_randomize` costs that on a lawn of 1.4 million bricks is not
+yet found ([Still slow](#still-slow)). Median frame 7.6 ms, finished
+picture 15.4 to 16.4 s after the call, the same 4,699,964 bricks.
+
 ## Still slow
 
-A landscape's plants arriving: a frame of 65 to 140 ms of processor
-time for each wave of them, with the lawn's tiles now coloured and sorted
-on the join's thread; the rest is listed under
-[each form's share of a join drawn on the join's thread](#each-forms-share-of-a-join-drawn-on-the-joins-thread-waves39).
-Randomize's own frame on a lawn 1000 by 800 is 3 to 4.8 s, the lawn
-composed and built again on the window's thread.
+Randomize on a lawn 1000 by 800: the frame that puts the composed
+landscape in place takes about 0.8 s of the window's thread
+([Randomize off the window's thread](#randomize-off-the-windows-thread-waves40)).
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

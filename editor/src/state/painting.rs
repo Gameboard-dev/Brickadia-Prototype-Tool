@@ -103,6 +103,12 @@ pub fn seen_through(waters: &[Option<(crate::paint::Rgba, u8)>], colour: Option<
     waters.get(form).copied().flatten().filter(|water| Some(water.0) == colour).map(|([r, g, b, _], solid)| [r, g, b, solid])
 }
 
+/// A form's entry in [`State::waters`]: its pond's water, if it has one.
+pub(super) fn water_of(paint: &Paint, spec: &Spec) -> Option<(crate::paint::Rgba, u8)> {
+    let pond = spec.form == Form::Landscape && paint.mode == crate::paint::Mode::Pattern;
+    paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 }))
+}
+
 /// A form as [`State::painted`] colours it: its build, its paint, its
 /// box, where it stands and its spec.
 pub(super) type Shown<'a> = (&'a Built, &'a Paint, Option<Bounds>, [i32; 3], &'a Spec);
@@ -137,6 +143,19 @@ impl Part {
     pub(super) fn own(form: &Shown, n: usize) -> Part {
         let pieces: Vec<Piece> = form.0.bricks.iter().enumerate().map(|(k, brick)| Piece { brick: *brick, member: n, from: Some(k), loose: false }).collect();
         Part { print: print_of(&pieces), pieces, loose: None, drawing: None }
+    }
+
+    /// A form not being edited and not picked, `form`, as its own share
+    /// drawn as the view would draw it apart ([`State::stand_in`]): made
+    /// on the thread that built it (see `owed`), which knows not which
+    /// form of the workspace it is (`member` 0, which nothing reads of a
+    /// form's own share).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(super) fn drawn_apart(form: Shown) -> Part {
+        let mut part = Part::own(&form, 0);
+        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim: Some(false) };
+        part.drawing = Some(Arc::new(super::drawing::draw(form, &part, by, None)));
+        part
     }
 }
 
@@ -283,10 +302,7 @@ impl State {
     /// water's colour given an alpha is too.
     pub fn waters(&self) -> Vec<Option<(crate::paint::Rgba, u8)>> {
         let spec = self.full_spec();
-        std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| {
-            let pond = spec.form == Form::Landscape && paint.mode == crate::paint::Mode::Pattern;
-            paint.shade(brickloft_core::tree::WATER).filter(|_| pond).map(|colour| (colour, if spec.grass.frozen { 190 } else { 105 }))
-        }).collect()
+        std::iter::once((&self.paint, &spec)).chain(self.others.iter().map(|i| (&i.paint, &i.spec))).map(|(paint, spec)| water_of(paint, spec)).collect()
     }
 
     pub fn painted(&self) -> Vec<Painted> {
@@ -337,7 +353,7 @@ impl State {
         if !self.drawn_joined(&spec) {
             return vec![0; 1 + self.others.len()];
         }
-        let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
+        let forms: Vec<Shown> = std::iter::once((&*self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
         self.pieces(&forms, self.patience_ms).iter().map(|part| part.print).collect()
     }
 
@@ -362,7 +378,7 @@ impl State {
     /// bricks where it has one (see [`State::painted_of`]).
     fn painted_waiting(&self, patience_ms: f64, want: &dyn Fn(usize) -> bool, drawn: bool) -> (Vec<Painted>, Vec<Option<Arc<Drawing>>>) {
         let spec = self.full_spec();
-        let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
+        let forms: Vec<Shown> = std::iter::once((&*self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
         // (room for them all at the start: grown as they came, a lawn's 1.5 million were copied over and over as the list doubled)
         let mut all = Vec::with_capacity(forms.iter().enumerate().filter(|(n, _)| want(*n)).map(|(_, form)| form.0.bricks.len()).sum());
         let colour_of = |form: usize, from: Option<usize>, brick: &CellBrick| colour_of(forms[form], from, brick);

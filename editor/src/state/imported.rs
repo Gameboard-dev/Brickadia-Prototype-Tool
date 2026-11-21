@@ -210,7 +210,7 @@ impl State {
         let s = &mut self.spec;
         s.stretch = DVec3::ONE;
         (s.stones, s.mosaic) = (None, None);
-        (self.built, self.bounds) = (Built::default(), None);
+        (self.built, self.bounds) = (Default::default(), None);
         self.build_ms = 4.0 * SLOW_BUILD_MS;
         self.built_from = None;
         if let Some(paint) = usual_paint(Menu::Imported, &self.spec) {

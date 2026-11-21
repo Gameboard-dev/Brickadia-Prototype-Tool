@@ -298,3 +298,43 @@ fn a_climate_replants_and_clear_plants_clears_over_mcp() {
     let tree = state.forms().iter().position(|f| f.0.form == brickloft_core::spec::Form::Tree).unwrap();
     assert!(count > 0 && apply(&mut state, "clear_plants", &json!({ "index": tree }), || 0.0).is_err());
 }
+
+/// randomize_lawn over the socket is composed behind the window, the
+/// frame loop going on meanwhile, and answered once the landscape is made,
+/// with what a Randomize here and now answers; a second call while one is
+/// composed is refused at once (waves40: composed in the call, a lawn
+/// 1000 by 800 held the frame loop for 3 to 4.6 s).
+#[test]
+fn randomize_lawn_over_the_socket_is_answered_when_the_landscape_is_made() {
+    let lawn = json!({ "settings": { "form": "landscape", "points": [[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]], "closed": true, "protrude": true, "radius": 4 } });
+    let ask = json!({ "index": 0, "seed": 7, "foliage": 40 });
+    let mut here = State::new();
+    apply(&mut here, "add_form", &lawn, || 0.0).unwrap();
+    let said = apply(&mut here, "randomize_lawn", &ask, || 0.0).unwrap();
+    let mut state = State::new();
+    apply(&mut state, "add_form", &lawn, || 0.0).unwrap();
+    let (mut server, port) = Server::start_on(0).unwrap();
+    let call = |body: String| std::thread::spawn(move || post(port, &format!("127.0.0.1:{port}"), &body));
+    let asking = call(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "randomize_lawn", "arguments": ask } }).to_string());
+    while !state.composing() {
+        server.serve(&mut state, || 0.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let second = call(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "randomize_lawn", "arguments": { "index": 0, "seed": 8 } } }).to_string());
+    // (the frame loop: the calls served, and the landscape made once it is composed)
+    while !asking.is_finished() || !second.is_finished() {
+        server.serve(&mut state, || 0.0);
+        state.poll_randomize();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let text = |answer: String| -> (bool, String) {
+        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+        let (length, rest) = body.split_once("\r\n").unwrap();
+        let length = usize::from_str_radix(length, 16).unwrap();
+        let told: Value = serde_json::from_str(&rest[..length]).unwrap();
+        (told["result"]["isError"].as_bool().unwrap(), told["result"]["content"][0]["text"].as_str().unwrap().to_string())
+    };
+    let (refused, why) = text(second.join().unwrap());
+    assert!(refused && why.contains("under way already"), "{why}");
+    assert_eq!(text(asking.join().unwrap()), (false, said));
+}

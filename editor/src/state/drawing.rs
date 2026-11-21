@@ -40,11 +40,16 @@ pub(crate) struct DrawnBy {
 /// One form's share of a join as the view draws it: its solid bricks by
 /// tile, and its bricks seen through, each with its colour, which the
 /// view lays with the water's (see `lib.rs`).
+///
+/// The bricks seen through are shared with the form's last drawing where
+/// they are the same: a lawn's water stays as it was while each wave of
+/// plants cuts its ground, and the view, given the same list again, does
+/// not lay the water afresh (20 to 60 ms a wave on the window's thread).
 #[derive(Debug)]
 pub struct Drawing {
     pub(crate) by: DrawnBy,
     pub solid: Sorted,
-    pub seen: Vec<(CellBrick, Option<Rgba>)>,
+    pub seen: Arc<Vec<(CellBrick, Option<Rgba>)>>,
 }
 
 /// How a solid brick of `colour` is drawn: in its colour, or the neutral
@@ -99,15 +104,20 @@ pub(super) fn each_coloured(form: Shown, part: &Part, mut put: impl FnMut(CellBr
 }
 
 /// `part` of `form` coloured by `by` and its solid bricks sorted into tiles
-/// of the side its last tiles had, `was` (0 for none).
-pub(super) fn draw(form: Shown, part: &Part, by: DrawnBy, was: i32) -> Drawing {
+/// of the side its last drawing's had, `last` (if it has one), whose
+/// bricks seen through it keeps where they are the same.
+pub(super) fn draw(form: Shown, part: &Part, by: DrawnBy, last: Option<&Drawing>) -> Drawing {
     let mut solid: Vec<Drawn> = Vec::with_capacity(part.pieces.len());
     let mut seen = Vec::new();
     each_coloured(form, part, |brick, colour, _| match seen_through(&[by.water], colour, 0) {
         Some(_) => seen.push((brick, colour)),
         None => solid.push((brick, drawn_colour(colour, by.dim), [false; 3])),
     });
-    Drawing { solid: crate::tiles::sorted(solid.iter().copied(), was), seen, by }
+    let seen = match last.filter(|last| *last.seen == seen) {
+        Some(last) => last.seen.clone(),
+        None => Arc::new(seen),
+    };
+    Drawing { solid: crate::tiles::sorted(solid.iter().copied(), last.map_or(0, |last| last.solid.side)), seen, by }
 }
 
 impl State {
@@ -132,9 +142,11 @@ pub(super) type Colouring = (DrawnBy, Option<Arc<Part>>);
 pub(super) fn drawn(part: &Part, member: &Member, colouring: &Colouring) -> Arc<Drawing> {
     let (by, before) = colouring;
     let last = before.as_ref().and_then(|before| before.drawing.as_ref().map(|drawing| (before, drawing)));
-    if let Some((_, drawing)) = last.filter(|(before, drawing)| drawing.by == *by && before.print == part.print && before.pieces == part.pieces) {
+    // (by the bricks and what each came from, not which member: a plant's share drawn apart on its build's thread is member 0, see `Part::drawn_apart`)
+    let same = |a: &Piece, b: &Piece| a.brick == b.brick && a.from == b.from && a.loose == b.loose;
+    if let Some((_, drawing)) = last.filter(|(before, drawing)| drawing.by == *by && before.print == part.print && before.pieces.len() == part.pieces.len() && before.pieces.iter().zip(&part.pieces).all(|(a, b)| same(a, b))) {
         return drawing.clone();
     }
     let form = (member.built, &by.paint, by.bounds, member.place, member.spec);
-    Arc::new(draw(form, part, by.clone(), last.map_or(0, |(_, drawing)| drawing.solid.side)))
+    Arc::new(draw(form, part, by.clone(), last.map(|(_, drawing)| &**drawing)))
 }

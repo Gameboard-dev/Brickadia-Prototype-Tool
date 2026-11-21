@@ -338,7 +338,7 @@ impl State {
             if stacks || self.others.iter().any(|o| !goes(o) && State::is_placed(o) && self.in_my_way(&o.spec)) {
                 // as far as none of them meets a form that stays, a form joined on purpose aside
                 let stays: Vec<Standing> = self.others.iter().filter(|o| !goes(o) && self.in_my_way(&o.spec) && o.spec.blend.is_none() && (stacks || State::is_placed(o))).flat_map(|o| lots(&o.built, &o.spec, o.place)).map(|(bricks, place)| Standing::new(&bricks, place)).collect();
-                let moved: Vec<(std::borrow::Cow<[CellBrick]>, [i32; 3])> = std::iter::once((&self.built, &self.spec, self.place)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&*o.built, &o.spec, o.place))).filter(|m| m.1.blend.is_none()).flat_map(|(built, spec, place)| lots(built, spec, place)).collect();
+                let moved: Vec<(std::borrow::Cow<[CellBrick]>, [i32; 3])> = std::iter::once((&*self.built, &self.spec, self.place)).chain(self.others.iter().filter(|o| goes(o)).map(|o| (&*o.built, &o.spec, o.place))).filter(|m| m.1.blend.is_none()).flat_map(|(built, spec, place)| lots(built, spec, place)).collect();
                 let meets = |units: i32| {
                     moved.iter().any(|(bricks, place)| {
                         let mut at = *place;
