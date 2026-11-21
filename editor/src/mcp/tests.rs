@@ -155,7 +155,11 @@ fn a_tool_called_over_the_socket_changes_the_workspace_on_the_frame_loop() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!server.wants_picture(true), "a picture was due in the frame it was asked for");
+    // (and, while forms are still being built behind the window, not until they are, for a while: see `PICTURE_PATIENCE`)
+    server.building = 3;
     server.serve(&mut state, || 0.0);
+    assert!(!server.wants_picture(true), "a picture was due while plants were still being built");
+    server.building = 0;
     assert!(server.wants_picture(true) && !server.wants_picture(false));
     // the view before the panel is drawn is not what was asked for
     server.give_picture(false, 1, 1, &[[0, 0, 0, 255]]);

@@ -708,7 +708,7 @@ pub fn run_form(launch: launch::Launch) {
         let rebuilt = state.refresh_behind(now_ms);
         #[cfg(target_arch = "wasm32")]
         let rebuilt = state.refresh(now_ms);
-        // (and the forms set down without bricks, a landscape's plants, are built one at a time behind it: see `State::build_owed`)
+        // (and the forms set down without bricks, a landscape's plants, are built behind it, many at once: see `State::build_owed`)
         // (an arch on legs among the others, whose ground has moved since it was built, is built again: see `State::settle_legs`)
         state.settle_legs();
         let rebuilt = state.build_owed() || rebuilt;
@@ -1092,6 +1092,11 @@ pub fn run_form(launch: launch::Launch) {
         // it. The alternative, asking Windows for a picture of the window,
         // is one more system interface and cannot leave the panel out.
         // (and to Claude, if it asked for the view without the panel: see below)
+        // (a picture waits for the forms still being built behind the window, for a while: see `mcp::PICTURE_PATIENCE`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(server) = claude.as_mut() {
+            server.building = state.owed();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = claude.as_mut().filter(|server| server.wants_picture(false) && state.flight.is_empty()) {
             server.give_picture(false, frame.viewport.width, frame.viewport.height, &renderer.read_pixels());

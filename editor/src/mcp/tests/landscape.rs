@@ -53,8 +53,21 @@ fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
     let plants = made["plants"].as_array().unwrap();
     assert!(made["seed"] == 7 && made["waterfall_height"].as_i64().is_some_and(|tall| tall >= 6) && made["ponds"].as_u64().is_some_and(|ponds| ponds >= 2) && plants.len() >= 4, "{made}");
     assert!(plants.iter().all(|plant| plant["kind"].is_string() && plant["place"].as_array().is_some_and(|at| at.len() == 3) && plant["height"].as_f64().is_some_and(|tall| tall >= 6.0)));
-    // every plant is in the workspace told, built: the lawn first, then a form for each
+    // The answer comes before the plants are built (2026-11-21: built
+    // first, a large lawn's held the editor past the asker's patience):
+    // every plant is in the workspace told, the lawn first and then a form
+    // for each, still building, and said to be.
     let forms = said["forms"].as_array().unwrap();
+    // (the form the workspace began with, set aside unbuilt when the lawn was added, is built behind the window with them)
+    let building: Vec<&Value> = forms.iter().filter(|form| form["still_building"] == true).collect();
+    assert!(made["plants_still_building"] == building.len() && said["forms_still_building"] == building.len() && building.len() >= plants.len() && said["building"].is_string(), "{made}");
+    assert!(building.iter().all(|form| form["bricks"] == 0 && form["not_built_because"].is_null()) && forms[0]["still_building"] == false);
+    assert!(forms.iter().filter(|form| form["settings"]["form"] == "tree").all(|form| form["still_building"] == true));
+    // once built, the workspace tells their bricks, and nothing still building
+    state.build_owed_now();
+    let said: Value = serde_json::from_str(&apply(&mut state, "get_workspace", &json!({}), || 0.0).unwrap()).unwrap();
+    let forms = said["forms"].as_array().unwrap();
+    assert!(said.get("forms_still_building").is_none() && forms.iter().all(|form| form["still_building"] == false));
     // (a troop of fungi may be a few dozen bricks)
     let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 10)).count();
     // (its raised ponds on: the sixth of its own settings)
@@ -173,4 +186,56 @@ fn a_landscape_held_to_the_ceiling_says_what_it_left_out() {
             assert_eq!(state.planting_note(), Some(why));
         }
     }
+}
+
+/// Not a test: `get_workspace` on a large landscape's workspace, about a
+/// thousand forms (`docs/performance.md`, "Randomize on a large lawn"),
+/// and what each part of it costs.
+#[test]
+#[ignore]
+fn timing_get_workspace_with_a_thousand_forms() {
+    use std::time::Instant;
+    let size: f64 = std::env::var("BRICKLOFT_LAWN").ok().and_then(|s| s.parse().ok()).unwrap_or(500.0);
+    let (x, y) = (size, size * 0.8);
+    let corners = json!([[-x, -y, 0.5], [x, -y, 0.5], [x, y, 0.5], [-x, y, 0.5]]);
+    let mut state = State::new();
+    state.most_plant_bricks = (crate::memory::HARD_MOST, "the hard maximum".into());
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+    state.set_climate(brickloft_core::grass::land::Climate::Mediterranean);
+    let t = Instant::now();
+    apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 1, "foliage": 100 }), || 0.0).unwrap();
+    println!("randomize_lawn answered in {:?} with {} forms, {} still building", t.elapsed(), state.forms().len(), state.owed());
+    state.build_owed_now();
+    println!("every plant built after {:?}", t.elapsed());
+    for _ in 0..2 {
+        let t = Instant::now();
+        let told = apply(&mut state, "get_workspace", &json!({}), || 0.0).unwrap();
+        println!("get_workspace: {:?}, {} bytes", t.elapsed(), told.len());
+    }
+    let t = Instant::now();
+    let forms = state.forms();
+    println!("  forms(): {:?}", t.elapsed());
+    let t = Instant::now();
+    std::hint::black_box(super::tools::extents(&state));
+    println!("  extents: {:?}", t.elapsed());
+    let t = Instant::now();
+    for (spec, _, _) in &forms {
+        std::hint::black_box(brickloft_core::report::spec_text(spec));
+    }
+    println!("  spec_text of each: {:?}", t.elapsed());
+    let t = Instant::now();
+    for (spec, _, _) in &forms {
+        std::hint::black_box((brickloft_core::glass::corners_used(spec), brickloft_core::glass::subject_used(spec), brickloft_core::glass::pattern_used(spec)));
+    }
+    println!("  glass of each: {:?}", t.elapsed());
+    let t = Instant::now();
+    for (name, note) in State::NOTES {
+        let n = Instant::now();
+        std::hint::black_box(note(&state));
+        println!("  note {name}: {:?}", n.elapsed());
+    }
+    println!("  notes: {:?}", t.elapsed());
+    let t = Instant::now();
+    std::hint::black_box(super::tools::workspace(&state).to_string());
+    println!("  workspace(): {:?}", t.elapsed());
 }

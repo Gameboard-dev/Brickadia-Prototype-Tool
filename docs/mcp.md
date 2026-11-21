@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`). Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span before it is refused as too large. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -120,7 +120,7 @@ options and what a hidden editor cannot do.
 | `measure_between` | Gives the offset and distance between two forms' centres and the gap between their boxes along each axis. |
 | `get_camera` | Gives the camera's position and the direction it looks in. |
 | `move_camera` | Sends the camera to a place, or along a path of places, looking at a chosen point at each. |
-| `take_screenshot` | Returns a picture of the editor's window as a PNG image, with the panel or without it. |
+| `take_screenshot` | Returns a picture of the editor's window as a PNG image, with the panel or without it. It waits up to 20 seconds for forms still being built behind the window (a landscape's plants), and past that says beside the picture how many are missing from it. |
 | `start_gif` | Starts recording the window as an animated GIF in the editor's pictures folder, with the panel or without it. |
 | `stop_gif` | Stops the recording and says where the file is, how long it plays and how large it is. |
 | `set_view` | Switches the rulers, rings, arrows and dots on and off, lowers the floor, and sets the brick bar's search. |
@@ -199,6 +199,17 @@ form had before. To wait for it, call `get_jobs` until the list is empty,
 and then `get_workspace` or `take_screenshot`. `cancel_job` with `build`
 puts the form back as it was. A form other than the one being edited is
 built before the answer whatever `wait` says.
+
+A landscape's plants are the exception: `randomize_lawn` answers as soon
+as they are set down, and they are built behind the window, many at once,
+as the panel's Randomize builds them. Its `landscape` says how many are
+`plants_still_building`; `get_workspace` marks each `still_building` until
+its bricks come, and answers at once; `get_jobs` lists them as `Building
+the plants`, and `cancel_job` with `plants` takes the Randomize back.
+`take_screenshot` waits for them, for up to 20 seconds, so that the picture
+is of the landscape with its plants. On a lawn 1000 by 800 with every
+slider at 100 (3.3 million plant bricks) they take about 17 seconds on a
+desktop with 16 threads; on a usual lawn, a second or two.
 
 `cancel_job` also stops the other work a player may start: `plants`
 takes back a Randomize while its plants are being built, `search` stops a
@@ -351,8 +362,9 @@ to the nearest water that stands lower and a waterfall wherever that
 stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
 `seed`, a `foliage` of 0 to 100 (every group's density, if given) and a `facing` in degrees if wanted, makes
 the lawn a landscape and returns the workspace with `landscape`: the seed,
-the touches and ponds, `waterfall_height`, `facing`, and each plant's
-kind, place, height and spread. The fall faces `facing`, or the way the
+the touches and ponds, `waterfall_height`, `facing`, each plant's
+kind, place, height and spread, and how many are `plants_still_building`
+(see [Long work](#long-work)). The fall faces `facing`, or the way the
 lawn's last landscape faced, or at the first call the way the camera
 looks; the facing is kept for the next call. The same seed and facing on
 the same lawn give the same landscape.
