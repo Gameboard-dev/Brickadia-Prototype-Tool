@@ -52,6 +52,10 @@ fn form(name: &str) -> Spec {
         "pyramid 240" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 120\nrise = 90\nfill = true"),
         "gentle spline" => spec("form = spline\npoints = 0.5,0.5,0.5;150.5,2.5,0.5;300.5,3.5,0.5\nthick = 4\ndepth = 2"),
         "pillar" => spec("form = pillar\npoints = 0.5,0.5,0\nradius = 10\npillar = corinthian"),
+        "pyramid odd" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 37\nrise = 29\nfill = true"),
+        "pyramid hollow" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 60\nrise = 45\nfill = false\nthick = 3"),
+        "pyramid odd hollow" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 37\nrise = 29\nfill = false\nthick = 2"),
+        "pyramid steep odd" => spec("form = pyramid\npoints = 0.5,0.5,0.5\nradius = 21\nrise = 63\nfill = true"),
         _ => panic!("no form {name}"),
     }
 }
@@ -64,7 +68,7 @@ fn measured(name: &str) -> (usize, usize, u64) {
 }
 
 /// (name, bricks at 465de9a, cells, shape digest)
-const WERE: [(&str, usize, usize, u64); 17] = [
+const WERE: [(&str, usize, usize, u64); 21] = [
     ("sphere r30 filled", 937, 121769, 10558889540330026267),
     ("sphere r30 shell", 1637, 46996, 12153082209812576899),
     ("sphere r80 filled", 3067, 2191233, 7012399268602076917),
@@ -87,6 +91,12 @@ const WERE: [(&str, usize, usize, u64); 17] = [
     // (`core/tests/reach.rs`). It was 2794 cells, 14822932018877810032.
     ("gentle spline", 17, 2984, 11467353351224968681),
     ("pillar", 1160, 58476, 10789422350285419970),
+    // (pyramids of odd size and hollow ones, added later and taken on
+    // 465de9a's fitters all the same, with `occupied` beside them)
+    ("pyramid odd", 9, 60077, 4077760606711775481),
+    ("pyramid hollow", 1758, 95998, 13517228807412674606),
+    ("pyramid odd hollow", 6614, 15714, 14895724218106943874),
+    ("pyramid steep odd", 9, 42567, 4153622767812110106),
 ];
 
 #[test]
@@ -136,4 +146,8 @@ held! {
     a_pillar_keeps_its_shape: "pillar",
     a_large_pyramid_keeps_its_shape: "pyramid 240",
     a_gently_sloping_spline_keeps_its_shape: "gentle spline",
+    an_odd_sized_pyramid_keeps_its_shape: "pyramid odd",
+    a_hollow_pyramid_keeps_its_shape: "pyramid hollow",
+    an_odd_sized_hollow_pyramid_keeps_its_shape: "pyramid odd hollow",
+    a_steep_odd_sized_pyramid_keeps_its_shape: "pyramid steep odd",
 }
