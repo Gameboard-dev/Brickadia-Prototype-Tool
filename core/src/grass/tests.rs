@@ -38,8 +38,8 @@ fn top_at(built: &crate::spec::Built, x: f64, y: f64) -> Option<i32> {
 }
 
 /// The lawn the timings are of: 180 cells by 120, with 24 touches of the
-/// brush on it, hills and hollows (the lawn of `timing_sculpting_a_lawn`
-/// in the editor).
+/// brush on it, hills and hollows (the lawn of `how_long_a_lawn_takes` in
+/// core/examples/measure_core, and of `timing_sculpting_a_lawn` in the editor's).
 fn sculpted() -> Spec {
     let mut seed = 7u64;
     let mut next = || {
@@ -48,20 +48,6 @@ fn sculpted() -> Spec {
     };
     let pulls = (0..24).map(|_| (DVec3::new(next() * 100.0 - 50.0, next() * 80.0 - 40.0, 2.0), DVec3::new(10.0 + next() * 15.0, 0.0, next() * 12.0 - 4.0))).collect();
     Spec { pulls, ..along(&[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0)], 60.0, false) }
-}
-
-/// A lawn 180 by 120 with 24 touches, a lawn with raised ponds and a stream, and one with a fall over a cliff, each built from nothing and timed: run by name with `--release -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement, not a check"]
-fn how_long_a_lawn_takes() {
-    for (name, spec) in [("24 touches", sculpted()), ("raised ponds and a stream", with(two_hollows(), |g| g.raised = true)), ("a fall over a cliff", fall())] {
-        let spec = spec.snapped();
-        for threads in [Threads::ONE, Threads::available()] {
-            // (from nothing: built as any form is, a lawn built a second time is the lawn kept from the first)
-            let least = (0..7).map(|_| { let at = std::time::Instant::now(); let built = fresh_of(&spec, threads); (at.elapsed(), built.bricks.len()) }).min().unwrap();
-            println!("{name}, on {} threads: {:?}, {} bricks", threads.count(), least.0, least.1);
-        }
-    }
 }
 
 #[test]
@@ -458,34 +444,6 @@ fn fresh_of(spec: &Spec, threads: Threads) -> Arc<Model> {
     Model::fresh(&spec.grass, spec.points[0], spec.rise.unwrap(), spec.radius, &lay, spec.max_ext, threads)
 }
 
-/// What a touch costs on lawns of three sizes, built from nothing and from what was kept of the build before: run by name with `--release -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement, not a check"]
-fn where_a_touch_on_a_lawn_goes() {
-    use std::time::Instant;
-    for (name, long, wide, touches) in [("180 by 120", 180.0, 120.0, 24), ("300 by 240", 300.0, 240.0, 24), ("600 by 480", 600.0, 480.0, 24), ("600 by 480, 120 touches", 600.0, 480.0, 120)] {
-        for levels in [1, 2] {
-            let spec = with(sized(long, wide, touches), |g| g.raised = levels == 2).snapped();
-            // one more touch, 20 in range, and the same lawn without it, turn about: each build is one touch's worth of change
-            let mut touched = spec.clone();
-            touched.pulls.push((DVec3::new(long / 4.0 + 0.5, wide / 5.0 + 0.5, 0.5), DVec3::new(20.0, 0.0, 7.0)));
-            for threads in [Threads::available(), Threads::ONE] {
-                let whole = (0..5).map(|_| { let at = Instant::now(); std::hint::black_box(fresh_of(&touched, threads)); at.elapsed() }).min().unwrap();
-                let ground = (0..5).map(|_| { let (lay, _) = crate::spec::tree_lay(&touched, touched.points[0]).unwrap(); let at = Instant::now(); std::hint::black_box(Ground::new(&touched.grass, touched.points[0], touched.radius, &lay, threads)); at.elapsed() }).min().unwrap();
-                let mut lawn = kept::Lawn::default();
-                laid_from(&mut lawn, &spec, threads);
-                let all = lawn.laid;
-                let mut laid = 0;
-                let kept = (0..10).map(|n| { let at = Instant::now(); let built = laid_from(&mut lawn, if n % 2 == 0 { &touched } else { &spec }, threads); let took = at.elapsed(); laid = lawn.laid; std::hint::black_box(built); took }).min().unwrap();
-                // and through the whole of a build, as the editor asks for it
-                build_with(&spec, true, threads).unwrap();
-                let built = (0..10).map(|n| { let at = Instant::now(); std::hint::black_box(build_with(if n % 2 == 0 { &touched } else { &spec }, true, threads).unwrap().bricks.len()); at.elapsed() }).min().unwrap();
-                println!("{name}, {levels} level(s), {} thread(s): from nothing {whole:?} (its ground {ground:?}); a touch with the last build kept {kept:?}, laying {laid} of {all} tiles; as a whole build {built:?}", threads.count());
-            }
-        }
-    }
-}
-
 /// A number that stands for a build's bricks and their parts, in order.
 ///
 /// A reed's leaf and foot are taken as the blades' [`LEAF`] and
@@ -520,7 +478,8 @@ fn the_held_lawns_fill_the_room_they_did() {
     for (name, edge, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = g.edge && edge);
         let built = build(&spec).unwrap();
-        assert_eq!(crate::occupied::digest(&built.bricks, &built.shades).1, was, "{name}, the edge's slope {edge}");
+        let shape = crate::occupied::digest(&built.bricks, &built.shades).1;
+        assert_eq!(shape, was, "{name}, the edge's slope {edge}: now {shape:#x}");
     }
 }
 
@@ -760,14 +719,6 @@ fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
 }
 
 
-#[test]
-#[ignore = "prints, checks nothing"]
-fn prints_of_every_lawn() {
-    for (name, spec) in every_lawn() {
-        println!("PRINT {name}: {:#x}, the edge's slope off {:#x}", print_of(&build(&spec).unwrap()), print_of(&build(&with(spec.clone(), |g| g.edge = false)).unwrap()));
-    }
-}
-
 /// Whether two grounds are the same in every number of every cell.
 fn same_ground(a: &Ground, b: &Ground) -> bool {
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
@@ -937,11 +888,12 @@ fn the_lawns_are_the_bricks_they_were_with_cliffs_at_none_and_no_raised_ponds() 
     for (name, was) in were {
         let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = false);
         assert!(spec.grass.cliffs == 0 && !spec.grass.raised, "{name}");
-        assert_eq!(print_of(&build(&spec).unwrap()), was, "{name}");
+        let print = print_of(&build(&spec).unwrap());
+        assert_eq!(print, was, "{name}: now {print:#x}");
     }
 }
 
-/// The numbers [`prints_of_every_lawn`] gave for every lawn of the tests,
+/// The numbers [`print_of`] gave for every lawn of the tests,
 /// with the edge sloping down at the usual one in two, when the slope came
 /// in (2026-11-18). Taken then, not checked against anything older: they
 /// hold the slope to what it was when the user judged its pictures, so
@@ -960,7 +912,8 @@ fn the_lawns_with_a_sloped_edge_are_the_bricks_they_were_when_it_came_in() {
     for (name, was) in were {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
         assert!(spec.grass.edge && spec.grass.slope == USUAL_SLOPE, "{name}");
-        assert_eq!(print_of(&build(spec).unwrap()), was, "{name}");
+        let print = print_of(&build(spec).unwrap());
+        assert_eq!(print, was, "{name}: now {print:#x}");
     }
 }
 
@@ -1087,25 +1040,6 @@ fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
 fn plain(long: f64, wide: f64) -> Spec {
     Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..pinned() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
-}
-
-/// Not a test: landscapes of several seeds at three sizes, written as spec files to the folder named by `LAND_OUT`, to be drawn with the `form_picture` example. Run by name with `-- --ignored --nocapture`.
-#[test]
-#[ignore = "writes files to look at"]
-fn landscapes_to_look_at() {
-    let Some(out) = std::env::var_os("LAND_OUT") else { return };
-    for (name, long, wide) in [("small", 80.0, 60.0), ("middling", 180.0, 120.0), ("large", 300.0, 240.0)] {
-        for seed in 1..=10u64 {
-            let lawn = land::settings(&plain(long, wide));
-            let made = land::compose(&lawn, seed, None).unwrap();
-            let spec = Spec { pulls: made.pulls.clone(), ..lawn };
-            let ground = crate::spec::lawn_ground(&spec).unwrap();
-            let plants = land::planting(&ground, seed, land::Density::all(60), land::Climate::Temperate);
-            println!("LAND {name} {seed}: {} touches, {} ponds, fall {:?}, try {}, {} plants", made.pulls.len(), made.ponds, made.fall, made.tries, plants.len());
-            std::fs::write(std::path::Path::new(&out).join(format!("{name}-{seed}.txt")), format!("[spec]
-{}", crate::report::spec_text(&spec))).unwrap();
-        }
-    }
 }
 
 #[test]

@@ -209,15 +209,15 @@ fn sort<T: PartialEq + Clone>(side_held: &mut i32, held: &mut BTreeMap<Key, Vec<
     // that differs, so a tile that is as it was is the list it was, kept,
     // and a large form a touch changed in a few tiles is read once and
     // written in those few. Copied whole and compared after, taking the
-    // lawn of 130,000 bricks below was 2.0 ms, and so it is 0.8
-    // (`how_long_taking_a_lawn_is`); the 1.77 million of the Blades lawn
+    // lawn of 130,000 bricks was 2.0 ms, and so it is 0.8
+    // (`how_long_taking_a_lawn_is` in editor/examples/measure_editor); the 1.77 million of the Blades lawn
     // 1000 by 800 took 25 to 34 ms a touch.
     //
     // A build lays its bricks a tile at a time, so the next item is
     // nearly always of the tile the last was: that tile is kept in hand,
     // and the table of tiles is looked in only when the tile changes.
     // Looked in for every brick, taking a lawn of 130,000 bricks was 6 to
-    // 7 ms, and so it is 3.5 (`how_long_taking_a_lawn_is`, below).
+    // 7 ms, and so it is 3.5 (`how_long_taking_a_lawn_is`).
     enum Fill<T> {
         /// as many items as these have been the tile's own, in order
         Same(usize),
@@ -417,22 +417,5 @@ mod tests {
         assert_eq!((tiles.side, changed.now.len(), changed.gone.len()), (LEAST, 8, 0));
         // fresh, the same bricks would be tiles twice the side
         assert_eq!(Tiles::default().take(grown.iter().copied()).now.len(), 4 * 5);
-    }
-
-    /// Not a test: how long taking a large lawn's bricks is. Run by name with `--release -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn how_long_taking_a_lawn_is() {
-        let (before, after) = (lawn(&[(-150.5, 40.5), (90.5, -60.5)]), lawn(&[(-150.5, 40.5), (90.5, -60.5), (-60.5, -30.5)]));
-        let mut tiles = Tiles::default();
-        let mut least = [std::time::Duration::MAX; 2];
-        for _ in 0..20 {
-            for (n, bricks) in [&before, &after].into_iter().enumerate() {
-                let at = std::time::Instant::now();
-                std::hint::black_box(tiles.take(bricks.iter().copied()));
-                least[n] = least[n].min(at.elapsed());
-            }
-        }
-        println!("taking {} bricks: {:?}, and after a touch {:?}", before.len(), least[0], least[1]);
     }
 }

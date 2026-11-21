@@ -672,6 +672,26 @@ impl Model {
         self.parts.len()
     }
 
+    /// How many parts the bucket holding `p` lists, 0 outside the grid:
+    /// what a sample there reads. For tuning the bucket's size
+    /// (`where_the_time_goes` in core/examples/measure_core).
+    pub fn listed_at(&self, p: DVec3) -> usize {
+        let c = ((p - self.origin) / self.bucket).floor();
+        if c.min_element() < 0.0 || c.x >= self.dims[0] as f64 || c.y >= self.dims[1] as f64 || c.z >= self.dims[2] as f64 {
+            return 0;
+        }
+        let b = c.x as usize + self.dims[0] * (c.y as usize + self.dims[1] * c.z as usize);
+        (self.start[b + 1] - self.start[b]) as usize
+    }
+
+    /// The buckets the parts are filed in, the buckets that list any, and
+    /// how many listings there are in all (a part is listed in every
+    /// bucket it comes near). For tuning, as [`Model::listed_at`].
+    pub fn buckets(&self) -> (usize, usize, usize) {
+        let occupied = (0..self.start.len() - 1).filter(|b| self.start[b + 1] > self.start[*b]).count();
+        (self.start.len() - 1, occupied, self.items.len())
+    }
+
     /// Negative inside the tree, positive outside; near its surface, no
     /// more than the distance to it in cells. Also the part `p` is deepest
     /// in or nearest to, if any is near.

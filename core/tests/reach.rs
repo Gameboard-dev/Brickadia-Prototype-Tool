@@ -6,7 +6,8 @@
 //! game's 4,000, so gentle slopes are fitted more closely"), knowing that
 //! the shapes of gently sloping forms would change. These tests hold the
 //! reason for the change: where a shape moved, it moved towards the form.
-//! `print_the_fit` prints each form's figures at both reaches.
+//! `no_form_fits_worse_with_the_longer_reach` prints each form's figures
+//! at both reaches (`-- --nocapture`).
 
 use brickloft_core::report::{analyse, parse_spec};
 use brickloft_core::spec::{build, Spec};
@@ -56,15 +57,6 @@ fn fit(name: &str, reach: i32) -> Fit {
     Fit { bricks: built.bricks.len(), error: built.error, wrong_cells, seconds }
 }
 
-#[test]
-#[ignore = "prints each changed form's fit at the old reach and the new"]
-fn print_the_fit() {
-    for name in FORMS {
-        let (old, new) = (fit(name, 80), fit(name, brickloft_core::spec::REACH));
-        println!("{name}: bricks {} -> {}, error {:.1} -> {:.1} cells cubed, cells off the form {:?} -> {:?}, {:.2} s -> {:.2} s", old.bricks, new.bricks, old.error, new.error, old.wrong_cells, new.wrong_cells, old.seconds, new.seconds);
-    }
-}
-
 /// The band rising one cell in a hundred: at a reach of 80 its slope was a
 /// run of steps, at the game's longest it is laid as long gentle ramps that
 /// follow it.
@@ -79,6 +71,7 @@ fn a_gentle_slope_is_fitted_more_closely_with_the_longer_reach() {
 fn no_form_fits_worse_with_the_longer_reach() {
     for name in FORMS {
         let (old, new) = (fit(name, 80), fit(name, brickloft_core::spec::REACH));
+        println!("{name}: bricks {} -> {}, error {:.1} -> {:.1} cells cubed, cells off the form {:?} -> {:?}, {:.2} s -> {:.2} s", old.bricks, new.bricks, old.error, new.error, old.wrong_cells, new.wrong_cells, old.seconds, new.seconds);
         assert!(new.error <= old.error + 1e-6, "{name} is {:.2} cells cubed off its form, worse than the {:.2} it was", new.error, old.error);
     }
 }

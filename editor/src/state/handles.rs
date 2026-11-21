@@ -507,7 +507,7 @@ impl State {
     /// Move the form being edited by so many units; `held` is the point of
     /// it the drag has hold of. Into the forms in the way, and joined to
     /// them; or with Ctrl, onto them or beside them and not joined.
-    pub(super) fn move_by(&mut self, by: [i32; 3], held: DVec3) {
+    pub fn move_by(&mut self, by: [i32; 3], held: DVec3) {
         let stacks = self.stack || self.is_bricks();
         let Some(by) = (if stacks { self.clear_of_others(by) } else { self.clear_of(by, State::is_placed) }) else { return };
         if by == [0; 3] {

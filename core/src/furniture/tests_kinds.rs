@@ -395,24 +395,6 @@ fn a_painting_has_its_subject_and_a_portrait_a_face() {
     assert!(sitters.len() > 300, "only {} different sitters", sitters.len());
 }
 
-/// Prints how many bricks each kind is at its usual size, from five
-/// seeds, and how long it takes to build. It tests nothing: run it by
-/// name with `--release -- --ignored --nocapture` for the figures in the docs.
-#[test]
-#[ignore]
-fn how_many_bricks_each_kind_is() {
-    for kind in kinds() {
-        let size = Furniture::usual_size(kind);
-        let counts: Vec<usize> = SEEDS.iter().map(|seed| Model::new(&Furniture { seed: *seed, ..Furniture::of(kind) }, size.map(|v| (0.0, v)), 80).unwrap().bricks.len()).collect();
-        let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, size[2] / 2.0)], radius: size[1] / 2.0, stretch: DVec3::new(size[0] / size[1], 1.0, size[2] / size[1]), furniture: Furniture::of(kind), ..Spec::default() };
-        let started = std::time::Instant::now();
-        for _ in 0..200 {
-            build(&spec).unwrap();
-        }
-        println!("{:?} {}x{}x{}: {counts:?} bricks from five seeds, {:.3} ms", kind, size[0], size[1], size[2], started.elapsed().as_secs_f64() * 5.0);
-    }
-}
-
 #[test]
 fn a_coffee_table_has_a_pane_of_glass_in_a_wooden_frame() {
     for seed in 0..20 {

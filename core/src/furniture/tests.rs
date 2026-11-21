@@ -408,24 +408,3 @@ fn a_bookcase_is_built_in_a_moment() {
     // (62.5 ms measured, 2026-11-21: two and a half times that, as the other timing tests)
     assert!(took.as_millis() < 160, "200 library walls took {took:?} of processor time");
 }
-
-/// Prints how long bookcases of three sizes take to build and how many
-/// bricks each is: the figures in docs/performance.md. It tests nothing,
-/// so it is run by name, with `--release -- --ignored --nocapture`.
-#[test]
-#[ignore]
-fn how_long_a_bookcase_takes() {
-    let f = Furniture::of(Kind::Bookcase);
-    for (name, [w, d, h]) in [("a bedside shelf", [20.0, 8.0, 20.0]), ("the usual bookcase", Furniture::usual_size(Kind::Bookcase)), ("a library wall", [400.0, 12.0, 240.0]), ("the largest the dots drag out", [800.0, 20.0, 800.0])] {
-        let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture: f, ..Spec::default() };
-        let rounds = 200;
-        let started = std::time::Instant::now();
-        let mut built = build(&spec).unwrap();
-        for _ in 1..rounds {
-            built = build(&spec).unwrap();
-        }
-        let each = started.elapsed().as_secs_f64() * 1000.0 / rounds as f64;
-        let count = Model::new(&f, crate::spec::cube_sides(&spec.snapped(), spec.points[0]), 80).unwrap().count;
-        println!("{name}, {w} by {d} by {h}: {} bricks ({} shelves in each of {} bays, {} books and ornaments), {each:.3} ms, discrepancy {}", built.bricks.len(), count.shelves, count.bays, count.books, built.error);
-    }
-}

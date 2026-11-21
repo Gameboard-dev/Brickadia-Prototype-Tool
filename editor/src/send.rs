@@ -168,12 +168,70 @@ mod tests {
         assert_eq!(handed, [vec!["#ff8000".to_string()], vec![]]);
     }
 
-    /// Run by hand (`cargo test -p brickloft-editor clipboard -- --ignored`):
-    /// it takes over the clipboard of whoever runs it.
+    /// The system's clipboard as it was before a test took it over, put
+    /// back when the test ends, passed or failed; and the one test at a
+    /// time that may have it.
+    ///
+    /// These tests were marked ignore and run by hand, since they took
+    /// over the clipboard of whoever ran them (the user, 2026-11-21: "All
+    /// tests should pass"). So each keeps every format on the clipboard
+    /// that is held in memory, and puts each back as it was. Not kept: the
+    /// formats that are handles to drawing objects (a bitmap's own handle,
+    /// a metafile, a palette, and the private and drawing-object ranges),
+    /// which cannot be copied as bytes, nor OLE's record of the program
+    /// that copied, which would send a paste to it; Windows makes the bitmap again
+    /// from the picture's bytes, which are kept
+    /// (<https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats>).
+    /// What a test put there may still be seen by Windows' clipboard
+    /// history (Win+V), which keeps each copy as it is made.
+    #[cfg(windows)]
+    struct Kept {
+        formats: Vec<(u32, Vec<u8>)>,
+        _alone: std::sync::MutexGuard<'static, ()>,
+    }
+
+    #[cfg(windows)]
+    impl Kept {
+        fn take() -> Kept {
+            // (the two tests run on threads of one process, and the clipboard is the whole system's: one at a time, or each would keep the other's text)
+            static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _open = clipboard_win::Clipboard::new_attempts(10).expect("the clipboard could not be opened");
+            // (2 a bitmap's handle, 3 a metafile, 9 a palette, 14 an enhanced metafile; 0x200 to 0x3ff private and drawing-object handles)
+            // (and OLE's own two, which name the program that copied as the one to ask, and are made again for whatever is on the clipboard)
+            let handles = |f: u32| matches!(f, 2 | 3 | 9 | 14 | 0x200..=0x3ff) || clipboard_win::raw::format_name_big(f).is_some_and(|name| name == "DataObject" || name == "Ole Private Data");
+            let mut formats = Vec::new();
+            for format in clipboard_win::raw::EnumFormats::new().filter(|f| !handles(*f)) {
+                let mut bytes = Vec::new();
+                if clipboard_win::raw::get_vec(format, &mut bytes).is_ok() {
+                    formats.push((format, bytes));
+                }
+            }
+            Kept { formats, _alone: alone }
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            let put_back = || -> Result<(), String> {
+                let _open = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+                clipboard_win::raw::empty().map_err(|e| e.to_string())?;
+                for (format, bytes) in &self.formats {
+                    clipboard_win::raw::set_without_clear(*format, bytes).map_err(|e| format!("format {format}: {e}"))?;
+                }
+                Ok(())
+            };
+            if let Err(e) = put_back() {
+                eprintln!("brickloft editor tests: the clipboard could not be put back as it was ({e}); copy again what you had on it");
+            }
+        }
+    }
+
     #[cfg(windows)]
     #[test]
-    #[ignore]
     fn text_put_on_the_clipboard_is_there_as_text() {
+        let _kept = Kept::take();
         super::text_on_clipboard("brickloft clipboard test \u{e9}").expect("the text was not copied");
         let read: String = clipboard_win::get_clipboard_string().unwrap();
         assert_eq!(read, "brickloft clipboard test \u{e9}");
@@ -200,12 +258,11 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// Run by hand (`cargo test -p brickloft-editor clipboard -- --ignored`):
-    /// it takes over the clipboard of whoever runs it.
+    /// (The clipboard is kept and put back: see [`Kept`].)
     #[cfg(windows)]
     #[test]
-    #[ignore]
     fn a_picture_put_on_the_clipboard_is_there_as_a_picture() {
+        let _kept = Kept::take();
         // (a window's size, and a width that is no multiple of four, so that the rows are padded)
         let (wide, tall) = (1917u32, 1003u32);
         let pixels: Vec<[u8; 4]> = (0..wide * tall).map(|k| [(k % wide / 8) as u8, (k / wide / 4) as u8, 90, 255]).collect();

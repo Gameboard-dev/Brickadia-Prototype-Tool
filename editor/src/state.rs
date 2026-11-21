@@ -1010,7 +1010,7 @@ pub(crate) fn as_fitted(spec: &Spec) -> Spec {
 /// change of the setting builds the form being edited again at once, so
 /// that one refused under a lower limit is built under a higher one; the
 /// others' bricks are kept until each is next built or put back.
-pub(crate) fn fitted(most: i64, spec: &Spec) -> Spec {
+pub fn fitted(most: i64, spec: &Spec) -> Spec {
     Spec { most_cells: most, ..as_fitted(spec) }
 }
 
