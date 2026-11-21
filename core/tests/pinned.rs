@@ -8,7 +8,10 @@
 //! brick's mask, corner and size, which every version has.
 //!
 //! A change that is meant to alter one of these builds changes its digest
-//! here too, with a word in the commit on why.
+//! here too, with a word in the commit on why: the failing test prints
+//! each list as it now is, to paste in (see `pins`).
+
+mod pins;
 
 use brickloft_core::report::parse_spec;
 use brickloft_core::spec::build;
@@ -38,21 +41,10 @@ const OAK: &str = "form = tree\ntree = oak,2\npoints = 0.5,0.5,0";
 const MAZE: &str = "form = maze\npoints = 0.5,0.5,0.5\nradius = 60";
 
 #[test]
-#[ignore = "prints the digests, to pin them anew"]
-fn print_the_digests() {
-    for (name, text) in [("sphere", SPHERE), ("arch", ARCH), ("bookcase", BOOKCASE), ("chair", CHAIR), ("oak", OAK), ("maze", MAZE)] {
-        println!("{name}: {:?}", digest(text));
-    }
-}
-
-#[test]
 fn corner_mask_builds_are_as_they_were() {
-    assert_eq!(digest(SPHERE), PINNED[0], "sphere");
-    assert_eq!(digest(ARCH), PINNED[1], "arch");
-    assert_eq!(digest(BOOKCASE), PINNED[2], "bookcase");
-    assert_eq!(digest(CHAIR), PINNED[3], "chair");
-    assert_eq!(digest(OAK), PINNED[4], "oak");
-    assert_eq!(digest(MAZE), PINNED[5], "maze");
+    let got: Vec<(usize, u64)> = forms().iter().map(|(_, text)| digest(text)).collect();
+    let said = pins::changed("PINNED", &forms().map(|(name, _)| name.to_string()), &got, &PINNED);
+    assert!(said.is_empty(), "{said}");
 }
 
 // (bricks, digest) of each, as the commit before the round bricks built them.
@@ -82,20 +74,16 @@ fn plant(word: &str, seed: u64) -> String {
     format!("form = tree\ntree = {word},{seed}\npoints = 0.5,0.5,0\nradius = {spread}\nrise = {height}")
 }
 
-#[test]
-#[ignore = "prints the plants' digests, to pin them anew"]
-fn print_the_plant_digests() {
-    let all: Vec<String> = PLANTS.iter().flat_map(|w| [1, 7].map(|s| format!("{:?}", digest(&plant(w, s))))).collect();
-    println!("[{}]", all.join(", "));
+/// Each plant at seed 1 and seed 7, by name, as the lists below hold them.
+fn plants() -> Vec<(String, String)> {
+    PLANTS.iter().flat_map(|word| [1, 7].map(|seed| (format!("{word}, seed {seed}"), plant(word, seed)))).collect()
 }
 
 #[test]
 fn every_plant_kind_before_phase_8_is_as_it_was() {
-    for (n, word) in PLANTS.iter().enumerate() {
-        for (k, seed) in [1, 7].into_iter().enumerate() {
-            assert_eq!(digest(&plant(word, seed)), PLANT_DIGESTS[2 * n + k], "{word}, seed {seed}");
-        }
-    }
+    let (names, got): (Vec<String>, Vec<(usize, u64)>) = plants().into_iter().map(|(name, text)| (name, digest(&text))).unzip();
+    let said = pins::changed("PLANT_DIGESTS", &names, &got, &PLANT_DIGESTS);
+    assert!(said.is_empty(), "{said}");
 }
 // (bricks, digest) of each plant at seed 1 and seed 7, as edd7c4d built them,
 // but the potted plant, the hanging basket and the window box, pinned anew
@@ -124,24 +112,12 @@ fn forms() -> [(&'static str, &'static str); 6] {
 }
 
 #[test]
-#[ignore = "prints the shapes, to pin them anew"]
-fn print_the_shapes() {
-    let forms: Vec<String> = forms().iter().map(|(_, text)| format!("{:?}", shape(text))).collect();
-    println!("const SHAPES: [(usize, u64); 6] = [{}];", forms.join(", "));
-    let plants: Vec<String> = PLANTS.iter().flat_map(|w| [1, 7].map(|s| format!("{:?}", shape(&plant(w, s))))).collect();
-    println!("const PLANT_SHAPES: [(usize, u64); 54] = [{}];", plants.join(", "));
-}
-
-#[test]
 fn every_pinned_build_fills_the_room_it_did() {
-    for ((name, text), want) in forms().into_iter().zip(SHAPES) {
-        assert_eq!(shape(text), want, "{name}");
-    }
-    for (n, word) in PLANTS.iter().enumerate() {
-        for (k, seed) in [1, 7].into_iter().enumerate() {
-            assert_eq!(shape(&plant(word, seed)), PLANT_SHAPES[2 * n + k], "{word}, seed {seed}");
-        }
-    }
+    let got: Vec<(usize, u64)> = forms().iter().map(|(_, text)| shape(text)).collect();
+    let mut said = pins::changed("SHAPES", &forms().map(|(name, _)| name.to_string()), &got, &SHAPES);
+    let (names, got): (Vec<String>, Vec<(usize, u64)>) = plants().into_iter().map(|(name, text)| (name, shape(&text))).unzip();
+    said += &pins::changed("PLANT_SHAPES", &names, &got, &PLANT_SHAPES);
+    assert!(said.is_empty(), "{said}");
 }
 
 const SHAPES: [(usize, u64); 6] = [(7132, 7421363407050047239), (556, 8128643243250743030), (12118, 942614153550896186), (348, 5005910340351978679), (8588, 16858917451022722772), (95550, 11466989096216758084)];

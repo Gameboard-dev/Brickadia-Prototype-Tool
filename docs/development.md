@@ -76,7 +76,7 @@ in `core/tests/layout.rs`, fails when one is read and not listed):
 | `BRICKLOFT_VULKAN_MESH` | `0` draws every brick from its look's mesh, without mesh shaders, where the card has them, to compare the two paths. |
 | `BRICKLOFT_PRINT_MCP` | Set while running the MCP tests, prints the MCP text of a test's landscape, to read what an agent is told. |
 | `BRICKLOFT_WRITE_DOCS` | Set while running `the_docs_hold_every_setting_of_every_table`, writes the settings rows of [mcp.md](mcp.md) from the tables instead of checking them. |
-| `BRICKLOFT_LAWN` | For the timing of a large landscape (`timing_the_plants_of_a_large_landscape`, ignored): half the lawn's width in microbricks, 500 (a lawn 1000 by 800) unless given. |
+| `BRICKLOFT_LAWN` | For the measurement of a large landscape's plants (`timing_the_plants_of_a_large_landscape`, in the editor's `measure_editor` example; see [Measure it](#measure-it)): half the lawn's width in microbricks, 500 (a lawn 1000 by 800) unless given. |
 | `BRICKLOFT_CEILING` | For `timing_the_plants_of_a_large_landscape`: the most bricks its plants may be, in place of `memory::HARD_MOST`. |
 | `BRICKLOFT_ALONE` | Set for `timing_the_plants_of_a_large_landscape`: each plant is also built alone on one thread, for what that sums to, the slowest few, and the time by stage. |
 
@@ -145,6 +145,27 @@ What the tests hold the code to:
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
+Every test runs and passes; none is marked `#[ignore]` (the user,
+2026-11-21: "A test that is 'not meant to pass' doesn't make sense").
+`core/tests/layout.rs` fails on an `#[ignore]` in any test. So:
+
+- A measurement, which prints figures and checks nothing, is not a
+  test: it is a named measurement in its crate's example, `measure_core` or
+  `measure_editor` ([Measure it](#measure-it)).
+- Numbers pinned in a test (the digests in `core/tests/pinned.rs`,
+  `pinned_furniture.rs`, `same_shape.rs`, the lawn prints) are taken
+  anew from the test itself: when they change, its failure names what
+  changed and prints the numbers as they now are, to paste in. A change
+  that moves them on purpose says why in its commit.
+- Figures that a check works out anyway are printed by it, to be read
+  with `-- --nocapture` (each seam of a join in
+  `a_seam_is_no_rougher_than_it_was_measured_to_be`, the forms at both
+  reaches in `core/tests/reach.rs`, the largest lawn's keeping).
+- The clipboard tests (`editor/src/send.rs`) take the system's
+  clipboard, one at a time, and put back what was on it when they end,
+  passed or failed. Windows' clipboard history may still list what they
+  copied.
+
 The timing tests hold a build's processor time to a bound and not its
 time on the clock: `par::meter` (test builds only) adds up the
 processor time of every thread a build shares its work out to
@@ -154,6 +175,32 @@ leaves it as it was, so they pass under load, and each bound is about
 two and a half times what it measured alone, so a build ten times
 slower fails. Windows counts it in ticks of 15.6 ms, so a test of
 short work times many goes of it together.
+
+## Measure it
+
+Each crate has a measuring example, `measure_core` and `measure_editor`
+(two names, since examples of one name in two crates would be written
+to the same file): named measurements of what a build
+or a change costs, printed and checking nothing. With no name it lists
+them. Run them with `--release`, which the figures in
+[performance.md](performance.md) were taken with.
+
+```sh
+cargo run --release -p brickloft-core --example measure_core                     # the list
+cargo run --release -p brickloft-core --example measure_core -- where_the_time_goes
+cargo run --release -p brickloft-core --example measure_core -- landscapes_to_look_at lands/
+cargo run --release -p brickloft-editor --example measure_editor -- timing_a_touch_on_lawns_of_three_sizes
+BRICKLOFT_LAWN=300 cargo run --release -p brickloft-editor --example measure_editor -- timing_the_plants_of_a_large_landscape
+```
+
+| Crate | Measurements |
+|---|---|
+| core | `how_long_a_bookcase_takes`, `how_many_bricks_each_kind_is`, `how_long_the_large_pieces_take` (furniture); `how_long_glazing_takes`, `how_much_frame` (glass); `how_long_a_lawn_takes`, `where_a_touch_on_a_lawn_goes`, `landscapes_to_look_at <folder>` (lawns); `how_long_a_bloom_takes`, `where_the_time_goes` (plants); `spawn_cost` (threads) |
+| editor | `how_long_the_bits_take`, `how_long_taking_a_lawn_is`, `timing_sculpting_a_lawn`, `timing_a_touch_on_lawns_of_three_sizes`, `timing_a_cube_on_a_lawn`, `timing_the_plants_of_a_large_landscape` |
+
+Each was a test marked `#[ignore]` of the same name until 2026-11-21.
+The examples `timing`, `large` and `progress` in `core/examples` time
+representative forms, the step 0 forms and the progress bar.
 
 ## Examine a fit
 

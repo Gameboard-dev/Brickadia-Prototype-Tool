@@ -11,7 +11,10 @@
 //! The digest reads each brick's mask, special piece, corner, size and
 //! colour number, in the build's order. A change meant to alter one of
 //! these builds changes its digest here too, with a word in the commit on
-//! why.
+//! why: the failing test prints the list as it now is, to paste in (see
+//! `pins`).
+
+mod pins;
 
 use brickloft_core::furniture::{Furniture, Kind, KINDS};
 use brickloft_core::report::parse_spec;
@@ -56,18 +59,11 @@ fn all() -> Vec<(String, (usize, u64))> {
 }
 
 #[test]
-#[ignore = "prints the furniture's digests, to pin them anew"]
-fn print_the_furniture_digests() {
-    let all: Vec<String> = all().into_iter().map(|(_, d)| format!("{d:?}")).collect();
-    println!("[{}]", all.join(", "));
-}
-
-#[test]
 fn every_furniture_kind_before_phase_8_is_as_it_was() {
     assert_eq!(pinned().len(), 16);
-    for ((name, got), want) in all().into_iter().zip(FURNITURE_DIGESTS) {
-        assert_eq!(got, want, "{name}");
-    }
+    let (names, got): (Vec<String>, Vec<(usize, u64)>) = all().into_iter().unzip();
+    let said = pins::changed("FURNITURE_DIGESTS", &names, &got, &FURNITURE_DIGESTS);
+    assert!(said.is_empty(), "{said}");
 }
 
 // (bricks, digest) of each kind at seed 1, seed 7, and seed 1 with its tick the other way, as 66f613a built them.
@@ -92,17 +88,10 @@ fn shapes() -> Vec<(String, (usize, u64))> {
 }
 
 #[test]
-#[ignore = "prints the furniture's shapes, to pin them anew"]
-fn print_the_furniture_shapes() {
-    let all: Vec<String> = shapes().into_iter().map(|(_, d)| format!("{d:?}")).collect();
-    println!("const FURNITURE_SHAPES: [(usize, u64); 48] = [{}];", all.join(", "));
-}
-
-#[test]
 fn every_furniture_kind_fills_the_room_it_did() {
-    for ((name, got), want) in shapes().into_iter().zip(FURNITURE_SHAPES) {
-        assert_eq!(got, want, "{name}");
-    }
+    let (names, got): (Vec<String>, Vec<(usize, u64)>) = shapes().into_iter().unzip();
+    let said = pins::changed("FURNITURE_SHAPES", &names, &got, &FURNITURE_SHAPES);
+    assert!(said.is_empty(), "{said}");
 }
 
 const FURNITURE_SHAPES: [(usize, u64); 48] = [(11679, 4284133807801234044), (11267, 18412433194990759370), (11679, 4284133807801234044), (19235, 698568630855774706), (17211, 2552154504966360811), (19223, 3991273071992231482), (6712, 11244413938683075365), (5874, 1685746085542970802), (6710, 5649777929380336360), (2216, 5301725957402742181), (3204, 15261192321624356069), (2328, 4983637706733443493), (484, 943433987501134309), (740, 7367617790007686373), (900, 1219465639583452645), (296, 1744290631335334373), (360, 3138191143250087589), (196, 2658321588808892837), (4710, 15613694992767284202), (4058, 18264239467819878702), (7784, 4902227559527641509), (293, 12917030358607489273), (281, 14963436785274879919), (321, 7823798170026257785), (632, 8265394116699378853), (460, 5368980428352035941), (656, 14824583679436774661), (444, 18107100559942957733), (384, 12127695094674637093), (444, 12257521588436909669), (13104, 13621533532261814245), (13104, 13621533532261814245), (13104, 13621533532261814245), (487, 17606399296337431673), (519, 6869455461670244409), (487, 17606399296337431673), (96, 15630534355527661), (72, 16698369879806387117), (96, 15630534355527661), (13224, 13206991558715792063), (13212, 205050385314731490), (12902, 9144358920775436450), (2664, 9844908391870435364), (2664, 3120174877691956965), (2664, 4281349286698121897), (2360, 17014747871029990309), (2360, 14108089981419532581), (2360, 16584714958264908581)];

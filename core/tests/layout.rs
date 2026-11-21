@@ -54,6 +54,23 @@ fn the_rules_of_extending_md_that_a_test_can_check() {
     }
 }
 
+/// Every test runs and passes: none is marked ignore (the user, 2026-11-21:
+/// "All tests should pass. A test that is 'not meant to pass' doesn't make
+/// sense"). A measurement goes in its crate's measuring example (`measure_core`, `measure_editor`), and a
+/// test that cannot pass where it runs is changed to run where it can
+/// (docs/development.md, "Test it").
+#[test]
+fn no_test_is_left_out() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    for dir in ["core/src", "editor/src", "core/tests", "editor/tests"] {
+        sources(&root.join(dir), &mut files);
+    }
+    // (written in two halves, so that this file does not find itself)
+    let left_out: Vec<String> = files.iter().filter(|(_, text)| text.contains(concat!("#[ig", "nore"))).map(|(path, _)| path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    assert!(left_out.is_empty(), "tests marked ignore in {left_out:?}: make each pass where it runs, or move a measurement to its crate's measuring example, `measure_core` or `measure_editor` (docs/development.md, \"Test it\")");
+}
+
 /// docs/mcp.md's rows for a table, written between its two markers: one
 /// to a value, made of the sentence MCP's tools list gives it (rule 5).
 fn rows(fields: &[&brickloft_core::settings::Field], lines: Vec<String>, end: &str) -> String {
@@ -129,7 +146,8 @@ fn every_launch_option_and_variable_is_documented() {
         }
     }
     let mut files = Vec::new();
-    for dir in ["core/src", "editor/src", "core/tests", "editor/tests"] {
+    // (and the examples, which the measurements that read some of them are)
+    for dir in ["core/src", "editor/src", "core/tests", "editor/tests", "core/examples", "editor/examples"] {
         sources(&root.join(dir), &mut files);
     }
     for (_, text) in &files {

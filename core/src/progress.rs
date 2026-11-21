@@ -460,49 +460,58 @@ mod tests {
         assert_eq!(crate::spec::build_with(&oak, true, threads).unwrap().bricks, whole.bricks);
     }
 
-    /// An oak 350 and 400 tall at the panel's usual spread, three seeds
-    /// each, as the user built it (2026-11-19: "The progress bar keeps
-    /// getting stuck when I set the OakTree to 350 to 400 height"). Each
-    /// builds within a time bound, at single microbricks, with its bar
-    /// moving all the way, and stops when asked to part of the way through.
+    /// An oak 350 and 400 tall at the panel's usual spread, as the user
+    /// built it (2026-11-19: "The progress bar keeps getting stuck when I
+    /// set the OakTree to 350 to 400 height"). Each builds at single
+    /// microbricks within a bound of processor time, with its bar moving
+    /// all the way, and stops when asked part of the way through.
     ///
     /// Measured on 2026-11-19 (release, 16 threads): 1.0 to 1.4 seconds
     /// each, 190,000 to 250,000 bricks, 90 MB at the most; the bar's
-    /// longest stand was 0.35 s, in the fitting. The bound is ten times
-    /// that, for a slower computer or one busy with other tests. The window
-    /// was what stood still, not the build: see `State::brick_tally` in
-    /// the editor.
+    /// longest stand was 0.35 s, in the fitting. The window was what stood
+    /// still, not the build: see `State::brick_tally` in the editor.
     ///
-    /// Ignored with the other heavy tests, being several seconds of all
-    /// the cores: `cargo test --release -p brickloft-core -- --ignored tall_oak`.
+    /// Until 2026-11-21 this was marked ignore, as heavy, and held each
+    /// build to 15 s and each stop to 1 s on the clock, which a machine
+    /// busy with the other tests cannot promise. It is held now to what
+    /// load does not change: the build's processor time (`par::meter`),
+    /// and how far the bar went on after the stop was asked, which is the
+    /// work done after it. Three builds, one seed at each height and one
+    /// between, where it was six.
     #[test]
-    #[ignore]
-    fn a_tall_oak_builds_in_seconds_with_its_bar_moving_and_stops_when_asked() {
+    fn a_tall_oak_builds_with_its_bar_moving_and_stops_when_asked() {
         use crate::spec::{try_build, Form, Spec};
+        // (seconds of processor time on every thread, measured 2.5 to 3.4 in release on 2026-11-21, alone and three runs at once alike; two and a half times the most, as the other timing tests)
+        const BOUND: f64 = 9.0;
+        // (the bar after the stop was asked: each thread finishes the piece it holds and counts it, which was 0.13 of the bar at the most, at a tenth of the way, where the pieces are large; 0.05 at half and nothing at four fifths)
+        const AFTER: f32 = 0.3;
         let (_, spread) = crate::tree::Tree::usual_size(crate::tree::Kind::Oak);
-        for (height, seed) in [350.0, 400.0].into_iter().flat_map(|h| (1..=3).map(move |s| (h, s))) {
-            let oak = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(height), tree: crate::tree::Tree { seed, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+        let oak = |height: f64, seed: u64| Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(height), tree: crate::tree::Tree { seed, ..crate::tree::Tree::of(crate::tree::Kind::Oak) }, ..Spec::default() };
+        for (height, seed) in [(350.0, 1), (375.0, 2), (400.0, 3)] {
             let progress = Progress::new();
             let watched = progress.clone();
-            let began = std::time::Instant::now();
             let watcher = std::thread::spawn(move || {
                 let mut seen = Vec::new();
-                while watched.fraction() != Some(1.0) {
+                while watched.fraction() != Some(1.0) && !watched.cancelled() {
                     seen.extend(watched.fraction());
-                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    std::thread::sleep(std::time::Duration::from_millis(2));
                 }
                 seen
             });
-            let built = run(&progress, || try_build(&oak, true, crate::par::Threads::available())).unwrap().unwrap();
-            let took = began.elapsed();
+            let spec = oak(height, seed);
+            let (built, took) = crate::par::meter::processor_time(|| run(&progress, || try_build(&spec, true, crate::par::Threads::available())));
+            // (a build that failed stops the watcher too)
+            progress.cancel();
             let seen = watcher.join().unwrap();
-            assert!(took.as_secs_f64() < 15.0, "oak {height} seed {seed}: {took:?}");
+            let built = built.unwrap().unwrap();
+            println!("oak {height} seed {seed}: {} bricks, {took:?} of processor time, the bar seen at {} places", built.bricks.len(), seen.len());
+            assert!(took.as_secs_f64() < BOUND, "oak {height} seed {seed}: {took:?} of processor time");
             assert!(built.grain == 1 && built.bricks.len() > 100_000, "oak {height} seed {seed}: {} bricks at {}", built.bricks.len(), built.grain);
             // the bar went through the middle on its way, and never back
-            assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]) && seen.iter().any(|f| *f > 0.3 && *f < 0.7), "oak {height} seed {seed}");
+            assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]) && seen.iter().any(|f| *f > 0.3 && *f < 0.7), "oak {height} seed {seed}: {seen:?}");
         }
         // and stopped part of the way through, as Cancel does
-        let tall = Spec { form: Form::Tree, points: vec![crate::DVec3::splat(0.5)], radius: spread, rise: Some(400.0), tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
+        let tall = oak(400.0, 1);
         for at in [0.1, 0.5, 0.8] {
             let progress = Progress::new();
             let watched = progress.clone();
@@ -511,12 +520,14 @@ mod tests {
                     std::thread::yield_now();
                 }
                 watched.cancel();
-                std::time::Instant::now()
+                watched.fraction().unwrap_or(0.0)
             });
             let stopped = run(&progress, || try_build(&tall, true, crate::par::Threads::available()));
             let asked = canceller.join().unwrap();
+            let after = progress.fraction().unwrap_or(0.0) - asked;
+            println!("asked to stop at {asked:.3}: the bar went on {after:.4}");
             assert_eq!(stopped.map(|_| ()), Err(Cancelled), "ran to its end past {at}");
-            assert!(asked.elapsed().as_secs_f64() < 1.0, "took {:?} to stop after being asked at {at}", asked.elapsed());
+            assert!(after < AFTER, "asked to stop at {asked:.3}, the bar went on {after:.3}");
         }
     }
 

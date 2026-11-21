@@ -157,7 +157,7 @@ impl State {
     /// joined already: one that is joined is part of a join with it
     /// already (as when a saved workspace is opened), and taking a new
     /// blend for that would move the forms of a join someone set up.
-    pub(super) fn join_where_touching(&mut self, lean: [i32; 3], moved: bool) {
+    pub fn join_where_touching(&mut self, lean: [i32; 3], moved: bool) {
         // (placed bricks join nothing, and nothing joins them)
         if self.others.is_empty() || self.is_bricks() {
             return;

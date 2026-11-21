@@ -61,22 +61,20 @@ slowest form after the trees.
 
 The plants are not in the timing example, and the trees among them are
 the slowest forms. Their
-times come from the test `where_the_time_goes` in
-[core/src/tree.rs](../core/src/tree.rs), run by name with `--ignored
---nocapture` (see [Trees](#trees) below).
+times come from the measurement `where_the_time_goes`
+(`cargo run --release -p brickloft-core --example measure_core -- where_the_time_goes`;
+see [Trees](#trees) below).
 
 The lawns are not fitted or measured either. Their bricks are written
 down from the height of their ground (see [a lawn](#a-lawn) below), and
-their times come from the test `how_long_a_lawn_takes` in
-[core/src/grass/tests.rs](../core/src/grass/tests.rs), run by name with
-`--release -- --ignored --nocapture`.
+their times come from the measurement `how_long_a_lawn_takes`
+(`cargo run --release -p brickloft-core --example measure_core -- how_long_a_lawn_takes`).
 
 The bookcases are not fitted or measured. Their bricks are written down
 from their size ([algorithm.md](algorithm.md), section 7.12), which is why
 a wall of them takes less time than the smallest arch. Their times come
-from the test `how_long_a_bookcase_takes` in
-[core/src/furniture/tests.rs](../core/src/furniture/tests.rs), run by name
-with `--release -- --ignored --nocapture`.
+from the measurement `how_long_a_bookcase_takes`
+(`cargo run --release -p brickloft-core --example measure_core -- how_long_a_bookcase_takes`).
 
 Most of each time is the measurement of the result, not the fitting. Laying
 out a solid sphere of radius 80 takes about 7 ms, and measuring it takes
@@ -414,9 +412,9 @@ brush changes a few tiles of it. The last build of a lawn is kept, so
 the next works out the heights the touch reaches and lays the tiles
 whose ground changed ([algorithm.md](algorithm.md), section 7.10, What
 is kept from one build to the next). The table gives one more touch, 20
-in range, on a lawn that already has 24, from the test
+in range, on a lawn that already has 24, from the measurement
 `where_a_touch_on_a_lawn_goes` in
-[core/src/grass/tests.rs](../core/src/grass/tests.rs). Times are on 16
+[core/examples/measure_core](../core/examples/measure_core/lawn.rs). Times are on 16
 threads, with one thread in brackets.
 
 | Lawn | Bricks | Tiles laid, of all | From nothing | With the last build kept |
@@ -981,9 +979,9 @@ so that a touch changes few of them. A form has one tile for every
 The larger lawn's touch was 25 to 35 ms, so a stroke on it drew every
 other frame. That was with every touch building the lawn from nothing.
 With the last build kept ([a lawn](#a-lawn)), the first three steps
-were measured again without a window, by the test
+were measured again without a window, by the measurement
 `timing_a_touch_on_lawns_of_three_sizes` in
-[editor/src/state.rs](../editor/src/state.rs), which makes a touch and
+[editor/examples/measure_editor](../editor/examples/measure_editor/lawn.rs), which makes a touch and
 takes it back in turn. Its building includes what the editor does with
 a build besides asking for it.
 
@@ -1718,7 +1716,7 @@ Measured on 2026-11-20 as step 0 was (release, hidden, 1920 by 1080,
   `colouring_a_tile_at_a_time_is_colouring_the_whole`).
 - The tiles are compared as the bricks come, and a tile is copied only
   from its first brick that differs: taking the lawn of 130,000 bricks
-  (`how_long_taking_a_lawn_is`) went from 2.0 ms to 0.8.
+  (the measurement `how_long_taking_a_lawn_is`) went from 2.0 ms to 0.8.
 - A form that grows keeps its tiles' side up to twice the most tiles, so
   a touch that grows a lawn past a tile's edge no longer makes every tile
   new.
@@ -1807,7 +1805,7 @@ What it says:
   the oak on the lawn from 20 to 9 with the cubes of 24 corners. The
   lawn is 7.0 ms now, the oak on it 9.2: both inside a frame with room.
 - **The face bits hide 52% of the lawn's faces and 45% of the oak's,
-  and leave out 6 to 8% of bricks** (`faces::tests::how_long_the_bits_take`),
+  and leave out 6 to 8% of bricks** (the measurement `how_long_the_bits_take` in editor/examples/measure_editor),
   and took the large lawn's card from 11.1 ms to 8.4. But the vertex
   shader still works every corner of a collapsed face, so the gain is
   what the bricks left out save, and the oak gained nothing. They cost
@@ -2254,8 +2252,10 @@ bar all the way. Three seeds at each height, release:
 
 Growing the tree (the bar's first 5%) took 0.2 to 0.37 s of it. Cancel
 stopped it in under a second at each point tried, a tenth, half and
-four fifths of the way (the test `a_tall_oak_builds_in_seconds_with_its_bar_moving_and_stops_when_asked`
-in [core/src/progress.rs](../core/src/progress.rs)).
+four fifths of the way (the test now named `a_tall_oak_builds_with_its_bar_moving_and_stops_when_asked`
+in [core/src/progress.rs](../core/src/progress.rs), which holds the build to
+processor time and the stop to how far the bar went after it, since
+2026-11-21).
 
 The window stood still because of the editor's own work at each frame.
 The user's editor was a debug build,
@@ -2492,8 +2492,8 @@ are (`State::is_as`), 0.09 ms.
 ### The plants built many at once
 
 Measured on 2026-11-21 on the same desktop (16 threads, release), by
-`timing_the_plants_of_a_large_landscape` in
-`editor/src/state/tests/landscape.rs` (ignored; `BRICKLOFT_LAWN`,
+`timing_the_plants_of_a_large_landscape`, then an ignored test and now a
+measurement in `editor/examples/measure_editor` (`BRICKLOFT_LAWN`,
 `BRICKLOFT_CEILING`, `BRICKLOFT_ALONE`): a Mediterranean lawn 1000 by 800
 (this test's outline, not quite the MCP one above), every slider at 100,
 seed 1, the plants built by calling `build_owed` every 4 ms as frames

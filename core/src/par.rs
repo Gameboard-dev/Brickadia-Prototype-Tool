@@ -23,7 +23,7 @@
 //! <https://doc.rust-lang.org/std/thread/fn.scope.html>
 //! A pool of threads kept between builds would save their starting, which
 //! was measured at 50 to 100 microseconds a thread on a Windows desktop
-//! with 16 logical cores (see `spawn_cost` in the tests below), three
+//! with 16 logical cores (`spawn_cost` in core/examples/measure_core), three
 //! quarters of a millisecond for all sixteen. The builds worth sharing out
 //! take tens to hundreds of milliseconds, so a pool would save a few
 //! hundredths of them, and would be state kept alive between builds, with
@@ -424,22 +424,5 @@ mod tests {
         // nothing at all is still one (empty) range, and no items
         assert_eq!(Threads::forced(4).map_ranges(0, 1, |r| r), vec![0..0]);
         assert_eq!(Threads::forced(4).map(0, 1, |i| i), Vec::<usize>::new());
-    }
-
-    /// What starting threads costs, for the thresholds: `cargo test --release
-    /// -p brickloft-core spawn_cost -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn spawn_cost() {
-        for count in [2, 4, 8, 16] {
-            let least = (0..200)
-                .map(|_| {
-                    let start = std::time::Instant::now();
-                    std::hint::black_box(Threads::forced(count).map_ranges(count * 4, 1, |r| r.len()));
-                    start.elapsed().as_secs_f64() * 1e6
-                })
-                .fold(f64::INFINITY, f64::min);
-            println!("{count} threads: {least:.0} microseconds to start and join, {:.0} a thread", least / (count - 1) as f64);
-        }
     }
 }

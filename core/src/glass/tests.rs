@@ -255,7 +255,9 @@ fn a_dome_is_closed_and_has_a_pane_at_the_top() {
 #[test]
 fn a_domes_bars_keep_their_width() {
     for corners in CORNERS {
-        let (_, frame) = against_exact(&dome(corners));
+        let (wrong, frame) = against_exact(&dome(corners));
+        // (read here, where the dome's own bars can be asked: `how_much_frame` in core/examples/measure_core prints the rest of what glazing builds)
+        println!("{corners} corners: {wrong:.0} samples wrong against frame and glass built exactly; the frame fills {:.0}, exactly {:.0}", frame[0], frame[1]);
         assert!((frame[0] - frame[1]).abs() < 0.05 * frame[1], "{corners} corners: the frame fills {:.0}, the bars {:.0}", frame[0], frame[1]);
     }
 }
@@ -581,23 +583,6 @@ fn alpha_maps_to_intensity() {
     }
 }
 
-/// How long glazing takes, against the same form plain. Run by hand:
-/// `cargo test --release -p brickloft-core how_long_glazing_takes -- --ignored --nocapture`.
-#[test]
-#[ignore]
-fn how_long_glazing_takes() {
-    let timed = |spec: &Spec| {
-        let started = std::time::Instant::now();
-        let built = build_with(spec, true, Threads::available()).unwrap();
-        (started.elapsed().as_secs_f64() * 1000.0, built.bricks.len())
-    };
-    for (name, spec) in [("dome 60", Spec { radius: 60.0, ..dome(6) }), ("octagon dome 60", Spec { radius: 60.0, ..dome(8) }), ("greenhouse", greenhouse()), ("room", room()), ("round window", Spec { radius: 60.0, ..rose() })] {
-        let (glazed_ms, glazed_bricks) = timed(&spec);
-        let (plain_ms, plain_bricks) = timed(&Spec { glass: None, ..spec });
-        println!("{name}: glazed {glazed_ms:.0} ms, {glazed_bricks} bricks; plain {plain_ms:.0} ms, {plain_bricks} bricks");
-    }
-}
-
 /// How many samples a dome's bricks get wrong against the dome as frame
 /// and glass would be built exactly, in cells; and the frame's volume, as
 /// built and as it would be exactly.
@@ -637,22 +622,6 @@ fn against_exact(spec: &Spec) -> (f64, [f64; 2]) {
     }
     frame[0] = built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == FRAME).map(|(b, _)| b.volume()).sum();
     (wrong, frame)
-}
-
-/// What glazing builds, in numbers: bricks, the error against what they
-/// were fitted to, and the frame's and the glass's volumes; for a dome,
-/// the samples wrong against frame and glass built exactly and the frame's
-/// exact volume. Run by hand:
-/// `cargo test --release -p brickloft-core how_much_frame -- --ignored --nocapture`.
-#[test]
-#[ignore]
-fn how_much_frame() {
-    for (name, spec) in [("dome 10", Spec { radius: 10.0, ..dome(6) }), ("dome 30", dome(6)), ("dome 60", Spec { radius: 60.0, ..dome(6) }), ("octagon dome 30", dome(8)), ("greenhouse", greenhouse()), ("long box", room()), ("round window", rose())] {
-        let built = glazed(spec.clone());
-        let volume = |part: u8| built.bricks.iter().zip(&built.shades).filter(|(_, s)| **s == part).map(|(b, _)| b.volume()).sum::<f64>();
-        let exact = (spec.form == Form::Sphere).then(|| against_exact(&spec));
-        println!("{name}: {} bricks, error {:.2}% ({:.0} of {:.0}), frame {:.0}, glass {:.0}{}", built.bricks.len(), 100.0 * built.error / built.solid, built.error, built.solid, volume(FRAME), volume(PANE), exact.map_or(String::new(), |(wrong, frame)| format!("; wrong against exact {wrong:.0}, frame exactly {:.0}", frame[1])));
-    }
 }
 
 /// A digest of every brick of a build, in the order built: FNV-1a over
@@ -743,12 +712,6 @@ fn plain_sphere_shapes() -> Vec<(f64, bool, bool, (usize, u64))> {
         }
     }
     got
-}
-
-#[test]
-#[ignore = "prints the plain spheres' shapes, to pin them anew"]
-fn print_the_plain_sphere_shapes() {
-    println!("{:?}", plain_sphere_shapes());
 }
 
 #[test]

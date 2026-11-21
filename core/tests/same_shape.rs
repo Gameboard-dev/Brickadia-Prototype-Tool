@@ -11,10 +11,11 @@
 //! long and the five one-cell ramps it replaces are the same to it, and a
 //! surface moved by any amount is not.
 //!
-//! The numbers were taken by `print_the_shapes` on 465de9a's fitters, before
-//! any of that work, with the bricks each form was then. One shape has
-//! changed since, by the user's choice and towards its form: see "gentle
-//! spline" below.
+//! The numbers were taken on 465de9a's fitters, before any of that work,
+//! with the bricks each form was then. One shape has changed since, by the
+//! user's choice and towards its form: see "gentle spline" below. A form
+//! that changes shape prints its line of [`WERE`] as it now is, to paste
+//! in when the change is meant.
 
 use brickloft_core::grass::style::Style;
 use brickloft_core::occupied;
@@ -99,21 +100,12 @@ const WERE: [(&str, usize, usize, u64); 21] = [
     ("pyramid steep odd", 9, 42567, 4153622767812110106),
 ];
 
-#[test]
-#[ignore = "prints each form's bricks and shape, to pin them anew"]
-fn print_the_shapes() {
-    for (name, ..) in WERE {
-        let (bricks, cells, digest) = measured(name);
-        println!("    ({name:?}, {bricks}, {cells}, {digest}),");
-    }
-}
-
 /// The form keeps its shape exactly, in no more bricks than it was.
 fn kept(name: &str) {
     let (_, were, cells, digest) = WERE.iter().copied().find(|w| w.0 == name).unwrap();
     let (bricks, now_cells, now_digest) = measured(name);
     println!("{name}: {were} bricks then, {bricks} now");
-    assert_eq!((now_cells, now_digest), (cells, digest), "{name} changed shape");
+    assert_eq!((now_cells, now_digest), (cells, digest), "{name} changed shape; it is now\n    ({name:?}, {bricks}, {now_cells}, {now_digest}),");
     assert!(bricks <= were, "{name} is {bricks} bricks, more than the {were} it was");
 }
 

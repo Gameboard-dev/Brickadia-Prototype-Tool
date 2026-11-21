@@ -25,7 +25,10 @@ use super::*;
 /// each change of the slider back took seconds, and past a point the build
 /// was refused and the giant stood. So a line has a length of its own,
 /// which the thickness does not touch.
-pub(crate) fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), BuildError> {
+///
+/// Public for the lawn measurements in core/examples/measure_core, which lay a
+/// lawn from nothing (`grass::Model::fresh`) as the tests do.
+pub fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3>), BuildError> {
     use crate::tree::{Kind, Lay, Tree};
     let level = |p: DVec3| DVec3::new(p.x, p.y, foot.z);
     let grass = spec.form == Form::Landscape;

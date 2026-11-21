@@ -697,7 +697,15 @@ fn a_seam_is_no_rougher_than_it_was_measured_to_be() {
     //   both                  466.2  1818.3          1136                1
     //   fillet by the angle   455.8  1664.0          1152                1
     //   (measured against the solid with its fillet shared out by the angle, see `crease`)
-    let all: Vec<Seam> = seams().iter().map(|(_, scene, blend)| seam(scene, &scene.pieces(), *blend)).collect();
+    //
+    // Each join's figures are printed, to compare before and after a change
+    // to how a join is fitted (`-- --nocapture`).
+    println!("{:<24} {:>5} {:>7} {:>6} {:>6} {:>6} {:>8} {:>8}", "join", "blend", "bricks", "fresh", "unit", "alone", "wrong", "steps");
+    let all: Vec<Seam> = seams().iter().map(|(name, scene, blend)| {
+        let s = seam(scene, &scene.pieces(), *blend);
+        println!("{name:<24} {blend:>5} {:>7} {:>6} {:>6} {:>6} {:>8.1} {:>8.1}", s.bricks, s.fresh, s.unit_sloped, s.alone, s.wrong, s.steps);
+        s
+    }).collect();
     let (wrong, steps) = (all.iter().map(|s| s.wrong).sum::<f64>(), all.iter().map(|s| s.steps).sum::<f64>());
     let (unit, alone) = (all.iter().map(|s| s.unit_sloped).sum::<usize>(), all.iter().map(|s| s.alone).sum::<usize>());
     assert!(wrong < 485.0 && steps < 1900.0 && unit < 1300 && alone <= 3, "{wrong:.1} cells wrong, {steps:.1} faces of step, {unit} unit sloped bricks and {alone} of them standing alone");
@@ -707,15 +715,18 @@ fn a_seam_is_no_rougher_than_it_was_measured_to_be() {
 /// cell by cell: what a seam's figures are to be read against. (A sphere of
 /// radius 20 has 0.18 cells wrong and 0.08 faces of step for each cell of
 /// its surface from its own fitter, and 0.11 and 0.40 cell by cell: its own
-/// facets are smooth by being further from the sphere, not nearer.)
+/// facets are smooth by being further from the sphere, not nearer.) The
+/// figures are printed (`-- --nocapture`); what is held is that the
+/// sphere's own fitter leaves a fraction of the steps fitting it cell by
+/// cell does. Until 2026-11-21 this only printed, a test marked ignore.
 #[test]
-#[ignore = "prints figures to compare by eye, and asserts nothing"]
-fn how_rough_a_sphere_alone_is() {
+fn a_sphere_alone_has_few_steps_from_its_own_fitter_and_many_cell_by_cell() {
     for r in [12.0, 20.0] {
         let spec = ball(r);
         let built = build(&spec).unwrap();
         let probe = Probe::new(&spec, built.grain).unwrap();
         let fit = crate::fit_volume::fit_volume(&|p| probe.distance(p), [-24; 3], [24; 3], &crate::fit_volume::Opts::default());
+        let mut figures = Vec::new();
         for (name, bricks) in [("round", &built.bricks), ("volume", &fit.bricks)] {
             let mut within: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
             for (n, b) in bricks.iter().enumerate() {
@@ -749,20 +760,12 @@ fn how_rough_a_sphere_alone_is() {
                 }
             }
             let area = 4.0 * std::f64::consts::PI * r * r;
-            println!("sphere {r} {name}: {} bricks, wrong {:.3} a cell of surface, steps {:.3} a cell of surface", bricks.len(), wrong as f64 / 64.0 / area, steps as f64 / 16.0 / area);
+            let (wrong, steps) = (wrong as f64 / 64.0 / area, steps as f64 / 16.0 / area);
+            println!("sphere {r} {name}: {} bricks, wrong {wrong:.3} a cell of surface, steps {steps:.3} a cell of surface", bricks.len());
+            figures.push((wrong, steps));
         }
-    }
-}
-
-/// Prints [`Seam`] for each of [`seams`]: run with `--ignored --nocapture`
-/// before and after a change to how a join is fitted.
-#[test]
-#[ignore = "prints figures to compare by eye, and asserts nothing"]
-fn how_rough_each_seam_is() {
-    println!("{:<24} {:>5} {:>7} {:>6} {:>6} {:>6} {:>8} {:>8}", "join", "blend", "bricks", "fresh", "unit", "alone", "wrong", "steps");
-    for (name, scene, blend) in seams() {
-        let s = seam(&scene, &scene.pieces(), blend);
-        println!("{name:<24} {blend:>5} {:>7} {:>6} {:>6} {:>6} {:>8.1} {:>8.1}", s.bricks, s.fresh, s.unit_sloped, s.alone, s.wrong, s.steps);
+        let [(round_wrong, round_steps), (_, volume_steps)] = figures[..] else { unreachable!() };
+        assert!(round_steps * 2.0 < volume_steps && round_steps < 0.3 && round_wrong < 0.25, "sphere {r}: its own fitter {round_wrong:.3} wrong and {round_steps:.3} steps a cell of surface, cell by cell {volume_steps:.3} steps");
     }
 }
 

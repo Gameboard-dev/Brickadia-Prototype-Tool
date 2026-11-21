@@ -718,30 +718,3 @@ mod tests {
         }
     }
 }
-
-// (release builds only, as the measurement is: in a debug build its imports would be unused)
-#[cfg(all(test, not(debug_assertions)))]
-mod measured {
-    use super::*;
-    use crate::par::Threads;
-    use crate::spec::{build_with, Form, Spec};
-
-    /// How many parts and bricks each flower is and how long it takes,
-    /// printed: run with `--nocapture`. Not a check of anything. The bound
-    /// on a plant's time is `tree::tests::a_tree_a_hundred_tall_builds_in_about_a_second`.
-    #[test]
-    #[ignore = "a measurement, not a check: run it by name with --nocapture"]
-    fn how_long_a_bloom_takes() {
-        let (height, spread) = Tree::usual_size(Kind::Flower);
-        for (flower, name) in FLOWERS {
-            for open in [0, 60, 100] {
-                let spec = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { bend: open, extras: true, bloom: Bloom { flower, ..Bloom::default() }, ..Tree::of(Kind::Flower) }, ..Spec::default() };
-                let model = crate::tree::Model::new(&spec.tree, spec.points[0], height, spread);
-                let timed = |threads: Threads| (0..5).map(|_| { let at = std::time::Instant::now(); build_with(&spec, true, threads).unwrap(); at.elapsed() }).min().unwrap();
-                let built = build_with(&spec, true, Threads::ONE).unwrap();
-                let (lo, hi) = model.bounds();
-                println!("{name} {open}% open: {} parts, {} bricks, {:.0} by {:.0} by {:.0}, {:?} on one thread, {:?} on {}", model.parts(), built.bricks.len(), hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, timed(Threads::ONE), timed(Threads::available()), Threads::available().count());
-            }
-        }
-    }
-}

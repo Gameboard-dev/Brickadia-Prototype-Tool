@@ -554,37 +554,4 @@ mod tests {
         // the plate above keeps its underside; the studded plate's top is hidden by the plate (a stud is a mark, not raised)
         assert!(bits[1] & 0b010000 != 0 && bits[0] & 0b100000 == 0, "{bits:?}");
     }
-
-    /// Not a test: how long the bits take for each tile of a lawn and of a
-    /// large oak, and how many faces and bricks they leave out. Run by name
-    /// with `--release -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn how_long_the_bits_take() {
-        use brickloft_core::spec::{build, Form, Spec};
-        use brickloft_core::DVec3;
-        let blades = Spec { form: Form::Landscape, points: vec![DVec3::new(-149.5, -119.5, 0.5), DVec3::new(150.5, -119.5, 0.5), DVec3::new(150.5, 120.5, 0.5), DVec3::new(-149.5, 120.5, 0.5)], closed: true, ..Spec::default() };
-        let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 124.0, rise: Some(220.0), ..Spec::default() };
-        for (name, spec) in [("lawn 300 by 240", blades), ("oak 2x", oak)] {
-            let built = build(&spec).unwrap();
-            let bricks: Vec<Drawn> = built.bricks.iter().map(|b| (*b, [100, 100, 100], [false; 3])).collect();
-            let mut tiles = crate::tiles::Tiles::default();
-            tiles.take(bricks.iter().copied());
-            let keys: Vec<_> = tiles.keys().copied().collect();
-            let at = std::time::Instant::now();
-            let indexes: Vec<Index> = keys.iter().map(|k| Index::of(tiles.of(k))).collect();
-            let indexing = at.elapsed();
-            let at = std::time::Instant::now();
-            let (mut faces, mut shown, mut gone) = (0usize, 0usize, 0usize);
-            for (k, index) in keys.iter().zip(&indexes) {
-                let near: Vec<&Index> = indexes.iter().filter(|o| o.meets(index.low, index.high)).collect();
-                for b in bits(tiles.of(k), &near) {
-                    faces += 6;
-                    shown += b.count_ones() as usize;
-                    gone += (b == 0) as usize;
-                }
-            }
-            println!("{name}: {} bricks in {} tiles; indexing {:?}, bits {:?}; faces shown {} of {} ({:.0}%), bricks left out {} ({:.0}%)", bricks.len(), keys.len(), indexing, at.elapsed(), shown, faces, 100.0 * shown as f64 / faces as f64, gone, 100.0 * gone as f64 / bricks.len() as f64);
-        }
-    }
 }

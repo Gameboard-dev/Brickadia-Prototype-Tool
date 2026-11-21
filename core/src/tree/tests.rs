@@ -20,62 +20,6 @@ fn spec(kind: Kind, seed: u64) -> Spec {
     Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: spread, rise: Some(height), tree: Tree { seed, ..Tree::of(kind) }, ..Spec::default() }
 }
 
-/// Where a build's time goes, printed: run with `--nocapture`. Not a
-/// check of anything; the bound is `a_tree_a_hundred_tall_builds_in_about_a_second`.
-#[test]
-#[ignore = "a measurement, not a check: run it by name with --nocapture"]
-#[cfg(not(debug_assertions))]
-fn where_the_time_goes() {
-    use crate::par::Threads;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    let _ = Duration::ZERO;
-    for (kind, name) in grown_kinds() {
-        let spec = spec(kind, 1);
-        let start = Instant::now();
-        let model = Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius);
-        let grown = start.elapsed();
-        let (lo, hi) = model.bounds();
-        let (min, max) = ((lo - 1.0).floor().to_array().map(|v| v as i32), (hi + 1.0).ceil().to_array().map(|v| v as i32));
-        // every 16th sample is kept, to be asked again on their own
-        let (calls, kept) = (AtomicU64::new(0), Mutex::new(Vec::new()));
-        let near = AtomicU64::new(0);
-        let field = |p: DVec3| {
-            // (a sample inside a cell is at eighths; a block's middle and a cell's corner are at wholes and halves)
-            if (p.x * 4.0).fract().abs() == 0.5 {
-                near.fetch_add(1, Ordering::Relaxed);
-            }
-            if calls.fetch_add(1, Ordering::Relaxed) % 16 == 0 {
-                kept.lock().unwrap().push(p);
-            }
-            model.eval(p)
-        };
-        let start = Instant::now();
-        let fit = fit_volume::fit_volume(&field, min, max, &fit_volume::Opts::default());
-        let fitted = start.elapsed();
-        let start = Instant::now();
-        let (bricks, _) = model.colour(fit.bricks, 80, crate::spec::USUAL_MOST_CELLS, Threads::ONE);
-        let coloured = start.elapsed();
-        let (kept, calls) = (kept.into_inner().unwrap(), calls.into_inner());
-        let again = (0..3).map(|_| { let at = Instant::now(); let sum: f64 = kept.iter().map(|p| model.eval(*p).min(1.0)).sum(); std::hint::black_box(sum); at.elapsed() }).min().unwrap();
-        let timed: Duration = again * 16;
-        let listed: usize = kept.iter().map(|p| {
-            let c = ((*p - model.origin) / model.bucket).floor();
-            if c.min_element() < 0.0 || c.x >= model.dims[0] as f64 || c.y >= model.dims[1] as f64 || c.z >= model.dims[2] as f64 { return 0 }
-            let b = c.x as usize + model.dims[0] * (c.y as usize + model.dims[1] * c.z as usize);
-            (model.start[b + 1] - model.start[b]) as usize
-        }).sum();
-        println!("{name}: a sample's bucket lists {:.1} parts", listed as f64 / kept.len() as f64);
-        let timed_on = |threads: Threads| (0..3).map(|_| { let at = Instant::now(); crate::spec::build_with(&spec, true, threads).unwrap(); at.elapsed() }).min().unwrap();
-        let (whole, shared) = (timed_on(Threads::ONE), timed_on(Threads::available()));
-        println!("{name}: a whole build on {} threads {shared:?}; {} of its {} samples are the 64 inside a cell the surface crosses", Threads::available().count(), near.load(Ordering::Relaxed), calls);
-        let occupied = (0..model.start.len() - 1).filter(|b| model.start[b + 1] > model.start[*b]).count();
-        println!("{name}: {} buckets, {occupied} with parts, {:.1} parts in each of those", model.start.len() - 1, model.items.len() as f64 / occupied as f64);
-        println!("{name}: {} parts, {} bricks; grown in {grown:?}, fitted in {fitted:?} of which the field's {} samples took about {timed:?}, coloured in {coloured:?}; a whole build {whole:?}", model.parts(), bricks.len(), calls);
-    }
-}
-
 fn model(kind: Kind, seed: u64) -> Model {
     let spec = spec(kind, seed);
     Model::new(&spec.tree, spec.points[0], spec.rise.unwrap(), spec.radius)
