@@ -121,7 +121,7 @@ pub(super) fn cupboard(r: &mut Room, kind: Kind) {
         super::parts::four_legs(r, x, (cy.0 + 2, cy.1), s, (lo[2], z.0), super::kinds::Leg::Square, set.frame);
     }
     if m > 0 {
-        moulding(r.lay, lo, hi, m, (lo[0] + m, hi[0] - m), cy, stand, top, r.slopes);
+        moulding(r.lay, lo, hi, m, (lo[0] + m, hi[0] - m), cy, stand, top, true);
     }
     let (count, tall) = (r.f.count, z.1 - z.0);
     let door = |n: usize, of: usize| Some(n % 2 == 0 && (n + 1 < of || of == 1));

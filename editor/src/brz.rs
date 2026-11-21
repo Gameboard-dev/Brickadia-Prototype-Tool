@@ -270,7 +270,7 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
     // (nor a picture, whose numbers are its picture's colours)
     let (false, Ok(built), Some(middle)) = (spec.furniture.kind == Kind::Bookcase || spec.furniture.pictured(), brickloft_core::spec::build(&lone), snapped.points.first()) else { return Box::new(|_| Stuff::Solid) };
     // (the same bricks in the same order, before they were turned: which of them carry a light)
-    let lamps = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext, snapped.wedges).map(|model| model.lamps).unwrap_or_default();
+    let lamps = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).map(|model| model.lamps).unwrap_or_default();
     let shine = spec.furniture.shine;
     let mut made: std::collections::HashMap<(u8, [i32; 3], [i32; 3]), Stuff> = std::collections::HashMap::new();
     for (n, (brick, shade)) in built.bricks.iter().zip(&built.shades).enumerate() {

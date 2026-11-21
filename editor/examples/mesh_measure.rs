@@ -22,7 +22,7 @@
 //!   PeakWorkingSet64 on Windows, and the script that makes the tables in
 //!   docs/algorithm.md runs each row as a process of its own and reads it.
 //!
-//! `key=value` sets `simplify`, `loose`, `shell` (a thickness), `colours`
+//! `key=value` sets `loose`, `shell` (a thickness), `colours`
 //! or, for a file, `smooth` (the bricks are then fitted to the smoothed
 //! surface and measured against the surface as the file has it). With `header` as the mesh, the table's heading is printed.
 //! `planes`, with the regions fitter, prints the planes it found to the error stream.
@@ -72,7 +72,7 @@ fn main() {
         return;
     }
     let (Some(name), Some(size)) = (args.first(), args.get(1).and_then(|a| a.parse::<f64>().ok())) else {
-        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks|regions] [planes] [simplify=0.25 loose=8 shell=2 colours=12] [picture.png turn tilt]");
+        eprintln!("usage: mesh_measure <mesh> <size> [smoothed|blocks|regions] [planes] [loose=8 shell=2 colours=12] [picture.png turn tilt]");
         std::process::exit(2);
     };
     let setting = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')?.parse::<f64>().ok());
@@ -100,12 +100,11 @@ fn main() {
     let megabytes = mesh.bytes() as f64 / 1e6;
     let import = Import { mesh: Some(mesh), fitter, loose: setting("loose").unwrap_or(0.0) as i32, colours: setting("colours").unwrap_or(0.0) as i32, ..Import::default() };
     let stood = Stood::new(&import, DVec3::new(0.5, 0.5, 0.5), size / 2.0, setting("shell"), brickloft_core::spec::USUAL_MOST_CELLS).unwrap_or_else(|e| panic!("{e}"));
-    let price = setting("simplify").unwrap_or(0.0);
     let start = std::time::Instant::now();
-    let single = stood.built(true, 80, price, Threads::ONE);
+    let single = stood.built(80, Threads::ONE);
     let one = ms(start);
     let start = std::time::Instant::now();
-    let laid = stood.built(true, 80, price, all);
+    let laid = stood.built(80, all);
     let many = ms(start);
     assert_eq!((&single.bricks, &single.shades), (&laid.bricks, &laid.shades), "the bricks differ with the number of threads");
     let m = match &given {

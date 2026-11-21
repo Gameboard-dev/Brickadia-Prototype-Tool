@@ -9,7 +9,7 @@ sample, corner mask, distance function), are explained in
 ## Measurements
 
 These times are for a release build running on one thread on Windows. They
-are for the closest fit, with Simplify at 0 and brick size 1.
+are for the closest fit, at brick size 1.
 `cargo run --release -p brickloft-core --example timing`, which runs
 [core/examples/timing.rs](../core/examples/timing.rs), builds the same
 forms. It now uses every core, so on a desktop its times are lower than
@@ -1897,16 +1897,14 @@ That last goes by cells, not bricks, because a block cut where another
 form reaches into it is gone through cell by cell, and counted by bricks
 the bar stood still through the large ones.
 
-Where the brick size is chosen to keep within a budget, several sizes are
-built, coarsest first. Each size's share is in proportion to the cells
-it looks at, so a size twice as fine has eight times the share. The sizes
-still to come are those up to the first that would be over budget, if
-the brick count grows from the last size's with the square of how much
-finer the next is, as a surface's does. The first size has no count to
-go by and is given at least a third of the bar. Without the shares, the
-coarsest size filled the bar in a tenth of the time; with a share for
-every size whether it was built or not, a mesh kept at the coarsest size
-never moved the bar at all.
+A form is built at brick size 1, and at a larger size only when size 1
+is refused as too large (see [algorithm.md](algorithm.md#9-closest-fit)).
+A size refused as too large is refused by `check_size` before its
+fitting begins, so the bar is filled by the one size the form is built
+at. Until 2026-11-21 a brick budget chose the size, and several sizes
+were built, coarsest first, each given a share of the bar in proportion
+to the cells it looked at; that search and its shares went with the
+budget.
 
 A stage moves the bar to its start as it begins, and does not move it to
 its end as it ends: the next stage, or the end of the build, does. A

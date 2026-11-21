@@ -8,7 +8,7 @@ use std::collections::HashSet;
 const SEEDS: [u64; 5] = [0, 101, 202, 303, 404];
 
 fn made(f: &Furniture, [w, d, h]: [i32; 3]) -> Model {
-    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80, true).unwrap_or_else(|e| panic!("{f:?} at {w} by {d} by {h}: {e}"))
+    Model::new(f, [(0.0, w as f64), (0.0, d as f64), (0.0, h as f64)], 80).unwrap_or_else(|e| panic!("{f:?} at {w} by {d} by {h}: {e}"))
 }
 
 fn high(b: &CellBrick) -> [i32; 3] {
@@ -243,7 +243,7 @@ fn a_build_of_each_kind_is_exact_turned_and_flipped_too() {
             let curved = built.bricks.iter().filter(|b| b.is_special()).map(CellBrick::volume).sum::<f64>();
             assert!(wrong == 0.0 && (volume - built.solid).abs() < 2.0 + 0.06 * curved, "{what}: measured {volume} with {wrong} wrong, built {}", built.solid);
         }
-        let turned = build(&Spec { turned: 3, flip: [true, false, true], grain: 4, ..spec.clone() }).unwrap();
+        let turned = build(&Spec { turned: 3, flip: [true, false, true], ..spec.clone() }).unwrap();
         assert_eq!((turned.bricks.len(), turned.error, turned.shades), (built.bricks.len(), 0.0, built.shades), "{what}");
         assert!(turned.bricks.iter().all(|b| shape_info(b.mask).is_some()), "{what}");
     }
@@ -263,14 +263,11 @@ fn hostile_sizes_and_settings_of_every_kind_are_built_or_refused_at_once() {
             }
         }
         // as large as a form may be, in bricks one cell long: refused, and at once, where it would be millions of bricks
-        let huge = Model::new(&Furniture::of(kind), [(0.0, 2000.0), (0.0, 2000.0), (0.0, 2000.0)], 1, true);
+        let huge = Model::new(&Furniture::of(kind), [(0.0, 2000.0), (0.0, 2000.0), (0.0, 2000.0)], 1);
         assert!(huge.err().is_some_and(|e| e.contains("too large")), "{kind:?}: built two thousand each way in single cells");
         // in bricks no longer than one cell at a sensible size it is built, of cells
-        let cells = Model::new(&Furniture::of(kind), [(0.0, 12.0), (0.0, 9.0), (0.0, 14.0)], 1, true).unwrap();
+        let cells = Model::new(&Furniture::of(kind), [(0.0, 12.0), (0.0, 9.0), (0.0, 14.0)], 1).unwrap();
         assert!(cells.bricks.iter().all(|b| b.ext == [1, 1, 1]), "{kind:?}");
-        // and without sloped pieces, of boxes only
-        let boxes = Model::new(&Furniture::of(kind), Furniture::usual_size(kind).map(|v| (0.0, v)), 80, false).unwrap();
-        assert!(boxes.bricks.iter().all(|b| b.mask == CUBE), "{kind:?}");
     }
     assert!(started.elapsed().as_secs() < 60, "it took {:?}", started.elapsed());
 }
@@ -404,7 +401,7 @@ fn a_painting_has_its_subject_and_a_portrait_a_face() {
 fn how_many_bricks_each_kind_is() {
     for kind in kinds() {
         let size = Furniture::usual_size(kind);
-        let counts: Vec<usize> = SEEDS.iter().map(|seed| Model::new(&Furniture { seed: *seed, ..Furniture::of(kind) }, size.map(|v| (0.0, v)), 80, true).unwrap().bricks.len()).collect();
+        let counts: Vec<usize> = SEEDS.iter().map(|seed| Model::new(&Furniture { seed: *seed, ..Furniture::of(kind) }, size.map(|v| (0.0, v)), 80).unwrap().bricks.len()).collect();
         let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, size[2] / 2.0)], radius: size[1] / 2.0, stretch: DVec3::new(size[0] / size[1], 1.0, size[2] / size[1]), furniture: Furniture::of(kind), ..Spec::default() };
         let started = std::time::Instant::now();
         for _ in 0..200 {
@@ -527,13 +524,4 @@ fn a_bench_has_a_cushion_for_each_width_of_its_seat_with_seams_between() {
     assert_eq!(seating::cushions(32, 32), vec![(0, 32)]);
     assert_eq!(seating::cushions(66, 32), vec![(0, 32), (33, 32)]);
     assert_eq!(seating::cushions(70, 32), vec![(2, 32), (35, 32)]);
-    // A bevel with ramps turned off cannot be built: the tick is set to
-    // flat, and why is said; with them on, or with no cushions, it stays.
-    let mut asked = Furniture { second: 2, bevel: true, ..Furniture::of(Kind::Bench) };
-    assert!(settle(&mut asked.clone(), true).is_none());
-    assert!(settle(&mut Furniture { second: 1, ..asked }, false).is_none());
-    let why = settle(&mut asked, false).expect("a reason");
-    assert!(!asked.bevel && why.contains("ramps and corner pieces"), "{why}");
-    let flat = Model::new(&Furniture { second: 2, bevel: true, ..Furniture::of(Kind::Bench) }, [(0.0, 34.0), (0.0, 10.0), (0.0, 11.0)], 80, false).unwrap();
-    assert!(flat.bricks.iter().all(|b| b.mask == crate::shapes::CUBE || b.is_special()));
 }

@@ -1088,7 +1088,7 @@ fn no_glass_lies_outside_a_glazed_arch() {
         for (half, rise) in [(20.5, None), (30.5, Some(12.0)), (12.5, Some(30.0))] {
             for thick in [2.0, 4.0, 6.0] {
                 for (fill, legs) in [(false, false), (false, true), (true, true), (true, false)] {
-                    let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-half, 0.5, 30.5), DVec3::new(half, 0.5, 30.5)], rise, thick, depth: 12, fill, grain: 1, legs: legs.then(|| crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: None, ..Spec::default() };
+                    let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-half, 0.5, 30.5), DVec3::new(half, 0.5, 30.5)], rise, thick, depth: 12, fill, legs: legs.then(|| crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: None, ..Spec::default() };
                     // the plain arch's own cells: its band, and what a filled one encloses
                     let mut own = HashSet::new();
                     for plain in [build_with(&spec, true, Threads::ONE).unwrap(), build_with(&Spec { fill: false, ..spec.clone() }, true, Threads::ONE).unwrap()] {

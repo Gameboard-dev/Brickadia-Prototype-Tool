@@ -152,7 +152,7 @@ which is how a change to a fitter is judged.
 cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt
 
 # the same form with settings changed
-cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt simplify=0 grain=1
+cargo run --release -p brickloft-core --example inspect -- brickloft-report-1.txt thick=4 depth=3
 
 # just the brick count, extent and discrepancy
 cargo run --release -p brickloft-core --example extent -- brickloft-report-1.txt

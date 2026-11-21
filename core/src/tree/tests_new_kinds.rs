@@ -14,7 +14,7 @@ fn new_kinds() -> Vec<Kind> {
 }
 
 fn spec_of(tree: Tree, height: f64, spread: f64) -> Spec {
-    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), grain: 0, tree, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: spread, rise: Some(height), tree, ..Spec::default() }
 }
 
 fn grow(tree: Tree, height: f64, spread: f64) -> Built {

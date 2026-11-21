@@ -22,7 +22,7 @@
 //! line names in the editor's imports folder, in the mesh's own colours.
 //! `mesh=PATH` opens a mesh file as the editor does (copying it into that
 //! folder) and draws it, whatever form the spec file says: the spec file
-//! may then be an empty one, and `radius=48 grain=1` and the like set it up.
+//! may then be an empty one, and `radius=48 thick=4` and the like set it up.
 
 use brickloft_core::report::parse_spec;
 use brickloft_core::DVec3;

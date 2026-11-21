@@ -217,7 +217,6 @@ fn volute_turns(v: f64, eye: f64) -> usize {
 #[derive(Clone, Copy, Debug)]
 pub struct Lay {
     pub max_ext: i32,
-    pub wedges: bool,
     pub threads: Threads,
     /// the most cells a slab's box may span ([`crate::spec::Spec::most_cells`])
     pub most_cells: i64,
@@ -293,7 +292,7 @@ impl Slab {
     fn lay(&self, lay: Lay) -> (Vec<CellBrick>, Vec<u8>, f64, f64) {
         let min = [self.lo[0], self.lo[1], self.z0];
         let max = [self.hi[0], self.hi[1], self.z1];
-        let opts = fit_volume::Opts { max_ext: lay.max_ext, wedges: lay.wedges, stretch: true, threads: lay.threads };
+        let opts = fit_volume::Opts { max_ext: lay.max_ext, wedges: true, stretch: true, threads: lay.threads };
         // (held to the mirror images the solid has, as any form asked to be symmetric is: `fit_volume`'s passes after the cells are chosen, joining ramps and dropping spikes, were found to leave a clustered pier's capital a cell different on one side)
         let cell_by_cell = || {
             let mut fit = fit_volume(&|p| self.distance(p), min, max, &opts);
@@ -306,7 +305,7 @@ impl Slab {
                 (boxes([lo[0], lo[1], self.z0], [hi[0], hi[1], self.z1], lay.max_ext), volume, 0.0)
             }
             Shape::Prism { plan } => {
-                let opts = fit_planar::Opts { brick_cost: 0.0, max_ext: lay.max_ext, wedges: lay.wedges, threads: lay.threads };
+                let opts = fit_planar::Opts { max_ext: lay.max_ext, threads: lay.threads };
                 let fit = fit_planar(&|x, y| plan(DVec2::new(x, y)), self.lo, self.hi, &opts);
                 let mut bricks = Vec::new();
                 for piece in &fit.pieces {

@@ -305,47 +305,30 @@ fn points_off_the_grid_build_the_same_as_their_snapped_selves() {
     assert_eq!(snap(-0.2), 0.0);
 }
 
+/// `spec` allowed only the cells it needs at the largest brick size it may
+/// be built in, and built: the way a test builds a form in larger bricks,
+/// since a form steps up to them only when it is too large for finer ones.
+fn at_coarsest(spec: &Spec) -> Built {
+    let cells = match try_build(&Spec { most_cells: 1, ..spec.clone() }, false, Threads::ONE) {
+        Err(BuildError::TooLarge { cells, .. }) => cells,
+        other => panic!("not refused as too large: {:?}", other.map(|b| b.grain)),
+    };
+    build(&Spec { most_cells: cells, ..spec.clone() }).unwrap()
+}
+
 #[test]
 fn a_coarser_grain_gives_fewer_larger_bricks() {
-    let sphere = |grain: i32| {
-        build(&Spec {
-            form: Form::Sphere,
-            points: vec![at(0.0, 0.0, 0.0)],
-            radius: 16.0,
-            fill: true,
-            grain,
-            ..Spec::default()
-        })
-        .unwrap()
-    };
-    let (fine, coarse) = (sphere(1), sphere(4));
+    let sphere = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 16.0, fill: true, ..Spec::default() };
+    let (fine, coarse) = (build(&sphere).unwrap(), at_coarsest(&sphere));
     assert_eq!((fine.grain, coarse.grain), (1, 4));
-    assert!(
-        coarse.bricks.len() * 2 < fine.bricks.len(),
-        "{} vs {}",
-        coarse.bricks.len(),
-        fine.bricks.len()
-    );
-    assert!(coarse
-        .bricks
-        .iter()
-        .all(|b| b.min.iter().chain(&b.ext).all(|v| v % 4 == 0)));
+    assert!(coarse.bricks.len() * 2 < fine.bricks.len(), "{} vs {}", coarse.bricks.len(), fine.bricks.len());
+    assert!(coarse.bricks.iter().all(|b| b.min.iter().chain(&b.ext).all(|v| v % 4 == 0)));
     // the same form: its volume agrees, and the coarse fit is the rougher
-    assert!(
-        (coarse.solid / fine.solid - 1.0).abs() < 0.02,
-        "{} vs {}",
-        coarse.solid,
-        fine.solid
-    );
+    assert!((coarse.solid / fine.solid - 1.0).abs() < 0.02, "{} vs {}", coarse.solid, fine.solid);
     assert!(coarse.error > fine.error);
-    check(&Spec {
-        form: Form::Arch(ArchType::Round),
-        points: vec![at(-24.0, 0.0, 0.0), at(24.0, 0.0, 0.0)],
-        thick: 6.0,
-        depth: 6,
-        grain: 3,
-        ..Spec::default()
-    });
+    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-24.0, 0.0, 0.0), at(24.0, 0.0, 0.0)], thick: 6.0, depth: 6, ..Spec::default() };
+    assert_eq!(at_coarsest(&arch).grain, 3);
+    check(&arch);
 }
 
 #[test]
@@ -421,19 +404,21 @@ fn the_most_cells_a_form_may_span_is_its_own_and_not_the_programs() {
     // A box 400 by 400 by 250, 40 million cells: over the usual limit,
     // and within a raised one. A box is laid out and not fitted cell by
     // cell, so it is quick at either.
-    let block = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 125.0)], radius: 200.0, stretch: DVec3::new(1.0, 1.0, 0.625), fill: true, grain: 1, ..Spec::default() };
-    let refused = try_build(&block, false, Threads::available());
-    assert!(matches!(refused, Err(BuildError::TooLarge { most: USUAL_MOST_CELLS, cells }) if cells > USUAL_MOST_CELLS), "{refused:?}");
+    let block = Spec { form: Form::Cube, points: vec![at(0.0, 0.0, 125.0)], radius: 200.0, stretch: DVec3::new(1.0, 1.0, 0.625), fill: true, ..Spec::default() };
+    // (at single microbricks it is refused under the usual limit, and so is built in larger bricks; under the raised one it is not)
+    let refused = build_in(&block, 1);
+    assert!(matches!(refused, Err(BuildError::TooLarge { most: USUAL_MOST_CELLS, cells }) if cells > USUAL_MOST_CELLS), "{:?}", refused.map(|b| b.grain));
+    assert!(try_build(&block, false, Threads::available()).is_ok_and(|b| b.grain > 1));
     let raised = Spec { most_cells: 50_000_000, ..block.clone() };
-    assert!(try_build(&raised, false, Threads::available()).is_ok_and(|b| !b.bricks.is_empty()));
+    assert!(try_build(&raised, false, Threads::available()).is_ok_and(|b| !b.bricks.is_empty() && b.grain == 1));
     // and a small limit refuses what the usual one allows, saying the numbers
-    let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, rise: Some(60.0), grain: 1, tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
+    let oak = Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: 30.0, rise: Some(60.0), tree: crate::tree::Tree::of(crate::tree::Kind::Oak), ..Spec::default() };
     assert!(try_build(&oak, false, Threads::available()).is_ok());
-    let small = try_build(&Spec { most_cells: 20_000, ..oak.clone() }, false, Threads::available());
-    assert!(matches!(small, Err(BuildError::TooLarge { most: 20_000, .. })), "{small:?}");
+    let small = build_in(&Spec { most_cells: 20_000, ..oak.clone() }, 1);
+    assert!(matches!(small, Err(BuildError::TooLarge { most: 20_000, .. })), "{:?}", small.map(|b| b.grain));
     assert!(String::from(small.unwrap_err()).contains("the most allowed is 20,000"));
     // a plant at an automatic size goes to larger bricks under it, as it does under the usual one
-    let coarser = try_build(&Spec { most_cells: 20_000, grain: 0, ..oak.clone() }, false, Threads::available()).unwrap();
+    let coarser = try_build(&Spec { most_cells: 20_000, ..oak.clone() }, false, Threads::available()).unwrap();
     assert!(coarser.grain > 1, "{}", coarser.grain);
     // The limit is the computer's and not the form's: a save is the same whatever it is.
     assert_eq!(crate::report::spec_text(&Spec { most_cells: 7, ..oak.clone() }), crate::report::spec_text(&oak));
@@ -458,8 +443,8 @@ fn a_limit_past_what_the_computer_has_is_refused_as_out_of_memory_and_does_not_s
 fn a_tree_too_large_for_single_microbricks_is_built_at_a_larger_size() {
     let oak = |height: f64| Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: height * 0.55, rise: Some(height), tree: crate::tree::Tree { kind: crate::tree::Kind::Oak, ..Default::default() }, ..Spec::default() };
     // (at single microbricks it is over the limit of cells, and is refused)
-    assert!(matches!(try_build(&Spec { grain: 1, ..oak(600.0) }, true, crate::par::Threads::available()), Err(BuildError::TooLarge { .. })));
-    let built = build(&Spec { grain: 0, ..oak(600.0) }).unwrap();
+    assert!(matches!(build_in(&oak(600.0), 1), Err(BuildError::TooLarge { .. })));
+    let built = build(&oak(600.0)).unwrap();
     let top = built.bricks.iter().map(|b| (b.min[2] + b.ext[2]) * built.grain).max().unwrap();
     assert!(built.grain > 1 && top > 400, "grain {}, {top} tall", built.grain);
 }
@@ -498,158 +483,75 @@ fn a_pattern_of_cut_tiles_measures_as_close_to_a_rounded_form_as_no_pattern() {
 }
 
 #[test]
-fn a_pattern_is_laid_at_single_microbricks_whatever_the_budget() {
-    // (`grain: 0` is the brick size chosen by the budget, as the editor has it)
+fn a_pattern_is_laid_at_single_microbricks() {
     // a floor 240 by 160 and 4 deep, which as a plain floor is a handful of bricks (a floor one deep is at single microbricks anyway: there is no coarser brick it can be built of)
-    let floor = |mosaic| Spec { form: Form::Spline, points: vec![DVec3::new(-119.5, 0.5, 0.5), DVec3::new(120.5, 0.5, 0.5)], thick: 160.0, depth: 4, plane: 2, grain: 0, budget: 2500, mosaic, ..Spec::default() };
+    let floor = |mosaic| Spec { form: Form::Spline, points: vec![DVec3::new(-119.5, 0.5, 0.5), DVec3::new(120.5, 0.5, 0.5)], thick: 160.0, depth: 4, plane: 2, mosaic, ..Spec::default() };
     let rug = crate::pattern::STYLES.iter().position(|style| style.name == "rug").unwrap();
     let built = build(&floor(Some(crate::pattern::Mosaic { style: rug, size: 2, bevel: false, border: 0, seed: 8, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }))).unwrap();
-    // Far over the budget, at the finest size: some 25,000 bricks. (Held
-    // to the budget it is built of bricks 2 or more across and is under
-    // 8,000. A flat form's `grain` says 1 either way, its bricks being
-    // given in microbricks whatever size they were fitted at.)
+    // At the finest size: some 25,000 bricks. (Held to the brick budget
+    // the editor once had, it was bricks 2 or more across and under 8,000.)
     assert!(built.bricks.len() > 20_000, "{} bricks", built.bricks.len());
     assert_eq!(built.shades.len(), built.bricks.len());
 }
 
 #[test]
-fn automatic_grain_keeps_within_the_budget() {
-    let sphere = |budget: usize| {
-        build(&Spec {
-            form: Form::Sphere,
-            points: vec![at(0.0, 0.0, 0.0)],
-            radius: 30.0,
-            fill: true,
-            grain: 0,
-            budget,
-            ..Spec::default()
-        })
-        .unwrap()
-    };
-    let roomy = sphere(1_000_000);
-    assert_eq!(roomy.grain, 1, "with room to spare, the finest size");
-    let tight = sphere(300);
-    assert!(
-        tight.grain > 1 && tight.bricks.len() <= 300,
-        "grain {} gave {} bricks",
-        tight.grain,
-        tight.bricks.len()
-    );
-    // the finest that fits: one size finer would be over
-    let finer = GRAINS[GRAINS.iter().position(|g| *g == tight.grain).unwrap() - 1];
-    let over = build(&Spec {
-        form: Form::Sphere,
-        points: vec![at(0.0, 0.0, 0.0)],
-        radius: 30.0,
-        fill: true,
-        grain: finer,
-        ..Spec::default()
-    })
-    .unwrap();
-    assert!(over.bricks.len() > 300);
-    // a budget nothing can meet still builds, at the coarsest size allowed:
-    // a solid sphere of radius 30 is kept at least 4 bricks to its radius
-    assert_eq!(sphere(1).grain, 6);
+fn a_form_that_fits_is_built_at_single_microbricks() {
+    // (each was built in larger bricks under the brick budget of 2,500 the editor started forms with)
+    let ball = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 30.0, fill: true, ..Spec::default() };
+    let shell = Spec { thick: 4.0, fill: false, ..ball.clone() };
+    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 16.0, tube: true, ..Spec::default() };
+    for spec in [ball, shell, ring] {
+        let built = build(&spec).unwrap();
+        assert_eq!(built.grain, 1, "{:?}", spec.form);
+    }
 }
 
 #[test]
-fn automatic_grain_never_exceeds_the_thinnest_part() {
+fn a_form_too_large_steps_up_to_the_finest_size_that_fits() {
+    let ball = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 30.0, fill: true, ..Spec::default() };
+    // allowed some 27,000 cells, a third of what single microbricks need: a size between those and the coarsest
+    let held = build(&Spec { most_cells: 30 * 30 * 30, ..ball.clone() }).unwrap();
+    assert!(held.grain > 1 && held.grain < 6, "brick size {}", held.grain);
+    assert!(held.bricks.iter().all(|b| b.min.iter().chain(&b.ext).all(|v| v % held.grain == 0)));
+    // the finest that fits: one size finer is refused
+    let finer = GRAINS[GRAINS.iter().position(|g| *g == held.grain).unwrap() - 1];
+    assert!(build_at(&Spec { most_cells: 30 * 30 * 30, ..ball.clone() }, finer, false, Threads::ONE).is_err(), "{finer} fits too");
+    // held to its coarsest size, a solid sphere of radius 30 being at least 4 bricks to its radius (see `coarsest_grain`)
+    assert_eq!(at_coarsest(&ball).grain, 6);
+    // and refused at every size, the coarsest's refusal is told
+    let coarsest = match try_build(&Spec { most_cells: 1, ..ball.clone() }, false, Threads::ONE) {
+        Err(BuildError::TooLarge { cells, .. }) => cells,
+        other => panic!("not refused: {:?}", other.map(|b| b.grain)),
+    };
+    let refused = build(&Spec { most_cells: coarsest - 1, ..ball.clone() }).unwrap_err();
+    assert!(refused.contains("too large") && refused.contains("allow more cells"), "{refused}");
+}
+
+#[test]
+fn the_largest_brick_size_is_held_to_the_thinnest_part() {
     // a shell 4 thick: its wall is to be at least two bricks thick
-    let shell = Spec {
-        form: Form::Sphere,
-        points: vec![at(0.0, 0.0, 0.0)],
-        radius: 30.0,
-        thick: 4.0,
-        fill: false,
-        grain: 0,
-        budget: 10,
-        ..Spec::default()
-    };
-    let built = build(&shell).unwrap();
+    let shell = Spec { form: Form::Sphere, points: vec![at(0.0, 0.0, 0.0)], radius: 30.0, thick: 4.0, fill: false, ..Spec::default() };
+    let built = at_coarsest(&shell);
     assert_eq!(built.grain, 2);
-    assert!(
-        built.error / built.solid < 0.2,
-        "error {} of {}",
-        built.error,
-        built.solid
-    );
-    assert_eq!(
-        build(&Spec {
-            thick: 2.0,
-            ..shell.clone()
-        })
-        .unwrap()
-        .grain,
-        1
-    );
+    assert!(built.error / built.solid < 0.2, "error {} of {}", built.error, built.solid);
+    assert_eq!(at_coarsest(&Spec { thick: 2.0, ..shell.clone() }).grain, 1);
     // and it is still a shell: hollow in the middle
-    assert!(!built
-        .bricks
-        .iter()
-        .any(|b| (0..3).all(|i| b.min[i] <= 0 && 0 < b.min[i] + b.ext[i])));
-    // a band 1 thick stays at single microbricks however small the budget
-    let band = Spec {
-        form: Form::Arch(ArchType::Round),
-        points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)],
-        thick: 1.0,
-        depth: 6,
-        grain: 0,
-        budget: 1,
-        ..Spec::default()
-    };
-    assert_eq!(build(&band).unwrap().grain, 1);
+    assert!(!built.bricks.iter().any(|b| (0..3).all(|i| b.min[i] <= 0 && 0 < b.min[i] + b.ext[i])));
+    // a band 1 thick stays at single microbricks however few cells it is allowed
+    let band = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-20.0, 0.0, 0.0), at(20.0, 0.0, 0.0)], thick: 1.0, depth: 6, ..Spec::default() };
+    assert_eq!(at_coarsest(&band).grain, 1);
     // a band 6 thick could take bricks 3 across, but not at a depth of 4:
     // 4 is not a whole number of 3s, so it takes 2
-    let deep = |depth: i32| {
-        build(&Spec {
-            thick: 6.0,
-            depth,
-            ..band.clone()
-        })
-        .unwrap()
-    };
+    let deep = |depth: i32| at_coarsest(&Spec { thick: 6.0, depth, ..band.clone() });
     assert_eq!(deep(6).grain, 3);
     assert_eq!(deep(4).grain, 2);
-    assert!(
-        deep(4).bricks.iter().all(|b| b.ext[1] == 4),
-        "the depth is unchanged"
-    );
+    assert!(deep(4).bricks.iter().all(|b| b.ext[1] == 4), "the depth is unchanged");
     // a ring is a round solid, four bricks across at the least (see
     // `RING_BRICKS_ACROSS`), where a band or a tube along any other curve is two
-    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 16.0, tube: true, grain: 0, budget: 10, ..Spec::default() };
-    assert_eq!(build(&ring).unwrap().grain, 4);
-    assert_eq!(build(&Spec { thick: 12.0, ..ring.clone() }).unwrap().grain, 3);
-    assert_eq!(build(&Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], ..ring.clone() }).unwrap().grain, 8);
-}
-
-#[test]
-fn simplify_thins_flat_forms_and_leaves_volumes_alone() {
-    let count = |form: Form, points: Vec<DVec3>, simplify: f64| {
-        build(&Spec {
-            form,
-            points,
-            radius: 12.0,
-            thick: 3.0,
-            fill: true,
-            simplify,
-            ..Spec::default()
-        })
-        .unwrap()
-        .bricks
-        .len()
-    };
-    let feet = vec![at(-12.0, 0.0, 0.0), at(12.0, 0.0, 0.0)];
-    assert!(
-        count(Form::Arch(ArchType::Round), feet.clone(), 0.5)
-            < count(Form::Arch(ArchType::Round), feet, 0.0)
-    );
-    // a volume has no brick price: corner pieces are never worth one, and
-    // without them a surface is pitted
-    let centre = vec![at(0.0, 0.0, 0.0)];
-    assert_eq!(
-        count(Form::Sphere, centre.clone(), 0.5),
-        count(Form::Sphere, centre, 0.0)
-    );
+    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 60.0, thick: 16.0, tube: true, ..Spec::default() };
+    assert_eq!(at_coarsest(&ring).grain, 4);
+    assert_eq!(at_coarsest(&Spec { thick: 12.0, ..ring.clone() }).grain, 3);
+    assert_eq!(at_coarsest(&Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], ..ring.clone() }).grain, 8);
 }
 
 /// From a saved report: where one long ramp ends and the next begins a
@@ -665,7 +567,6 @@ fn a_step_between_two_ramps_is_bridged() {
         rise: Some(8.0),
         thick: 2.0,
         depth: 2,
-        simplify: 0.25,
         ..Spec::default()
     };
     let built = build(&spec).unwrap();
@@ -693,7 +594,6 @@ fn depth_does_not_change_a_flat_forms_outline() {
             rise: Some(8.0),
             thick: 2.0,
             depth,
-            simplify: 0.25,
             ..Spec::default()
         };
         let built = build(&spec).unwrap();
@@ -733,39 +633,36 @@ fn a_symmetric_arch_is_fitted_symmetrically() {
     for kind in crate::curves::ARCH_TYPES {
         for rise in (12..=40).map(|r| r as f64 / 2.0) {
             for (thick, depth) in [(2.0, 1), (8.0, 8)] {
-            for simplify in [0.0, 0.25] {
-                let spec = Spec {
-                    form: Form::Arch(kind),
-                    points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)],
-                    rise: Some(rise),
-                    thick,
-                    depth,
-                    simplify,
-                    ..Spec::default()
-                };
-                let built = build(&spec).unwrap();
-                // ramps must pair up exactly; cubes are merged in scan
-                // order, so for those it is the cells they cover that must
-                let ramps: HashSet<(u8, [i32; 3], [i32; 3])> = built
-                    .bricks
-                    .iter()
-                    .filter(|b| b.mask != 0xff)
-                    .map(|b| (b.mask, b.min, b.ext))
-                    .collect();
-                let mut cubes = HashSet::new();
-                for b in built.bricks.iter().filter(|b| b.mask == 0xff) {
-                    cubes.extend((0..b.ext[0]).flat_map(|x| {
-                        (0..b.ext[2]).map(move |z| (b.min[0] + x, b.min[2] + z))
-                    }));
-                }
-                let case = format!("feet {left} {right}, {kind:?} rise {rise} thick {thick} simplify {simplify}");
-                for &(mask, min, ext) in &ramps {
-                    let mirrored = (flip(mask), [twice - min[0] - ext[0], min[1], min[2]], ext);
-                    assert!(ramps.contains(&mirrored), "{case}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
-                }
-                for &(x, z) in &cubes {
-                    assert!(cubes.contains(&(twice - x - 1, z)), "{case}: cube cell ({x}, {z}) has no mirror image");
-                }
+            let spec = Spec {
+                form: Form::Arch(kind),
+                points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)],
+                rise: Some(rise),
+                thick,
+                depth,
+                ..Spec::default()
+            };
+            let built = build(&spec).unwrap();
+            // ramps must pair up exactly; cubes are merged in scan
+            // order, so for those it is the cells they cover that must
+            let ramps: HashSet<(u8, [i32; 3], [i32; 3])> = built
+                .bricks
+                .iter()
+                .filter(|b| b.mask != 0xff)
+                .map(|b| (b.mask, b.min, b.ext))
+                .collect();
+            let mut cubes = HashSet::new();
+            for b in built.bricks.iter().filter(|b| b.mask == 0xff) {
+                cubes.extend((0..b.ext[0]).flat_map(|x| {
+                    (0..b.ext[2]).map(move |z| (b.min[0] + x, b.min[2] + z))
+                }));
+            }
+            let case = format!("feet {left} {right}, {kind:?} rise {rise} thick {thick}");
+            for &(mask, min, ext) in &ramps {
+                let mirrored = (flip(mask), [twice - min[0] - ext[0], min[1], min[2]], ext);
+                assert!(ramps.contains(&mirrored), "{case}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
+            }
+            for &(x, z) in &cubes {
+                assert!(cubes.contains(&(twice - x - 1, z)), "{case}: cube cell ({x}, {z}) has no mirror image");
             }
             }
         }
@@ -883,7 +780,7 @@ fn a_round_tube_is_a_pipe_with_chamfered_edges() {
         let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), &built).unwrap();
         (built, survey.stepped / survey.area)
     };
-    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)], thick: 6.5, tube: true, simplify: 0.25, ..Spec::default() };
+    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)], thick: 6.5, tube: true, ..Spec::default() };
     let (pipe, pipe_steps) = stepped(&arch);
     let (_, band_steps) = stepped(&Spec { protrude: true, ..arch.clone() });
     assert!(pipe_steps < 0.06 && band_steps > 0.25, "pipe {pipe_steps}, bands {band_steps}");
@@ -917,8 +814,7 @@ fn a_round_tube_is_a_pipe_with_chamfered_edges() {
     // a torus is a pipe along a circle
     let torus = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 18.5, thick: 5.5, tube: true, ..Spec::default() };
     let (_, ring_steps) = stepped(&torus);
-    let (_, cell_steps) = stepped(&Spec { wedges: false, ..torus.clone() });
-    assert!(ring_steps < 0.06 && ring_steps < cell_steps / 2.0, "pipe {ring_steps}, cubes {cell_steps}");
+    assert!(ring_steps < 0.06, "pipe {ring_steps}");
 }
 
 #[test]
@@ -955,7 +851,7 @@ fn a_horseshoe_arch_has_two_feet_alike() {
     let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
     for (thick, tube) in [(7.0, false), (7.5, true), (3.0, false), (5.0, true)] {
         for rise in [20.0, 24.0, 27.0] {
-            let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, simplify: 0.25, ..Spec::default() };
+            let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, ..Spec::default() };
             let built = check(&spec);
             let sloped: HashSet<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().filter(|b| b.mask != CUBE).map(|b| (b.mask, b.min, b.ext)).collect();
             assert!(sloped.len() > 10);
@@ -1002,7 +898,7 @@ fn a_ring_turns_steadily_all_the_way_round() {
 
 #[test]
 fn a_circle_built_as_a_tube_stretches_and_fills() {
-    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, simplify: 0.25, ..Spec::default() };
+    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, ..Spec::default() };
     let size = |built: &Built, k: usize| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - built.bricks.iter().map(|b| b.min[k]).min().unwrap();
     let plain = check(&ring);
     assert_eq!([size(&plain, 0), size(&plain, 1), size(&plain, 2)], [34, 34, 6]);
@@ -1045,9 +941,7 @@ fn a_pyramid_is_built_exactly_from_a_handful_of_bricks() {
     let oblong = check(&Spec { stretch: DVec3::new(2.0, 1.0, 1.0), flip: [false, false, true], ..spec.clone() });
     let size = |k: usize| oblong.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - oblong.bricks.iter().map(|b| b.min[k]).min().unwrap();
     assert_eq!([size(0), size(1), size(2)], [35, 17, 8]);
-    // with cubes alone it is still a pyramid, in steps
-    let steps = check(&Spec { wedges: false, ..spec.clone() });
-    assert!(steps.bricks.iter().all(|b| b.mask == CUBE) && steps.bricks.len() >= 6);
+
     // Not filled, it is a tent: the same outside, a valley up each
     // inside ridge, and still exactly the form it is measured against.
     let tent = check(&Spec { radius: 12.5, rise: Some(12.0), thick: 4.0, fill: false, ..spec.clone() });
@@ -1067,7 +961,7 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
         let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), &built).unwrap();
         (built, survey.stepped / survey.area)
     };
-    let bell = Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 29.0), at(17.0, 0.0, 9.0), at(24.0, 0.0, 16.0)], thick: 3.5, fill: false, simplify: 0.25, ..Spec::default() };
+    let bell = Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 29.0), at(17.0, 0.0, 9.0), at(24.0, 0.0, 16.0)], thick: 3.5, fill: false, ..Spec::default() };
     let (built, steps) = stepped(&bell);
     // (0.118 while the lip's crest and the groove inside it were whole cubes)
     assert!(steps < 0.08, "the bell is {steps} steps");
@@ -1089,18 +983,19 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
     let (_, solid) = stepped(&Spec { fill: true, ..bell.clone() });
     let (_, dome) = stepped(&Spec { points: vec![at(0.0, 0.0, 14.0), at(9.0, 0.0, 11.0), at(14.0, 0.0, 0.0)], fill: true, ..bell.clone() });
     assert!(solid < 0.1 && dome < 0.06, "solid {solid}, dome {dome}");
-    // cubes alone are still the staircase, and an axis between the two grids is still fitted cell by cell
-    let (_, cubes) = stepped(&Spec { wedges: false, ..bell.clone() });
-    assert!(cubes > 0.4, "cubes {cubes}");
+    // an axis between the two grids is still fitted cell by cell
     check(&Spec { points: vec![DVec3::new(0.5, 0.0, 14.5), DVec3::new(9.5, 0.0, 11.5), DVec3::new(14.5, 0.0, 0.5)], fill: true, ..bell.clone() });
     // Shells with creases: a bowl with a lip turned outwards, and a
     // vase with a neck and a flared mouth. The crest of each lip, where
     // the outer face and the hollow's wall end on one circle, was a ring
     // of whole cubes until the two shared an outline there (9.5% and
-    // 6.0% stepped).
+    // 6.0% stepped). The vase's bound was 5% while a brick had a price of a
+    // quarter of a cell; at the closest fit a few steps that fit closer
+    // than a slope are kept, and it is 5.3%, still clear of the crest of
+    // cubes.
     let (_, bowl) = stepped(&Spec { points: vec![at(0.0, 0.0, 4.0), at(14.0, 0.0, 6.0), at(22.0, 0.0, 14.0), at(21.0, 0.0, 22.0), at(26.0, 0.0, 25.0)], thick: 3.0, ..bell.clone() });
     let (_, vase) = stepped(&Spec { points: vec![at(0.0, 0.0, 3.0), at(9.0, 0.0, 3.0), at(17.0, 0.0, 18.0), at(8.0, 0.0, 30.0), at(6.0, 0.0, 35.0), at(13.0, 0.0, 42.0)], thick: 3.0, ..bell });
-    assert!(bowl < 0.085 && vase < 0.05, "bowl {bowl}, vase {vase}");
+    assert!(bowl < 0.085 && vase < 0.056, "bowl {bowl}, vase {vase}");
 }
 
 /// A spline through points at different heights that also wander from
@@ -1364,7 +1259,7 @@ fn forms_built_on_threads() -> Vec<(&'static str, Spec)> {
     vec![
         // measured layer by layer
         ("solid sphere", ball.clone()),
-        ("ellipsoid, brick size chosen for it", Spec { stretch: DVec3::new(1.0, 0.7, 1.3), grain: 0, budget: 300, ..ball.clone() }),
+        ("ellipsoid, brick size chosen for it", Spec { stretch: DVec3::new(1.0, 0.7, 1.3), ..ball.clone() }),
         // fitted cell by cell, a row of blocks at a time
         ("thin hollow sphere", Spec { fill: false, thick: 2.0, ..ball.clone() }),
         // circles fitted together
@@ -1376,7 +1271,7 @@ fn forms_built_on_threads() -> Vec<(&'static str, Spec)> {
         ("tube along a curve in no plane", Spec { form: Form::Spline, points: climbing.clone(), thick: 5.0, tube: true, ..Spec::default() }),
         ("band along a curve in no plane", Spec { form: Form::Spline, points: climbing, thick: 4.0, depth: 3, ..Spec::default() }),
         ("band along a spline", band.clone()),
-        ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-30.0, 0.0, 0.0), at(30.0, 0.0, 0.0)], thick: 3.0, depth: 4, simplify: 0.25, ..Spec::default() }),
+        ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-30.0, 0.0, 0.0), at(30.0, 0.0, 0.0)], thick: 3.0, depth: 4, ..Spec::default() }),
         ("pyramid", Spec { form: Form::Pyramid, points: vec![at(0.0, 0.0, 0.0)], radius: 12.0, fill: true, ..Spec::default() }),
         // stones fitted together, then laid in order
         ("stepping stones on a band", Spec { stones: Some(Stones { size: 7.0, gap: 0.5, uneven: 0.6, seed: 3 }), ..band.clone() }),

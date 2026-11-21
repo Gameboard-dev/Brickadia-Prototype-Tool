@@ -472,7 +472,7 @@ fn a_column_has_no_protrusions_at_any_width() {
                 panic!("{order:?} {d} across, standing alone: {wrong}");
             }
             for depth in [d, d + 5, d + 7] {
-                let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-29.5, 0.5, 40.5), DVec3::new(30.5, 0.5, 40.5)], rise: Some(25.0), thick: d as f64, depth, grain: 1, legs: Some(Legs { ground: 0.0, column: Some(order), ..Legs::default() }), ..Spec::default() };
+                let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![DVec3::new(-29.5, 0.5, 40.5), DVec3::new(30.5, 0.5, 40.5)], rise: Some(25.0), thick: d as f64, depth, legs: Some(Legs { ground: 0.0, column: Some(order), ..Legs::default() }), ..Spec::default() };
                 let built = build(&arch).unwrap();
                 // the left column: under the springing, left of the middle
                 let column: HashSet<[i32; 3]> = middles(&built.bricks).into_iter().filter(|c| c[2] < 40 && c[0] < 0).collect();

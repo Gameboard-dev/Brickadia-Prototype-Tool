@@ -22,7 +22,7 @@ use std::time::Instant;
 
 /// An oak `scale` times its usual size, as the editor starts one.
 fn oak(scale: f64) -> Spec {
-    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 62.0 * scale, rise: Some(110.0 * scale), tree: Tree { seed: 1, ..Tree::of(Kind::Oak) }, simplify: 0.25, grain: 0, budget: 2500, ..Spec::default() }
+    Spec { form: Form::Tree, points: vec![DVec3::new(0.5, 0.5, 0.0)], radius: 62.0 * scale, rise: Some(110.0 * scale), tree: Tree { seed: 1, ..Tree::of(Kind::Oak) }, ..Spec::default() }
 }
 
 fn least<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
@@ -53,7 +53,7 @@ fn join(ball: f64, runs: usize) {
     let built: Built = build_with(&tree, true, Threads::available()).unwrap();
     let (lo, hi) = brickloft_core::shapes::bounds(&built.bricks).unwrap();
     let crown = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 3 * (hi[2] - lo[2]) / 4];
-    let sphere = Spec { form: Form::Sphere, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: ball, fill: true, blend: Some(2.0), simplify: 0.25, grain: 0, budget: 2500, ..Spec::default() };
+    let sphere = Spec { form: Form::Sphere, points: vec![DVec3::new(0.5, 0.5, 0.5)], radius: ball, fill: true, blend: Some(2.0), ..Spec::default() };
     let round: Built = build_with(&sphere, true, Threads::available()).unwrap();
     println!("oak 3x: {} bricks; sphere {ball}: {} bricks (grains {} and {})", built.bricks.len(), round.bricks.len(), built.grain, round.grain);
     let members = [Member { spec: &tree, built: &built, place: [0; 3], grid: 0 }, Member { spec: &sphere, built: &round, place: crown.map(|v| 2 * v), grid: 0 }];

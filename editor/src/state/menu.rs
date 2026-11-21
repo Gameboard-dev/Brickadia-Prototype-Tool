@@ -176,15 +176,6 @@ pub fn half_height(form: Menu, spec: &Spec) -> f64 {
     if form == Menu::Furniture { (2.0 * spec.radius * spec.stretch.z).round() / 2.0 } else { spec.radius }
 }
 
-/// The spec the editor starts every form from: the core's own defaults,
-/// which are the closest fit regardless of brick count, made to balance
-/// fit against brick count. A brick must bring the fit a quarter of a
-/// microbrick closer to be used, and the brick size is chosen to keep
-/// within a budget.
-pub(super) fn editor_spec() -> Spec {
-    Spec { simplify: 0.25, grain: 0, budget: 2500, ..Spec::default() }
-}
-
 /// Give a form of the menu's `form` the sizes the editor starts one of
 /// its kind at, but those `given` says the caller has chosen (by the name
 /// a setting has in a saved form's text).

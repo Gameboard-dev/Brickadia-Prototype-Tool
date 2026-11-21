@@ -467,7 +467,7 @@ fn pot(ui: &mut Ui, state: &mut State, largest: f64) {
         told(ui.label(why), help("pot_width"));
     }
     // (what is built: each setting left to the seed as the seed picks it, shown beside Random)
-    let built = s.tree.pot.picked(kind, s.tree.seed, s.wedges);
+    let built = s.tree.pot.picked(kind, s.tree.seed);
     let p = &mut s.tree.pot;
     // A drop-down of `names`, the first the seed's pick, setting `value`
     // to its place. Random shows what the seed picked beside it ("Random:

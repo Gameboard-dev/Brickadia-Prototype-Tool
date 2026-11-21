@@ -60,14 +60,12 @@ impl Pot {
 
     /// What a plant of `kind` in this pot is built with from `seed`: each
     /// setting left to the seed (0, which the panel lists as Random) as
-    /// the seed picks it, and the rest as they are. A diamond lattice is
-    /// laid in sloped bricks, and is square with them off (`wedges`), as
-    /// `furniture::trellis` builds it.
+    /// the seed picks it, and the rest as they are.
     ///
     /// The panel shows the pick beside Random, so a list says what was
     /// built and not only that the seed chose (the user's rule: a control
     /// shows what was built).
-    pub fn picked(self, kind: Kind, seed: u64, wedges: bool) -> Pot {
+    pub fn picked(self, kind: Kind, seed: u64) -> Pot {
         use crate::furniture::{seed_climber, seed_lattice, seed_plant, seed_pot, Set};
         let (p, more) = (self.clamped(), Set::of(seed).more);
         let piece = match kind {
@@ -80,7 +78,7 @@ impl Pot {
         Pot {
             shape: if p.shape == 0 && kind == Kind::Potted { seed_pot(more) } else { p.shape },
             plant: if p.plant == 0 && kind != Kind::Trellis { plant() } else { p.plant },
-            lattice: if kind == Kind::Trellis && lattice == 2 && !wedges { 1 } else if kind == Kind::Trellis { lattice } else { p.lattice },
+            lattice: if kind == Kind::Trellis { lattice } else { p.lattice },
             climber: if p.climber == 0 && kind == Kind::Trellis { seed_climber(more) } else { p.climber },
             ..p
         }

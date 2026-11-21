@@ -12,7 +12,7 @@ who knows what a brick and a grid are.
 - [6. What is being minimised](#6-what-is-being-minimised)
 - [7. The fitters](#7-the-fitters)
 - [8. Changing a form: mirror, turning, grids](#8-changing-a-form-mirror-turning-grids)
-- [9. Fit against brick count](#9-fit-against-brick-count)
+- [9. Closest fit](#9-closest-fit)
 - [10. Measuring the result](#10-measuring-the-result)
 - [11. Symmetry](#11-symmetry)
 - [12. Limits](#12-limits)
@@ -987,24 +987,24 @@ polygon. Going from candidate $`i`$ to a later candidate $`j`$ in one side
 costs
 
 ```math
-\text{cost}(i \to j) = \underbrace{e(i, j)}_{\text{area between the side and the true outline}} + \underbrace{\lambda}_{\text{price of a corner}}
+\text{cost}(i \to j) = \underbrace{e(i, j)}_{\text{area between the side and the true outline}} + \underbrace{\lambda}_{\text{cost of a corner}}
 ```
 
 The first term, $`e(i, j)`$, is the disagreement the side brings. In the
 program it is how much the side's triangle gets wrong, less what the
-one-cell pieces it replaces got wrong. The second term, $`\lambda`$, is a fixed price
-for each corner of the polygon. The search finds the chain of sides with the
-least total cost. $`\lambda`$ is 0.1 of a cell plus the **Simplify**
-setting. Even at Simplify 0 the price favours slopes, because a step is two
-corners where a slope is one, so a slope wins whenever it fits as well as
-the step. The
-base price is kept small because a tenth of a cell is about the least
-disagreement that can be seen at all.
+one-cell pieces it replaces got wrong. The second term, $`\lambda`$, is a
+fixed cost for each corner of the polygon. The search finds the chain of sides with the
+least total cost. $`\lambda`$ is 0.1 of a cell (`CORNER`). It favours
+slopes, because a step is two corners where a slope is one, so a slope
+wins whenever it fits as well as the step. It is kept small because a
+tenth of a cell is about the least disagreement that can be seen at all,
+and it is the only cost besides disagreement: there is no price on a
+brick (section 9).
 
 For example, take a stretch where the true outline climbs 1 cell over 3
 cells across, and suppose the one-cell fit there is a level tread 2 cells
 long followed by a 45° chamfer. That is two sides, and pays the corner
-price twice. One side from start to end is a single triangle 3 by 1, and
+cost twice. One side from start to end is a single triangle 3 by 1, and
 pays it once. If the triangle gets the area about as right as the two
 sides did, it costs $`\lambda`$ less, so it is chosen.
 
@@ -1768,12 +1768,11 @@ A tile could once be set larger than one cell, and wider than it was deep.
 That drew the same pattern coarser or stretched and did nothing else a
 player wanted, so a tile is now always one cell.
 
-A form with a tile pattern is also built at the finest brick
-size whatever the brick budget (section 9). The budget keeps a solid form
-from being more bricks than it needs, and a pattern needs every one of its
-bricks. A rug 240 cells by 160 is some twenty thousand bricks, and kept
-within a budget of 2,500 it was built three times coarser. A larger brick
-size can still be chosen by name.
+A pattern needs every one of its bricks: a rug 240 cells by 160 is some
+twenty thousand bricks. When a brick budget still chose the brick size,
+a pattern was exempt from it, because kept within a budget of 2,500 that
+rug was built three times coarser. Every form is now built at the finest
+size that fits (section 9), so a pattern needs no rule of its own.
 
 The medallions and the rug are their own mirror images, and their tiles
 are set out from the middle of the floor. Set out on the
@@ -2344,8 +2343,8 @@ triangles.
 
 A tile pattern is tiles pushed straight through a form, so it can be laid
 wherever the form is whole bricks from one face to the other. Two passes
-over the finished bricks use that, after the form has been fitted at
-brick size 1 (`pattern_flat_faces` and `pattern_side_faces` in
+over the finished bricks use that, after the form has been fitted, and
+only at brick size 1 (`pattern_flat_faces` and `pattern_side_faces` in
 [core/src/spec.rs](../core/src/spec.rs)).
 
 The first is for a form that is not flat all over, such as a disc with a
@@ -4533,14 +4532,14 @@ what it means for a sphere. A spray of side shoots two cells thick has
 most of its volume within half a cell of its surface, where no brick can
 follow it exactly.
 
-A tree is always fitted at brick size 1 when the brick size is automatic,
-whatever the budget, as a tile pattern is (section 9). At a coarser size
-the shoots and leaflets are thinner than a brick and vanish, and what is
-left is a trunk in a cloud.
+A tree is fitted at brick size 1, as every form is (section 9). At a
+coarser size the shoots and leaflets are thinner than a brick and
+vanish, and what is left is a trunk in a cloud.
 
 A plant too large to be fitted at brick size 1 is over the limit on the
 number of cells a build may span. It is then fitted at the finest brick
-size that is within the limit (`build_upright` in `spec.rs`). Refused
+size that is within the limit, up to 8 (`Sizing::FinestAllowed` in
+`spec/form.rs`). Refused
 instead, the plant stopped growing: past some height the slider moved
 and the last plant that could be built stood there unchanged. A plant
 that large has parts thick enough to come through at the coarser size.
@@ -4889,10 +4888,13 @@ The desktop was running other builds when these were taken, so the
 figures for sixteen threads are higher than an idle machine gives, by
 an amount that differs from row to row.
 
-A maze is built at brick size 1 whatever the brick budget, as a pattern
-and a plant are. Its walls are a few cells thick and its corridors are
-sized to be walked, so at a coarser size it would be a different maze.
-Fewer bricks come from fewer rings.
+A maze is built at brick size 1, and a maze too large in cells is
+refused, not stepped up to larger bricks as other forms are (section 9).
+Its walls are a few cells thick and its corridors are sized to be
+walked, so at a coarser size it would be a different maze. Fewer bricks
+come from fewer rings. The one exception is a hedge maze refused as more
+hedge than may be built, which is built at the finest larger size that
+is not, since a hedge has no exact thickness to lose.
 
 #### Where it falls short
 
@@ -5055,8 +5057,8 @@ would be 400,000 openings. A bookcase of more than 12,000 openings, or
 with room for more than 60,000 books, is refused before anything is laid,
 and the message names what to change. The largest bookcase the dots can
 drag out, 800 wide and 800 tall, is 25,819 bricks and is laid in
-about 2 ms. **Brick size** and the brick budget do not apply to
-furniture. Its boards are whole microbricks thick, and on a coarser grid a
+about 2 ms. Furniture is always built at brick size 1 (section 9). Its
+boards are whole microbricks thick, and on a coarser grid a
 board 2 thick would become 3 thick or vanish.
 
 #### The other kinds, and what they share
@@ -5511,12 +5513,14 @@ The wall is now counted in steps to any of the 26 cells round a cell. It
 is never thinner than was asked and is up to 1.7 times as thick along a
 diagonal. Its inner face is stepped, and nobody sees it from outside.
 
-**Simplify** prices a brick in microbricks of disagreement with the
-mesh, as it prices a brick of a flat outline in area. At 0 a stretched
-piece is laid only where it disagrees with the mesh no more than the
-unit pieces it replaces. Above 0 it may disagree more, by the price for
-each brick it saves. The price buys bricks at the cost of both closeness
-and smoothness, and most of what it can buy is bought by 0.25:
+A stretched piece is laid only where it disagrees with the mesh no more
+than the unit pieces it replaces (`guided` in
+[core/src/mesh/guided.rs](../core/src/mesh/guided.rs)). Until 2026-11-21
+**Simplify** could loosen that. It priced a brick in microbricks of
+disagreement with the mesh, as it priced a brick of a flat outline in
+area, and above 0 a stretched piece could disagree more, by the price
+for each brick it saved. It bought bricks at the cost of both closeness
+and smoothness, and most of what it could buy was bought by 0.25:
 
 | Mesh | Simplify | Bricks | Discrepancy | Worst gap | Steps per surface cell |
 |---|---|---|---|---|---|
@@ -5529,15 +5533,17 @@ and smoothness, and most of what it can buy is bought by 0.25:
 | | 0.5 | 3,083 | 3.85% | 2.21 | 0.111 |
 | | 1 | 3,129 | 4.31% | 2.51 | 0.119 |
 
-A quarter of a microbrick takes a third off the brick count and nearly
-doubles the discrepancy. Past a half the count stops falling, because
-larger pieces laid loosely block the pieces beside them. An Imported
-form therefore starts with Simplify at 0, where the editor's other forms
-start at 0.25.
+A quarter of a microbrick took a third off the brick count and nearly
+doubled the discrepancy. Past a half the count stopped falling, because
+larger pieces laid loosely blocked the pieces beside them. An Imported
+form started with Simplify at 0, where the editor's other forms started
+at 0.25. Every fit is now the one at 0, the first row of each mesh, and
+the price went with the rest when the user put closeness first
+(section 9).
 
-**Brick size** works as it does for every form: the mesh is stood at its
-size divided by the brick size, fitted there, and the bricks are scaled
-back up.
+The brick size works as it does for every form (section 9): the mesh is
+stood at its size divided by the brick size, fitted there, and the
+bricks are scaled back up.
 
 #### A mesh's colours
 
@@ -5800,10 +5806,11 @@ colour. Nothing about the shape changes:
 | Car | 4,891 | 4,551 |
 | Barrel | 4,490 | 3,944 |
 
-**A price on bricks.** Simplify at 0.25 takes the cottage without
+**A price on bricks.** Simplify at 0.25 took the cottage without
 colours from 4,964 bricks to 2,721, at 4.06% discrepancy in place of
-2.31% and 0.172 of step in place of 0.160. It is the largest lever on
-the brick count there is, and it spends closeness.
+2.31% and 0.172 of step in place of 0.160. It was the largest lever on
+the brick count there was, and it spent closeness, which is why it was
+later removed (section 9).
 
 Finding the near-flat regions of the mesh and giving each one plane
 was then built as a fitter of its own, described next. Laying a curved
@@ -5890,8 +5897,9 @@ drawn as a network draws one (`made::rough_house`). That is the house of
 the table above as one skin on a grid 96 steps long, with the distance
 at every point of the grid put out by up to a tenth of a step (Rough) or
 a quarter (Rougher), so that every triangle of its roof faces a slightly
-different way. Each row was built at 0 Simplify with no colours, and is
-timed on one thread with the processor busy with other work:
+different way. Each row was built at the closest fit (Simplify at 0,
+when there was a Simplify) with no colours, and is timed on one thread
+with the processor busy with other work:
 
 | Mesh | Size | Fitter | Bricks | Discrepancy | Mean gap | Steps per surface cell | Unit sloped | ms |
 |---|---|---|---|---|---|---|---|---|
@@ -7189,63 +7197,96 @@ rougher inside than the form that made it is outside.
 A joined form is not pushed clear when a form it sits in is reshaped, and
 moving it without Ctrl sets it clear again.
 
-## 9. Fit against brick count
+## 9. Closest fit
 
-### Simplify
+Every form is fitted as closely as its bricks can follow it, whatever
+that costs in bricks. The editor once let a player trade closeness for a
+lower count: **Simplify** put a price on each brick, and a **Brick
+budget** chose larger bricks for a large form. The user removed both on
+2026-11-21: "Do not sacrifice geometric fidelity for sake of lower brick
+count. It's unnecessary. Brickadia and our own renderer already implement
+optimizations to make it so." The reasoning is kept beside the code, in
+a comment in [core/src/spec.rs](../core/src/spec.rs) that begins "Every
+form is fitted as closely as its bricks can follow it".
 
-**Simplify** applies to outlines (7.2). It is added to the corner price
-$`\lambda`$, measured in cells of area. Several short sides then give way to
-one long side wherever that costs less disagreement than the corners it
-saves. The price is judged in the outline alone and not multiplied by the
-form's depth, so making a form deeper never changes how its outline is
-fitted.
+### No price on a brick
 
-Volumes have no such price. One was tried and removed. A tetrahedron or cut
-cube corrects at most a sixth of a cell, so any price large enough to
+Each fitter takes the closest fit it can find. An outline (7.2), and each
+section of a form spun about an axis (7.6), is fitted with the corner
+cost $`\lambda`$ alone, a tenth of a cell of area (`CORNER` in
+[core/src/fit_planar.rs](../core/src/fit_planar.rs)). That is not a price
+on bricks. A step is two corners where a slope is one, so $`\lambda`$
+only decides between a slope and a step that fit about as well: the step
+wins when it is closer by more than a tenth of a cell. A mesh (7.13) lays
+a stretched piece only where it stands no further from the mesh than the
+unit pieces it replaces.
+
+Simplify was added to $`\lambda`$, in cells of area, so that several
+short sides gave way to one long side wherever that cost less
+disagreement than the corners it saved. Most forms started with it at
+0.25. On a mesh it priced a brick in microbricks of disagreement, and at
+0.25 it took about a third off the brick count and nearly doubled the
+discrepancy (the table in 7.13).
+
+Volumes never had a price. One was tried and removed. A tetrahedron or
+cut cube corrects at most a sixth of a cell, so any price large enough to
 matter stripped every tetrahedron and cut cube and left a pit wherever
-three slopes meet. In the plane, a price swaps several short triangles for one long one and the
-outline stays continuous; on a surface made of one-cell bricks there is
-nothing longer to swap to.
+three slopes meet. In the plane, a price swapped several short triangles
+for one long one and the outline stayed continuous; on a surface made of
+one-cell bricks there is nothing longer to swap to.
 
 ### Brick size
 
-**Brick size** $`g`$ fits the form shrunk by $`g`$ and scales the bricks
-back up, so every brick is a multiple of $`g`$ cells (`build_at` in
-`spec.rs`). A sphere of radius 50 at brick size 2 is fitted as a sphere of
-radius 25, and every brick is then doubled. A surface takes about
-$`1/g^2`$ as many bricks, because each brick covers $`g \times g`$ times as
-much of it, and it is followed $`g`$ times as coarsely.
+A form fitted at brick size $`g`$ is shrunk by $`g`$, fitted, and its
+bricks scaled back up, so every brick is a multiple of $`g`$ cells
+(`build_at` in `spec.rs`). A sphere of radius 50 at brick size 2 is
+fitted as a sphere of radius 25, and every brick is then doubled. A
+surface takes about $`1/g^2`$ as many bricks, because each brick covers
+$`g \times g`$ times as much of it, and it is followed $`g`$ times as
+coarsely.
 
 <img src="images/brick-size.png" width="700" alt="The same sphere at brick size 1, on the left, and at brick size 4, on the right, where it has a few large facets">
 
 A sphere of radius 28 at brick size 1 and at brick size 4.
 
-**Automatic** tries sizes 8, 6, 4, 3, 2 and 1 in that order and keeps the
-finest that is within the brick budget. It keeps a wall or a band at least
-two bricks thick, a solid sphere at least four bricks to its radius, and a
-ring (a circle built as a round tube) at least four bricks across its
-thickness (`RING_BRICKS_ACROSS` in `spec.rs`). The ring was the torus, a
-form of its own held to four, until it was found to be a circle built as a
-tube, which as a curve was held to two. The torus's rule was kept: a ring of
-radius 120 and 16 thick is 929 bricks and 12.6% discrepancy at brick size 4,
-and 52 bricks and 33.3% at size 8, where it no longer reads as round. Past
-those limits the brick count would fall only because the form
-was no longer being built. The search goes from coarse to fine because a fit
-$`g`$ times coarser has about $`g^3`$ fewer cells to look at, so every size
-tried on the way costs less than the one finally kept.
+Every form is therefore fitted at brick size 1, the closest fit. A larger
+size is used only when size 1 is refused: at 1 the form would span more
+cells than **Most cells in one form** allows (32,000,000 to start), or
+need more memory than the computer gives. The form is then fitted at the
+finest of 2, 3, 4, 6 and 8 that is not refused (`finest_that_fits` in
+`spec.rs`), and the editor says so in a note, `size_set_because`. The
+sizes are tried from fine to coarse because the finest is nearly always
+the one kept. A size refused as too large is refused by `check_size`
+before its fitting begins, so each size passed over costs next to
+nothing. The budget's search went the other way, from coarse to fine,
+because a fit $`g`$ times coarser has about $`g^3`$ fewer cells to look
+at; it fitted every size it tried and kept one.
 
-A tile pattern and a plant are fitted at brick size 1 whatever the budget.
-Their detail is a cell or two across, and at a coarser size it is gone
-(7.9, 7.10). A larger brick can still be chosen by name. The one
-exception is a plant too large to be built at brick size 1 at all, which
-is fitted at the finest size that can be built (7.10).
+A form steps up no further than its coarsest allowed size
+(`Spec::coarsest_grain`). A wall or a band stays at least two bricks
+thick: on a shell 2 thick, bricks 2 across left a third of its volume
+wrong, because the wall then straddles the bricks and half fills each. A
+solid sphere keeps four bricks to its radius, and so does a ring (a
+circle built as a round tube) across its thickness (`RING_BRICKS_ACROSS`
+in `spec.rs`). The ring was the torus, a form of its own held to four,
+until it was found to be a circle built as a tube, which as a curve was
+held to two. The torus's rule was kept: a ring of radius 120 and 16
+thick is 929 bricks and 12.6% discrepancy at brick size 4, and 52 bricks
+and 33.3% at size 8, where it no longer reads as round. A flat form's
+depth stays a whole number of bricks, or coarser bricks would change how
+deep it is. Past these sizes the form would no longer be the one asked
+for, so a form too large even at its coarsest allowed size is refused.
 
-Which of these rules a form takes is one of its facts (`Form::facts` and
-`Sizing` in `spec.rs`): furniture is always built at size 1, a maze and an
-arch of hedge at 1 unless refused as too much hedge, a plant at the finest
-size not refused as too large, and every other form by the budget. The
-refusals are told apart by their variant of `BuildError`, not by the words
-of their message.
+Which rule a form takes is one of its facts (`Form::facts` and `Sizing`
+in `spec/form.rs`). Furniture, placed bricks and a pillar are always built at
+size 1, and so is glass, whose bars are one or two cells wide (7.14). A
+maze and an arch of hedge are built at 1 unless refused as too much hedge
+(7.11). A plant may step up as far as 8, with no coarsest size of its
+own: its shoots and leaflets are a cell or two across at any size, and a
+plant large enough to be refused at 1 has boughs thick enough to come
+through in larger bricks (7.10). Every other form takes the finest size
+that fits. The refusals are told apart by their variant of `BuildError`,
+not by the words of their message.
 
 ### Where a form fits cleanly
 

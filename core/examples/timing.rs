@@ -183,15 +183,9 @@ fn main() {
             },
         ),
     ];
-    // closest fit, then the editor's balance of fit against brick count
-    for (label, simplify, grain) in [
-        ("closest fit", 0.0, 1),
-        (
-            "balanced: simplify 0.25, automatic brick size, budget 2500",
-            0.25,
-            0,
-        ),
-    ] {
+    // as the editor builds them: single microbricks, unless too large for those
+    {
+        let label = "as built";
         println!(
             "
 {label}"
@@ -201,11 +195,7 @@ fn main() {
             "form", "time", "bricks", "size", "discrepancy"
         );
         for (name, spec) in &forms {
-            let spec = Spec {
-                simplify,
-                grain,
-                ..spec.clone()
-            };
+            let spec = spec.clone();
             let start = Instant::now();
             let built = build(&spec).expect(name);
             let ms = start.elapsed().as_secs_f64() * 1000.0;
