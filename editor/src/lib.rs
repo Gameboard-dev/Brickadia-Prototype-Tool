@@ -1172,11 +1172,7 @@ pub fn run_form(launch: launch::Launch) {
 fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
     let mut chosen = chosen;
     if chosen.kind == render::Kind::Vulkan {
-        let opened = match window.hidden_size() {
-            Some(size) => render::vulkan::Vulkan::hidden(size.width, size.height),
-            None => Err("the Vulkan renderer does not draw in a window yet".to_string()),
-        };
-        match opened {
+        match render::vulkan::Vulkan::on_window(window.window(), window.hidden_size()) {
             Ok(vulkan) => return (Box::new(vulkan), chosen),
             Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
         }

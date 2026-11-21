@@ -155,7 +155,7 @@ struct Batch {
 /// they are worked out on the window's thread when a tile is given to the
 /// card, 10 to 20 ms a tile, and a touch gives it several. Until they are
 /// worked out on another thread they are off, and every face is drawn.
-fn face_bits() -> bool {
+pub(crate) fn face_bits() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("BRICKLOFT_FACE_BITS").is_ok_and(|v| v == "1"))
 }

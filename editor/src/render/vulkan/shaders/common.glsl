@@ -10,6 +10,13 @@ layout(std430, set = 0, binding = 0) readonly buffer Bricks { Brick bricks[]; };
 
 #include "frame.glsl"
 
+// A look's faces and their corners, for look.mesh (see renderer.rs, `Looks`):
+// where a face's corners begin in `corners`, how many, the side of the unit
+// box it lies in (6 for none), and which way it looks.
+struct Face { uint firstCorner; uint count; uint side; uint pad; vec4 normal; };
+layout(std430, set = 1, binding = 1) readonly buffer Faces { Face faces[]; };
+layout(std430, set = 1, binding = 2) readonly buffer Corners { vec4 corners[]; };
+
 // A draw: its set's grid (the bricks' lattice to the world), the eye on
 // that lattice, the bricks it takes from the buffer, for look.mesh where
 // its look's faces are and how many bricks a workgroup takes, and for a

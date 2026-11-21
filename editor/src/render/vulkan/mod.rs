@@ -9,6 +9,7 @@ mod gpu;
 mod panel;
 mod renderer;
 mod store;
+mod swapchain;
 
 pub use renderer::Vulkan;
 

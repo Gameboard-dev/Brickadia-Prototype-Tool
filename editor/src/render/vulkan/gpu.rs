@@ -19,9 +19,9 @@ pub const DEPTH: vk::Format = vk::Format::D32_SFLOAT;
 pub struct Gpu {
     _entry: ash::Entry,
     pub instance: ash::Instance,
-    // (for the window's surface and swapchain, not written yet)
-    #[allow(dead_code)]
     pub physical: vk::PhysicalDevice,
+    /// a window's surface, which the swapchain shows on (see `swapchain`), and the calls for it
+    pub surface: Option<(ash::khr::surface::Instance, vk::SurfaceKHR)>,
     pub device: ash::Device,
     pub queue: vk::Queue,
     pub family: u32,
@@ -54,15 +54,40 @@ pub fn range(aspect: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
 impl Gpu {
     /// Open the card `vulkan::probe` would choose (the discrete one, if
     /// there is one), with Vulkan 1.3's dynamic rendering and
-    /// synchronization 2, and mesh shaders where it has them. With
-    /// `surface_extensions`, the instance can make a surface on a window.
-    pub fn new(surface_extensions: &[*const std::ffi::c_char]) -> Result<Gpu, String> {
+    /// synchronization 2, and mesh shaders where it has them. With a
+    /// `window` (its HWND and HINSTANCE), a surface on it as well, and the
+    /// card's queue must be able to show on it.
+    pub fn new(window: Option<(isize, isize)>) -> Result<Gpu, String> {
         unsafe {
             let entry = ash::Entry::load().map_err(|e| format!("no Vulkan loader on this computer ({e})"))?;
             let app = vk::ApplicationInfo::default().application_name(c"Brickloft").api_version(vk::API_VERSION_1_3);
-            let instance = entry.create_instance(&vk::InstanceCreateInfo::default().application_info(&app).enabled_extension_names(surface_extensions), None).map_err(|e| format!("Vulkan would not start ({e})"))?;
+            let surface_extensions = if window.is_some() { vec![ash::khr::surface::NAME.as_ptr(), ash::khr::win32_surface::NAME.as_ptr()] } else { Vec::new() };
+            let instance = entry.create_instance(&vk::InstanceCreateInfo::default().application_info(&app).enabled_extension_names(&surface_extensions), None).map_err(|e| format!("Vulkan would not start ({e})"))?;
+            // (the surface before the card is opened, which needs a queue that can show on it)
+            let surface = match window {
+                Some((hwnd, hinstance)) => {
+                    let made = ash::khr::win32_surface::Instance::new(&entry, &instance).create_win32_surface(&vk::Win32SurfaceCreateInfoKHR::default().hwnd(hwnd).hinstance(hinstance), None);
+                    match made {
+                        Ok(surface) => Some((ash::khr::surface::Instance::new(&entry, &instance), surface)),
+                        Err(e) => {
+                            instance.destroy_instance(None);
+                            return Err(format!("Vulkan could not draw on the window ({e})"));
+                        }
+                    }
+                }
+                None => None,
+            };
+            let fail = |why: String| {
+                if let Some((calls, surface)) = &surface {
+                    calls.destroy_surface(*surface, None);
+                }
+                instance.destroy_instance(None);
+                why
+            };
             let cards = instance.enumerate_physical_devices().map_err(|e| format!("Vulkan lists no cards ({e})"))?;
-            let physical = cards.into_iter().filter(|&p| instance.get_physical_device_properties(p).api_version >= vk::API_VERSION_1_3).max_by_key(|&p| (instance.get_physical_device_properties(p).device_type == vk::PhysicalDeviceType::DISCRETE_GPU) as u8).ok_or("no card offers Vulkan 1.3")?;
+            let Some(physical) = cards.into_iter().filter(|&p| instance.get_physical_device_properties(p).api_version >= vk::API_VERSION_1_3).max_by_key(|&p| (instance.get_physical_device_properties(p).device_type == vk::PhysicalDeviceType::DISCRETE_GPU) as u8) else {
+                return Err(fail("no card offers Vulkan 1.3".into()));
+            };
             let properties = instance.get_physical_device_properties(physical);
             let has_mesh_extension = instance.enumerate_device_extension_properties(physical).unwrap_or_default().iter().any(|e| e.extension_name_as_c_str() == Ok(ash::ext::mesh_shader::NAME));
             let mut mesh_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
@@ -72,7 +97,12 @@ impl Gpu {
             }
             // (mesh shaders off by BRICKLOFT_VULKAN_MESH=0, to try the vertex path on a card that has them)
             let has_mesh = has_mesh_extension && mesh_features.mesh_shader == vk::TRUE && std::env::var("BRICKLOFT_VULKAN_MESH").as_deref() != Ok("0");
-            let family = instance.get_physical_device_queue_family_properties(physical).iter().position(|f| f.queue_flags.contains(vk::QueueFlags::GRAPHICS)).ok_or("no queue that draws")? as u32;
+            // (a queue that draws, and shows on the window if there is one: one queue does both on every desktop card)
+            let shows = |n: usize| surface.as_ref().is_none_or(|(calls, surface)| calls.get_physical_device_surface_support(physical, n as u32, *surface).unwrap_or(false));
+            let Some(family) = instance.get_physical_device_queue_family_properties(physical).iter().enumerate().position(|(n, f)| f.queue_flags.contains(vk::QueueFlags::GRAPHICS) && shows(n)) else {
+                return Err(fail(if surface.is_some() { "no queue that draws and shows on the window".into() } else { "no queue that draws".into() }));
+            };
+            let family = family as u32;
             let priorities = [1.0];
             let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&priorities)];
             let mut v13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true).synchronization2(true).maintenance4(true);
@@ -85,21 +115,18 @@ impl Gpu {
             if has_mesh {
                 extensions.push(ash::ext::mesh_shader::NAME.as_ptr());
             }
-            if surface_extensions.is_empty() {
+            if surface.is_none() {
                 extensions.remove(0);
             }
-            let device = instance.create_device(physical, &vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).push_next(&mut features), None).map_err(|e| format!("the card would not open ({e})"))?;
+            let device = match instance.create_device(physical, &vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).push_next(&mut features), None) {
+                Ok(device) => device,
+                Err(e) => return Err(fail(format!("the card would not open ({e})"))),
+            };
             let queue = device.get_device_queue(family, 0);
             let mesh = has_mesh.then(|| ash::ext::mesh_shader::Device::new(&instance, &device));
             let memory = instance.get_physical_device_memory_properties(physical);
-            Ok(Gpu { _entry: entry, instance, physical, device, queue, family, mesh, tick_ns: properties.limits.timestamp_period as f64, memory })
+            Ok(Gpu { _entry: entry, instance, physical, surface, device, queue, family, mesh, tick_ns: properties.limits.timestamp_period as f64, memory })
         }
-    }
-
-    // (for the window's surface, not written yet)
-    #[allow(dead_code)]
-    pub fn entry(&self) -> &ash::Entry {
-        &self._entry
     }
 
     /// A memory type of those `bits` allows with all of `want`.
@@ -138,8 +165,13 @@ impl Gpu {
     }
 
     pub fn image(&self, format: vk::Format, usage: vk::ImageUsageFlags, aspect: vk::ImageAspectFlags, width: u32, height: u32) -> Result<Image, String> {
+        self.image_sampled(format, usage, aspect, width, height, vk::SampleCountFlags::TYPE_1)
+    }
+
+    /// An image of `samples` samples a pixel (more than one: drawn in and resolved, see `renderer::Vulkan::samples`).
+    pub fn image_sampled(&self, format: vk::Format, usage: vk::ImageUsageFlags, aspect: vk::ImageAspectFlags, width: u32, height: u32, samples: vk::SampleCountFlags) -> Result<Image, String> {
         unsafe {
-            let image = self.device.create_image(&vk::ImageCreateInfo::default().image_type(vk::ImageType::TYPE_2D).format(format).extent(vk::Extent3D { width, height, depth: 1 }).mip_levels(1).array_layers(1).samples(vk::SampleCountFlags::TYPE_1).usage(usage), None).map_err(|e| format!("no image ({e})"))?;
+            let image = self.device.create_image(&vk::ImageCreateInfo::default().image_type(vk::ImageType::TYPE_2D).format(format).extent(vk::Extent3D { width, height, depth: 1 }).mip_levels(1).array_layers(1).samples(samples).usage(usage), None).map_err(|e| format!("no image ({e})"))?;
             let needs = self.device.get_image_memory_requirements(image);
             let kind = self.memory(needs.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL).ok_or("no memory for an image")?;
             let memory = self.device.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(needs.size).memory_type_index(kind), None).map_err(|e| format!("no memory for an image ({e})"))?;
@@ -168,6 +200,9 @@ impl Drop for Gpu {
         unsafe {
             let _ = self.device.device_wait_idle();
             self.device.destroy_device(None);
+            if let Some((calls, surface)) = &self.surface {
+                calls.destroy_surface(*surface, None);
+            }
             self.instance.destroy_instance(None);
         }
     }
@@ -184,14 +219,16 @@ pub struct Look<'a> {
     pub depth_write: bool,
     /// blended over what is there by its alpha (egui's colours are premultiplied)
     pub blend: Option<Blend>,
-    pub colour: vk::Format,
+    /// the colour image's format; none for a pass that draws depth alone (the shadow map)
+    pub colour: Option<vk::Format>,
     pub depth: Option<vk::Format>,
+    /// samples a pixel (1, or more in a window: see `renderer::Vulkan::samples`)
+    pub samples: vk::SampleCountFlags,
 }
 
 #[derive(Clone, Copy)]
 pub enum Blend {
-    /// src·α + dst·(1 − α), as three-d draws what is seen through (not drawn yet)
-    #[allow(dead_code)]
+    /// src·α + dst·(1 − α), as three-d draws what is seen through
     Alpha,
     /// src + dst·(1 − α), as egui_glow draws the panel
     Premultiplied,
@@ -209,7 +246,7 @@ pub fn pipeline(gpu: &Gpu, layout: vk::PipelineLayout, look: &Look) -> Result<vk
     let assembly = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
     let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
     let raster = vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(look.cull).front_face(vk::FrontFace::COUNTER_CLOCKWISE).line_width(1.0);
-    let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
+    let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(look.samples);
     let depth = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(look.depth_test).depth_write_enable(look.depth_write).depth_compare_op(vk::CompareOp::LESS_OR_EQUAL);
     let blend_attachments = [match look.blend {
         None => vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA),
@@ -226,10 +263,10 @@ pub fn pipeline(gpu: &Gpu, layout: vk::PipelineLayout, look: &Look) -> Result<vk
             .alpha_blend_op(vk::BlendOp::ADD)
             .color_write_mask(vk::ColorComponentFlags::RGBA),
     }];
-    let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend_attachments);
+    let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(if look.colour.is_some() { &blend_attachments } else { &[] });
     let dynamic_states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
-    let colour_formats = [look.colour];
+    let colour_formats: Vec<vk::Format> = look.colour.into_iter().collect();
     let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&colour_formats).depth_attachment_format(look.depth.unwrap_or(vk::Format::UNDEFINED));
     let mesh = look.shaders.iter().any(|(stage, _)| *stage == vk::ShaderStageFlags::MESH_EXT);
     let mut info = vk::GraphicsPipelineCreateInfo::default().stages(&stages).viewport_state(&viewport).rasterization_state(&raster).multisample_state(&multisample).depth_stencil_state(&depth).color_blend_state(&blend).dynamic_state(&dynamic).layout(layout).push_next(&mut rendering);

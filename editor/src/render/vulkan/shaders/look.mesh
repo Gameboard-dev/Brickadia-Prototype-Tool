@@ -19,10 +19,6 @@
 layout(local_size_x = 32) in;
 layout(triangles, max_vertices = 128, max_primitives = 96) out;
 
-// a face: where its corners begin in `corners`, how many, the side of the unit box it lies in (6 for none), and which way it looks
-struct Face { uint firstCorner; uint count; uint side; uint pad; vec4 normal; };
-layout(std430, set = 0, binding = 1) readonly buffer Faces { Face faces[]; };
-layout(std430, set = 0, binding = 2) readonly buffer Corners { vec4 corners[]; };
 
 layout(location = 0) out vec3 worldPos[];
 layout(location = 1) out vec2 faceUv[];
