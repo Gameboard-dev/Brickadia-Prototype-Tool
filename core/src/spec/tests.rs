@@ -968,8 +968,12 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
     for kind in [Kind::Ramp, Kind::Tet, Kind::Cut] {
         assert!(built.bricks.iter().any(|b| shape_info(b.mask).unwrap().kind == kind), "no {kind:?}");
     }
-    // the same all the way round: mirrored in x and in y, and with the two exchanged
-    let cells: HashSet<[i32; 3]> = built.bricks.iter().flat_map(|b| (0..b.ext[0]).flat_map(move |x| (0..b.ext[1]).flat_map(move |y| (0..b.ext[2]).map(move |z| [b.min[0] + x, b.min[1] + y, b.min[2] + z])))).collect();
+    // the same all the way round: mirrored in x and in y, and with the two
+    // exchanged. The cells the bricks fill, and not their boxes: a ramp
+    // joined from ramps that run on has open air in its box beyond its
+    // slope, and boxes are joined along x first (`fit_volume::join`), so the
+    // bricks are not the same with x and y exchanged, only what they fill.
+    let cells: HashSet<[i32; 3]> = crate::occupied::cells(&built.bricks, &[]).into_iter().map(|c| c.0).collect();
     assert!(cells.iter().all(|c| cells.contains(&[-c[0], c[1], c[2]]) && cells.contains(&[c[0], -c[1], c[2]]) && cells.contains(&[c[1], c[0], c[2]])), "the bell is not the same all round");
     // Built for a drag it is laid out, sloped rings and all, but not
     // measured; and the two ways it can be laid out are measured as one

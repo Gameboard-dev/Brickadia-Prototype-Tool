@@ -108,7 +108,7 @@ fn main() {
     for (n, brick) in built.bricks.iter().enumerate() {
         match paint.mode {
             Mode::Pattern => pieces.push((n, *brick, built.shades.get(n).and_then(|shade| paint.shade(*shade)).unwrap_or(plain))),
-            _ => pieces.extend(paint.cut_along(brick, cells_lo, cells_hi, paint.axis, false).into_iter().map(|(piece, colour)| (n, piece, colour.unwrap_or(brickloft_editor::paint::UNPAINTED)))),
+            _ => pieces.extend(paint.cut_along(brick, cells_lo, cells_hi, paint.axis, false, &built.seams_of(n)).into_iter().map(|(piece, colour)| (n, piece, colour.unwrap_or(brickloft_editor::paint::UNPAINTED)))),
         }
     }
     // A pond's water last and seen through, as the editor draws it (ice

@@ -124,31 +124,19 @@ impl Shape {
         }
     }
 
-    /// Whether its value is never more than the distance to its surface
-    /// from inside as well as from outside, which [`Model::cell_bits`]
-    /// asks of a part to settle a cell's samples from the cell's middle.
-    /// The round cone and the solid spun from one are exact distances, and
-    /// an ellipsoid's value (`Blob`, `Disc`) is under the distance both
-    /// ways (its points scaled by the radii move at most one over the
-    /// least radius as far). A palm's trunk is not: inside a length that
-    /// slopes from one size to the next its value was found 0.67 deep at a
-    /// point 0.65 from its surface.
-    pub(super) fn exact(&self) -> bool {
-        !matches!(self, Shape::Column { .. })
-    }
-
-    /// For a palm's trunk (`Column`), whether it has no point inside it
-    /// between `lo` and `hi`, found from its terms themselves and not from
-    /// its value as a distance: its value is at least `a.z - p.z`, `p.z -
-    /// b.z`, and `slack` times how far `p` is out along x or y from its
-    /// middle line less its size, which is at most `ra.max(rb)`. Its middle
-    /// is somewhere between `a` and `b`. False for any other shape.
-    pub(super) fn misses(&self, lo: DVec3, hi: DVec3) -> bool {
-        let Shape::Column { a, b, ra, rb, .. } = *self else { return false };
-        // (a little over, for the rounding where its middle line is found between `a` and `b`)
-        let out = |low: f64, high: f64, from: f64, to: f64| (from.min(to) - high).max(low - from.max(to));
-        hi.z < a.z || lo.z > b.z || out(lo.x, hi.x, a.x, b.x).max(out(lo.y, hi.y, a.y, b.y)) > ra.max(rb) + 1e-6
-    }
+    // Every shape's value is never more than the distance to its surface,
+    // from inside as well as from outside, which `Model::cell_bits` relies
+    // on to settle a cell's samples from the cell's middle. The round cone
+    // and the solid spun from one are exact distances; an ellipsoid's value
+    // (`Blob`, `Disc`) is under the distance both ways (its points scaled
+    // by the radii move at most one over the least radius as far); and a
+    // trunk's length (`Column`) rises no more than one for each one across,
+    // which its `slack` sees to (`a_trunks_value_rises_no_faster_than_the_distance`).
+    // Until runon43 a length that slopes from one size to the next rose
+    // faster, so a trunk was asked at every sample its box did not miss;
+    // asked from the middle as the rest are, the bricks are the same and
+    // the time too (an oak six times its size 5.0 s on one thread either
+    // way, a palm 300 tall 0.31 s), and the box test went.
 
     /// A box that holds it.
     pub(super) fn bounds(&self) -> (DVec3, DVec3) {
@@ -756,10 +744,9 @@ impl Model {
     /// - The parts that could hold a sample are found once for the cell,
     ///   not once a sample. A part whose value at the cell's middle is
     ///   over [`SAMPLE_REACH`] holds none of its samples, since a part's
-    ///   value is never more than the distance to it (see [`Shape::exact`]);
+    ///   value is never more than the distance to it (see [`Shape::distance`]);
     ///   one under minus that holds all of them. A cell is near some five
-    ///   parts, and one or two of them pass. (A palm's trunk is kept
-    ///   whatever its value there, and asked at every sample.)
+    ///   parts, and one or two of them pass.
     /// - A sample is inside as soon as one part holds it, where `nearest`
     ///   goes on to find the deepest, and the clear space round the tree
     ///   is not asked at all: it only lengthens a distance already over
@@ -812,8 +799,7 @@ impl Model {
                         seen[seen_n] = n;
                         seen_n += 1;
                         let shape = &self.parts[n as usize].shape;
-                        // (a palm's trunk is asked at every sample, unless its box misses them: see `Shape::exact`)
-                        let d = if shape.exact() { shape.distance(middle) } else if shape.misses(first, last) { f64::INFINITY } else { 0.0 };
+                        let d = shape.distance(middle);
                         if d < -SAMPLE_REACH {
                             every = true;
                             break 'buckets;

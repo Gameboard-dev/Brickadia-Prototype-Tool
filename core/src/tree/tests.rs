@@ -35,6 +35,42 @@ fn is_leaf(shade: u8) -> bool {
     matches!(shade, LEAF | LEAF_DARK | LEAF_LIGHT | TOP)
 }
 
+/// A trunk's length (`Shape::Column`) rises no more than one for each one
+/// across, any way: its value is then never more than the distance to its
+/// surface, from inside or out, which `Model::cell_bits` relies on to
+/// settle a cell's samples from its middle. Its `slack`
+/// is what keeps it so: before it took in how a palm's middle line leans
+/// as its size tapers, and how the slanting faces of a sloped length step
+/// by two (`tree::lay::slack_of`), the value was 0.67 deep at a point 0.65
+/// from a palm's surface. Pairs of points close together about every
+/// length of every kind, and of an oak six times its size, whose trunk
+/// slopes in at its foot.
+#[test]
+fn a_trunks_value_rises_no_faster_than_the_distance() {
+    let mut models: Vec<(String, Model)> = KINDS.iter().flat_map(|(kind, name)| (1..=3).map(move |seed| (format!("{name} seed {seed}"), model(*kind, seed)))).collect();
+    models.push(("oak six times".into(), Model::new(&Tree { seed: 2, ..Tree::of(Kind::Oak) }, DVec3::new(0.5, 0.5, 0.0), 660.0, 186.0)));
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move || {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut columns = 0;
+    for (name, tree) in &models {
+        for part in tree.parts.iter().filter(|part| matches!(part.shape, Shape::Column { .. })) {
+            columns += 1;
+            let (lo, hi) = part.shape.bounds();
+            let (lo, hi) = (lo - 2.0, hi + 2.0);
+            for _ in 0..2000 {
+                let p = lo + (hi - lo) * DVec3::new(next(), next(), next());
+                let q = p + DVec3::new(next() - 0.5, next() - 0.5, next() - 0.5) * 3.0;
+                let (a, b) = (part.shape.distance(p), part.shape.distance(q));
+                assert!((a - b).abs() <= p.distance(q) * (1.0 + 1e-9) + 1e-12, "{name}: {a} at {p}, {b} at {q}, {} apart: {:?}", p.distance(q), part.shape);
+            }
+        }
+    }
+    assert!(columns > 300, "only {columns} lengths of trunk");
+}
+
 /// `PLANTS[kind as usize]` is the kind's own row, so that `Kind::plant`
 /// may look a kind up by its number; each kind's word and salt is its
 /// own; and the kinds that grow along a line are the ones `Grow::Along` grows.

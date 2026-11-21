@@ -104,7 +104,8 @@ fn an_arch_and_a_circle_slope_only_on_their_own_faces() {
     for (name, built, faces) in [("greenhouse", &arch, [4.5, 1.0]), ("round window", &window, [0.0, f64::INFINITY])] {
         let mut sloped = 0;
         for (brick, &part) in built.bricks.iter().zip(&built.shades).filter(|(b, _)| b.mask != CUBE) {
-            for c in brick.cells() {
+            // (the cells its slope cuts: a ramp joined from ramps that run on is whole cells inside, and open air beyond its slope)
+            for c in crate::occupied::cells(std::slice::from_ref(brick), &[]).into_iter().filter(|c| c.2 != crate::occupied::Part::Whole).map(|c| c.0) {
                 let d = from_curve(&built.path, DVec2::new(c[0] as f64 + 0.5, c[2] as f64 + 0.5));
                 let face = faces[(part == PANE) as usize];
                 assert!((d - face).abs() <= 1.0, "{name}: a sloped {} cell at {c:?} is {d:.2} from the curve, off its face at {face}", if part == PANE { "glass" } else { "frame" });
@@ -667,25 +668,29 @@ fn a_box_without_glass_is_unchanged() {
 #[test]
 fn a_sphere_without_glass_is_unchanged() {
     // (radius, a dome, filled; bricks and digest)
+    // (All taken again on 2026-11-21, when ramps that run on came to be
+    // joined into one: each 2% to 12% fewer bricks, the radius 30 shell
+    // 1,053 to 933, and every shape the same,
+    // `a_sphere_without_glass_fills_the_room_it_did`.)
     let pinned = [
-        (5.0, false, false, 242, 0x9f120d96ab71de2d),
-        (5.0, true, false, 106, 0x2a627f7d5afbc0fe),
-        (5.0, false, true, 217, 0x7b1e01a0aaadaede),
-        (10.0, false, false, 722, 0x5fa55538dff1c6bb),
-        (10.0, true, false, 333, 0xc18dfecc91747d6e),
-        (10.0, false, true, 589, 0x8a0de8766be13f9d),
-        (20.0, false, false, 597, 0x9bbb94f8991f8b1e),
-        (20.0, true, false, 268, 0x3eff35f0bbb25cbb),
-        (20.0, false, true, 445, 0xc94fe6c2421de008),
-        (30.0, false, false, 1053, 0x550921fb3abc6126),
-        (30.0, true, false, 484, 0x53c7aaeb56fcd94a),
-        (30.0, false, true, 937, 0x92b7f20054ce9fc8),
-        (60.0, false, false, 4689, 0x3267d6d55d3a6bdf),
-        (60.0, true, false, 2248, 0xdc2fd1e02dfea438),
+        (5.0, false, false, 234, 0xa0f63bd30b84b8f2),
+        (5.0, true, false, 102, 0x852fba728971ae0f),
+        (5.0, false, true, 209, 0xb4aaf738dfd9d4f3),
+        (10.0, false, false, 694, 0xa8b2e869e1b736f2),
+        (10.0, true, false, 324, 0x5eab36f681fb53c2),
+        (10.0, false, true, 581, 0x6b1d2d22411374c0),
+        (20.0, false, false, 525, 0x45611780b4d8ea5b),
+        (20.0, true, false, 244, 0x131dbb09d46ca1eb),
+        (20.0, false, true, 429, 0x58f5de53e295ab00),
+        (30.0, false, false, 933, 0x60301c2ebe98446b),
+        (30.0, true, false, 460, 0x1e07b3b4766a02e6),
+        (30.0, false, true, 921, 0xf310de45cb2afa86),
+        (60.0, false, false, 4569, 0xb37290263a7f3db4),
+        (60.0, true, false, 2208, 0x891eaaeb68f99398),
         // (taken again on 2026-11-21, when bricks came to be as long as the
-        // game allows: the solid sphere is 1,609 bricks where it was 1,689,
+        // game allows: the solid sphere was 1,609 bricks where it was 1,689,
         // and its shape the same, `a_sphere_without_glass_fills_the_room_it_did`)
-        (60.0, false, true, 1609, 0xfbcc6f76a73ff663),
+        (60.0, false, true, 1585, 0x4e1bd629ec4a6746),
     ];
     let mut got = Vec::new();
     for radius in [5.0, 10.0, 20.0, 30.0, 60.0] {
@@ -743,21 +748,45 @@ fn plain_glass_is_unchanged() {
         ("dome", 2573, 0xaa971ef73fc6c56e),
         ("octagon dome", 2838, 0x18ca185d80e050d2),
         ("sphere", 3841, 0xff48bb98cc09e66b),
-        ("greenhouse", 525, 0x7152838a664f85ee),
+        // (the greenhouse and the arched window taken again on 2026-11-21,
+        // when ramps that run on came to be joined into one: 525 to 467 and
+        // 76 to 62 bricks, the shape the same, `plain_glass_fills_the_room_it_did`)
+        ("greenhouse", 467, 0x4ddf8c1193f35b79),
         ("room", 51, 0xc02b658d31f44663),
         ("window", 23, 0x7035bac94245e246),
         ("round window", 215, 0x5ad80393c73f269),
         ("glass cube", 18, 0x10fc79cb093247f),
         // (re-pinned on purpose, 2026-11-19: plain glass had thin sloped pieces of glass on top of an arched window's band, and they are frame now; see `no_glass_lies_outside_a_glazed_arch`)
-        ("arched window", 76, 0x3403c0c9f264d8d7),
+        ("arched window", 62, 0x22876e9dfb41c795),
     ];
     let mut got = Vec::new();
-    for (name, spec) in [("dome", dome(6)), ("octagon dome", dome(8)), ("sphere", ball(5)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose()), ("glass cube", glass_cube()), ("arched window", arched())] {
+    for (name, spec) in plain_glass_forms() {
         let built = glazed(spec);
         got.push((name, built.bricks.len(), digest(&built)));
     }
     assert_eq!(got.as_slice(), pinned.as_slice());
 }
+
+/// The glazed forms [`plain_glass_is_unchanged`] pins, by name.
+fn plain_glass_forms() -> [(&'static str, Spec); 9] {
+    [("dome", dome(6)), ("octagon dome", dome(8)), ("sphere", ball(5)), ("greenhouse", greenhouse()), ("room", room()), ("window", window()), ("round window", rose()), ("glass cube", glass_cube()), ("arched window", arched())]
+}
+
+/// The forms of [`plain_glass_is_unchanged`], each held to the room its
+/// bricks fill in each colour number (frame, pane), cell by cell
+/// (`occupied::digest`), and not to the bricks: taken before ramps that
+/// run on came to be joined into one (2026-11-21), which changed the
+/// bricks and no shape.
+#[test]
+fn plain_glass_fills_the_room_it_did() {
+    let got: Vec<(&str, (usize, u64))> = plain_glass_forms().into_iter().map(|(name, spec)| {
+        let built = glazed(spec);
+        (name, crate::occupied::digest(&built.bricks, &built.shades))
+    }).collect();
+    assert_eq!(got.as_slice(), PLAIN_GLASS_SHAPES.as_slice());
+}
+
+const PLAIN_GLASS_SHAPES: [(&str, (usize, u64)); 9] = [("dome", (12580, 3800734308076944761)), ("octagon dome", (13578, 2285503792921194306)), ("sphere", (22110, 531225539306574034)), ("greenhouse", (12480, 15906371384954678501)), ("room", (12480, 10400644213332797733)), ("window", (4005, 4940938543751307762)), ("round window", (2755, 4220957407898537512)), ("glass cube", (6264, 17169892415739073253)), ("arched window", (4116, 4172961431998114113))];
 
 /// The same form's glass made stained, with `subject` and the usual
 /// stained settings otherwise.
@@ -1084,10 +1113,10 @@ fn no_glass_lies_outside_a_glazed_arch() {
             for thick in [2.0, 4.0, 6.0] {
                 for (fill, legs) in [(false, false), (false, true), (true, true), (true, false)] {
                     let spec = Spec { form: Form::Arch(kind), points: vec![DVec3::new(-half, 0.5, 30.5), DVec3::new(half, 0.5, 30.5)], rise, thick, depth: 12, fill, legs: legs.then(|| crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: None, ..Spec::default() };
-                    // the plain arch's own cells: its band, and what a filled one encloses
+                    // the plain arch's own cells: its band, and what a filled one encloses (the cells its bricks fill, and not their boxes: a ramp joined from ramps that run on has open air in its box)
                     let mut own = HashSet::new();
                     for plain in [build_with(&spec, true, Threads::ONE).unwrap(), build_with(&Spec { fill: false, ..spec.clone() }, true, Threads::ONE).unwrap()] {
-                        own.extend(plain.bricks.iter().flat_map(|b| b.cells()));
+                        own.extend(crate::occupied::cells(&plain.bricks, &[]).into_iter().map(|c| c.0));
                     }
                     for glass in glasses {
                         let glazed_spec = Spec { glass: Some(glass), ..spec.clone() };
@@ -1105,7 +1134,7 @@ fn no_glass_lies_outside_a_glazed_arch() {
                             }
                         };
                         for (b, &part) in glazed.bricks.iter().zip(&glazed.shades) {
-                            for c in b.cells() {
+                            for c in crate::occupied::cells(std::slice::from_ref(b), &[]).into_iter().map(|c| c.0) {
                                 let near = (-1..=1).any(|dx| (-1..=1).any(|dz| own.contains(&[c[0] + dx, c[1], c[2] + dz])));
                                 assert!(near, "{name}: a cell of part {part} at {c:?} is outside the arch");
                                 if part != FRAME {

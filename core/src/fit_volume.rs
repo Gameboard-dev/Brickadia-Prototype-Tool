@@ -18,6 +18,8 @@ use std::sync::OnceLock;
 
 mod join;
 pub(crate) use join::join_alike;
+pub use join::{ramp_between, slope as ramp_slope, slope_point, split_ramp};
+pub(crate) use join::{room, Grid, Room};
 
 /// Samples per cell, each way: 4 x 4 x 4 fills one u64, so a cell's
 /// disagreement with a candidate is one XOR and one population count.

@@ -308,6 +308,22 @@ pub struct Built {
     /// pattern's colours each brick is, in the order of `bricks`. Empty for
     /// every other form, whose colouring is the editor's own affair.
     pub shades: Vec<u8>,
+    /// Where ramps that run on were joined into one (`fit_volume::join`):
+    /// a brick's index, and a place along its slope's first axis across,
+    /// in order of index. Its ramp is the same solid cut there
+    /// (`fit_volume::split_ramp`), and a blend or stripes that change
+    /// colour along the slope cut it there, so that it is coloured as the
+    /// ramps it was joined from were (`editor/src/paint.rs`).
+    pub seams: Vec<(u32, i32)>,
+}
+
+impl Built {
+    /// The places along its slope where brick `i` was joined from ramps
+    /// that run on (see [`Built::seams`]); none for most bricks.
+    pub fn seams_of(&self, i: usize) -> Vec<i32> {
+        let from = self.seams.partition_point(|s| (s.0 as usize) < i);
+        self.seams[from..].iter().take_while(|s| s.0 as usize == i).map(|s| s.1).collect()
+    }
 }
 
 /// How far one sloped piece may reach, in microbricks: along an outline
@@ -475,6 +491,15 @@ impl Turn {
         q
     }
 
+    /// A point of the lattice turned, as a corner of [`Turn::brick`]'s box.
+    fn lattice_point(&self, p: [i32; 3]) -> [i32; 3] {
+        let o = crate::shapes::ORIENT[self.orientation as usize];
+        std::array::from_fn(|i| {
+            let j = o.perm[i] as usize;
+            if o.neg >> i & 1 == 1 { self.about[i] - (p[j] - self.about[j]) } else { self.about[i] + (p[j] - self.about[j]) }
+        })
+    }
+
     fn brick(&self, b: &CellBrick) -> CellBrick {
         let o = crate::shapes::ORIENT[self.orientation as usize];
         let (mut min, mut ext) = ([0; 3], [0; 3]);
@@ -485,6 +510,25 @@ impl Turn {
         }
         CellBrick { special: b.special.turned(self.orientation), mask: crate::shapes::transform_mask(b.mask, self.orientation as usize), min, ext }
     }
+}
+
+/// Where `spec`'s build puts a brick its form laid upright and unflipped,
+/// at grain 1 (a furniture model's brick): mirrored and turned as the spec
+/// stands, as `build_at` and `try_build` do. The join that follows makes
+/// each brick a union of whole such bricks, in another order; so a brick
+/// named by its place in the model's list (a lamp, `furniture::Model::lamps`)
+/// is found among the joined bricks as the one whose box holds this one's
+/// (`editor/src/brz.rs`), never by its index.
+pub fn placed(spec: &Spec, b: &CellBrick) -> CellBrick {
+    let mut b = *b;
+    for (k, twice) in mirrors(spec).iter().enumerate() {
+        let Some(twice) = twice else { continue };
+        b.min[k] = *twice as i32 - b.min[k] - b.ext[k];
+        b.mask = crate::shapes::mirror_mask(b.mask, k);
+        b.special = b.special.mirrored(k);
+    }
+    let turn = Turn::of(&spec.snapped());
+    if turn.is_none() { b } else { turn.brick(&b) }
 }
 
 /// [`build`], with the choice of leaving the fit unmeasured.
@@ -516,6 +560,15 @@ pub fn try_build(spec: &Spec, measured: bool, threads: Threads) -> Result<Built,
     let mut built = build_upright(spec, measured, threads)?;
     let turn = Turn::of(&spec.snapped());
     if !turn.is_none() {
+        // (each seam turned as the point of its ramp's slope there, and read
+        // as a place along the turned ramp's first axis across, which may be
+        // the turn of the other: `fit_volume::slope_point`)
+        for seam in &mut built.seams {
+            let b = &built.bricks[seam.0 as usize];
+            let (Some(p), Some((axis, ..))) = (crate::fit_volume::slope_point(b, seam.1), crate::fit_volume::ramp_slope(&turn.brick(b))) else { continue };
+            seam.1 = turn.lattice_point(p)[[1, 0, 0][axis]];
+        }
+        built.seams.sort_unstable();
         built.bricks = built.bricks.iter().map(|b| turn.brick(b)).collect();
         built.path = built.path.iter().map(|p| turn.point(*p)).collect();
     }
@@ -819,7 +872,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     let is_glazed = glazed.is_some();
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
+        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
         (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
@@ -844,6 +897,15 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             pattern_side_faces(&coarse, &mut built, threads);
         });
     }
+    // Whether the fit's figures are what `report::measure` finds of these
+    // bricks: a turned form's, measured as it was laid out (`fitters::fit`),
+    // and those measured below. The join then moves them as it moves what
+    // measuring finds (`report::rejoined`).
+    let mut by_report = measured && !is_glazed && built.shades.is_empty() && matches!(solid, Solid::Lathe { .. });
+    // A patterned form's figures are its plain copy's, measured below; that
+    // copy is joined beside the form at the join and its change counted
+    // the same way, so the pattern costs no figure the plain form has not.
+    let mut plain_measured: Option<Vec<CellBrick>> = None;
     let form = Probe::of(solid);
     // (a mirrored form is its own mirror image, so its bricks are held to it too)
     // (not a build laid in a pattern's colours, which name its bricks one by one)
@@ -865,6 +927,8 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             Ok((volume, wrong)) => {
                 built.solid = volume;
                 built.error = wrong;
+                by_report = plain.is_none();
+                plain_measured = plain.map(|plain| plain.bricks);
             }
             Err(e) => match field {
                 Some(field) => {
@@ -891,14 +955,21 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
             built.solid += added;
         }
     }
-    for (k, twice) in mirrors(&coarse).into_iter().enumerate() {
-        let Some(twice) = twice else { continue };
-        for b in &mut built.bricks {
-            b.min[k] = twice as i32 - b.min[k] - b.ext[k];
-            // each corner of the box changes ends along this axis
-            b.mask = crate::shapes::mirror_mask(b.mask, k);
-            b.special = b.special.mirrored(k);
+    let flips = mirrors(&coarse);
+    let flip = |bricks: &mut [CellBrick]| {
+        for (k, twice) in flips.iter().enumerate() {
+            let Some(twice) = twice else { continue };
+            for b in bricks.iter_mut() {
+                b.min[k] = *twice as i32 - b.min[k] - b.ext[k];
+                // each corner of the box changes ends along this axis
+                b.mask = crate::shapes::mirror_mask(b.mask, k);
+                b.special = b.special.mirrored(k);
+            }
         }
+    };
+    flip(&mut built.bricks);
+    for (k, twice) in flips.iter().enumerate() {
+        let Some(twice) = twice else { continue };
         for p in &mut built.path {
             p[k] = twice - p[k];
         }
@@ -913,13 +984,35 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     // lays again only the tiles it reaches, and its bricks are the lawn's
     // own (`spec::lawn`); a brick joined across two tiles would tie them.
     // A measured fit keeps its figures, which are of the room the bricks
-    // fill and not of how many there are.
+    // fill and not of how many there are; but where they are what measuring
+    // the bricks finds, they are moved by what measuring them joined finds
+    // otherwise (`report::rejoined`), at the form's place before the flip.
     if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
-        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext);
+        let before = (by_report && !built.bricks.is_empty()).then(|| built.bricks.clone());
+        // (a piece of furniture too: its lamps are found by place, `placed`)
+        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams);
+        if let Some(mut before) = before {
+            let mut after = built.bricks.clone();
+            flip(&mut before);
+            flip(&mut after);
+            built.error += crate::report::rejoined(&form, &before, &after)? as f64 / (fit_volume::K * fit_volume::K * fit_volume::K) as f64;
+        }
+        // (the plain copy is at the form's place already; it is joined as the
+        // form is, flipped, and measured back where it was)
+        if let Some(before) = plain_measured.filter(|plain| !plain.is_empty()) {
+            let mut after = before.clone();
+            flip(&mut after);
+            crate::fit_volume::join_alike(&mut after, &mut Vec::new(), coarse.max_ext, &mut Vec::new());
+            flip(&mut after);
+            built.error += crate::report::rejoined(&form, &before, &after)? as f64 / (fit_volume::K * fit_volume::K * fit_volume::K) as f64;
+        }
     }
     for b in &mut built.bricks {
         b.min = b.min.map(|v| v * grain);
         b.ext = b.ext.map(|v| v * grain);
+    }
+    for s in &mut built.seams {
+        s.1 *= grain;
     }
     for p in &mut built.path {
         *p *= g;

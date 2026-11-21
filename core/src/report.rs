@@ -119,6 +119,149 @@ pub(crate) fn measure_with(probe: &Probe, built: &Built, seen: &mut Seen, thread
     Ok((found.form_volume, found.missing + found.extra))
 }
 
+/// Where sample `s` of a cell is, from the cell's low corner (as
+/// `fit_volume::sample`).
+fn sample(s: usize) -> DVec3 {
+    DVec3::new((s % K) as f64 + 0.5, (s / K % K) as f64 + 0.5, (s / (K * K)) as f64 + 0.5) / K as f64
+}
+
+/// The samples of the cell at `corner` that the brick `b` fills, its box
+/// holding the cell.
+fn samples_of(corner: DVec3, b: CellBrick) -> Result<u64, String> {
+    // (a pole or a round brick fills its own shape in its box, see `special`)
+    if b.is_special() {
+        return Ok((0..K * K * K).fold(0u64, |bits, s| {
+            let p = corner + sample(s);
+            bits | (b.special.inside([0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64)) as u64) << s
+        }));
+    }
+    if b.mask == CUBE {
+        return Ok(u64::MAX);
+    }
+    let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
+    // (a cell wholly in or out of its brick's flat faces, as most of a large sloped brick's are, needs no samples)
+    let lo = [0, 1, 2].map(|k| (corner[k] - b.min[k] as f64) / b.ext[k] as f64);
+    let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - b.min[k] as f64) / b.ext[k] as f64);
+    if let Some(within) = crate::shapes::box_within(info, lo, hi) {
+        return Ok(if within { u64::MAX } else { 0 });
+    }
+    Ok((0..K * K * K).fold(0u64, |bits, s| {
+        let p = corner + sample(s);
+        let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+        bits | (inside_sampled(info, u[0], u[1], u[2]) as u64) << s
+    }))
+}
+
+/// The samples of the cell at `corner` that the bricks `here` fill
+/// together: each brick whose box holds the cell, the one it belongs to
+/// first.
+fn bricks_bits(corner: DVec3, here: &[CellBrick]) -> Result<u64, String> {
+    let mut bricks = 0;
+    for b in here {
+        bricks |= samples_of(corner, *b)?;
+    }
+    if here.len() > 1 {
+        // A sample on the face two half bricks share is inside
+        // the two of them together, though each alone counts
+        // only the middle half of the samples on its sloped
+        // face (see `inside_sampled`): two ramps filling a cell
+        // measured an eighth of it empty, and a disc laid in
+        // diagonally cut tiles read 9.5% wrong where the same
+        // disc plain read 1.3%. Such a sample has a brick on
+        // every side of it, which is asked of points a little
+        // off it each way. One on an open sloped face has not,
+        // and keeps the count its own brick gave it.
+        let within = |p: DVec3| {
+            here.iter().any(|b| {
+                let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
+                if b.is_special() {
+                    return b.special.inside(u);
+                }
+                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, u[0], u[1], u[2]))
+            })
+        };
+        let open = !bricks;
+        for s in (0..K * K * K).filter(|s| open >> s & 1 == 1) {
+            let p = corner + sample(s);
+            if (0..8).all(|n| within(p + DVec3::new(if n & 1 == 0 { -1e-4 } else { 1e-4 }, if n & 2 == 0 { -1e-4 } else { 1e-4 }, if n & 4 == 0 { -1e-4 } else { 1e-4 }))) {
+                bricks |= 1 << s;
+            }
+        }
+    }
+    Ok(bricks)
+}
+
+/// How many more samples disagree with the form `probe` measured against
+/// the bricks `after` than against `before`, the same solid joined into
+/// fewer bricks (`fit_volume::join_alike`), as [`measure`] counts them.
+///
+/// Two ramps that run on and the one ramp they become fill the same cells,
+/// but the samples on a sloped face that count as inside are the middle
+/// half of each brick's face (`inside_sampled`), and the one ramp's middle
+/// half is not the two ramps' two. Where the form's surface passes near,
+/// [`measure`] then finds the one ramp a few samples further from the form
+/// or nearer to it: a turned bell, 1.75 cells cubed of its 938.9. A form
+/// whose figures are [`measure`]'s has them moved by this, and so they are
+/// still what measuring its bricks finds (`spec::build_at`); measuring them
+/// all again would take as long as the first time. Only the cells of the
+/// ramps the join made are looked at, since no other cell's samples change,
+/// and the form is asked only about the samples that do.
+pub(crate) fn rejoined(probe: &Probe, before: &[CellBrick], after: &[CellBrick]) -> Result<i64, String> {
+    let sloped = |b: &CellBrick| b.mask != CUBE && !b.is_special();
+    let was: std::collections::HashSet<([i32; 3], [i32; 3], u8)> = before.iter().filter(|b| sloped(b)).map(|b| (b.min, b.ext, b.mask)).collect();
+    let made: Vec<crate::fit_volume::Room> = after.iter().filter(|b| sloped(b) && !was.contains(&(b.min, b.ext, b.mask))).map(crate::fit_volume::room).collect();
+    if made.is_empty() {
+        return Ok(0);
+    }
+    let grid = crate::fit_volume::Grid::new(&made);
+    // the bricks before and after whose boxes meet each made ramp's
+    let near = |bricks: &[CellBrick]| {
+        let mut near: Vec<Vec<u32>> = vec![Vec::new(); made.len()];
+        for (k, b) in bricks.iter().enumerate() {
+            grid.meeting(crate::fit_volume::room(b), |n, _| near[n].push(k as u32), &made);
+        }
+        near
+    };
+    let (near_before, near_after) = (near(before), near(after));
+    let holding = |bricks: &[CellBrick], near: &[u32], c: [i32; 3]| -> Vec<CellBrick> {
+        near.iter().map(|&k| bricks[k as usize]).filter(|b| (0..3).all(|q| b.min[q] <= c[q] && c[q] < b.min[q] + b.ext[q])).collect()
+    };
+    let mut done = std::collections::HashSet::new();
+    let mut more = 0i64;
+    for (n, r) in made.iter().enumerate() {
+        for z in r.0[2]..r.1[2] {
+            for y in r.0[1]..r.1[1] {
+                for x in r.0[0]..r.1[0] {
+                    let c = [x, y, z];
+                    if !done.insert(c) {
+                        continue;
+                    }
+                    let corner = DVec3::new(x as f64, y as f64, z as f64);
+                    let (old, new) = (bricks_bits(corner, &holding(before, &near_before[n], c))?, bricks_bits(corner, &holding(after, &near_after[n], c))?);
+                    if old == new {
+                        continue;
+                    }
+                    // the form's samples and those on its surface, as `scan` finds them
+                    let centre = probe.distance(corner + 0.5);
+                    let (form, edge) = if centre > 0.87 {
+                        (0, 0)
+                    } else if centre < -0.87 {
+                        (u64::MAX, 0)
+                    } else {
+                        (0..K * K * K).fold((0u64, 0u64), |(bits, edge), s| {
+                            let d = probe.distance(corner + sample(s));
+                            (bits | ((d < 0.0) as u64) << s, edge | ((d.abs() < 1e-9) as u64) << s)
+                        })
+                    };
+                    let wrong = |bricks: u64| ((form ^ bricks) & !edge).count_ones() as i64;
+                    more += wrong(new) - wrong(old);
+                }
+            }
+        }
+    }
+    Ok(more)
+}
+
 /// What [`scan`] finds in some of the layers of cells it looks at.
 struct Layers {
     /// samples inside the form, form no brick covers, and brick outside the form
@@ -180,13 +323,6 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
             + dims[0] * ((c[1] - min[1]) as usize + dims[1] * (c[2] - min[2]) as usize)
     };
 
-    let sample = |s: usize| {
-        DVec3::new(
-            (s % K) as f64 + 0.5,
-            (s / K % K) as f64 + 0.5,
-            (s / (K * K)) as f64 + 0.5,
-        ) / K as f64
-    };
     // The form is asked about once for each block of cells before any cell
     // in it: where the block's middle is further from the surface than its
     // own corners are, every cell in it is wholly in or wholly out, and
@@ -276,66 +412,11 @@ fn scan(probe: &Probe, built: &Built, keep: bool, mut seen: Option<&mut Seen>, t
                         }
                     };
                     let holds = (owner[i] > 0).then(|| owner[i] as usize - 1);
-                    let samples_of = |b: CellBrick| -> Result<u64, String> {
-                        // (a pole or a round brick fills its own shape in its box, see `special`)
-                        if b.is_special() {
-                            return Ok((0..K * K * K).fold(0u64, |bits, s| {
-                                let p = corner + sample(s);
-                                bits | (b.special.inside([0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64)) as u64) << s
-                            }));
-                        }
-                        if b.mask == CUBE {
-                            return Ok(u64::MAX);
-                        }
-                        let info = shape_info(b.mask).ok_or("a brick has a mask that is not a shape")?;
-                        // (a cell wholly in or out of its brick's flat faces, as most of a large sloped brick's are, needs no samples)
-                        let lo = [0, 1, 2].map(|k| (corner[k] - b.min[k] as f64) / b.ext[k] as f64);
-                        let hi = [0, 1, 2].map(|k| (corner[k] + 1.0 - b.min[k] as f64) / b.ext[k] as f64);
-                        if let Some(within) = crate::shapes::box_within(info, lo, hi) {
-                            return Ok(if within { u64::MAX } else { 0 });
-                        }
-                        Ok((0..K * K * K).fold(0u64, |bits, s| {
-                            let p = corner + sample(s);
-                            let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-                            bits | (inside_sampled(info, u[0], u[1], u[2]) as u64) << s
-                        }))
+                    let bricks = match (holds, shared.get(&i)) {
+                        (None, _) => 0,
+                        (Some(h), None) => bricks_bits(corner, std::slice::from_ref(&built.bricks[h]))?,
+                        (Some(h), Some(others)) => bricks_bits(corner, &std::iter::once(&h).chain(others).map(|&b| built.bricks[b]).collect::<Vec<_>>())?,
                     };
-                    let mut bricks = match holds {
-                        None => 0,
-                        Some(h) => samples_of(built.bricks[h])?,
-                    };
-                    if let Some(others) = shared.get(&i) {
-                        for &other in others {
-                            bricks |= samples_of(built.bricks[other])?;
-                        }
-                        // A sample on the face two half bricks share is inside
-                        // the two of them together, though each alone counts
-                        // only the middle half of the samples on its sloped
-                        // face (see `inside_sampled`): two ramps filling a cell
-                        // measured an eighth of it empty, and a disc laid in
-                        // diagonally cut tiles read 9.5% wrong where the same
-                        // disc plain read 1.3%. Such a sample has a brick on
-                        // every side of it, which is asked of points a little
-                        // off it each way. One on an open sloped face has not,
-                        // and keeps the count its own brick gave it.
-                        let here: Vec<CellBrick> = holds.iter().chain(others).map(|&b| built.bricks[b]).collect();
-                        let within = |p: DVec3| {
-                            here.iter().any(|b| {
-                                let u = [0, 1, 2].map(|k| (p[k] - b.min[k] as f64) / b.ext[k] as f64);
-                                if b.is_special() {
-                                    return b.special.inside(u);
-                                }
-                                b.mask == CUBE || shape_info(b.mask).is_some_and(|info| crate::shapes::inside_shape(info, u[0], u[1], u[2]))
-                            })
-                        };
-                        let open = !bricks;
-                        for s in (0..K * K * K).filter(|s| open >> s & 1 == 1) {
-                            let p = corner + sample(s);
-                            if (0..8).all(|n| within(p + DVec3::new(if n & 1 == 0 { -1e-4 } else { 1e-4 }, if n & 2 == 0 { -1e-4 } else { 1e-4 }, if n & 4 == 0 { -1e-4 } else { 1e-4 }))) {
-                                bricks |= 1 << s;
-                            }
-                        }
-                    }
                     // A sample exactly on the form's surface is on neither side of
                     // it, so it agrees with whatever the bricks do there. Counted
                     // as outside, as a strict test has it, every sloped brick

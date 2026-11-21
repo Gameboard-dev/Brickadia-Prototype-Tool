@@ -311,11 +311,16 @@ under minus 0.65 holds every sample. A sample is then inside at the first
 part holding it. The answer is `eval`'s, bit for bit: checked on every
 kind (`a_trees_samples_are_found_exactly_as_eval_finds_them`), by the
 pinned plants, and by a print of the 6x oak and of all 722 plants of the
-1000 by 800 lawn before and after. A palm's trunk is left out of the
-shortcut: inside a length that slopes from one size to the next its value
-is a little more than the distance (0.67 at a point 0.65 from its
-surface), which that test found, so it is asked at every sample unless
-its box misses the cell. The fitter also stopped asking each surface
+1000 by 800 lawn before and after. A trunk's length (`Column`) was at
+first left out of the shortcut: inside a length that slopes from one
+size to the next its value was a little more than the distance (0.67 at
+a point 0.65 from its surface), so it was asked at every sample unless
+its box missed the cell. Its `slack` now takes in how fast each of its
+terms rises (`a_trunks_value_rises_no_faster_than_the_distance`), and it
+is in the shortcut too (runon43): every pinned plant, planting and oak
+print the same, and the same time (6x oak 5.0 s on one thread, a palm
+300 tall 0.31 s), since the box test had already settled most cells.
+The fitter also stopped asking each surface
 cell's 8 corners again, which it had from its block's lattice and threw
 away: 8 calls in every 72.
 
@@ -518,6 +523,39 @@ hundredth of a second of what they were. The slowest form the tests
 time that it reaches is the same fly agaric, whose cap is turned
 outlines: at a reach of 80 it took 4.0 to 4.2 s, at 4,000 4.5 to 4.8 s
 before the join came in, the same bricks.
+
+Ramps that run on are joined too since 2026-11-21 (docs/algorithm.md,
+"Brick length"): a second pass after the runs, then the runs again over
+only the kinds of bricks it changed. Fewer bricks, the same solid: the
+sphere r30 shell 1,637 to 1,517, r80 shell 8,553 to 8,241, the dome
+1,304 to 1,248, the 54 pinned plants 113,604 to 112,851, the oak six
+times its size 317,332 to 315,949. The join's own processor time
+(`par::meter`), the runs alone and with ramps that run on, on the
+bricks each build gives it, beside the build's whole processor time on
+all its threads (`ramps_that_run_on_add_little_to_a_builds_time` in
+`fit_volume/join.rs`, which prints them; this computer, 2026-11-21, two
+runs while other work ran, the least and the most):
+
+| Form | Bricks given | Runs alone | With run-on | Join time, runs | With run-on | Build |
+|---|---|---|---|---|---|---|
+| Sphere r30 filled | 937 | 937 | 921 | 0.009 to 0.014 ms | 0.051 to 0.095 ms | 63 to 89 ms |
+| Sphere r30 shell | 1,637 | 1,637 | 1,517 | 0.011 to 0.021 ms | 0.09 to 0.19 ms | 125 to 133 ms |
+| Sphere r80 filled | 2,785 | 2,785 | 2,745 | 0.024 to 0.039 ms | 0.16 to 0.32 ms | 594 ms |
+| Sphere r80 shell | 8,553 | 8,553 | 8,241 | 0.033 to 0.080 ms | 0.57 to 0.87 ms | 906 to 922 ms |
+| Dome | 1,304 | 1,304 | 1,248 | 0.007 to 0.012 ms | 0.06 to 0.11 ms | 145 to 164 ms |
+| Arch, span 240 | 166 | 166 | 160 | 0.004 to 0.006 ms | 0.021 to 0.037 ms | 91 to 121 ms |
+| Turned bell | 1,778 | 1,778 | 1,754 | 0.015 to 0.028 ms | 0.08 to 0.14 ms | 375 to 422 ms |
+| Spline band | 97 | 97 | 93 | 0.002 to 0.004 ms | 0.014 to 0.024 ms | 18 ms |
+| Maze | 1,361 | 1,361 | 1,347 | 0.023 to 0.033 ms | 0.46 to 0.50 ms | 328 to 359 ms |
+| Pillar, Corinthian | 1,046 | 1,044 | 1,036 | 0.035 to 0.036 ms | 0.17 to 0.18 ms | 219 to 289 ms |
+| Oak, six times the usual size | 322,989 | 317,332 | 315,949 | 19 to 25 ms | 57 to 73 ms | 6.5 to 6.6 s |
+
+Ramps that run on make the join three to twenty times as long, and add
+under a hundredth of a build's processor time to every form here: 38 to
+48 ms of the oak's 6.5 s, under a millisecond to the rest. The test holds it under a
+tenth. A form measured as laid out also has the ramps the join made
+measured again (`report::rejoined`), a few hundred cells, within the
+build's time above.
 
 ### Measuring
 

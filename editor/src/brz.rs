@@ -269,11 +269,14 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
     let lone = brickloft_core::spec::Spec { blend: None, ..spec.clone() };
     // (nor a picture, whose numbers are its picture's colours)
     let (false, Ok(built), Some(middle)) = (spec.furniture.kind == Kind::Bookcase || spec.furniture.pictured(), brickloft_core::spec::build(&lone), snapped.points.first()) else { return Box::new(|_| Stuff::Solid) };
-    // (the same bricks in the same order, before they were turned: which of them carry a light)
-    let lamps = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).map(|model| model.lamps).unwrap_or_default();
+    // (which bricks carry a light: the model's, where the build put them; the
+    // join made each built brick a union of whole such bricks, so a lamp is
+    // the light whose box holds one, wherever the join moved it in the list)
+    let lamps: Vec<brickloft_core::shapes::CellBrick> = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).map(|model| model.lamps.iter().map(|n| brickloft_core::spec::placed(&lone, &model.bricks[*n])).collect()).unwrap_or_default();
+    let holds = |b: &brickloft_core::shapes::CellBrick, lamp: &brickloft_core::shapes::CellBrick| (0..3).all(|k| b.min[k] <= lamp.min[k] && lamp.min[k] + lamp.ext[k] <= b.min[k] + b.ext[k]);
     let shine = spec.furniture.shine;
     let mut made: std::collections::HashMap<(u8, [i32; 3], [i32; 3]), Stuff> = std::collections::HashMap::new();
-    for (n, (brick, shade)) in built.bricks.iter().zip(&built.shades).enumerate() {
+    for (brick, shade) in built.bricks.iter().zip(&built.shades) {
         // (A plant in a pot has other numbers, and nothing of metal or light: its greenery and flowers are walked through if the piece says so, as a plant's are, and its pot, soil and stems never.)
         let stuff = match *shade {
             green if spec.furniture.planted() => if spec.furniture.extra && green >= LEAF { Stuff::Blade } else { continue },
@@ -284,7 +287,7 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
             METAL => Stuff::Metal,
             // (a pane is written as ice is: the game's glass, solid, at the intensity that reads as clear)
             GLASS => Stuff::Ice,
-            LIGHT if shine && lamps.contains(&n) => Stuff::Lamp,
+            LIGHT if shine && lamps.iter().any(|lamp| holds(brick, lamp)) => Stuff::Lamp,
             LIGHT => Stuff::Glow,
             _ => continue,
         };
