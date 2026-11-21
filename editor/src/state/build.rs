@@ -333,6 +333,7 @@ impl State {
         ("depth_held_because", State::depth_note),
         ("river_set_because", |s| s.river_note().map(str::to_string)),
         ("shore_set_because", |s| s.shore_note().map(str::to_string)),
+        ("plants_held_because", |s| s.planting_note().map(str::to_string)),
         ("off_studs_because", State::studs_note),
         ("colours_set_because", |s| s.colours_note().map(str::to_string)),
         ("size_set_because", State::size_note),
