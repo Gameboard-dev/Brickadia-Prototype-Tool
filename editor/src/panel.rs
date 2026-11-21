@@ -1011,9 +1011,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if s.grain == 0 {
             helped(ui, help("brick_budget"), |ui| ui.add(Slider::new(&mut s.budget, 100..=30000).logarithmic(true).text("Brick budget")));
         }
-        if is_curve && !s.tube {
-            helped(ui, help("simplify"), |ui| ui.add(Slider::new(&mut s.simplify, 0.0..=1.5).text("Simplify")));
-        }
+
         }
 
         ui.separator();
@@ -1030,7 +1028,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             // (nor is glass, at any brick size: see `brickloft_core::glass`)
             ui.label("Glass is laid at single microbricks, whatever the brick budget or size: its bars are one or two microbricks wide.");
         } else if state.spec.grain == 0 && built.bricks.len() > state.spec.budget {
-            ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it, shrink it, or raise Simplify.");
+            ui.label("Over budget: larger bricks would be too coarse for the form's thinnest part. Thicken it or shrink it.");
         }
         if built.solid > 0.0 {
             told(ui.label(format!("Discrepancy: {:.2}% of the form's volume ({:.1} of {:.0} microbricks)", 100.0 * built.error / built.solid, built.error, built.solid)), help("discrepancy"));

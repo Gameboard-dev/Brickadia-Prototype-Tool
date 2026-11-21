@@ -40,10 +40,8 @@ impl State {
         let smooth = if made { brickloft_core::mesh::form::USUAL_SMOOTH } else { 0 };
         let import = brickloft_core::mesh::Import { name, up, smooth, mesh: Some(mesh), ..self.spec.import.clone() };
         if add || self.form != Menu::Imported {
-            // As the editor starts a form, with a brick size chosen to keep within a budget. But with bricks priced at
-            // nothing: a price buys a third fewer bricks for twice the discrepancy on a mesh (docs/algorithm.md, 7.13),
-            // and closeness comes first.
-            let mut spec = Spec { form: Form::Imported, radius: USUAL_MESH_RADIUS, fill: true, simplify: 0.0, grain: 0, import: brickloft_core::mesh::Import { fitter: Default::default(), loose, colours: brickloft_core::mesh::form::USUAL_COLOURS, ..import }, ..Spec::default() };
+            // As the editor starts a form, with a brick size chosen to keep within a budget (its bricks priced at nothing: see `brickloft_core::spec::MESH_BRICK_PRICE`).
+            let mut spec = Spec { form: Form::Imported, radius: USUAL_MESH_RADIUS, fill: true, grain: 0, import: brickloft_core::mesh::Import { fitter: Default::default(), loose, colours: brickloft_core::mesh::form::USUAL_COLOURS, ..import }, ..Spec::default() };
             spec.points = usual_points(Menu::Imported, half_height(Menu::Imported, &spec)).0;
             self.add_form(spec);
         } else {
@@ -212,8 +210,7 @@ impl State {
         usual_sizes(Menu::Imported, &mut self.spec, |_| false);
         let s = &mut self.spec;
         s.stretch = DVec3::ONE;
-        // (bricks priced at nothing: see `open_mesh`)
-        (s.stones, s.mosaic, s.simplify) = (None, None, 0.0);
+        (s.stones, s.mosaic) = (None, None);
         (self.built, self.bounds) = (Built::default(), None);
         self.build_ms = 4.0 * SLOW_BUILD_MS;
         self.built_from = None;

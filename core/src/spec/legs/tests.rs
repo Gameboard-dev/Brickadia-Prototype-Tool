@@ -304,7 +304,7 @@ fn a_column_too_wide_for_its_arch_is_set_to_what_is_built() {
 /// all the way up, and the report's form has the columns.
 #[test]
 fn the_users_thick_arch_stands_on_smooth_columns() {
-    let spec = crate::report::parse_spec("form = arch round\npoints = -7.5,0.5,0.5; 27.5,0.5,0.5\nrise = 20\nthick = 10\ndepth = 15\nmirror = true,true,false\nsimplify = 0.25\ngrain = 0\nlegs = -50,1,4,tuscan\n").unwrap();
+    let spec = crate::report::parse_spec("form = arch round\npoints = -7.5,0.5,0.5; 27.5,0.5,0.5\nrise = 20\nthick = 10\ndepth = 15\nmirror = true,true,false\ngrain = 0\nlegs = -50,1,4,tuscan\n").unwrap();
     let built = build(&spec).unwrap();
     let held = cells(&built.bricks);
     assert!(held.values().all(|n| *n == 1), "a cell held twice");

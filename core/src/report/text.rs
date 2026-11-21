@@ -116,7 +116,6 @@ fn written(spec: &Spec, named: bool) -> String {
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
-    line("simplify", number(spec.simplify));
     line("grain", spec.grain.to_string());
     line("budget", spec.budget.to_string());
     line("max_ext", spec.max_ext.to_string());
@@ -268,7 +267,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 pulls_line = line;
             }
             "pull_reach" => spec.pull_reach = num("pull_reach", value)?,
-            "simplify" => spec.simplify = num("simplify", value)?,
             "grain" => spec.grain = whole("grain", value)? as i32,
             "budget" => spec.budget = whole("budget", value)?.max(0) as usize,
             "max_ext" => spec.max_ext = whole("max_ext", value)? as i32,
@@ -403,7 +401,6 @@ mosaic = {values}
                 on_grid: 2,
                 pulls: Vec::new(),
                 pull_reach: 6.5,
-                simplify: 0.25,
                 grain: 0,
                 budget: 2500,
                 thick: 3.5,
@@ -577,7 +574,6 @@ grid_at = 3,-1.5,20
 on_grid = 2
 pulls =\x20
 pull_reach = 6.5
-simplify = 0.25
 grain = 0
 budget = 2500
 max_ext = 40
@@ -619,7 +615,6 @@ stones = 6.5,1.5,0.25,99
             on_grid: 2,
             pulls: Vec::new(),
             pull_reach: 6.5,
-            simplify: 0.25,
             grain: 0,
             budget: 2500,
             max_ext: 40,

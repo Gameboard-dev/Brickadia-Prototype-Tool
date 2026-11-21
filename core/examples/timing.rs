@@ -184,14 +184,7 @@ fn main() {
         ),
     ];
     // closest fit, then the editor's balance of fit against brick count
-    for (label, simplify, grain) in [
-        ("closest fit", 0.0, 1),
-        (
-            "balanced: simplify 0.25, automatic brick size, budget 2500",
-            0.25,
-            0,
-        ),
-    ] {
+    for (label, grain) in [("brick size 1", 1), ("automatic brick size, budget 2500", 0)] {
         println!(
             "
 {label}"
@@ -202,7 +195,6 @@ fn main() {
         );
         for (name, spec) in &forms {
             let spec = Spec {
-                simplify,
                 grain,
                 ..spec.clone()
             };

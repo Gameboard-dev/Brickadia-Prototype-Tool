@@ -389,7 +389,7 @@ mod tests {
             ("lawn", Spec { form: Form::Landscape, points: vec![at], radius: 40.0, rise: Some(20.0), stretch: DVec3::new(2.0, 1.0, 1.0), ..Spec::default() }),
             ("hedge maze", Spec { form: Form::Maze, points: vec![at], radius: 50.0, thick: 4.0, rise: Some(12.0), maze: crate::maze::Maze { rings: 3, hedge: true, ..crate::maze::Maze::default() }, ..Spec::default() }),
             ("cobblestone disc", Spec { form: Form::Circle, points: vec![at], radius: 30.0, fill: true, depth: 3, mosaic: Some(mosaic), ..Spec::default() }),
-            ("mesh", Spec { form: Form::Imported, points: vec![at], radius: 24.0, fill: true, grain: 0, simplify: 0.0, import: crate::mesh::Import { mesh: Some(mesh), ..crate::mesh::Import::default() }, ..Spec::default() }),
+            ("mesh", Spec { form: Form::Imported, points: vec![at], radius: 24.0, fill: true, grain: 0, import: crate::mesh::Import { mesh: Some(mesh), ..crate::mesh::Import::default() }, ..Spec::default() }),
         ]
     }
 

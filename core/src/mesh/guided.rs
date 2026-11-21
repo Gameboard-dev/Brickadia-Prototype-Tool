@@ -141,8 +141,8 @@ struct Cand {
 /// corner piece would be thousands, and can afford pieces far larger: a
 /// roof at 1 in 2 is ramps twelve long and six high, not teeth.
 ///
-/// `price` is what a brick is worth in samples of disagreement (the form's
-/// Simplify setting, which prices a brick in cells: see `spec::Spec::simplify`).
+/// `price` is what a brick is worth in samples of disagreement (a form's
+/// is priced in cells: see `spec::MESH_BRICK_PRICE`).
 /// At 0 a piece is laid only if it is no further from the mesh than the unit
 /// pieces it replaces. Above 0 it may be further by `price` for each brick
 /// it saves, which is one for each cell of the surface it covers but the

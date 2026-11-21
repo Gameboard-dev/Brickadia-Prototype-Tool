@@ -622,36 +622,6 @@ fn automatic_grain_never_exceeds_the_thinnest_part() {
     assert_eq!(build(&Spec { form: Form::Arch(ArchType::Round), points: vec![at(-60.0, 0.0, 0.0), at(60.0, 0.0, 0.0)], ..ring.clone() }).unwrap().grain, 8);
 }
 
-#[test]
-fn simplify_thins_flat_forms_and_leaves_volumes_alone() {
-    let count = |form: Form, points: Vec<DVec3>, simplify: f64| {
-        build(&Spec {
-            form,
-            points,
-            radius: 12.0,
-            thick: 3.0,
-            fill: true,
-            simplify,
-            ..Spec::default()
-        })
-        .unwrap()
-        .bricks
-        .len()
-    };
-    let feet = vec![at(-12.0, 0.0, 0.0), at(12.0, 0.0, 0.0)];
-    assert!(
-        count(Form::Arch(ArchType::Round), feet.clone(), 0.5)
-            < count(Form::Arch(ArchType::Round), feet, 0.0)
-    );
-    // a volume has no brick price: corner pieces are never worth one, and
-    // without them a surface is pitted
-    let centre = vec![at(0.0, 0.0, 0.0)];
-    assert_eq!(
-        count(Form::Sphere, centre.clone(), 0.5),
-        count(Form::Sphere, centre, 0.0)
-    );
-}
-
 /// From a saved report: where one long ramp ends and the next begins a
 /// cell away diagonally, the cell between them was left as a square step,
 /// because the form fills only a fifth of it. (Its feet were 16 cells
@@ -665,7 +635,6 @@ fn a_step_between_two_ramps_is_bridged() {
         rise: Some(8.0),
         thick: 2.0,
         depth: 2,
-        simplify: 0.25,
         ..Spec::default()
     };
     let built = build(&spec).unwrap();
@@ -693,7 +662,6 @@ fn depth_does_not_change_a_flat_forms_outline() {
             rise: Some(8.0),
             thick: 2.0,
             depth,
-            simplify: 0.25,
             ..Spec::default()
         };
         let built = build(&spec).unwrap();
@@ -733,39 +701,36 @@ fn a_symmetric_arch_is_fitted_symmetrically() {
     for kind in crate::curves::ARCH_TYPES {
         for rise in (12..=40).map(|r| r as f64 / 2.0) {
             for (thick, depth) in [(2.0, 1), (8.0, 8)] {
-            for simplify in [0.0, 0.25] {
-                let spec = Spec {
-                    form: Form::Arch(kind),
-                    points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)],
-                    rise: Some(rise),
-                    thick,
-                    depth,
-                    simplify,
-                    ..Spec::default()
-                };
-                let built = build(&spec).unwrap();
-                // ramps must pair up exactly; cubes are merged in scan
-                // order, so for those it is the cells they cover that must
-                let ramps: HashSet<(u8, [i32; 3], [i32; 3])> = built
-                    .bricks
-                    .iter()
-                    .filter(|b| b.mask != 0xff)
-                    .map(|b| (b.mask, b.min, b.ext))
-                    .collect();
-                let mut cubes = HashSet::new();
-                for b in built.bricks.iter().filter(|b| b.mask == 0xff) {
-                    cubes.extend((0..b.ext[0]).flat_map(|x| {
-                        (0..b.ext[2]).map(move |z| (b.min[0] + x, b.min[2] + z))
-                    }));
-                }
-                let case = format!("feet {left} {right}, {kind:?} rise {rise} thick {thick} simplify {simplify}");
-                for &(mask, min, ext) in &ramps {
-                    let mirrored = (flip(mask), [twice - min[0] - ext[0], min[1], min[2]], ext);
-                    assert!(ramps.contains(&mirrored), "{case}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
-                }
-                for &(x, z) in &cubes {
-                    assert!(cubes.contains(&(twice - x - 1, z)), "{case}: cube cell ({x}, {z}) has no mirror image");
-                }
+            let spec = Spec {
+                form: Form::Arch(kind),
+                points: vec![DVec3::new(left, 0.5, 30.5), DVec3::new(right, 0.5, 30.5)],
+                rise: Some(rise),
+                thick,
+                depth,
+                ..Spec::default()
+            };
+            let built = build(&spec).unwrap();
+            // ramps must pair up exactly; cubes are merged in scan
+            // order, so for those it is the cells they cover that must
+            let ramps: HashSet<(u8, [i32; 3], [i32; 3])> = built
+                .bricks
+                .iter()
+                .filter(|b| b.mask != 0xff)
+                .map(|b| (b.mask, b.min, b.ext))
+                .collect();
+            let mut cubes = HashSet::new();
+            for b in built.bricks.iter().filter(|b| b.mask == 0xff) {
+                cubes.extend((0..b.ext[0]).flat_map(|x| {
+                    (0..b.ext[2]).map(move |z| (b.min[0] + x, b.min[2] + z))
+                }));
+            }
+            let case = format!("feet {left} {right}, {kind:?} rise {rise} thick {thick}");
+            for &(mask, min, ext) in &ramps {
+                let mirrored = (flip(mask), [twice - min[0] - ext[0], min[1], min[2]], ext);
+                assert!(ramps.contains(&mirrored), "{case}: ramp {mask:#x} at {min:?} size {ext:?} has no mirror image");
+            }
+            for &(x, z) in &cubes {
+                assert!(cubes.contains(&(twice - x - 1, z)), "{case}: cube cell ({x}, {z}) has no mirror image");
             }
             }
         }
@@ -883,7 +848,7 @@ fn a_round_tube_is_a_pipe_with_chamfered_edges() {
         let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), &built).unwrap();
         (built, survey.stepped / survey.area)
     };
-    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)], thick: 6.5, tube: true, simplify: 0.25, ..Spec::default() };
+    let arch = Spec { form: Form::Arch(ArchType::Round), points: vec![at(-8.0, 0.0, 0.0), at(8.0, 0.0, 0.0)], thick: 6.5, tube: true, ..Spec::default() };
     let (pipe, pipe_steps) = stepped(&arch);
     let (_, band_steps) = stepped(&Spec { protrude: true, ..arch.clone() });
     assert!(pipe_steps < 0.06 && band_steps > 0.25, "pipe {pipe_steps}, bands {band_steps}");
@@ -954,7 +919,7 @@ fn a_horseshoe_arch_has_two_feet_alike() {
     let flip = |mask: u8| crate::shapes::mirror_mask(mask, 0);
     for (thick, tube) in [(7.0, false), (7.5, true), (3.0, false), (5.0, true)] {
         for rise in [20.0, 24.0, 27.0] {
-            let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, simplify: 0.25, ..Spec::default() };
+            let spec = Spec { form: Form::Arch(ArchType::Round), points: vec![at(7.0, 0.0, 0.0), at(37.0, 0.0, 0.0)], rise: Some(rise), thick, depth: 1, tube, ..Spec::default() };
             let built = check(&spec);
             let sloped: HashSet<(u8, [i32; 3], [i32; 3])> = built.bricks.iter().filter(|b| b.mask != CUBE).map(|b| (b.mask, b.min, b.ext)).collect();
             assert!(sloped.len() > 10);
@@ -1001,7 +966,7 @@ fn a_ring_turns_steadily_all_the_way_round() {
 
 #[test]
 fn a_circle_built_as_a_tube_stretches_and_fills() {
-    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, simplify: 0.25, ..Spec::default() };
+    let ring = Spec { form: Form::Circle, points: vec![at(0.0, 0.0, 0.0)], radius: 14.0, thick: 6.0, tube: true, ..Spec::default() };
     let size = |built: &Built, k: usize| built.bricks.iter().map(|b| b.min[k] + b.ext[k]).max().unwrap() - built.bricks.iter().map(|b| b.min[k]).min().unwrap();
     let plain = check(&ring);
     assert_eq!([size(&plain, 0), size(&plain, 1), size(&plain, 2)], [34, 34, 6]);
@@ -1064,7 +1029,7 @@ fn a_turned_form_is_sloped_rings_not_a_staircase() {
         let survey = crate::surface::survey(&Probe::new(spec, built.grain).unwrap(), &built).unwrap();
         (built, survey.stepped / survey.area)
     };
-    let bell = Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 29.0), at(17.0, 0.0, 9.0), at(24.0, 0.0, 16.0)], thick: 3.5, fill: false, simplify: 0.25, ..Spec::default() };
+    let bell = Spec { form: Form::Revolve, points: vec![at(0.0, 0.0, 29.0), at(17.0, 0.0, 9.0), at(24.0, 0.0, 16.0)], thick: 3.5, fill: false, ..Spec::default() };
     let (built, steps) = stepped(&bell);
     // (0.118 while the lip's crest and the groove inside it were whole cubes)
     assert!(steps < 0.08, "the bell is {steps} steps");
@@ -1371,7 +1336,7 @@ fn forms_built_on_threads() -> Vec<(&'static str, Spec)> {
         ("tube along a curve in no plane", Spec { form: Form::Spline, points: climbing.clone(), thick: 5.0, tube: true, ..Spec::default() }),
         ("band along a curve in no plane", Spec { form: Form::Spline, points: climbing, thick: 4.0, depth: 3, ..Spec::default() }),
         ("band along a spline", band.clone()),
-        ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-30.0, 0.0, 0.0), at(30.0, 0.0, 0.0)], thick: 3.0, depth: 4, simplify: 0.25, ..Spec::default() }),
+        ("arch", Spec { form: Form::Arch(ArchType::Round), points: vec![at(-30.0, 0.0, 0.0), at(30.0, 0.0, 0.0)], thick: 3.0, depth: 4, ..Spec::default() }),
         ("pyramid", Spec { form: Form::Pyramid, points: vec![at(0.0, 0.0, 0.0)], radius: 12.0, fill: true, ..Spec::default() }),
         // stones fitted together, then laid in order
         ("stepping stones on a band", Spec { stones: Some(Stones { size: 7.0, gap: 0.5, uneven: 0.6, seed: 3 }), ..band.clone() }),

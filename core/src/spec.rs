@@ -115,9 +115,7 @@ pub struct Spec {
     /// side's is, and a point added to one side of a circle appears on the
     /// other too.
     pub mirror: [bool; 3],
-    /// What a brick costs in cells of disagreement; see the fitters'
-    /// `brick_cost`. 0 fits as closely as possible, whatever the count.
-    pub simplify: f64,
+
     /// Brick size: the form is fitted on a lattice this many cells coarse, so
     /// every brick is a multiple of it. 0 picks the finest size whose brick
     /// count is within `budget`.
@@ -273,7 +271,6 @@ impl Default for Spec {
             pillar: crate::pillar::Pillar::default(),
             legs: None,
             bricks: Default::default(),
-            simplify: 0.0,
             grain: 1,
             budget: 2500,
             max_ext: 80,
@@ -281,6 +278,22 @@ impl Default for Spec {
         }
     }
 }
+
+/// What a brick costs in cells of disagreement where a flat outline or a
+/// turned form is fitted (the fitters' `brick_cost`): a brick must bring
+/// the fit a quarter of a cell closer to be laid. At 0 the fit is as
+/// close as can be whatever the count, and a gentle curve is a spray of
+/// single ramps where a few long ones would do (docs/algorithm.md,
+/// "Simplify"). It was the Simplify slider, which every form but a mesh
+/// started at 0.25; the user dropped it with the rest of the panel's
+/// Detail section (2026-11-21), so the value it started at is kept.
+pub const BRICK_PRICE: f64 = 0.25;
+
+/// What a brick of a mesh costs (see [`BRICK_PRICE`]): nothing. A price
+/// buys a third fewer bricks for twice the discrepancy on a mesh
+/// (docs/algorithm.md, 7.13), and closeness comes first; it was the
+/// Imported form's Simplify, which started at 0.
+pub const MESH_BRICK_PRICE: f64 = 0.0;
 
 /// Bricks and how well they fit.
 #[derive(Clone, Debug, Default)]

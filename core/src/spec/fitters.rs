@@ -265,7 +265,7 @@ pub(super) fn volume(
 pub(super) fn turned(spec: &Spec, solid: &Solid, g: f64, short_sides: bool, threads: Threads) -> Option<Vec<CellBrick>> {
     let Solid::Lathe { profile, axis, far, low, high, .. } = solid else { return None };
     let section = |out: f64, up: f64| profile.eval(DVec2::new(out, up));
-    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, brick_cost: spec.simplify / (g * g), short_sides, max_ext: spec.max_ext, threads };
+    let lathe = Lathe { axis: *axis, section: &section, far: *far, low: *low, high: *high, brick_cost: BRICK_PRICE / (g * g), short_sides, max_ext: spec.max_ext, threads };
     fit_lathe(&lathe)
 }
 
@@ -291,7 +291,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         }
         Solid::Mesh(stood) => {
             // (a brick's price is in cells of the finest lattice: `g` cubed of them to a cell of this one)
-            let laid = stood.built(spec.max_ext, spec.simplify / (g * g * g), threads);
+            let laid = stood.built(spec.max_ext, MESH_BRICK_PRICE / (g * g * g), threads);
             Built { bricks: laid.bricks, solid: laid.solid, error: laid.error, path, grain: 1, unmeasured: false, shades: laid.shades }
         }
         Solid::Volume { field, min, max } => {
@@ -387,7 +387,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
         } => {
             let mut bricks = Vec::new();
             let mut shades = Vec::new();
-            let opts = fit_planar::Opts { brick_cost: spec.simplify / (g * g), max_ext: spec.max_ext, threads };
+            let opts = fit_planar::Opts { brick_cost: BRICK_PRICE / (g * g), max_ext: spec.max_ext, threads };
             let fit = match (&spec.stones, &spec.mosaic) {
                 // each stone its own outline, where a solid form is one
                 (Some(stones), _) => crate::pattern::lay_stones(&|p| region.eval(p), stones, *axis, *min, *max, *w0, *depth, &opts, &mut bricks, &mut shades),
@@ -411,7 +411,7 @@ pub(super) fn fit(spec: &Spec, solid: &Solid, path: Vec<DVec3>, g: f64, threads:
             }
         }
         Solid::Pipe { top, full, chamfer, rise, axis, first, layers, min, max, .. } => {
-            let opts = fit_planar::Opts { brick_cost: spec.simplify / (g * g), max_ext: spec.max_ext, threads };
+            let opts = fit_planar::Opts { brick_cost: BRICK_PRICE / (g * g), max_ext: spec.max_ext, threads };
             let narrower = |x: f64, y: f64| top.eval(DVec2::new(x, y));
             let fit = fit_planar_towards(&|x, y| full.eval(DVec2::new(x, y)), *min, *max, &opts, Some((&narrower, *chamfer)));
             let pipe = crate::fit_stack::Pipe { wall: &fit.pieces, top: &narrower, chamfer: *chamfer, rise: *rise, axis: *axis, first: *first, layers: *layers, max_ext: spec.max_ext };
@@ -459,7 +459,7 @@ pub(super) fn fit_layer(
 ) -> fit_planar::Fit {
     let (ua, va) = plane_axes(axis);
     let opts = fit_planar::Opts {
-        brick_cost: spec.simplify / (g * g),
+        brick_cost: BRICK_PRICE / (g * g),
         max_ext: spec.max_ext,
         threads,
     };
