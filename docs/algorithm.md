@@ -6793,6 +6793,51 @@ where the other form is $`k`$ away, so the blend is how far the rounding
 reaches along each form, in microbricks. A blend of 0 is the plain union
 with a sharp crease.
 
+That alone adds material wherever the two distances are close, whatever
+the angle between the surfaces. Two cubes side by side with their tops and
+fronts level got a ridge of wedges along the seam, up to $`k / 4`$ proud of
+both faces. So the fillet is scaled by how sharply the two surfaces meet:
+
+```math
+\mathrm{smin}(a, b) = \min(a, b) - w\,\frac{h^2}{4k}, \qquad w = s(1 - \cos\varphi), \qquad s(t) = 3t^2 - 2t^3 \text{ on } [0, 1]
+```
+
+$`\varphi`$ is the angle between the two surfaces' normals. Where the faces
+lie in one plane, $`w = 0`$ and the join is the plain union, brick for
+brick. Where they meet at 90° or more, $`w = 1`$ and the fillet is whole.
+The smoothstep $`s`$ brings it in with no crease of its own. At 45° it is a
+fifth of the fillet, about the depth of a round fillet of radius $`k`$
+there.
+
+The angle is measured at the crease, not at the place asked about
+([core/src/blend/crease.rs](../core/src/blend/crease.rs)). Just
+outside a box's edge the box's distance is measured to the edge, or to the
+plane of a side buried in the other box, so the normals there differ by
+90° where the faces that show are level. The place is therefore moved to
+where the two distances are equal, by one step of Newton's method along
+the difference of their normals, and the plain union is compared a
+quarter of a cell either side of it. In a crease the union bends there:
+for two planes whose normals are $`\varphi`$ apart, its second difference
+at a spacing $`d`$ is $`-2d\sin(\varphi/2)`$, and
+$`1 - \cos\varphi = 2\sin^2(\varphi/2)`$. Where the faces are level it
+does not bend, edges or no. Each form's normal is found from its distance
+at the four corners of a small tetrahedron. All of this is asked only
+where some fillet may reach, at the corners of the cells the surface
+crosses, and is worked out between the corners for the samples inside a
+cell, as a form's own distance is.
+
+| Way | Ridge left at a level seam, blend 4 | Fillet at a crease of 90° |
+|---|---|---|
+| The smooth minimum alone | 0.98 cells | whole |
+| The angle between the normals where asked | 0.45 (a Euclidean edge), 0.95 (a box's top) | whole |
+| The same at the place the distances are equal | 0.1, 0.2 | whole |
+| How the union bends at that place (used) | none | whole |
+
+These were measured on a model of the seam in two dimensions before the
+change was made. A round union of a fixed radius was the other way looked
+at, and set aside: it fills wherever both distances are under the radius,
+and lifts a level seam just the same.
+
 The blend between two forms is the larger of their two, since either may be
 the one that was moved. With more than two forms in one join, each form's
 distance is lowered by the largest of its fillets with the others, and the
@@ -6831,8 +6876,12 @@ larger of $`a`$ and $`-b`$. Its smooth form is the smooth minimum turned
 over, and rounds the rim of the hole as a fillet rounds a crease:
 
 ```math
-\mathrm{smax}(a, -b) = -\mathrm{smin}(-a, b) = \max(a, -b) + \frac{h^2}{4k}, \qquad h = \max\left(k - \lvert a + b\rvert,\ 0\right)
+\mathrm{smax}(a, -b) = -\mathrm{smin}(-a, b) = \max(a, -b) + w\,\frac{h^2}{4k}, \qquad h = \max\left(k - \lvert a + b\rvert,\ 0\right)
 ```
+
+The share $`w`$ is the same as a join's, taken between $`-a`$ and $`b`$.
+Without it, a form taken away whose face lay on a face of the other cut a
+groove $`k / 4`$ deep along it, the mirror of a join's ridge.
 
 Three things differ from a form that adds.
 

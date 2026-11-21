@@ -44,15 +44,22 @@ impl Scene {
         Scene::new(&forms, blend)
     }
 
-    /// The joined solid's distance where the forms' own are `d`: the last
-    /// form joined to the others with `blend`, or taken away from them.
-    fn solid(&self, d: &[f64], blend: f64) -> f64 {
-        let (last, rest) = d.split_last().unwrap();
-        if self.specs.last().unwrap().carve {
-            let rest = rest.iter().copied().fold(f64::INFINITY, f64::min);
-            return -smooth_min(-rest, *last, blend);
+    /// The joined solid's distance at `p`, the forms' own distances being
+    /// `distances` (see [`Scene::distances`]): the last of two forms joined
+    /// to the other with `blend`, or taken away from it, its fillet shared
+    /// out by the angle of the crease (`blended`).
+    fn solid(&self, distances: &dyn Fn(DVec3) -> Vec<f64>, p: DVec3, blend: f64) -> f64 {
+        assert_eq!(self.specs.len(), 2, "a scene of more forms puts them together itself");
+        if self.specs[1].carve {
+            return -blended(|q| {
+                let d = distances(q);
+                (-d[0], d[1])
+            }, p, blend);
         }
-        d.iter().skip(1).fold(d[0], |all, d| smooth_min(all, *d, blend))
+        blended(|q| {
+            let d = distances(q);
+            (d[0], d[1])
+        }, p, blend)
     }
 
     fn members(&self) -> Vec<Member<'_>> {
@@ -165,8 +172,7 @@ fn holes_and_spikes(scene: &Scene, pieces: &[Piece], blend: f64, clear: f64) -> 
     let distances = scene.distances();
     let (mut holes, mut spikes) = (0, 0);
     for p in scene.samples() {
-        let d = distances(p);
-        let solid = scene.solid(&d, blend);
+        let solid = scene.solid(&distances, p, blend);
         if solid.abs() > clear && solid < 4.0 && solid > -UNDER {
             let held = scene.held(pieces, p);
             holes += (solid < 0.0 && !held) as usize;
@@ -287,6 +293,116 @@ fn two_cubes_joined_are_a_few_blocks_and_nothing_sloped() {
         let cells: i32 = pieces.iter().filter(|p| p.member == 1).map(|p| p.brick.ext.iter().product::<i32>()).sum();
         assert!(cells > 17 * 17 * 17 / 2 && cells < 17 * 17 * 17);
     }
+}
+
+/// The cells of the world a join's bricks take, each with the shape of
+/// the brick it is part of and whether that brick is loose: the join brick
+/// for brick, whichever form each brick was counted to.
+fn as_built(scene: &Scene, pieces: &[Piece]) -> Vec<([i32; 3], [i32; 3], u8, bool)> {
+    let mut all: Vec<([i32; 3], [i32; 3], u8, bool)> = pieces.iter().map(|p| ([0, 1, 2].map(|k| p.brick.min[k] + scene.places[p.member][k] / 2), p.brick.ext, p.brick.mask, p.loose)).collect();
+    all.sort_unstable();
+    all
+}
+
+/// Each form's box in the world, in cells: low corner and high.
+fn boxes(scene: &Scene) -> Vec<([i32; 3], [i32; 3])> {
+    scene.built.iter().zip(&scene.places).map(|(built, place)| {
+        let (lo, hi) = crate::shapes::bounds(&built.bricks).unwrap();
+        ([0, 1, 2].map(|k| lo[k] + place[k] / 2), [0, 1, 2].map(|k| hi[k] + place[k] / 2))
+    }).collect()
+}
+
+#[test]
+fn two_cubes_with_their_faces_level_are_joined_into_no_more_than_their_two_boxes() {
+    // side by side with their tops, fronts and backs level: flush, overlapping by three cells, and one in the other
+    // (the user's two cubes: a smooth union stood a ridge of wedges proud of both faces all along the seam)
+    // and a smaller cube inside, its faces one and two cells in, which raised the larger one's top over all of its own
+    let smaller = Spec { points: vec![DVec3::new(0.0, 0.0, 7.5)], radius: 7.5, ..cube() };
+    for (what, other, along) in [("flush", cube(), 17.0), ("overlapping by 3", cube(), 14.0), ("one in the other", cube(), 0.0), ("a smaller one inside", smaller, 0.0)] {
+        let hard = Scene::new(&[(cube(), [0.0; 3]), (other.clone(), [along, 0.0, 0.0])], 0.0);
+        for blend in [2.0, 4.0, 6.0] {
+            let scene = Scene::new(&[(cube(), [0.0; 3]), (other.clone(), [along, 0.0, 0.0])], blend);
+            let pieces = scene.pieces();
+            assert!(shares_room(&scene, &pieces).is_none(), "{what}, blend {blend}: two bricks share room");
+            let boxes = boxes(&scene);
+            for (cell, ext, mask, _) in as_built(&scene, &pieces) {
+                for c in cells(&CellBrick { special: Special::NONE, mask, min: cell, ext }) {
+                    assert!(boxes.iter().any(|(lo, hi)| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k])), "{what}, blend {blend}: a brick at {c:?}, outside both cubes");
+                }
+            }
+            assert!(as_built(&scene, &pieces) == as_built(&hard, &hard.pieces()), "{what}, blend {blend}: not the hard union brick for brick");
+        }
+    }
+}
+
+#[test]
+fn a_cube_taken_away_against_a_face_cuts_no_groove_in_it() {
+    // The mirror of the ridge: a cube taken away that stands on the cube's
+    // top, or beside it with their tops and fronts level, cut a groove a
+    // quarter of the blend deep all over the face they share. Its edges are
+    // still rounded, where the face the hole leaves meets the cube's sides
+    // square, so the face is looked at a blend clear of them.
+    for (what, at, axis, layer) in [("on top", [0.0, 0.0, 17.0], 2, 16), ("beside", [17.0, 0.0, 0.0], 0, 7)] {
+        for blend in [2.0, 4.0, 6.0] {
+            let scene = Scene::carved(&[(cube(), [0.0; 3]), (cube(), at)], blend);
+            let pieces = scene.pieces();
+            assert!(shares_room(&scene, &pieces).is_none());
+            let whole: HashSet<[i32; 3]> = as_built(&scene, &pieces).into_iter().filter(|e| e.2 == CUBE).flat_map(|(min, ext, mask, _)| cells(&CellBrick { special: Special::NONE, mask, min, ext }).collect::<Vec<_>>()).collect();
+            let (lo, hi) = boxes(&scene)[0];
+            let clear = blend.ceil() as i32 + 1;
+            let mut looked = 0;
+            for c in cells(&CellBrick { special: Special::NONE, mask: CUBE, min: lo, ext: [0, 1, 2].map(|k| hi[k] - lo[k]) }) {
+                if c[axis] == layer && (0..3).all(|k| k == axis || (c[k] >= lo[k] + clear && c[k] < hi[k] - clear)) {
+                    looked += 1;
+                    assert!(whole.contains(&c), "{what}, blend {blend}: the cell {c:?} under the face is cut");
+                }
+            }
+            assert!(looked >= 9, "{what}, blend {blend}: only {looked} cells looked at");
+        }
+    }
+}
+
+#[test]
+fn the_inside_corners_of_two_cubes_stepped_still_get_fillets() {
+    // The second cube beside the first and eleven cells lower: an L's inside
+    // corner above, where its top meets the first's side square, and another
+    // below, where the first's underside meets its side. Both run along y.
+    let scene = Scene::new(&[(cube(), [0.0; 3]), (cube(), [17.0, 0.0, -11.0])], 4.0);
+    let pieces = scene.pieces();
+    assert!(shares_room(&scene, &pieces).is_none());
+    let boxes = boxes(&scene);
+    let (side, top, under) = (boxes[0].1[0], boxes[1].1[2], boxes[0].0[2]);
+    let (mut above, mut below) = (0, 0);
+    for (cell, ext, mask, _) in as_built(&scene, &pieces) {
+        for c in cells(&CellBrick { special: Special::NONE, mask, min: cell, ext }) {
+            if !boxes.iter().any(|(lo, hi)| (0..3).all(|k| c[k] >= lo[k] && c[k] < hi[k])) {
+                // in one corner or the other, within the fillet's reach of both faces
+                let (up, down) = ((side..side + 4).contains(&c[0]) && (top..top + 4).contains(&c[2]), (side - 4..side).contains(&c[0]) && (under - 4..under).contains(&c[2]));
+                assert!(up || down, "a brick at {c:?}, in neither corner");
+                (above, below) = (above + up as usize, below + down as usize);
+            }
+        }
+    }
+    // a fillet the length of each corner, 17 cells, of a few cells' section
+    assert!(above >= 2 * 17 && below >= 2 * 17, "only {above} and {below} cells of fillet");
+    assert!(pieces.iter().any(|p| p.brick.mask != CUBE), "the fillets have no sloped brick");
+}
+
+#[test]
+fn a_sphere_on_a_cube_still_blends() {
+    // a sphere sunk four cells into the middle of the cube's top: their surfaces meet at 120 degrees all round
+    let forms = [(cube(), [0.0; 3]), (ball(8.0), [0.0, 0.0, 21.0])];
+    let (sharp, round) = (Scene::new(&forms, 0.0), Scene::new(&forms, 4.0));
+    let (before, after) = (sharp.pieces(), round.pieces());
+    let distances = sharp.distances();
+    // the whole fillet of the smooth minimum, at every place it fills
+    let outside = |p: &DVec3| distances(*p).iter().all(|d| *d > 0.5);
+    let full: Vec<DVec3> = sharp.samples().into_iter().filter(|p| outside(p) && smooth_min(distances(*p)[0], distances(*p)[1], 4.0) < 0.0).collect();
+    assert!(full.len() > 80 && full.iter().all(|p| round.solid(&distances, *p, 4.0) < 0.0), "the fillet is not whole");
+    // and the bricks follow it, as for any other join
+    let added = sharp.samples().into_iter().filter(|p| outside(p) && round.held(&after, *p) && !sharp.held(&before, *p)).count();
+    assert!(added > 50, "only {added} places filled by the fillet");
+    assert_eq!(holes_and_spikes(&round, &after, 4.0, 0.9), (0, 0));
 }
 
 #[test]
@@ -452,9 +568,12 @@ fn three_forms_joined_in_a_chain_are_one_build() {
     let distances = scene.distances();
     let (mut holes, mut spikes) = (0, 0);
     for p in scene.samples() {
-        let d = distances(p);
         // (the cube and the small sphere are both joined to the middle one, and nowhere near each other)
-        let solid = smooth_min(d[0], d[1], 3.0).min(smooth_min(d[1], d[2], 3.0));
+        let pair = |i: usize, j: usize| blended(|q| {
+            let d = distances(q);
+            (d[i], d[j])
+        }, p, 3.0);
+        let solid = pair(0, 1).min(pair(1, 2));
         if solid.abs() > 0.9 && solid < 4.0 && solid > -UNDER {
             holes += (solid < 0.0 && !scene.held(&pieces, p)) as usize;
             spikes += (solid > 0.0 && scene.held(&pieces, p)) as usize;
@@ -501,7 +620,8 @@ fn seam(scene: &Scene, pieces: &[Piece], blend: f64) -> Seam {
     let near = |p: DVec3| {
         let d = distances(p);
         let (a, b) = (d[0], if scene.specs[1].carve { -d[1] } else { d[1] });
-        ((a - b).abs() < blend + 2.0 && scene.solid(&d, blend).abs() < 2.0).then(|| scene.solid(&d, blend) < 0.0)
+        let solid = scene.solid(&distances, p, blend);
+        ((a - b).abs() < blend + 2.0 && solid.abs() < 2.0).then_some(solid < 0.0)
     };
     // the bricks in each cell of the world
     let mut within: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
@@ -574,6 +694,8 @@ fn a_seam_is_no_rougher_than_it_was_measured_to_be() {
     //   evened out only       513.7  1876.1          1738                6
     //   stretched only        473.2  1968.8          1104               15
     //   both                  466.2  1818.3          1136                1
+    //   fillet by the angle   455.8  1664.0          1152                1
+    //   (measured against the solid with its fillet shared out by the angle, see `crease`)
     let all: Vec<Seam> = seams().iter().map(|(_, scene, blend)| seam(scene, &scene.pieces(), *blend)).collect();
     let (wrong, steps) = (all.iter().map(|s| s.wrong).sum::<f64>(), all.iter().map(|s| s.steps).sum::<f64>());
     let (unit, alone) = (all.iter().map(|s| s.unit_sloped).sum::<usize>(), all.iter().map(|s| s.alone).sum::<usize>());
@@ -732,3 +854,4 @@ fn a_tree_stood_in_grass_is_whole_and_the_grass_gives_way_to_it() {
         assert!(lawn > 100 && pieces.iter().filter(|p| p.member != tree && p.from.is_some()).count() < scene.built[1 - tree].bricks.len(), "{name}: the grass gave up nothing");
     }
 }
+
