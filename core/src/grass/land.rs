@@ -561,16 +561,23 @@ impl Climate {
     }
 }
 
-/// The most plants a landscape is given, and the most bricks they are
-/// reckoned to be between them (see [`planting`]). Eighty, where it was
-/// forty: drifts of flowers and troops of fungi are many plants of few
-/// bricks each, and the bricks are held as they were.
+/// The most plants a landscape of [`BASE_CELLS`] is given, and the most
+/// bricks they are reckoned to be between them (see [`planting`]). Eighty,
+/// where it was forty: drifts of flowers and troops of fungi are many
+/// plants of few bricks each, and the bricks are held as they were. A
+/// larger lawn's grow with it ([`scale`]).
 pub const MOST_PLANTS: usize = 80;
 pub const MOST_BRICKS: f64 = 260_000.0;
 
-/// The most of each group, so that no group takes the others' share of
-/// [`MOST_PLANTS`]: trees, bushes, flowers and fungi.
-const MOST_OF: [usize; 4] = [18, 20, 28, 14];
+/// The groups a landscape plants, in the order its plants are listed:
+/// trees, a jungle's understorey and lianas, bushes, flowers, a jungle's
+/// orchids, and fungi. The bounds below are a group each in this order.
+pub const GROUPS: [&str; 7] = ["trees", "understorey", "lianas", "bushes", "flowers", "orchids", "fungi"];
+
+/// Each group's share of [`MOST_PLANTS`], so that no group takes the
+/// others' (trees, bushes, flowers and fungi; a jungle's groups are its
+/// own, [`JUNGLE_OF`]).
+const MOST_OF: [usize; 7] = [18, 0, 0, 20, 28, 0, 14];
 
 /// A jungle's bounds, in place of [`MOST_PLANTS`], [`MOST_BRICKS`] and
 /// [`MOST_OF`]: more plants, and more bricks, for its layers. Its ground
@@ -579,7 +586,37 @@ const MOST_OF: [usize; 4] = [18, 20, 28, 14];
 /// understorey, lianas, bushes, flowers and orchids.
 pub const JUNGLE_PLANTS: usize = 150;
 pub const JUNGLE_BRICKS: f64 = 420_000.0;
-const JUNGLE_OF: [usize; 6] = [18, 24, 6, 36, 36, 24];
+const JUNGLE_OF: [usize; 7] = [18, 24, 6, 36, 36, 24, 0];
+
+/// The cells of lawn the bounds above are for. A lawn 180 by 120, on
+/// which the plantings are pinned (`the_other_climates_plant_what_they_did_before_the_jungle`),
+/// has 44,000 to 48,000 cells, and the editor's new lawn, 144 by 96,
+/// fewer: so neither's planting changes. Past it the bounds grow in
+/// proportion to the lawn's cells ([`scale`]), so that a large lawn is
+/// planted as thickly as this one (the user, 2026-11-21: on a very large
+/// lawn at 100% "I am only seeing a few trees being placed, and no
+/// flowers", where the bounds were these whatever the lawn's size).
+pub const BASE_CELLS: f64 = 50_000.0;
+
+/// How many times [`BASE_CELLS`] a lawn of `cells` is, and 1 for a smaller
+/// one: what its bounds are multiplied by. Below it they stay as they
+/// were, since a small lawn's planting goes by its area already (a tree
+/// for every 1,400 cells) and its bounds were never reached.
+pub fn scale(cells: f64) -> f64 {
+    (cells / BASE_CELLS).max(1.0)
+}
+
+/// The most bricks a landscape's plants are reckoned to be between them,
+/// however large the lawn, where the computer is not asked: the browser
+/// page's, the tests' and [`planting`]'s. A safety ceiling, in place of
+/// the bounds' [`scale`] where that is more. The editor on a desktop sizes
+/// its own from the computer's memory (`editor::memory`), and says when it
+/// left plants out (`plants_held_because`). One million: about 30 MB of
+/// `CellBrick`s, and as many again in the editor's copies for drawing,
+/// well inside a browser tab's memory (a wasm32 page has 4 GB at most, and
+/// a phone's tab far less); and the bricks of four lawns 180 by 120 at the
+/// most their bounds give.
+pub const MOST_PLANTED_BRICKS: f64 = 1_000_000.0;
 
 /// The heights a jungle grows a kind at, in cells, the least and the most:
 /// its real heights beside a player 25 tall (see [`crate::tree::PLANTS`]),
@@ -760,20 +797,163 @@ fn about(numbers: &mut Numbers, start: i32, spread: i32, range: (i32, i32)) -> i
 /// has trees 44 to 74 tall. At a density of 100 a tree is tried for every
 /// 1,400 cells of lawn, about as many bushes in clumps, half as many again
 /// flowers in drifts, and two troops of fungi under each tree that has
-/// any; fewer in proportion below. Never more than [`MOST_PLANTS`] (and of
-/// each group no more than its share, [`MOST_OF`]), nor more bricks than
-/// [`MOST_BRICKS`] as [`usual_bricks`] reckons them: the plants last found
-/// are left out.
+/// any; fewer in proportion below.
+///
+/// The bounds. Of each group no more than its share of [`MOST_PLANTS`]
+/// ([`MOST_OF`]), and between them no more bricks than [`MOST_BRICKS`] as
+/// [`reckoned`]; each [`scale`] times as many on a lawn larger than
+/// [`BASE_CELLS`], and the bricks never more than [`MOST_PLANTED_BRICKS`].
+/// Where the plants found are more bricks than that, every group is thinned
+/// alike, each to the same part of its bricks ([`shared`]): so the groups
+/// keep the proportions their sliders gave them, no group takes another's
+/// share, and none whose slider is above zero is left out. A group keeps the plants it found in the
+/// order found, as many as its share holds, and its first whatever that
+/// is. Where the trees are cut, the landscape is planted again with the
+/// trees kept, so that the bushes, flowers and fungi take the room of
+/// those left out and every plant that grows on a tree has its tree.
+/// (The trees went first, and on a large lawn a few tall trees took all
+/// the bricks: the user, 2026-11-21.)
 pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) -> Vec<Planted> {
+    planted(ground, seed, density, climate, MOST_PLANTED_BRICKS).plants
+}
+
+/// A landscape's plants (see [`planting`]), how many of each group were
+/// kept, and what its bounds left out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Planting {
+    pub plants: Vec<Planted>,
+    /// how many of each of [`GROUPS`] are among `plants`
+    pub kept: [usize; 7],
+    /// the bricks `plants` are [`reckoned`] at between them
+    pub bricks: f64,
+    /// how many plants of each group were found room for before the
+    /// bricks were shared (the trees the first time, where it was planted
+    /// again, and the others the second), and the bricks of all found the
+    /// first time
+    pub found: [usize; 7],
+    pub wanted: f64,
+    /// the bricks the lawn's size gives its plants ([`MOST_BRICKS`] times
+    /// [`scale`]), and the ceiling it was planted under
+    pub share: f64,
+    pub ceiling: f64,
+}
+
+/// Which bound left plants out of a landscape (see [`Planting::held`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// the bricks of the lawn's size, as thick as the base lawn is planted
+    Share,
+    /// the ceiling on a landscape's plants' bricks, the computer's
+    Ceiling,
+}
+
+impl Planting {
+    /// Which bound left plants out, if any: the ceiling where it was the
+    /// lower and the plants found wanted more than it, else the lawn's
+    /// share where they wanted more than that.
+    pub fn held(&self) -> Option<Held> {
+        if self.left_out().0 == 0 {
+            None
+        } else if self.ceiling < self.share && self.wanted > self.ceiling {
+            Some(Held::Ceiling)
+        } else {
+            (self.wanted > self.share).then_some(Held::Share)
+        }
+    }
+
+    /// About how many plants, and how many bricks, the bounds left out.
+    pub fn left_out(&self) -> (usize, f64) {
+        (self.found.iter().sum::<usize>().saturating_sub(self.plants.len()), (self.wanted - self.bricks).max(0.0))
+    }
+}
+
+/// About how many bricks a plant will be: its kind's at its usual size
+/// ([`usual_bricks`]), times the square of its height over that size's.
+pub fn reckoned(plant: &Planted) -> f64 {
+    usual_bricks(plant.kind) * (plant.height / crate::tree::Tree::usual_size(plant.kind).0).powi(2)
+}
+
+/// [`planting`] under the ceiling `ceiling` on its plants' bricks (the
+/// editor's is the computer's: `State::most_plant_bricks`), with what was
+/// kept and what was left out.
+pub fn planted(ground: &Ground, seed: u64, density: Density, climate: Climate, ceiling: f64) -> Planting {
+    let Some(first) = found(ground, seed, density, climate, None) else { return Planting { ceiling, ..Planting::default() } };
+    let wants = |found: &Found| -> [f64; 7] { std::array::from_fn(|g| found.groups[g].iter().map(reckoned).sum()) };
+    let budget = first.bricks.min(ceiling);
+    let wanted = wants(&first);
+    let (trees_found, share) = (first.groups[0].len(), first.bricks);
+    let mut got = shared(&wanted, budget);
+    let trees = kept(&first.groups[0], got[0]);
+    let found = if trees < first.groups[0].len() {
+        // (the first `trees` are found again as they were, the numbers drawn for them the same; the rest then find their places among those alone)
+        let again = found(ground, seed, density, climate, Some((trees, first.groups[0].len()))).unwrap_or_default();
+        // (the trees keep what they were given, which held them; the rest is shared among the others)
+        let mut others = wants(&again);
+        let theirs = std::mem::take(&mut others[0]);
+        got = shared(&others, (budget - theirs).max(0.0));
+        got[0] = theirs;
+        again
+    } else {
+        first
+    };
+    let kept: [usize; 7] = std::array::from_fn(|g| kept(&found.groups[g], got[g]));
+    let mut found_count = found.groups.each_ref().map(Vec::len);
+    found_count[0] = trees_found;
+    let plants: Vec<Planted> = found.groups.into_iter().zip(kept).flat_map(|(group, n)| group.into_iter().take(n)).collect();
+    Planting { bricks: plants.iter().map(reckoned).sum(), plants, kept, found: found_count, wanted: wanted.iter().sum(), share, ceiling }
+}
+
+/// `total` shared among groups that want `wants`: all they want where it
+/// is enough, and otherwise each the same part of what it wants. So every
+/// group is thinned alike and keeps the proportion to the others that the
+/// sliders gave it (what a group finds goes by its slider: a tree for every
+/// 1,400 cells at 100, half as many at 50), none takes another's share,
+/// and none whose slider is above zero is left out. Shared by the groups'
+/// shares of the plants ([`MOST_OF`]) instead, the trees, a few times a
+/// flower's bricks each, were 3 in 100 of a large lawn's plants for their
+/// share's 22.
+fn shared(wants: &[f64; 7], total: f64) -> [f64; 7] {
+    let part = (total / wants.iter().sum::<f64>()).min(1.0);
+    wants.map(|w| w * part)
+}
+
+/// How many of a group's plants, from the first, are within `bricks`:
+/// and the first whatever it is, so that a group is never left out by a
+/// share smaller than its first plant.
+fn kept(group: &[Planted], bricks: f64) -> usize {
+    let mut sum = 0.0;
+    group.iter().take_while(|plant| {
+        sum += reckoned(plant);
+        sum <= bricks
+    }).count().max(group.len().min(1))
+}
+
+/// The plants a landscape finds room for, group by group in the order of
+/// [`GROUPS`], before they are held to its bricks (see [`planting`]), and
+/// the bricks the lawn's size gives them. `None` where nothing
+/// is planted. `trees`, when given, is how many trees to keep of those
+/// found, and how many there were, which the bushes and flowers still go
+/// by.
+#[derive(Default)]
+struct Found {
+    groups: [Vec<Planted>; 7],
+    bricks: f64,
+}
+
+fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_cut: Option<(usize, usize)>) -> Option<Found> {
     let share = |d: i32| d.clamp(0, 100) as f64 / 100.0;
     let (dt, db, dfl, dfu) = (share(density.trees), share(density.bushes), share(density.flowers), share(density.fungi));
     let patch = Patch::of(ground);
     if dt + db + dfl + dfu <= 0.0 || patch.cells < 1.0 {
-        return Vec::new();
+        return None;
     }
     let flora = climate.flora();
     // (a jungle plants in layers: see the comments on each below. Nothing it does is done, nor any number drawn for it, for another climate.)
     let jungle = !flora.under.is_empty();
+    // (each group's share of the plants, as many times over as the lawn is larger than the base)
+    let k = scale(patch.cells);
+    let most_of: [usize; 7] = (if jungle { JUNGLE_OF } else { MOST_OF }).map(|m| (m as f64 * k).floor() as usize);
+    let bricks = k * if jungle { JUNGLE_BRICKS } else { MOST_BRICKS };
     let u = patch.cells.sqrt();
     let mut numbers = Numbers::new(seed, 0xF011A6E);
     let (lo, hi) = ground.cells();
@@ -814,7 +994,9 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     // the trees
     if dt > 0.0 {
         let tries = (dt * patch.cells / 1400.0 * 3.0).ceil() as usize;
-        let wanted = ((dt * patch.cells / 1400.0).round() as usize).clamp(1, MOST_OF[0]);
+        let wanted = ((dt * patch.cells / 1400.0).round() as usize).clamp(1, most_of[0]);
+        // (as many as were kept, where the landscape is planted again for them: see `planted`)
+        let wanted = trees_cut.map_or(wanted, |(kept, _)| wanted.min(kept));
         for _ in 0..tries {
             if trees.len() >= wanted {
                 break;
@@ -870,7 +1052,8 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             trees.push((plant, p));
         }
     }
-    let count = trees.len();
+    // (the bushes and flowers go by the trees found, kept or not: their room is the lawn's)
+    let count = trees_cut.map_or(trees.len(), |(_, found)| found);
     // whether a plant reaching `spread` may stand at `p` among those set so far: outside three quarters of a large tree's crown, and clear of every other plant, touching it at most
     // (In a jungle, under a tree's crown or a banana's leaves if it is low enough to (see `canopy`), clear of the foot; and the tips of its leaves among those of the plants beside it. A jungle's floor is covered.)
     let clear = |p: DVec2, spread: f64, height: f64, set: &[(Planted, DVec2)]| {
@@ -969,7 +1152,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     // at the most, by the Trees slider.
     let mut under: Vec<Planted> = Vec::new();
     if jungle && dt > 0.0 {
-        let wanted = ((dt * patch.cells / 900.0).round() as usize).clamp(1, JUNGLE_OF[1]);
+        let wanted = ((dt * patch.cells / 900.0).round() as usize).clamp(1, most_of[1]);
         for n in 0..wanted * 5 {
             if under.len() >= wanted {
                 break;
@@ -996,7 +1179,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     let mut climbed: Vec<usize> = Vec::new();
     if jungle && dt > 0.0 {
         for (n, (tree, _)) in trees.iter().enumerate() {
-            if tree.kind != Kind::Kapok || tree.height < 70.0 || lianas.len() >= JUNGLE_OF[2] || numbers.next() >= 0.6 * dt {
+            if tree.kind != Kind::Kapok || tree.height < 70.0 || lianas.len() >= most_of[2] || numbers.next() >= 0.6 * dt {
                 continue;
             }
             let Some(trunk) = crate::tree::trunk(&host(tree), tree.height, tree.spread) else { continue };
@@ -1014,7 +1197,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     // the bushes, in clumps and rows
     let mut bushes: Vec<Planted> = Vec::new();
     // (a jungle's ground is covered: a bush for every 500 cells at the most, and a flower for every 650)
-    let wanted = if jungle { ((db * patch.cells / 500.0).round() as usize).min(JUNGLE_OF[3]) } else { ((db * (2.5 * count as f64 + 2.0)).round() as usize).min(MOST_OF[1]) };
+    let wanted = if jungle { ((db * patch.cells / 500.0).round() as usize).min(most_of[3]) } else { ((db * (2.5 * count as f64 + 2.0)).round() as usize).min(most_of[3]) };
     for n in 0..wanted * 3 {
         if bushes.len() >= wanted {
             break;
@@ -1035,7 +1218,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
     }
     // the flowers, in drifts, some by the water
     let mut flowers: Vec<Planted> = Vec::new();
-    let wanted = if jungle { ((dfl * patch.cells / 650.0).round() as usize).min(JUNGLE_OF[4]) } else { ((dfl * (3.5 * count as f64 + 3.0)).round() as usize).min(MOST_OF[2]) };
+    let wanted = if jungle { ((dfl * patch.cells / 650.0).round() as usize).min(most_of[4]) } else { ((dfl * (3.5 * count as f64 + 3.0)).round() as usize).min(most_of[4]) };
     for n in 0..wanted * 3 {
         if flowers.len() >= wanted {
             break;
@@ -1065,7 +1248,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             let (low, high) = if tree.kind == Kind::Kapok { (0.35 * trunk.top(), 0.85 * trunk.top()) } else { (0.2 * trunk.top(), 0.75 * trunk.top()) };
             let mut lifts: Vec<f64> = Vec::new();
             for _ in 0..(dfl * 2.0 + numbers.next()).floor() as usize {
-                if orchids.len() >= JUNGLE_OF[5] {
+                if orchids.len() >= most_of[5] {
                     break;
                 }
                 let (least, most) = jungle_heights(Kind::Orchid).unwrap_or((7.0, 11.0));
@@ -1092,7 +1275,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             let kinds = fungi_under(tree.kind);
             let troops = if kinds.is_empty() { 0 } else { (dfu * 2.0 + numbers.next()).floor() as usize };
             for _ in 0..troops {
-                if fungi.len() >= MOST_OF[3] {
+                if fungi.len() >= most_of[6] {
                     break;
                 }
                 let kind = kinds[(numbers.next() * kinds.len() as f64) as usize % kinds.len()];
@@ -1115,7 +1298,7 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             // trunk's -y side, which is the side of its box a bracket
             // grows from (see `tree::fungus::bracket`), a cell off the
             // wood, four to twelve cells up.
-            if let (Some(girth), true) = (trunk_of(tree.kind), tree.height >= 60.0 && fungi.len() < MOST_OF[3] && numbers.next() < dfu) {
+            if let (Some(girth), true) = (trunk_of(tree.kind), tree.height >= 60.0 && fungi.len() < most_of[6] && numbers.next() < dfu) {
                 let (tall, wide) = usual(Kind::Bracket);
                 let (height, spread) = ((tall * numbers.between(0.8, 1.3)).round(), (wide * numbers.between(0.9, 1.4)).round());
                 let p = *q - DVec2::Y * (girth * tree.height + 1.0 + spread);
@@ -1126,25 +1309,9 @@ pub fn planting(ground: &Ground, seed: u64, density: Density, climate: Climate) 
             }
         }
     }
-    // within the bounds: as many as fit, in the order they were found, a group at a time
-    // (a jungle's lianas and orchids after the trees they grow on, so that none is kept whose tree is not)
-    let (most, most_bricks) = if jungle { (JUNGLE_PLANTS, JUNGLE_BRICKS) } else { (MOST_PLANTS, MOST_BRICKS) };
-    let mut bricks = 0.0;
-    trees
-        .into_iter()
-        .map(|(plant, _)| plant)
-        .chain(under)
-        .chain(lianas)
-        .chain(bushes)
-        .chain(flowers)
-        .chain(orchids)
-        .chain(fungi)
-        .take(most)
-        .take_while(|plant| {
-            bricks += usual_bricks(plant.kind) * (plant.height / usual(plant.kind).0).powi(2);
-            bricks <= most_bricks
-        })
-        .collect()
+    // (in the order of `GROUPS`: a jungle's lianas and orchids after the trees they grow on)
+    let trees = trees.into_iter().map(|(plant, _)| plant).collect();
+    Some(Found { groups: [trees, under, lianas, bushes, flowers, orchids, fungi], bricks })
 }
 
 /// Whether a jungle's group has its share of a kind already: half as

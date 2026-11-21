@@ -160,6 +160,9 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
             Err(why) => state.toast = Some((why, None)),
         }
     }
+    if let Some(note) = state.planting_note().map(str::to_string) {
+        note_line(ui, note, help("grass_randomize"));
+    }
 }
 
 /// The brush grass's ground is shaped with, and the touch last made with it.

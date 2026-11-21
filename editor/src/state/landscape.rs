@@ -336,7 +336,10 @@ impl State {
         let mut plants = Vec::new();
         self.spec.grass.foliage = density.clamp(0, 100);
         let climate = self.spec.grass.climate;
-        for planted in land::planting(&ground, seed, land::Density::of(&self.spec.grass), climate) {
+        let planting = land::planted(&ground, seed, land::Density::of(&self.spec.grass), climate, self.most_plant_bricks.0);
+        // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
+        self.planting_note = held_note(&planting, &self.most_plant_bricks.1).map(|note| (seed, note));
+        for planted in planting.plants {
             // (no flowers or fungi under snow)
             use brickloft_core::tree::Category;
             if season == 4 && matches!(planted.kind.plant().category, Category::Flower | Category::Fungi) {
@@ -530,6 +533,12 @@ impl State {
         self.climate_note.as_ref().filter(|(said, _)| *said == self.spec.grass.climate && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
+    /// Why Randomize planted fewer than it found room for, while the lawn is
+    /// still the landscape it was said of (see [`held_note`]).
+    pub fn planting_note(&self) -> Option<&str> {
+        self.planting_note.as_ref().filter(|(seed, _)| *seed == self.spec.grass.landscape && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
     /// Why the River width is not what was asked, while it is still the
     /// width it was set to (see [`follow_landscape`]).
     pub fn river_note(&self) -> Option<&str> {
@@ -658,4 +667,19 @@ impl State {
             self.held_touch = None;
         }
     }
+}
+
+/// What a landscape's bounds left out of its planting, and which bound:
+/// `None` where nothing was. `why` is why the ceiling is what it is on
+/// this computer (`State::most_plant_bricks`).
+pub fn held_note(planting: &brickloft_core::grass::land::Planting, why: &str) -> Option<String> {
+    let held = planting.held()?;
+    let (left, bricks) = planting.left_out();
+    let millions = |n: f64| if n >= 1e6 { format!("{:.1} million", n / 1e6) } else { brickloft_core::spec::grouped(n.round() as i64) };
+    let kept: Vec<String> = planting.kept.iter().zip(brickloft_core::grass::land::GROUPS).filter(|(n, _)| **n > 0).map(|(n, group)| format!("{n} {group}")).collect();
+    let cap = match held {
+        brickloft_core::grass::land::Held::Ceiling => format!("the most bricks this computer gives a landscape's plants, {} ({why})", millions(planting.ceiling)),
+        brickloft_core::grass::land::Held::Share => format!("this lawn's share of bricks, {} ({} for every {} cells of lawn, so that a large lawn is planted as thickly as the usual one)", millions(planting.share), millions(brickloft_core::grass::land::MOST_BRICKS), millions(brickloft_core::grass::land::BASE_CELLS)),
+    };
+    Some(format!("{left} of the {} plants found room for were left out, about {} bricks, by {cap}. Every group was thinned alike; planted: {}, about {} bricks.", planting.found.iter().sum::<usize>(), millions(bricks), kept.join(", "), millions(planting.bricks)))
 }

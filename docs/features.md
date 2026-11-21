@@ -1282,7 +1282,8 @@ half the tree's height), dense ground plants that may stand under crowns
 too, lianas on the taller kapoks and orchids on kapoks and palms, set
 into the bark of the trunk they climb. Lianas follow the Trees slider
 and orchids the Flowers slider. No kind takes more than its share of its
-group, and a jungle has room for 150 plants.
+group, and a jungle has room for 150 plants on a lawn of 50,000 cells,
+and in proportion on a larger one.
 
 ### Potted
 
@@ -1495,7 +1496,18 @@ brush:
   the kinds that grow beside it among them. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
   and **Fungi** set how thickly each group grows; a lawn saved with one
-  Foliage density gives it to all four. Up to 80 plants. Press again for another landscape: the last one's
+  Foliage density gives it to all four. Up to 80 plants and about
+  260,000 bricks on a lawn of 50,000 cells (a lawn 180 by 120 has a
+  little less), and in proportion on a larger one, so that a large lawn
+  is planted as thickly. Where the plants found room for would be more
+  bricks than that, every group is thinned alike, keeping the
+  proportions the sliders give them; none whose slider is above zero is
+  left out. Whatever the lawn, the plants are held to the most bricks
+  this computer gives them: a quarter of its memory at about 400 bytes a
+  brick, half the graphics card's at about 64, and never more than 4
+  million (`--most-plant-bricks` raises that; a browser page keeps 1
+  million). A note under **Randomize** says when a bound left plants
+  out, how many and about how many bricks, and which bound. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
   it all back. The plants appear one by one as they are built. **Another**
   beside the seed still changes the blades alone.

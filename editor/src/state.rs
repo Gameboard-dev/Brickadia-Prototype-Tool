@@ -669,6 +669,15 @@ pub struct State {
     pub show_most_cells: bool,
     /// Which renderer draws the view and why, for the panel (`render::Chosen::line`); empty until the window opens.
     pub renderer_line: String,
+    /// The most bricks Randomize may give a landscape's plants, and why
+    /// that many, for the note when it holds them back: the computer's,
+    /// set at start (`memory::most_plant_bricks`), or the core's fixed
+    /// ceiling in a browser page and in tests.
+    pub most_plant_bricks: (f64, String),
+    /// Why Randomize planted fewer than its landscape found room for, with
+    /// the landscape it was said of (see `randomize_lawn`). Shown under the
+    /// Randomize button while the lawn is still that landscape.
+    pub planting_note: Option<(u64, String)>,
     /// The build failure to be read, shown over the view until dismissed
     /// (see [`State::settle_failure`]).
     pub failure: Option<Failure>,
@@ -1170,6 +1179,8 @@ impl State {
             camera_up: DVec3::Z,
             raised: None,
             climate_note: None,
+            planting_note: None,
+            most_plant_bricks: (brickloft_core::grass::land::MOST_PLANTED_BRICKS, "the fixed ceiling a browser page has".into()),
             river_note: None,
             shore_note: None,
             touched: None,
