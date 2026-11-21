@@ -60,7 +60,7 @@ fn main() {
     let (middle, zoom) = if zoom > 0.0 { (DVec3::new(numbers[3], numbers[4], numbers[5]), zoom) } else { ((lo + hi) / 2.0, 1.0) };
     let mut canvas = Canvas::new(SIZE, 2, middle, zoom * SIZE as f64 / (hi - lo).length() / 1.02, towards);
     let show_zone = args.iter().any(|a| a == "zone");
-    let own: Vec<&[brickloft_core::shapes::CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &o.built)).map(|b| b.bricks.as_slice()).collect();
+    let own: Vec<&[brickloft_core::shapes::CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &*o.built)).map(|b| b.bricks.as_slice()).collect();
     let mut changed = 0;
     // A pane of a glazed form, drawn last and seen through as the editor
     // draws it: by its colour's alpha (see `state::seen_through`).
