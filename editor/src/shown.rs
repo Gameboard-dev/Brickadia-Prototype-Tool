@@ -123,11 +123,16 @@ impl Kept {
 
     /// [`Kept::take`] for the changes to one set.
     ///
-    /// Which faces can be seen is worked out for each changed tile's
-    /// bricks, against its own and its neighbours' as they are after every
-    /// change. A brick of a tile beside them whose box meets a changed
-    /// tile's, as it was or as it is, may have a face hidden or shown by
-    /// the change: those are worked out again.
+    /// A touch of the brush lays every tile it reaches out again, but
+    /// changes the bricks of a small part of each: the bricks that are
+    /// what they were keep their bits, unless a brick that changed, here or
+    /// in another tile, meets them. Which bricks changed is found by their
+    /// boxes and the sides they fill, which are all the bits go by; where
+    /// they are is kept as the squares of ground they touch (see
+    /// [`Near`]). Only the bricks that touch one are worked out again, in
+    /// the changed tiles and in the tiles beside them. Each changed tile's
+    /// covering faces are indexed again whole (`faces::Index::of`, a few
+    /// milliseconds a tile).
     fn change(&mut self, set: usize, changes: Vec<(Key, u64, Vec<Drawn>)>, out: &mut Vec<Ready>) {
         if self.sets.len() <= set {
             self.sets.resize_with(set + 1, BTreeMap::new);
@@ -135,50 +140,69 @@ impl Kept {
         let held = &mut self.sets[set];
         // (the set's tiles beside the changes are as the latest of them asked: they share one number, see `Shown::sets`)
         let epoch = changes.iter().map(|c| c.1).max().unwrap_or(0);
-        let (mut reach, mut changed) = (Vec::new(), Vec::new());
+        let mut near = Near::default();
+        // each changed tile, its bricks' bits as kept, and which of them are new
+        let mut changed: Vec<(Key, u64, Vec<u8>, Vec<bool>)> = Vec::new();
         for (key, epoch, bricks) in changes {
             let bricks = Arc::new(bricks);
             if !self.on {
                 out.push(Ready { set, key, bits: vec![faces::ALL; bricks.len()], bricks, epoch });
                 continue;
             }
-            if let Some(was) = held.remove(&key) {
-                reach.push((was.index.low, was.index.high));
+            let was = held.remove(&key);
+            // (each brick as it was, by what its bits go by, to find it again among the new)
+            let mut before: std::collections::HashMap<Shape, Vec<usize>> = std::collections::HashMap::new();
+            if let Some(was) = &was {
+                for (n, d) in was.bricks.iter().enumerate() {
+                    before.entry(shape(d)).or_default().push(n);
+                }
+            }
+            let (mut bits, mut fresh) = (vec![faces::ALL; bricks.len()], vec![true; bricks.len()]);
+            for (n, d) in bricks.iter().enumerate() {
+                match before.get_mut(&shape(d)).and_then(|at| at.pop()) {
+                    Some(at) => (bits[n], fresh[n]) = (was.as_ref().expect("found in it").bits[at], false),
+                    None => near.mark(d),
+                }
+            }
+            // (and the bricks that are gone)
+            if let Some(was) = &was {
+                for at in before.values().flatten() {
+                    near.mark(&was.bricks[*at]);
+                }
             }
             if bricks.is_empty() {
                 out.push(Ready { set, key, bricks, bits: Vec::new(), epoch });
                 continue;
             }
             let index = Index::of(&bricks);
-            reach.push((index.low, index.high));
             held.insert(key, Held { bricks, index, bits: Vec::new() });
-            changed.push((key, epoch));
+            changed.push((key, epoch, bits, fresh));
         }
-        for (key, epoch) in &changed {
-            let h = &held[key];
-            let near: Vec<&Index> = held.values().map(|other| &other.index).filter(|other| other.meets(h.index.low, h.index.high)).collect();
-            let bits = faces::bits(&h.bricks, &near);
-            let h = held.get_mut(key).expect("put in above");
+        if !near.any() && changed.is_empty() {
+            return;
+        }
+        // The changed tiles: their new bricks, and those beside a change.
+        for (key, epoch, mut bits, fresh) in changed {
+            let h = &held[&key];
+            let index = &h.index;
+            let tiles: Vec<&Index> = held.values().map(|other| &other.index).filter(|other| other.meets(index.low, index.high)).collect();
+            let again: Vec<usize> = (0..h.bricks.len()).filter(|&n| fresh[n] || near.meets(&h.bricks[n])).collect();
+            // (shared among the threads where there are many, as a new tile's are: see `faces::bits`)
+            let worked = faces::bits(&again.iter().map(|&n| h.bricks[n]).collect::<Vec<Drawn>>(), &tiles);
+            for (n, b) in again.into_iter().zip(worked) {
+                bits[n] = b;
+            }
+            let h = held.get_mut(&key).expect("put in above");
             h.bits = bits;
-            out.push(Ready { set, key: *key, bricks: h.bricks.clone(), bits: h.bits.clone(), epoch: *epoch });
+            out.push(Ready { set, key, bricks: h.bricks.clone(), bits: h.bits.clone(), epoch });
         }
-        // (the bricks beside the changed tiles, as they reached before and reach now)
-        let beside: Vec<Key> = held.iter().filter(|(other, h)| !changed.iter().any(|(key, _)| key == *other) && reach.iter().any(|&(low, high)| h.index.meets(low, high))).map(|(other, _)| *other).collect();
+        // The tiles beside them: their bricks beside a change, given again if one's bits changed.
+        let beside: Vec<Key> = held.iter().filter(|(other, h)| !out.iter().any(|r| r.set == set && r.key == **other) && near.reaches(&h.index)).map(|(other, _)| *other).collect();
         for other in beside {
             let h = &held[&other];
-            let near: Vec<&Index> = held.values().map(|h| &h.index).filter(|i| i.meets(h.index.low, h.index.high)).collect();
+            let tiles: Vec<&Index> = held.values().map(|h| &h.index).filter(|i| i.meets(h.index.low, h.index.high)).collect();
             let mut found = Vec::new();
-            let again: Vec<(usize, u8)> = h
-                .bricks
-                .iter()
-                .enumerate()
-                .filter(|(_, d)| {
-                    let (lo, hi) = faces::boxed(d);
-                    reach.iter().any(|&(low, high)| (0..3).all(|k| lo[k] <= high[k] && low[k] <= hi[k]))
-                })
-                .map(|(n, d)| (n, faces::bits_of(d, &near, &mut found)))
-                .filter(|&(n, bits)| h.bits[n] != bits)
-                .collect();
+            let again: Vec<(usize, u8)> = h.bricks.iter().enumerate().filter(|(_, d)| near.meets(d)).map(|(n, d)| (n, faces::bits_of(d, &tiles, &mut found))).filter(|&(n, bits)| h.bits[n] != bits).collect();
             if !again.is_empty() {
                 let h = held.get_mut(&other).expect("listed above");
                 for (n, bits) in again {
@@ -187,6 +211,65 @@ impl Kept {
                 out.push(Ready { set, key: other, bricks: h.bricks.clone(), bits: h.bits.clone(), epoch });
             }
         }
+    }
+}
+
+/// What a brick's bits and the bits it gives its neighbours go by: its box
+/// in half cells, and the sides of it it fills (see `faces`).
+type Shape = ([i32; 3], [i32; 3], u8);
+
+fn shape(d: &Drawn) -> Shape {
+    let (low, high) = faces::boxed(d);
+    (low, high, faces::fills(&d.0))
+}
+
+/// Where bricks changed: the squares of ground, [`SQUARE`] half cells a
+/// side, that the boxes of the bricks that came or went touch. A brick
+/// whose box touches no such square touches no brick that changed, so its
+/// bits are as they were. (A brick that touches one may touch no change,
+/// and is worked out again for nothing, which costs little.)
+#[derive(Default)]
+struct Near {
+    squares: std::collections::HashSet<[i32; 2]>,
+    /// the box round them all, in half cells
+    low: [i32; 3],
+    high: [i32; 3],
+}
+
+/// The side of a square of [`Near`], in half cells: 16 cells.
+const SQUARE: i32 = 32;
+
+impl Near {
+    /// The squares a box touches, its edges included.
+    fn squares_of(low: [i32; 3], high: [i32; 3]) -> impl Iterator<Item = [i32; 2]> {
+        let (x, y) = (low[0].div_euclid(SQUARE)..=high[0].div_euclid(SQUARE), low[1].div_euclid(SQUARE)..=high[1].div_euclid(SQUARE));
+        x.flat_map(move |i| y.clone().map(move |j| [i, j]))
+    }
+
+    fn mark(&mut self, d: &Drawn) {
+        let (low, high) = faces::boxed(d);
+        if self.squares.is_empty() {
+            (self.low, self.high) = (low, high);
+        }
+        for k in 0..3 {
+            (self.low[k], self.high[k]) = (self.low[k].min(low[k]), self.high[k].max(high[k]));
+        }
+        self.squares.extend(Near::squares_of(low, high));
+    }
+
+    fn any(&self) -> bool {
+        !self.squares.is_empty()
+    }
+
+    /// Whether `d` may touch a brick that changed.
+    fn meets(&self, d: &Drawn) -> bool {
+        let (low, high) = faces::boxed(d);
+        self.any() && (0..3).all(|k| low[k] <= self.high[k] && self.low[k] <= high[k]) && Near::squares_of(low, high).any(|s| self.squares.contains(&s))
+    }
+
+    /// Whether a brick of the tile `index` may touch one.
+    fn reaches(&self, index: &Index) -> bool {
+        self.any() && index.meets(self.low, self.high)
     }
 }
 
@@ -354,6 +437,35 @@ mod tests {
         let got = wait(&mut shown);
         assert!(got.iter().any(|r| r.key == [1, 0] && r.bricks.is_empty()));
         assert_eq!(got.iter().find(|r| r.key == [0, 0]).map(|r| r.bits[0]), Some(faces::ALL));
+    }
+
+    /// A block of cubes in four tiles, dug into a brick at a time across a
+    /// tile's edge: the bits kept and worked out again where a brick
+    /// changed are the bits worked out afresh for every brick.
+    #[test]
+    fn bits_kept_where_nothing_changed_are_right() {
+        let tile_of = |b: &Drawn| [b.0.min[0].div_euclid(4), b.0.min[1].div_euclid(4)];
+        let mut block: Vec<Drawn> = (0..8 * 8 * 3).map(|n| brick([n % 8, n / 8 % 8, n / 64])).collect();
+        let mut shown = Shown::new();
+        let mut drawn: BTreeMap<Key, (Arc<Vec<Drawn>>, Vec<u8>)> = BTreeMap::new();
+        for dig in [[3, 3, 2], [4, 3, 2], [4, 3, 1], [3, 4, 2], [0, 0, 2]] {
+            block.retain(|b| b.0.min != dig);
+            let mut tiles: BTreeMap<Key, Vec<Drawn>> = [[0, 0], [0, 1], [1, 0], [1, 1]].into_iter().map(|k| (k, Vec::new())).collect();
+            for b in &block {
+                tiles.get_mut(&tile_of(b)).expect("four tiles").push(*b);
+            }
+            for (key, bricks) in &tiles {
+                shown.tile(0, *key, bricks.clone());
+            }
+            for ready in wait(&mut shown) {
+                drawn.insert(ready.key, (ready.bricks, ready.bits));
+            }
+            let indexes: Vec<Index> = tiles.values().map(|b| Index::of(b)).collect();
+            let near: Vec<&Index> = indexes.iter().collect();
+            for (key, (bricks, bits)) in &drawn {
+                assert_eq!(bits, &faces::bits(bricks, &near), "tile {key:?} after digging {dig:?}");
+            }
+        }
     }
 
     /// A tile of a set taken away before its bits came is not handed back.
