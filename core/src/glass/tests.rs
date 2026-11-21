@@ -713,7 +713,10 @@ fn a_sphere_without_glass_is_unchanged() {
         (30.0, false, true, 937, 0x92b7f20054ce9fc8),
         (60.0, false, false, 4689, 0x3267d6d55d3a6bdf),
         (60.0, true, false, 2248, 0xdc2fd1e02dfea438),
-        (60.0, false, true, 1689, 0xa102300f0fc1fe6c),
+        // (taken again on 2026-11-21, when bricks came to be as long as the
+        // game allows: the solid sphere is 1,609 bricks where it was 1,689,
+        // and its shape the same, `a_sphere_without_glass_fills_the_room_it_did`)
+        (60.0, false, true, 1609, 0xfbcc6f76a73ff663),
     ];
     let mut got = Vec::new();
     for radius in [5.0, 10.0, 20.0, 30.0, 60.0] {
@@ -725,6 +728,35 @@ fn a_sphere_without_glass_is_unchanged() {
     }
     assert_eq!(got.as_slice(), pinned.as_slice());
 }
+
+/// The plain spheres of [`a_sphere_without_glass_is_unchanged`], each held
+/// to the room its bricks fill, cell by cell (`occupied::digest`), and not
+/// to the bricks: taken on 465de9a, before bricks came to be as long as the
+/// game allows (2026-11-21), which changed the bricks and no shape.
+fn plain_sphere_shapes() -> Vec<(f64, bool, bool, (usize, u64))> {
+    let mut got = Vec::new();
+    for radius in [5.0, 10.0, 20.0, 30.0, 60.0] {
+        for (cut, fill) in [(false, false), (true, false), (false, true)] {
+            let spec = Spec { radius, cut: cut.then_some((0.0, f64::INFINITY)), fill, glass: None, ..ball(6) };
+            let built = build_with(&spec, true, Threads::ONE).unwrap();
+            got.push((radius, cut, fill, crate::occupied::digest(&built.bricks, &built.shades)));
+        }
+    }
+    got
+}
+
+#[test]
+#[ignore = "prints the plain spheres' shapes, to pin them anew"]
+fn print_the_plain_sphere_shapes() {
+    println!("{:?}", plain_sphere_shapes());
+}
+
+#[test]
+fn a_sphere_without_glass_fills_the_room_it_did() {
+    assert_eq!(plain_sphere_shapes(), PLAIN_SPHERE_SHAPES);
+}
+
+const PLAIN_SPHERE_SHAPES: [(f64, bool, bool, (usize, u64)); 15] = [(5.0, false, false, (714, 681541590691319058)), (5.0, true, false, (315, 1535060077017055335)), (5.0, false, true, (739, 3956655873083744304)), (10.0, false, false, (4212, 17979067818334585449)), (10.0, true, false, (1988, 14542315063905258249)), (10.0, false, true, (4945, 16688661456582782607)), (20.0, false, false, (21580, 7099981270712236865)), (20.0, true, false, (10516, 12060411090856990049)), (20.0, false, true, (36953, 17275355856821406769)), (30.0, false, false, (55500, 9991663025589254977)), (30.0, true, false, (27412, 6854263925423655105)), (30.0, false, true, (121769, 10558889540330026267)), (60.0, false, false, (216088, 1585321107029919905)), (60.0, true, false, (107176, 552004786845967553)), (60.0, false, true, (936105, 3266473937290628889))];
 
 /// An arched window: a round arch 41 across on legs to the ground, filled and glazed, 3 deep.
 fn arched() -> Spec {

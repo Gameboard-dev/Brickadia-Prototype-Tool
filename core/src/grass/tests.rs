@@ -504,6 +504,26 @@ fn print_of(built: &crate::spec::Built) -> u64 {
     h
 }
 
+/// Each lawn the two brick-print tests below hold fills the room, cell
+/// for cell and part by part with each part's colour number, that it
+/// filled when those prints were taken (`crate::occupied`): what
+/// [`print_of`] holds, less how that room is cut into bricks. Taken on
+/// that code, before alike bricks came to be joined (2026-11-21), so that a
+/// change that only cuts the same room otherwise shows here as nothing
+/// moved. A lawn with its edge's slope off is `false`.
+#[test]
+fn the_held_lawns_fill_the_room_they_did() {
+    let were = [("sculpted", false, 0xef88d6988c771ebau64), ("rough", false, 0x9d845aaa0c9888ba), ("two hollows", false, 0x87397a77f882182d), ("tall", false, 0x8c04f8efe773e852), ("closed", false, 0x749f12bde16102ee),
+        ("sculpted", true, 0x3036b8ca0fc5be6f), ("two levels", true, 0x2317f3c062bafc1f), ("rough", true, 0xb7b0907aba2b0c81), ("two hollows", true, 0xe1daaf8e286367bb), ("tall", true, 0xa65153e86d393e21),
+        ("large, two levels", true, 0x1773ddfe40ab07ef), ("closed", true, 0x9ca5a6b8f8095955), ("a fall", true, 0x10af55152b389b45), ("steep hills", true, 0x7787f982222fbb1)];
+    let lawns = every_lawn();
+    for (name, edge, was) in were {
+        let spec = with(lawns.iter().find(|lawn| lawn.0 == name).unwrap().1.clone(), |g| g.edge = g.edge && edge);
+        let built = build(&spec).unwrap();
+        assert_eq!(crate::occupied::digest(&built.bricks, &built.shades).1, was, "{name}, the edge's slope {edge}");
+    }
+}
+
 /// Every sort of lawn the tests have, for comparing one way of building with another.
 fn every_lawn() -> Vec<(String, Spec)> {
     let mut all: Vec<(String, Spec)> = lawns().into_iter().map(|(name, spec)| (name.to_string(), spec)).collect();

@@ -70,6 +70,8 @@ pub struct Opts {
     // fidelity first, at `spec`'s "Every form is fitted as closely")
     /// longest brick edge, in cells
     pub max_ext: i32,
+    /// how far one sloped piece may reach, in cells ([`crate::spec::REACH`])
+    pub reach: i32,
     /// How many threads the solid may be sampled on (see `CORNERS_A_THREAD`).
     /// One unless a build says otherwise (`spec::build_with`): whoever fits
     /// many small outlines shares the outlines out and fits each on one.
@@ -79,7 +81,8 @@ pub struct Opts {
 impl Default for Opts {
     fn default() -> Self {
         Opts {
-            max_ext: 80,
+            max_ext: crate::bricks::MOST,
+            reach: crate::spec::REACH,
             threads: Threads::ONE,
         }
     }
@@ -376,7 +379,7 @@ pub fn fit_planar_towards(
         shape: &shape,
         w,
         h,
-        max_ext: opts.max_ext.max(1),
+        slope_reach: opts.reach.max(1),
         corner_cost,
         claimed_sat: vec![0; vw * (h + 1)],
         measured: HashMap::new(),
@@ -771,7 +774,8 @@ struct Search<'a> {
     shape: &'a [u8],
     w: usize,
     h: usize,
-    max_ext: i32,
+    /// how far one sloped piece may reach, in cells
+    slope_reach: i32,
     /// the cost of one corner, in samples
     corner_cost: i64,
     /// summed-area table of how many of each cell's samples are in the solid
@@ -819,7 +823,7 @@ impl Search<'_> {
     /// triangle), too far apart for one brick, or neither way round is better.
     fn triangle(&mut self, p: (i32, i32), q: (i32, i32)) -> Option<(Piece, u32)> {
         let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-        if dx == 0 || dy == 0 || dx.abs() > self.max_ext || dy.abs() > self.max_ext {
+        if dx == 0 || dy == 0 || dx.abs() > self.slope_reach || dy.abs() > self.slope_reach {
             return None;
         }
         let (x, y) = (p.0.min(q.0), p.1.min(q.1));
@@ -1053,7 +1057,7 @@ impl Search<'_> {
                 off = [off[0].max((p.0 - q.0).abs()), off[1].max((p.1 - q.1).abs())];
                 // beyond one brick's reach both ways, and no longer a straight
                 // run: nothing further back can reach q either
-                if off[0] > 1 && off[1] > 1 && ((q.0 - p.0).abs() > self.max_ext || (q.1 - p.1).abs() > self.max_ext) {
+                if off[0] > 1 && off[1] > 1 && ((q.0 - p.0).abs() > self.slope_reach || (q.1 - p.1).abs() > self.slope_reach) {
                     break;
                 }
                 if i > 0 && arrivals[i].is_empty() {

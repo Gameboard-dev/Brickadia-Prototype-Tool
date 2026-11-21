@@ -230,7 +230,9 @@ fn a_build_of_each_kind_is_exact_turned_and_flipped_too() {
             continue;
         }
         assert_eq!((built.error, built.unmeasured, built.grain, built.shades.len()), (0.0, false, 1, built.bricks.len()), "{what}");
-        assert_eq!(built.solid, built.bricks.iter().map(CellBrick::volume).sum::<f64>(), "{what}");
+        // (to a hair: alike bricks are joined after the volume is summed, and a pole's or a round brick's volume added in another order differs in the last bits)
+        let summed = built.bricks.iter().map(CellBrick::volume).sum::<f64>();
+        assert!((built.solid - summed).abs() < 1e-9 * summed.max(1.0), "{what}: {} built, {summed} in its bricks", built.solid);
         for k in 0..3 {
             let (low, top) = (built.bricks.iter().map(|b| b.min[k]).min().unwrap(), built.bricks.iter().map(|b| high(b)[k]).max().unwrap());
             assert!(top - low <= [w, d, h][k], "{what}, axis {k}: {} across", top - low);

@@ -116,7 +116,6 @@ fn written(spec: &Spec, named: bool) -> String {
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
-    line("max_ext", spec.max_ext.to_string());
     // whether it is joined to the forms it stands in, and how far the fillet between them reaches
     line("blend", spec.blend.map_or("none".into(), number));
     // whether a joined form is taken away from the forms it joins
@@ -265,7 +264,6 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 pulls_line = line;
             }
             "pull_reach" => spec.pull_reach = num("pull_reach", value)?,
-            "max_ext" => spec.max_ext = whole("max_ext", value)? as i32,
             "blend" => {
                 spec.blend = if value == "none" {
                     None
@@ -300,7 +298,8 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "bricks" => spec.bricks = std::sync::Arc::new(crate::bricks::read(value).map_err(|why| ReadError::Bricks { line, why })?),
             "stones" => spec.stones = if value == "none" { None } else { Some(fields::read(value, line)?) },
             "glass" => spec.glass = if value == "none" { None } else { Some(fields::read(value, line)?) },
-            _ => return Err(ReadError::UnknownKey { line, key: key.to_string() }),
+            // (a removed setting is named as one: see `super::error::REMOVED`)
+            _ => return Err(super::error::REMOVED.iter().position(|r| r.0 == key).map_or_else(|| ReadError::UnknownKey { line, key: key.to_string() }, |removed| ReadError::Removed { line, removed })),
         }
     }
     // (checked once all is read: whether a form may have added points depends on its form and kind, which may come after them)
@@ -400,7 +399,8 @@ mosaic = {values}
                 thick: 3.5,
                 depth: 7,
                 radius: 12.5,
-                max_ext: 40,
+                max_ext: crate::bricks::MOST,
+            reach: crate::spec::REACH,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
                 glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Floral, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal }),
@@ -568,7 +568,6 @@ grid_at = 3,-1.5,20
 on_grid = 2
 pulls =\x20
 pull_reach = 6.5
-max_ext = 40
 blend = 2.5
 carve = true
 hedge = true
@@ -607,7 +606,8 @@ stones = 6.5,1.5,0.25,99
             on_grid: 2,
             pulls: Vec::new(),
             pull_reach: 6.5,
-            max_ext: 40,
+            max_ext: crate::bricks::MOST,
+            reach: crate::spec::REACH,
             blend: Some(2.5),
             carve: true,
             hedge: true,
@@ -630,6 +630,13 @@ stones = 6.5,1.5,0.25,99
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
         assert_eq!(spec_text(&spec), text);
+        // a form saved with a setting since removed is refused, the setting named as gone
+        for (key, label, _) in super::super::error::REMOVED {
+            let refused = parse_spec(&format!("{text}{key} = 40\n")).unwrap_err();
+            assert!(matches!(refused, ReadError::Removed { .. }), "{key}: {refused:?}");
+            let said = refused.to_string();
+            assert!(said.contains(&format!("`{key}` is the {label} setting, which no longer exists")), "{said}");
+        }
         // A lawn's touches, from their own place: an arch has none, since
         // only grass takes added points. Each is where it touched, `>`,
         // then its range, what it does and its amount.

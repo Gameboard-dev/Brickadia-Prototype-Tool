@@ -217,6 +217,7 @@ fn stretched_wedges_beat_unit_pieces() {
         [23, 23],
         &Opts {
             max_ext: 1,
+            reach: 1,
             ..Opts::default()
         },
     );
