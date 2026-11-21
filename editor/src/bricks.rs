@@ -91,37 +91,68 @@ fn indexed(mesh: &crate::mesh::ShapeMesh) -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Ve
     (positions, rim, decal, side, triangles)
 }
 
-/// The cube's mesh as [`indexed`] gives it, but with each face two
-/// triangles of its four corners, 24 corners where the faces cut from
-/// their middles are 30: the vertex shader's work goes by the corners it
-/// is given, not by the triangles they make (the Vulkan branch's spike,
-/// docs/plan/rendering.md, "What the spike found": an indexed cube of 24
-/// corners took the large lawn's card time from 13.2 to 9.3 ms). A face's
-/// rim, 0 on its edges and 1 at its middle, is no longer a corner's to
-/// carry: each corner carries a rim of -1 and where across its face it is
-/// (in its stud mark's second and third numbers), and brick.frag works
-/// the rim out as the four triangles from the middle had it. The spike
-/// found 41% of the large lawn's bricks and 61% of the oak's other corner
-/// masks, and most of the rest are cubes.
-fn quads() -> (Vec<Vec3>, Vec<f32>, Vec<Vec3>, Vec<f32>, Vec<u32>) {
+/// A corner mask's mesh as [`indexed`] gives it, but with each face drawn
+/// from its own corners alone, and not cut into triangles from its middle:
+/// a square face two triangles of four corners where it was four of five,
+/// a three-cornered face one triangle of three where it was three of four.
+/// The vertex shader's work goes by the corners it is given, not by the
+/// triangles they make (the Vulkan branch's spike, docs/plan/rendering.md,
+/// "What the spike found": an indexed cube of 24 corners took the large
+/// lawn's card time from 13.2 to 9.3 ms). So a cube is 24 corners where it
+/// was 30, and a ramp or a wedge 18 where it was 23. The spike found 41% of
+/// the large lawn's bricks and 61% of the oak's corner masks other than
+/// the cube.
+///
+/// A face's rim, 0 on its edges and 1 at its middle, is no longer a
+/// corner's to carry: each corner carries where across its face it is (in
+/// its stud mark's second and third numbers) and a rim below 0 that says
+/// how, and brick.frag works the rim out as the triangles from the middle
+/// had it. Every face of a corner mask has its corners at corners of the
+/// unit box, and a plane holds at most four of those, which make a
+/// rectangle; so a face is a triangle or a parallelogram, and either is
+/// the same shape on every brick, however it is stretched:
+///
+/// - a parallelogram (rim -1): its corners at 0,0, 1,0, 1,1 and 0,1 across
+///   it, and its rim 1 - the larger of |2u - 1| and |2v - 1|, which is the
+///   weight of the middle in the triangle from the middle the pixel is in;
+/// - a triangle (rim -2): its corners at 1,0, 0,1 and 0,0, which are its
+///   barycentric weights u, v and 1 - u - v, and its rim 3 times the least
+///   of them, which is the weight of its middle in the same way.
+///
+/// None where the mesh is not of such faces, or carries a mark: that shape
+/// is drawn as [`indexed`] gives it.
+fn corners(mesh: &crate::mesh::ShapeMesh) -> Option<(Vec<Vec3>, Vec<f32>, Vec<Vec3>, Vec<f32>, Vec<u32>)> {
     let (mut positions, mut rim, mut decal, mut side, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for s in 0..6 {
-        let (a, high) = (s / 2, s % 2 == 1);
-        let first = positions.len() as u32;
-        // (round the face anticlockwise seen from outside it, which the back faces culled go by: the axes after `a` turn that way seen from its high side)
-        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        for k in 0..4 {
-            let [p, q] = corners[if high { k } else { 3 - k }];
-            let mut at = [0.0f32; 3];
-            (at[a], at[(a + 1) % 3], at[(a + 2) % 3]) = (if high { 1.0 } else { 0.0 }, p, q);
-            positions.push(vec3(at[0], at[1], at[2]));
-            rim.push(-1.0);
-            decal.push(vec3(0.0, p, q));
-            side.push(s as f32);
-        }
-        triangles.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+    if mesh.decal.iter().any(|d| *d != [0.0; 3]) || mesh.positions.len() % 3 != 0 {
+        return None;
     }
-    (positions, rim, decal, side, triangles)
+    let mut t = 0;
+    while t < mesh.positions.len() {
+        // (a face's triangles come together, each its middle, then two of its corners in turn round it: see `mesh::shape_mesh`)
+        let (middle, normal) = (mesh.positions[t], mesh.normals[t]);
+        let mut ring: Vec<[f32; 3]> = Vec::new();
+        while t < mesh.positions.len() && mesh.positions[t] == middle && mesh.normals[t] == normal && mesh.rim[t] == 1.0 {
+            ring.push(mesh.positions[t + 1]);
+            t += 3;
+        }
+        let across: &[[f32; 2]] = match ring.len() {
+            3 => &[[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
+            4 if (0..3).all(|k| (ring[0][k] + ring[2][k] - ring[1][k] - ring[3][k]).abs() < 1e-5) => &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            _ => return None,
+        };
+        let first = positions.len() as u32;
+        for (p, [u, v]) in ring.iter().zip(across) {
+            positions.push(vec3(p[0], p[1], p[2]));
+            rim.push(if ring.len() == 3 { -2.0 } else { -1.0 });
+            decal.push(vec3(0.0, *u, *v));
+            side.push(side_of(*p, normal));
+        }
+        // (round the face as the triangles from its middle went, which the back faces culled go by)
+        for k in 1..ring.len() as u32 - 1 {
+            triangles.extend([first, first + k, first + k + 1]);
+        }
+    }
+    Some((positions, rim, decal, side, triangles))
 }
 
 /// The side of the unit box a corner at `p` of a face looking along
@@ -234,7 +265,8 @@ impl Bricks {
         for (look, at, size, colour) in sorted {
             let context = &self.context;
             let shape = self.shapes.entry(look).or_insert_with(|| {
-                let (positions, rim, decal, side, triangles) = if look == brickloft_core::shapes::CUBE as u16 { quads() } else { indexed(&crate::mesh::look_mesh(look)) };
+                let mesh = crate::mesh::look_mesh(look);
+                let (positions, rim, decal, side, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
                 Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &rim), decal: VertexBuffer::new_with_data(context, &decal), side: VertexBuffer::new_with_data(context, &side), triangles: ElementBuffer::new_with_data(context, &triangles), tiles: BTreeMap::new() }
             });
             let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));
@@ -344,5 +376,37 @@ impl Geometry for Bricks {
         if let Err(e) = render_with_effect(&self.context, viewer, self, material, lights, color_texture, depth_texture) {
             panic!("{}", e.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every corner mask is drawn from its faces' own corners, in fewer
+    /// corners than from their middles, over the same surface, each
+    /// triangle facing the way its face does (which the back faces culled
+    /// go by).
+    #[test]
+    fn every_corner_mask_is_drawn_from_its_corners() {
+        let area = |p: &[Vec3], t: [u32; 3]| (p[t[1] as usize] - p[t[0] as usize]).cross(p[t[2] as usize] - p[t[0] as usize]);
+        let mut shapes = 0;
+        for mask in (0..=255u8).filter(|&m| brickloft_core::shapes::shape_info(m).is_some()) {
+            let mesh = crate::mesh::shape_mesh(mask);
+            let (fan, _, _, _, fan_triangles) = indexed(&mesh);
+            let (positions, rim, _, _, triangles) = corners(&mesh).unwrap_or_else(|| panic!("mask {mask:#04x} is not drawn from its corners"));
+            assert!(positions.len() < fan.len(), "mask {mask:#04x}: {} corners, from the middles {}", positions.len(), fan.len());
+            assert!(rim.iter().all(|r| *r < -0.5));
+            let sum = |p: &[Vec3], t: &[u32]| t.chunks(3).map(|t| area(p, [t[0], t[1], t[2]]).magnitude()).sum::<f32>();
+            assert!((sum(&positions, &triangles) - sum(&fan, &fan_triangles)).abs() < 1e-4, "mask {mask:#04x}: another surface");
+            // (each new triangle faces as the triangles of the fan in the same plane do)
+            for t in triangles.chunks(3) {
+                let n = area(&positions, [t[0], t[1], t[2]]).normalize();
+                let along = fan_triangles.chunks(3).map(|f| area(&fan, [f[0], f[1], f[2]]).normalize()).any(|m| m.dot(n) > 0.999);
+                assert!(along, "mask {mask:#04x}: a triangle faces the other way");
+            }
+            shapes += 1;
+        }
+        assert!(shapes > 20, "{shapes}");
     }
 }
