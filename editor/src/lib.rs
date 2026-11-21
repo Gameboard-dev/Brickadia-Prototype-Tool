@@ -39,6 +39,7 @@ pub mod state;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window;
+pub mod through;
 pub mod tiles;
 pub mod timing;
 

@@ -155,6 +155,16 @@ fn corners(mesh: &crate::mesh::ShapeMesh) -> Option<(Vec<Vec3>, Vec<f32>, Vec<Ve
     Some((positions, rim, decal, side, triangles))
 }
 
+/// A look's corners and its triangles, three corners each, as the bricks
+/// seen through are drawn (see `through`): from its faces' corners where
+/// [`corners`] can, each corner once, and nothing of rims or marks, which
+/// the bricks seen through do not draw.
+pub fn outline(look: u16) -> (Vec<Vec3>, Vec<u32>) {
+    let mesh = crate::mesh::look_mesh(look);
+    let (positions, _, _, _, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
+    (positions, triangles)
+}
+
 /// The side of the unit box a corner at `p` of a face looking along
 /// `normal` lies in, numbered as the visible-face bits are: where its face
 /// looks straight out of the box and lies in the box's side. [`NO_SIDE`]
