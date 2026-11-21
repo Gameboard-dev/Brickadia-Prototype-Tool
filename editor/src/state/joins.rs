@@ -288,7 +288,8 @@ impl State {
             let start = crate::now_ms();
             if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
                 // (and what is left of the cut bricks coloured and joined up, here and not in the frame the join comes in: see `loose_joined`)
-                let loose = members.iter().zip(&paints).enumerate().map(|(n, (m, (paint, bounds)))| Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), pieces.iter().filter(|p| p.member == n))))).collect();
+                let (from, order) = super::painting::by_member(&pieces, members.len());
+                let loose = members.iter().zip(&paints).enumerate().map(|(n, (m, (paint, bounds)))| Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), order[from[n]..from[n + 1]].iter().map(|&k| &pieces[k as usize]))))).collect();
                 crate::timing::note("join", crate::now_ms() - start);
                 let _ = answer_to.send((pieces, loose));
             }

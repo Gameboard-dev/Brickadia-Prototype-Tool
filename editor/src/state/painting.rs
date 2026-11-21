@@ -114,6 +114,30 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
     }
 }
 
+/// Each member's pieces of a join, in the order they are in `pieces`:
+/// member `m`'s are `pieces[order[k]]` for `k` in `start[m]..start[m + 1]`.
+/// One pass over the pieces to count and one to file (a counting sort),
+/// where each member's were found by a pass over all of them: a lawn
+/// joined with its 770 plants is 3.4 million pieces, and 770 passes over
+/// them were 7 to 18 s of every frame a plant arrived in, and as long
+/// again on the join's own thread.
+/// <https://en.wikipedia.org/wiki/Counting_sort>
+pub(super) fn by_member(pieces: &[Piece], members: usize) -> (Vec<usize>, Vec<u32>) {
+    let mut start = vec![0usize; members + 1];
+    for piece in pieces {
+        start[piece.member + 1] += 1;
+    }
+    for m in 0..members {
+        start[m + 1] += start[m];
+    }
+    let (mut next, mut order) = (start.clone(), vec![0u32; pieces.len()]);
+    for (k, piece) in pieces.iter().enumerate() {
+        order[next[piece.member]] = k as u32;
+        next[piece.member] += 1;
+    }
+    (start, order)
+}
+
 /// The single cells left of `form`'s bricks that a join cut (its loose
 /// `pieces`), coloured and joined into the largest blocks of one colour.
 /// (Left as the rows they were found in, a cube moved into a cube was a
@@ -285,15 +309,17 @@ impl State {
             return all;
         }
         let (pieces, loose) = self.pieces(&forms, patience_ms);
+        let (start, order) = by_member(&pieces, forms.len());
         for (form, &shown) in forms.iter().enumerate().filter(|(n, _)| want(*n)) {
-            for piece in pieces.iter().filter(|piece| piece.member == form && !piece.loose) {
+            let own = || order[start[form]..start[form + 1]].iter().map(|&k| &pieces[k as usize]);
+            for piece in own().filter(|piece| !piece.loose) {
                 cut(form, &piece.brick, colour_of(form, piece.from, &piece.brick), stands(form, piece.from), &mut all);
             }
             // what is left of the cut bricks: as the join's thread coloured it, if by this paint
             let place = shown.3;
             match loose.get(form).and_then(|done| done.as_ref()).filter(|((paint, bounds), _)| paint == shown.1 && *bounds == shown.2) {
                 Some((_, done)) => all.extend(done.iter().map(|(cell, colour)| (*cell, *colour, form, place))),
-                None => all.extend(loose_joined(shown, pieces.iter().filter(|piece| piece.member == form)).into_iter().map(|(cell, colour)| (cell, colour, form, place))),
+                None => all.extend(loose_joined(shown, own()).into_iter().map(|(cell, colour)| (cell, colour, form, place))),
             }
         }
         all
