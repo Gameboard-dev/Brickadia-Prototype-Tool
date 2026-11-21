@@ -628,9 +628,11 @@ the OpenGL window has. Its pictures match OpenGL's to within edge lines
 (below 1% of pixels on the step 0 cameras). The swapchain has been tried
 on a hidden window (`BRICKLOFT_VULKAN_SWAPCHAIN=1`), with Khronos
 validation and its synchronisation checks clean; a window that can be
-seen is still to be tried by the user. Until then `VULKAN_READY` is true
-(`--renderer vulkan` draws with it) and `VULKAN_DEFAULT` false (unasked,
-the editor draws with OpenGL). The hidden-editor tests run on it with
+seen was not tried by an agent. On 2026-11-21 the user asked for Vulkan to
+be the default wherever it is supported, so `VULKAN_READY` and
+`VULKAN_DEFAULT` are both true: unasked, the editor draws with Vulkan where
+the card offers it, and with OpenGL where it does not or where Vulkan will
+not open, with the panel's line saying why. The hidden-editor tests run on it with
 `BRICKLOFT_TEST_RENDERER=vulkan`.
 
 ## How the branches are compared

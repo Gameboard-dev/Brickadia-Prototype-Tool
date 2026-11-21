@@ -83,10 +83,11 @@ impl Chosen {
 pub const VULKAN_READY: bool = true;
 
 /// Whether the Vulkan renderer is chosen when none is asked for, where
-/// the card offers it. Not yet: its swapchain has been tried on a hidden
-/// window only, and a window that can be seen is for the user to try
-/// with `--renderer vulkan` before Vulkan becomes the default.
-pub const VULKAN_DEFAULT: bool = false;
+/// the card offers it. It is: the user asked on 2026-11-21 for Vulkan to
+/// be the default wherever it is supported. Where it is not (no loader, no
+/// Vulkan 1.3 card, or a device that will not open) the editor draws with
+/// OpenGL and the panel's line says why, as it does in a browser.
+pub const VULKAN_DEFAULT: bool = true;
 
 /// Choose the renderer: the one `asked` for with `--renderer`, or else
 /// Vulkan where `probe` finds a card that offers it and it is the
