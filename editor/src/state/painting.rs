@@ -120,15 +120,16 @@ impl Part {
         Part { print: print_of(&pieces), pieces, loose: None, drawing: None }
     }
 
-    /// A form not being edited and not picked, `form`, as its own share
-    /// drawn as the view would draw it apart ([`State::stand_in`]): made
-    /// on the thread that built it (see `owed`), which knows not which
-    /// form of the workspace it is (`member` 0, which nothing reads of a
-    /// form's own share).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub(super) fn drawn_apart(form: Shown) -> Part {
+    /// A form, `form`, as its own share drawn as the view would draw it
+    /// apart ([`State::stand_in`]), dimmed as `dim` says (see
+    /// `drawing::DrawnBy`: `Some(false)` for a form not being edited and
+    /// not picked, `None` for the one being edited): made on the thread
+    /// that built it (see `owed`, and `randomize` for a landscape's lawn),
+    /// which knows not which form of the workspace it is (`member` 0,
+    /// which nothing reads of a form's own share).
+    pub(super) fn drawn_apart(form: Shown, dim: Option<bool>) -> Part {
         let mut part = Part::own(&form, 0);
-        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim: Some(false) };
+        let by = super::drawing::DrawnBy { paint: form.1.clone(), bounds: form.2, water: water_of(form.1, form.4), dim };
         part.drawing = Some(Arc::new(super::drawing::draw(form, &part, by, None)));
         part
     }

@@ -264,6 +264,30 @@ fn a_form_far_from_another_is_not_compared_with_it_cell_by_cell() {
 }
 
 #[test]
+fn forms_overlap_within_their_shared_box_as_their_cells_do() {
+    // `overlap` against `Standing::meets`, which lists every cell: random bricks, each form an odd or even unit off the other along each axis
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = |below: i32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % below as u64) as i32
+    };
+    let (mut met, mut apart) = (0, 0);
+    for _ in 0..400 {
+        let mut bricks = || (0..1 + next(6)).map(|_| CellBrick { special: Special::NONE, mask: 0xff, min: [next(12) - 6, next(12) - 6, next(12) - 6], ext: [1 + next(4), 1 + next(4), 1 + next(4)] }).collect::<Vec<_>>();
+        let (a, b) = (bricks(), bricks());
+        let (a_at, b_at) = ([next(5) - 2, next(5) - 2, next(5) - 2], [next(9) - 4, next(9) - 4, next(9) - 4]);
+        let cells = Standing::new(&a, a_at).meets(cells_of(&b), b_at);
+        assert_eq!(overlap(&a, bricks_box(&a), a_at, &b, bricks_box(&b), b_at), cells, "{a:?} at {a_at:?} and {b:?} at {b_at:?}");
+        assert_eq!(overlap(&b, bricks_box(&b), b_at, &a, bricks_box(&a), a_at), cells, "the other way round");
+        if cells { met += 1 } else { apart += 1 }
+    }
+    // (both answers are tried often)
+    assert!(met > 50 && apart > 50, "{met} met, {apart} apart");
+}
+
+#[test]
 fn joined_forms_are_drawn_apart_while_one_is_dragged_and_together_when_it_is_let_go() {
     let mut state = State::new();
     state.form = Menu::Cube;
@@ -383,7 +407,7 @@ fn drawn_like_the_window() {
 
 /// `drawing` is form `form` of `state` as the window's thread colours and
 /// sorts it (see `drawn_like_the_window`).
-fn drawn_as_the_window_draws(state: &State, form: usize, drawing: &super::drawing::Drawing) {
+pub(super) fn drawn_as_the_window_draws(state: &State, form: usize, drawing: &super::drawing::Drawing) {
     let all = state.painted();
     let (waters, picked) = (state.waters(), state.picked());
     let mine = all.iter().filter(|b| b.2 == form);
@@ -408,7 +432,7 @@ fn a_form_built_behind_the_window_is_drawn_apart_on_its_thread_as_the_window_dra
     state.prints();
     // its bricks come, as `owed`'s thread sends them
     let built = brickloft_core::spec::build(&cube).unwrap();
-    let part = Part::drawn_apart((&built, &paint, bounds_of(&built), [0; 3], &cube));
+    let part = Part::drawn_apart((&built, &paint, bounds_of(&built), [0; 3], &cube), Some(false));
     let mut apart = std::mem::take(&mut state.apart);
     assert!(State::settle_owed(&mut state.others, &mut apart, &cube, Ok((built, part))));
     state.apart = apart;

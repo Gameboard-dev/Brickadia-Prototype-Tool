@@ -2015,8 +2015,10 @@ desktop's programs on the card (4% busy idle). The work per frame is the
 same for one colour and for two now (no sort), so the two rows of each
 run should match, and do not. To be measured again with several runs
 interleaved. The faces glass of one colour hides (`faces::seen_bits`)
-are worked out on the window's thread at each change of a layer; their
-cost shows in brushing a glass lawn, not measured here.
+were worked out on the window's thread at each change of a layer; since
+finish42 they are worked out on `shown`'s thread, and the card keeps the
+layer it has until they come (see [The layers seen through off the
+window's thread](#the-layers-seen-through-off-the-windows-thread-finish42)).
 
 ### Touch to screen with the bits on
 
@@ -2678,11 +2680,57 @@ in `finish_randomize` costs that on a lawn of 1.4 million bricks is not
 yet found ([Still slow](#still-slow)). Median frame 7.6 ms, finished
 picture 15.4 to 16.4 s after the call, the same 4,699,964 bricks.
 
-## Still slow
+#### The landscape put in place (finish42)
 
-Randomize on a lawn 1000 by 800: the frame that puts the composed
-landscape in place takes about 0.8 s of the window's thread
-([Randomize off the window's thread](#randomize-off-the-windows-thread-waves40)).
+Probed with timers in `finish_randomize` and the frame loop, the 632 ms
+was `join_where_touching`: the workspace's first form stood inside the
+new lawn's box, so `Standing` listed all 4.8 million cells of the lawn in
+a hash set to look its cells up. `joins::overlap` looks only in the box
+the two forms share, testing each brick's box before its cells: the same
+answer (test `forms_overlap_within_their_shared_box_as_their_cells_do`,
+against `Standing`), 1.3 s on the clock down to a few milliseconds. The
+rest of that frame was moved into `compose`, on Randomize's own thread:
+the lawn's box (`put_bounded`, 8 ms), the lawn coloured and sorted into
+tiles as `stand_in` draws it while its plants' join is put together
+(`Part::drawn_apart`, kept in `apart`; 80 ms of colouring and tiling, test
+`a_randomized_lawn_is_drawn_on_the_thread_that_composed_it`), and the
+plants made forms and marked (`landscape::sown`, 30 ms). The layers seen
+through went to `shown`'s thread (below). The frame that answers MCP made
+the workspace's 771 forms one after another (60 to 70 ms) and wrote the
+answer out (35 ms): each form is now told on every core
+(`tools::workspace`), and the socket's thread writes the answer
+(`Answer::Json`), which also makes each `get_workspace` cheaper.
+
+`fill.py` (brickloft-notes/finish42), window thread's processor time:
+
+| | base (5f92176) | finish42 |
+|---|---|---|
+| frame that puts the landscape in place | 795 ms (build stage 638) | 30 ms (build 5.5) |
+| frame that answers the call | 119 ms | 67 ms |
+| slowest frame, call to finished picture | 795 ms | 67 ms |
+| frames over 100 ms | 2 | 0 |
+| median frame | 7.9 ms | 7.5 ms |
+| finished picture after the call | 15.4 s | 14.2 s |
+
+Load median 44% and 53%; the same 4,699,964 bricks. That frame still
+lasts about 85 ms on the clock: `prints` waits `SLOW_BUILD_MS` for the
+plants' join, which on this lawn takes seconds (waiting, not work).
+
+#### The layers seen through off the window's thread (finish42)
+
+The faces glass of one colour hides (`faces::seen_bits`) were worked out
+on the window's thread for the whole of a water or glass layer at each
+change of it: 41 ms of the frame a landscape came in (its water, in the
+"sets" stage). The frame loop now hands each layer to `shown`
+(`Shown::seen`), whose thread works its bits out with the tiles' and hands
+back the last layer asked for (`Shown::take_seen`); the card keeps the
+layer it has until then, so no face shows between panes of one glass
+while they are worked out, at the cost of the layer coming a frame or two
+after the solid bricks. "sets" in that frame: 41 ms to 2.9. Tests:
+`a_layer_seen_through_comes_with_its_bits` (shown), and
+`two_bricks_of_one_glass_show_as_one_block` (hidden, OpenGL and Vulkan).
+
+## Still slow
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

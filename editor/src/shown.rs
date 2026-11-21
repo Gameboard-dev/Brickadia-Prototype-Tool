@@ -19,11 +19,22 @@
 //! them. Waiting for the bits to give a tile at all took a touch of the
 //! brush on the lawn 300 by 240 from 47 ms to 325 to show.
 //!
+//! The layers of bricks seen through (water, glass) come here too, for
+//! the faces glass of one colour hides where it meets more of that colour
+//! (`faces::seen_bits`, the user's rule of 2026-11-21). Worked out on the
+//! window's thread, they were the whole layer again at each change of it:
+//! a landscape's water, as its lawn came in, some 20 ms of that frame
+//! (finish42). A layer is kept as the card has it until its bits come,
+//! a frame or two later, and then given whole, so that no face shows
+//! between two panes of one glass while they are worked out; only the
+//! last layer asked for is worked out where several wait.
+//!
 //! The browser has no threads (`wasm32-unknown-unknown`), so there, and
 //! wherever a thread cannot be started, the same work is done in place, as
 //! it is asked for.
 
 use crate::faces::{self, Index};
+use crate::render::{Layer, Seen};
 use crate::tiles::{Drawn, Key};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -51,6 +62,8 @@ enum Ask {
     Tile { set: usize, key: Key, epoch: u64, bricks: Arc<Vec<Drawn>> },
     /// keep the sets up to this one, those past it taken away
     Sets(usize),
+    /// a layer of bricks seen through, with each one's box and key (see `faces::seen_bits`)
+    Seen { layer: Layer, bricks: Vec<Seen>, boxes: Vec<(faces::Boxed, u64)> },
 }
 
 /// What the thread hands back: how many asks it took, and the group of
@@ -58,6 +71,8 @@ enum Ask {
 struct Answer {
     asks: u64,
     tiles: Vec<Ready>,
+    /// and the layers seen through it was asked for, each with its bits
+    seen: Vec<(Layer, Vec<Seen>)>,
 }
 
 /// How many bricks of changed tiles the thread takes into one group at
@@ -105,10 +120,18 @@ impl Kept {
     /// for each: worked out a change at a time, a touch of the lawn 300 by
     /// 240 took 264 ms from the touch to its bricks drawn, where it took 47
     /// with no bits.
-    fn take(&mut self, asks: Vec<Ask>, out: &mut Vec<Ready>) {
+    ///
+    /// And each layer seen through asked for, the last ask of it alone,
+    /// into `seen` with its bits.
+    fn take(&mut self, asks: Vec<Ask>, out: &mut Vec<Ready>, seen: &mut Vec<(Layer, Vec<Seen>)>) {
         let mut last: BTreeMap<(usize, Key), (u64, Arc<Vec<Drawn>>)> = BTreeMap::new();
+        let mut layers: Vec<(Layer, Vec<Seen>, Vec<(faces::Boxed, u64)>)> = Vec::new();
         for ask in asks {
             match ask {
+                Ask::Seen { layer, bricks, boxes } => {
+                    layers.retain(|(was, ..)| *was != layer);
+                    layers.push((layer, bricks, boxes));
+                }
                 Ask::Tile { set, key, epoch, bricks } => {
                     last.insert((set, key), (epoch, bricks));
                 }
@@ -125,6 +148,13 @@ impl Kept {
         }
         for (set, changes) in by_set {
             self.change(set, changes, out);
+        }
+        // (not left to the switch above, which measures what the bits of solid bricks save: glass of one colour shows one block, see `faces::seen_bits`)
+        for (layer, mut bricks, boxes) in layers {
+            for (brick, bits) in bricks.iter_mut().zip(faces::seen_bits(&boxes)) {
+                brick.bits = bits;
+            }
+            seen.push((layer, bricks));
         }
     }
 
@@ -313,6 +343,8 @@ pub struct Shown {
     epochs: Vec<u64>,
     /// how many sets there are now
     count: usize,
+    /// the layers seen through whose bits have come, for the card (see [`Shown::seen`])
+    seen: Vec<(Layer, Vec<Seen>)>,
     /// what the card has of each tile, and the tiles to give it at once (see `given`)
     given: crate::given::Given,
 }
@@ -350,9 +382,9 @@ impl Shown {
                             next = taken.try_recv().ok();
                         }
                     }
-                    let (count, mut tiles) = (asks.len() as u64, Vec::new());
-                    kept.take(asks, &mut tiles);
-                    if give.send(Answer { asks: count, tiles }).is_err() {
+                    let (count, mut tiles, mut seen) = (asks.len() as u64, Vec::new(), Vec::new());
+                    kept.take(asks, &mut tiles, &mut seen);
+                    if give.send(Answer { asks: count, tiles, seen }).is_err() {
                         return;
                     }
                 }
@@ -365,7 +397,7 @@ impl Shown {
                 }
             }
         };
-        Shown { work, asked: 0, answered: 0, epochs: vec![0], count: 1, given: Default::default() }
+        Shown { work, asked: 0, answered: 0, epochs: vec![0], count: 1, seen: Vec::new(), given: Default::default() }
     }
 
     /// The tile `key` of `set` has these bricks now (none to take it away):
@@ -380,6 +412,21 @@ impl Shown {
         let first = matches!(self.work, Work::Thread { .. });
         self.given.asked(set, key, bricks.clone(), self.asked + 1, first);
         self.ask(Ask::Tile { set, key, epoch, bricks });
+    }
+
+    /// The layer `layer` of bricks seen through is `bricks` now, each with
+    /// its box and key in `boxes` (see `faces::seen_bits`): handed back,
+    /// with their bits, by [`Shown::take_seen`]. The card keeps the layer
+    /// it has until then (see the top of this file).
+    pub fn seen(&mut self, layer: Layer, bricks: Vec<Seen>, boxes: Vec<(faces::Boxed, u64)>) {
+        self.ask(Ask::Seen { layer, bricks, boxes });
+    }
+
+    /// The layers seen through whose bits have come since the last call,
+    /// each the last asked for of its layer: give each to the card. Those
+    /// come with the groups of [`Shown::next`], so ask after it.
+    pub fn take_seen(&mut self) -> Vec<(Layer, Vec<Seen>)> {
+        std::mem::take(&mut self.seen)
     }
 
     /// Keep the sets of the edited form and of `others` other forms, those
@@ -412,9 +459,9 @@ impl Shown {
             Work::Here { .. } => ask,
         };
         if let Work::Here { kept, answers } = &mut self.work {
-            let mut tiles = Vec::new();
-            kept.take(vec![ask], &mut tiles);
-            answers.push_back(Answer { asks: 1, tiles });
+            let (mut tiles, mut seen) = (Vec::new(), Vec::new());
+            kept.take(vec![ask], &mut tiles, &mut seen);
+            answers.push_back(Answer { asks: 1, tiles, seen });
         }
     }
 
@@ -431,6 +478,10 @@ impl Shown {
             Work::Here { answers, .. } => answers.pop_front()?,
         };
         self.answered += answer.asks;
+        for (layer, bricks) in answer.seen {
+            self.seen.retain(|(was, _)| *was != layer);
+            self.seen.push((layer, bricks));
+        }
         let epochs = &self.epochs;
         let tiles = answer.tiles.into_iter().filter(|ready| epochs.get(ready.set) == Some(&ready.epoch) && ready.set < self.count).collect();
         Some(self.given.answered(tiles, self.answered))
@@ -439,7 +490,7 @@ impl Shown {
     /// Whether every tile handed over has been handed back, and the card
     /// has each with its own bits.
     pub fn idle(&self) -> bool {
-        self.asked == self.answered && self.given.settled()
+        self.asked == self.answered && self.seen.is_empty() && self.given.settled()
     }
 
     /// Where the set stands, and how its grid is turned (see `given`).
@@ -476,6 +527,36 @@ mod tests {
             all.extend(shown.next().into_iter().flatten());
         }
         all
+    }
+
+    /// A layer seen through comes back with the bits `faces::seen_bits`
+    /// gives it, and not before they are worked out; a layer asked for
+    /// again before its bits came comes once, as last asked.
+    #[test]
+    fn a_layer_seen_through_comes_with_its_bits() {
+        let seen = |n: usize| Seen { look: 0, at: three_d::Mat4::from_scale(1.0), colour: [200, 40, 40, 120], form: n, bits: faces::ALL };
+        let cube = |x: i32| (([2 * x, 0, 0], [2 * x + 2, 2, 2], faces::fills(&brick([x, 0, 0]).0)), 7u64);
+        let mut shown = Shown::new();
+        // (two panes of one glass side by side, then three)
+        shown.seen(Layer::Clear, vec![seen(0), seen(1)], vec![cube(0), cube(1)]);
+        let boxes = vec![cube(0), cube(1), cube(2)];
+        shown.seen(Layer::Clear, vec![seen(0), seen(1), seen(2)], boxes.clone());
+        assert!(!shown.idle(), "idle before the bits came");
+        let mut got = Vec::new();
+        let start = std::time::Instant::now();
+        while !shown.idle() {
+            assert!(start.elapsed().as_secs() < 10, "the thread answered nothing");
+            shown.next();
+            got.extend(shown.take_seen());
+        }
+        got.extend(shown.take_seen());
+        let last = got.last().expect("the layer");
+        assert_eq!(last.0, Layer::Clear);
+        assert_eq!(last.1.iter().map(|b| b.bits).collect::<Vec<_>>(), faces::seen_bits(&boxes));
+        assert_eq!(last.1.iter().map(|b| b.form).collect::<Vec<_>>(), [0, 1, 2]);
+        // (the middle pane's sides towards the others hidden)
+        assert_eq!(last.1[1].bits, faces::ALL & !0b11);
+        assert!(got.len() <= 2 && shown.take_seen().is_empty());
     }
 
     /// Two cubes side by side in two tiles: each hides the other's face,

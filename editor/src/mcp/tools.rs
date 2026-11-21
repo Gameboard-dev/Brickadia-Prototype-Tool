@@ -259,62 +259,76 @@ pub(super) fn extents(state: &State) -> Vec<Option<Extent>> {
 /// The workspace as Claude is told it: every form, the one being edited first.
 pub(super) fn workspace(state: &State) -> Value {
     let forms = state.forms();
-    let built = std::iter::once(&*state.built).chain(state.others.iter().map(|o| &*o.built));
+    let built: Vec<_> = std::iter::once(&*state.built).chain(state.others.iter().map(|o| &*o.built)).collect();
     // (a form set down without bricks, a plant of a Randomize, while its bricks are built behind the window: see `State::build_owed`)
     let building: Vec<bool> = std::iter::once(false).chain(state.others.iter().map(|o| o.owed)).collect();
     let extents = extents(state);
-    let listed: Vec<Value> = forms
-        .iter()
-        .zip(built)
-        .enumerate()
-        .map(|(index, ((spec, paint, place), built))| {
-            let settings: Map<String, Value> = spec_text(spec).lines().filter_map(|line| line.split_once(" = ").or_else(|| line.split_once(" ="))).map(|(k, v)| (k.to_string(), Value::String(v.trim().to_string()))).collect();
-            let problem = if index == 0 {
+    // (why a form has no bricks, asked here: a mesh's answer is kept by the one place that remembers the last mesh read, see `import::built`)
+    let problems: Vec<Option<String>> = (0..forms.len())
+        .map(|index| {
+            if index == 0 {
                 state.problem.clone()
-            } else if built.bricks.is_empty() && !building[index] {
-                crate::import::built(&crate::state::fitted(state.most_cells, spec)).err()
+            } else if built[index].bricks.is_empty() && !building[index] {
+                crate::import::built(&crate::state::fitted(state.most_cells, &forms[index].0)).err()
             } else {
                 None
-            };
-            let mut told = json!({
-                "index": index,
-                "being_edited": index == 0,
-                "settings": settings,
-                "grid_degrees": degrees_from_grid(spec.grid),
-                "colour": {
-                    "mode": paint.mode.word(),
-                    "colours": paint.colours.iter().map(hex_of).collect::<Vec<_>>(),
-                    "runs_along": (["x", "y", "z"][paint.axis.min(2)]),
-                    "stripe_width": paint.width,
-                },
-                "place": place.map(|u| u as f64 / 2.0),
-                "points": spec.points.iter().map(|p| rounded(*p)).collect::<Vec<_>>(),
-                "added_points": spec.pulls.iter().map(|(at, by)| json!({ "at": rounded(*at), "pulled_by": rounded(*by) })).collect::<Vec<_>>(),
-                "box_in_grid": extents[index].as_ref().map(|e| json!({ "low": rounded(e.low), "high": rounded(e.high), "size": rounded(e.high - e.low) })),
-                "box_in_world": extents[index].as_ref().map(|e| json!({ "low": rounded(e.world_low), "high": rounded(e.world_high), "centre": rounded(e.centre_in_world(spec)) })),
-                // (a glazed dome's windows may have fewer corners than its glass asks for, at its size)
-                "glass_corners_used": brickloft_core::glass::corners_used(spec),
-                // (what a stained form is drawn in: the picture the seed chose for Any, or coloured pieces where it has no face for one)
-                "glass_subject_used": brickloft_core::glass::subject_used(spec).and_then(|used| brickloft_core::glass::SUBJECTS.iter().find(|s| s.0 == used)).map(|s| s.1),
-                // (and how its coloured pieces are laid out, random or striped: a band's own stripes where Any is asked)
-                "glass_pattern_used": (brickloft_core::glass::subject_used(spec) == Some(brickloft_core::glass::Subject::Geometric)).then(|| brickloft_core::glass::pattern_used(spec)).and_then(|used| brickloft_core::glass::PATTERNS.iter().find(|p| p.0 == used)).map(|p| p.1),
-                "bricks": built.bricks.len(),
-                // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)
-                "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
-                "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
-                "not_built_because": problem,
-                // (its bricks, box and counts are none yet, and not what it will have)
-                "still_building": building[index],
-                // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge)
-                "landscape_edge": if index == 0 { state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })) } else { None },
-            });
-            // (why a setting of the form being edited fell back or is held back, each note the panel shows: see `State::NOTES`)
-            for (name, note) in State::NOTES {
-                told[name] = json!(if index == 0 { note(state) } else { None });
             }
-            told
         })
         .collect();
+    // Each form told, on every core: each is its settings written out and
+    // its counts, a function of the form alone, and a landscape's 771
+    // forms one after another were 60 to 70 ms of the window's thread in
+    // the frame a Randomize was answered in, and in each get_workspace
+    // (finish42). What only the form being edited has, from the editor, is
+    // put in after.
+    let one = |index: usize| {
+        let ((spec, paint, place), built) = (&forms[index], built[index]);
+        let settings: Map<String, Value> = spec_text(spec).lines().filter_map(|line| line.split_once(" = ").or_else(|| line.split_once(" ="))).map(|(k, v)| (k.to_string(), Value::String(v.trim().to_string()))).collect();
+        let mut told = json!({
+            "index": index,
+            "being_edited": index == 0,
+            "settings": settings,
+            "grid_degrees": degrees_from_grid(spec.grid),
+            "colour": {
+                "mode": paint.mode.word(),
+                "colours": paint.colours.iter().map(hex_of).collect::<Vec<_>>(),
+                "runs_along": (["x", "y", "z"][paint.axis.min(2)]),
+                "stripe_width": paint.width,
+            },
+            "place": place.map(|u| u as f64 / 2.0),
+            "points": spec.points.iter().map(|p| rounded(*p)).collect::<Vec<_>>(),
+            "added_points": spec.pulls.iter().map(|(at, by)| json!({ "at": rounded(*at), "pulled_by": rounded(*by) })).collect::<Vec<_>>(),
+            "box_in_grid": extents[index].as_ref().map(|e| json!({ "low": rounded(e.low), "high": rounded(e.high), "size": rounded(e.high - e.low) })),
+            "box_in_world": extents[index].as_ref().map(|e| json!({ "low": rounded(e.world_low), "high": rounded(e.world_high), "centre": rounded(e.centre_in_world(spec)) })),
+            // (a glazed dome's windows may have fewer corners than its glass asks for, at its size)
+            "glass_corners_used": brickloft_core::glass::corners_used(spec),
+            // (what a stained form is drawn in: the picture the seed chose for Any, or coloured pieces where it has no face for one)
+            "glass_subject_used": brickloft_core::glass::subject_used(spec).and_then(|used| brickloft_core::glass::SUBJECTS.iter().find(|s| s.0 == used)).map(|s| s.1),
+            // (and how its coloured pieces are laid out, random or striped: a band's own stripes where Any is asked)
+            "glass_pattern_used": (brickloft_core::glass::subject_used(spec) == Some(brickloft_core::glass::Subject::Geometric)).then(|| brickloft_core::glass::pattern_used(spec)).and_then(|used| brickloft_core::glass::PATTERNS.iter().find(|p| p.0 == used)).map(|p| p.1),
+            "bricks": built.bricks.len(),
+            // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)
+            "round_bricks": built.bricks.iter().filter(|b| b.is_special()).count(),
+            "discrepancy_percent": if built.solid > 0.0 { Value::from((10000.0 * built.error / built.solid).round() / 100.0) } else { Value::Null },
+            "not_built_because": problems[index],
+            // (its bricks, box and counts are none yet, and not what it will have)
+            "still_building": building[index],
+            // (the form being edited's landscape edge, below)
+            "landscape_edge": Value::Null,
+        });
+        // (and its notes, below)
+        for (name, _) in State::NOTES {
+            told[name] = Value::Null;
+        }
+        told
+    };
+    let mut listed: Vec<Value> = brickloft_core::par::Threads::available().map_ranges(forms.len(), 64, |range| range.map(one).collect::<Vec<Value>>()).concat();
+    // (a landscape's edge: how far lowering its ground grew it past its points, and where its dots are, on that edge)
+    listed[0]["landscape_edge"] = json!(state.landscape_edge().map(|(grown, dots)| json!({ "grown_past_points": (grown * 100.0).round() / 100.0, "dots": dots.iter().map(|d| rounded(*d)).collect::<Vec<_>>() })));
+    // (why a setting of the form being edited fell back or is held back, each note the panel shows: see `State::NOTES`)
+    for (name, note) in State::NOTES {
+        listed[0][name] = json!(note(state));
+    }
     // (a setting of this computer and not of any form: see `State::most_cells`)
     let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells });
     let left = building.iter().filter(|b| **b).count();
@@ -844,6 +858,14 @@ pub(super) fn randomize_asked(state: &mut State, arguments: &Value) -> Result<(u
 /// behind the window: see `Server::serve`): the workspace, with what the
 /// landscape is.
 pub(super) fn randomized(state: &mut State, made: Result<crate::state::Made, String>, now_ms: impl Fn() -> f64 + Copy) -> Result<String, String> {
+    randomized_told(state, made, now_ms).map(|told| told.to_string())
+}
+
+/// [`randomized`] before it is written out: what the socket's thread
+/// writes, where a Randomize composed behind the window is answered (see
+/// `Server::serve`). The workspace of a landscape and its 769 plants is
+/// some 3 MB of text, 35 ms of the window's thread to write (finish42).
+pub(super) fn randomized_told(state: &mut State, made: Result<crate::state::Made, String>, now_ms: impl Fn() -> f64 + Copy) -> Result<Value, String> {
     let made = made?;
     // The answer comes as soon as the plants are set down, and their
     // bricks are built behind the window as the panel's Randomize
@@ -857,5 +879,5 @@ pub(super) fn randomized(state: &mut State, made: Result<crate::state::Made, Str
     let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
     let mut told = workspace(state);
     told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced, "plants_still_building": state.owed() });
-    Ok(told.to_string())
+    Ok(told)
 }

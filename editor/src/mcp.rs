@@ -115,6 +115,8 @@ fn tools_text() -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     Text(String),
+    /// text not yet written out, which the socket's thread writes (see `tools::randomized_told`)
+    Json(Value),
     /// a PNG, and what it leaves out, if anything
     Picture(Vec<u8>, Option<String>),
 }
@@ -303,7 +305,7 @@ impl Server {
         if let Some(asker) = self.randomizing.take() {
             match state.randomize_done.take() {
                 Some(made) => {
-                    let _ = asker.send(tools::randomized(state, made, now_ms).map(Answer::Text));
+                    let _ = asker.send(tools::randomized_told(state, made, now_ms).map(Answer::Json));
                 }
                 None => self.randomizing = Some(asker),
             }
@@ -676,6 +678,7 @@ fn answer(body: &str, call: &dyn Fn(&str, &Value) -> Answered) -> Option<Value> 
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             match call(name, &arguments) {
                 Ok(Answer::Text(text)) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
+                Ok(Answer::Json(told)) => json!({ "content": [{ "type": "text", "text": told.to_string() }], "isError": false }),
                 Ok(Answer::Picture(png, None)) => json!({ "content": [{ "type": "image", "data": base64(&png), "mimeType": "image/png" }], "isError": false }),
                 Ok(Answer::Picture(png, Some(missing))) => json!({ "content": [{ "type": "image", "data": base64(&png), "mimeType": "image/png" }, { "type": "text", "text": missing }], "isError": false }),
                 Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),

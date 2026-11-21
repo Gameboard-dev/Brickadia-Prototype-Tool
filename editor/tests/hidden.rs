@@ -328,6 +328,37 @@ fn three_panes_of_glass_each_lay_their_colour() {
     assert!(shares.iter().all(|&s| s > 0.25), "each pane's share of the stack (bottom, middle, top): {shares:?}; through all {all:?}, alone {alone:?}, the floor {floor:?}");
 }
 
+/// Two bricks of one glass, one on the other, show as one block: the
+/// faces between them are hidden (the user's rule of 2026-11-21,
+/// `faces::seen_bits`, worked out on `shown`'s thread since finish42), so
+/// through the middle of the view they are the colour of one brick their
+/// size together. (With the face between drawn, the two let a quarter of
+/// what is behind them through, where one lets a half: seen to fail so,
+/// with the bits not given, on both renderers.)
+#[test]
+fn two_bricks_of_one_glass_show_as_one_block() {
+    let look = |bricks: &[([i32; 3], &str)]| {
+        let (_editor, port) = started();
+        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "bricks"}}));
+        let mut z = 100;
+        for (size, colour) in bricks {
+            call(port, "place_brick", serde_json::json!({"index": 0, "asset": "PB_DefaultMicroBrick", "at": [100, 100, z], "size": size, "colour": colour}));
+            z += size[2];
+        }
+        call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
+        let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+        let c: Vec<f64> = forms["forms"][0]["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // (looking down through them, a little aslant)
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [c[0] + 3.0, c[1] + 2.0, c[2] + 40.0], "look_at": c}]}));
+        middle(port)
+    };
+    let glass = "#3070e080";
+    let whole = look(&[([16, 16, 8], glass)]);
+    let stacked = look(&[([16, 16, 4], glass), ([16, 16, 4], glass)]);
+    let apart = (0..3).map(|k| (stacked[k] - whole[k]).abs()).fold(0.0, f64::max);
+    assert!(apart < 2.0, "two bricks of one glass {stacked:?}, one brick their size {whole:?}");
+}
+
 /// A camera inside a solid block sees the faces of the bricks round it, as
 /// LEGO Worlds shows them (the user, 2026-11-21: "you can see the bricks
 /// inside directly enclosing the camera"). Every face inside the block is

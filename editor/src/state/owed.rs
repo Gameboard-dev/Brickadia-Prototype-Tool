@@ -90,7 +90,7 @@ impl Owed {
                     let (asked, spec, paint) = &fitted[k];
                     // (and drawn apart here, as it is drawn while the join of its wave is put together: see `State::stand_in`)
                     let drawn = |built: Built| {
-                        let part = Part::drawn_apart((&built, paint, bounds_of(&built), [0; 3], asked));
+                        let part = Part::drawn_apart((&built, paint, bounds_of(&built), [0; 3], asked), Some(false));
                         (built, part)
                     };
                     let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| brickloft_core::progress::run(&progress, || brickloft_core::spec::try_build(spec, true, share).map(drawn))));

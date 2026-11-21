@@ -28,9 +28,15 @@ pub(super) struct Composed {
     /// what the bricks were built from: the ground, with the foliage and
     /// the landscape's number (which change no brick of the lawn), fitted
     built_of: Spec,
-    built: Result<Built, BuildError>,
-    /// the plants, or why there are none
-    planting: Result<land::Planting, String>,
+    /// and the box of its bricks (see `State::put_bounded`), and the lawn
+    /// drawn as the window draws it apart while its plants' join is put
+    /// together (see `State::stand_in`), by the paint it was given
+    built: Result<(Built, Option<Bounds>, Part), BuildError>,
+    /// where the lawn stood when it was drawn (its drawing is kept only
+    /// if it stands there still)
+    drawn_at: [i32; 3],
+    /// the plants, each made a form (see `landscape::sown`), or why there are none
+    planting: Result<(land::Planting, Vec<landscape::Sown>), String>,
     landscape: land::Landscape,
 }
 
@@ -49,7 +55,9 @@ pub(super) fn planting_of(lawn: &Spec, seed: u64, grass: &brickloft_core::grass:
 /// `density` of them, under `most_cells` and `ceiling` (see
 /// [`State::most_cells`], `State::most_plant_bricks`). An error is why
 /// nothing was made, in the words the press gives.
-pub(super) fn compose(mut spec: Spec, mut full: Spec, seed: u64, density: i32, most_cells: i64, ceiling: f64, measured: bool) -> Result<Composed, String> {
+/// The lawn is drawn too, by `paint` where it stands, `place` (see
+/// `Composed::built`).
+pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i32; 3]), seed: u64, density: i32, most_cells: i64, ceiling: f64, measured: bool) -> Result<Composed, String> {
     // (a lawn whose ground cannot be made says why, in the build failure's words: one over "Most cells in one form" was told it was too small, 2026-11-20)
     let lawn = fitted(most_cells, &full);
     let landscape = land::compose(&lawn, seed, Some(spec.grass.facing)).map_err(|e| {
@@ -71,9 +79,18 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, seed: u64, density: i32, m
         (s.grass.foliage, s.grass.landscape) = (density.clamp(0, 100), seed);
     }
     let built_of = fitted(most_cells, &full);
-    let built = brickloft_core::spec::try_build(&built_of, measured, brickloft_core::par::Threads::available());
-    let planting = planting_of(&built_of, seed, &spec.grass, ceiling);
-    Ok(Composed { ground, built_of, built, planting, landscape })
+    let built = brickloft_core::spec::try_build(&built_of, measured, brickloft_core::par::Threads::available()).map(|built| {
+        let bounds = bounds_of(&built);
+        // (coloured and sorted into tiles on the window's thread, its 1.4 million bricks were some 80 ms of the frame the landscape came in, finish42)
+        let part = Part::drawn_apart((&built, &paint, bounds, place, &built_of), None);
+        (built, bounds, part)
+    });
+    // (`spec` is the lawn as it is put in place, whose grid, climate and leaves its plants follow)
+    let planting = planting_of(&built_of, seed, &spec.grass, ceiling).map(|planting| {
+        let plants = landscape::sown(&spec, &planting);
+        (planting, plants)
+    });
+    Ok(Composed { ground, built_of, built, drawn_at: place, planting, landscape })
 }
 
 /// A Randomize composing behind the window (see [`State::begin_randomize`]).
@@ -148,7 +165,7 @@ impl State {
         self.catch_up();
         self.record();
         self.spec.grass.facing = self.facing_now();
-        let composed = compose(self.spec.clone(), self.full_spec(), seed, density, self.most_cells, self.most_plant_bricks.0, !self.busy)?;
+        let composed = compose(self.spec.clone(), self.full_spec(), (self.paint.clone(), self.place), seed, density, self.most_cells, self.most_plant_bricks.0, !self.busy)?;
         self.finish_randomize(seed, composed)
     }
 
@@ -157,7 +174,7 @@ impl State {
     /// ground, its bricks as [`State::rebuild`] puts a build in place, and
     /// its plants. Returns what was made, or why it was not.
     pub(super) fn finish_randomize(&mut self, seed: u64, composed: Composed) -> Result<Made, String> {
-        let Composed { ground, built_of, built, planting, landscape } = composed;
+        let Composed { ground, built_of, built, drawn_at, planting, landscape } = composed;
         self.spec = ground;
         self.touched = None;
         // (a lawn that cannot be built is built here, to say why as any build here says it: see `fail`)
@@ -176,7 +193,12 @@ impl State {
             self.settle_orders();
             self.show_blend();
             if fitted(self.most_cells, &self.full_spec()) == built_of {
-                self.put_built(built_of, Ok(built), 0.0);
+                let (built, bounds, part) = built;
+                self.put_bounded(built_of, Ok((built, bounds)), 0.0);
+                // (drawn by what the lawn is drawn by now, or else not used: see `State::painted_of`)
+                if self.place == drawn_at {
+                    self.apart.insert(Arc::as_ptr(&self.built) as usize, (self.built.clone(), Arc::new(part)));
+                }
             } else {
                 self.rebuild(|| 0.0);
             }
@@ -218,13 +240,13 @@ impl State {
         let facing = self.facing_now();
         let (mut spec, mut full) = (from.1.clone(), from.2.clone());
         (spec.grass.facing, full.grass.facing) = (facing, facing);
-        let (most_cells, ceiling, measured) = (self.most_cells, self.most_plant_bricks.0, !self.busy);
+        let (most_cells, ceiling, measured, drawn) = (self.most_cells, self.most_plant_bricks.0, !self.busy, (self.paint.clone(), self.place));
         let (answer_to, answer) = std::sync::mpsc::channel();
         let progress = Progress::new();
         let theirs = progress.clone();
         std::thread::spawn(move || {
             // (stopped, it sends nothing: nobody waits for it, see `cancel`)
-            if let Ok(composed) = brickloft_core::progress::run(&theirs, || compose(spec, full, seed, density, most_cells, ceiling, measured)) {
+            if let Ok(composed) = brickloft_core::progress::run(&theirs, || compose(spec, full, drawn, seed, density, most_cells, ceiling, measured)) {
                 let _ = answer_to.send(composed);
             }
         });

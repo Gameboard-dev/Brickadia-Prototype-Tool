@@ -517,10 +517,21 @@ impl State {
     /// Put a build of the form being edited from `spec` in place: its
     /// bricks, or why there are none, and that it took `ms`.
     pub(super) fn put_built(&mut self, spec: Spec, result: Result<Built, BuildError>, ms: f64) {
+        let result = result.map(|built| {
+            let bounds = bounds_of(&built);
+            (built, bounds)
+        });
+        self.put_bounded(spec, result, ms);
+    }
+
+    /// [`State::put_built`] with the box of the build's bricks worked out
+    /// already: on a Randomize's thread, for a lawn of 1.4 million bricks
+    /// some 8 ms of the frame it came in (finish42).
+    pub(super) fn put_bounded(&mut self, spec: Spec, result: Result<(Built, Option<Bounds>), BuildError>, ms: f64) {
         match result {
-            Ok(built) => {
+            Ok((built, bounds)) => {
                 // worked out once per build, not once per frame
-                self.bounds = bounds_of(&built);
+                self.bounds = bounds;
                 self.built = Arc::new(built);
                 self.problem = None;
                 self.join_where_touching([0; 3], false);
