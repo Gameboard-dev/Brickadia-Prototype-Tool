@@ -2187,11 +2187,14 @@ microbricks (800 studs) along any side, which every microbrick shape
 takes. Joining changes the brick count and never the shape, cell for cell
 and piece for piece of every slope. A **Longest brick** setting (80 by
 default) held bricks shorter until the user removed it on 2026-11-21. A
-form saved with it still opens, the line passed over; over MCP,
-`max_ext` is refused with why. How far one sloped piece of an outline,
-a pyramid or a mesh may reach is a separate matter, and keeps the 80
-microbricks it had, since a longer reach would lay gentler slopes and so
-move the surface (see [algorithm.md](algorithm.md#brick-length)).
+save that still carries it is refused, the setting named as one that no
+longer exists, as is a save with any setting removed before it (Brick
+size, Brick budget, Simplify, Use ramps and corner pieces); over MCP,
+`max_ext` and the others are refused the same way. One sloped piece of
+an outline, a pyramid or a mesh may also reach as far as the game
+allows, where it was held to 80 microbricks: a gentle slope is laid as
+long ramps that follow it, closer to the form than the steps it was
+(see [algorithm.md](algorithm.md#brick-length)).
 
 Two settings at the top of the panel, under **Reset this form**, set
 the limits every form is built within:

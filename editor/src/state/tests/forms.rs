@@ -323,6 +323,22 @@ fn furniture_starts_as_a_bookcase_on_the_floor_in_its_own_colours() {
     assert_eq!(crate::store::forms_in(&crate::store::describe(&forms)).unwrap(), forms);
 }
 
+/// A save that carries a setting since removed is refused, and the open
+/// dialog's message names the setting, says it is gone, and says why the
+/// save cannot be opened (the user, 2026-11-21: refused, not read over).
+#[test]
+fn a_save_with_a_removed_setting_is_refused_saying_which() {
+    let saved = crate::store::describe(&State::new().forms());
+    for (key, label, _) in brickloft_core::report::error::REMOVED {
+        let old = saved.replacen("\nform = ", &format!("\n{key} = 80\nform = "), 1);
+        assert_ne!(old, saved, "{key} was not put in");
+        let said = crate::store::forms_in(&old).unwrap_err();
+        assert!(said.starts_with("its form 1, line 1: "), "{said}");
+        assert!(said.contains(&format!("`{key}` is the {label} setting, which no longer exists")), "{said}");
+        assert!(said.ends_with("It was saved by an earlier version of Brickloft, which this one does not open"), "{said}");
+    }
+}
+
 #[test]
 fn dragging_a_side_of_a_bookcase_resizes_it_and_its_shelves_and_books_follow() {
     // the cursor `far` microbricks further out than the dot on `side`, seen from square to the side's axis
