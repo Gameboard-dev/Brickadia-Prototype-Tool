@@ -34,11 +34,14 @@ pub struct Panel {
     pipeline: vk::Pipeline,
     samplers: [vk::Sampler; 2],
     textures: HashMap<egui::TextureId, Texture>,
-    vertices: Option<Buffer>,
-    indices: Option<Buffer>,
-    /// what textures were uploaded through, and the textures egui let go of, freed once the card is done with them (at the next frame)
-    staging: Vec<Buffer>,
-    retiring: Vec<Texture>,
+    /// the corners and indices, a buffer each for each of the two frames in flight
+    vertices: [Option<Buffer>; 2],
+    indices: [Option<Buffer>; 2],
+    /// what textures were uploaded through, and the textures egui let go of,
+    /// each with the frame it was last named in, freed once the card is
+    /// done with that frame (see `renderer::Vulkan::begin`)
+    staging: Vec<(u64, Buffer)>,
+    retiring: Vec<(u64, Texture)>,
 }
 
 impl Panel {
@@ -54,32 +57,40 @@ impl Panel {
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]).push_constant_ranges(&push), None).map_err(|e| e.to_string())?;
             let (vert, frag) = (gpu.shader(VERT)?, gpu.shader(FRAG)?);
             let attributes = [(vk::Format::R32G32_SFLOAT, 0), (vk::Format::R32G32_SFLOAT, 8), (vk::Format::R8G8B8A8_UNORM, 16)];
-            let look = super::gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, vert), (vk::ShaderStageFlags::FRAGMENT, frag)], vertices: Some((20, &attributes)), cull: vk::CullModeFlags::NONE, depth_test: false, depth_write: false, blend: Some(super::gpu::Blend::Premultiplied), colour, depth: None };
+            let look = super::gpu::Look { shaders: &[(vk::ShaderStageFlags::VERTEX, vert), (vk::ShaderStageFlags::FRAGMENT, frag)], vertices: Some((20, &attributes)), cull: vk::CullModeFlags::NONE, depth_test: false, depth_write: false, blend: Some(super::gpu::Blend::Premultiplied), colour: Some(colour), depth: None, samples: vk::SampleCountFlags::TYPE_1 };
             let pipeline = super::gpu::pipeline(gpu, layout, &look)?;
             d.destroy_shader_module(vert, None);
             d.destroy_shader_module(frag, None);
             let sampler = |filter: vk::Filter| d.create_sampler(&vk::SamplerCreateInfo::default().mag_filter(filter).min_filter(filter).address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE).address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE).address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE), None);
             let samplers = [sampler(vk::Filter::LINEAR).map_err(|e| e.to_string())?, sampler(vk::Filter::NEAREST).map_err(|e| e.to_string())?];
-            Ok(Panel { set_layout, pool, layout, pipeline, samplers, textures: HashMap::new(), vertices: None, indices: None, staging: Vec::new(), retiring: Vec::new() })
+            Ok(Panel { set_layout, pool, layout, pipeline, samplers, textures: HashMap::new(), vertices: [None, None], indices: [None, None], staging: Vec::new(), retiring: Vec::new() })
         }
     }
 
-    /// The textures egui changed, copied in by `cb` before the panel is drawn.
-    fn update_textures(&mut self, gpu: &Gpu, cb: vk::CommandBuffer, painted: &Painted) -> Result<(), String> {
-        let d = &gpu.device;
-        for buffer in self.staging.drain(..) {
+    /// Free what only frames up to `done` named, which the card has finished.
+    pub fn collect(&mut self, gpu: &Gpu, done: u64) {
+        let (old, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.staging).into_iter().partition(|(frame, _)| *frame <= done);
+        self.staging = kept;
+        for (_, buffer) in old {
             gpu.free_buffer(&buffer);
         }
-        for texture in std::mem::take(&mut self.retiring) {
+        let (old, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retiring).into_iter().partition(|(frame, _)| *frame <= done);
+        self.retiring = kept;
+        for (_, texture) in old {
             self.retire(gpu, texture);
         }
+    }
+
+    /// The textures egui changed, copied in by `cb` before the panel is drawn, in frame `frame`.
+    fn update_textures(&mut self, gpu: &Gpu, cb: vk::CommandBuffer, painted: &Painted, frame: u64) -> Result<(), String> {
+        let d = &gpu.device;
         for (id, delta) in &painted.textures.set {
             let egui::ImageData::Color(image) = &delta.image;
             let size = image.size;
             // the whole texture made again, or a part of one written over
             if delta.pos.is_none() {
                 if let Some(old) = self.textures.remove(id) {
-                    self.retiring.push(old);
+                    self.retiring.push((frame, old));
                 }
                 let made = gpu.image(vk::Format::R8G8B8A8_UNORM, vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST, vk::ImageAspectFlags::COLOR, size[0] as u32, size[1] as u32)?;
                 let set = unsafe { d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(self.pool).set_layouts(&[self.set_layout])) }.map_err(|e| e.to_string())?[0];
@@ -104,12 +115,12 @@ impl Panel {
                 let to_read = [vk::ImageMemoryBarrier2::default().image(texture.image.image).subresource_range(range(vk::ImageAspectFlags::COLOR)).old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL).new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL).src_stage_mask(vk::PipelineStageFlags2::COPY).src_access_mask(vk::AccessFlags2::TRANSFER_WRITE).dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER).dst_access_mask(vk::AccessFlags2::SHADER_READ)];
                 d.cmd_pipeline_barrier2(cb, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
             }
-            self.staging.push(staging);
+            self.staging.push((frame, staging));
         }
         Ok(())
     }
 
-    /// A texture no longer wanted. (The card is done with it: the frame before was waited for.)
+    /// A texture no longer wanted. (The card is done with it: see `collect`.)
     fn retire(&mut self, gpu: &Gpu, texture: Texture) {
         unsafe {
             let _ = gpu.device.free_descriptor_sets(self.pool, &[texture.set]);
@@ -129,8 +140,10 @@ impl Panel {
     }
 
     /// Record the drawing of `painted` over `target` (in COLOR_ATTACHMENT_OPTIMAL), `size` pixels.
-    pub fn draw(&mut self, gpu: &Gpu, cb: vk::CommandBuffer, target: vk::ImageView, size: [u32; 2], painted: &Painted) -> Result<(), String> {
-        self.update_textures(gpu, cb, painted)?;
+    /// `frame` is the frame's number, whose buffers are those of its place in flight (`frame % 2`).
+    pub fn draw(&mut self, gpu: &Gpu, cb: vk::CommandBuffer, target: vk::ImageView, size: [u32; 2], painted: &Painted, frame: u64) -> Result<(), String> {
+        self.update_textures(gpu, cb, painted, frame)?;
+        let slot = (frame % 2) as usize;
         let meshes: Vec<(&egui::Rect, &egui::Mesh)> = painted.primitives.iter().filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) if !mesh.indices.is_empty() => Some((&p.clip_rect, mesh)),
             _ => None,
@@ -138,8 +151,8 @@ impl Panel {
         let (corners, indices): (usize, usize) = meshes.iter().fold((0, 0), |(v, i), (_, m)| (v + m.vertices.len(), i + m.indices.len()));
         let d = &gpu.device;
         if corners > 0 {
-            let vertex_at = Self::room(gpu, &mut self.vertices, corners * 20, vk::BufferUsageFlags::VERTEX_BUFFER)? as *mut egui::epaint::Vertex;
-            let index_at = Self::room(gpu, &mut self.indices, indices * 4, vk::BufferUsageFlags::INDEX_BUFFER)? as *mut u32;
+            let vertex_at = Self::room(gpu, &mut self.vertices[slot], corners * 20, vk::BufferUsageFlags::VERTEX_BUFFER)? as *mut egui::epaint::Vertex;
+            let index_at = Self::room(gpu, &mut self.indices[slot], indices * 4, vk::BufferUsageFlags::INDEX_BUFFER)? as *mut u32;
             let (mut v, mut i) = (0, 0);
             for (_, mesh) in &meshes {
                 unsafe {
@@ -159,8 +172,8 @@ impl Panel {
                 let points = [size[0] as f32 / painted.pixels_per_point, size[1] as f32 / painted.pixels_per_point];
                 let bytes = std::slice::from_raw_parts(points.as_ptr() as *const u8, 8);
                 d.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
-                d.cmd_bind_vertex_buffers(cb, 0, &[self.vertices.as_ref().unwrap().buffer], &[0]);
-                d.cmd_bind_index_buffer(cb, self.indices.as_ref().unwrap().buffer, 0, vk::IndexType::UINT32);
+                d.cmd_bind_vertex_buffers(cb, 0, &[self.vertices[slot].as_ref().unwrap().buffer], &[0]);
+                d.cmd_bind_index_buffer(cb, self.indices[slot].as_ref().unwrap().buffer, 0, vk::IndexType::UINT32);
                 let (mut v, mut i) = (0i32, 0u32);
                 for (clip, mesh) in &meshes {
                     // (the clip rectangle in pixels, inside the target, as egui_glow's scissor)
@@ -181,7 +194,7 @@ impl Panel {
         for id in &painted.textures.free {
             // (freed after the frame: this frame's commands may name it)
             if let Some(texture) = self.textures.remove(id) {
-                self.retiring.push(texture);
+                self.retiring.push((frame, texture));
             }
         }
         Ok(())
@@ -189,10 +202,10 @@ impl Panel {
 
     pub fn destroy(&mut self, gpu: &Gpu) {
         let d = &gpu.device;
-        for texture in self.textures.drain().map(|(_, t)| t).chain(self.retiring.drain(..)) {
+        for texture in self.textures.drain().map(|(_, t)| t).chain(self.retiring.drain(..).map(|(_, t)| t)) {
             gpu.free_image(&texture.image);
         }
-        for buffer in self.staging.drain(..).chain(self.vertices.take()).chain(self.indices.take()) {
+        for buffer in self.staging.drain(..).map(|(_, b)| b).chain(self.vertices.iter_mut().flat_map(Option::take)).chain(self.indices.iter_mut().flat_map(Option::take)) {
             gpu.free_buffer(&buffer);
         }
         unsafe {

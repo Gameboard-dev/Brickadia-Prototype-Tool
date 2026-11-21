@@ -1,14 +1,15 @@
 //! The Vulkan renderer (branch B of docs/plan/rendering.md), through `ash`.
 //!
-//! So far: [`probe`], which asks the computer whether a card offers what
-//! the renderer needs, for the choice at start (`render::choose`). The
-//! drawing itself is in the spike (examples/vulkan_spike.rs) and moves
-//! here as the renderer is built.
+//! [`probe`] asks the computer whether a card offers what the renderer
+//! needs, for the choice at start (`render::choose`); [`Vulkan`] draws
+//! (`renderer`), on a window through its swapchain (`swapchain`) or off
+//! the screen for a hidden editor.
 
 mod gpu;
 mod panel;
 mod renderer;
 mod store;
+mod swapchain;
 
 pub use renderer::Vulkan;
 

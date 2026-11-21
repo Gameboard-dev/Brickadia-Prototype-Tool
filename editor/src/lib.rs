@@ -186,7 +186,7 @@ pub fn run_form(launch: launch::Launch) {
     // The panel, laid out by egui each frame and painted by the renderer (see `render::panel`).
     let mut gui = render::panel::Panel::default();
     // Which renderer draws the view, and why, for the panel (see `render::choose`).
-    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::vulkan_ready(), render::probe);
+    let chosen = render::choose(launch.renderer, cfg!(target_arch = "wasm32"), render::VULKAN_READY, render::VULKAN_DEFAULT, render::probe);
     let (renderer, chosen) = open_renderer(&window, chosen);
     // The other forms' solid bricks: a set for each form, drawn as the
     // form being edited is (see `bricks`), its grid's turn one matrix for
@@ -1172,11 +1172,7 @@ pub fn run_form(launch: launch::Launch) {
 fn open_renderer(window: &window::Desk, chosen: render::Chosen) -> (Box<dyn render::Renderer>, render::Chosen) {
     let mut chosen = chosen;
     if chosen.kind == render::Kind::Vulkan {
-        let opened = match window.hidden_size() {
-            Some(size) => render::vulkan::Vulkan::hidden(size.width, size.height),
-            None => Err("the Vulkan renderer does not draw in a window yet".to_string()),
-        };
-        match opened {
+        match render::vulkan::Vulkan::on_window(window.window(), window.hidden_size()) {
             Ok(vulkan) => return (Box::new(vulkan), chosen),
             Err(why) => chosen = render::Chosen { kind: render::Kind::Gl, why: format!("Vulkan would not open ({why})") },
         }

@@ -595,7 +595,7 @@ The spike beats the vertex path by a clear margin, so integration goes
 ahead (milestones 3 and 4), with mesh shaders for every corner-mask look
 and not only the whole box.
 
-#### Integration, so far (2026-11-21)
+#### Integration (2026-11-21)
 
 The frame loop draws through `render::Renderer` with plain data
 (`editor/src/render/mod.rs`), and today's three-d drawing is
@@ -605,18 +605,33 @@ pixel. The window's events reach the frame loop as the editor's own
 laid out apart from its painting (`render/panel.rs`), so neither needs an
 OpenGL context.
 
-The Vulkan renderer (`render/vulkan/`) draws off the screen only, so far:
-the solid bricks by mesh shader (whole boxes and the other corner masks)
-or from their look's mesh, lit as three-d lights them; the floor; the
-dots, rings and arrows; the carried brick; a click's pick into a target
-one pixel large; the panel and the recording mark by a pass of its own;
-the pixels read back; the card's time by timestamps. Not yet: a window's
-swapchain, the shadow map, the stud marks and decals, the bricks seen
-through, the visible-face bits. Until then `VULKAN_READY` is false, and
-the Vulkan renderer is used only with `--renderer vulkan` and
-`BRICKLOFT_VULKAN_UNFINISHED=1`, in a hidden editor. The hidden-editor
-tests run on it with `BRICKLOFT_TEST_RENDERER=vulkan` (and the same
-variable).
+The Vulkan renderer (`render/vulkan/`) draws everything the OpenGL one
+does (2026-11-21, brickloft-notes vulkan29): the solid bricks by mesh
+shader (whole boxes and the other corner masks) or from their look's mesh,
+lit as three-d lights them, with the sun's shadow map drawn as three-d's
+`generate_shadow_map` draws it; the stud marks, a ramp's specks and a
+round brick's ends (only the looks drawn from their mesh carry marks, so
+the mesh shaders' fragment shader has none); the bricks seen through,
+unlit and blended, ordered far to near as three-d orders them; the floor;
+the dots, rings and arrows; the carried brick; a click's pick into a
+target one pixel large; the panel and the recording mark by a pass of
+their own; the pixels read back; the card's time by timestamps. The
+visible-face bits are worked out per tile and its neighbours as
+`bricks.rs` does, under the same `BRICKLOFT_FACE_BITS` switch. Two frames
+are in flight, each with its own command buffer, fence and per-frame
+buffers; a run of bricks a tile lets go is freed two frames later, so a
+tile changing never waits for the card.
+
+In a window it draws as in a hidden editor and copies the frame into the
+window's swapchain at the end (a blit, FIFO), with four samples a pixel as
+the OpenGL window has. Its pictures match OpenGL's to within edge lines
+(below 1% of pixels on the step 0 cameras). The swapchain has been tried
+on a hidden window (`BRICKLOFT_VULKAN_SWAPCHAIN=1`), with Khronos
+validation and its synchronisation checks clean; a window that can be
+seen is still to be tried by the user. Until then `VULKAN_READY` is true
+(`--renderer vulkan` draws with it) and `VULKAN_DEFAULT` false (unasked,
+the editor draws with OpenGL). The hidden-editor tests run on it with
+`BRICKLOFT_TEST_RENDERER=vulkan`.
 
 ## How the branches are compared
 
