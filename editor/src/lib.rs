@@ -1020,6 +1020,10 @@ pub fn run_form(launch: launch::Launch) {
         }
         // (a touch is drawn once every tile it changed has been given)
         filled |= own_given && visible.all_given();
+        // (and when nothing waits, a tile given new bits alone in which a brick is drawn not at all is given again without it: see `bricks`)
+        if !own_given && !state.busy && visible.idle() {
+            renderer.tidy();
+        }
         // (the bricks with no face to show near the camera, whose faces are drawn there: see `given::NEAR`)
         for ready in visible.near(camera.position()) {
             renderer.set_tile_shown(ready.set, ready.key, &ready.bricks, &ready.bits);

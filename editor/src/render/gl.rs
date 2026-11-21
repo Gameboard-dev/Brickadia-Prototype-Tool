@@ -287,11 +287,15 @@ impl Renderer for Gl {
     }
 
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
-        self.sets[set].geometry.set_tile(key, bricks, &vec![crate::faces::ALL; bricks.len()]);
+        self.sets[set].geometry.set_tile(key, &std::sync::Arc::new(bricks.to_vec()), &vec![crate::faces::ALL; bricks.len()]);
     }
 
-    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
         self.sets[set].geometry.set_tile(key, bricks, bits);
+    }
+
+    fn tidy(&mut self) -> bool {
+        self.sets.iter_mut().any(|set| set.geometry.tidy())
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {

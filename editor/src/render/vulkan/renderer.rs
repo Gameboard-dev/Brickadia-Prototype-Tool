@@ -1058,14 +1058,14 @@ impl Renderer for Vulkan {
     }
 
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
-        self.set_tile_shown(set, key, bricks, &vec![faces::ALL; bricks.len()]);
+        self.upload(set, key, bricks, &vec![faces::ALL; bricks.len()]);
     }
 
     /// The tile's bricks with their visible-face bits, as `shown`'s thread
     /// works them out (the window's thread worked them out here before,
     /// which slowed brushing: docs/performance.md, "Branch A, face bits
     /// off the window's thread").
-    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
         self.upload(set, key, bricks, bits);
     }
 

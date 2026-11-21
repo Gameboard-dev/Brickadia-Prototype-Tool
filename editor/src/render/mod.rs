@@ -255,10 +255,19 @@ pub trait Renderer {
     /// [`Renderer::set_tile`] with each brick's visible-face bits, as
     /// `shown` works them out (format in docs/plan/rendering.md): a brick
     /// with none is left out, and a face whose bit is clear may be. A
-    /// renderer that does not read them yet draws every face.
-    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &[Drawn], bits: &[u8]) {
+    /// renderer that does not read them yet draws every face. The bricks
+    /// as `given` holds them: the same allocation as last given is the same
+    /// bricks, which OpenGL then gives only new bits (see `bricks`).
+    fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
         let _ = bits;
         self.set_tile(set, key, bricks);
+    }
+    /// Give the card again in whole one tile given new bits alone where a
+    /// brick is now drawn not at all, so that it is left out (OpenGL: see
+    /// `bricks::Bricks::tidy`); called when nothing waits to be given.
+    /// Whether there was one.
+    fn tidy(&mut self) -> bool {
+        false
     }
     /// Where a set stands, and how its grid is turned: every brick of it is
     /// moved by this (set 0's seen-through layers with it).

@@ -2179,8 +2179,13 @@ touch, 57 and 77 after its last build (`r2`, `t2`).
   with the bits off), where Vulkan writes into a store the card reads in
   place (23 ms a touch, given within the frame's budget). What it would
   take to close: giving a tile's bits by themselves, in a buffer of their
-  own, so that the second giving is a byte a brick and not 28. Left, as
-  OpenGL is now the renderer where Vulkan is not offered.
+  own, so that the second giving is a byte a brick and not 28. Done since
+  (faces31, round 4): OpenGL's bits are a buffer of their own, `brick_bits`,
+  and a tile given again with the same bricks is given only its bits; a
+  brick whose bits came to none is drawn not at all until `Bricks::tidy`
+  gives the tile again whole when nothing waits (docs/plan/rendering.md,
+  "Visible-face bits"). Not yet measured: the machine was never quiet that
+  round (144 compilers running), and a run under that load did not finish.
 - **OpenGL's touch median with the bits on, 114 against 62 off**, is more
   than the 15 ms: the window waits longer for its builds (58 ms a touch in
   the build stage, 30 with the bits off), and a click's pick on OpenGL

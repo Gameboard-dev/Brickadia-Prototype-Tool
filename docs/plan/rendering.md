@@ -333,8 +333,14 @@ in to the ones round it; from outside a solid the faces drawn lie behind
 its surface and change no pixel, while their number grows as the cube of
 the radius.
 
-The OpenGL renderer carries the bits in the alpha of `brick_colour`, as a
-float from 0 to 63. A composed piece is drawn as several parts. A part's
+The OpenGL renderer carries the bits in an instance buffer of their own,
+`brick_bits`, a byte a brick, apart from the corner, size and colour: a
+tile given again with the same bricks (the same allocation `given` holds)
+is given only its bits, so that show-first's second giving of a tile and
+its neighbours is a byte a brick and not 37. A brick given whose bits have
+come to none stays in the buffers with bit 7 set (`bricks::GONE`), drawn
+not at all, until the tile is given again in whole when nothing waits
+(`Bricks::tidy`). A composed piece is drawn as several parts. A part's
 side that lies on its brick's side takes the brick's bit; any other side of
 the part is always drawn. The bits are worked out per tile when the tile is
 laid out, in `editor/src/faces.rs`, against the bricks of the tile and of

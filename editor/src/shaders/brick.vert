@@ -36,12 +36,15 @@ in vec3 decal;
 // visible-face bits are (0 the low end of x, 1 its high end, then y, then
 // z), or 6 for a face in none (a slope, a curve)
 in float side;
-// the brick: its lowest corner, its size, and its colour (linear), with in
-// place of its alpha which of its box's six sides can be seen, a bit each
-// (see faces.rs, and docs/plan/rendering.md, "Visible-face bits")
+// the brick: its lowest corner, its size, and its colour (linear); and
+// which of its box's six sides can be seen, a bit each (see faces.rs, and
+// docs/plan/rendering.md, "Visible-face bits"), with bit 7 set for a brick
+// drawn not at all (bricks.rs, GONE), in a buffer of their own so that new
+// bits are given alone
 in vec3 brick_at;
 in vec3 brick_size;
-in vec4 brick_colour;
+in vec3 brick_colour;
+in uint brick_bits;
 
 out vec3 pos;
 out vec2 uvs;
@@ -63,7 +66,7 @@ void main()
     int s = int(side + 0.5);
     vec3 gap = max(max(brick_at - nearEye.xyz, nearEye.xyz - (brick_at + brick_size)), vec3(0.0));
     bool near = dot(gap, gap) <= nearEye.w * nearEye.w;
-    if (s < 6 && !near && ((int(brick_colour.a + 0.5) >> s) & 1) == 0) {
+    if ((brick_bits & 128u) != 0u || (s < 6 && !near && ((brick_bits >> uint(s)) & 1u) == 0u)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }
     pos = world.xyz / world.w;
