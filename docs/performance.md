@@ -1908,6 +1908,42 @@ by more than 8 levels (`brickloft-notes/gl30/{corners,through2}-glass86-*.png`):
 colours are laid in is now by square and look, where it was by look and
 brick.
 
+### Branch A, glass in any order
+
+The bricks seen through are summed in any order and laid over the rest
+(weighted blended order-independent transparency; `through.rs`, Vulkan's
+`record_glass`), in place of drawing them far to near by layer, tile and
+look. Three panes of different colours stacked over the floor, the middle
+one the form being edited, 960 by 720 (brickloft-notes/faces31, `mid.py`,
+`glass.py`): the share of each pane's own colour in the pixel through all
+three, bottom, middle and top, was 0.19, 1.00 and 0.43 on both renderers
+(the edited pane laid last), and is 0.39, 0.51 and 0.71 whichever pane is
+edited. A pane alone gives the same pixel as before, exactly.
+
+Cost, the lawn 300 by 240 coloured see-through in one colour (`glass86`)
+and a blend of two (`glassmix86`), median / slowest 1% in ms, one run
+each (two for the after runs), 1920 by 1080:
+
+| | Card still | Still | Flying | Skim |
+|---|---|---|---|---|
+| OpenGL before, one colour | 6.2 | 6.2 / 11.0 | 7.8 / 9.3 | 4.3 / 8.4 |
+| OpenGL after, one colour | 0.8, 5.9 | 3.2 / 11.7, 17.3 / 44.2 | 5.0 / 11.1, 16.1 / 35.1 | 7.3 / 16.5, 11.0 / 21.7 |
+| OpenGL before, two colours | 6.9 | 6.9 / 8.9 | 7.5 / 12.2 | 5.8 / 11.6 |
+| OpenGL after, two colours | 9.6, 5.3 | 18.6 / 47.1, 7.5 / 21.1 | 9.5 / 52.4, 7.6 / 19.9 | 24.8 / 65.7, 8.5 / 24.1 |
+| Vulkan before, one colour | 1.7 | 13.1 / 21.7 | 13.9 / 20.4 | 14.8 / 23.9 |
+| Vulkan after, one colour | 5.7 | 9.5 / 14.6 | 9.0 / 24.2 | 9.9 / 16.8 |
+| Vulkan before, two colours | 5.5 | 19.9 / 27.6 | 22.1 / 38.3 | 28.3 / 41.3 |
+| Vulkan after, two colours | 2.1, 7.1 | 15.0 / 60.6, 24.5 / 57.5 | 18.5 / 77.3, 15.9 / 39.4 | 18.9 / 94.4, 13.5 / 26.6 |
+
+These settle nothing: two runs of one editor on one scene differ up to
+five times (OpenGL one colour, still 3.2 against 17.3), with only the
+desktop's programs on the card (4% busy idle). The work per frame is the
+same for one colour and for two now (no sort), so the two rows of each
+run should match, and do not. To be measured again with several runs
+interleaved. The faces glass of one colour hides (`faces::seen_bits`)
+are worked out on the window's thread at each change of a layer; their
+cost shows in brushing a glass lawn, not measured here.
+
 ## Progress
 
 Work that takes more than a quarter of a second shows a progress bar
