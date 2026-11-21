@@ -566,6 +566,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             }
             // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
             let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, &asked(settings, &was.grass), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
+            // (a landscape given a new climate is planted again for it, as the panel's Climate list does: see `State::replant`)
+            let climate = spec.form == brickloft_core::spec::Form::Landscape && spec.grass.climate != was.grass.climate;
             let (lawn, soft) = (*place, spec.grass.soft);
             if followed.soft {
                 crate::state::State::soften(&mut forms, lawn, soft);
@@ -573,6 +575,12 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             state.open(forms);
             if at == 0 {
                 state.keep_notes(&was.grass, &followed);
+            }
+            if climate {
+                if at > 0 {
+                    state.activate(at - 1);
+                }
+                state.replant();
             }
         }
         // One dot of a form, as the mouse moves one: a point the form is
@@ -701,6 +709,20 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let plants: Vec<Value> = made.plants.iter().map(|(kind, place, height, spread)| json!({ "kind": names[*kind as usize].1, "place": place.map(|u| u as f64 / 2.0), "height": height, "spread": spread })).collect();
             let mut told = workspace(state);
             told["landscape"] = json!({ "seed": made.seed, "touches": made.touches, "ponds": made.ponds, "waterfall_height": made.fall, "facing": state.spec.grass.facing, "tries": made.tries, "plants": plants, "plants_replaced": made.replaced, "plants_still_building": state.owed() });
+            return Ok(told.to_string());
+        }
+        "clear_plants" => {
+            let at = index(&forms)?;
+            if forms[at].0.form != brickloft_core::spec::Form::Landscape {
+                return Err("that form is not a landscape: clear_plants takes away the plants randomize_lawn set on a lawn (form `landscape`)".into());
+            }
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            let gone = state.clear_plants();
+            state.refresh(now_ms);
+            let mut told = workspace(state);
+            told["plants_cleared"] = json!(gone);
             return Ok(told.to_string());
         }
         // The Bricks form, brick by brick (see `state::bricks`). Each change

@@ -860,3 +860,73 @@ fn plants_built_many_at_once_are_each_what_building_it_alone_gives() {
         }
     }
 }
+
+/// The user, 2026-11-21: "Changing the Climate should also update all
+/// plants colours to follow ... Just trigger randomization on a new
+/// Climate." A landscape Randomize planted is planted again for its new
+/// climate: the plants Randomize set and nobody changed are replaced by
+/// the new climate's, a plant changed by hand stays, the ground is as it
+/// was, and one Ctrl + Z takes back the climate and the planting
+/// together. A bare lawn only takes the colours.
+#[test]
+fn a_new_climate_plants_the_landscape_again_on_the_same_ground() {
+    use brickloft_core::grass::land::Climate;
+    use brickloft_core::tree::Kind;
+    let mut state = a_lawn();
+    state.record();
+    state.randomize_lawn(3, 60).unwrap();
+    state.build_owed_now();
+    state.record();
+    // a plant changed by hand, a bigger one
+    state.others[0].spec.radius += 2.0;
+    state.record();
+    let mine = (state.others[0].spec.clone(), state.others[0].place);
+    let (before, pulls) = (state.forms(), state.spec.pulls.clone());
+    let ground = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+    state.set_climate(Climate::Desert);
+    state.record();
+    let desert = [Kind::Saguaro, Kind::Yucca, Kind::Candelabra, Kind::OrganPipe, Kind::PricklyPear, Kind::Agave, Kind::Barrel, Kind::Aloe];
+    assert!(state.others.iter().any(|o| (o.spec.clone(), o.place) == mine), "the plant changed by hand was taken away");
+    let new: Vec<Kind> = state.others.iter().filter(|o| (o.spec.clone(), o.place) != mine).map(|o| o.spec.tree.kind).collect();
+    assert!(new.len() >= 4 && new.iter().all(|k| desert.contains(k)), "not the desert's plants: {new:?}");
+    assert!(state.owed() == new.len(), "the new plants are built behind the window");
+    // the same ground: no touch of it changed, and every cell as high
+    let heights = |g: &brickloft_core::grass::Ground| { let (lo, hi) = g.cells(); (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).map(|(x, y)| g.at(x, y).map(|p| (p.height.to_bits(), p.top, p.water))).collect::<Vec<_>>() };
+    let after = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+    assert!(state.spec.pulls == pulls && heights(&after) == heights(&ground), "the ground was composed again");
+    // one undo: the climate and the planting both
+    assert!(state.undo());
+    assert!(state.forms() == before && state.spec.grass.climate == Climate::Temperate);
+    // a bare lawn takes the colours alone
+    let mut bare = a_lawn();
+    bare.set_climate(Climate::Desert);
+    assert!(bare.others.is_empty() && bare.owed() == 0);
+}
+
+/// The user, 2026-11-21: "There should also be a 'Clear Plants' button
+/// for Landscape." It takes away every plant Randomize set on the
+/// landscape, one changed by hand among them, keeps a plant added by
+/// hand, stops what was being built, and is one step Ctrl + Z takes back.
+#[test]
+fn clear_plants_takes_away_randomizes_plants_and_keeps_ones_added_by_hand() {
+    let mut state = a_lawn();
+    state.record();
+    let made = state.randomize_lawn(3, 60).unwrap();
+    state.build_owed();
+    state.record();
+    // a plant changed by hand, and one added by hand on the lawn
+    state.others[0].spec.radius += 2.0;
+    let (spec, paint) = State::plant_form(brickloft_core::tree::Kind::Oak, 40.0, 12.0, 9, 0);
+    let place = state.others[1].place;
+    state.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
+    state.record();
+    let before = state.forms();
+    assert_eq!(state.randomized_plants(), made.plants.len());
+    assert_eq!(state.clear_plants(), made.plants.len());
+    state.record();
+    assert!(state.others.len() == 1 && state.others[0].spec.weights.is_empty() && state.randomized_plants() == 0, "{} forms left", state.others.len());
+    assert!(state.jobs().iter().all(|job| !job.name.contains("plants")));
+    assert!(state.undo() && state.forms() == before);
+    // nothing to clear on a bare lawn
+    assert_eq!(a_lawn().randomized_plants(), 0);
+}

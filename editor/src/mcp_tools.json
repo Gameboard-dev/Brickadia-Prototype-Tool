@@ -574,6 +574,19 @@
       }
     },
     {
+      "name": "clear_plants",
+      "title": "Take away a landscape's plants",
+      "description": "Take away every plant randomize_lawn set on a landscape (form `landscape`), those changed since among them; plants added by hand stay. A plant randomize_lawn set keeps its mark through any change, and is known by it and by standing on the lawn. Plants still being built stop. One step to undo. The lawn becomes the form being edited. Returns the workspace afresh, with `plants_cleared`, how many went.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "index": { "type": "integer", "minimum": 0, "description": "The lawn's place in the list get_workspace gives." }
+        },
+        "required": ["index"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "list_brick_assets",
       "title": "List the bricks that can be placed",
       "annotations": {

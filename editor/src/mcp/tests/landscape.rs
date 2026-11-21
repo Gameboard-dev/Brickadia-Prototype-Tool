@@ -239,3 +239,43 @@ fn timing_get_workspace_with_a_thousand_forms() {
     std::hint::black_box(super::tools::workspace(&state).to_string());
     println!("  workspace(): {:?}", t.elapsed());
 }
+
+/// Over MCP as in the panel: update_form giving a Randomized landscape a
+/// new climate plants it again with that climate's plants, and
+/// clear_plants takes away the plants randomize_lawn set, a changed one
+/// among them, keeps one added by hand, and is one step to undo.
+#[test]
+fn a_climate_replants_and_clear_plants_clears_over_mcp() {
+    let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
+    let mut state = State::new();
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+    state.others.clear();
+    let made: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 3, "foliage": 60 }), || 0.0).unwrap()).unwrap();
+    let count = made["landscape"]["plants"].as_array().unwrap().len();
+    state.build_owed_now();
+    state.record();
+    let kinds = |state: &State| state.others.iter().map(|o| brickloft_core::tree::KINDS[o.spec.tree.kind as usize].1).collect::<Vec<_>>();
+    let temperate = kinds(&state);
+    let grass = brickloft_core::grass::Grass { climate: brickloft_core::grass::land::Climate::Desert, ..state.forms()[0].0.grass };
+    let text = brickloft_core::report::spec_text(&brickloft_core::spec::Spec { grass, ..state.forms()[0].0.clone() });
+    let value = text.lines().find_map(|line| line.strip_prefix("grass = ")).unwrap().to_string();
+    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
+    let desert = kinds(&state);
+    assert!(desert.len() >= 4 && desert != temperate && desert.iter().all(|k| ["saguaro", "yucca", "candelabra", "organpipe", "pricklypear", "agave", "barrel", "aloe"].contains(k)), "{desert:?}");
+    state.build_owed_now();
+    state.record();
+    // a plant added by hand on the lawn, which stays
+    let at = state.others[0].place.map(|u| u as f64 / 2.0);
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "tree", "tree": "oak", "points": [[0.5, 0.5, 0.5]] }, "place": at }), || 0.0).unwrap();
+    state.record();
+    let before = state.forms().len();
+    let lawn = state.forms().iter().position(|f| f.0.form == brickloft_core::spec::Form::Landscape).unwrap();
+    let said: Value = serde_json::from_str(&apply(&mut state, "clear_plants", &json!({ "index": lawn }), || 0.0).unwrap()).unwrap();
+    assert!(said["plants_cleared"] == desert.len() && said["forms"].as_array().unwrap().len() == before - desert.len(), "{}", said["plants_cleared"]);
+    assert!(state.forms().iter().filter(|f| f.0.form == brickloft_core::spec::Form::Tree).count() == 1);
+    state.record();
+    assert!(state.undo() && state.forms().len() == before);
+    // (not for a form that is no lawn)
+    let tree = state.forms().iter().position(|f| f.0.form == brickloft_core::spec::Form::Tree).unwrap();
+    assert!(count > 0 && apply(&mut state, "clear_plants", &json!({ "index": tree }), || 0.0).is_err());
+}

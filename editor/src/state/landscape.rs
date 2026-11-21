@@ -324,6 +324,25 @@ impl State {
         if let Some(problem) = &self.problem {
             return Err(problem.clone());
         }
+        self.spec.grass.foliage = density.clamp(0, 100);
+        let (plants, replaced) = self.plant_lawn(seed)?;
+        self.spec.grass.landscape = seed;
+        self.scene += 1;
+        // (for Cancel while its plants are built: see `cancel`)
+        self.randomized = Some(self.snapshot());
+        Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
+    }
+
+    /// Set down the plants that belong on the lawn being edited as its
+    /// ground now is, from `seed`, in its climate's flora and colours:
+    /// Randomize's second half, and all of what a change of climate does
+    /// to a landscape's plants ([`State::replant`]). The plants the last
+    /// Randomize made, and has not seen changed, are taken away first
+    /// ([`State::is_made`]). Returns each plant set down, and how many
+    /// were taken away. The new plants have no bricks, and are built
+    /// behind the window ([`State::build_owed`]).
+    fn plant_lawn(&mut self, seed: u64) -> Result<(Vec<(brickloft_core::tree::Kind, [i32; 3], f64, f64)>, usize), String> {
+        use brickloft_core::grass::land;
         // the plants the last Randomize made, and has not seen changed, go
         let lawn = self.place;
         let before = self.others.len();
@@ -336,7 +355,6 @@ impl State {
         // (the season its plants are in: its climate's, an autumn's trees in their autumn colours where a kind has them, a winter's pines under snow; it was the ground's colours' set, which was chosen apart from the climate)
         let season = crate::paint::grass_set_of(self.spec.grass.climate);
         let mut plants = Vec::new();
-        self.spec.grass.foliage = density.clamp(0, 100);
         let climate = self.spec.grass.climate;
         let planting = land::planted(&ground, seed, land::Density::of(&self.spec.grass), climate, self.most_plant_bricks.0);
         // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
@@ -363,11 +381,74 @@ impl State {
             plants.push((planted.kind, place, planted.height, planted.spread));
             self.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
         }
-        self.spec.grass.landscape = seed;
+        Ok((plants, replaced))
+    }
+
+    /// Plant the landscape being edited again for the climate it now has,
+    /// on its ground as it is, from the seed of its last Randomize: what a
+    /// change of climate does (the user, 2026-11-21, "Changing the Climate
+    /// should also update all plants colours to follow ... Just trigger
+    /// randomization on a new Climate"). Only a landscape that has plants
+    /// Randomize set and nobody has changed is planted again: those are
+    /// replaced, and plants the user changed or added stay. A bare lawn
+    /// takes the climate's colours and nothing more. The ground is not
+    /// composed again, so its hills, ponds and river stay where they are.
+    ///
+    /// Not a step of its own: it belongs to the change of climate that
+    /// asked for it, and one Ctrl + Z takes both back. Returns how many
+    /// plants were set down, or `None` if there was nothing to replant.
+    pub fn replant(&mut self) -> Option<usize> {
+        let (lawn, seed) = (self.place, self.spec.grass.landscape);
+        if !self.is_grass() || seed == 0 || !self.others.iter().any(|other| State::is_made(&other.spec, &other.paint, other.place, lawn)) {
+            return None;
+        }
+        let (plants, _) = self.plant_lawn(seed).ok()?;
         self.scene += 1;
-        // (for Cancel while its plants are built: see `cancel`)
         self.randomized = Some(self.snapshot());
-        Ok(Made { seed, touches: composed.pulls.len(), ponds: composed.ponds, fall: composed.fall, tries: composed.tries, plants, replaced })
+        Some(plants.len())
+    }
+
+    /// Whether `other` is a plant Randomize set on the lawn being edited,
+    /// changed since or not: it bears Randomize's mark ([`MADE`] first in
+    /// its `weights`, which no control of a plant changes), and stands on
+    /// the lawn's ground, within the box of its bricks. The rest of the
+    /// mark says whether it is as it was set down ([`State::is_made`]);
+    /// the first number alone says Randomize set it. A plant added by
+    /// hand has no mark. One copied and pasted keeps it, as it keeps
+    /// everything else of the plant it was copied from.
+    fn set_by_randomize(&self, other: &Item) -> bool {
+        let Some((lo, hi)) = self.bounds else { return false };
+        let over = (0..2).all(|k| (2 * lo[k]..=2 * hi[k]).contains(&(other.place[k] - self.place[k])));
+        other.spec.form == Form::Tree && other.spec.weights.first() == Some(&MADE) && over
+    }
+
+    /// How many plants Randomize set on the lawn being edited, changed or not.
+    pub fn randomized_plants(&self) -> usize {
+        if !self.is_grass() {
+            return 0;
+        }
+        self.others.iter().filter(|other| self.set_by_randomize(other)).count()
+    }
+
+    /// Take away every plant Randomize set on the lawn being edited, those
+    /// the user has changed since among them, and leave the plants added
+    /// by hand (the user, 2026-11-21: "There should also be a 'Clear
+    /// Plants' button for Landscape"). Those still being built stop. One
+    /// step to undo. Returns how many went.
+    pub fn clear_plants(&mut self) -> usize {
+        if !self.is_grass() {
+            return 0;
+        }
+        self.catch_up();
+        self.record();
+        let before = self.others.len();
+        let others = std::mem::take(&mut self.others);
+        self.others = others.into_iter().filter(|other| !self.set_by_randomize(other)).collect();
+        let gone = before - self.others.len();
+        // (what was being built for them stops; any other form still owed its bricks is begun again at the next frame)
+        (self.owed, self.planting, self.randomized, self.planting_note) = (None, None, None, None);
+        self.scene += 1;
+        gone
     }
 
     /// Build the forms that were set down without bricks, many at once on
@@ -497,6 +578,8 @@ impl State {
     /// list (the user, 2026-11-20). See [`follow_landscape`].
     pub fn set_climate(&mut self, climate: brickloft_core::grass::land::Climate) {
         self.change_landscape(brickloft_core::grass::Grass { climate, ..self.spec.grass });
+        // (and its plants follow it, if Randomize set them: see `replant`)
+        self.replant();
     }
 
     /// Give the landscape being edited the settings `grass`, with what the

@@ -128,6 +128,7 @@ options and what a hidden editor cannot do.
 | `add_pull_point` | A landscape only: touches a lawn's ground with its brush (an orange dot), as Alt + click and a drag do. Any other form is refused. |
 | `move_pull_point` | A landscape only: changes what one touch of the brush does. |
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
+| `clear_plants` | A landscape only: takes away every plant randomize_lawn set on it, those changed since among them, and keeps plants added by hand. One step to undo. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 | `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |
@@ -364,7 +365,10 @@ stream goes over a cliff. `randomize_lawn` with a lawn's `index`, and a
 the lawn a landscape and returns the workspace with `landscape`: the seed,
 the touches and ponds, `waterfall_height`, `facing`, each plant's
 kind, place, height and spread, and how many are `plants_still_building`
-(see [Long work](#long-work)). The fall faces `facing`, or the way the
+(see [Long work](#long-work)). `clear_plants` takes them away again,
+changed or not, and keeps plants added by hand. A landscape given a new
+`climate` by update_form is planted again with that climate's plants, on
+the same ground from its last seed, as the panel's Climate list does. The fall faces `facing`, or the way the
 lawn's last landscape faced, or at the first call the way the camera
 looks; the facing is kept for the next call. The same seed and facing on
 the same lawn give the same landscape.
@@ -390,7 +394,7 @@ the same lawn give the same landscape.
 | `river` | 50 to 300 (150 if not given): how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why. |
 | `pond` | 50 to 300 (150 if not given): how large the ponds randomize_lawn digs are, as a percentage of a base size. |
 | `soft` | 1 or 0 (1 if not given): the plants randomize_lawn sets are written with their leaves, needles, petals and mushroom caps walked through, their trunks, stems (a mushroom's too) and stumps solid; changing it changes the plants it set that have not been changed since. |
-| `climate` | `temperate` if not given: `temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call. |
+| `climate` | `temperate` if not given: `temperate`, `autumn`, `desert`, `dry`, `meadow`, `mediterranean`, `tropical` or `winter`: which plants randomize_lawn grows and the ground's colours, one choice. Autumn, dry, meadow and winter grow the temperate plants, autumn's trees in autumn colours and winter's pines under snow with no flowers; winter freezes the pond. Tropical grows a jungle in layers: kapoks and palms, bananas, tree ferns and bamboo under them, dense ground plants, and lianas and orchids on the trunks. Changed by update_form, the ground takes the new climate's colours at once (sand for the desert, an olive green for the Mediterranean, a dark green for the tropics), whatever colours it had, unless `colour` is given in the same call; and a landscape randomize_lawn planted is planted again with the new climate's plants on the same ground, from its last seed (the plants it set and nobody changed are replaced, the rest stay; they are built behind the window, see get_jobs). |
 | `bushes` | 0 to 100 (50 if not given): how thickly randomize_lawn plants bushes. |
 | `flowers` | 0 to 100 (50 if not given): how thickly randomize_lawn plants flowers. |
 | `fungi` | 0 to 100 (50 if not given): how thickly randomize_lawn grows fungi. |
