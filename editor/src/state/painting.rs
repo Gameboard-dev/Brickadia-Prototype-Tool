@@ -87,12 +87,91 @@ pub(super) type Shown<'a> = (&'a Built, &'a Paint, Option<Bounds>, [i32; 3], &'a
 /// coloured by.
 pub(super) type Loose = ((Paint, Option<Bounds>), Vec<(CellBrick, Option<crate::paint::Rgba>)>);
 
-/// A join as its own thread sends it: the pieces, and for each form joined
-/// (by its number among the forms joined) what is left of its cut bricks,
-/// joined up and coloured there; none where it was put together here.
-/// (Desktop only, as `State::union_elsewhere` is.)
+/// One form's share of a join: its pieces; what is left of its cut bricks,
+/// joined up and coloured on the join's own thread (none where it was put
+/// together here); and a print of the pieces, which the view compares to
+/// tell whether this form's bricks need colouring and giving to the card
+/// again (see [`State::prints`]).
+///
+/// Kept a form apiece, where it was one list of every form's: a plant
+/// arriving on a lawn of 770 then had every brick of the workspace
+/// sorted, coloured and given to the card again (0.4 to 1.4 s a frame,
+/// plants34), where only the lawn and the plant had changed.
+#[derive(Default)]
+pub(super) struct Part {
+    pub(super) pieces: Vec<Piece>,
+    pub(super) loose: Option<Loose>,
+    pub(super) print: u64,
+}
+
+impl Part {
+    /// Form `n`'s own bricks, uncut, as its share.
+    pub(super) fn own(form: &Shown, n: usize) -> Part {
+        let pieces: Vec<Piece> = form.0.bricks.iter().enumerate().map(|(k, brick)| Piece { brick: *brick, member: n, from: Some(k), loose: false }).collect();
+        Part { print: print_of(&pieces), pieces, loose: None }
+    }
+}
+
+/// How long [`State::painted_whole`] waits for a join: an hour, since
+/// `Duration` holds no endless wait. A wait as long as this is a caller
+/// that must have the join itself and not what stands in for it.
+pub(super) const WHOLE_MS: f64 = 3_600_000.0;
+
+/// A join as its own thread sends it: each joined form's [`Part`], by its
+/// number among the forms joined. (Desktop only, as
+/// `State::union_elsewhere` is.)
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) type Joined = (Vec<Piece>, Vec<Option<Loose>>);
+pub(super) type Joined = Vec<Part>;
+
+/// A print of a form's pieces of a join, for telling one join's from the
+/// next: the multiply-and-rotate of rustc's own hasher (FxHash) over each
+/// piece's numbers, a few nanoseconds a piece where std's SipHash, which
+/// guards against chosen keys no one here chooses, is several times that.
+/// A clash would only leave a form's old colours on screen until its next
+/// change; what is saved or copied never looks at it.
+/// <https://github.com/rust-lang/rustc-hash>
+pub(super) fn print_of(pieces: &[Piece]) -> u64 {
+    struct Fx(u64);
+    impl std::hash::Hasher for Fx {
+        fn write(&mut self, bytes: &[u8]) {
+            bytes.iter().for_each(|&b| self.write_u64(b as u64));
+        }
+        fn write_u64(&mut self, n: u64) {
+            self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+        fn finish(&self) -> u64 {
+            self.0
+        }
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = Fx(pieces.len() as u64);
+    for p in pieces {
+        let b = &p.brick;
+        h.write_u64(b.mask as u64 | (p.loose as u64) << 8 | (p.from.map_or(0, |n| n as u64 + 1)) << 9);
+        b.special.hash(&mut h);
+        h.write_u64((b.min[0] as u32 as u64) << 32 | b.min[1] as u32 as u64);
+        h.write_u64((b.min[2] as u32 as u64) << 32 | b.ext[0] as u32 as u64);
+        h.write_u64((b.ext[1] as u32 as u64) << 32 | b.ext[2] as u32 as u64);
+    }
+    h.finish()
+}
+
+/// A join's pieces a form apiece (`members` of them), each with its print:
+/// one pass to count and one to file (a counting sort), where each form's
+/// were found by a pass over all of them (a lawn joined with its 770
+/// plants is 3.4 million pieces, and 770 passes over them were 7 to 18 s).
+/// <https://en.wikipedia.org/wiki/Counting_sort>
+pub(super) fn parts(pieces: Vec<Piece>, members: usize) -> Vec<Part> {
+    let mut count = vec![0usize; members];
+    for piece in &pieces {
+        count[piece.member] += 1;
+    }
+    let mut parts: Vec<Vec<Piece>> = count.iter().map(|&n| Vec::with_capacity(n)).collect();
+    for piece in pieces {
+        parts[piece.member].push(piece);
+    }
+    parts.into_iter().map(|pieces| Part { print: print_of(&pieces), pieces, loose: None }).collect()
+}
 
 /// The colour of a brick of `form`: of its build's brick `from`, or of
 /// one the form had no brick for (a join's fillet), coloured as a brick
@@ -112,30 +191,6 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
         Some(n) => paint.colour_along(&built.bricks[n], lo, hi, axis, back),
         None => paint.colour_along(brick, lo, hi, axis, back),
     }
-}
-
-/// Each member's pieces of a join, in the order they are in `pieces`:
-/// member `m`'s are `pieces[order[k]]` for `k` in `start[m]..start[m + 1]`.
-/// One pass over the pieces to count and one to file (a counting sort),
-/// where each member's were found by a pass over all of them: a lawn
-/// joined with its 770 plants is 3.4 million pieces, and 770 passes over
-/// them were 7 to 18 s of every frame a plant arrived in, and as long
-/// again on the join's own thread.
-/// <https://en.wikipedia.org/wiki/Counting_sort>
-pub(super) fn by_member(pieces: &[Piece], members: usize) -> (Vec<usize>, Vec<u32>) {
-    let mut start = vec![0usize; members + 1];
-    for piece in pieces {
-        start[piece.member + 1] += 1;
-    }
-    for m in 0..members {
-        start[m + 1] += start[m];
-    }
-    let (mut next, mut order) = (start.clone(), vec![0u32; pieces.len()]);
-    for (k, piece) in pieces.iter().enumerate() {
-        order[next[piece.member]] = k as u32;
-        next[piece.member] += 1;
-    }
-    (start, order)
 }
 
 /// The single cells left of `form`'s bricks that a join cut (its loose
@@ -224,8 +279,7 @@ impl State {
     /// joined ones and not the forms drawn apart while a join is put
     /// together behind the window (see `union_elsewhere`).
     pub fn painted_whole(&self) -> Vec<Painted> {
-        // (an hour: `Duration` holds no endless wait)
-        self.painted_waiting(3_600_000.0, &|_| true)
+        self.painted_waiting(WHOLE_MS, &|_| true)
     }
 
     /// Whether the forms are drawn joined (see [`State::painted`]): some
@@ -234,6 +288,24 @@ impl State {
     fn drawn_joined(&self, own: &Spec) -> bool {
         let specs = || std::iter::once(own).chain(self.others.iter().map(|o| &o.spec));
         !(specs().all(|spec| spec.blend.is_none()) || (self.moving && !specs().any(|spec| spec.carve)))
+    }
+
+    /// For each form (the one being edited, then the others), a print of
+    /// the bricks a join gives it where the forms are drawn joined, and 0
+    /// where each is drawn as its own: with [`State::drawn_from`], what the
+    /// view compares to colour and give to the card again only the forms
+    /// whose bricks changed. While forms are joined, every change to the
+    /// workspace made every form's bricks again (`drawn_from` held the
+    /// number of the change), and a plant arriving on a lawn of 770 was
+    /// 4.7 million bricks coloured and taken in a frame. Asks for the join
+    /// (see `pieces`), which [`State::painted`] then finds made.
+    pub fn prints(&self) -> Vec<u64> {
+        let spec = self.full_spec();
+        if !self.drawn_joined(&spec) {
+            return vec![0; 1 + self.others.len()];
+        }
+        let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
+        self.pieces(&forms, self.patience_ms).iter().map(|part| part.print).collect()
     }
 
     /// How the form being edited is coloured, for colouring it a part at a
@@ -255,7 +327,7 @@ impl State {
     /// [`State::painted`], waiting `patience_ms` for a join, for the forms `want` says yes to.
     fn painted_waiting(&self, patience_ms: f64, want: &dyn Fn(usize) -> bool) -> Vec<Painted> {
         let spec = self.full_spec();
-        let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
+        let forms: Vec<Shown> = std::iter::once((&self.built, &self.paint, self.bounds, self.place, &spec)).chain(self.others.iter().map(|i| (&*i.built, &i.paint, i.bounds, i.place, &i.spec))).collect();
         // (room for them all at the start: grown as they came, a lawn's 1.5 million were copied over and over as the list doubled)
         let mut all = Vec::with_capacity(forms.iter().enumerate().filter(|(n, _)| want(*n)).map(|(_, form)| form.0.bricks.len()).sum());
         let colour_of = |form: usize, from: Option<usize>, brick: &CellBrick| colour_of(forms[form], from, brick);
@@ -308,18 +380,17 @@ impl State {
             }
             return all;
         }
-        let (pieces, loose) = self.pieces(&forms, patience_ms);
-        let (start, order) = by_member(&pieces, forms.len());
+        let parts = self.pieces(&forms, patience_ms);
         for (form, &shown) in forms.iter().enumerate().filter(|(n, _)| want(*n)) {
-            let own = || order[start[form]..start[form + 1]].iter().map(|&k| &pieces[k as usize]);
-            for piece in own().filter(|piece| !piece.loose) {
+            let part = &parts[form];
+            for piece in part.pieces.iter().filter(|piece| !piece.loose) {
                 cut(form, &piece.brick, colour_of(form, piece.from, &piece.brick), stands(form, piece.from), &mut all);
             }
             // what is left of the cut bricks: as the join's thread coloured it, if by this paint
             let place = shown.3;
-            match loose.get(form).and_then(|done| done.as_ref()).filter(|((paint, bounds), _)| paint == shown.1 && *bounds == shown.2) {
+            match part.loose.as_ref().filter(|((paint, bounds), _)| paint == shown.1 && *bounds == shown.2) {
                 Some((_, done)) => all.extend(done.iter().map(|(cell, colour)| (*cell, *colour, form, place))),
-                None => all.extend(loose_joined(shown, own()).into_iter().map(|(cell, colour)| (cell, colour, form, place))),
+                None => all.extend(loose_joined(shown, part.pieces.iter()).into_iter().map(|(cell, colour)| (cell, colour, form, place))),
             }
         }
         all

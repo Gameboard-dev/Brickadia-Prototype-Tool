@@ -462,7 +462,7 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     state.others[1].spec.rise = Some(state.others[1].spec.rise.unwrap() + 6.0);
     let (moved, changed) = (state.others[0].place, state.others[1].spec.clone());
     let by_hand = Spec { points: vec![cell(0.0, 0.0, 0.0)], radius: 8.0, rise: Some(30.0), tree: brickloft_core::tree::Tree::of(Kind::Boxwood), ..state.others[2].spec.clone() };
-    state.others.push(Item { spec: Spec { weights: Vec::new(), ..by_hand.clone() }, paint: Paint::default(), place: [state.place[0] + 300, state.place[1], state.place[2]], built: Built::default(), bounds: None, picked: false, owed: true });
+    state.others.push(Item { spec: Spec { weights: Vec::new(), ..by_hand.clone() }, paint: Paint::default(), place: [state.place[0] + 300, state.place[1], state.place[2]], built: Default::default(), bounds: None, picked: false, owed: true });
     let next = state.randomize_lawn(4, 60).unwrap();
     assert_eq!(next.replaced, made.plants.len() - 2);
     assert!(state.others.iter().any(|o| o.place == moved) && state.others.iter().any(|o| o.spec == changed) && state.others.iter().any(|o| o.spec.weights.is_empty() && o.spec.tree.kind == Kind::Boxwood));
@@ -928,7 +928,7 @@ fn clear_plants_takes_away_randomizes_plants_and_keeps_ones_added_by_hand() {
     state.others[0].spec.radius += 2.0;
     let (spec, paint) = State::plant_form(brickloft_core::tree::Kind::Oak, 40.0, 12.0, 9, 0);
     let place = state.others[1].place;
-    state.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
+    state.others.push(Item { spec, paint, place, built: Default::default(), bounds: None, picked: false, owed: true });
     state.record();
     let before = state.forms();
     assert_eq!(state.randomized_plants(), made.plants.len());

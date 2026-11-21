@@ -147,7 +147,7 @@ fn a_form_cut_out_of_another_builds_none_of_its_own_bricks_and_comes_back_with_u
 #[test]
 fn a_form_joined_half_a_microbrick_off_is_moved_onto_the_other_forms_cells() {
     let fresh = |state: &State| {
-        let own: Vec<&[CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &o.built)).map(|b| b.bricks.as_slice()).collect();
+        let own: Vec<&[CellBrick]> = std::iter::once(&state.built).chain(state.others.iter().map(|o| &*o.built)).map(|b| b.bricks.as_slice()).collect();
         state.painted().iter().filter(|b| b.0.mask != brickloft_core::shapes::CUBE && !own[b.2].contains(&b.0)).count()
     };
     let mut state = a_cube();
@@ -207,16 +207,16 @@ fn a_join_is_the_same_bricks_whichever_of_its_forms_is_being_edited() {
 fn a_join_is_put_together_once_and_not_for_every_change_of_colour() {
     let mut state = a_sphere_in_a_cube();
     state.painted();
-    let first = state.joins.borrow().as_ref().map(|j| j.1.clone()).unwrap();
+    let first = state.joins.borrow().as_ref().map(|j| j.1[0].clone()).unwrap();
     state.paint.colours = vec![[200, 30, 30, 255]];
     state.others[0].picked = true;
     let recoloured = state.painted();
-    assert!(std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1), "a change of colour put the join together again");
+    assert!(std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]), "a change of colour put the join together again");
     assert!(recoloured.iter().any(|b| b.1 == Some([200, 30, 30, 255])));
     // moving a form, or changing its blend, does
     state.spec.blend = Some(1.0);
     state.painted();
-    assert!(!std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1));
+    assert!(!std::rc::Rc::ptr_eq(&first, &state.joins.borrow().as_ref().unwrap().1[0]));
 }
 
 #[test]
@@ -316,4 +316,33 @@ fn a_slow_join_is_drawn_apart_with_a_bar_until_it_comes_and_copied_whole() {
     copying.spec.blend = Some(2.0);
     copying.patience_ms = 0.0;
     assert_eq!(copying.painted_whole(), joined);
+}
+
+/// A form that gains its bricks while forms are joined, as a landscape's
+/// plant arriving does, is drawn apart on the last join until its own
+/// join comes, and the other forms keep their bricks and their prints, so
+/// the view gives the card only the new form (plants34: each arrival had
+/// every brick of a lawn and its 770 plants coloured and taken again).
+#[test]
+fn a_form_given_its_bricks_is_drawn_on_the_last_join_and_the_others_are_not_made_again() {
+    let mut state = a_sphere_in_a_cube();
+    let cube = state.others[0].spec.clone();
+    let far = [0, 1, 2].map(|k| state.others[0].place[k] + [400, 0, 0][k]);
+    state.others.push(Item { spec: cube.clone(), paint: Paint::default(), place: far, built: Default::default(), bounds: None, picked: false, owed: true });
+    let before = state.prints();
+    let kept: Vec<_> = state.joins.borrow().as_ref().unwrap().1.clone();
+    // its bricks come, and its join is put together behind the window
+    state.others[1].built = std::sync::Arc::new(brickloft_core::spec::build(&cube).unwrap());
+    state.others[1].owed = false;
+    state.patience_ms = 0.0;
+    let standing_in = state.prints();
+    let parts = state.joins.borrow().as_ref().unwrap().1.clone();
+    assert!((0..2).all(|n| std::rc::Rc::ptr_eq(&parts[n], &kept[n])), "the forms that had bricks were not drawn on the last join");
+    assert_eq!(standing_in[..2], before[..2]);
+    assert_eq!(parts[2].pieces.len(), state.others[1].built.bricks.len(), "the new form is drawn apart, whole");
+    // and the join, when it comes, is the forms as one, with the two it does not touch as they were
+    let whole = state.painted_whole();
+    assert!(!state.joins.borrow().as_ref().unwrap().2);
+    assert_eq!(state.prints()[..2], before[..2], "a form far from the others changed their bricks");
+    assert_eq!(whole.iter().filter(|b| b.2 == 2).count(), state.others[1].built.bricks.len());
 }

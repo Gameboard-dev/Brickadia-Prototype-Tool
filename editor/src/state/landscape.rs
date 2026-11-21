@@ -165,6 +165,15 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
     brickloft_core::spec::landscape_area(spec);
 }
 
+/// The least time between two waves of forms built behind the window
+/// given their bricks (see [`State::build_owed`]). Each wave of a
+/// landscape's plants is its lawn coloured and given to the card again,
+/// which is a frame of a few hundred milliseconds on a lawn of 1000 by
+/// 800; a wave a second keeps those few, and a plant is seen at most a
+/// second or so after it was built.
+#[cfg(not(target_arch = "wasm32"))]
+pub const WAVE_MS: f64 = 1000.0;
+
 impl State {
     /// The mark Randomize puts on a plant it sets down, in the plant's
     /// `weights`: [`MADE`], and two numbers worked out from everything
@@ -379,7 +388,7 @@ impl State {
             let place = [0, 1, 2].map(|k| lawn[k] + from_lawn[k]);
             spec.weights = State::mark_of(&spec, &paint, from_lawn);
             plants.push((planted.kind, place, planted.height, planted.spread));
-            self.others.push(Item { spec, paint, place, built: Built::default(), bounds: None, picked: false, owed: true });
+            self.others.push(Item { spec, paint, place, built: Default::default(), bounds: None, picked: false, owed: true });
         }
         Ok((plants, replaced))
     }
@@ -464,18 +473,42 @@ impl State {
     /// The builds are one job with one progress bar ([`State::jobs`]):
     /// how many of the forms are built, and how far those under way have
     /// got, out of how many there were when the first was begun.
+    ///
+    /// Forms built while a join is being put together behind the window
+    /// are held until it has come, and then given their bricks together
+    /// (see `owed::Owed::arrived`). A landscape's plants are joined to its
+    /// lawn, and each arrival began the join of the lawn and every plant
+    /// again, stopping the one under way: on a lawn of 770 plants the join
+    /// came only once the last had arrived. Held, the plants come in
+    /// waves a join apart, and at least [`WAVE_MS`] apart, and each join
+    /// is finished.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn build_owed(&mut self) -> bool {
+        self.settle_owed_now(false)
+    }
+
+    /// [`State::build_owed`], giving the forms held their bricks, join or
+    /// none, if `all`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn settle_owed_now(&mut self, all: bool) -> bool {
         let mut arrived = false;
+        // (a join that has come is told of first, here, and taken as the workspace's, so that what was held for it is settled now and drawn on it: see `stand_in`)
+        if self.poll_join() {
+            self.prints();
+        }
+        let joining = self.joining.borrow().as_ref().is_some_and(|j| j.ready.is_none());
         if let Some(mut owed) = self.owed.take() {
-            for (asked, result) in owed.arrived() {
+            // (and a wave at most a second: each is the lawn's bricks coloured and given to the card again, a few hundred milliseconds of one frame)
+            let due = all || (!joining && crate::now_ms() - owed.settled_ms >= WAVE_MS);
+            for (asked, result) in owed.arrived(due) {
                 arrived |= Self::settle_owed(&mut self.others, asked, result);
             }
             // (forms set down since it began, which it is not building, begin it again with them: what it has built is kept)
             let left = self.owed();
             if !owed.finished() && left > 0 && left <= owed.unanswered() {
                 if let Some(planting) = &self.planting {
-                    let done = planting.total.saturating_sub(left) as f64 + owed.under_way();
+                    // (those held are built)
+                    let done = planting.total.saturating_sub(left) as f64 + owed.held() as f64 + owed.under_way();
                     planting.progress.reach(done / planting.total.max(1) as f64);
                 }
                 self.owed = Some(owed);
@@ -514,7 +547,7 @@ impl State {
     /// them that is still `asked`. Returns whether any was.
     fn settle_owed(others: &mut [Item], asked: &Spec, result: Result<Built, BuildError>) -> bool {
         // (a plant that could not be built has no bricks, and says why when it is chosen and built as the form being edited)
-        let built = result.unwrap_or_default();
+        let built = Arc::new(result.unwrap_or_default());
         let mut any = false;
         for item in others.iter_mut().filter(|item| item.owed && item.spec == *asked) {
             (item.bounds, item.built, item.owed) = (bounds_of(&built), built.clone(), false);
@@ -542,7 +575,7 @@ impl State {
     pub fn build_owed_now(&mut self) -> bool {
         let mut any = false;
         while self.owed() > 0 {
-            any |= self.build_owed();
+            any |= self.settle_owed_now(true);
             if let Some(owed) = self.owed.as_mut() {
                 if let Some((asked, result)) = owed.next(std::time::Duration::from_millis(20)) {
                     any |= Self::settle_owed(&mut self.others, asked, result);

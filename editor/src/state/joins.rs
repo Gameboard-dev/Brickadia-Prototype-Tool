@@ -203,7 +203,7 @@ impl State {
         // (one at a time, each from where the ones before it now stand)
         for n in 0..count {
             let to = {
-                let members: Vec<Member> = std::iter::once((&self.spec, &self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: join_grid(spec) }).collect();
+                let members: Vec<Member> = std::iter::once((&self.spec, &self.built, self.place)).chain(self.others.iter().map(|o| (&o.spec, &*o.built, o.place))).map(|(spec, built, place)| Member { spec, built, place, grid: join_grid(spec) }).collect();
                 brickloft_core::blend::settled(&members, n, if n == 0 { lean } else { [0; 3] })
             };
             let place = if n == 0 { &mut self.place } else { &mut self.others[n - 1].place };
@@ -254,7 +254,7 @@ impl State {
     /// thread, which a join of the largest forms takes a few milliseconds
     /// for, and only where forms are joined at all.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], paints: Vec<(Paint, Option<Bounds>)>, patience_ms: f64) -> Option<Joined> {
+    pub(super) fn union_elsewhere(&self, key: &[JoinKey], members: &[Member], fitted: &[usize], paints: Vec<(Paint, Option<Bounds>)>, patience_ms: f64) -> Option<Joined> {
         let wait = std::time::Duration::from_secs_f64(patience_ms.max(0.0) / 1000.0);
         let mut joining = self.joining.borrow_mut();
         if let Some(under_way) = joining.as_mut().filter(|j| j.key == key) {
@@ -271,7 +271,7 @@ impl State {
                 // (its thread came to grief: put together here, as it always was)
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     *joining = None;
-                    Some((brickloft_core::blend::union(members), Vec::new()))
+                    Some(super::painting::parts(brickloft_core::blend::union(members), members.len()))
                 }
             };
         }
@@ -279,19 +279,26 @@ impl State {
         if let Some(old) = joining.take() {
             old.progress.cancel();
         }
-        let owned: Vec<(Spec, Built, [i32; 3], u32)> = members.iter().map(|m| (m.spec.clone(), m.built.clone(), m.place, m.grid)).collect();
+        // (the others' bricks shared and not copied, `Item::built`; the form being edited's copied, as it is changed in place)
+        let owned: Vec<(Spec, Arc<Built>, [i32; 3], u32)> = members.iter().zip(fitted).map(|(m, &n)| {
+            let built = if n == 0 { Arc::new(m.built.clone()) } else { self.others[n - 1].built.clone() };
+            debug_assert!(n == 0 || std::ptr::eq(&*built, m.built), "the members are the forms in order");
+            (m.spec.clone(), built, m.place, m.grid)
+        }).collect();
         let (answer_to, answer) = std::sync::mpsc::channel();
         let progress = Progress::new();
         let theirs = progress.clone();
         std::thread::spawn(move || {
-            let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built, place: *place, grid: *grid }).collect();
+            let members: Vec<Member> = owned.iter().map(|(spec, built, place, grid)| Member { spec, built: &**built, place: *place, grid: *grid }).collect();
             let start = crate::now_ms();
             if let Ok(pieces) = brickloft_core::progress::run(&theirs, || brickloft_core::blend::union(&members)) {
                 // (and what is left of the cut bricks coloured and joined up, here and not in the frame the join comes in: see `loose_joined`)
-                let (from, order) = super::painting::by_member(&pieces, members.len());
-                let loose = members.iter().zip(&paints).enumerate().map(|(n, (m, (paint, bounds)))| Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), order[from[n]..from[n + 1]].iter().map(|&k| &pieces[k as usize]))))).collect();
+                let mut parts = super::painting::parts(pieces, members.len());
+                for (part, (m, (paint, bounds))) in parts.iter_mut().zip(members.iter().zip(&paints)) {
+                    part.loose = Some(((paint.clone(), *bounds), loose_joined((m.built, paint, *bounds, m.place, m.spec), part.pieces.iter())));
+                }
                 crate::timing::note("join", crate::now_ms() - start);
-                let _ = answer_to.send((pieces, loose));
+                let _ = answer_to.send(parts);
             }
         });
         match answer.recv_timeout(wait) {

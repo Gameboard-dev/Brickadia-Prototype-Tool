@@ -97,14 +97,14 @@ impl State {
         // which puts the workspace back whole each time.
         // (but for a form still waiting for its bricks, which has none to keep)
         let most = self.most_cells;
-        let mut kept: Vec<(Spec, Built, Option<Bounds>)> = std::mem::take(&mut self.others).into_iter().filter(|o| !o.owed).map(|o| (fitted(most, &o.spec), o.built, o.bounds)).collect();
+        let mut kept: Vec<(Spec, Arc<Built>, Option<Bounds>)> = std::mem::take(&mut self.others).into_iter().filter(|o| !o.owed).map(|o| (fitted(most, &o.spec), o.built, o.bounds)).collect();
         let mine = fitted(most, &self.full_spec());
         if self.built_from.as_ref() == Some(&mine) && self.problem.is_none() && !self.built.unmeasured {
-            kept.push((mine, std::mem::take(&mut self.built), self.bounds));
+            kept.push((mine, Arc::new(std::mem::take(&mut self.built)), self.bounds));
         }
         // (and the bricks set aside the last time, for a form that comes back: see below)
         kept.append(&mut self.spare);
-        let mut again = |spec: &Spec| -> Option<(Built, Option<Bounds>)> {
+        let mut again = |spec: &Spec| -> Option<(Arc<Built>, Option<Bounds>)> {
             let wanted = fitted(most, spec);
             let at = kept.iter().position(|(from, ..)| *from == wanted)?;
             // (taken, not copied, unless another of the snapshot's forms is the same again)
@@ -119,12 +119,12 @@ impl State {
                 let found = again(&spec);
                 // (a plant of a landscape that has no bricks to hand is set down without, and built behind the window with the rest: a landscape opened from a save, or made again after being taken back before its trees were built, is twenty of them)
                 if found.is_none() && spec.form == Form::Tree && spec.weights.first() == Some(&MADE) {
-                    return Item { bounds: None, spec, paint, place, built: Built::default(), picked: false, owed: true };
+                    return Item { bounds: None, spec, paint, place, built: Default::default(), picked: false, owed: true };
                 }
                 let (built, bounds) = found.unwrap_or_else(|| {
                     let built = crate::import::built(&fitted(most, &spec)).unwrap_or_default();
                     let bounds = bounds_of(&built);
-                    (built, bounds)
+                    (Arc::new(built), bounds)
                 });
                 Item { bounds, spec, paint, place, built, picked: false, owed: false }
             })
@@ -134,7 +134,7 @@ impl State {
         self.place = place;
         self.built_from = None;
         if let Some((built, bounds)) = own {
-            (self.built, self.bounds, self.problem) = (built, bounds, None);
+            (self.built, self.bounds, self.problem) = (Arc::unwrap_or_clone(built), bounds, None);
             // (the form its kept bricks were built from, which the form as edited may not be: see `take_item`)
             self.built_from = Some(wanted);
         } else if self.form == Menu::Imported {

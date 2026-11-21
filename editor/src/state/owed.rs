@@ -36,8 +36,15 @@ pub(super) struct Owed {
     /// forms an answer is for
     asked: Vec<Spec>,
     answers: Receiver<Answer>,
-    /// how many answers have come
+    /// how many answers have been given to the workspace
     answered: usize,
+    /// answers come and not yet given, held while a join is put together
+    /// (see [`Owed::arrived`])
+    held: Vec<Answer>,
+    /// whether every thread has ended
+    gone: bool,
+    /// when answers were last given to the workspace, or the builds begun
+    pub(super) settled_ms: f64,
     /// each thread's build under way, for the bar and to stop it
     running: Arc<Mutex<Vec<Option<Arc<Progress>>>>>,
     stop: Arc<AtomicBool>,
@@ -97,26 +104,48 @@ impl Owed {
                 }
             });
         }
-        Owed { asked, answers, answered: 0, running, stop }
+        Owed { asked, answers, answered: 0, held: Vec::new(), gone: false, settled_ms: crate::now_ms(), running, stop }
     }
 
-    /// The answers that have come since the last look, each with the form
-    /// it is for as the workspace holds it.
-    pub(super) fn arrived(&mut self) -> Vec<(&Spec, Result<Built, BuildError>)> {
-        let mut come = Vec::new();
+    /// The answers that have come since the last look and those held
+    /// since, each with the form it is for as the workspace holds it; or,
+    /// unless `settle`, none, and those come are held for a later look,
+    /// but for the last answers, which are given at once.
+    ///
+    /// Held so that plants arriving one or two a frame are given to the
+    /// workspace together (see `State::build_owed`): each change to a
+    /// landscape's plants puts its lawn and every plant together again,
+    /// as one join, on a thread of its own, and a change while one was
+    /// under way stopped it and began another.
+    pub(super) fn arrived(&mut self, settle: bool) -> Vec<(&Spec, Result<Built, BuildError>)> {
         loop {
             match self.answers.try_recv() {
-                Ok(answer) => come.push(answer),
+                Ok(answer) => self.held.push(answer),
                 // (every thread gone with answers missing cannot happen, since a thread that panics answers: but were it to, the forms left are begun again, see `build_owed`)
                 Err(TryRecvError::Disconnected) => {
-                    self.answered = self.asked.len();
+                    self.gone = true;
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
             }
         }
-        self.answered += come.len();
+        // (nothing held: nothing to wait for, and every thread gone with nothing held is every answer given;
+        // and the last come: the join under way would be begun again for them anyway, and the finished picture waited a join longer)
+        let last = self.gone || self.answered + self.held.len() >= self.asked.len();
+        if !settle && !last && !self.held.is_empty() {
+            return Vec::new();
+        }
+        let come = std::mem::take(&mut self.held);
+        if !come.is_empty() {
+            self.settled_ms = crate::now_ms();
+        }
+        self.answered = if self.gone { self.asked.len() } else { self.answered + come.len() };
         come.into_iter().map(|(k, result)| (&self.asked[k], result)).collect()
+    }
+
+    /// How many answers are held (see [`Owed::arrived`]).
+    pub(super) fn held(&self) -> usize {
+        self.held.len()
     }
 
     /// Wait for the next answer, for at most `longest`.
