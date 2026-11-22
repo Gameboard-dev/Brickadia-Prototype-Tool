@@ -282,11 +282,6 @@ pub fn run_form(launch: launch::Launch) {
     let mut state = State::new();
     // which renderer draws the view, and why, for the panel (see `render::choose`)
     state.renderer_line = chosen.line();
-    // (the most bricks a landscape's plants may be on this computer; a browser page keeps the fixed one `State::new` gives)
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        state.most_plant_bricks = memory::most_plant_bricks(launch.most_plant_bricks, card_memory);
-    }
     // (read here and not by `State::new`, which tests make by the hundred: they then never list the user's folders)
     state.list_saved();
     state.claude_on = claude;
@@ -299,6 +294,12 @@ pub fn run_form(launch: launch::Launch) {
     // (and the most cells a form may span: a number, or the usual one if it is none)
     if let Some(most) = kept.get("most_cells").and_then(|n| n.parse::<i64>().ok()).filter(|n| *n > 0) {
         state.most_cells = most;
+    }
+    // (and the most bricks a landscape's plants may be: --most-plant-bricks, else Most plant bricks as kept, else this computer's; a browser page keeps the fixed one `State::new` gives)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        (state.most_plant_bricks, state.plant_bricks_own) = memory::at_start(launch.most_plant_bricks, kept.get(state::PLANT_BRICKS_KEPT_AS), memory::installed(), card_memory);
+        state.plant_bricks_by_launch = launch.most_plant_bricks.is_some();
     }
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds

@@ -421,6 +421,39 @@ fn most_cells(ui: &mut Ui, state: &mut State) {
     }
 }
 
+/// "Most plant bricks", under "Most cells in one form": the most bricks a
+/// landscape's plants may be, which the user may set to anything (the
+/// user, 2026-11-22: "Can you let the user set any arbitrary value for the
+/// maximum number of plant bricks (the cap) even to a ridiculous value").
+/// A box to type in and drag, as "Most cells in one form" is, from 1; it
+/// starts at what this computer's memory and card allow (`memory`), and
+/// over that a line says it may run out of memory, and nothing stops it.
+/// Read at the next Randomize or planting; kept on this computer once it
+/// is set, as "Most cells in one form" is; `--most-plant-bricks` given at
+/// launch sets it for that run in place of the kept value.
+fn most_plant_bricks(ui: &mut Ui, state: &mut State) {
+    // (an `i64`, as "Most cells in one form" is: shown with its thousands marked and read back with or without them)
+    let mut most = state.most_plant_bricks.0.min(i64::MAX as f64) as i64;
+    let before = most;
+    let response = helped(ui, help("most_plant_bricks"), |ui| {
+        ui.label("Most plant bricks");
+        ui.add(egui::DragValue::new(&mut most).range(1..=i64::MAX).speed(10_000.0).custom_formatter(|n, _| brickloft_core::spec::grouped(n as i64)).custom_parser(|text| text.replace([',', '_', ' '], "").parse::<f64>().ok()))
+    });
+    if most != before {
+        state.set_most_plant_bricks(most as f64);
+    }
+    if most as f64 > state.plant_bricks_own {
+        ui.colored_label(Color32::from_rgb(255, 170, 60), format!("Over the {} this computer's memory allows: planting this many may run out of memory.", brickloft_core::spec::grouped(state.plant_bricks_own as i64)));
+    }
+    let launch = if state.plant_bricks_by_launch { " Set by --most-plant-bricks at launch, in place of the kept value." } else { "" };
+    ui.label(egui::RichText::new(format!("For the next Randomize.{launch}")).weak());
+    if (response.changed() && !response.dragged()) || response.drag_stopped() || (before != most && response.lost_focus()) {
+        if let Err(e) = crate::settings::remember(crate::state::PLANT_BRICKS_KEPT_AS, &most.to_string()) {
+            eprintln!("brickloft editor: \"Most plant bricks\" holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+        }
+    }
+}
+
 /// The popup for a build that failed (see `State::settle_failure`): what
 /// failed, why with its numbers, and what to do, with a button to the
 /// setting where raising the limit is the fix.
@@ -644,6 +677,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                 ui.add(egui::DragValue::new(&mut state.max_size).range(20.0..=brickloft_core::spec::MAX_SPAN).speed(1.0));
             });
             most_cells(ui, state);
+            most_plant_bricks(ui, state);
         }
         // One limit for every slider that sets a size. Each had its own (a
         // depth to 64 beside a radius to 60), so the limit shown was not the

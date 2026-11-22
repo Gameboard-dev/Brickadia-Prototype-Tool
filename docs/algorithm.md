@@ -2767,9 +2767,11 @@ trunk's side): in a crotch, between roots, or under a limb leaving just
 over it, ivy fills the space to the other wood and buries itself. And
 none is laid among the crown's leaves: a strand up a trunk that carries on
 up through the crown (a birch's) lays nothing where leaves come within 1.5
-cells of a point 1.5 out from the bark, and a run along a limb stops for
-good there, since the leaves take the cells round the limb and ivy among
-them touches no wood, or is buried in them.
+cells of a point 1.5 out from the bark, and a run along a limb stops
+there, since the leaves take the cells round the limb and ivy among
+them touches no wood, or is buried in them. At the start (growth 50 and
+under) it stops for good; grown on, it lays nothing while covered and
+goes on to the open bark beyond.
 
 Vines follow a liana's growth round the tree's own trunk and limbs: two
 or three stems up the trunk's low y side, which the kapok's buttresses
@@ -2809,8 +2811,14 @@ of that at 0: some of the same strands, a few at the foot of the trunk.
 Over 50 it grows on after, from the numbers that follow: each strand
 that stopped short climbs on towards the fork, half as many strands
 again climb between them, the runs along the limbs run on to three
-quarters of a limb, and the limbs not climbed are taken, every one at
-100. The patches grown on are closer together and more often, and a
+quarters of a limb, passing under the leaves that stopped them at the
+start (one stopped goes on from there by as much more as it has grown,
+so it creeps rather than leaps), the limbs not climbed are taken, every
+one at 100, and a second run climbs each climbed limb's other side, from
+nothing at 50 to three quarters along at 100. Before, a run stopped for
+good at the first leaves over its limb, 17 to 35 cells along, and an
+oak's ivy seemed to end at the top of its trunk (an oak 110 tall, seed
+3, at 100: 224 cells out along the limbs; now 1,159). The patches grown on are closer together and more often, and a
 little flatter, since a coat of patches as thick as lone ones buries its
 own leaves. Growing on also keeps clear of the trunk's girth (and up to
 two cells more) where a limb leaves it, and of the first stretch of a
