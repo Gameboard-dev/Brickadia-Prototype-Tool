@@ -37,6 +37,8 @@ pub enum Cancel {
     Report,
     /// stop copying the bricks, leaving the clipboard as it was
     Copy,
+    /// stop saving the bricks as a world, leaving the worlds folder as it was
+    World,
 }
 
 impl Cancel {
@@ -49,11 +51,12 @@ impl Cancel {
             Cancel::Mesh => "mesh",
             Cancel::Report => "report",
             Cancel::Copy => "copy",
+            Cancel::World => "world",
         }
     }
 
     pub fn of_word(word: &str) -> Option<Cancel> {
-        [Cancel::Build, Cancel::Plants, Cancel::Search, Cancel::Mesh, Cancel::Report, Cancel::Copy].into_iter().find(|c| c.word() == word)
+        [Cancel::Build, Cancel::Plants, Cancel::Search, Cancel::Mesh, Cancel::Report, Cancel::Copy, Cancel::World].into_iter().find(|c| c.word() == word)
     }
 }
 

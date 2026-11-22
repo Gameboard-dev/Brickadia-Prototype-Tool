@@ -42,6 +42,8 @@ pub mod state;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod world;
 pub mod through;
 pub mod tiles;
 pub mod timing;
@@ -1135,6 +1137,14 @@ pub fn run_form(launch: launch::Launch) {
             let name = format!("Copying {} bricks", bricks.len());
             finished.extend(state.chore(name, jobs::Cancel::Copy, move || brz::copy(&bricks, &forms)).map(|said| (jobs::Cancel::Copy, said)));
         }
+        // (the same bricks as a copy, saved as a world in the game's worlds folder: see `world`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((name, replace)) = asked.world.take() {
+            state.build_owed_now();
+            let (bricks, forms) = state.copied();
+            let job = format!("Saving {} bricks as a world", bricks.len());
+            finished.extend(state.chore(job, jobs::Cancel::World, move || world::save_named(&bricks, &forms, &name, replace)).map(|said| (jobs::Cancel::World, said)));
+        }
         if asked.clear_reports {
             state.report_note = send::clear_reports();
         }
@@ -1159,6 +1169,16 @@ pub fn run_form(launch: launch::Launch) {
                     state.toast = Some((said.clone(), None));
                 } else {
                     state.alert = Some(("Not copied", said.clone()));
+                }
+            }
+            if what == jobs::Cancel::World {
+                // (as a copy is said; a world saved outside the game's
+                // folder says so in the notice, and the note under its
+                // name said it before: see `panel::world`)
+                if said.starts_with("Saved") {
+                    state.toast = Some((said.clone(), None));
+                } else {
+                    state.alert = Some(("Not saved as a world", said.clone()));
                 }
             }
             state.report_note = said;

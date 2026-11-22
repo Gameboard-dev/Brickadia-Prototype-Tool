@@ -446,8 +446,8 @@ use std::collections::{BTreeMap, BTreeSet};
 fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
     let written: BTreeMap<String, String> = serde_json::from_str(include_str!("../help.json")).expect("help.json is not a list of names and sentences");
     // the names this file asks for: whatever follows `help("`, up to the next quote
-    // (in this file, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
-    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
+    // (in this file and its forms' and Save as World's, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
+    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("world.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     assert!(asked.len() > 50, "only {} names were found: the search for them is broken", asked.len());
     for name in &asked {
         assert!(written.get(*name).is_some_and(|text| !text.trim().is_empty()), "help.json has no explanation named {name}");

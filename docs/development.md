@@ -28,6 +28,7 @@ has one place, the same on Windows, macOS and Linux
 | `brickloft-<date>-<time>.gif` | Record GIF, F11 | the same pictures folder |
 | `brickloft-report-N.txt` | Save report | `brickloft/` in the system's temporary folder |
 | `brickloft-build.brz` | Ctrl+C: the prefab put on the clipboard | the same temporary folder |
+| `<name>.brdb` | Save as World, and MCP's `save_world`: a Brickadia world | the game's worlds folder, `%LOCALAPPDATA%\Brickadia\Saved\Worlds`; if that is not there, `Documents/brickloft/worlds/` in the home folder; `BRICKLOFT_WORLDS` names another. Under `cargo test`, a folder in the system's temporary folder, never the game's |
 | `brickloft-crash.txt` | A crash: what went wrong and where ([editor/src/crash.rs](../editor/src/crash.rs)) | the same temporary folder |
 
 The temporary folder is `%TEMP%` on Windows, `$TMPDIR` on macOS and `/tmp`
@@ -67,6 +68,7 @@ in `core/tests/layout.rs`, fails when one is read and not listed):
 | Variable | What it does |
 |---|---|
 | `BRICKLOFT_MCP_PORT` | The port MCP listens on, as `--port` gives it; `--port` overrides it. |
+| `BRICKLOFT_WORLDS` | A folder for Save as World and `save_world` to write worlds to, in place of the game's own worlds folder: for a game installed elsewhere, or macOS and Linux, where the editor does not know the game's folder. Made if it is not there. |
 | `BRICKLOFT_FRAME_TIMES` | A file to write each frame's timings to: the stages of a frame on the processor and the card's own time ([performance.md](performance.md), step 0), and last (`thread_ms`, Windows) the window thread's own processor time in the frame, which other programs' load does not lengthen. Unset, timing costs nothing. |
 | `BRICKLOFT_FRAME_TIMES_UNPACED` | With timing on, draws frames as fast as the card can, without waiting for the display, so that a hidden editor's frames can be timed flat out. |
 | `BRICKLOFT_FACE_BITS` | Which faces of a brick are worked out as hidden and left out of drawing ([plan/rendering.md](plan/rendering.md), visible-face bits). `0` or `1`; its default is given there and in `editor/src/shown.rs`. For measuring what the bits save. |
@@ -322,6 +324,7 @@ editor/src/
   help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
   brz.rs          the prefab file, and the clipboard
+  world.rs        Save as World: the prefab's bricks as a world (.brdb) in the game's worlds folder
   mesh.rs         a triangle mesh for each brick shape
   material.rs     the bricks' shader, with edge lines
   mcp.rs          the listener Claude drives the editor through (see mcp.md); mcp/tools.rs what each tool does
@@ -347,7 +350,7 @@ from the command line.
 |---|---|---|
 | `glam` (f64 only) | core | vector maths |
 | `three-d` (window and panel features only) | editor | rendering, picking and the panel in one crate |
-| `brdb` (its `.brz` half only) | editor | the game's own prefab format; the alternative is re-deriving its schemas from the game with no way to check the result |
+| `brdb` (its `brz` and `brdb` features), desktop only | editor | the game's own prefab and world formats; the alternative is re-deriving their schemas from the game with no way to check the result. A world is an SQLite database, so the `brdb` feature builds SQLite from C (`rusqlite` with `bundled`, through `libsqlite3-sys`). Measured 2026-11-22 on the user's desktop: about 23 seconds more for a clean release build (`libsqlite3-sys` 19 s and its build script 4 s, `rusqlite` 3 s; once, then cached) and 1.6 MB more in the release program. An incremental build is not changed. The browser page has no `brdb`, so no SQLite |
 | `clipboard-win` | editor, Windows | putting a file on the clipboard; the alternative is the raw Win32 calls it wraps |
 | `wasm-bindgen`, `web-sys`, `js-sys` | editor, browser page only | the bridge between the compiled program and the page |
 

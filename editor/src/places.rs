@@ -11,6 +11,7 @@
 //! | mesh files that have been opened | `Documents/brickloft/imports/` |
 //! | screenshots, and recordings of the window | `Pictures/brickloft/` |
 //! | reports, and the prefab a copy puts on the clipboard | `brickloft/` in the system's temporary folder |
+//! | worlds saved with Save as World, when the game's own worlds folder is not there (see `world`) | `Documents/brickloft/worlds/` |
 //! | settings that belong to this computer (see `settings`) | `%LOCALAPPDATA%\brickloft\` on Windows, `$XDG_CONFIG_HOME/brickloft/` (else `~/.config/brickloft/`) elsewhere |
 //!
 //! `Documents` and `Pictures` are taken to be in the home folder, which is
@@ -59,6 +60,12 @@ pub fn forms() -> Result<PathBuf, String> {
 /// to another computer together.
 pub fn imports() -> Result<PathBuf, String> {
     Ok(home()?.join("Documents").join(OURS).join("imports"))
+}
+
+/// Where Save as World writes worlds when Brickadia's own worlds folder is
+/// not there (see `world::folder`). Not made until one is saved.
+pub fn worlds() -> Result<PathBuf, String> {
+    Ok(home()?.join("Documents").join(OURS).join("worlds"))
 }
 
 /// Where screenshots and GIF recordings go, made if it is not there.
