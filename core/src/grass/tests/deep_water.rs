@@ -7,7 +7,7 @@ use super::*;
 
 /// A landscape from Randomize, 180 by 120, with room to dig 80 deep and
 /// its rivers and ponds `river` and `pond` deep.
-fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Spec {
+pub(super) fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Spec {
     let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.depth, g.coverage) = (DEPTH.1, style)));
     with(Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }, |g| (g.river_depth, g.pond_depth, g.landscape) = (river, pond, seed)).snapped()
 }
@@ -18,7 +18,13 @@ fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Spec {
 /// a stream's and a pond's, as the ground says.
 fn depths_of(spec: &Spec, g: &Ground) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let foot = spec.points[0];
-    let river: Vec<(DVec2, f64)> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(at, by)| ((*at - foot).truncate(), by.x)).collect();
+    let mut river: Vec<(DVec2, f64)> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(at, by)| ((*at - foot).truncate(), by.x)).collect();
+    // (none where its touches are all at one height: a pool by the edge with no room for a river's bed has its sill alone, which lets it down a
+    // cell to run over and fall, and holds no river's water, see `land::laid_out`, 2026-11-23)
+    let amounts: Vec<f64> = spec.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(_, by)| by.z).collect();
+    if amounts.windows(2).all(|pair| pair[0] == pair[1]) {
+        river.clear();
+    }
     let (lo, hi) = g.cells();
     let (mut streams, mut ponds, mut rivers) = (Vec::new(), Vec::new(), Vec::new());
     for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))) {
@@ -38,9 +44,14 @@ fn depths_of(spec: &Spec, g: &Ground) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
 
 /// The water stands where it stood, each cell's surface: the ground under
 /// it is all that a depth moves.
+///
+/// Not the water running down to a fall's foot (`to_a_fall`): the way down
+/// the bank goes to the landscape's foot, which deeper beds take lower, so
+/// it runs on further down, 2026-11-23.
 fn surface(g: &Ground) -> std::collections::BTreeMap<[i32; 2], i32> {
     let (lo, hi) = g.cells();
-    (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y).and_then(|p| p.water.filter(|_| p.covered && p.falls_from.is_none()).map(|w| ([x, y], w)))).collect()
+    let running = to_a_fall(g);
+    (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|(x, y)| !running.contains(&(*x, *y))).filter_map(|(x, y)| g.at(x, y).and_then(|p| p.water.filter(|_| p.covered && p.falls_from.is_none()).map(|w| ([x, y], w)))).collect()
 }
 
 /// The water is as deep as River depth and Pond depth say, shallow or

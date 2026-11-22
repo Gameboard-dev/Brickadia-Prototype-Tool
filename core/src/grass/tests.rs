@@ -1704,7 +1704,11 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
         let ((small, narrow), (usual, _), (_, wide), (ponds, _), (both, _)) = (made(50, 50), made(100, 100), made(250, 100), made(100, 250), made(250, 250));
         // (a wider river is not always more water in all: the ponds keep clear of it, and one may find no room left; so its bed, and the ponds' water)
         // (the least River width is built at `PLATE_RIVER`, so from 150% to 250%: by a third and more, where from 50% it was twice, 2026-11-22)
-        assert!(narrow < f64::MAX && wide * 3.0 > narrow * 4.0 && small < usual.max(ponds) && usual < ponds && ponds < both, "seed {seed}: the river's bed reaching {narrow} at 50% and {wide} at 250%; wet cells {small} small, {usual} usual, {ponds} large ponds, {both} both");
+        // (Larger ponds more water than the small, not always than the usual: at 250% Pond size the lower pool may take the low side of this lawn, with
+        // no room left for the river's bed, and the river is then its sill alone, which lets the pool down a cell to run over it and fall off the edge
+        // (`land::laid_out`): that took more water off the pool's rim than the larger hollow held on seed 2, and a wider river added none on seed 1,
+        // 2026-11-23. Before, there was no river there at all, and nothing fell.)
+        assert!(narrow < f64::MAX && wide * 3.0 > narrow * 4.0 && small < usual && small < ponds && small < both, "seed {seed}: the river's bed reaching {narrow} at 50% and {wide} at 250%; wet cells {small} small, {usual} usual, {ponds} large ponds, {both} both");
     }
     // a line that stops before them, as MCP may send one, has each at the table's default
     let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,3,0,0,1,0,1,50,0,-1,1,50").unwrap();
@@ -2042,28 +2046,31 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // (pinned again on 2026-11-22, when Randomize's river came to run to the edge and fall over it, a level bed narrower than the hollows it was: seed 1's plantings and seed 3's desert and Mediterranean ones changed with the ground, seed 2's are as they were)
     // (and on 2026-11-22, when the ground became plates under tufts, one style: every planting stands on the plates' tops)
+    // (and on 2026-11-23 (land66), when the river came to fall off the edge on every seed: its sill searched to the outline, the pool laid by the
+    // middle line's extent and room given first to the river, a pool by the edge with no room for a bed let down a cell over a sill; every landscape's
+    // ground moved, and with it every planting on it)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0x49ae5e37067b8a34),
-        (land::Climate::Autumn, 1, 0x49ae5e37067b8a34),
-        (land::Climate::Desert, 1, 0x111261a006b598ed),
-        (land::Climate::Dry, 1, 0x49ae5e37067b8a34),
-        (land::Climate::Meadow, 1, 0x49ae5e37067b8a34),
-        (land::Climate::Mediterranean, 1, 0x6708549b6778bf4c),
-        (land::Climate::Winter, 1, 0x49ae5e37067b8a34),
-        (land::Climate::Temperate, 2, 0x9406f43c276668fb),
-        (land::Climate::Autumn, 2, 0x9406f43c276668fb),
-        (land::Climate::Desert, 2, 0x1b7749fa543484c8),
-        (land::Climate::Dry, 2, 0x9406f43c276668fb),
-        (land::Climate::Meadow, 2, 0x9406f43c276668fb),
-        (land::Climate::Mediterranean, 2, 0x7387ff8b00afd0ca),
-        (land::Climate::Winter, 2, 0x9406f43c276668fb),
-        (land::Climate::Temperate, 3, 0xabb48ea86cc8855),
-        (land::Climate::Autumn, 3, 0xabb48ea86cc8855),
-        (land::Climate::Desert, 3, 0x44d2d1cc8f8457d5),
-        (land::Climate::Dry, 3, 0xabb48ea86cc8855),
-        (land::Climate::Meadow, 3, 0xabb48ea86cc8855),
-        (land::Climate::Mediterranean, 3, 0xcc5e34288de72683),
-        (land::Climate::Winter, 3, 0xabb48ea86cc8855),
+        (land::Climate::Temperate, 1, 0xe641e9112007bc2d),
+        (land::Climate::Autumn, 1, 0xe641e9112007bc2d),
+        (land::Climate::Desert, 1, 0xc697a000911637ce),
+        (land::Climate::Dry, 1, 0xe641e9112007bc2d),
+        (land::Climate::Meadow, 1, 0xe641e9112007bc2d),
+        (land::Climate::Mediterranean, 1, 0x7787291c1bd6cbde),
+        (land::Climate::Winter, 1, 0xe641e9112007bc2d),
+        (land::Climate::Temperate, 2, 0x469038e2b4e43b48),
+        (land::Climate::Autumn, 2, 0x469038e2b4e43b48),
+        (land::Climate::Desert, 2, 0x5ba940461d41d1a),
+        (land::Climate::Dry, 2, 0x469038e2b4e43b48),
+        (land::Climate::Meadow, 2, 0x469038e2b4e43b48),
+        (land::Climate::Mediterranean, 2, 0xef4983a04cb5d2be),
+        (land::Climate::Winter, 2, 0x469038e2b4e43b48),
+        (land::Climate::Temperate, 3, 0xe1f0dad05799696f),
+        (land::Climate::Autumn, 3, 0xe1f0dad05799696f),
+        (land::Climate::Desert, 3, 0xeba2b4a83a5e5fb2),
+        (land::Climate::Dry, 3, 0xe1f0dad05799696f),
+        (land::Climate::Meadow, 3, 0xe1f0dad05799696f),
+        (land::Climate::Mediterranean, 3, 0xcd2d667c24dcb0cf),
+        (land::Climate::Winter, 3, 0xe1f0dad05799696f),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {

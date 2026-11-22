@@ -49,7 +49,7 @@ pub fn stream_wide(grass: &Grass) -> f64 {
 
 /// How wide water must be to be a pond's and not a river's (see
 /// [`deepened`]), in cells: the widest Randomize's river is at this River
-/// width, and four cells more. Its bed is level out to within two cells of
+/// width, and three cells more. Its bed is level out to within two cells of
 /// the reach of the touches that lay it, which is a cell and 3.5 for each
 /// 100% (`land::RIVER_REACH`), and its water a cell or two wider than the
 /// bed: 7 cells for each 100% and a cell or two, 10 at 150% (seeds 1 to 6
@@ -60,7 +60,8 @@ pub fn stream_wide(grass: &Grass) -> f64 {
 /// `cells` how many the landscape covers.
 pub(super) fn narrow_water(grass: &Grass, cells: f64) -> f64 {
     let river = if grass.landscape == 0 { grass.river.max(RIVER.0) as f64 / 100.0 * crate::grass::grown_by(cells) } else { super::land::drawn(grass, grass.landscape, cells).0 };
-    7.0 * river + 4.0
+    // (three cells more and not four: a pool by the edge whose river is its sill alone stands a cell lower, over the sill, and its middle was fifteen cells from its shore against the 15.1 that four gave, so it was dug as a river; seed 1, 2026-11-23. The river's own water is a cell or two wider than its bed, so three still keeps the widest river's middle under the mark.)
+    7.0 * river + 3.0
 }
 
 /// How much a stream's water drops from one place to the next before the

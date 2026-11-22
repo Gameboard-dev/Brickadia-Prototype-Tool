@@ -158,6 +158,7 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     let across = DVec2::new(-up.y, up.x);
     let (low, high) = patch.reach(up);
     let (left, right) = patch.reach(across);
+    let on_middle = |along: f64| patch.middle + up * along + across * (left + right) / 2.0;
     // The fall: smaller on later tries, to fit where the first did not.
     let shrink = 1.0 - 0.07 * tries.saturating_sub(4) as f64;
     // (Hill size makes the fall's table higher too, and wider by half as much, so that a large landscape's springs fall over real cliffs)
@@ -172,8 +173,13 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     // along the way uphill, from the low end: the lower pond, a little flat, the table's edge, and the whole of the table, which has the upper pond on it by that edge
     let long = lower * 1.6 + 3.0 + 2.0 * table + 2.0;
     let to_upper = 0.6 * lower + 3.0 + band + 1.5 + upper;
-    let slack = (high - low - 4.0 - long).max(0.0).min((high - low - 2.0 - lower - to_upper - clear(tall)).max(0.0));
-    let foot = low + 2.0 + lower + slack * fall.between(0.3, 1.0);
+    // (How far the patch reaches each way along the middle line uphill, where the pool and the table go: on a patch whose way uphill is aslant, its corners reach further than its middle, and the pool laid a pool's reach from the corner's end was at the outline in the middle, with no room for a river; seed 2.)
+    let along_middle = |way: f64| (0..).map(|k| k as f64 * way).take_while(|along| patch.covers(on_middle(*along))).last().unwrap_or(0.0);
+    let (low_m, high_m) = (along_middle(-1.0), along_middle(1.0));
+    let slack = (high_m - low_m - 4.0 - long).max(0.0).min((high_m - low_m - 2.0 - lower - to_upper - clear(tall)).max(0.0));
+    // (the room there is to spare given first to the river, up to two and a half reaches of it past the pool's rim, so that it has a bed between the pool and the edge; on a patch with less to spare the pool came to the edge, and with no bed the river is a sill that lets the pool down a cell, see below: larger ponds held less water than the usual on seed 2)
+    let river_room = (2.5 * (RIVER_REACH.0 + RIVER_REACH.1 * sizes.river) - 0.25 * lower).max(0.0).min(slack);
+    let foot = low_m + 2.0 + lower + river_room + (slack - river_room) * fall.between(0.3, 1.0);
     let edge = foot + 0.6 * lower + 3.0;
     let (at_table, at_upper) = (edge + table, edge + band + 1.5 + upper);
     // (to one side or the other of the middle, where the table and both ponds are on the lawn, and the upper pond off the bank at the edge: a few places are tried)
@@ -230,9 +236,11 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
         }
         along -= apart;
     }
-    // (With no bed between the head and the edge, where the pool is by it, the head a sill too: its sill at the lawn's water held the pool in, and the river was a sill alone, level with its lip, and so dry, and nothing fell; seed 2. The pool's water then stands a cell under the lawn's, at the sill, runs over it and falls.)
+    // (With no bed between the head and the edge, where the pool is by it, the head a sill too: its sill at the lawn's water held the pool in, and the river was a sill alone, level with its lip, and so dry, and nothing fell; seed 2. The pool's water then stands a cell under the lawn's, at the sill, runs over it and falls. Not at the head's height, the lawn's water, which is no water where the soil's top is at it: the pool did not reach the edge, and nothing drained.)
+    // (And one more on the way into the pool, inside its water, so that the sill cuts through the pool's rim: the head's reach, as small as the room by the edge, stopped short of the water, the pool held its own and the sill was dry; seed 1 as an island.)
     if river_touches.len() > 1 && river_touches[1..].iter().all(|touch| touch.amount == -(water + 2.5)) {
         river_touches[0].amount = -(water + 2.5);
+        river_touches.insert(0, Touch { at: along_of(foot - 0.55 * lower), range: river_touches[0].range, amount: -(water + 2.5), sharp: true, flatten: true });
     }
     let mut ponds = 2;
     // What is there already, as round places to keep clear of: the table, the pool, and the way between them.
