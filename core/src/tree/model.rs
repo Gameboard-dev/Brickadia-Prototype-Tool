@@ -904,8 +904,8 @@ impl Model {
     /// their slope and take the colour at their middle.
     pub fn colour(&self, bricks: Vec<CellBrick>, max_ext: i32, most_cells: i64, threads: crate::par::Threads) -> (Vec<CellBrick>, Vec<u8>) {
         let (mut out, mut shades) = (Vec::with_capacity(bricks.len()), Vec::with_capacity(bricks.len()));
-        // (a list for every colour number a part may have, the pine's flame (28) the highest: they were eight, and a number over 7 was put with 7, which painted a cut-up box of ivy the colour of the tree's seventh)
-        let mut loose: [Vec<[i32; 3]>; 32] = Default::default();
+        // (a list for each of the eight colour numbers and ivy's four: a number over 7 not ivy's is put with 7, as it always was (a pine's decorations; their lamps are counted by it), and ivy's keep their own, which put with 7 painted a cut-up box of ivy the tree's seventh colour)
+        let mut loose: [Vec<[i32; 3]>; 12] = Default::default();
         let middle = |c: [i32; 3], e: [i32; 3]| DVec3::new(c[0] as f64 + e[0] as f64 / 2.0, c[1] as f64 + e[1] as f64 / 2.0, c[2] as f64 + e[2] as f64 / 2.0);
         // The asking is shared out over threads: each brick's colours
         // depend on nothing but the brick. What is done with the answers
@@ -926,7 +926,7 @@ impl Model {
             }
             // (each cell with what was found there, both in the order `cells` gives)
             for (cell, shade) in b.cells().zip(found) {
-                loose[shade.min(31) as usize].push(cell);
+                loose[if (IVY_STEM..=IVY_LIGHT).contains(&shade) { shade } else { shade.min(7) } as usize].push(cell);
             }
         }
         for (shade, cells) in loose.iter().enumerate().filter(|(_, cells)| !cells.is_empty()) {

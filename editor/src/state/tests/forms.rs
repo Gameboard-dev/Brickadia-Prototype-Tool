@@ -105,9 +105,10 @@ fn a_tree_starts_at_its_usual_size_with_dots_for_its_height_and_spread() {
     assert_eq!((state.spec.tree, state.spec.rise), (Tree { seed: 9, ..Tree::of(Kind::Oak) }, Some(Tree::usual_size(Kind::Oak).0)));
     assert_eq!(state.paint.colours, crate::paint::palette("oak"));
     // every set of colours has a colour for each of a tree's eight parts, and a name
-    for kind in brickloft_core::tree::KINDS.map(|k| k.1) {
-        // (grass has six more, for its cliffs and the white water under a fall)
-        assert!(crate::paint::palettes(kind).iter().all(|set| set.len() == if kind == "grass" { 14 } else { 8 }), "{kind}");
+    for (k, kind) in brickloft_core::tree::KINDS {
+        // (grass has six more, for its cliffs and the white water under a fall; a kind that may carry ivy or vines four more, for them)
+        let parts = if kind == "grass" { 14 } else if k.plant().climber.is_some() { 12 } else { 8 };
+        assert!(crate::paint::palettes(kind).iter().all(|set| set.len() == parts), "{kind}");
         assert_eq!(crate::paint::palettes(kind).len(), crate::paint::tree_palette_names(kind).len(), "{kind}");
     }
 }
