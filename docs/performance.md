@@ -2748,9 +2748,20 @@ landscape in place when it is done, if the lawn has not changed since
 foliage and number, which change none of its bricks, so the next frame
 does not build it again for them, as it did. The landscape is the one a
 Randomize here and now makes (`randomize_behind_the_window_is_what_randomize_here_makes`).
-The window's share of a press on the test lawn is a few milliseconds of
-its thread (`randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window`,
-in processor time).
+The window's share of a press on the test lawn is 0.2 to 0.4 ms of
+processor time, counted on every thread it uses
+(`randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window`).
+
+It read 18 to 87 ms when the editor's other tests ran beside it, nearly
+all of it in the frame that put the landscape in place (meter52). That
+frame asked how far the lawn reached (`State::note_reach`) of the store
+of kept lawns, `grass::kept`, which holds four lawns for the whole
+program and lends a lawn out while a thread builds on it. The other
+tests' lawns had pushed the composed lawn out, so the window laid it out
+again, 50 to 100 ms of processor time over every core. How far a lawn
+reached is now asked on the thread that built it, by Randomize's
+`compose` and by a build behind the window (`build::reach_of`), and the
+window takes the answer with the bricks.
 
 Measured with `fill.py` (brickloft-notes/waves40, run r2, load median
 47%): the call's frame 25 ms of the window thread's processor time, where

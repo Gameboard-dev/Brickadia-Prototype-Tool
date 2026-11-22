@@ -424,42 +424,24 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     let mut state = a_lawn();
     state.record();
     let (flat, before) = (state.built.bricks.len(), state.forms());
-    // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; the window's
-    // share is its own thread's processor time in the press and in the frame that makes it the landscape, the frames between asking only
-    // whether it is done)
-    // The window's share is counted in the thread's own processor cycles
-    // where the system tells them (`timing::thread_cycles`), turned into
-    // time by the rate of the cycle counter against the clock over the
-    // press. `GetThreadTimes` (`par::meter::thread_time`) moves in whole
-    // ticks of 15.6 ms, so a press of a few milliseconds read as 62.5 ms
-    // against a whole press of 93.75 and failed under load (2026-11-21);
-    // it is the fallback where cycles are not told.
-    use brickloft_core::par::meter::thread_time;
-    use crate::timing::thread_cycles;
-    let precise = thread_cycles().1 != 0;
-    let now = || if precise { thread_cycles().0 } else { thread_time().unwrap_or(0) };
-    let (counter_from, clock_from) = (thread_cycles().1, std::time::Instant::now());
-    let mine = |work: &mut dyn FnMut() -> bool| {
-        let from = now();
-        let done = work();
-        (done, now() - from)
-    };
-    let (_, begun) = mine(&mut || state.begin_randomize(3, 60, true).is_ok());
-    let put = (0..12000).find_map(|_| match mine(&mut || state.poll_randomize()) {
-        (true, put) => Some(put),
-        _ => {
+    // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; what the
+    // press costs the window is the processor time of the press and of every frame that asks whether it is done, held to a frame below)
+    let press = |state: &mut State| {
+        use brickloft_core::par::meter::processor_time;
+        let (begun, mut took) = processor_time(|| state.begin_randomize(3, 60, true));
+        begun.expect("Randomize could not begin");
+        for _ in 0..12000 {
+            let (done, put) = processor_time(|| state.poll_randomize());
+            took += put;
+            if done {
+                return took;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
-            None
         }
-    });
-    let (made, units) = (state.randomize_done.take().unwrap().unwrap(), begun + put.expect("the Randomize was never composed"));
-    let in_time = |units: u64| if precise {
-        let per_cycle = clock_from.elapsed().as_nanos() as f64 / (thread_cycles().1 - counter_from).max(1) as f64;
-        std::time::Duration::from_nanos((units as f64 * per_cycle) as u64)
-    } else {
-        std::time::Duration::from_nanos(units)
+        panic!("the Randomize was never composed");
     };
-    let took = in_time(units);
+    let took = press(&mut state);
+    let made = state.randomize_done.take().unwrap().unwrap();
     // the lawn: sculpted, with raised ponds and cliffs, built here and now, and a fall in it
     assert!(made.fall.is_some_and(|tall| tall >= 6) && made.ponds >= 2 && state.spec.pulls.len() == made.touches && state.spec.grass.raised && state.spec.grass.cliffs >= 2);
     assert!(state.built.bricks.len() != flat && state.built.shades.contains(&brickloft_core::grass::FOAM));
@@ -481,31 +463,53 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     // built and its plants found on a thread of its own, and the window's
     // thread only puts them in place. That a press builds no plant is held
     // above, by what it leaves (every plant owed, none with a brick), which
-    // no load can change. The window's share is its own cycles (see above),
-    // which load does not lengthen: the press on the clock against its
-    // plants on the clock failed under the load of the other tests
-    // (2026-11-18, -19, -21: 7.85 s against 447 ms).
-    // A second press on a lawn of its own, and the window's share is the
-    // less of the two, held to one frame at 60 a second: what the user
-    // asked of Randomize is that it not freeze the window. Run alone the
-    // share is 0.2 to 0.4 ms; once in the full suite it read 39 ms, where
-    // the other tests of this program contend for its allocator and the
-    // cycles spent waiting count as the thread's own (2026-11-22). The
-    // less of two presses is the press's cost and not a neighbour's. It
-    // was held to half a press made here and now, counted in the 15.6 ms
-    // ticks of `par::meter`, which read as little as one tick.
-    let mut here = a_lawn();
-    let (_, begun) = mine(&mut || here.begin_randomize(3, 60, true).is_ok());
-    let again = (0..12000).find_map(|_| match mine(&mut || here.poll_randomize()) {
-        (true, put) => Some(put),
-        _ => {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            None
-        }
-    });
-    let took = took.min(in_time(begun + again.expect("the second Randomize was never composed")));
+    // no load can change.
+    //
+    // What it costs the window is held to one frame at 60 a second, the
+    // user's requirement that Randomize not freeze the window. It is
+    // measured as `par::meter` measures a build: the processor time of the
+    // window's thread and of every thread it shares work out to and waits
+    // for, counted in the time-stamp counter's units on Windows. Run alone
+    // the press is 0.2 to 0.4 ms, all of it on the window's thread. The
+    // measure leaves out two things a busy machine changes. One is the
+    // wait for a core, which the clock counts: the press on the clock
+    // against its plants on the clock failed under the other tests' load
+    // (2026-11-18 to -21). The other is which thread does work shared out:
+    // the window's thread counted alone (its own cycles, as this test was
+    // until 2026-11-22) does all of it when the threads it shares with are
+    // kept waiting, and a sixteenth when they are not. Counted in the
+    // 15.6 ms ticks of `GetThreadTimes`, a press of a few milliseconds
+    // read as 62.5 ms. A bound against a press made here and now (half of
+    // one, before) is no stricter than a frame: that press is a whole
+    // build of the lawn, 100 ms.
+    //
+    // In the full suite a press read 18 to 87 ms, nearly all of it in the
+    // frame that put the landscape in place: that frame asked the store of
+    // kept lawns how far the lawn reached, and the editor's other tests,
+    // building lawns beside it, had pushed the lawn out of the store, so
+    // the window laid it out again, sharing it out over every core
+    // (meter52). The reach is now asked where the lawn is built
+    // (`build::reach_of`), and the second check below makes the store
+    // miss every time: four other lawns built between the composing and
+    // the putting in place push the composed lawn out of it.
     let frame = std::time::Duration::from_micros(16_667);
-    assert!(took < frame, "the press held the window for {took:?} of its thread, more than a frame ({frame:?})");
+    assert!(took < frame, "the press took {took:?} of the processor, more than a frame ({frame:?})");
+    {
+        use brickloft_core::par::meter::processor_time;
+        let mut here = a_lawn();
+        here.record();
+        let composed = super::super::randomize::compose(here.spec.clone(), here.full_spec(), (here.paint.clone(), here.place), 3, 60, here.most_cells, here.most_plant_bricks.0, true).unwrap();
+        for seed in 1..=4 {
+            let mut other = a_lawn();
+            other.spec.grass.seed = 1000 + seed;
+            other.refresh(|| 0.0);
+        }
+        let (made, put) = processor_time(|| here.finish_randomize(3, composed));
+        // (printed, to be read with --nocapture)
+        eprintln!("Randomize's press took {took:?} of the processor, and its landscape put in place with nothing kept of its lawn {put:?}");
+        assert!(made.is_ok() && here.reach.is_some(), "the composed landscape was not put in place");
+        assert!(put < frame, "with nothing of its lawn kept, the landscape took {put:?} of the processor to put in place, more than a frame ({frame:?})");
+    }
     // (a troop of fungi is a few dozen bricks, any other plant more)
     let fungus = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Fungi;
     assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else { 50 } && o.bounds.is_some()));
