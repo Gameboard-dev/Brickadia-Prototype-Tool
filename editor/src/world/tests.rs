@@ -4,7 +4,7 @@
 //! temporary folder, never the game's.
 
 use super::*;
-use crate::brz::{prefab, seen};
+use crate::brz::{prefab, prefab_within, seen};
 use crate::paint::Paint;
 use brdb::{BrFsReader, BrReader, Brdb, Brz, IntoReader};
 use brickloft_core::shapes::{all_masks, CellBrick, Special};
@@ -130,6 +130,156 @@ fn a_large_build_is_saved_as_a_world_brick_for_brick_as_its_prefab() {
     // and the editor reads its forms back from it, as from a prefab
     assert_eq!(crate::store::forms_in(&bundle.description).unwrap().len(), forms.len());
     drop(file);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Every brick of a file where it stands, by the place and turn of the
+/// grid it is on: the world's grid, and a grid at the world's origin
+/// unturned, are one; a brick on a grid other than the world's is put
+/// back where `World::add_brick_grid` had it (half a chunk on). Also the
+/// most bricks in a chunk of any grid, from the bricks themselves.
+fn bricks_by_place<T: BrFsReader>(file: &BrReader<T>) -> (std::collections::BTreeMap<String, Vec<Seen>>, usize, usize) {
+    let data = file.read_global_data().expect("its bricks");
+    let mut out: std::collections::BTreeMap<String, Vec<Seen>> = std::collections::BTreeMap::new();
+    let (mut most, mut grids) = (0, 1);
+    let mut grid = |id: usize, key: String, shift: i32| {
+        let all = out.entry(key).or_default();
+        for chunk in file.brick_chunk_index(id).unwrap_or_default() {
+            let soa = file.brick_chunk_soa(id, chunk.index).unwrap();
+            // (the length of each array the game reads, against the bricks the chunk's index says it holds)
+            assert_eq!(soa.brick_type_indices.len(), chunk.num_bricks as usize);
+            assert_eq!(soa.relative_positions.len(), chunk.num_bricks as usize);
+            most = most.max(soa.brick_type_indices.len()).max(soa.owner_indices.len()).max(soa.colors_and_alphas.len());
+            all.extend(soa.iter_bricks(chunk.index, data.clone()).map(|b| {
+                let mut s = seen(&b.unwrap());
+                s.7 = s.7.map(|v| v + shift);
+                s
+            }));
+        }
+    };
+    let origin = format!("at {:?} turned {:?}", [0.0f32; 3], [0.0f32, 0.0, 0.0, 1.0]);
+    grid(1, origin, 0);
+    for chunk in file.entity_chunk_index().unwrap_or_default() {
+        for entity in file.entity_chunk(chunk).unwrap() {
+            let (l, r) = (entity.location, entity.rotation);
+            assert!(entity.frozen);
+            grid(entity.id.expect("a grid's id"), format!("at {:?} turned {:?}", [l.x, l.y, l.z], [r.x, r.y, r.z, r.w]), brdb::CHUNK_HALF);
+            grids += 1;
+        }
+    }
+    for all in out.values_mut() {
+        all.sort();
+    }
+    (out, most, grids)
+}
+
+/// The same bricks in the same places, said by the first that differs.
+fn same_bricks(got: &std::collections::BTreeMap<String, Vec<Seen>>, meant: &std::collections::BTreeMap<String, Vec<Seen>>) {
+    assert_eq!(got.keys().collect::<Vec<_>>(), meant.keys().collect::<Vec<_>>());
+    for ((grid, got), meant) in got.iter().zip(meant.values()) {
+        assert_eq!(got.len(), meant.len(), "{grid}");
+        if let Some(k) = (0..got.len()).find(|&k| got[k] != meant[k]) {
+            panic!("{grid}: brick {k} is {:?}, meant {:?}", got[k], meant[k]);
+        }
+    }
+}
+
+/// The bricks of a world in memory, as [`bricks_by_place`] reads a file.
+fn bricks_in(world: &brdb::World) -> std::collections::BTreeMap<String, Vec<Seen>> {
+    let mut out: std::collections::BTreeMap<String, Vec<Seen>> = std::collections::BTreeMap::new();
+    let origin = format!("at {:?} turned {:?}", [0.0f32; 3], [0.0f32, 0.0, 0.0, 1.0]);
+    out.entry(origin).or_default().extend(world.bricks.iter().map(seen));
+    for (entity, bricks) in &world.grids {
+        let (l, r) = (entity.location, entity.rotation);
+        // (`add_brick_grid` has taken half a chunk off each)
+        let key = format!("at {:?} turned {:?}", [l.x, l.y, l.z], [r.x, r.y, r.z, r.w]);
+        out.entry(key).or_default().extend(bricks.iter().map(|b| {
+            let mut s = seen(b);
+            s.7 = s.7.map(|v| v + brdb::CHUNK_HALF);
+            s
+        }));
+    }
+    for all in out.values_mut() {
+        all.sort();
+    }
+    out
+}
+
+/// A block of one-cell bricks `side` cells each way, from the origin up,
+/// so close together that it all lies in one chunk of the game's: shapes
+/// and colours of every kind among them, as in [`large_build`].
+fn dense_block(side: i32) -> Vec<Painted> {
+    let masks = all_masks();
+    let mut bricks = Vec::with_capacity((side * side * side) as usize);
+    for x in 0..side {
+        for y in 0..side {
+            for z in 0..side {
+                let n = bricks.len();
+                let mask = if n % 3 == 0 { brickloft_core::shapes::CUBE } else { masks[n % masks.len()] };
+                let colour = match n % 5 {
+                    0 => None,
+                    4 => Some([(x % 256) as u8, 90, (z % 256) as u8, 120]),
+                    _ => Some([(x % 256) as u8, (y % 256) as u8, (z % 256) as u8, 255]),
+                };
+                bricks.push((CellBrick { special: Special::NONE, mask, min: [x, y, z], ext: [1, 1, 1] }, colour, 0, [0, 0, 0]));
+            }
+        }
+    }
+    bricks
+}
+
+#[test]
+fn bricks_over_a_chunks_limit_go_on_grids_of_their_own_each_where_it_was() {
+    let (bricks, forms) = large_build(30);
+    // the ball, whose chunks of the world's grid hold tens of thousands each, at a limit of 500; and the arches
+    // alone, whose grid at an angle holds a few dozen, at a limit of a third of them
+    let arches: Vec<Painted> = bricks.iter().filter(|b| b.2 > 0).copied().collect();
+    let on_arches = prefab_within(&arches, &forms, usize::MAX).unwrap().grids[0].1.len();
+    assert!(on_arches > 30, "{on_arches}");
+    let folder = scratch("split");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (bricks, most) in [(&bricks, 500), (&arches, on_arches / 3)] {
+        let whole = prefab_within(bricks, &forms, usize::MAX).unwrap();
+        let split = prefab_within(bricks, &forms, most).unwrap();
+        assert!(split.grids.len() >= whole.grids.len() + 2, "{} grids", split.grids.len());
+        // the bricks of the world in memory are those of the whole one, each where it was, each grid frozen
+        let meant = bricks_in(&whole);
+        same_bricks(&bricks_in(&split), &meant);
+        // and so are those written, as a prefab and as a world, with no chunk over the limit
+        let prefab_bytes = split.to_brz_vec().unwrap();
+        let (from_prefab, most_in_prefab, grids) = bricks_by_place(&Brz::read_slice(&prefab_bytes).unwrap().into_reader());
+        assert!(most_in_prefab <= most && grids == split.grids.len() + 1, "{most_in_prefab} in a chunk, {grids} grids");
+        same_bricks(&from_prefab, &meant);
+        let path = folder.join(format!("Split {most}.brdb"));
+        Brdb::create(&path).unwrap().save("test", &split).unwrap();
+        let (from_world, most_in_world, _) = bricks_by_place(&Brdb::open(&path).unwrap().into_reader());
+        assert!(most_in_world <= most, "{most_in_world} in a chunk");
+        same_bricks(&from_world, &meant);
+        // the prefab is placed by the world's grid as built, not the part left on it
+        let bounds = |w: &brdb::World| w.meta.prefab.as_ref().map(|p| format!("{p:?}"));
+        assert_eq!(bounds(&split), bounds(&whole));
+    }
+    // a build under the limit is written as it was
+    let few = prefab_within(&bricks[..500], &forms[..1], 500).unwrap();
+    assert!(few.grids.is_empty() && few.bricks.len() == 500);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_world_of_over_a_million_bricks_in_one_chunk_is_saved_with_no_chunk_over_the_games_limit() {
+    // 104 cells each way: 1,124,864 bricks in 208 units each way, a tenth of a chunk
+    let bricks = dense_block(104);
+    let forms = vec![(Spec::default(), Paint::default(), [0; 3])];
+    assert!(bricks.len() > crate::brz::MOST_IN_A_CHUNK, "{}", bricks.len());
+    let folder = scratch("dense");
+    let began = std::time::Instant::now();
+    let saved = save(&bricks, &forms, &folder, "Dense", false).unwrap();
+    println!("{} bricks saved as a world of {} bytes in {:?}", saved.bricks, saved.bytes, began.elapsed());
+    let (got, most, grids) = bricks_by_place(&Brdb::open(&saved.path).unwrap().into_reader());
+    // two grids: the world's, and one at its origin, of about half each
+    assert_eq!(grids, 2);
+    assert!(most <= crate::brz::MOST_IN_A_CHUNK && most < bricks.len() * 6 / 10, "{most} in a chunk");
+    same_bricks(&got, &bricks_in(&prefab_within(&bricks, &forms, usize::MAX).unwrap()));
     let _ = std::fs::remove_dir_all(&folder);
 }
 

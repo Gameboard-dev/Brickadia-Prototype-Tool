@@ -148,6 +148,10 @@ What the tests hold the code to:
   solid, and the discrepancy the fitter reports is the real disagreement.
 - **Editor:** dragging, undo, grids, picking, copy and paste, tested through
   the same functions the mouse and keys call, with no window.
+- **Prefabs and worlds:** written and read back with the `brdb` crate,
+  every brick the same and in the same place; no chunk of any grid over
+  the most the game reads (`brz::MOST_IN_A_CHUNK`), tried at a small
+  limit and at the game's own with over a million bricks in one chunk.
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
@@ -323,7 +327,7 @@ editor/src/
   panel.rs        the settings panel and its shared helpers; panel/ a file per form's controls
   help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
-  brz.rs          the prefab file, and the clipboard
+  brz.rs          the prefab file, and the clipboard; a chunk of more bricks than the game reads (MOST_IN_A_CHUNK, 1,000,000) has the rest put on grids of their own
   world.rs        Save as World: the prefab's bricks as a world (.brdb) in the game's worlds folder
   mesh.rs         a triangle mesh for each brick shape
   material.rs     the bricks' shader, with edge lines
