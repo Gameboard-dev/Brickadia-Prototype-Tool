@@ -1,32 +1,42 @@
-//! The bricks of the form being edited, as the graphics card is given
-//! them: for each brick its corner, its size and its colour, and nothing
-//! worked out for it here.
+//! The solid bricks as the OpenGL renderer gives them to the graphics
+//! card: for each brick its corner, its size, its colour and its form, and
+//! nothing worked out for it here.
 //!
 //! The view drew every brick through three-d's `InstancedMesh`, one mesh
-//! for each brick shape, and the other forms' bricks are drawn so still.
-//! That mesh is made for instances placed any way at all: each has a whole
-//! matrix, and when the instances are set it copies them, turns each
-//! instance's box by its matrix to find the box round them all, splits
-//! every matrix into three attributes and converts every colour with a
-//! power function. Measured on a lawn of 28,000 bricks that was 11 to 17
-//! ms each time the lawn changed, which was every touch of the brush; and
-//! each mesh is drawn as an object of its own, which sets every light's
-//! uniforms again, about 45 microseconds a mesh a frame (144 meshes took
-//! 6.4 to 7.8 ms a frame to draw where 13 took 1.2).
+//! for each brick shape. That mesh is made for instances placed any way at
+//! all: each has a whole matrix, and when the instances are set it copies
+//! them, turns each instance's box by its matrix to find the box round them
+//! all, splits every matrix into three attributes and converts every
+//! colour with a power function. Measured on a lawn of 28,000 bricks that
+//! was 11 to 17 ms each time the lawn changed, which was every touch of the
+//! brush; and each mesh is drawn as an object of its own, which sets every
+//! light's uniforms again, about 45 microseconds a mesh a frame (144 meshes
+//! took 6.4 to 7.8 ms a frame to draw where 13 took 1.2).
 //!
 //! A brick is a box on the lattice: a corner, a size and a colour, ten
 //! numbers, which the vertex shader (shaders/brick.vert) makes a place of
-//! with one multiply and one add. So this is one object for all the
-//! shapes: the lights are set once, and each shape is drawn with one call
-//! for each tile of ground the form is divided into (see `tiles`), usually
-//! one. Measured on the same lawn: 1.0 to 1.5 ms to give the card every
-//! brick again, after 0.8 to find that they had changed, and a frame is
-//! drawn in 0.9 ms of the processor's time (see docs/performance.md).
+//! with one multiply and one add, then moves to where its form stands.
+//! Measured on the same lawn: 1.0 to 1.5 ms to give the card every brick
+//! again, after 0.8 to find that they had changed, and a frame is drawn in
+//! 0.9 ms of the processor's time (see docs/performance.md).
 //!
-//! Only the form being edited, since its grid's turn is one matrix for the
-//! whole set. The other forms may each stand on a grid at an angle of its
-//! own, which is a matrix an instance, and they are given to the card
-//! only when one of them changes.
+//! One [`Bricks`] holds the form being edited, another every other form
+//! (`render::gl`). In each, every brick of a shape is in one buffer,
+//! whatever its tile and its form, each tile a range of it, and each brick
+//! carries its form's number, by which brick.vert reads where the form
+//! stands from a table of forms (a texture: [`Bricks::prepare`]). A set a
+//! form, each tile of it drawn a call a shape through three-d, made a
+//! planted landscape 2,000 by 400 (740 plants, 4.7 million bricks) 7,165
+//! calls a frame still and 9,850 flying, at 165 to 320 ms a frame, its
+//! plants still not all given the card 18 s after they were built
+//! (docs/performance.md, "OpenGL's draw calls"). Two things made a call
+//! dear: three-d sets every attribute of the program again for each call,
+//! switching the program off and on round each, and each set is an object
+//! of its own, its program and lights set up again. Here each shape has a
+//! vertex array made once, the attributes at fixed places in every pass's
+//! program, and a draw is the shape's tiles in the view joined into runs of
+//! its buffer, a call a run: 103 calls still and 245 flying on that
+//! landscape, 18 to 19 ms a frame.
 //!
 //! Each shape is drawn by index, each corner once, and each brick carries
 //! which of its faces can be seen (see `faces`): the vertex shader leaves
@@ -691,7 +701,10 @@ impl Bricks {
             let width = FORMS_A_ROW * FORM_TEXELS;
             let mut table = vec![[0.0f32; 4]; width * rows];
             for (form, place) in self.places.iter().enumerate() {
-                let at = form / FORMS_A_ROW * width + form % FORMS_A_ROW * FORM_TEXELS;
+                // (row by row from the last: three-d's `Texture2D::fill` turns the rows over, as for a picture, before the card has them,
+                // and brick.vert reads row form / 128 as the card has it; laid from the first, every form past the first 128 was drawn
+                // where another stands)
+                let at = (rows - 1 - form / FORMS_A_ROW) * width + form % FORMS_A_ROW * FORM_TEXELS;
                 for (column, texel) in [place.x, place.y, place.z, place.w].into_iter().zip(&mut table[at..at + 4]) {
                     *texel = column.into();
                 }
