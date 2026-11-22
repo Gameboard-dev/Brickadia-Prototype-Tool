@@ -158,6 +158,8 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         // (the user, 2026-11-22: a grass intensity one can see, among Randomize's options: each press sets Grass coverage about it, see `land::cover`)
         slider(ui, &mut g.cover, &T.cover);
         slider(ui, &mut g.pond, &T.pond);
+        // (the user, 2026-11-22: hills up to twice as large, each different, the larger with cliffs; see `brickloft_core::grass::land::compose`)
+        slider(ui, &mut g.hills, &T.hills);
     });
     let (mut pressed, mut clear) = (false, false);
     // (the user, 2026-11-21: a button to take away the plants Randomize set, greyed where there are none)

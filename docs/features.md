@@ -1580,7 +1580,10 @@ brush:
   and **Fungi** set how thickly each group grows; a lawn saved with one
   Foliage density gives it to all four. **Grass** sets **Grass coverage**
   at each press to about itself, up to ten either way (0 and 100
-  exactly). These, with **Pond size**, are under **Randomization
+  exactly). **Hill size** (50% to 200%) sets how large its hills are,
+  height, width and length together, each hill different about it; over
+  100% some are tables with cliffs and the waterfall's table is higher.
+  These, with **Pond size**, are under **Randomization
   Settings** in the panel, since they change nothing until the next
   press. Randomize digs its rivers and ponds as deep as **River depth**
   and **Pond depth** say, and leaves those sliders as they are. Up to 80 plants and about
@@ -1624,9 +1627,13 @@ brush:
   way it faces. The densities and climate, which landscape was made last and the
   way it faces are saved with the lawn, and a lawn opened again goes on
   from them.
-- **River width** and **Pond size**, 50% to 300%, make the rivers and
+- **River width** (50% to 690%) and **Pond size** (50% to 1200%) make the rivers and
   streams wider and the ponds larger, 100% being the sizes they always
-  had. A river is 150% wide at the least, a stream
+  had on the lawn a landscape starts at; on a larger landscape the base
+  grows with it, as many times as it is larger across, and each press of
+  Randomize draws its river and ponds two thirds to half again as wide
+  about them. The edge's wobble and the river's winding grow with the
+  landscape's size too. A river is 150% wide at the least, a stream
   of water five microbricks (a stud) across, so that its bed is whole
   plates: a narrower width asked for is set to 150%, and a line under the
   slider says what was asked and why. River width widens the streams that run from raised ponds at once,
@@ -1768,7 +1775,10 @@ user merged them into this one.)
 - **Floating island.** **Separation** pulls the underside's hanging
   points apart, each narrower with shallower rock between them, so that
   each reads on its own at a high Protrusion; **Points** is how many
-  there are, 1 to 12 (0 lets the seed choose one to three).
+  there are, 1 to 12 (0 lets the seed choose one to three). **Fall
+  length** is how far a waterfall off the island's edge falls past its
+  lowest rock before it is spray, 4 to 125 microbricks (25 to begin
+  with).
 - **Tufts.** A tuft stands only on a level plate of grass, never on a
   ramp, sand or rock. **Blade length** and **Blades can be walked
   through** are shown only while Grass coverage is over 0.

@@ -49,9 +49,12 @@ pub fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3
     // (a lawn's ground and water are its own settings'; a hedge or reeds have none)
     let lay = if grass {
         let lawn = spec.grass.clamped();
+        // (how far across its dots reach, for an edge that wobbles more on a larger landscape: the user, 2026-11-22, Curviness stronger on bigger landscapes)
+        let span = spec.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let span = (span.1 - span.0).max(DVec3::ZERO);
         // (the smooth curve the dots pull towards, which Curviness rounds a landscape's outline to, see `rounded`; its straight outline is `path`)
         let curve: Vec<DVec3> = if spec.protrude && spec.closed && spec.points.len() > 2 && lawn.curvy > 0 { rounded(&spec.points.iter().map(|p| level(*p) - foot).collect::<Vec<_>>()) } else { Vec::new() };
-        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| [lawn.protrude as f64 / 100.0, lawn.separation as f64 / 100.0, lawn.tips as f64]), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE, depth: Some(lawn.depth as f64) }
+        Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, water: (lawn.water > 0).then(|| -(lawn.water as f64)), reeds: lawn.reeds as f64 / 10.0, levels: if lawn.raised { 2 } else { 1 }, cliffs: lawn.cliffs as u8, edge: lawn.edge.then(|| lawn.slope as f64 / 100.0), mounds: grass_touches(spec, foot), rough: lawn.rough as f64 / 100.0, stream: crate::grass::stream_wide(&lawn), island: lawn.island.then(|| [lawn.protrude as f64 / 100.0, lawn.separation as f64 / 100.0, lawn.tips as f64]), curve, curvy: if spec.protrude { (lawn.curvy as f64 / 30.0).min(1.0) } else { 0.0 }, wobble: ((lawn.curvy as f64 - 30.0) / 70.0).max(0.0) * crate::grass::WOBBLE * crate::grass::grown_by(span.x * span.y), depth: Some(lawn.depth as f64) }
     } else {
         Lay { run: path.iter().map(|p| *p - foot).collect(), closed, sharp: spec.protrude && spec.points.len() >= 2, ..Lay::default() }
     };
@@ -65,11 +68,16 @@ pub fn tree_lay(spec: &Spec, foot: DVec3) -> Result<(crate::tree::Lay, Vec<DVec3
 pub const FLATTENS: f64 = 16.0;
 /// See [`FLATTENS`].
 pub const SHARP: f64 = 32.0;
+/// What an added point says of a stroke of the Foliage Brush's Grass, in
+/// the same place: tufts as thick as its amount says over its range, and no
+/// change to the ground (see [`crate::tree::Sculpt::tufts`]). Over
+/// [`FLATTENS`] and [`SHARP`] together, so no touch before it reads as one.
+pub const TUFTS: f64 = 64.0;
 
 /// The touches on a patch of grass's ground, as its added points have them.
 pub(super) fn grass_touches(spec: &Spec, foot: DVec3) -> Vec<crate::tree::Sculpt> {
     // (anything from 32 up is sharp, and of what is left anything but 0 flattens, as anything but 0 always did)
-    spec.pulls.iter().map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y % SHARP != 0.0, sharp: by.y >= SHARP, amount: by.z }).collect()
+    spec.pulls.iter().map(|(at, by)| crate::tree::Sculpt { at: *at - foot, range: if by.x > 0.0 { by.x } else { spec.pull_reach }, flatten: by.y < TUFTS && by.y % SHARP != 0.0, sharp: by.y < TUFTS && by.y >= SHARP, amount: by.z, tufts: by.y >= TUFTS }).collect()
 }
 
 /// The plant a spec describes, as the solid its bricks were fitted to:

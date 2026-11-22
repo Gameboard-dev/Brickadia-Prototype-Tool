@@ -84,6 +84,9 @@ pub(super) struct Rule<'a> {
     pub(super) stems: &'a HashMap<[i32; 2], Vec<(i32, i32)>>,
     /// how much of the level grass has tufts of blades, 0 to 1 ([`Grass::coverage`])
     pub(super) coverage: f64,
+    /// the strokes of the Foliage Brush's Grass, in the order made (see
+    /// [`crate::tree::Sculpt::tufts`]): each sets the coverage within its range
+    pub(super) painted: &'a [crate::tree::Sculpt],
 }
 
 /// One tuft of blades, or the reed that stands in its place.
@@ -116,7 +119,26 @@ impl Rule<'_> {
     /// says, each the usual tuft, so that a player close by sees blades as
     /// on a lawn of them, and where none stands the plates' studs show.
     pub(super) fn tufted(&self, tuft: &Tuft) -> bool {
-        hash(tuft.a, tuft.b, 97, self.seed) < self.coverage
+        hash(tuft.a, tuft.b, 97, self.seed) < self.coverage_at(tuft.cell)
+    }
+
+    /// How much of the grass has tufts at cell `cell`: the Grass coverage,
+    /// and over it each stroke of the Foliage Brush's Grass that reaches
+    /// the cell, in turn, its own coverage out to four fifths of its range
+    /// and easing back to what was there over the last fifth, so that a
+    /// patch painted lush or bare has a soft edge (the user, 2026-11-22:
+    /// "so there can be lush and bare patches").
+    pub(super) fn coverage_at(&self, cell: [i32; 2]) -> f64 {
+        let p = DVec2::new(cell[0] as f64 + 0.5, cell[1] as f64 + 0.5);
+        self.painted.iter().fold(self.coverage, |was, stroke| {
+            let range = stroke.range.max(1.0);
+            let d = stroke.at.truncate().distance(p);
+            if d >= range {
+                return was;
+            }
+            let share = ((range - d) / (0.2 * range)).min(1.0);
+            was + ((stroke.amount / 100.0).clamp(0.0, 1.0) - was) * share
+        })
     }
 
     /// The tufts whose feet are in the cells from `lo` to before `hi`, in

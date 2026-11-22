@@ -9,7 +9,7 @@ use super::*;
 /// its rivers and ponds `river` and `pond` deep.
 fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Spec {
     let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.depth, g.coverage) = (DEPTH.1, style)));
-    with(Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }, |g| (g.river_depth, g.pond_depth) = (river, pond)).snapped()
+    with(Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }, |g| (g.river_depth, g.pond_depth, g.landscape) = (river, pond, seed)).snapped()
 }
 
 /// How deep the water stands in each cell of it that stands level (not a

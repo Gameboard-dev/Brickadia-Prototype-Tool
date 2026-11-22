@@ -54,9 +54,13 @@ pub fn stream_wide(grass: &Grass) -> f64 {
 /// 100% (`land::RIVER_REACH`), and its water a cell or two wider than the
 /// bed: 7 cells for each 100% and a cell or two, 10 at 150% (seeds 1 to 6
 /// of a lawn 180 by 120). A pond is rounder and wider than that, and a
-/// stream from a raised pond narrower.
-pub(super) fn narrow_water(grass: &Grass) -> f64 {
-    7.0 * grass.river.max(RIVER.0) as f64 / 100.0 + 4.0
+/// stream from a raised pond narrower. Since 2026-11-22 the river is laid
+/// as wide as its landscape's size and the press's seed say
+/// (`land::drawn`): the seed is the landscape's ([`Grass::landscape`]), and
+/// `cells` how many the landscape covers.
+pub(super) fn narrow_water(grass: &Grass, cells: f64) -> f64 {
+    let river = if grass.landscape == 0 { grass.river.max(RIVER.0) as f64 / 100.0 * crate::grass::grown_by(cells) } else { super::land::drawn(grass, grass.landscape, cells).0 };
+    7.0 * river + 4.0
 }
 
 /// How much a stream's water drops from one place to the next before the
@@ -501,9 +505,10 @@ pub(super) fn rimmed(made: &mut Ground) -> Vec<Spilled> {
 /// stream's was one or two (the user, 2026-11-22: "the water depth
 /// (compared to player size) is always really shallow"). 40 is the most
 /// water may stand under the lawn ([`MOST_WATER`]), and half again a
-/// player's height. Randomize digs its water as deep as these say (the
+/// player's height; 80 since 2026-11-22 (the user: water depth up to twice
+/// as deep), three players, which Max depth must have room for. Randomize digs its water as deep as these say (the
 /// user, 2026-11-22: it picked its own until then, and set the sliders).
-pub const WATER_DEPTH: (i32, i32, i32) = (10, 16, 40);
+pub const WATER_DEPTH: (i32, i32, i32) = (10, 16, 80);
 
 /// Puts back the beds a ground's last build set (`list`, see
 /// [`deepened`]), before the next is made from it; and says what each was

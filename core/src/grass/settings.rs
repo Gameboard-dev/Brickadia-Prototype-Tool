@@ -171,15 +171,15 @@ settings! {
         /// Randomize's river when it next makes one.
         river: whole(RIVER.0, RIVER.1) = RIVER.2, clamp river_kept => {
             label: "River width", unit: "%",
-            help: "How wide rivers and streams are: 150% is a stream of five cells of water. Streams from raised ponds change at once; Randomize's river on the next press. 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
-            mcp: "how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. It is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
+            help: "How wide rivers and streams are, as a share of a base width that grows with the landscape's size past the lawn a landscape starts at: 150% there is a stream of five cells of water, and twice as wide on a landscape twice as large. Streams from raised ponds change at once; Randomize's river on the next press. 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
+            mcp: "how wide rivers and streams are, as a percentage of a base width that grows with the landscape's size past the 216 by 144 a landscape starts at (150 there is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. It is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
         }
         /// How large the ponds Randomize digs are, as a percentage of their
         /// base size ([`RIVER`]).
-        pond: whole(RIVER.0, RIVER.1) = RIVER.2 => {
+        pond: whole(POND.0, POND.1) = POND.2 => {
             label: "Pond size", unit: "%",
-            help: "How large the ponds Randomize digs are, as a share of a base size. Used on the next press.",
-            mcp: "how large the ponds randomize_lawn digs are, as a percentage of a base size",
+            help: "How large the ponds Randomize digs are, as a share of a base size that grows with the landscape's size past the lawn a landscape starts at. Used on the next press.",
+            mcp: "how large the ponds randomize_lawn digs are, as a percentage of a base size that grows with the landscape's size past the 216 by 144 a landscape starts at",
         }
         /// Whether the leaves, needles, petals and mushroom caps of every plant
         /// Randomize sets on it are written to be walked through in the game,
@@ -338,6 +338,16 @@ settings! {
             label: "Fall length",
             help: "How far a waterfall off the floating island's edge falls past the lowest of its rock before it turns to spray, in microbricks.",
             mcp: "how far a waterfall off a floating island's edge falls past the island's lowest rock before it is spray, in cells",
+        }
+        /// Randomize: how large its hills are, 50 to 200 percent: their
+        /// height, width and length together, each hill drawn about it, and
+        /// the larger ones with sharp edges, tables and cliffs. The user,
+        /// 2026-11-22: "hill size (height, width, length, with geographical
+        /// variation: bigger hills with real cliffs)" up to twice as large.
+        hills: whole(50, 200) = 100 => {
+            label: "Hill size", unit: "%",
+            help: "How large the hills Randomize raises are: their height, width and length together, each hill different about it. Over 100% some are tables with cliffs, and the waterfall's table is higher. Used on the next press.",
+            mcp: "how large the hills randomize_lawn raises are, as a percentage: height, width and length together, each varying about it; over 100 some are tables with cliffs and the fall's table is higher",
         }
     }
 }

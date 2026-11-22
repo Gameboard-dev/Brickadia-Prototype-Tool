@@ -63,10 +63,13 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
     }
     let water = flat.grass.water.max(1) as f64;
     // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
-    let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(crate::grass::LEAST_SLOPE, crate::grass::MOST_SLOPE) as f64 } else { 0.0 };
+    // (none on a floating island, whatever Sloped edge says: its edge is a lip of rock, and laid out for a bank that is not there, its river stopped short of the edge, and stood there and did not fall; the user, 2026-11-22: "the river just seems to stop at the edge and doesn't run off as a waterfall")
+    let bank = if flat.grass.edge && !flat.grass.island { 100.0 / flat.grass.slope.clamp(crate::grass::LEAST_SLOPE, crate::grass::MOST_SLOPE) as f64 } else { 0.0 };
     // (how much wider the river and larger the ponds are than they were before there were settings for them)
     // (Pond size is of a pond's area, so its reach goes by the square root: at 250% a pond reached two and a half times as far, and the fall's lower pond took the low side of a lawn 180 by 120 with no room left for the river or another pond)
-    let sizes = Sizes { river: flat.grass.clamped().river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
+    // (as many times wider again as the landscape is larger across than the lawn a landscape starts at, see `grown_by`; and each press about the sliders, by two thirds to half again, so that one press's river and ponds are seen to differ from another's: the user, 2026-11-22, "Randomize draws widths from a perceptible spread". Not the depths, which are the sliders' own.)
+    let (river, pond) = drawn(&flat.grass, seed, patch.cells);
+    let sizes = Sizes { river, pond, hills: flat.grass.hills as f64 / 100.0 };
     let mut best: Option<Landscape> = None;
     for tries in 0..TRIES {
         let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);
@@ -86,6 +89,24 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
     Ok(best.unwrap_or(none))
 }
 
+/// How much wider than its base Randomize lays the river out, and how much
+/// further its ponds reach, for `seed` on a landscape of `cells` cells (see
+/// [`Sizes`]): River width and the square root of Pond size as fractions,
+/// as many times again as the landscape is larger across than the lawn a
+/// landscape starts at (`crate::grass::grown_by`), and each press about
+/// them by two thirds to half again, both by the same, so that one press's river and ponds
+/// are seen to differ from another's (the user, 2026-11-22: "Randomize
+/// draws widths from a perceptible spread"; not the depths, which are the
+/// sliders' own). Drawn from the seed alone, so that the ground can tell a
+/// river from a pond by the width the river was laid at
+/// (`crate::grass::water::narrow_water`).
+pub fn drawn(grass: &crate::grass::Grass, seed: u64, cells: f64) -> (f64, f64) {
+    let grown = crate::grass::grown_by(cells);
+    // (one draw for both: a river drawn wider than its ponds were drawn small was as wide as they, and its water was taken for a pond's, see `narrow_water`)
+    let spread = Numbers::new(seed, 0x51DE5).between(0.67, 1.5);
+    (grass.clamped().river as f64 / 100.0 * grown * spread, (grass.pond as f64 / 100.0).sqrt() * grown * spread)
+}
+
 /// How much wider a landscape's river is and how much larger its ponds
 /// are than they were before the user asked for them wider and larger
 /// (2026-11-19), 1 for as they were: [`crate::grass::Grass::river`] as a fraction,
@@ -96,6 +117,8 @@ pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape,
 struct Sizes {
     river: f64,
     pond: f64,
+    /// Hill size as a fraction ([`crate::grass::Grass::hills`])
+    hills: f64,
 }
 
 /// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
@@ -137,11 +160,12 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     let (left, right) = patch.reach(across);
     // The fall: smaller on later tries, to fit where the first did not.
     let shrink = 1.0 - 0.07 * tries.saturating_sub(4) as f64;
-    let table = (0.2 * u).clamp(11.0, 40.0) * shrink;
+    // (Hill size makes the fall's table higher too, and wider by half as much, so that a large landscape's springs fall over real cliffs)
+    let table = (0.2 * u).clamp(11.0, 40.0) * shrink * (1.0 + 0.5 * (sizes.hills - 1.0));
     let lower = (0.17 * u).clamp(9.0, 30.0) * shrink * sizes.pond;
     let upper = (0.36 * table).clamp(5.5, 11.0);
     let band = (0.2 * table).max(2.0);
-    let mut tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
+    let mut tall = (0.7 * table).clamp(10.0, 30.0) * sizes.hills + 2.0 * tries.min(3) as f64;
     let tilt = (0.05 * u).clamp(3.0, 8.0);
     // (how far in from the outline the upper pond's hollow must be for the table round it to stand at its full height: see above)
     let clear = |tall: f64| upper + bank * (tall + tilt + crate::grass::KNEE);
@@ -174,7 +198,8 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     // (Water open to the edge drains, and stands instead at the highest point of its way out, the lip, which is the top of the soil there: a cell under the lawn's water at the least, since water stands only where the soil is under it. So the river's water is a cell under the lawn's, and the pool's would be too if the two were one water: the pool's edge, where the fall from the upper pond lands, was then dry, and its white water gone. The sill at its head, its soil's top at the lawn's water, keeps the pool apart and at its level, as a weir does; the river's water starts below it.)
     // (Level, and not hollows pushed down: pushed hollows overlap into a bed as deep as their sum, and the lip was a cell over the deepest bed, 9 cells under the lawn's water, where the pool drained to. A level bed three and a half cells under the water, and a sill at the edge a cell higher, keep the river's water two cells deep. How deep it is, is then River depth's, see `crate::grass::water::deepened`. Narrower than a pond, so that its water is a river's, see `crate::grass::water::narrow_water`.)
     let phase = rest.between(0.0, TAU);
-    let swing = (0.04 * u).min(6.0);
+    // (more on a larger landscape: six cells at the most on the lawn a landscape starts at, as many times more as it is larger across)
+    let swing = (0.04 * u).min(6.0 * crate::grass::grown_by(patch.cells));
     // (the head's sill where the pool's water ends, a little over half the pool's reach from its middle; the river a reach on from it, so that none of its bed reaches back past the sill)
     let head = foot - 0.75 * lower;
     let along_of = |along: f64| on(along, aside + swing * ((foot - along) * TAU / 40.0 + phase).sin() * ((foot - along) / 12.0).min(1.0));
@@ -222,18 +247,29 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     let side = if aside > (left + right) / 2.0 { -1.0 } else { 1.0 };
     let hills = 2 + (rest.next() * 2.0) as usize;
     for hill in 0..hills {
-        let range = rest.between(0.14, 0.22) * u;
+        // (Hill size, each hill about it by a third either way: the user, 2026-11-22, "with geographical variation")
+        let size = sizes.hills * rest.between(0.75, 1.3);
+        let range = rest.between(0.14, 0.22) * u * size;
         let at = on(low + (high - low) * rest.between(0.5, 0.9), (left + right) / 2.0 + side * (right - left) * (0.12 + 0.13 * hill as f64) + rest.between(-0.05, 0.05) * u);
+        // (a larger hill drawn out along a ridge, a second touch beside it; and over 100%, by chance more as it is larger, a table with a sharp edge, whose sides are cliffs)
+        let (long, way) = (rest.between(0.0, 0.5 * (size - 0.6).max(0.0)), DVec2::from_angle(rest.between(0.0, TAU)));
+        let sharp = rest.next() < 0.6 * (size - 1.0);
+        let amount = range * if sharp { rest.between(0.25, 0.4) } else { rest.between(0.3, 0.5) };
         if taken[..2].iter().all(|(p, r)| at.distance(*p) > r + 0.6 * range) && patch.covers(at) {
-            touches.push(Touch { at, range, amount: range * rest.between(0.3, 0.5), sharp: false, flatten: false });
+            touches.push(Touch { at, range, amount, sharp, flatten: false });
             taken.push((at, 0.6 * range));
+            let beside = at + way * long * range;
+            if long > 0.1 && patch.covers(beside) && taken[..2].iter().all(|(p, r)| beside.distance(*p) > r + 0.6 * range) {
+                touches.push(Touch { at: beside, range: 0.85 * range, amount: 0.9 * amount, sharp, flatten: false });
+                taken.push((beside, 0.5 * range));
+            }
         }
     }
     // the other ponds: by turns a tarn on a hill of its own and a mere in the low ground
     let wanted = ((patch.cells / 9000.0).round() as usize + 1).clamp(2, 6);
     for pond in 2..wanted {
         if pond % 2 == 0 {
-            let range = (0.16 * u).clamp(14.0, 34.0) * rest.between(0.85, 1.1);
+            let range = (0.16 * u).clamp(14.0, 34.0) * rest.between(0.85, 1.1) * sizes.hills;
             let Some(at) = place(&mut rest, &taken, range, low + 0.25 * (high - low), high) else { continue };
             let hollow = 0.42 * range * sizes.pond.min(1.6);
             // (the hill is 0.376 of its height lower at the hollow's rim than at its middle: the hollow is dug that much deeper, and as deep again as a pond need be)
@@ -252,7 +288,7 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     }
     // the mounds, of differing sizes, wherever there is most room left
     for _ in 0..((patch.cells / 6000.0).round() as usize).clamp(1, 7) {
-        let range = (rest.between(0.08, 0.16) * u).max(7.0);
+        let range = (rest.between(0.08, 0.16) * u).max(7.0) * sizes.hills * rest.between(0.75, 1.3);
         let Some(at) = place(&mut rest, &taken, range, low, high) else { continue };
         touches.push(Touch { at, range, amount: range * rest.between(0.28, 0.48), sharp: false, flatten: false });
         taken.push((at, 0.7 * range));

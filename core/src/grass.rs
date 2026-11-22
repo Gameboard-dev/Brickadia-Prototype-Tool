@@ -114,8 +114,10 @@ pub const MOST_SLOPE: i32 = 1000;
 /// so it changes no landscape from Randomize, and holds the growth of a new
 /// lawn at the usual one in two to 48 cells a side. 80 is as deep as a
 /// landscape 160 across can stand over its foot at one in one; 4, a cell
-/// under the usual water, a lawn with puddles and no ponds.
-pub const DEPTH: (i32, i32, i32) = (4, 80, 24);
+/// under the usual water, a lawn with puddles and no ponds. 160 since
+/// 2026-11-22, room for water 80 deep ([`water::WATER_DEPTH`]) and hills
+/// twice as high under the bank.
+pub const DEPTH: (i32, i32, i32) = (4, 160, 24);
 
 /// How curvy a new landscape's edge is ([`Grass::curvy`], 0 to 100). Up to
 /// 30 the corners round off, until at 30 the edge is the smooth curve the
@@ -147,14 +149,37 @@ pub const USUAL_ROUGH: i32 = 40;
 /// whose hollows overlap into one water twice as wide as before. Under 50
 /// a stream is a cell of water, and a pond on a small lawn is a puddle;
 /// over 300 the ponds of a lawn 180 by 120 run into one another and the
-/// fall's lower pond takes the low side of the lawn.
-pub const RIVER: (i32, i32, i32) = (50, 300, 150);
+/// fall's lower pond takes the low side of the lawn. The user, 2026-11-22:
+/// river widths up to 2.3 times that most, 690, and ponds 4 times, 1200
+/// ([`POND`]), with the base growing with the landscape's size
+/// ([`grown_by`]): such a river is for a landscape of many hundreds.
+pub const RIVER: (i32, i32, i32) = (50, 690, 150);
+
+/// The least and most of [`Grass::pond`], and what a lawn starts at: see
+/// [`RIVER`]. A share of a pond's area, so 1200 reaches twice as far as 300.
+pub const POND: (i32, i32, i32) = (50, 1200, 150);
+
+/// The size of a landscape, the square root of its area in cells, at which
+/// Randomize's widths are what River width and Pond size say: the lawn a
+/// new landscape starts at, 216 by 144 (`state::LAWN_START` in the editor).
+pub const SIZE_BASE: f64 = 176.0;
+
+/// How many times wider Randomize's river and ponds are, and its edge's
+/// wobble, on a landscape of `cells` cells than on the one a new landscape
+/// starts at: as many times as it is larger across, and never less (the
+/// user, 2026-11-22: "river and pond width as % of the landscape's size",
+/// and Curviness stronger on bigger landscapes). Never less, so that the
+/// least stream stays whole plates on a small lawn.
+pub fn grown_by(cells: f64) -> f64 {
+    (cells.max(0.0).sqrt() / SIZE_BASE).max(1.0)
+}
 
 /// The least and most of [`Grass::shore`], and what it starts at, in cells
 /// from the water: four was the beach every pond had before it was a
 /// setting, and twenty, four studs, is wider than a lawn's usual pond is
-/// across.
-pub const SHORE: (i32, i32, i32) = (0, 20, 5);
+/// across. Up to 45, 2.3 times that and whole studs, since 2026-11-22
+/// (the user: shores as wide as the widest rivers want).
+pub const SHORE: (i32, i32, i32) = (0, 45, 5);
 
 /// The least River width in a plated style (the user, 2026-11-20: "To make
 /// shores and beds have plates, the minimum river width may be
@@ -681,7 +706,7 @@ struct Made {
 
 /// Whether two touches are the very same: every number of them, bit for bit.
 fn same_touch(a: &Sculpt, b: &Sculpt) -> bool {
-    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp);
+    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts);
     bits(a) == bits(b)
 }
 
@@ -1317,7 +1342,8 @@ impl Ground {
         // moves the bank under the water a few cells in from it.
         let held_at = if most.is_finite() { floor - most.ceil() as i32 + SOIL_OVER.round() as i32 } else { i32::MIN };
         let least = if made.foot == i32::MIN { held_at } else { held_at.max(made.foot + 1) };
-        let deepened = deepened(&mut made, floor, [grass.river_depth, grass.pond_depth], narrow_water(grass), least);
+        let narrow = narrow_water(grass, made.flags.iter().filter(|f| **f & COVERED != 0).count() as f64);
+        let deepened = deepened(&mut made, floor, [grass.river_depth, grass.pond_depth], narrow, least);
         let mut beds_were: HashMap<u32, i32> = deepened_were.into_iter().collect();
         let mut beds_moved: Vec<usize> = deepened.iter().filter_map(|d| (beds_were.remove(&d.c).unwrap_or(d.top) != made.top[d.c as usize]).then_some(d.c as usize)).collect();
         beds_moved.extend(beds_were.into_iter().filter(|(c, top)| *top != made.top[*c as usize]).map(|(c, _)| c as usize));
@@ -1653,6 +1679,8 @@ impl Model {
         let seed = seed_of(&grass);
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
+        // (the Foliage Brush's strokes of grass, among the touches but moving no ground: see `tree::Sculpt::tufts`)
+        let painted: Vec<Sculpt> = lay.mounds.iter().filter(|touch| touch.tufts).copied().collect();
         let (gap, lean, downwind, coverage) = (TUFT_GAP, TUFT_LEAN, DVec3::new(wind.cos(), wind.sin(), 0.0), grass.coverage as f64 / 100.0);
         let site = Site::of(base, spread, lay, seed, &grass);
         if lawn.site.as_ref() != Some(&site) {
@@ -1661,7 +1689,7 @@ impl Model {
         }
         // (the rule but for its ground and reeds, which are not yet known: its numbers are)
         let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new(), grown: 0.0, dug: 0.0, plated: plated::Plated::default() };
-        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage }.bits();
+        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, painted: &painted }.bits();
         // The very lawn that was built last, as when a lawn built while
         // the mouse was down is built again on letting go, or its parts
         // are asked for to write the game's file: it is that lawn.
@@ -1680,7 +1708,7 @@ impl Model {
         // tufts' order, since each gives way to those before it. They are
         // few: on a lawn 600 cells by 480, asking every tuft was 2.7 ms,
         // and settling the reeds is the work of the reeds there are.
-        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage };
+        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, painted: &painted };
         let candidates = match lawn.tufts.take().filter(|(was, _)| *was == sown) {
             Some((_, mut were)) => {
                 // (the cells worked out again and those within reach of them, whose water may have come or gone: see `Ground::by_water`)
@@ -1704,7 +1732,7 @@ impl Model {
         if let Some(made) = ground.made.as_mut() {
             made.reeded = marked;
         }
-        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, coverage };
+        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, coverage, painted: &painted };
         // the tiles: those of the world's own grid of them that the lawn reaches
         let (lo, hi) = ground.cells();
         let (first, last) = ([lo[0].div_euclid(TILE), lo[1].div_euclid(TILE)], [(hi[0] - 1).div_euclid(TILE), (hi[1] - 1).div_euclid(TILE)]);

@@ -58,7 +58,7 @@ use std::f64::consts::TAU;
 mod layout;
 mod thinning;
 mod variety;
-pub use layout::{compose, cover, fall_of};
+pub use layout::{compose, cover, drawn, fall_of};
 use thinning::{keeping, thinning};
 pub use variety::*;
 

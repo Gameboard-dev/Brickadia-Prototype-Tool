@@ -77,3 +77,28 @@ fn points_say_how_many_hang_and_separation_pulls_them_apart() {
     }
     assert!(apart > 1.5 * together, "pulled apart, the closest two are {apart:.0} apart in all; where the seed puts them, {together:.0}");
 }
+
+/// The user, 2026-11-22: "For floating islands, the river just seems to
+/// stop at the edge and doesn't run off as a waterfall". A floating
+/// island from Randomize, four seeds, its water liquid and frozen (the
+/// Winter climate freezes it): its river reaches the edge and falls off
+/// it outside the outline, down past the island's lowest rock by Fall
+/// length.
+#[test]
+fn a_floating_islands_river_falls_off_its_edge_past_its_rock() {
+    for seed in 1..=4u64 {
+        for frozen in [false, true] {
+            let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.island, g.frozen) = (true, frozen)));
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
+            let g = crate::spec::lawn_ground(&spec).unwrap();
+            let (lo, hi) = g.cells();
+            let falls: Vec<(i32, i32, Place)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y).map(|p| (x, y, p))).filter(|(x, y, p)| p.falls_from.is_some() && far_and_raw(&spec, *x, *y).0 < 1.0).collect();
+            let what = format!("seed {seed}{}", if frozen { ", frozen" } else { "" });
+            assert!(!falls.is_empty(), "{what}: no fall off the island's edge");
+            let lowest = falls.iter().filter_map(|(.., p)| p.water).min().unwrap();
+            let built = build(&spec).unwrap();
+            let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
+            assert!(lowest <= rock - spec.grass.fall + 1, "{what}: the fall drops to {lowest}, the island's rock to {rock}");
+        }
+    }
+}
