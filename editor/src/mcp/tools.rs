@@ -684,6 +684,25 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 state.activate(at - 1);
             }
         }
+        // What Copy to Clipboard would copy, saved as a world in the game's
+        // worlds folder (see `world`). Written here and not behind the
+        // window: the answer is the file, and a save of 113,000 bricks
+        // takes about a second (the test of `world`).
+        "save_world" => {
+            let name = arguments.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).ok_or("name is the world's name; its file in the game's worlds folder is that name with .brdb")?;
+            let replace = arguments.get("replace").and_then(Value::as_bool).unwrap_or(false);
+            // (every brick, those of plants still waiting to be built among them, as a copy has)
+            state.build_owed_now();
+            let (bricks, forms) = state.copied();
+            let folder = crate::world::folder()?;
+            let saved = crate::world::save(&bricks, &forms, &folder.path, name, replace).map_err(|e| match e {
+                crate::world::NotSaved::Taken(path) => format!("a world is already saved as {}. Call save_world again with replace: true to replace it, or give another name", path.display()),
+                crate::world::NotSaved::Failed(why) => format!("Not saved as a world: {why}"),
+            })?;
+            let said = crate::world::told(&saved, &folder);
+            state.toast = Some((said, None));
+            return Ok(json!({ "saved": saved.path.display().to_string(), "bricks": saved.bricks, "bytes": saved.bytes, "outside_the_games_folder": folder.fallback }).to_string());
+        }
         "cancel_job" => {
             let word = arguments.get("job").and_then(Value::as_str).unwrap_or("");
             let what = crate::jobs::Cancel::of_word(word).ok_or("job is the `cancel` word get_jobs gives a job that can be stopped: build, plants, search, mesh, report or copy")?;

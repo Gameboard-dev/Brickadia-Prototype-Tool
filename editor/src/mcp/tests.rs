@@ -34,8 +34,8 @@ fn the_handshake_and_the_list_of_tools_are_answered() {
         let said = apply(&mut state, &name, &json!({}), || 0.0);
         assert!(!said.is_err_and(|e| e.starts_with("Unknown tool")), "{name} is listed and not carried out");
     }
-    // (31 with clear_plants, 2026-11-21)
-    assert_eq!(tool_names().len(), 31);
+    // (32 with save_world, 2026-11-22)
+    assert_eq!(tool_names().len(), 32);
     // the steps `pointer` takes, each checked
     assert_eq!(pointer_steps(&json!({"steps": [{"action": "press", "x": 10, "y": 20.5, "ctrl": true}, {"action": "release", "x": 12, "y": 20, "button": "right"}]})).unwrap(), [Pointing { kind: Step::Press, at: [10.0, 20.5], right: false, ctrl: true, shift: false, alt: false }, Pointing { kind: Step::Release, at: [12.0, 20.0], right: true, ctrl: false, shift: false, alt: false }]);
     for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
@@ -273,4 +273,31 @@ fn what_is_drawn_over_the_bricks_is_switched_on_and_off() {
     apply(&mut state, "set_view", &json!({ "dots": true }), || 0.0).unwrap();
     assert_eq!(state.brick_search, "oct");
     assert!(apply(&mut state, "set_view", &json!({ "brick_search": 3 }), || 0.0).is_err());
+}
+
+/// save_world writes what a copy would copy as a world, named as Windows
+/// allows, refuses a name taken unless told to replace it, and asks for a
+/// name. (In a folder of the system's temporary folder: see `world::folder`.)
+#[test]
+fn save_world_writes_the_copied_bricks_and_replaces_a_world_only_when_told() {
+    let mut state = State::new();
+    state.refresh(|| 0.0);
+    let ask = json!({ "name": "MCP: a world?" });
+    let first: Value = serde_json::from_str(&apply(&mut state, "save_world", &ask, || 0.0).unwrap()).unwrap();
+    let path = std::path::PathBuf::from(first["saved"].as_str().unwrap());
+    assert!(path.starts_with(std::env::temp_dir()) && path.ends_with("MCP a world.brdb"), "{first}");
+    assert_eq!(first["bricks"].as_u64(), Some(state.copied().0.len() as u64));
+    assert!(first["bricks"].as_u64() > Some(0) && first["outside_the_games_folder"].is_null(), "{first}");
+    assert!(state.toast.as_ref().is_some_and(|t| t.0.starts_with("Saved the world")));
+    let before = std::fs::read(&path).unwrap();
+    // taken: refused, saying how to replace it, and the world left as it was
+    let taken = apply(&mut state, "save_world", &ask, || 0.0).unwrap_err();
+    assert!(taken.contains("replace: true") && taken.contains("MCP a world.brdb"), "{taken}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let replaced: Value = serde_json::from_str(&apply(&mut state, "save_world", &json!({ "name": "MCP: a world?", "replace": true }), || 0.0).unwrap()).unwrap();
+    assert_eq!(replaced["saved"], first["saved"]);
+    for nameless in [json!({}), json!({ "name": "  " }), json!({ "name": 3 })] {
+        assert!(apply(&mut state, "save_world", &nameless, || 0.0).unwrap_err().contains("name"), "{nameless}");
+    }
+    let _ = std::fs::remove_file(&path);
 }
