@@ -879,19 +879,24 @@ fn off_the_ground(state: &State, mine: &[[i32; 3]]) -> Vec<[i32; 3]> {
 #[test]
 fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_all() {
     for island in [true, false] {
-        let mut state = a_lawn();
-        state.spec.grass.island = !island;
-        state.refresh(|| 0.0);
-        state.record();
-        state.randomize_lawn(3, 60).unwrap();
-        state.build_owed_now();
-        state.record();
-        // (the panel notes the settings once a frame: see `settle_ground`)
-        state.settle_ground(true);
-        assert!(off_the_ground(&state, &[]).is_empty());
-        // a plant Randomize set that the change will leave off the ground, changed by hand; and an oak added by hand
-        let turned = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &Spec { grass: brickloft_core::grass::Grass { island, ..state.spec.grass }, ..state.full_spec() })).unwrap();
-        let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)) }).expect("no plant stands where the change moves the ground");
+        // (the first seed that sets a plant where the change moves the ground:
+        // which seed does depends on how Randomize varies its plants, see `land::variety`)
+        let (mut state, k) = (1..=24).find_map(|seed| {
+            let mut state = a_lawn();
+            state.spec.grass.island = !island;
+            state.refresh(|| 0.0);
+            state.record();
+            state.randomize_lawn(seed, 60).unwrap();
+            state.build_owed_now();
+            state.record();
+            // (the panel notes the settings once a frame: see `settle_ground`)
+            state.settle_ground(true);
+            assert!(off_the_ground(&state, &[]).is_empty());
+            // a plant Randomize set that the change will leave off the ground, changed by hand; and an oak added by hand
+            let turned = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &Spec { grass: brickloft_core::grass::Grass { island, ..state.spec.grass }, ..state.full_spec() })).unwrap();
+            let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)) })?;
+            Some((state, k))
+        }).expect("no seed of 24 sets a plant where the change moves the ground");
         state.others[k].spec.radius += 2.0;
         let changed = state.others[k].place;
         let (spec, paint) = State::plant_form(brickloft_core::tree::Kind::Oak, 40.0, 12.0, 9, 0);
