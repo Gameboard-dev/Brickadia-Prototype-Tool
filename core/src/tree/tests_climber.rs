@@ -230,3 +230,41 @@ fn the_trees_once_floating_or_buried_are_clean_at_any_growth() {
     }).concat();
     assert!(said.is_empty(), "{}", said.join("\n"));
 }
+
+/// How many cells of a build's ivy are out along its limbs: higher than
+/// the trunk's top (by the tree's skeleton) and further from its axis than
+/// its rim and four cells more.
+fn out_along_the_limbs(built: &Built, tree: &Tree, height: f64) -> usize {
+    let (tall, wide) = Tree::usual_size(tree.kind);
+    let (_, _, _, bare) = Model::grow(&Tree { ivy: false, ..*tree }, height, wide * height / tall, &[], None, false);
+    let (axis, rim) = (*bare.limbs[0].path.last().unwrap(), *bare.limbs[0].radius.last().unwrap());
+    let flat = |c: &[i32; 3]| ((c[0] as f64 + 0.5 - axis.x).powi(2) + (c[1] as f64 + 0.5 - axis.y).powi(2)).sqrt();
+    cells_of(built).iter().filter(|(c, s)| is_climber(**s) && c[2] as f64 > axis.z && flat(c) > rim + 4.0).count()
+}
+
+/// Old ivy creeps on along the main limbs (the user, 2026-11-22, of an oak
+/// at 100: "the ivy on the oak tree ... appears to end at the top of the
+/// trunk. Real ivy would creep up the branches also at least a little bit
+/// at the highest growth level"): grown on, a run passes under the leaves
+/// to the open bark beyond, and a second climbs each limb's other side.
+/// Before, a run stopped for good at the first leaves over its limb: an
+/// oak 110 tall at seed 3 had 89 cells out along its limbs at 50 and 224
+/// at 100; now over five times as many at 100 as at 50, every cell still
+/// climbing the wood.
+#[test]
+fn old_ivy_creeps_out_along_the_limbs() {
+    let jobs: Vec<(f64, u64, i32)> = [(110.0, 3), (60.0, 1)].iter().flat_map(|&(height, seed)| [0, 50, 75, 100].map(move |growth| (height, seed, growth))).collect();
+    let got: Vec<(usize, Vec<String>)> = crate::par::Threads::available().map(jobs.len(), 1, |i| {
+        let (height, seed, growth) = jobs[i];
+        let tree = Tree { growth, ..with_ivy(Kind::Oak, seed) };
+        let built = build(&spec_of(tree, height)).unwrap();
+        (out_along_the_limbs(&built, &tree, height), faults(&built, Kind::Oak).1)
+    });
+    for (row, job) in got.chunks(4).zip(jobs.chunks(4)) {
+        let what = format!("oak {} tall, seed {}", job[0].0, job[0].1);
+        let out: Vec<usize> = row.iter().map(|(n, _)| *n).collect();
+        println!("{what}: {out:?} cells out along the limbs at 0, 50, 75, 100");
+        assert!(row.iter().all(|(_, wrong)| wrong.is_empty()), "{what}: {:?}", row.iter().map(|(_, w)| w.join("; ")).collect::<Vec<_>>());
+        assert!(out[0] == 0 && out[1] > 0 && out[2] > out[1] && out[3] > out[2] && out[3] > 5 * out[1], "{what}: {out:?}");
+    }
+}

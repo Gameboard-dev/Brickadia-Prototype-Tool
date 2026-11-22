@@ -81,7 +81,8 @@
 //! a tree at 50 is the tree it was but for the rules above (pinned in
 //! `tests/pinned.rs`, and pinned anew when they came). Under 50 the strands are shorter and fewer and
 //! climb no limbs at 0; over 50 they reach the fork, go on along every
-//! main limb and carry more patches, closer together. Vines keep their
+//! main limb, under its leaves to the open bark beyond and up both its
+//! sides, and carry more patches, closer together. Vines keep their
 //! stems up the trunk, which a liana has from the ground, and their
 //! runs along the limbs and the stems hanging from them grow longer, at
 //! the most to near the ground.
@@ -276,9 +277,10 @@ impl Wood {
     /// along `way`: where a limb has gone into the crown the leaves take
     /// the cells round it, and a climber among them touches no wood (it
     /// floats, cut off from the rest) or is buried in the leaves, unseen.
-    /// So a run along a limb stops there, at the start and grown on alike
-    /// (it once stopped only grown on, and the start's runs left patches of
-    /// ivy among a birch's leaves and stems of vine among a kapok's).
+    /// So a run along a limb lays nothing there, at the start and grown on
+    /// alike (it once stopped only grown on, and the start's runs left
+    /// patches of ivy among a birch's leaves and stems of vine among a
+    /// kapok's); ivy's stops there at the start ([`climb_limb`]).
     fn covers(&self, on: DVec3, way: DVec3) -> bool {
         self.distance(on + way * 1.5) < 1.5
     }
@@ -429,10 +431,13 @@ struct Lay {
     denser: f64,
     /// a step up the bark, against its start's
     closer: f64,
+    /// whether a run along a limb passes under the crown's leaves, laying
+    /// nothing there, to the open bark beyond ([`climb_limb`]): grown on only
+    through: bool,
 }
 
 impl Lay {
-    const START: Lay = Lay { cut: f64::INFINITY, flat: 1.0, denser: 0.0, closer: 1.0 };
+    const START: Lay = Lay { cut: f64::INFINITY, flat: 1.0, denser: 0.0, closer: 1.0, through: false };
 }
 
 /// The start's, laying nothing: for leaves whose numbers are drawn where
@@ -490,8 +495,14 @@ struct Run {
 
 /// Run `run` along `limb` to `end` of its length, on its top and sides,
 /// passing over where `crotch` says the limb is still among the others
-/// leaving the trunk, and stopping for good where a part of `crown` would
-/// cover it ([`Wood::covers`]).
+/// leaving the trunk, and stopping where a part of `crown` would cover it
+/// ([`Wood::covers`]): for good at the start, and grown on (`lay.through`)
+/// only while it is covered, laying nothing there and going on to the
+/// open bark beyond, as old ivy creeps on along a limb past the first
+/// leaves over it (the user, 2026-11-22: "Real ivy would creep up the
+/// branches also at least a little bit at the highest growth level").
+/// Stopped at the start, the run is left where it stopped, so that grown
+/// on it carries on from there.
 #[allow(clippy::too_many_arguments)]
 fn climb_limb(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, end: f64, lay: &Lay, crotch: impl Fn(DVec3, DVec3) -> bool, crown: &Wood) {
     let length: f64 = limb.path.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -508,8 +519,13 @@ fn climb_limb(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, end: f64, 
         let i = ((run.s * (limb.radius.len() - 1) as f64).round() as usize).min(limb.radius.len() - 1);
         if let Some((on, _)) = wood.bark(middle, way, 3.0 * limb.radius[i] + 6.0) {
             if crown.covers(on, way) {
-                run.s = f64::INFINITY;
-                return;
+                if !lay.through {
+                    return;
+                }
+                // (its stem broken where it passes under, so none is laid among the leaves)
+                run.was = None;
+                run.s += g.between(1.4, 2.2) * lay.closer / length.max(1.0);
+                continue;
             }
             // (no stem into a crotch closed round it: see `climb_trunk`)
             let stem = Some(on + way * 0.35).filter(|_| open(wood, on, way, ahead));
@@ -583,7 +599,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
         return;
     }
     // Grown on (see above).
-    let on = Lay { cut: f64::INFINITY, flat: 1.0 - 0.3 * d, denser: 0.8 * d, closer: 1.0 - 0.15 * d };
+    let on = Lay { cut: f64::INFINITY, flat: 1.0 - 0.3 * d, denser: 0.8 * d, closer: 1.0 - 0.15 * d, through: true };
     for (strand, reach) in strands.iter_mut() {
         climb_trunk(g, wood, &crown, &trunk, top, foot, strand, toward(*reach, d, top * 1.05, 0.0).min(top), &on);
     }
@@ -605,16 +621,26 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
     let untaken = runs.iter().filter(|r| r.is_none()).count();
     let mut taking = (untaken as f64 * d).round() as usize;
     for (limb, run) in limbs.iter().zip(runs.iter_mut()) {
-        match run {
-            Some((run, end)) => climb_limb(g, wood, limb, run, toward(*end, d, 0.75, 0.0), &on, crotch, &crown),
+        let side = match run {
+            Some((run, end)) => {
+                // (one the leaves stopped at the start goes on from there by as much more as it has grown, so that it creeps on as the slider moves and does not leap)
+                let to = toward(*end, d, 0.75, 0.0);
+                let to = if run.s < *end { run.s + (to - run.s) * d } else { to };
+                climb_limb(g, wood, limb, run, to, &on, crotch, &crown);
+                run.side
+            }
             None if taking > 0 => {
                 taking -= 1;
                 let end = toward(g.between(0.3, 0.75), d, 0.75, 0.0);
                 let mut run = Run { side: g.between(-1.0, 1.0), phase: g.between(0.0, TAU), s: 0.0, was: None };
                 climb_limb(g, wood, limb, &mut run, end, &on, crotch, &crown);
+                run.side
             }
-            None => {}
-        }
+            None => continue,
+        };
+        // (and a second run up the limb's other side, from nothing at the start to three quarters along at the most, so an old ivy's limbs are clad on both sides and not along one line)
+        let mut run = Run { side: -side.signum() * g.between(0.5, 1.0), phase: g.between(0.0, TAU), s: 0.0, was: None };
+        climb_limb(g, wood, limb, &mut run, 0.75 * d, &on, crotch, &crown);
     }
 }
 
