@@ -513,8 +513,11 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     let frame = std::time::Duration::from_micros(16_667);
     assert!(took < frame, "the press held the window for {took:?} of its thread, more than a frame ({frame:?})");
     // (a troop of fungi is a few dozen bricks, any other plant more)
+    // (and so is a small flower, a few bricks a head: a daisy of one head, its stem and leaves is 26, and Randomize gives a daisy one to thirteen, see `land::planting`'s `own`;
+    // a flower under 20 cells tall, or a sunflower under 32, is built small, see `tree::small::is_small`)
     let fungus = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Fungi;
-    assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else { 50 } && o.bounds.is_some()));
+    let small = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Flower && o.spec.rise.unwrap() < if o.spec.tree.kind == brickloft_core::tree::Kind::Sunflower { 32.0 } else { 20.0 };
+    assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else if small(o) { 12 * o.spec.tree.count.max(1) as usize } else { 50 } && o.bounds.is_some()), "{:?}", state.others.iter().map(|o| (o.spec.tree.kind, o.spec.tree.count, o.built.bricks.len())).collect::<Vec<_>>());
     let ground = brickloft_core::spec::lawn_ground(&Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, ..state.full_spec() }).unwrap();
     for other in &state.others {
         let (x, y, z) = ((other.place[0] - state.place[0]) / 2, (other.place[1] - state.place[1]) / 2, (other.place[2] - state.place[2]) / 2);
@@ -537,8 +540,8 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     // one step: Ctrl + Z puts back the flat lawn with no plants, and Ctrl + Y the landscape, with the bricks its plants had
     state.record();
     assert!(state.undo() && state.forms() == before && state.others.is_empty());
-    // (a fungus as above: a bracket on a trunk is a few dozen bricks, as it was when it was built behind the window)
-    assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > if fungus(o) { 0 } else { 50 }), "made again, {} plants are waiting to be built over", state.owed());
+    // (a fungus and a small flower as above: a bracket on a trunk is a few dozen bricks, as it was when it was built behind the window)
+    assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > if fungus(o) { 0 } else if small(o) { 12 * o.spec.tree.count.max(1) as usize } else { 50 }), "made again, {} plants are waiting to be built over", state.owed());
     // The same seed is the same landscape, though the view has turned since: the fall faces the way it did for the first press
     let facing = state.spec.grass.facing;
     assert!(facing >= 0 && facing % 5 == 0, "a fall facing {facing}");
@@ -940,7 +943,9 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
             assert!(off_the_ground(&state, &[]).is_empty());
             // a plant Randomize set that the change will leave off the ground, changed by hand; and an oak added by hand
             let turned = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &Spec { grass: brickloft_core::grass::Grass { island, ..state.spec.grass }, ..state.full_spec() })).unwrap();
-            let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)) })?;
+            // (turned on, a plant on the slope the island takes away, which is what (b) is about: no ground under it at all. A plant whose ground the
+            // island moved within its outline, by a cell where Randomize's river leaves over the edge, stands on the island's own ground and is not it)
+            let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && (island || at[2] == 2 * (p.top - 1))) })?;
             Some((state, k))
         }).expect("no seed of 24 sets a plant where the change moves the ground");
         state.others[k].spec.radius += 2.0;
