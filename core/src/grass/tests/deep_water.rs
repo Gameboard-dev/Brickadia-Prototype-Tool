@@ -7,8 +7,8 @@ use super::*;
 
 /// A landscape from Randomize, 180 by 120, with room to dig 80 deep and
 /// its rivers and ponds `river` and `pond` deep.
-fn deep_landscape(seed: u64, river: i32, pond: i32, style: style::Style) -> Spec {
-    let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.depth, g.style) = (DEPTH.1, style)));
+fn deep_landscape(seed: u64, river: i32, pond: i32, style: i32) -> Spec {
+    let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.depth, g.coverage) = (DEPTH.1, style)));
     with(Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }, |g| (g.river_depth, g.pond_depth) = (river, pond)).snapped()
 }
 
@@ -51,14 +51,15 @@ fn surface(g: &Ground) -> std::collections::BTreeMap<[i32; 2], i32> {
 /// the water as the ground was dug, which was nowhere 16 deep.
 #[test]
 fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
+    let _plates_off = unplated();
     let mut rivers_seen = 0;
     for seed in 1..=3u64 {
-        let dug = deep_landscape(seed, 0, 0, style::Style::Blades);
+        let dug = deep_landscape(seed, 0, 0, 100);
         let as_dug = crate::spec::lawn_ground(&dug).unwrap();
         let (_, dug_ponds, _) = depths_of(&dug, &as_dug);
         assert!(dug_ponds.iter().max().is_some_and(|d| *d < 16), "seed {seed}: ponds as dug to {:?}", dug_ponds.iter().max());
         for (river, pond) in [(3, 3), (10, 16), (8, 30), (30, 30)] {
-            let spec = deep_landscape(seed, river, pond, style::Style::Blades);
+            let spec = deep_landscape(seed, river, pond, 100);
             let g = crate::spec::lawn_ground(&spec).unwrap();
             let (streams, ponds, rivers) = depths_of(&spec, &g);
             let deepest = |v: &[i32]| v.iter().copied().max().unwrap_or(0);
@@ -81,7 +82,8 @@ fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
 /// under the water, and its setting set to that (`Grass::clamped`).
 #[test]
 fn max_depth_holds_the_water_and_the_setting_says_so() {
-    let lawn = with(deep_landscape(1, 30, 30, style::Style::Blades), |g| g.depth = 20);
+    let _plates_off = unplated();
+    let lawn = with(deep_landscape(1, 30, 30, 100), |g| g.depth = 20);
     let held = lawn.grass.clamped();
     // (and the two cells the soil's top is over the ground, see `SOIL_OVER`)
     assert_eq!((held.river_depth, held.pond_depth), (20 - lawn.grass.water - 2, 20 - lawn.grass.water - 2));
@@ -103,7 +105,7 @@ fn max_depth_holds_the_water_and_the_setting_says_so() {
 fn under_plates_deep_water_has_beds_and_banks_of_whole_plates() {
     for seed in [1u64, 2] {
         let margin = |river: i32, pond: i32| {
-            let g = crate::spec::lawn_ground(&deep_landscape(seed, river, pond, style::Style::Plates)).unwrap();
+            let g = crate::spec::lawn_ground(&deep_landscape(seed, river, pond, 0)).unwrap();
             let cells = g.plated.kind.iter().filter(|k| **k & plated::KIND == plated::MARGIN).count();
             let deepest = (0..g.top.len()).filter(|c| g.plated.kind[*c] & plated::KIND == plated::WATER).map(|c| g.level[c] - g.top[c]).max().unwrap_or(0);
             (cells, deepest)

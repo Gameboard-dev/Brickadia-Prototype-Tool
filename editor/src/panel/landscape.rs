@@ -12,26 +12,13 @@ const T: &GrassTable = &Grass::TABLE;
 /// meant for other things, until the lawn became the Landscape form.
 pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     use brickloft_core::grass::{LEAST_HEIGHT, USUAL_SIZE};
-    // How its ground is dressed (the user, 2026-11-20): blades, or the
-    // game's studded plates and ramps on the stud grid. A drop-down of its
-    // own at the top, since it changes what much of the panel under it
-    // means. Only the two the user has asked for; the hybrids are read
-    // from a save or the MCP and drawn as such, and shown here by name.
-    let was = state.spec.grass.style;
-    let mut style = was;
-    helped(ui, T.style.help, |ui| {
-        ComboBox::from_label(T.style.label).selected_text(style.title()).show_ui(ui, |ui| {
-            for each in brickloft_core::grass::style::OFFERED {
-                ui.selectable_value(&mut style, each, each.title());
-            }
-        })
-    });
-    // (onto the world's studs, so that its plates line up with studded bricks beside it, and its rivers wide enough for plates: see `state::follow_landscape`)
-    if style != was {
-        state.change_landscape(Grass { style, ..state.spec.grass });
-    }
+    // (The ground is always the game's studded plates on the stud grid,
+    // with tufts of grass over them as thickly as Grass coverage says: the
+    // user, 2026-11-22, merged the styles Blades and Studded plates into
+    // one. Its plates are on the world's studs, so that they line up with
+    // studded bricks beside it: see `state::on_studs`.)
     if let Some(note) = state.studs_note() {
-        note_line(ui, note, T.style.help);
+        note_line(ui, note, T.coverage.help);
     }
     // (No list of the ground's colour sets: the Climate list sets them,
     // further down, with the plants, as the user asked, 2026-11-20. The
@@ -39,8 +26,9 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     // (why the ground is not as deep as the brush dug it, said under Max depth: see `State::depth_note`)
     let held = state.depth_note();
     let s = &mut state.spec;
-    // (the blades' own controls only where there are blades: Studded plates has none, and its plants are set by Randomize)
-    let bladed = s.grass.style.bladed();
+    // (the tufts' own controls only where there are tufts: at no coverage the ground is bare plates)
+    slider(ui, &mut s.grass.coverage, &T.coverage);
+    let bladed = s.grass.coverage > 0;
     let mut height = s.rise.unwrap_or(USUAL_SIZE.0);
     if bladed && helped(ui, help("grass_blades"), |ui| ui.add(Slider::new(&mut height, LEAST_HEIGHT..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Blade length"))).changed() {
         s.rise = Some(height);
@@ -85,10 +73,6 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     ui.label("Drag its yellow dots to lay it out: they are its edge.");
     let g = &mut s.grass;
-    if bladed {
-        slider(ui, &mut g.thick, &T.thick);
-        slider(ui, &mut g.lean, &T.lean);
-    }
     seed_row(ui, &mut g.seed, T.seed.help);
     // A landscape from one press: beside the seed's Another, which goes
     // on meaning other blades on the same ground. Each press is the next

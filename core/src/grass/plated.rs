@@ -1,4 +1,4 @@
-//! The Studded plates style of a landscape's ground (see [`super::style`]):
+//! A landscape's ground of studded plates, which every landscape is:
 //! the user, 2026-11-20, "plate-based styles, using plates for the terrain
 //! rather than microbricks (plants remain microbricks). Ramps can be
 //! microbricks but they must be matched to the plate size (5x5)", and of
@@ -192,9 +192,28 @@ const MOST_CRAG: i32 = 6 * PLATE;
 
 /// The ways a ramp runs down: +x, -x, +y, -y. A ramp running down way `w`
 /// is raised on the side its own number names in [`raised`].
+/// Whether the ground is laid in plates: always, but in the tests of the
+/// ground as it is worked out under them (`tests::unplated`), which hold
+/// its water, ponds and heights to the cell as they were written, before
+/// the plates round them to whole plates (2026-11-22, when the ground
+/// became plates alone). Those tests read the ground the plates are laid
+/// on; the plates' own are `plated_lawns` and `plated_with_water`.
+#[cfg(not(test))]
+pub(super) fn plating() -> bool {
+    true
+}
+#[cfg(test)]
+pub(super) fn plating() -> bool {
+    !UNPLATED.with(std::cell::Cell::get)
+}
+#[cfg(test)]
+thread_local! {
+    pub(super) static UNPLATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 const WAYS: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/// The plate style's own tables beside the ground's, all empty in Blades:
+/// The plates' own tables beside the ground's:
 /// for each cell what its block is ([`MARGIN`] to [`WATER`]) and the top of
 /// its block's column of plates (under any ramp or wedge on it; the cell's
 /// own `top` for a margin cell); the ground's tops as they were before

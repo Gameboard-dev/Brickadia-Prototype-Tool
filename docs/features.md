@@ -1375,9 +1375,11 @@ lawn starts at 50%, rounded and a little irregular. (Until 2026-11-19 a lawn was
 each side** wide along a line of dots, or a filled outline with ticks for
 that and for sharp corners. A strip given to MCP, or another form's
 dots made a landscape, is the same area inside dots of its own round it.)
-**Blade length** is how long its blades are, **How thick it grows** and
-**Lean** how thickly they grow and how far they lean, and **Seed** which
-blades and stones it has on the same ground. Its ground is shaped with a
+**Grass coverage** is how much of its level grass has tufts of blades
+standing on the plates: 0% is bare studded plates, 100% a tuft at every
+place one can stand. **Blade length** is how long the blades are (shown
+while there are tufts), and **Seed** which tufts and stones it has on the
+same ground. Its ground is shaped with a
 brush:
 
 - Choose **Elevation** or **Flatten** and a **Range**, then Alt + click
@@ -1551,7 +1553,7 @@ brush:
   landscape, which says which landscape it is of. A change of the
   landscape's settings that moves ground its plants stand on (**Floating
   island** on or off, **Sloped edge**, its steepness, **Curviness**,
-  **Roughness**, the seed, **Style**) plants it again on the new ground
+  **Roughness**, the seed, **Grass coverage**) plants it again on the new ground
   from the same seed once you let go of the control, as a new climate
   does: the plants Randomize set that you have not changed are replaced,
   the rest stay, and one Ctrl + Z takes back the change and the planting.
@@ -1566,7 +1568,7 @@ brush:
   from them.
 - **River width** and **Pond size**, 50% to 300%, make the rivers and
   streams wider and the ponds larger, 100% being the sizes they always
-  had. Under Studded plates a river is 150% wide at the least, a stream
+  had. A river is 150% wide at the least, a stream
   of water five microbricks (a stud) across, so that its bed is whole
   plates: a narrower width asked for is set to 150%, and a line under the
   slider says what was asked and why. River width widens the streams that run from raised ponds at once,
@@ -1593,13 +1595,13 @@ brush:
   two more (the soil over the ground): a deeper one is set to that, and a
   line under the sliders says what was asked and why. The landscape's
   edge comes down to the deepest bed, and the plants Randomize set stand
-  again on the ground once the slider is let go. Under Studded plates the
+  again on the ground once the slider is let go. The
   beds and banks are whole plates at any depth.
-- **Shore width**, 0 to 20 microbricks, 4 for a new lawn, is how far the
+- **Shore width**, 0 to 20 microbricks, 5 for a new lawn, is how far the
   sand reaches from ponds and streams. The sand rises gently from the
   water, about a third of a microbrick for each microbrick across, so a
   steep bank ends it sooner and a flat one lets it run the full width.
-  At 0 there is no dry sand, only the wet margin. Under Studded plates
+  At 0 there is no dry sand, only the wet margin. The
   it is whole studs, 0, 5, 10, 15 or 20: another width is set to the
   nearest, and a line under the slider says what was asked and why.
   Reeds keep to the water's edge, four microbricks out at the most,
@@ -1648,13 +1650,13 @@ collision off, so a player walks through the grass and stands on the
 soil. Untick it for solid blades. Grass that has been turned or flipped is
 written solid.
 
-### Style: blades or studded plates
+### The ground: studded plates with tufts of grass
 
-**Style**, at the top of the Landscape panel, is how the ground is built
-(the user, 2026-11-20). **Blades** is the ground described above, and
-what a new landscape is. **Studded plates** builds the ground of the game's studded plates
-on the stud grid instead, with its ramps between their levels, in about
-a fourteenth of the bricks:
+A landscape's ground is the game's studded plates on the stud grid, with
+its ramps between their levels, and tufts of blades on the level grass as
+thickly as **Grass coverage** says. (Until 2026-11-22 there were two
+styles, **Blades**, microbricks under blades, and **Studded plates**; the
+user merged them into this one.)
 
 - **Plates.** The ground is cut into squares a stud across (5
   microbricks), on the landscape's own stud grid. Each square is one
@@ -1705,18 +1707,13 @@ a fourteenth of the bricks:
 - **Plants.** Plants, reeds and stones stand on the plates, and in water
   on the bed: Randomize and the brush work as they do in Blades, and the
   plates follow the ground they shape.
-- **The panel.** **Blade length**, **How thick it grows**, **Lean** and
-  **Blades can be walked through** are for blades and are hidden.
-- **Where it stands.** A landscape of plates moves a stud across and a
-  plate up at a time, so its plates line up with any studded brick laid
-  beside it; choosing the style puts it on the nearest stud. A landscape
-  standing off the studs, from a save or the MCP, says so beside the
-  drop-down, and moving it puts it on them.
-
-Two more styles are read from a save or the MCP, and the panel does not
-offer them yet: `plates-fringe`, plates with blades on the grass of the
-shore and of the squares laid in microbricks, and `plates-tufts`, plates
-with a tuft of blades here and there.
+- **Tufts.** A tuft stands only on a level plate of grass, never on a
+  ramp, sand or rock. **Blade length** and **Blades can be walked
+  through** are shown only while Grass coverage is over 0.
+- **Where it stands.** A landscape moves a stud across and a plate up at
+  a time, so its plates line up with any studded brick laid beside it. A
+  landscape standing off the studs, from a save or the MCP, says so at the
+  top of its panel, and moving it puts it on them.
 
 ## Furniture
 

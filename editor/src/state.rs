@@ -1930,24 +1930,20 @@ mod tests;
 #[cfg(test)]
 mod studs_tests {
     use super::*;
-    use brickloft_core::grass::style::Style;
 
-    /// A landscape of studded plates stands on the world's stud grid, a
+    /// A landscape, of studded plates, stands on the world's stud grid, a
     /// stud (10 units) across and a plate (4) up, to the nearest; any other
-    /// form, and a landscape of blades, where it was put.
+    /// form where it was put.
     #[test]
     fn a_plated_landscape_stands_on_the_studs() {
-        let lawn = Spec { form: Form::Landscape, ..Spec::default() };
-        let plates = Spec { grass: brickloft_core::grass::Grass { style: Style::Plates, ..lawn.grass }, ..lawn.clone() };
+        let plates = Spec { form: Form::Landscape, ..Spec::default() };
         assert_eq!(on_studs(&plates, [14, -16, 7]), [10, -20, 8]);
         assert_eq!(on_studs(&plates, [20, 30, -4]), [20, 30, -4]);
-        assert_eq!(on_studs(&lawn, [14, -16, 7]), [14, -16, 7]);
         assert_eq!(on_studs(&Spec { form: Form::Sphere, ..plates.clone() }, [14, -16, 7]), [14, -16, 7]);
         // and moved, it goes a stud at a time and stays on them
         let mut state = State::new();
         state.form = Menu::Landscape;
         state.preset();
-        state.spec.grass.style = Style::Plates;
         state.place = state.on_studs(state.place);
         state.grab = Some(DVec3::ZERO);
         for by in [[3, 0, 0], [4, 0, 0], [3, 7, 1], [0, 0, 2]] {

@@ -12,18 +12,21 @@ fn facing_kept(g: &Grass) -> i32 {
     if g.facing < 0 { -1 } else { g.facing % 360 }
 }
 
-/// [`Grass::river`] held: a plated style's rivers a stud wide at the least
-/// ([`PLATE_RIVER`]), and why is said where it was asked (`State::river_note`).
+/// [`Grass::river`] held: rivers a stud wide at the least
+/// ([`PLATE_RIVER`]), so that their beds are whole plates, and why is said
+/// where a narrower one was asked (`State::river_note`). (With no plates,
+/// as in the tests of the ground under them, `plated::plating`, there is
+/// no bed of plates to fit, and it is held to its range alone.)
 fn river_kept(g: &Grass) -> i32 {
-    g.river.clamp(if g.style.plated() { PLATE_RIVER } else { RIVER.0 }, RIVER.1)
+    g.river.clamp(if plated::plating() { PLATE_RIVER } else { RIVER.0 }, RIVER.1)
 }
 
-/// [`Grass::shore`] held: under a plated style, whole studs (five cells)
-/// to the nearest, so that the sand is whole blocks of plates; why is said
-/// where another width was asked (`State::shore_note`).
+/// [`Grass::shore`] held: whole studs (five cells) to the nearest, so that
+/// the sand is whole blocks of plates; why is said where another width was
+/// asked (`State::shore_note`).
 fn shore_kept(g: &Grass) -> i32 {
     let shore = g.shore.clamp(SHORE.0, SHORE.1);
-    if g.style.plated() { (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD } else { shore }
+    if plated::plating() { (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD } else { shore }
 }
 
 /// A River or Pond depth held: no deeper than **Max depth** less how far
@@ -68,18 +71,6 @@ settings! {
             help: "Which lawn: other blades and stones on the same ground. Each whole number is a different one.",
             mcp: "which lawn: any whole number, each other blades and stones on the same ground",
         }
-        /// how thickly the blades grow, 0 to 100
-        thick: whole(0, 100) = 70 => {
-            label: "How thick it grows", unit: "%",
-            help: "How thickly the blades grow, 0 to 100%.",
-            mcp: "how thickly the blades grow",
-        }
-        /// how far the blades lean downwind, 0 to 100
-        lean: whole(0, 100) = 30 => {
-            label: "Lean", unit: "%",
-            help: "How far the blades lean, 0 to 100%.",
-            mcp: "how far the blades lean",
-        }
         /// how far below the lawn water stands, 0 for none, to [`MOST_WATER`]
         water: whole(0, MOST_WATER) = 3 => {
             label: "Water stands this far below it",
@@ -115,11 +106,11 @@ settings! {
             help: "The pond's water is ice that a player can stand on. Choosing the Winter climate ticks it, and any other unticks it.",
             mcp: "its water is written as ice, with collision on",
         }
-        /// whether its blades are written to be walked through in the game
+        /// whether its tufts of grass are written to be walked through in the game
         passable: flag = true => {
             label: "Blades can be walked through in the game",
-            help: "Players walk through the blades in the game and stand on the soil.",
-            mcp: "1 writes its blades with collision off so a player walks through them onto the soil, and 0 makes them solid",
+            help: "Players walk through the tufts of grass in the game and stand on the plates.",
+            mcp: "1 writes its tufts of grass with collision off so a player walks through them onto the plates, and 0 makes them solid",
         }
         /// Randomize: how thickly it plants trees, 0 to 100
         foliage: whole(0, 100) = 50 => {
@@ -167,8 +158,8 @@ settings! {
         /// Randomize's river when it next makes one.
         river: whole(RIVER.0, RIVER.1) = RIVER.2, clamp river_kept => {
             label: "River width", unit: "%",
-            help: "How wide rivers and streams are: 150% is a stream of five cells of water. Streams from raised ponds change at once; Randomize's river on the next press. Under Studded plates 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
-            mcp: "how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. Under a plated style it is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
+            help: "How wide rivers and streams are: 150% is a stream of five cells of water. Streams from raised ponds change at once; Randomize's river on the next press. 150% at the least, a stream a stud (five microbricks) across, so that its bed is whole plates: a narrower width is set to 150%, and a line says why.",
+            mcp: "how wide rivers and streams are, as a percentage of a base width (150 is a stream of five cells of water); a stream from a raised pond widens at once, the rest at the next randomize_lawn. It is 150 at the least (a stream a stud across, so that its bed is whole plates): a smaller one given is set to 150, and get_workspace's `river_set_because` says what was asked and why",
         }
         /// How large the ponds Randomize digs are, as a percentage of their
         /// base size ([`RIVER`]).
@@ -236,13 +227,6 @@ settings! {
             help: "How curvy the edge is: 0% straight between the dots with square corners; higher rounds the corners, the edge passing inside them, and past 30% the edge wobbles naturally, by the seed. The dots stay on the edge.",
             mcp: "how curvy the edge is, straight between the points with square corners at 0, rounded towards the smooth curve the points pull towards by 30, which passes inside the corners, and wobbling up to 6 in and out past it, by the seed; get_workspace's `landscape_edge` gives where the edge is at each point",
         }
-        /// How its ground is dressed: blades of grass, or studded plates on the
-        /// stud grid (see [`style`]); blades unless given.
-        style: word(style::Style, style::STYLES) = style::Style::Blades => {
-            label: "Style",
-            help: "How the ground is built. Blades: microbricks with blades of grass, as every landscape was. Studded plates: the game's studded plates on the stud grid, whole plates tall, with its ramps between their levels, a stud of flat at the top of each and a microbrick wedge at its foot; grey plates and ramps on rock. Ponds, streams, their sand and beds are plates too, each water surface on a whole plate; microbricks remain only where the outline cuts a stud or water falls. Reeds, stones and plants stand on the plates. A plated landscape moves a stud at a time, so its plates line up with any studded brick beside it. About a fourteenth of the bricks of Blades.",
-            mcp: "how its ground is built: `blades`, or `plates`, the game's studded plates on the stud grid with its ramps between their levels, a microbrick wedge at each ramp's foot and on a hill's outer corners, and grey ramps and wedges on rock; the ponds and streams, their sand and beds in plates too, each water surface on a whole plate, and microbricks only where the outline cuts a stud or water falls; reeds, stones and plants stand on the plates. Two more not yet in the panel: `plates-fringe` (blades on the grass of the shore) and `plates-tufts` (tufts here and there)",
-        }
         /// How wide the sand is round ponds and streams, in cells from the
         /// water: [`SHORE`]. It rises a little away from the water (see
         /// `shore_rise`), so a bank steeper than that ends it sooner.
@@ -250,8 +234,8 @@ settings! {
         /// wider rivers)".
         shore: whole(SHORE.0, SHORE.1) = SHORE.2, clamp shore_kept => {
             label: "Shore width",
-            help: "How wide the sand is round ponds and streams, in microbricks from the water. A steep bank ends it sooner: the sand rises only gently from the water. Under Studded plates it is whole studs, five microbricks each: another width is set to the nearest, and a line says why.",
-            mcp: "how wide the sand is round ponds and streams, in cells from the water; it rises gently from the water, so a steep bank ends it sooner. Under a plated style it is whole studs (multiples of 5) to the nearest: another width given is set to that, and get_workspace's `shore_set_because` says what was asked and why",
+            help: "How wide the sand is round ponds and streams, in microbricks from the water. A steep bank ends it sooner: the sand rises only gently from the water. It is whole studs, five microbricks each: another width is set to the nearest, and a line says why.",
+            mcp: "how wide the sand is round ponds and streams, in cells from the water; it rises gently from the water, so a steep bank ends it sooner. It is whole studs (multiples of 5) to the nearest: another width given is set to that, and get_workspace's `shore_set_because` says what was asked and why",
         }
         /// How deep the water of its rivers and streams is, in cells, 0 for
         /// as the ground was dug: [`WATER_DEPTH`]. The user, 2026-11-22: "There
@@ -269,6 +253,18 @@ settings! {
             label: "Pond depth",
             help: "How deep ponds are in their middles, in microbricks: a player is 25 tall. A pond too small for that depth is as deep as its banks reach. 0 leaves them as the ground was dug. Randomize picks one when it makes the ponds. No deeper than Max depth less where the water stands and two more: a deeper one is set to that, and a line says why.",
             mcp: "how deep ponds are in their middles, in cells (a player is 25 tall), with banks under the water steep enough to reach it six cells from the shore (a pond too small is as deep as that reaches); 0 leaves the water as deep as the ground was dug. randomize_lawn picks one. No deeper than `depth` less `water` and 2: a deeper one given is set to that, and get_workspace's `water_depth_held_because` says what was asked and why",
+        }
+        /// How much of its level grass has tufts of blades over the plates, 0
+        /// for bare plates to 100 for every tuft. The ground is always the
+        /// game's studded plates (see [`plated`]); until 2026-11-22 it could be
+        /// microbricks under blades instead, a fourteen times as many bricks,
+        /// and the plates had tufts on one in eight places or none. The user,
+        /// 2026-11-22: one style, plates with grass tufts on top and a
+        /// coverage slider, "so not all the ground need be covered".
+        coverage: whole(0, 100) = USUAL_COVERAGE => {
+            label: "Grass coverage", unit: "%",
+            help: "How much of the grass has tufts of blades standing on its plates: 0% is bare studded plates, 100% a tuft at every place one can stand. Only on level plates of grass, not on ramps, sand or rock.",
+            mcp: "how much of the level grass has tufts of blades standing on its plates, 0 for bare plates to 100 for a tuft everywhere one can stand",
         }
     }
 }

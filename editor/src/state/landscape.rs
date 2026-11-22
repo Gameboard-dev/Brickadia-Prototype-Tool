@@ -27,19 +27,18 @@ pub struct Followed {
 ///   `colours_set` (colours given with the change, or chosen by the form's
 ///   start), and its pond frozen in Winter and thawed out of it (the
 ///   setting, not the colours, is what the game is told);
-/// - a River width under what a plated style builds, `asked` being the
+/// - a River width under what the plates build, `asked` being the
 ///   settings as asked, before they were held: set to that, and why said (the user's rule: a
 ///   setting that falls back says what was built and why, and its control
 ///   is set to it; the user, 2026-11-20: "To make shores and beds have
 ///   plates, the minimum river width may be increased");
-/// - a Shore width that is not whole studs in a plated style: set to the
+/// - a Shore width that is not whole studs: set to the
 ///   nearest that is, and why said, as the River width's;
 /// - a River depth or Pond depth deeper than Max depth less where the
 ///   water stands lets it be: set to that, and why said, as the River
 ///   width's (a change of Max depth or of the water may set them so);
-/// - another style: the form onto the world's studs ([`on_studs`]);
 /// - the Leaves tick: told, for the caller to change the plants it set.
-pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
+pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, colours_set: bool) -> Followed {
     use brickloft_core::grass::land::Climate;
     let mut followed = Followed::default();
     if grass.climate != was.climate {
@@ -51,9 +50,9 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
     }
     grass.river = grass.river.max(grass.clamped().river);
     let least = brickloft_core::grass::PLATE_RIVER;
-    followed.river_note = (grass.style.plated() && asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river, grass.style.title())));
+    followed.river_note = (asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of studded plates: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river)));
     grass.shore = grass.clamped().shore;
-    followed.shore_note = (grass.style.plated() && asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: under {} the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore, grass.style.title())));
+    followed.shore_note = (asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore)));
     let held = grass.clamped();
     [grass.river_depth, grass.pond_depth] = [held.river_depth, held.pond_depth];
     let built = [grass.river_depth, grass.pond_depth];
@@ -61,16 +60,13 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
         let said: Vec<String> = [("River", asked.river_depth, built[0]), ("Pond", asked.pond_depth, built[1])].into_iter().filter(|(_, asked, built)| asked != built).map(|(which, asked, built)| format!("{which} depth {asked} was asked; {built} is built")).collect();
         (built, format!("{}: the ground may be dug {} below the level (Max depth), and the water stands {} below it, so it is no deeper than {}. Raise Max depth for deeper water.", said.join(", "), grass.depth, grass.water, grass.depth - grass.water))
     });
-    if grass.style != was.style {
-        *place = studs_of(grass, *place);
-    }
     followed.soft = grass.soft != was.soft;
     followed
 }
 
-/// Where a form standing at `place` (in units) stands once a landscape of
-/// studded plates is on the world's stud grid: its own cells' stud grid
-/// (cell multiples of 5, see `brickloft_core::grass::style`) at whole
+/// Where a form standing at `place` (in units) stands once a landscape,
+/// of studded plates, is on the world's stud grid: its own cells' stud grid
+/// (cell multiples of 5, see `brickloft_core::grass::plated`) at whole
 /// studs from the world's origin, 10 units, and its plates at whole plates
 /// up, 4, each to the nearest. Any other form where it was.
 ///
@@ -80,14 +76,6 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
 /// stands would lay other blocks, and so other ramps, each time it moved.
 pub fn on_studs(spec: &Spec, place: [i32; 3]) -> [i32; 3] {
     if spec.form != Form::Landscape {
-        return place;
-    }
-    studs_of(&spec.grass, place)
-}
-
-/// [`on_studs`] for a landscape of the settings `grass`.
-fn studs_of(grass: &brickloft_core::grass::Grass, place: [i32; 3]) -> [i32; 3] {
-    if !grass.style.plated() {
         return place;
     }
     let step = [2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::PLATE];
@@ -786,7 +774,7 @@ impl State {
         if self.form != Menu::Landscape {
             return;
         }
-        let followed = follow_landscape(was, asked, &mut self.spec.grass, &mut self.paint, &mut self.place, colours_set);
+        let followed = follow_landscape(was, asked, &mut self.spec.grass, &mut self.paint, colours_set);
         self.keep_notes(was, &followed);
         if followed.soft {
             self.soften_plants();
@@ -852,7 +840,7 @@ impl State {
     /// width it was set to (see [`follow_landscape`]).
     pub fn river_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
-        self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+        self.river_note.as_ref().filter(|(at, _)| *at == grass.river && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
     /// Why the River depth or Pond depth is not what was asked, while they
@@ -866,13 +854,13 @@ impl State {
     /// width it was set to (see [`follow_landscape`]).
     pub fn shore_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
-        self.shore_note.as_ref().filter(|(at, _)| *at == grass.shore && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+        self.shore_note.as_ref().filter(|(at, _)| *at == grass.shore && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
-    /// Why a landscape of studded plates is off the world's stud grid, if
-    /// it is: one placed before it was plated, standing a few units off.
-    /// Said beside Style (the user's rule, 2026-11-19: a setting that is
-    /// not as asked says so), and a move puts it right.
+    /// Why a landscape, of studded plates, is off the world's stud grid, if
+    /// it is: one put a few units off by hand in a save. Said at the top
+    /// of its panel (the user's rule, 2026-11-19: a setting that is not as
+    /// asked says so), and a move puts it right.
     pub fn studs_note(&self) -> Option<String> {
         let at = self.on_studs(self.place);
         (at != self.place).then(|| format!("Its plates are on its own grid, {} off the world's studs (each stud 10 units across, each plate 4 up), so they do not line up with studded bricks laid beside it. Move it a little and it goes onto the studs.", describe_off(self.place, at)))

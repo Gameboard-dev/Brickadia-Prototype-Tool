@@ -3,6 +3,21 @@
 
 use super::*;
 
+/// How much of a lawn's level grass has tufts of blades over its plates
+/// unless given ([`Grass::coverage`]): about a third, where the ground
+/// reads as a lawn from a player's height and the plates' studs still show
+/// between the tufts. (The tufted plates of 2026-11-19 had one place in
+/// eight, which came to 0.28 of the bricks of a lawn of blades; a third is
+/// some 0.6 of them, and the slider takes it either way.)
+pub const USUAL_COVERAGE: i32 = 30;
+
+/// How far apart the places a tuft may stand are, in cells, and how far
+/// its blades lean with the wind (0 to 1). They were the sliders How thick
+/// it grows (at 70%) and Lean (at 30%), which the user found made no
+/// difference one could see (2026-11-22): Grass coverage is what shows.
+pub(super) const TUFT_GAP: f64 = 3.4 - 1.9 * 0.7;
+pub(super) const TUFT_LEAN: f64 = 0.3;
+
 /// The numbers a lawn's blades, stones and reeds are thrown by.
 pub(super) fn seed_of(grass: &Grass) -> u32 {
     grass.seed as u32 ^ 0x9A55
@@ -67,8 +82,12 @@ pub(super) struct Rule<'a> {
     pub(super) longest: i32,
     /// for each cell with [`REED`], the heights a reed fills over it: from each first to before each second
     pub(super) stems: &'a HashMap<[i32; 2], Vec<(i32, i32)>>,
-    /// how the ground is dressed (see [`style`])
-    pub(super) style: style::Style,
+    /// how much of the level grass has tufts of blades, 0 to 1 ([`Grass::coverage`])
+    pub(super) coverage: f64,
+    /// whether the ground is laid in plates, as it always is but in some
+    /// tests ([`plated::plating`], asked once on the thread the build began
+    /// on: the tiles are laid on others)
+    pub(super) plated: bool,
 }
 
 /// One tuft of blades, or the reed that stands in its place.
@@ -93,8 +112,15 @@ impl Rule<'_> {
     /// as bits: two rules with the same lay the same tile from the same
     /// ground.
     pub(super) fn bits(&self) -> [u64; 8] {
-        // (the style in the high half of the longest brick's word, which is never more than a few hundred: a lawn of blades has the very numbers it had)
-        [self.seed as u64, self.height.to_bits(), self.gap.to_bits(), self.lean.to_bits(), self.downwind.x.to_bits(), self.downwind.y.to_bits(), self.reeds.to_bits(), self.longest as u64 | (self.style as u64) << 32]
+        // (the coverage in the high half of the longest brick's word, which is never more than a few hundred)
+        [self.seed as u64, self.height.to_bits(), self.gap.to_bits(), self.lean.to_bits(), self.downwind.x.to_bits(), self.downwind.y.to_bits(), self.reeds.to_bits(), self.longest as u64 | ((self.coverage * 100.0).round() as u64) << 32]
+    }
+
+    /// Whether a tuft of blades stands at `tuft`: as many as the coverage
+    /// says, each the usual tuft, so that a player close by sees blades as
+    /// on a lawn of them, and where none stands the plates' studs show.
+    pub(super) fn tufted(&self, tuft: &Tuft) -> bool {
+        hash(tuft.a, tuft.b, 97, self.seed) < self.coverage
     }
 
     /// The tufts whose feet are in the cells from `lo` to before `hi`, in
@@ -298,8 +324,8 @@ impl Rule<'_> {
                 let top = g.top[c];
                 // A cell of a plate block: its column is laid with its block
                 // (see `plates` below), and only a floating island's rock
-                // under it here, a tuft of the hybrids on it, and the water
-                // over it in a block of water.
+                // under it here, a tuft on it, and the water over it in a
+                // block of water.
                 let plate = g.plated.kind.get(c).copied().filter(|kind| *kind != plated::MARGIN);
                 if let Some(kind) = plate {
                     let block = [x.div_euclid(crate::studded::STUD) * crate::studded::STUD, y.div_euclid(crate::studded::STUD) * crate::studded::STUD];
@@ -307,13 +333,9 @@ impl Rule<'_> {
                         self.underside([x, y], c, self.block_under(block), &mut solid);
                     }
                     if kind & plated::KIND != plated::WATER {
-                        // (tufts only on level plates of grass: on a ramp's slope a blade would stand in it or over it; and the fringe's only on the grass of the shore)
+                        // (tufts only on level plates of grass: on a ramp's slope a blade would stand in it or over it)
                         let grass = kind & !plated::SHORE == plated::GRASS;
-                        floor[slot(x, y)] = match self.style {
-                            style::Style::PlatesTufts if grass => top,
-                            style::Style::PlatesFringe if grass && kind & plated::SHORE != 0 => top,
-                            _ => i32::MAX,
-                        };
+                        floor[slot(x, y)] = if grass { top } else { i32::MAX };
                         continue;
                     }
                 }
@@ -330,11 +352,13 @@ impl Rule<'_> {
                     let outline = g.foot != i32::MIN && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| g.index(x + dx, y + dy).is_none_or(|n| g.flags[n] & COVERED == 0));
                     let under = if outline { g.foot.min(top - 1) } else { (top - SKIN).min(lowest - 1).max(g.foot) };
                     match g.at(x, y).map_or(0, |place| place.cliff) {
-                        // (In the plated styles but the fringe, grass laid cell by
-                        // cell has no blades: its top plate's two cells are green,
-                        // as a plate's are, in the green of the plates at its
-                        // level, so the margin's grass meets the plates beside it.)
-                        0 if g.skin_of(c) == TRUNK && matches!(self.style, style::Style::Plates | style::Style::PlatesTufts) => {
+                        // (Grass laid cell by cell has no blades: its top plate's
+                        // two cells are green, as a plate's are, in the green of
+                        // the plates at its level, so the margin's grass meets
+                        // the plates beside it. With no plates, as in the tests of
+                        // the ground under them, `plated::plating`, there are none
+                        // to meet, and it is the skin of soil it was.)
+                        0 if g.skin_of(c) == TRUNK && self.plated => {
                             let cap = (top - crate::studded::PLATE).max(under);
                             if cap > under {
                                 solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, cap - under] }, TRUNK));
@@ -615,11 +639,11 @@ impl Rule<'_> {
             let higher = |way: [i32; 2]| g.index(x + way[0], y + way[1]).is_some_and(|n| g.flags[n] & COVERED != 0 && g.top[n] > top);
             let ways: Vec<[i32; 2]> = [[1, 0], [-1, 0], [0, 1], [0, -1]].into_iter().filter(|way| higher(*way)).collect();
             // (and not on a cliff: a rock's ledges are square, and a bank of sand on a face is no rock)
-            // (In a plated style only on sand and a pond's bed laid cell by
-            // cell, a bank down to the water: the grass beside it is level
-            // plates and their caps, and a sloped brick of soil in a step
-            // of them would be a brown notch in the green.)
-            let banked = !self.style.plated() || (g.skin_of(c) != TRUNK && g.plated.kind.get(c).is_none_or(|kind| *kind == plated::MARGIN));
+            // (Only on sand and a pond's bed laid cell by cell, a bank down
+            // to the water: the grass beside it is level plates and their
+            // caps, and a sloped brick of soil in a step of them would be a
+            // brown notch in the green.)
+            let banked = g.skin_of(c) != TRUNK && g.plated.kind.get(c).is_none_or(|kind| *kind == plated::MARGIN);
             if let ([way], Some(0), true) = (&ways[..], g.at(x, y).map(|place| place.cliff), banked) {
                 slopes.push((CellBrick { special: Special::NONE, mask: tip(*way), min: [x, y, top], ext: [1; 3] }, g.skin_of(c)));
             }
