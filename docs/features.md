@@ -1007,11 +1007,11 @@ method of its own, from the facts of how that plant grows: how they are
 made is in [algorithm.md](algorithm.md), section 7.10.
 
 A kind is chosen in two lists. **Category** is Bush, Cacti & succulents,
-Flower, Fungi, Potted or Tree, and **Kind** lists that category's kinds.
+Climbers, Flower, Fungi, Potted or Tree, and **Kind** lists that category's kinds.
 Both lists are alphabetical. A category keeps the kind last chosen in it,
 so going back to Tree finds the tree you had. The reeds are a bush, the
-yucca is in Cacti & succulents, and the climbing vine is in Potted beside
-the trellis.
+yucca is in Cacti & succulents, and Climbers holds the climbing vine and
+the liana.
 
 <img src="images/tree-pine-decorated.png" width="330" alt="A pine with a gold star on its leader and red and gold baubles under the ends of its boughs"> <img src="images/tree-oak-autumn.png" width="330" alt="An oak in its early autumn colours: gold leaves in clumps, orange in their shade, on dark spreading limbs">
 
@@ -1257,7 +1257,7 @@ so it can be set against a tree or a wall, or on a stump of its own.
 
 ### The climbing vine
 
-The **Climbing vine**, in Potted beside the trellis, grows as the user's
+The **Climbing vine**, in Climbers beside the liana, grows as the user's
 Creeping Vine prefab does: one stem at its foot that branches as it
 climbs, narrow for its lowest third and spreading widest between a half
 and four fifths of its height, with leaves and small flowers all through
@@ -1276,7 +1276,7 @@ a player 25 cells tall:
 | Banana | Tree | 40 to 62 | a soft trunk under big paddle leaves, some torn (**A bunch of bananas** hangs fruit under the crown) |
 | Tree fern | Tree | 42 to 75 | a thin trunk with a crown of arching fronds |
 | Bamboo | Tree | 60 to 95 | a clump of tall canes with a ring at each node and sprays of leaves |
-| Liana | Tree | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
+| Liana | Climbers | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
 | Monstera | Bush | 16 to 30 | big leaves split from the edge |
 | Elephant ear | Bush | 18 to 34 | huge heart-shaped leaves on long stalks |
 | Hibiscus | Bush | 24 to 40 | a shrub with big open flowers |
@@ -1307,8 +1307,7 @@ and in proportion on a larger one.
 
 The Potted category holds the plants in pots: a **Potted plant**, a
 **Hanging basket**, a **Window box**, and a **Trellis** in a planter with a
-climber, and the **Climbing vine** (above), which is grown as a plant is
-and has a plant's settings. The four in pots were kinds of furniture
+climber. The four were kinds of furniture
 until 2026-11-18, and they build the same bricks they did. Each fills a box, as it did as furniture, set
 by its **Height**, **Width** and **Depth** (a hanging basket's are
 **Width, side to side** and **Width, front to back**: its bowl is as wide

@@ -462,7 +462,7 @@ those there are, as is a kind that is not one. A daisy, daffodil, tulip, peony, 
 the user builds them.
 
 The plants in pots are four kinds of `tree`, the Plant form's Potted
-category (the climbing vine is in it too, but grown as a plant is): `potted` (a plant in a pot), `basket` (a hanging basket),
+category: `potted` (a plant in a pot), `basket` (a hanging basket),
 `windowbox` and `trellis` (a trellis in a planter with a climber). They
 were kinds of furniture until 2026-11-18, and `furniture = potted` (or
 `basket`, `windowbox`, `trellis`) is refused with where they went. Each

@@ -19,7 +19,7 @@ fn aspect(p: &land::Planted) -> f64 {
 /// succulent standing on the ground (a liana's and an orchid's go by the
 /// tree they grow on, a troop of fungi's by how many there are).
 fn shaped(p: &land::Planted) -> bool {
-    matches!(p.kind.plant().category, Category::Tree | Category::Bush | Category::Flower | Category::Succulent) && !matches!(p.kind, Kind::Liana | Kind::Orchid)
+    matches!(p.kind.plant().category, Category::Tree | Category::Bush | Category::Flower | Category::Succulent) && p.kind != Kind::Orchid
 }
 
 fn within<T: PartialOrd + std::fmt::Debug>(v: T, range: (T, T), what: &str, name: &str) {
@@ -78,7 +78,7 @@ fn a_landscapes_trees_differ_in_height_width_and_trunk() {
     let (mut extras, mut ivy, mut vines) = (0, 0, 0);
     for seed in 1..=3u64 {
         for (climate, plants) in climates(seed, 100).into_iter().filter(|(c, _)| matches!(c, land::Climate::Temperate | land::Climate::Mediterranean | land::Climate::Tropical)) {
-            let trees: Vec<&land::Planted> = plants.iter().filter(|p| p.kind.plant().category == Category::Tree && p.kind != Kind::Liana && p.lift == 0).collect();
+            let trees: Vec<&land::Planted> = plants.iter().filter(|p| p.kind.plant().category == Category::Tree && p.lift == 0).collect();
             let heights: Vec<f64> = trees.iter().map(|p| p.height).collect();
             let (low, high) = (heights.iter().cloned().fold(f64::MAX, f64::min), heights.iter().cloned().fold(0.0, f64::max));
             let aspects: Vec<f64> = trees.iter().map(|p| aspect(p)).collect();
