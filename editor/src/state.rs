@@ -580,6 +580,10 @@ pub struct State {
     /// well, and is shown while the form's size and its glass's kind and
     /// subject are as they were.
     pub fallback: Option<(String, f64, Option<brickloft_core::pillar::Order>, Option<String>)>,
+    /// Why a plant's Ivy box was taken off, and what the plant was when it
+    /// was ([`State::ivy_key`]): shown while it is so (see
+    /// `brickloft_core::tree::settle`).
+    pub ivy_note: Option<(String, String)>,
     /// A landscape as last built: how far it grew past its dots, how deep
     /// the brush digs it before Max depth holds it up (see
     /// `brickloft_core::grass::Ground::grown` and `dug`), and how far from
@@ -1174,6 +1178,7 @@ impl State {
             build_ms: 0.0,
             problem: None,
             fallback: None,
+            ivy_note: None,
             reach: None,
             reach_from: None,
             report_note: String::new(),

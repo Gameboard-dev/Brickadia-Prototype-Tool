@@ -330,7 +330,7 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 9] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 10] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
@@ -340,6 +340,7 @@ impl State {
         ("off_studs_because", State::studs_note),
         ("colours_set_because", |s| s.colours_note().map(str::to_string)),
         ("size_set_because", State::size_note),
+        ("ivy_set_because", |s| s.ivy_note().map(str::to_string)),
     ];
 
     /// Why the form was built in bricks larger than a microbrick. Every
@@ -398,6 +399,12 @@ impl State {
         let mut full = self.full_spec();
         let (glass, fill) = (full.glass, full.fill);
         if let Some(note) = brickloft_core::spec::settle_orders(&mut full) {
+            // (a plant's Ivy, unticked where none would be grown: its note is kept with what the plant was, see `State::ivy_note`)
+            if full.form == Form::Tree && self.spec.tree.ivy && !full.tree.ivy {
+                self.spec.tree.ivy = false;
+                self.ivy_note = Some((note, self.ivy_key()));
+                return;
+            }
             self.spec.pillar = full.pillar;
             self.spec.furniture = full.furniture;
             self.spec.glass = full.glass;

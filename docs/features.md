@@ -1104,6 +1104,22 @@ palm's is three or four), so a small tree reaches that least width above
 10%: an oak 110 tall is 13 microbricks across at 100% and 3 at 10%. Bushes and flowers do not have it: their stems are
 already the thinnest bricks can show.
 
+An oak, a beech, a birch or a Scots pine has an **Ivy** box, and a kapok
+a **Vines** box in its place. Ivy climbs the trunk and on up the main
+limbs in leafy patches against the bark, a dark glossy green in every
+season, lighter in spring. Vines are lianas: stems up the trunk's low
+side, runs along the main limbs with leaves in the light, and stems
+hanging from under them, some in loops. The box is there only on a tree
+big enough to carry them: ivy on one 40 microbricks tall or more whose
+trunk is 4 or more across at its foot (a birch's is 3 unless widened),
+and vines on a kapok 70 tall or more. Other kinds have no box: a weeping
+willow's curtains would hide ivy, a cherry is a garden tree kept clear,
+a spruce's and a cypress's foliage reach the ground, and ivy does not
+grow where palms and cacti do. A tree with ivy ticked that is then made
+too small has it taken off, and a line under the settings says why until
+its kind, height or trunk changes again. See
+[Ivy and vines](algorithm.md#ivy-and-vines).
+
 A flower's **Spread** is half the width of its head, cup or bloom, and a
 clump is as many flowers as you ask for, each its own height.
 
@@ -1492,7 +1508,17 @@ brush:
   have not changed are replaced, and the rest stay. One Ctrl + Z takes
   back the climate and the planting together. A bare lawn only takes the
   colours. Each climate's ground is
-  chosen to stand apart from its plants. Like grows by like: trees in groves, bushes in
+  chosen to stand apart from its plants. Every plant is coloured from its
+  climate's own sets for its kind, one chosen by its seed where the
+  climate has several: early or late autumn gold on an oak in Autumn, a
+  copper beech now and then in summer, a spruce or a blue spruce, and
+  under snow or in frost in Winter. The trees are of all ages, saplings
+  to broad veterans, the youngest at the edges of their groves, each its
+  own height, width for its height and trunk; a tree crowded among others
+  is sparser, one on a slope crookeder, and a palm leans on a slope and
+  over water. A share of them have their extras (fruit on palms and
+  bananas, flowers on cacti, now and then a bare tree, more of them in
+  Autumn) and ivy or vines (see the plant's **Ivy** box). Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
   the kinds that grow beside it among them. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**

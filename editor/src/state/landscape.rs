@@ -262,21 +262,10 @@ impl State {
         usual_plant(&mut spec, kind);
         (spec.tree.seed, spec.rise, spec.radius) = (seed, Some(height), spread);
         let sets = crate::paint::palettes(KINDS[kind as usize].1);
-        // which of the kind's sets: by the season where it has one for it, and any of them (by its seed) where its sets are colours of flower
-        let any = seed as usize % sets.len();
-        let set = match (kind, season) {
-            (Kind::Pine | Kind::ScotsPine, 4) => 1,
-            (Kind::Pine | Kind::ScotsPine, _) => 0,
-            (Kind::Oak, 3) => 1 + seed as usize % 2,
-            (Kind::Beech | Kind::Birch, 3) => 1,
-            (Kind::Willow, 3) => 2,
-            (Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow, _) => 0,
-            // (A cherry in blossom, of any of its four, but in autumn; white under snow. In its summer leaf a cherry 45 tall is dark branches with a few leaves on them, which among birches read as a dead tree.)
-            (Kind::Cherry, 3) => 5,
-            (Kind::Cherry, 4) => 2,
-            (Kind::Cherry, _) => seed as usize % 4,
-            (Kind::Hydrangea, 4) => 2,
-            _ => any,
+        // which of the kind's sets: one of those its season has (see `season_sets`), by its seed
+        let set = match season_sets(kind, season) {
+            [] => seed as usize % sets.len(),
+            some => some[(seed / 7) as usize % some.len()],
         };
         // (as full of leaf as they come: in scale with a lawn a tree is half its usual size or less, and its leaves are fewer for it)
         // (and a kapok, the jungle's canopy, whose crown closes over it)
@@ -334,6 +323,44 @@ impl State {
     }
 }
 
+/// Which of a kind's sets of colours ([`crate::paint::palettes`]) a
+/// landscape in `season` (the number of the lawn's set: Lawn, Meadow, Dry,
+/// Autumn, Winter, ...) chooses among for each plant, by its seed: the
+/// climate's own colours for that kind, and none from another season
+/// (the user, 2026-11-22: "Colour coordination follows the Climate setting
+/// value"). Empty for a kind whose sets are colours of flower or of a
+/// variety, any of which suits any climate it grows in.
+///
+/// A pine under snow or in frost in winter, and in the green of a spruce
+/// or, one in four, a blue spruce otherwise; a Scots pine in its own or
+/// under snow; an oak in early or late autumn gold, a beech in its
+/// copper, a birch in its gold and a willow in its yellow in autumn, and
+/// in summer green otherwise, a beech one in eight a copper beech, the
+/// purple-leaved beech of parks and old estates; a cherry in any of its
+/// four blossoms, but in its autumn leaf in autumn and white under snow
+/// (in its summer leaf a cherry 45 tall is dark branches with a few
+/// leaves on them, which among birches read as a dead tree); a hydrangea
+/// white under snow.
+pub(super) fn season_sets(kind: brickloft_core::tree::Kind, season: usize) -> &'static [usize] {
+    use brickloft_core::tree::Kind;
+    match (kind, season) {
+        (Kind::Pine, 4) => &[1, 3],
+        (Kind::Pine, _) => &[0, 0, 0, 2],
+        (Kind::ScotsPine, 4) => &[1],
+        (Kind::ScotsPine, _) => &[0],
+        (Kind::Oak, 3) => &[1, 2],
+        (Kind::Beech | Kind::Birch, 3) => &[1],
+        (Kind::Willow, 3) => &[2],
+        (Kind::Beech, _) => &[0, 0, 0, 0, 0, 0, 0, 3],
+        (Kind::Oak | Kind::Birch | Kind::Willow, _) => &[0],
+        (Kind::Cherry, 3) => &[5],
+        (Kind::Cherry, 4) => &[2],
+        (Kind::Cherry, _) => &[0, 1, 2, 3],
+        (Kind::Hydrangea, 4) => &[2],
+        _ => &[],
+    }
+}
+
 /// A plant as Randomize sets it down on a lawn, made by [`sown`]: its
 /// settings, marked as made ([`State::mark_of`]), its colours, where it
 /// stands from the lawn's place, in units, and what Randomize says of it.
@@ -363,11 +390,11 @@ pub(super) fn sown(lawn: &Spec, planting: &brickloft_core::grass::land::Planting
             continue;
         }
         let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
-        // (its own fullness, count and bend, drawn within its kind's by `land::planting`, and a Joshua tree's trunk; but an oak, a beech, a willow and a kapok as full of leaf as they come, see `plant_form`)
-        if !matches!(planted.kind, brickloft_core::tree::Kind::Oak | brickloft_core::tree::Kind::Beech | brickloft_core::tree::Kind::Willow | brickloft_core::tree::Kind::Kapok) {
-            spec.tree.fullness = planted.fullness;
-        }
-        (spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.count, planted.bend, planted.trunk);
+        // (its own fullness, count and bend, drawn within its kind's by `land::planting` (an oak, a beech, a willow and a kapok 85 to 100, nearly as full of leaf as they come, see `land::limits`), a Joshua tree's trunk, its trunk's width, its extras and its ivy)
+        (spec.tree.fullness, spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.fullness, planted.count, planted.bend, planted.trunk);
+        (spec.tree.girth, spec.tree.ivy) = (planted.girth, planted.ivy);
+        // (in winter the broadleaf trees are bare whatever was drawn: see `plant_form`)
+        spec.tree.extras |= planted.extras;
         // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
         (spec.grid, spec.grid_at, spec.on_grid, spec.blend) = (lawn.grid, lawn.grid_at, lawn.on_grid, Some(0.0));
         // (its leaves walked through or not as the landscape says, see `Grass::soft`)
