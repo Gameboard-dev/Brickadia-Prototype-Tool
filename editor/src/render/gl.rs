@@ -133,8 +133,27 @@ fn shape_marked(look: u16, marked: bool) -> CpuMesh {
     }
 }
 
+/// How many frames the processor may have given the card that the card
+/// has not finished: at the end of a frame it waits for the one this many
+/// before (a fence, `glFenceSync`). A window's swap holds it back as well,
+/// by the driver's own count; a hidden editor never swaps, and ran eleven
+/// frames ahead (held only by `timing`'s twelve). Anything that makes the
+/// driver wait for the card, as a buffer moved between memories did (see
+/// `bricks::buffer`), then waits for every frame queued: 250 to 450 ms on
+/// the planted landscape 2,000 by 400, at 25 to 35 ms of the card's a frame
+/// while plants arrive. Two keeps such a wait under 100 ms and the card
+/// fed: the processor readies a frame while the card draws the last.
+/// https://registry.khronos.org/OpenGL/specs/gl/glspec33.core.pdf (5.2, Sync Objects and Fences)
+/// A browser paces its frames itself, and WebGL 2 lets no wait be longer
+/// than none (`MAX_CLIENT_WAIT_TIMEOUT_WEBGL`), so there it is not held.
+#[cfg(not(target_arch = "wasm32"))]
+const AHEAD: usize = 2;
+
 pub struct Gl {
     context: Context,
+    /// the end of each frame given the card and not yet known to be finished, the oldest first (see [`AHEAD`])
+    #[cfg(not(target_arch = "wasm32"))]
+    ahead: std::collections::VecDeque<context::Fence>,
     /// a window's surface, shown at the end of each frame; none in a browser, where three-d's window shows it
     #[cfg(not(target_arch = "wasm32"))]
     surface: Option<WindowedContext>,
@@ -250,6 +269,8 @@ impl Gl {
         Gl {
             #[cfg(not(target_arch = "wasm32"))]
             surface: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            ahead: std::collections::VecDeque::new(),
             canvas,
             viewport,
             ambient,
@@ -308,6 +329,10 @@ impl Renderer for Gl {
 
     fn tidy(&mut self) -> bool {
         self.own.geometry.tidy() || self.rest.geometry.tidy()
+    }
+
+    fn uploaded(&mut self) -> u64 {
+        self.own.geometry.take_written() + self.rest.geometry.take_written()
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {
@@ -487,6 +512,19 @@ impl Renderer for Gl {
         if let (Some(surface), None) = (&self.surface, &self.canvas) {
             let _ = surface.swap_buffers();
         }
+        // (no more than `AHEAD` frames the card has not finished)
+        #[cfg(not(target_arch = "wasm32"))]
+        unsafe {
+            if let Ok(fence) = self.context.fence_sync(context::SYNC_GPU_COMMANDS_COMPLETE, 0) {
+                self.ahead.push_back(fence);
+            }
+            while self.ahead.len() > AHEAD {
+                let fence = self.ahead.pop_front().expect("more than AHEAD fences");
+                // (the commands flushed, so that the fence is on its way to the card; a second at most, so that a lost card cannot hold the window for ever)
+                self.context.client_wait_sync(fence, context::SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000);
+                self.context.delete_sync(fence);
+            }
+        }
     }
 
     fn clock(&mut self) -> &mut dyn crate::timing::CardClock {
@@ -506,6 +544,10 @@ impl Renderer for Gl {
 
 impl Drop for Gl {
     fn drop(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        for fence in self.ahead.drain(..) {
+            unsafe { self.context.delete_sync(fence) };
+        }
         for painter in self.painters.iter_mut().flatten() {
             painter.destroy();
         }

@@ -146,6 +146,18 @@ use paint::UNPAINTED;
 /// second, about 130,000 bricks at the 45 ns a brick it was measured at.
 const OWN_FILL_MS: f64 = 6.0;
 
+/// And how many bytes of solid bricks it gives at most, past the first
+/// group: the same budget, counted in what reaches the card. A driver that
+/// works on a thread of its own, as NVIDIA's OpenGL driver does, returns
+/// from each write before it is done, so the window's clock sees bricks
+/// sorted and handed over and not their uploads: a frame of the planted
+/// landscape 2,000 by 400 gave up to 170,000 bricks in its 6 ms. 6 MiB is
+/// the 130,000 bricks above at OpenGL's 41 bytes a brick (corner, size,
+/// colour and form, and its bits), and at most 196,000 at Vulkan's 32. What
+/// is over waits, in order, for the next frames (docs/performance.md,
+/// "OpenGL's stall while plants arrive").
+const OWN_FILL_BYTES: u64 = 6 << 20;
+
 /// Where a part of a brick is drawn: the brick's matrix `at` (its unit
 /// box to the world) narrowed to the part's box within it, `lo` and `size`
 /// as shares of the brick's (see `brickloft_core::special::each_drawn`).
@@ -1024,6 +1036,9 @@ pub fn run_form(launch: launch::Launch) {
         // of the tiles not yet given show for those few frames beside the new.
         let mut own_given = false;
         let from = now_ms();
+        // (what was given outside this loop, a frame before, is not this frame's)
+        let _ = renderer.uploaded();
+        let mut bytes = 0;
         while let Some(group) = visible.next() {
             // (a group all of whose tiles were of a set since taken away)
             if group.is_empty() {
@@ -1036,7 +1051,8 @@ pub fn run_form(launch: launch::Launch) {
             }
             lap!(FillOwn);
             shadow_due = true;
-            if now_ms() - from > OWN_FILL_MS {
+            bytes += renderer.uploaded();
+            if now_ms() - from > OWN_FILL_MS || bytes > OWN_FILL_BYTES {
                 break;
             }
         }

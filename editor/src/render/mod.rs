@@ -270,6 +270,9 @@ pub trait Renderer {
     fn tidy(&mut self) -> bool {
         false
     }
+    /// The bytes of solid bricks given the card since this was last asked:
+    /// what the frame loop holds a frame's giving to (`OWN_FILL_BYTES`).
+    fn uploaded(&mut self) -> u64;
     /// Where a set stands, and how its grid is turned: every brick of it is
     /// moved by this (set 0's seen-through layers with it).
     fn set_grid(&mut self, set: usize, at: Mat4);

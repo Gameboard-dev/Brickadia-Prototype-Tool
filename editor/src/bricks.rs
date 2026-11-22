@@ -232,11 +232,26 @@ fn bytes<T: Copy>(data: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, std::mem::size_of_val(data)) }
 }
 
-/// A buffer on the card of `size` bytes, its contents to be written.
+/// A buffer on the card of `size` bytes, its contents to be written by
+/// the card alone, by copies (see `Shape::write`), and drawn from.
+///
+/// Made `DYNAMIC_COPY`, which says so: written again and again, from
+/// the card's own buffers. Made `DYNAMIC_DRAW`, which says the program
+/// writes it, NVIDIA's driver moved each new one from the card's memory
+/// to the computer's once it was drawn from, and that move waits for the
+/// card to finish all it has been given: with eleven frames queued (a
+/// hidden editor runs ahead of the card, see `render::gl::AHEAD`), one
+/// frame of the plants' arrival on the landscape 2,000 by 400 waited 250
+/// to 450 ms (its debug output said "Buffer performance warning: Buffer
+/// object N ... usage hint is GL_DYNAMIC_DRAW ... is being copied/moved
+/// from VIDEO memory to HOST memory", 294 times in a run; with this hint,
+/// never: docs/performance.md, "OpenGL's stall while plants arrive").
+/// WebGL 2 takes the same hints.
+/// https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glBufferData.xhtml
 unsafe fn buffer(gl: &Context, size: usize) -> context::Buffer {
     let buffer = gl.create_buffer().expect("the card gave no buffer for the bricks");
     gl.bind_buffer(context::ARRAY_BUFFER, Some(buffer));
-    gl.buffer_data_size(context::ARRAY_BUFFER, size as i32, context::DYNAMIC_DRAW);
+    gl.buffer_data_size(context::ARRAY_BUFFER, size as i32, context::DYNAMIC_COPY);
     gl.bind_buffer(context::ARRAY_BUFFER, None);
     buffer
 }
@@ -286,6 +301,8 @@ struct Shape {
     changed: bool,
     /// the brick its bricks' attributes are pointed at (u32::MAX when not known)
     pointed: Cell<u32>,
+    /// bytes written since [`Bricks::take_written`] last asked (see `OWN_FILL_BYTES` in lib.rs)
+    written: Cell<u64>,
 }
 
 /// The bricks of one shape in one tile: their range in the shape's buffers.
@@ -329,8 +346,9 @@ impl Shape {
             gl.bind_buffer(context::ARRAY_BUFFER, None);
             gl.bind_buffer(context::ELEMENT_ARRAY_BUFFER, None);
             let (instances, bits) = (buffer(gl, LEAST_ROOM as usize * std::mem::size_of::<Instance>()), buffer(gl, LEAST_ROOM as usize));
-            let staging = buffer(gl, 0);
-            Shape { staging, corners: corner_buffer, triangles: triangle_buffer, indices: triangles.len() as i32, corner_count: corners.len() as u32, vao, instances, bits, capacity: LEAST_ROOM, end: 0, live: 0, tiles: BTreeMap::new(), order: Vec::new(), changed: true, pointed: Cell::new(u32::MAX) }
+            // (its storage given at each write, as the program's: `STREAM_DRAW`)
+            let staging = gl.create_buffer().expect("the card gave no buffer for a shape");
+            Shape { staging, corners: corner_buffer, triangles: triangle_buffer, indices: triangles.len() as i32, corner_count: corners.len() as u32, vao, instances, bits, capacity: LEAST_ROOM, end: 0, live: 0, tiles: BTreeMap::new(), order: Vec::new(), changed: true, pointed: Cell::new(u32::MAX), written: Cell::new(0) }
         }
     }
 
@@ -368,6 +386,7 @@ impl Shape {
             if data.is_empty() {
                 continue;
             }
+            self.written.set(self.written.get() + data.len() as u64);
             gl.bind_buffer(context::COPY_READ_BUFFER, Some(self.staging));
             gl.buffer_data_u8_slice(context::COPY_READ_BUFFER, data, context::STREAM_DRAW);
             gl.bind_buffer(context::COPY_WRITE_BUFFER, Some(into));
@@ -771,6 +790,11 @@ impl Bricks {
     /// How many bricks the card has.
     pub fn count(&self) -> u32 {
         self.shapes.values().map(|shape| shape.live).sum()
+    }
+
+    /// The bytes of bricks and bits written to the card since this was last asked.
+    pub fn take_written(&self) -> u64 {
+        self.shapes.values().map(|shape| shape.written.take()).sum()
     }
 
     /// The instances, triangles and draw calls drawn since this was last asked (see `timing`).

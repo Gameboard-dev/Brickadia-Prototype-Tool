@@ -466,6 +466,8 @@ pub struct Vulkan {
     store: Store,
     /// runs no tile holds any more, with the frame they were let go in, freed once the card has finished it
     retired: Vec<(u64, Run)>,
+    /// bytes of bricks put in the store since `uploaded` last asked
+    uploaded: u64,
     floor: Option<Mat4>,
     handles: Vec<(Mat4, [u8; 3])>,
     /// the rings and arrows as the last frame drew them, which a click is tried against
@@ -623,6 +625,7 @@ impl Vulkan {
                 pick_set,
                 store: Store::default(),
                 retired: Vec::new(),
+                uploaded: 0,
                 floor: None,
                 handles: Vec::new(),
                 rings: None,
@@ -957,7 +960,10 @@ impl Vulkan {
         for (look, list) in by_look {
             for part in list.chunks(BLOCK as usize) {
                 match self.put(part) {
-                    Ok(run) => runs.push((look, run)),
+                    Ok(run) => {
+                        self.uploaded += std::mem::size_of_val(part) as u64;
+                        runs.push((look, run))
+                    }
                     Err(e) => eprintln!("brickloft editor: Vulkan has no room for a tile's bricks: {e}"),
                 }
             }
@@ -1067,6 +1073,10 @@ impl Renderer for Vulkan {
     /// off the window's thread").
     fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
         self.upload(set, key, bricks, bits);
+    }
+
+    fn uploaded(&mut self) -> u64 {
+        std::mem::take(&mut self.uploaded)
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {

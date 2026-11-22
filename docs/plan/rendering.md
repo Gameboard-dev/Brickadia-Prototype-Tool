@@ -230,6 +230,21 @@ before; and a tile that outgrows its range is put after the rest with an
 eighth to spare, so that a lawn under the brush is rarely put together
 again.
 
+The buffers drawn from are made `DYNAMIC_COPY`: the card alone writes
+them, by those copies. Made `DYNAMIC_DRAW`, NVIDIA's driver moved each new
+one (a shape's buffers are made again each time they grow) from the card's
+memory to the computer's once it was drawn from, its debug output said so
+294 times a run, and each move waited for the card to finish everything
+queued: three or four frames a run waited 107 to 449 ms while a planted landscape's
+plants arrived (glstall50). And the processor gives the card at most two
+frames it has not finished (`render::gl::AHEAD`, a fence at the end of
+each frame, as Vulkan keeps two in flight): a hidden editor, which never
+swaps, ran eleven ahead, so that any wait for the card was a wait for
+eleven frames. The browser paces frames itself. The frame loop gives the
+card at most 6 MiB of bricks a frame past the first group
+(`OWN_FILL_BYTES`, beside its 6 ms), since a driver on a thread of its own
+does the uploads after the window's clock has stopped.
+
 Measured (docs/performance.md, "OpenGL's draw calls"): on that landscape,
 174 calls still and 268 flying, frames 19.6 and 18.9 ms where they were
 193 and 260, and the plants all given the card as they are built; a touch
