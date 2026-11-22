@@ -138,7 +138,7 @@ options and what a hidden editor cannot do.
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset: the studded brick, ramp and ramp corner by studs and plates. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
-| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
+| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, or presses and lets go of one of a few keys (`key_down`, `key_up`: R, X, Y, Z, Escape, 7, 9, Numpad7, Numpad9), one step a frame, through the same handling as the player's, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
 | `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
@@ -940,8 +940,11 @@ pictures a second). The file goes to `Pictures/brickloft` under a name
 with the date and time, and nowhere else: neither tool takes a path. The
 recording is not sent to Claude. `stop_gif` returns where the file is, how
 long it plays, how many pictures it holds, its size, and how long each
-picture took the editor. A recording left running stops by itself at 60
-seconds or 64 MB.
+picture took the editor. A recording left running stops by itself at the panel's
+**Longest recording** (1 minute unless changed) or 64 MB for each of its
+minutes; `start_gif` says which. In an editor with a window the saved file
+is also put on the clipboard as a file; a hidden editor leaves the
+clipboard alone.
 
 ## Coordinates
 

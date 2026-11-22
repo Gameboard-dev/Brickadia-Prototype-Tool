@@ -224,7 +224,7 @@
     {
       "name": "start_gif",
       "title": "Start recording a GIF",
-      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at 60 seconds or 64 MB. One recording at a time.",
+      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at the panel's Longest recording (1 minute unless the player changed it) or 64 MB a minute of it; the answer says which. One recording at a time.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -822,7 +822,7 @@
     {
       "name": "pointer",
       "title": "Use the mouse in a hidden editor",
-      "description": "For testing the editor's own handling of the mouse: press, move and let go of a mouse button at pixels of the window, as the player would, one step a frame, through the same handling as the player's mouse (the panel, the brick bar, the view's dots, arrows and bricks, and the camera). Pixels count from the window's top left; a take_screenshot of the whole width (max_width at least the window's width) has the same pixels. Answered once every step has been given. Only an editor started with --hidden takes it: a window's mouse is the player's.",
+      "description": "For testing the editor's own handling of the mouse: press, move and let go of a mouse button at pixels of the window, as the player would, or press and let go of one of a few keys (the rotation keys R, Numpad7 and Numpad9, and their neighbours), one step a frame, through the same handling as the player's mouse (the panel, the brick bar, the view's dots, arrows and bricks, and the camera). Pixels count from the window's top left; a take_screenshot of the whole width (max_width at least the window's width) has the same pixels. Answered once every step has been given. Only an editor started with --hidden takes it: a window's mouse is the player's.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -835,8 +835,13 @@
               "properties": {
                 "action": {
                   "type": "string",
-                  "enum": ["press", "move", "release"],
-                  "description": "Press the button, move the mouse (holding the button if it is pressed), or let go of it."
+                  "enum": ["press", "move", "release", "key_down", "key_up"],
+                  "description": "Press the button, move the mouse (holding the button if it is pressed), or let go of it; or press or let go of `key`, with the mouse at x, y."
+                },
+                "key": {
+                  "type": "string",
+                  "enum": ["R", "X", "Y", "Z", "Escape", "7", "9", "Numpad7", "Numpad9"],
+                  "description": "For key_down and key_up: which key. 7 and 9 are the top row's, Numpad7 and Numpad9 the number pad's."
                 },
                 "x": {
                   "type": "number",

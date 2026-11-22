@@ -41,6 +41,11 @@ fn the_handshake_and_the_list_of_tools_are_answered() {
     for bad in [json!({}), json!({"steps": []}), json!({"steps": [{"action": "click", "x": 1, "y": 1}]}), json!({"steps": [{"action": "move", "x": -1, "y": 1}]}), json!({"steps": [{"action": "move", "x": 1, "y": 1, "button": "middle"}]})] {
         assert!(pointer_steps(&bad).is_err(), "{bad}");
     }
+    // a key, told from the top row's when it is the number pad's; only the keys named
+    assert_eq!(pointer_steps(&json!({"steps": [{"action": "key_down", "x": 1, "y": 2, "key": "Numpad7"}, {"action": "key_up", "x": 1, "y": 2, "key": "7"}]})).unwrap().iter().map(|p| p.kind).collect::<Vec<_>>(), [Step::Key { key: three_d::Key::Num7, down: true, numpad: true }, Step::Key { key: three_d::Key::Num7, down: false, numpad: false }]);
+    for bad in [json!({"steps": [{"action": "key_down", "x": 1, "y": 2, "key": "Q"}]}), json!({"steps": [{"action": "key_up", "x": 1, "y": 2}]})] {
+        assert!(pointer_steps(&bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

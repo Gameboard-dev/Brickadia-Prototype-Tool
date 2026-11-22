@@ -17,7 +17,12 @@ pub(super) fn pointer_steps(arguments: &Value) -> Result<Vec<Pointing>, String> 
                 Some("press") => Step::Press,
                 Some("move") => Step::Move,
                 Some("release") => Step::Release,
-                _ => return Err("each step's action is press, move or release".to_string()),
+                Some(action @ ("key_down" | "key_up")) => {
+                    let named = step.get("key").and_then(Value::as_str);
+                    let (_, key, numpad) = KEYS.iter().find(|(name, ..)| Some(*name) == named).ok_or(format!("a key step's key is one of {}", KEYS.map(|(name, ..)| name).join(", ")))?;
+                    Step::Key { key: *key, down: action == "key_down", numpad: *numpad }
+                }
+                _ => return Err("each step's action is press, move, release, key_down or key_up".to_string()),
             };
             let pixel = |name: &str| step.get(name).and_then(Value::as_f64).filter(|v| (0.0..=WIDEST as f64).contains(v)).map(|v| v as f32).ok_or(format!("each step's {name} is a pixel of the window, from 0 to {WIDEST}"));
             let flag = |name: &str| match step.get(name) {
@@ -386,7 +391,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let (size, rate) = (chosen("size", &["full", "half", "third"])?, chosen("rate", &["10", "20", "25"])?);
             (state.gif.size, state.gif.rate) = (size.unwrap_or(state.gif.size), rate.unwrap_or(state.gif.rate));
             let panel = arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
-            return state.gif.start(panel, now_ms()).map(|said| format!("{said}. It records until stop_gif, or stops by itself at {:.0} seconds or {} MB.", crate::gif::LONGEST_MS / 1000.0, crate::gif::LARGEST >> 20));
+            let limits = state.gif.limits();
+            return state.gif.start(panel, now_ms()).map(|said| format!("{said}. It records until stop_gif, or stops by itself at {} (the panel's Longest recording).", limits.said()));
         }
         "stop_gif" => {
             if !state.gif.recording() {

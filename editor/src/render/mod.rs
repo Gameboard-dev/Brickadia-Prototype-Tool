@@ -144,6 +144,11 @@ pub struct Frame {
     pub viewport: Viewport,
     /// pixels to a point
     pub device_pixel_ratio: f32,
+    /// The digits pressed on the number pad in this frame, which `events`
+    /// gives as the top row's (three-d's keys do not tell the two apart):
+    /// Numpad 7 and 9 turn the form, Brickadia's keys (`state::turning`).
+    /// Empty in a browser, whose events come through three-d's.
+    pub numpad: Vec<three_d::Key>,
 }
 
 /// The sets of bricks seen through, drawn after every solid brick, each

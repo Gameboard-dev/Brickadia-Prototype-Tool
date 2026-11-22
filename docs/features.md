@@ -229,13 +229,33 @@ Glazed, it is an arched window (see [Glass](#glass)).
 - **Drag a dot** to move a point or change a size. Dots snap to the grid.
 - **Dots move** (in the panel) chooses the plane a dragged point moves in:
   facing the camera, or with x, y or z held still.
+- **Shift + drag** a light blue size dot scales the whole form, its width,
+  depth and height together by one factor, about the point it stands on
+  (a cube's or a piece of furniture's middle, a plant's, maze's or
+  pillar's foot, the middle between an arch's feet), so it keeps its
+  proportions and stays as symmetric as it was; one step to undo. A plain
+  drag of the dot still changes that one size. A landscape is not scaled
+  this way (its size is the outline of its points), and says so; nor are
+  placed bricks, which have the game's own sizes.
 - **Ctrl + scroll** makes a circle, sphere, pyramid, cube, plant or piece
   of furniture larger or smaller. A cube keeps its proportions as nearly
   as whole microbricks allow, and so does furniture.
 - **Stretch** scales a form along each axis, up to 1000 times.
 - **Flip** mirrors the finished bricks along x, y or z: a dome becomes a bowl.
-- **Quarter turn X / Y / Z** turns the form a quarter turn within its grid.
-  It is the same bricks facing another way, so a pyramid can lie on its side.
+- **R, Numpad 7, Numpad 9**, Brickadia's own keys, turn the form within its
+  grid. It is the same bricks facing another way, so a pyramid can lie on
+  its side. R turns it a quarter turn clockwise seen from above; Numpad 7
+  does the same and Numpad 9 turns it back, anticlockwise, about the same
+  upright. Neither tips the form over. **Hold R** to choose which of the
+  six directions of its grid the form's top faces: a cube shows at its
+  middle, its face now outlined in blue; point the cursor at a face, and
+  let go of R to turn it so (Escape lets go without turning). The face
+  the cursor's ray enters by is chosen, or where it passes beside the cube,
+  the side it passes, so a face turned away from the camera can be had
+  too. Each turn is one step to undo. The keys do nothing while a box of
+  the panel is being typed in. The browser page has R alone: it cannot
+  tell the number pad's 7 and 9 from the top row's. Drag a ring for any
+  other angle.
 - **Neighbouring dots follow** sets how much of a dragged dot's movement the
   dots near it share, from 0 (it moves alone) to 1. The share falls away
   with distance, out to 24 microbricks. A lawn's touches never follow.
@@ -632,14 +652,17 @@ together, about the middle of the box round them. **Delete picked** and
 |---|---|
 | Ctrl, during a drag of a picked brick | keep the picked bricks at their height |
 | X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
+| R, Numpad 7, Numpad 9; hold R | turn the picked bricks about the upright, or stand them with the first one's top to a face, as for a form |
 | Delete, Ctrl+X | delete the picked bricks; with none picked, the form |
 | Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
 | Ctrl+C | copy the picked bricks alone; with none picked, the form and any marked `+` |
 
 A turn into another brick on the grid is refused, with a note over the
 view. Each placement, move, resize, turn and deletion is one step to undo.
-The quarter-turn buttons lower in the panel turn the picked bricks, or all
-of the form's bricks if none is picked.
+R and the number pad's 7 and 9 turn the picked bricks, or all of the
+form's bricks if none is picked (see
+[Shaping a form](#shaping-a-form)); held, R stands them with the first
+picked brick's top towards the face chosen.
 
 A Bricks form is saved and copied with its bricks: each brick's asset,
 turn, place in half microbricks, size, colour, and its material where
@@ -1775,7 +1798,7 @@ side or moving a slider builds it again: a taller bookcase gains shelves, a
 wider one gains uprights, and the books are set out again on the shelves
 that changed size. The width and depth sliders change it about its middle
 and the height slider at its top, so it stays on the floor. Its front is on
-the low Y side, and a quarter turn about Z faces it another way.
+the low Y side, and R (a quarter turn about the upright) faces it another way.
 
 | Setting | What it does |
 |---|---|
@@ -2243,6 +2266,13 @@ undo. The colour wheel's own **click to copy** puts the colour's value on
 the system's clipboard as text, to paste into another program (on Windows
 and in a browser).
 
+Beside every colour is the **eyedropper**, a small pipette. Click it, then
+click a brick in the view, and the colour becomes that brick's colour as
+it is drawn (a form's colour where it was clicked, or a placed brick's
+own). The pointer is a cross while it waits; Escape, or the pipette again,
+lets go without changing anything, and a click on nothing says so and
+keeps waiting.
+
 Each brick is one colour. For a blend or stripes, a brick that runs along
 the chosen axis is cut wherever the colour changes, so the blend shows on a
 form of any size: a cube 20 microbricks tall blended through three colours
@@ -2415,14 +2445,20 @@ The file is saved beside the screenshots, in `Pictures/brickloft`, as
 The time is universal time (UTC), so it differs from your clock by your
 time zone's offset; its purpose is to sort recordings in the order they
 were made. When the recording stops, a notice says where the file is, how
-long it plays, how many pictures it holds and how large it is.
+long it plays, how many pictures it holds and how large it is. The saved
+file is also put on the clipboard as a file, as Explorer's Copy does, and
+the notice says so: paste it into a message or a folder and it keeps its
+animation (a picture on the clipboard would be its first frame alone).
+This is on Windows only; an editor run hidden, as agents and tests run it,
+leaves the clipboard alone.
 
-Two settings beside the button apply to the next recording:
+Three settings under the button apply to the next recording:
 
 | Setting | Choices | What it changes |
 |---|---|---|
 | Size | Full size, Half size, A third | Each pixel of the recording is the average of a square of 1, 4 or 9 of the window's pixels. Half size, the usual one, has a quarter of the pixels of full size and under half the file. |
 | Rate | 10, 20 or 25 a second | How often a picture is taken. 20, the usual one, is every third frame of a display that shows 60. |
+| Longest recording | 0.5 to 10 minutes, by halves | Where a recording stops by itself; 1, the usual one. The largest its file may grow is scaled with it, 64 MB a minute, and the line under the slider says both. Kept on this computer. |
 
 Pictures are taken by the clock and not by counting frames, and each is
 shown for the time that passed before the next. A slow frame therefore
@@ -2444,8 +2480,10 @@ ones are far from, such as a form of a new colour, the colours are chosen
 again from that picture on. A pixel that did not change is never written
 again, so nothing that stands still can flicker.
 
-A recording stops by itself, and says so, when it has run for 60 seconds or
-its file has reached 64 MB. It also stops if the window changes size,
+A recording stops by itself, and says so, when it has run for its
+**Longest recording** or its file has reached 64 MB for each of those
+minutes (at full size, a camera that never rests reaches that after about
+40 seconds of each minute). It also stops if the window changes size,
 because a GIF has one size throughout. A minimised window is not drawn, so
 the recording holds its last picture until the window is back. Closing the
 editor while it records finishes the file first.
@@ -2505,8 +2543,13 @@ passes a megabyte.
 | Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
 | Drag a picked brick, or one of its arrows | move the picked bricks; with Ctrl, at their height |
 | Drag a light blue dot of a picked brick | resize that side |
+| Shift + drag a light blue size dot | scale the whole form, width, depth and height together; one step to undo |
+| The pipette beside a colour, then a brick | take that brick's colour; Escape cancels |
 | Escape while a brick from the palette is carried | put it back |
 | X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
+| R, Numpad 7 | turn the form, or the picked bricks, a quarter turn clockwise seen from above; one step to undo |
+| Numpad 9 | the same, anticlockwise |
+| Hold R, point at a face of the cube, let go | stand the form, or the picked bricks, with its top towards that face; Escape cancels |
 | Ctrl + scroll | resize a circle, sphere, pyramid, cube, plant, piece of furniture or model from a file |
 | Drop a `.glb`, `.obj` or `.ply` file on the window | build it (see [Meshes from files](#meshes-from-files)) |
 | Right-drag, middle-click | look around, face the cursor |

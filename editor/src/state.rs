@@ -18,6 +18,8 @@ mod drawing;
 pub use drawing::Drawing;
 pub(crate) use drawing::drawn_colour;
 mod handles;
+pub mod turning;
+mod scale;
 mod history;
 mod imported;
 mod joins;
@@ -805,6 +807,8 @@ pub struct State {
     /// the form: undo and a save leave it out, as they leave out which form
     /// is picked.
     pub selected: Vec<usize>,
+    /// a size dot dragged with Shift, scaling the whole form (see `scale`)
+    pub(crate) uniform: Option<scale::Uniform>,
     /// where a brick carried from the palette over the view would land, drawn there as it is carried (see `State::carry_brick`)
     pub carried: Option<Landing>,
     /// the colour bricks from the palette are placed in, and the picked are painted
@@ -1259,6 +1263,7 @@ impl State {
             lift: false,
             stack: false,
             selected: Vec::new(),
+            uniform: None,
             carried: None,
             brick_colour: crate::paint::UNPAINTED,
             resize_from: None,

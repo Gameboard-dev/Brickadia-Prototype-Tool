@@ -246,6 +246,35 @@ fn with_tooltips_off_there_is_no_mark_and_nothing_is_explained() {
     }
 }
 
+/// The eyedropper beside a colour button (the user, 2026-11-22): asked
+/// for by the button's icon and given a brick's colour, the colour is that
+/// brick's in the next frame, the button says it changed, and no other
+/// colour button takes it.
+#[test]
+#[allow(deprecated)]
+fn a_colour_button_takes_the_colour_its_eyedropper_picks() {
+    let context = egui::Context::default();
+    let (mut mine, mut other) = ([10, 20, 30, 255], [1, 2, 3, 255]);
+    let mut ids = None;
+    let mut changed = Vec::new();
+    for frame in 0..3 {
+        if frame == 1 {
+            let (id, _) = ids.unwrap();
+            crate::eyedropper::ask(&context, egui::Id::with(id, "eyedropper"));
+            assert!(crate::eyedropper::give(&context, [200, 100, 50, 255]));
+        }
+        let _ = context.run(egui::RawInput::default(), |context| {
+            egui::SidePanel::left("panel").show(context, |ui| {
+                let (a, b) = (colour_button(ui, &mut mine), colour_button(ui, &mut other));
+                changed.push(a.changed());
+                ids = Some((a.id, b.id));
+            });
+        });
+    }
+    assert_eq!((mine, other), ([200, 100, 50, 255], [1, 2, 3, 255]));
+    assert_eq!(changed, [false, true, false]);
+}
+
 #[test]
 // (the windowless way of running egui, as in the tests above)
 #[allow(deprecated)]
