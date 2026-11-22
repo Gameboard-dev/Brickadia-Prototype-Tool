@@ -343,6 +343,23 @@ impl State {
         met(standing, p, way).map(|n| boxes[n])
     }
 
+    /// The colour of the brick of form `form` (0 the form being edited)
+    /// that a ray along `dir` has just met at `at`, as it is coloured: for
+    /// the eyedropper (see `eyedropper`). Of the form's own bricks, as its
+    /// paint colours them, and not of a join's, which take those colours.
+    /// `None` for no brick there, or one left to the player's colour.
+    pub fn colour_at(&self, form: usize, at: DVec3, dir: DVec3) -> Option<crate::paint::Rgba> {
+        let full = self.full_spec();
+        let (spec, built, paint, bounds, place) = if form == 0 { (&full, &*self.built, &self.paint, self.bounds, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &*o.built, &o.paint, o.bounds, o.place))? };
+        let (p, way) = (into_grid(spec, at) * 2.0, turned_way(spec.grid, dir, true));
+        if spec.form == Form::Bricks {
+            let n = met(spec.bricks.iter().map(|b| placed(b, place)).enumerate(), p, way)?;
+            return Some(spec.bricks[n].colour);
+        }
+        let n = met(built.bricks.iter().map(|b| units(b.min, b.ext, place)).enumerate(), p, way)?;
+        super::painting::colour_of((built, paint, bounds, place, spec), Some(n), &built.bricks[n])
+    }
+
     /// A click on the form being edited, a Bricks form, at `at` along a ray
     /// in direction `dir`: picks the brick there, alone or with Shift added
     /// to the bricks picked (or let go if it was). Returns whether a brick
@@ -767,14 +784,14 @@ impl State {
     /// `back`), about the middle of the box round them. Refused, with a
     /// word why, if they would then overlap a brick on their grid.
     pub fn turn_bricks(&mut self, axis: usize, back: bool) -> Result<(), String> {
-        use brickloft_core::shapes::{compose, quarter, UPRIGHT};
+        self.turn_bricks_by(super::turning::quarters(axis, if back { 3 } else { 1 }))
+    }
+
+    /// [`State::turn_bricks`] by any of the 24 orientations.
+    pub fn turn_bricks_by(&mut self, turn: u8) -> Result<(), String> {
         let picked = self.selection();
         if picked.is_empty() {
             return Err("Pick a brick to turn first.".into());
-        }
-        let mut turn = UPRIGHT;
-        for _ in 0..if back { 3 } else { 1 } {
-            turn = compose(turn, quarter(axis % 3));
         }
         let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
         // the middle of their box, in units, to the unit below if it is half a unit

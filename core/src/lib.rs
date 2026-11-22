@@ -48,6 +48,7 @@ pub mod orient;
 pub mod par;
 pub mod pattern;
 pub mod pillar;
+pub mod rotunda;
 pub mod plates;
 pub mod progress;
 pub mod report;

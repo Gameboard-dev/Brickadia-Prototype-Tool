@@ -113,9 +113,12 @@ What differs in a hidden editor:
   scaling, so its pictures are alike on every computer.
 - Edges are not smoothed. The window's surface is multisampled; the
   texture is not.
-- No key or click reaches it. F12 (screenshot), F11 (GIF), Ctrl+C and the
-  panel's buttons cannot be used; `take_screenshot`, `start_gif` and
-  `stop_gif` can.
+- No key or click of the person at the desk reaches it. F12 (screenshot),
+  F11 (GIF), Ctrl+C and the panel's buttons cannot be used; `take_screenshot`,
+  `start_gif` and `stop_gif` can, and MCP's `pointer` presses the mouse and
+  a few keys (the rotation keys among them) for a test.
+- A GIF it saves is not put on the clipboard, which belongs to the person
+  at the desk.
 - It closes on `quit`, or by itself after 20 minutes with no MCP request.
 - If it cannot have its port, it says why on its standard error and stops
   with exit code 1.
@@ -148,6 +151,16 @@ What the tests hold the code to:
   solid, and the discrepancy the fitter reports is the real disagreement.
 - **Editor:** dragging, undo, grids, picking, copy and paste, tested through
   the same functions the mouse and keys call, with no window.
+- **Prefabs and worlds:** written and read back with the `brdb` crate,
+  every brick the same and in the same place; no chunk of any grid over
+  the most the game reads (`brz::MOST_IN_A_CHUNK`), tried at a small
+  limit and at the game's own with over a million bricks in one chunk. A
+  prefab of several grids, made in memory as the game makes one, is pasted
+  and copied back with every brick of every grid the same
+  (`brz::bricks_by_grid` reads each grid's bricks by where the grid
+  stands), and a build the editor cut onto extra grids pastes back as its
+  forms; through the workspace, a pasted group is set down, dragged and
+  undone as one (`state/tests/group.rs`).
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
@@ -323,7 +336,7 @@ editor/src/
   panel.rs        the settings panel and its shared helpers; panel/ a file per form's controls
   help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
-  brz.rs          the prefab file, and the clipboard
+  brz.rs          the prefab file, and the clipboard; a chunk of more bricks than the game reads (MOST_IN_A_CHUNK, 1,000,000) has the rest put on grids of their own; brz/pasted.rs a prefab made elsewhere read, every grid of it, as Bricks forms in one group
   world.rs        Save as World: the prefab's bricks as a world (.brdb) in the game's worlds folder
   mesh.rs         a triangle mesh for each brick shape
   material.rs     the bricks' shader, with edge lines
@@ -331,11 +344,13 @@ editor/src/
   mcp_tools.json  the tools it offers: names, descriptions and schemas
   paint.rs        colouring a form
   ruler.rs        the rulers
+  turn_cube.rs    the cube R held chooses a face of (state/turning.rs: the rotation keys)
+  eyedropper.rs   the pipette beside each colour: what asks for a colour and what gives one meet there
   store.rs        saved forms
-  send.rs         saving a report and a screenshot
-  gif.rs          recording the window as an animated GIF
+  send.rs         saving a report and a screenshot; a picture, text or a file put on the clipboard
+  gif.rs          recording the window as an animated GIF; gif/tests.rs its tests, with a reader of GIFs
   places.rs       where each kind of file is kept
-  settings.rs     settings kept on this computer (the tooltip switch, the most cells in one form), in a file of name = value lines
+  settings.rs     settings kept on this computer (the tooltip switch, the most cells in one form, the most plant bricks, the longest GIF recording as `longest_recording` in minutes), in a file of name = value lines
   crash.rs        writing a crash to brickloft-crash.txt
   icon.rs         the window's icon
 ```

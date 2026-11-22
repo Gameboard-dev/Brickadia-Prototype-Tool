@@ -152,6 +152,12 @@ pub struct Spec {
     /// Which grid the form is on. Forms with the same number share a grid:
     /// they are turned and moved together, and kept clear of each other.
     pub on_grid: u32,
+    /// Which group the form is in; 0 for none. The forms of a group are
+    /// the parts of one prefab pasted from several grids (a part a grid):
+    /// moved, each with its grid, by the same distance, so that they stand
+    /// as they stood with each other (see the editor's `state::group`).
+    /// Nothing in this library reads it.
+    pub group: u32,
     /// The touches of a brush on a lawn's ground (the `Landscape` form):
     /// where each touched, and its range, what it does
     /// and its amount (see `grass_touches`). `pull_reach` is the range of
@@ -212,6 +218,10 @@ pub struct Spec {
     pub import: crate::mesh::Import,
     /// Which pillar a `Form::Pillar` is (see [`crate::pillar`]). Other forms take no notice of it.
     pub pillar: crate::pillar::Pillar,
+    /// How a `Form::Sphere` is drawn out past round, and a round
+    /// greenhouse's roof on a glazed `Form::Circle` (see
+    /// [`crate::rotunda`]). Other forms take no notice of it.
+    pub rotunda: crate::rotunda::Rotunda,
     /// An arch's legs to the ground (see [`Legs`]), `None` for none. Other
     /// forms take no notice of them, and an arch that may not stand on them
     /// (see [`legs_refused`]) is built without.
@@ -261,6 +271,7 @@ impl Default for Spec {
             grid: [0.0, 0.0, 0.0, 1.0],
             grid_at: [0.0; 3],
             on_grid: 0,
+            group: 0,
             pulls: Vec::new(),
             pull_reach: 8.0,
             stones: None,
@@ -275,6 +286,7 @@ impl Default for Spec {
             maze: crate::maze::Maze::default(),
             import: crate::mesh::Import { colours: crate::mesh::form::USUAL_COLOURS, ..crate::mesh::Import::default() },
             pillar: crate::pillar::Pillar::default(),
+            rotunda: crate::rotunda::Rotunda::default(),
             legs: None,
             bricks: Default::default(),
             max_ext: crate::bricks::MOST,

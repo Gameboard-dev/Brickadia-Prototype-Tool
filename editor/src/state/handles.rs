@@ -16,22 +16,26 @@ impl State {
     /// Turn the form being edited a quarter turn about x, y or z, or with
     /// `back`, a quarter turn the other way.
     pub fn turn(&mut self, axis: usize, back: bool) {
-        use brickloft_core::shapes::{compose, quarter};
+        self.turn_by(turning::quarters(axis, if back { 3 } else { 1 }));
+    }
+
+    /// Turn the form being edited by `turn`, one of the 24 orientations,
+    /// within its grid: after the turns it has. In a Bricks form, the
+    /// bricks picked, or else all of them.
+    pub fn turn_by(&mut self, turn: u8) {
         // (placed bricks are turned themselves, the picked or else all of them: a turn of the form would make bricks the game has not got)
         if self.is_bricks() {
             let kept = self.selected.clone();
             if self.selection().is_empty() {
                 self.selected = (0..self.spec.bricks.len()).collect();
             }
-            if let Err(why) = self.turn_bricks(axis, back) {
+            if let Err(why) = self.turn_bricks_by(turn) {
                 self.toast = Some((why, None));
             }
             self.selected = kept;
             return;
         }
-        for _ in 0..if back { 3 } else { 1 } {
-            self.spec.turned = compose(self.spec.turned, quarter(axis));
-        }
+        self.spec.turned = brickloft_core::shapes::compose(self.spec.turned, turn);
     }
 
     /// The rings the form's grid is turned by: their middle and how wide
@@ -475,9 +479,11 @@ impl State {
     /// Add a copy of the form being edited to its grid: the same form,
     /// coloured the same, set down beside it. (A form added from the saved
     /// ones starts in the plain colour: a saved form has none of its own.)
+    /// A copy is in no group: it is set down apart from the prefab it was
+    /// copied from, and is not one of its parts.
     pub fn add_copy(&mut self) {
         let paint = self.paint.clone();
-        self.add_form(self.full_spec());
+        self.add_form(Spec { group: 0, ..self.full_spec() });
         self.paint = paint;
     }
 
@@ -537,8 +543,22 @@ impl State {
     }
 
     /// Move `handle` to where the ray from the eye through the cursor meets
-    /// its drag plane.
+    /// its drag plane. A form of a group moved whole takes the rest of its
+    /// group with it (see `state::group`).
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+        let stood = self.stood(handle);
+        self.drag_handle(handle, origin, dir, view);
+        if let Some(stood) = stood {
+            self.carry(stood, matches!(handle, Handle::Slide(_)));
+        }
+    }
+
+    /// [`State::drag`], of the form being edited alone.
+    fn drag_handle(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+        // (a size dot taken hold of with Shift scales the whole form: see `scale`)
+        if self.uniform.is_some() {
+            return self.drag_uniform(origin, dir);
+        }
         let place = |state: &State| match handle {
             Handle::Point(i) => state.spec.points.get(i).map(|p| *p + state.grown_out(i)),
             Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),

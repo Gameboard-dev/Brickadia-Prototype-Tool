@@ -373,6 +373,53 @@ spoke along an axis is a whole number of cells wide: about a cell's
 middle, where a circle's point usually is, that is an odd width, so a
 spoke of 2 is built 3 there. The user's own spokes are 1 wide.
 
+### A rotunda, a vault and a round greenhouse
+
+**Built 2026-11-22** (`rotunda.rs`, `glass/rotunda.rs`). The user asked
+(2026-11-21) for a dome "dragged up (taller than a hemisphere)" to gain
+upright glass walls under its domed roof, a rotunda or conservatory, and
+for elongating it to be a choice: **Stretch**, the dome scaled into an
+ellipsoid as before, and **Vault**, "a straight section in the middle
+with rounded ends: a long vault with domed ends"; both together a tall,
+long greenhouse. And (amended 2026-11-22) for a filled circle with Glass
+more than 1.5 times as deep as a circle starts to be a circular
+greenhouse, upright glass walls round it under a roof of a dome, a cone
+or flat, sharing the rotunda's code.
+
+Raising is a stretch too, so one list, **Elongate**, decides both: Vault
+straightens whichever axis is longer than the round part, upright walls
+when it is z and a barrel when it is x or y, and Stretch scales every
+axis. Stretch is the usual, because a raised dome made before is an
+ellipsoid, and the user's rule is that forms already made keep their
+bricks; with walls for a raised dome always, every tall dome saved would
+have changed. A Vault sphere no longer than round is the Stretch one's
+bricks.
+
+The plain shape is the round part's middle section pushed straight along
+whole cells (algorithm.md §7.3, A vault), so the walls are as smooth as
+the dome. The glass's bars follow the part a cell is on: the dome's
+tiling on the round part; on a wall, posts evenly round (a multiple of
+four) and rails the panes' height apart, with a rail at the foot and one
+where the dome begins; on a barrel, ribs across it the panes' width apart
+and purlins along it evenly round its arch. The tiling is not run on down
+the walls: on a straight part it is the same line all along, and an edge
+of it near the join would make a whole wall frame; the rail at the join
+takes up the difference between the dome's bars and the walls' posts, as
+a ring beam does on a real conservatory.
+
+A circle facing X or Y stands upright, a window in a wall, and a deep one
+is a window in a thick wall; so only a circle lying flat, facing Z, is a
+greenhouse, standing up from the ground. A round greenhouse is that solid
+standing along the circle's axis: walls
+the Depth tall, in the cells the plain circle's depth fills, its wall the
+Thickness centred on the circle's line, under a **Roof**: Dome (the
+rotunda's, as tall as the radius), Cone (as tall) or Flat (a lid within
+the walls' height). A cone and a flat lid have the walls' posts carried on
+up as rafters and rings round them along the roof. At or under the
+threshold the circle is the round window, as before. Its wall is the
+Thickness and not held to anything: 4 or more stands the frame proud of
+the 2-thick panes, as on a dome.
+
 ## How detail scales with size
 
 On a sphere of radius `R`, the middles of neighbouring panes are

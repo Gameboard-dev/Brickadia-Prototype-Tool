@@ -5,6 +5,7 @@ use brickloft_core::shapes::Special;
 
 mod build;
 mod forms;
+mod group;
 mod handles;
 mod joins;
 mod landscape;

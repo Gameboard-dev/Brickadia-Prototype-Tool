@@ -113,6 +113,12 @@ fn written(spec: &Spec, named: bool) -> String {
     line("grid", spec.grid.map(number).join(","));
     line("grid_at", spec.grid_at.map(number).join(","));
     line("on_grid", spec.on_grid.to_string());
+    // (only when in one: a form in none is written as it was before groups,
+    // and a plant's mark, a hash of its text, stays what it was: see the
+    // editor's `landscape::mark_of`)
+    if spec.group != 0 {
+        line("group", spec.group.to_string());
+    }
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
@@ -158,6 +164,10 @@ fn written(spec: &Spec, named: bool) -> String {
     // (a pillar's settings: written only for a pillar, as glass is, so that a save of any other form is the text it was)
     if spec.form == Form::Pillar {
         line("pillar", comma(&spec.pillar, named));
+    }
+    // (how a sphere is drawn out and a round greenhouse's roof: written only for a sphere or a circle, and only off their defaults, so that a save of any other form, and of every sphere and circle made before them, is the text it was)
+    if matches!(spec.form, Form::Sphere | Form::Circle) && spec.rotunda != crate::rotunda::Rotunda::default() {
+        line("rotunda", comma(&spec.rotunda, named));
     }
     // (a Bricks form's bricks, on one line: written only for one, as glass is)
     if spec.form == Form::Bricks {
@@ -245,11 +255,15 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 spec.grid_at = at.map(|v| if v.is_finite() { v.clamp(-10_000.0, 10_000.0) } else { 0.0 });
             }
             "on_grid" => spec.on_grid = whole("on_grid", value)?.clamp(0, 10_000) as u32,
+            "group" => spec.group = whole("group", value)?.clamp(0, 10_000) as u32,
             "grid" => {
                 let q = <[f64; 4]>::try_from(numbers("grid", value)?).map_err(|_| exactly("grid", &["x", "y", "z", "w"], false))?;
-                // a quaternion of length one, whatever was written
+                // A quaternion of length one, whatever was written. One within a
+                // millionth of one is kept as it is: a grid's turn read from a
+                // game's file is in single precision, a hair off one, and is to be
+                // written back to the game as it was read (`brz::foreign`).
                 let length = q.iter().map(|v| v * v).sum::<f64>().sqrt();
-                spec.grid = if length.is_finite() && length > 1e-9 { q.map(|v| v / length) } else { [0.0, 0.0, 0.0, 1.0] };
+                spec.grid = if (length - 1.0).abs() < 1e-6 { q } else if length.is_finite() && length > 1e-9 { q.map(|v| v / length) } else { [0.0, 0.0, 0.0, 1.0] };
             }
             "mirror" => spec.mirror = <[bool; 3]>::try_from(flags("mirror", value)?).map_err(|_| exactly("mirror", &["x", "y", "z"], false))?,
             "flip" => spec.flip = <[bool; 3]>::try_from(flags("flip", value)?).map_err(|_| exactly("flip", &["x", "y", "z"], false))?,
@@ -292,6 +306,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "furniture" => spec.furniture = fields::read(value, line)?,
             "maze" => spec.maze = fields::read(value, line)?,
             "pillar" => spec.pillar = fields::read(value, line)?,
+            "rotunda" => spec.rotunda = fields::read(value, line)?,
             "legs" => spec.legs = if value == "none" { None } else { Some(fields::read(value, line)?) },
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
             "import" => spec.import = fields::read(value, line)?,
@@ -394,6 +409,7 @@ mosaic = {values}
                 grid: [0.0, 0.6, 0.0, 0.8],
                 grid_at: [3.0, -1.5, 20.0],
                 on_grid: 2,
+                group: 3,
                 pulls: Vec::new(),
                 pull_reach: 6.5,
                 thick: 3.5,
@@ -413,6 +429,7 @@ mosaic = {values}
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
                 pillar: crate::pillar::Pillar::default(),
+                rotunda: crate::rotunda::Rotunda::default(),
                 legs: Some(crate::spec::Legs { ground: -3.5, impost: true, plinth: 4, column: Some(crate::pillar::Order::Ionic) }),
                 bricks: Default::default(),
                 // (not saved: a setting of the computer, not of the form; see the test below)
@@ -420,6 +437,9 @@ mosaic = {values}
             },
             // a pillar, every setting off its default
             Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
+            // a sphere vaulted and a circle with a cone for a roof, the rotunda's settings off their defaults
+            Spec { form: Form::Sphere, points: vec![at(0.5, 0.5, 0.5)], stretch: glam::DVec3::new(2.0, 1.0, 1.5), cut: Some((0.0, f64::INFINITY)), rotunda: crate::rotunda::Rotunda { elongate: crate::rotunda::Elongate::Vault, roof: crate::rotunda::Roof::Flat }, ..Spec::default() },
+            Spec { form: Form::Circle, points: vec![at(0.5, 0.5, 0.5)], fill: true, depth: 9, glass: Some(crate::glass::Glass::DEFAULT), rotunda: crate::rotunda::Rotunda { roof: crate::rotunda::Roof::Cone, ..crate::rotunda::Rotunda::default() }, ..Spec::default() },
             // a Bricks form, its bricks on one line
             Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
@@ -566,6 +586,7 @@ turned = 7
 grid = 0,0.6,0,0.8
 grid_at = 3,-1.5,20
 on_grid = 2
+group = 3
 pulls =\x20
 pull_reach = 6.5
 blend = 2.5
@@ -604,6 +625,7 @@ stones = 6.5,1.5,0.25,99
             grid: [0.0, 0.6, 0.0, 0.8],
             grid_at: [3.0, -1.5, 20.0],
             on_grid: 2,
+            group: 3,
             pulls: Vec::new(),
             pull_reach: 6.5,
             max_ext: crate::bricks::MOST,
@@ -624,8 +646,9 @@ stones = 6.5,1.5,0.25,99
             bricks: Default::default(),
             // (and no limit of cells, which is the computer's: see `Spec::most_cells`)
             most_cells: crate::spec::USUAL_MOST_CELLS,
-            // (nor a pillar's settings, but for a pillar, nor legs)
+            // (nor a pillar's settings, but for a pillar, nor legs, nor a rotunda's but for a sphere or a circle off its default)
             pillar: crate::pillar::Pillar::default(),
+            rotunda: crate::rotunda::Rotunda::default(),
             legs: None,
         };
         assert_eq!(parse_spec(text).unwrap(), spec);

@@ -99,12 +99,12 @@ const TOOLS: &str = include_str!("mcp_tools.json");
 fn tools_text() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
-        use brickloft_core::{furniture::Furniture, glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar, tree::Tree};
+        use brickloft_core::{furniture::Furniture, glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar, rotunda::Rotunda, tree::Tree};
         // (each put inside a JSON string, so escaped as one)
         let quoted = |text: &str| serde_json::to_string(text).map(|s| s[1..s.len() - 1].to_string()).unwrap_or_default();
         let names = |fields: &[&brickloft_core::settings::Field]| quoted(&brickloft_core::settings::names(fields));
         let mut text = TOOLS.to_string();
-        for (form, fields, values) in [("grass", Grass::FIELDS, Grass::mcp_text()), ("maze", Maze::FIELDS, Maze::mcp_text()), ("pillar", Pillar::FIELDS, Pillar::mcp_text()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_text()), ("glass", Glass::FIELDS, Glass::mcp_text()), ("furniture", Furniture::FIELDS, Furniture::mcp_text()), ("tree", Tree::FIELDS, Tree::mcp_text())] {
+        for (form, fields, values) in [("grass", Grass::FIELDS, Grass::mcp_text()), ("maze", Maze::FIELDS, Maze::mcp_text()), ("pillar", Pillar::FIELDS, Pillar::mcp_text()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_text()), ("glass", Glass::FIELDS, Glass::mcp_text()), ("rotunda", Rotunda::FIELDS, Rotunda::mcp_text()), ("furniture", Furniture::FIELDS, Furniture::mcp_text()), ("tree", Tree::FIELDS, Tree::mcp_text())] {
             text = text.replace(&format!("@{form}_names@"), &names(fields)).replace(&format!("@{form}_values@"), &quoted(&values));
         }
         text
@@ -378,7 +378,7 @@ impl Server {
     /// would give it to the frame loop, for a window `height` pixels high:
     /// one a frame, so that each is seen as the player's would be, with a
     /// frame drawn between them.
-    pub fn next_pointer(&mut self, height: u32) -> Option<three_d::Event> {
+    pub fn next_pointer(&mut self, height: u32) -> Option<(three_d::Event, bool)> {
         let step = self.pointing.pop_front()?;
         let position = three_d::PhysicalPoint { x: step.at[0], y: height as f32 - step.at[1] };
         let modifiers = three_d::Modifiers { alt: step.alt, ctrl: step.ctrl, shift: step.shift, command: false };
@@ -386,16 +386,25 @@ impl Server {
         let delta = (step.at[0] - self.pointer_at[0], step.at[1] - self.pointer_at[1]);
         self.pointer_at = step.at;
         Some(match step.kind {
+            Step::Key { key, down: true, numpad } => (three_d::Event::KeyPress { kind: key, modifiers, handled: false }, numpad),
+            Step::Key { key, down: false, numpad } => (three_d::Event::KeyRelease { kind: key, modifiers, handled: false }, numpad),
+            _ => (self.mouse(step, position, modifiers, button, delta), false),
+        })
+    }
+
+    /// The event of a step of the mouse.
+    fn mouse(&mut self, step: Pointing, position: three_d::PhysicalPoint, modifiers: three_d::Modifiers, button: three_d::MouseButton, delta: (f32, f32)) -> three_d::Event {
+        match step.kind {
             Step::Press => {
                 self.pointer_held = Some(button);
                 three_d::Event::MousePress { button, position, modifiers, handled: false }
             }
             Step::Move => three_d::Event::MouseMotion { button: self.pointer_held, delta, position, modifiers, handled: false },
-            Step::Release => {
+            Step::Release | Step::Key { .. } => {
                 self.pointer_held = None;
                 three_d::Event::MouseRelease { button, position, modifiers, handled: false }
             }
-        })
+        }
     }
 
     /// Whether anyone is waiting for a picture of the window: with the
@@ -714,7 +723,8 @@ pub fn read_only(name: &str) -> bool {
 }
 
 /// One step of the mouse for `pointer`: pressed, moved or let go of, at a
-/// pixel of the window from its top left, with the keys held.
+/// pixel of the window from its top left, with the keys held; or a key
+/// pressed or let go of, with the mouse at that pixel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pointing {
     kind: Step,
@@ -730,7 +740,25 @@ enum Step {
     Press,
     Move,
     Release,
+    /// a key of [`KEYS`] pressed (`down`) or let go of; `numpad` if it is the number pad's
+    Key { key: three_d::Key, down: bool, numpad: bool },
 }
+
+/// The keys `pointer` may press, by the names it is given: the rotation
+/// keys and their neighbours (see `state::turning`), the top row's 7 and 9
+/// to tell from the number pad's. Only these: the tool tests the editor's
+/// handling of keys, and is no keyboard.
+const KEYS: [(&str, three_d::Key, bool); 9] = [
+    ("R", three_d::Key::R, false),
+    ("X", three_d::Key::X, false),
+    ("Y", three_d::Key::Y, false),
+    ("Z", three_d::Key::Z, false),
+    ("Escape", three_d::Key::Escape, false),
+    ("7", three_d::Key::Num7, false),
+    ("9", three_d::Key::Num9, false),
+    ("Numpad7", three_d::Key::Num7, true),
+    ("Numpad9", three_d::Key::Num9, true),
+];
 
 // ---------------------------------------------------------------- the tools
 

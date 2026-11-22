@@ -829,3 +829,37 @@ fn a_rule_program_is_refused_and_leaves_the_workspace_as_it_was() {
     assert!(apply(&mut state, "run_program", &json!({ "action": "play" }), || 0.0).is_err() && apply(&mut state, "list_programs", &json!({}), || 0.0).is_err());
     assert_eq!(state.forms(), before);
 }
+
+/// A sphere's Elongate and a round greenhouse's Roof over MCP (the user,
+/// 2026-11-21 and 2026-11-22): `rotunda` is told back only off its usual,
+/// a vaulted dome raised is taller than wide on upright walls, a glazed
+/// circle deeper than 3 is a greenhouse with its roof over the depth and
+/// at 3 a window, and a word that is no way or roof is refused.
+#[test]
+fn a_vault_and_a_round_greenhouse_go_over_mcp_and_back() {
+    use brickloft_core::rotunda::{Elongate, Roof};
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let dome = json!({ "settings": { "form": "sphere", "radius": 20, "cut": [0, "inf"], "fill": false, "thick": 3, "stretch": [1, 1, 2] } });
+    let added = said(apply(&mut state, "add_form", &dome, || 0.0).unwrap());
+    assert!(added["forms"][0]["settings"].get("rotunda").is_none(), "the usual is not told: {}", added["forms"][0]["settings"]);
+    let tall = |state: &State| {
+        let z: Vec<i32> = state.built.bricks.iter().flat_map(|b| [b.min[2], b.min[2] + b.ext[2]]).collect();
+        z.iter().max().unwrap() - z.iter().min().unwrap()
+    };
+    let stretched = tall(&state);
+    let changed = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "rotunda": "vault" } }), || 0.0).unwrap());
+    assert_eq!(state.forms()[0].0.rotunda.elongate, Elongate::Vault);
+    assert_eq!(changed["forms"][0]["settings"]["rotunda"], "vault,dome");
+    assert!((tall(&state) - stretched).abs() <= 1, "a vault as tall as the stretch: {} and {stretched}", tall(&state));
+    let circle = |depth: i32, roof: &str| json!({ "settings": { "form": "circle", "radius": 16, "fill": true, "thick": 4, "depth": depth, "glass": "16", "rotunda": format!("stretch,{roof}") } });
+    said(apply(&mut state, "add_form", &circle(3, "cone"), || 0.0).unwrap());
+    assert_eq!(state.spec.rotunda.roof, Roof::Cone);
+    let window = tall(&state);
+    assert_eq!(window, 3, "a glazed circle 3 deep is a window");
+    said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "depth": 10 } }), || 0.0).unwrap());
+    assert!(tall(&state) > 10 + 10, "a greenhouse 10 deep under a cone as tall as the radius: {}", tall(&state));
+    for bad in [json!({ "rotunda": "arched" }), json!({ "rotunda": "vault,dome,1" })] {
+        assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": bad }), || 0.0).is_err(), "{bad} was accepted");
+    }
+}

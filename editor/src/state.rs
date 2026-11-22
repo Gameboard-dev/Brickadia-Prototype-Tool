@@ -15,9 +15,12 @@ pub use bricks::{Goes, Landing};
 mod arch;
 mod build;
 mod drawing;
+mod group;
 pub use drawing::Drawing;
 pub(crate) use drawing::drawn_colour;
 mod handles;
+pub mod turning;
+mod scale;
 mod history;
 mod imported;
 mod joins;
@@ -810,6 +813,8 @@ pub struct State {
     /// the form: undo and a save leave it out, as they leave out which form
     /// is picked.
     pub selected: Vec<usize>,
+    /// a size dot dragged with Shift, scaling the whole form (see `scale`)
+    pub(crate) uniform: Option<scale::Uniform>,
     /// where a brick carried from the palette over the view would land, drawn there as it is carried (see `State::carry_brick`)
     pub carried: Option<Landing>,
     /// the colour bricks from the palette are placed in, and the picked are painted
@@ -1040,6 +1045,18 @@ pub fn grows_along(spec: &Spec) -> Option<(usize, bool)> {
     Some((axis, (turn.neg >> axis & 1 == 1) != spec.flip[2]))
 }
 
+/// A grid that is level but is not the world's: one of a prefab pasted
+/// from the game that stands apart from the world's grid, unturned (a
+/// frozen grid set down beside a build). The turn of a quaternion and of
+/// its negative are the same, so this is no turn at all; but it is not
+/// [`LEVEL`], and so the editor keeps it a grid of its own
+/// ([`on_own_grid`]), standing at its `grid_at`, and draws and moves it as
+/// any grid at an angle. A level form has no place of its grid to keep
+/// (`grid_at` is zero on the world's), and the bricks of such a grid put
+/// on the world's might overlap the world's own, which the game refuses.
+/// Written to the game's file as [`LEVEL`] (`brz::prefab`), as it was read.
+pub const APART: [f64; 4] = [0.0, 0.0, 0.0, -1.0];
+
 /// Whether a form's grid is at an angle, and so not the world's.
 pub fn on_own_grid(spec: &Spec) -> bool {
     spec.grid != LEVEL
@@ -1056,7 +1073,7 @@ pub fn on_own_grid(spec: &Spec) -> bool {
 /// `rebuild` took it out, so a form cut out of another never matched and
 /// was built again after every undo, redo, open and change from MCP.
 pub(crate) fn as_fitted(spec: &Spec) -> Spec {
-    Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, carve: false, ..spec.clone() }
+    Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, group: 0, blend: None, carve: false, ..spec.clone() }
 }
 
 /// [`as_fitted`], held to `most` cells ([`State::most_cells`]): what every
@@ -1265,6 +1282,7 @@ impl State {
             lift: false,
             stack: false,
             selected: Vec::new(),
+            uniform: None,
             carried: None,
             brick_colour: crate::paint::UNPAINTED,
             resize_from: None,
@@ -1512,7 +1530,7 @@ impl State {
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     fn pieces(&self, forms: &[Shown], patience_ms: f64) -> Vec<Arc<Part>> {
         // (less than `as_fitted` strips: the blend and the cut change the join, and so does which grid)
-        let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
+        let key: Vec<JoinKey> = forms.iter().map(|(built, _, _, place, spec)| (Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: join_grid(spec), group: 0, ..(*spec).clone() }, *place, built.bricks.len(), built.unmeasured)).collect();
         // (a stand-in is asked again, since the join it stands in for may have come since; and is waited for only by a caller that must have the join, see `painted_whole`)
         let stand_in = match &*self.joins.borrow() {
             Some((from, parts, false)) if *from == key => return parts.clone(),

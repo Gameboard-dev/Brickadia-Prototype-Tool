@@ -1274,6 +1274,32 @@ passing through it, and one box can hold only one brick. A shell needs a
 wall of about 2.5 cells or more for the lattice to have room. Thinner walls
 fall back to the cell-by-cell fitter of 7.1.
 
+#### A vault: the halves pulled apart
+
+A sphere whose **Elongate** is Vault, stretched longer than round, keeps
+a round part as wide as it is across its narrower way (x or y), no taller
+than that, and is straight for the rest (`rotunda::Plan`; the user,
+2026-11-21): a dome raised taller than it is wide stands on upright walls,
+and one stretched longer one way is a barrel vault with domed ends. Its
+solid is the round part swept along a box of half-lengths $`h`$, the
+straight lengths, about its middle: a place $`q`$ from the middle is
+asked of the ellipsoid as $`q - \mathrm{clamp}(q, -h, h)`$
+(`sdf::Field::Ellipsoid`'s `straight`).
+
+The lengths are whole cells, and that is all the lattice needs: along each
+axis with a length, the cuts below the middle are moved down by it and
+those above up (`fit_round::vaulted`), a cut on the middle is made two, and
+the gap between is laid with cuts numbered 0, as the middle's are. Every
+box across the gap has both ends numbered alike, which is the flat-middle
+case of the method: its brick is the shape the middle box holds, pushed
+straight across. So the walls and the barrel are the round part's own
+middle section pushed along, piece for piece, and the round part is the
+ellipsoid's halves, unchanged, at either end; the faceting is as smooth as
+the dome's, with no seam. Cuts are laid in the gap at most a longest brick
+apart, and where a dome's flat cut falls within the walls a cut is laid
+there too. A length that rounds to nothing leaves the axis as Stretch has
+it, so a vault no longer than round is the stretched sphere's bricks.
+
 ### 7.4 Pyramids
 
 A pyramid uses the same box layout with a different rule
@@ -6587,6 +6613,40 @@ frame, which gives the dome its ring to stand on. An ellipsoid is laid
 out as the sphere of its shortest radius squashed to it, so its bars are
 wider along its longer axes in proportion.
 
+#### A rotunda, a vault and a round greenhouse
+
+A vaulted sphere's glass (`glass::rotunda`) is the same wall and sheet,
+measured on the vaulted solid. Its bars follow the part of the surface a
+cell's middle is on, told by which axes it is within the straight core
+along. On the round part, the dome's tiling at the place measured from
+the core, so the two halves of the tiling are at the two ends. On a
+straight part along one axis, a greenhouse's bars: across it, at even
+steps of length with one at each end where it meets the round part (rails
+up a wall the panes' height apart, ribs along a barrel the panes' width
+apart; `middles`), and along it, evenly round its axis (posts round a wall
+the panes' width apart, purlins round a barrel's arch the panes' height
+apart). The tiling is not carried on along a straight part: there it is
+the same line all the way, and an edge of it that ran near the join would
+make a whole wall frame. The bars round an axis are a multiple of four,
+from a side, so one stands at each side and at the crown; each place is
+folded into the first eighth of the turn before it is measured, which the
+bars are their own mirror image into, so a cell and its mirror image are
+measured with the same numbers. Where a straight part runs along two axes
+at once (a tall and long vault's flat side walls), it is barred across
+each.
+
+A filled circle with Glass lying flat (facing Z) and deeper than 1.5
+times the depth a circle starts at, 2, is a round greenhouse (`rotunda::round_house`; the user,
+2026-11-22): the same solid, standing up along the axis the circle faces,
+its walls the circle's Depth tall, from the cells the plain circle's depth
+fills, its wall the Thickness centred on the circle's line, under a roof.
+A dome roof is the rotunda's, as tall as the radius. A cone, as tall, and
+a flat lid within the walls' height are measured as the walls and the
+roof's plane together, the larger of the two distances; a place is on the
+roof where the roof's is the larger at the middle of the wall. The roof's
+bars are the walls' posts carried on up as rafters, and rings the panes'
+height apart along the roof from the eave.
+
 #### Glass on a spline
 
 A spline whose points lie in one plane along the grid is laid by the same
@@ -6830,6 +6890,28 @@ the other a lattice line (an arch 6 thick and 13 deep), it is moved half a
 cell outward along the arch, each foot the same way, since only about an
 axis of one kind both ways is a ring of cells its own image under a
 quarter turn.
+
+**A colonnade.** An arch deeper than its column is wide stands on a row
+of columns through its depth under each foot (the user, 2026-11-21: "the
+pillars run along the depth: one at each corner ... and more between them
+as the depth grows"; `legs::column_axes`). The first and last are at the
+corners, each shaft's face flush with the band's face at that end, so no
+corner of the arch juts out past its column; the rest are evenly between.
+The count is the whole number of gaps nearest the depth less a diameter
+over 3.25 diameters (a shaft and Vitruvius's eustyle of 2.25 diameters of
+clear space, the Pillar form's usual spacing), and one gap, two columns,
+at the least; then fewer while the bases or capitals of two neighbours
+would come within 2 cells of each other. Where even two cannot stand
+apart (a depth under about two and a half diameters), the one column
+stays, centred: two touching would read as one wide column with a seam.
+Each axis is moved to the depth middle's kind of place (see the axis
+above): the corner ones inward, so they stay within the depth, the others
+to the nearest, and the second half of the row is the first's mirror
+image, so the row is its own mirror image through the depth and the gaps
+are within a cell of each other. The plinth and the impost run the whole
+depth under and over the row, a stylobate and an architrave; a window on
+a colonnade has the frame between each shaft and its opening's side, row
+by row of cells, where a shaft stands.
 
 **A column** stands in place of the pier: the band is cut level at the
 springing, the same rectangle squares its end above, and a pillar of the

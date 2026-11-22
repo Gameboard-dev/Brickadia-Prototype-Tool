@@ -16,7 +16,7 @@ use brdb::{BString, Brick, BrickSize, BrickType, Collision, Color, Direction, Ro
 
 mod pasted;
 use pasted::placed_brick;
-pub use pasted::{bricks_of, foreign, seen, Pasted};
+pub use pasted::{bricks_by_grid, bricks_of, foreign, seen, Pasted, Seen};
 
 /// The game's brick asset for each shape: the catalogue's (see
 /// `brickloft_core::bricks::CATALOGUE`), where every brick the editor
@@ -39,7 +39,16 @@ pub(crate) const MAX_FILE: u64 = 64 << 20;
 
 /// The bricks as a prefab, with the forms they were built from in its
 /// description. `Err` names the first brick that cannot be placed.
+///
+/// A chunk of more bricks than the game reads has those over it put on
+/// grids of their own (see [`pieces`]).
 pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
+    prefab_within(bricks, forms, MOST_IN_A_CHUNK)
+}
+
+/// [`prefab`], with no chunk of more than `most` bricks: the game's
+/// limit, or a small one in a test.
+pub(crate) fn prefab_within(bricks: &[Painted], forms: &[Placed], most: usize) -> Result<World, String> {
     let solver = Solver::new(&Models::default());
     let mut world = World::new();
     world.meta.bundle.description = describe(forms);
@@ -72,22 +81,105 @@ pub fn prefab(bricks: &[Painted], forms: &[Placed]) -> Result<World, String> {
             world.bricks.extend(written);
         }
     }
-    if !own.is_empty() {
-        world.register_all_components();
-    }
     for (on_grid, spec) in own.into_values() {
-        let [x, y, z, w] = spec.grid.map(|v| v as f32);
+        // (a level grid of its own, kept turned by nothing in another way, is written as the game wrote it: see `state::APART`)
+        let [x, y, z, w] = if spec.grid == crate::state::APART { crate::state::LEVEL } else { spec.grid }.map(|v| v as f32);
         // where the grid is, in units, of which there are two to a cell
         let at = spec.grid_at.map(|v| (v * 2.0) as f32);
         let grid = brdb::Entity { frozen: true, location: (at[0], at[1], at[2]).into(), rotation: brdb::Quat4f { x, y, z, w }, ..Default::default() };
-        world.add_brick_grid(grid, on_grid);
+        for piece in pieces(on_grid, brdb::CHUNK_HALF, most) {
+            world.add_brick_grid(grid.clone(), piece);
+        }
+    }
+    // (the prefab's pivot and bounds are those of the world's grid as built, before any of it goes on grids of its own)
+    world.make_prefab();
+    let mut main = pieces(std::mem::take(&mut world.bricks), 0, most).into_iter();
+    world.bricks = main.next().unwrap_or_default();
+    for piece in main {
+        // (where the world's grid is, unturned: each brick stays where it was)
+        world.add_brick_grid(brdb::Entity { frozen: true, ..Default::default() }, piece);
+    }
+    if !world.grids.is_empty() {
+        world.register_all_components();
     }
     // (A brick with a light on it names a kind of component, which the file must declare. Only those used: the writer's own note is that its whole catalogue can make the game refuse the file.)
-    if world.bricks.iter().any(|b| !b.components.is_empty()) {
+    if world.bricks.iter().chain(world.grids.iter().flat_map(|g| &g.1)).any(|b| !b.components.is_empty()) {
         world.register_used_components();
     }
-    world.make_prefab();
     Ok(world)
+}
+
+/// The most bricks the game reads in one chunk of a grid. A chunk is a
+/// cube of 2048 units (`brdb::CHUNK_SIZE`), fixed by the format, and
+/// holds its bricks as arrays one entry to a brick (`BrickTypeIndices`
+/// and the rest). The game refuses an array longer than its setting
+/// `br.Msgpack.Default.MaxContainerSize`, whose default is 1,000,000,
+/// with "While reading field BrickTypeIndices: While reading array
+/// length: mpack_error_too_big", and does not load the world at all; a
+/// prefab of 1,986,208 bricks in a chunk would not paste either. (Read
+/// from the game's program, the build that writes CL16507: the
+/// setting's default where it is made, and the reader comparing an
+/// array's length with it. The largest chunk of the worlds the game
+/// wrote here holds 258,498 bricks; the world it refused, 1,727,173.)
+pub(crate) const MOST_IN_A_CHUNK: usize = 1_000_000;
+
+/// The bricks of one grid in pieces, the first to stay on the grid and
+/// each other to go on a grid of its own at the same place and turn, so
+/// that no chunk holds more than `most` bricks. A chunk with more is cut
+/// into as few pieces as will do, of even size, in layers from the bottom
+/// up (so that each grid is one block of the build, not bricks strewn
+/// through it); a piece of `most` bricks or fewer can be in no chunk of
+/// more. Bricks keep their places on the grid, so nothing moves in the
+/// game. `shift` is what the writer takes off a brick's place on a grid
+/// other than the world's (`brdb::World::add_brick_grid`), so that the
+/// chunks counted are those it writes.
+///
+/// A build under the limit, which is every build but the densest, is
+/// given back as it is, after one count of its chunks.
+fn pieces(bricks: Vec<Brick>, shift: i32, most: usize) -> Vec<Vec<Brick>> {
+    use std::collections::HashMap;
+    let most = most.max(1);
+    let chunk = |b: &Brick| {
+        let c = (b.position - brdb::Position::new(shift, shift, shift)).to_relative().0;
+        (c.x, c.y, c.z)
+    };
+    let mut count: HashMap<(i16, i16, i16), usize> = HashMap::new();
+    for b in &bricks {
+        *count.entry(chunk(b)).or_default() += 1;
+    }
+    if count.values().all(|&n| n <= most) {
+        return vec![bricks];
+    }
+    // each chunk of too many, with its bricks, in an order that does not depend on the hash
+    let mut full: HashMap<(i16, i16, i16), Vec<u32>> = count.into_iter().filter(|&(_, n)| n > most).map(|(c, n)| (c, Vec::with_capacity(n))).collect();
+    for (i, b) in bricks.iter().enumerate() {
+        if let Some(of) = full.get_mut(&chunk(b)) {
+            of.push(i as u32);
+        }
+    }
+    let mut full: Vec<_> = full.into_iter().collect();
+    full.sort_unstable_by_key(|f| f.0);
+    // which piece each brick goes in: 0 stays, and the pieces after it are numbered across the chunks
+    let mut piece = vec![0u32; bricks.len()];
+    let mut next = 1;
+    for (_, mut of) in full {
+        of.sort_unstable_by_key(|&i| {
+            let p = bricks[i as usize].position;
+            (p.z, p.y, p.x, i)
+        });
+        let (n, k) = (of.len(), of.len().div_ceil(most));
+        for (rank, &i) in of.iter().enumerate() {
+            // (rank * k / n: k pieces of n / k bricks, rounded up, the first of them staying)
+            let cut = (rank * k / n) as u32;
+            piece[i as usize] = if cut == 0 { 0 } else { next + cut - 1 };
+        }
+        next += k as u32 - 1;
+    }
+    let mut out: Vec<Vec<Brick>> = (0..next).map(|_| Vec::new()).collect();
+    for (b, p) in bricks.into_iter().zip(piece) {
+        out[p as usize].push(b);
+    }
+    out
 }
 
 /// What a brick of a form is to the game, beyond its shape and colour.
@@ -436,21 +528,11 @@ pub fn copy(bricks: &[Painted], forms: &[Placed]) -> String {
     let size = format!("{} bricks, {} bytes", bricks.len(), bytes.len());
     // (a copy cancelled while the file was written stops here, and leaves the clipboard as it was: see `State::chore`)
     brickloft_core::progress::check();
-    match place_on_clipboard(&path) {
+    // (as a reference to the file, the way a file manager's Copy puts one, which the game's paste then reads)
+    match crate::send::file_on_clipboard(&path) {
         Ok(()) => format!("Copied {} to the clipboard as a file ({size}).", path.display()),
         Err(e) => format!("Saved {} ({size}), but could not put it on the clipboard: {e}", path.display()),
     }
-}
-
-/// Put a file on the clipboard the way a file manager's Copy does: as a
-/// reference to the file, which a paste then reads.
-#[cfg(windows)]
-fn place_on_clipboard(path: &std::path::Path) -> Result<(), String> {
-    use clipboard_win::{formats, Clipboard, Setter};
-    let name = path.to_str().ok_or("its path is not text the clipboard can hold")?;
-    // opening can fail while another program holds the clipboard: try a few times
-    let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
-    formats::FileList.write_clipboard(&[name]).map_err(|e| e.to_string())
 }
 
 /// The forms in a .brz file's bytes, to add to the workspace.
@@ -539,11 +621,6 @@ pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
 #[cfg(not(windows))]
 pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
     None
-}
-
-#[cfg(not(windows))]
-fn place_on_clipboard(_: &std::path::Path) -> Result<(), String> {
-    Err("copying a file to the clipboard is only done on Windows so far".into())
 }
 
 #[cfg(test)]

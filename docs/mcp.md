@@ -138,7 +138,7 @@ options and what a hidden editor cannot do.
 | `resize_brick` | Gives one brick a new size, as the game resizes its asset: the studded brick, ramp and ramp corner by studs and plates. |
 | `turn_bricks` | Turns bricks a quarter turn about x, y or z. |
 | `delete_bricks` | Takes bricks out of a Bricks form. |
-| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
+| `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, or presses and lets go of one of a few keys (`key_down`, `key_up`: R, X, Y, Z, Escape, 7, 9, Numpad7, Numpad9), one step a frame, through the same handling as the player's, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
 | `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
@@ -292,7 +292,9 @@ The settings Claude can give:
 | `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
+| `rotunda` | `[elongate, roof]`: how a sphere stretched past round is drawn out, and a round greenhouse's roof (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
+| `group` | The group the form is in, `0` for none: the forms of a prefab of several grids pasted from the game, which a drag in the editor moves together (a move through MCP moves only the form named) |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
 
@@ -646,6 +648,24 @@ depth of 2 or more.
 
 A rug wants a rectangle 100 microbricks or more across to show its detail.
 
+`rotunda` is `[elongate, roof]`, or the same as text with commas, of
+which any left out from the end keep their usual values. A sphere reads
+`elongate`: `vault` keeps a sphere stretched longer than round round,
+with whole cells of straight wall or barrel in its middle, so that a dome
+raised taller than it is wide is upright walls under a dome (a rotunda)
+and one stretched longer one way is a vault with domed ends; with glass,
+greenhouses. A filled circle with glass lying flat (`plane` 2) and deeper than 3 (more than 1.5
+times the depth a circle starts at, 2) is a round greenhouse, upright
+glass walls round it its depth tall, under the roof `roof` names. Saved
+only for a sphere or a circle, and only where it is not the usual.
+
+<!-- rows of rotunda -->
+| Value | Meaning |
+|---|---|
+| `elongate` | `stretch` if not given: `stretch` (the usual: stretched longer than round, a sphere is scaled into an ellipsoid) or `vault` (kept round with a straight part in the middle: taller, upright walls under a dome, a rotunda; longer one way, a barrel vault with domed ends), for a sphere. |
+| `roof` | `dome` if not given: a round greenhouse's roof, `dome`, `cone` (each as tall as the radius over the walls) or `flat`: a filled circle with glass lying flat (plane 2) and deeper than 3 is a greenhouse with upright glass walls its depth tall. |
+<!-- end of rows -->
+
 `pillar` says which pillar a `pillar` form is, as `[order, square,
 fluted, base, composite, pedestal, entablature, shafts, count, spacing]` or the same as text with commas, of which only the order is
 needed. Its point is the middle of its foot, `radius` half its lower
@@ -688,7 +708,9 @@ the editor sets it, and `get_workspace` tells it back. `impost` 1 is a
 ledge where the arch springs; `plinth` is how tall a block under each
 pier is, 0 for none; `column` is `none` for a plain pier, part of the
 arch's own outline that its pattern and glass run down, or an order of
-`pillar`, which needs the arch 6 thick and deep. An arch whose feet are at
+`pillar`, which needs the arch 6 thick and deep; a deep arch stands on a
+row of them through its depth, one at each corner and more evenly between
+as the depth grows. An arch whose feet are at
 different heights, or on a grid tilted off level, stands on none. One
 built as a round tube stands on its tube carried straight down, with no
 plinth, impost or column: any asked for are set to none and
@@ -946,8 +968,11 @@ pictures a second). The file goes to `Pictures/brickloft` under a name
 with the date and time, and nowhere else: neither tool takes a path. The
 recording is not sent to Claude. `stop_gif` returns where the file is, how
 long it plays, how many pictures it holds, its size, and how long each
-picture took the editor. A recording left running stops by itself at 60
-seconds or 64 MB.
+picture took the editor. A recording left running stops by itself at the panel's
+**Longest recording** (1 minute unless changed) or 64 MB for each of its
+minutes; `start_gif` says which. In an editor with a window the saved file
+is also put on the clipboard as a file; a hidden editor leaves the
+clipboard alone.
 
 ## Coordinates
 

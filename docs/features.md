@@ -132,7 +132,7 @@ Some work still holds the window with no bar:
 | **Arch** | two feet, and a height; a conic arch has a control point between its feet instead of a height | Kind: round, pointed, triangular, elliptical, catenary, conic. A conic arch's **Weight of the middle dot** sets how hard the control pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
 | **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. Through its points, a drag that leaves a span longer than 24 microbricks along the curve adds dots on the curve along that span when you let go, evenly, so that none is longer; the curve moves by under a microbrick, and a spline has at most 64 dots. One undo takes back the drag and its new dots. |
-| **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis for an ellipsoid; keep the whole, a dome, or a segment between two heights. |
+| **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis; keep the whole, a dome, or a segment between two heights. **Elongate** says what a stretch longer than round makes (see [A rotunda and a vault](#a-rotunda-and-a-vault)). |
 | **Revolve** | a profile, spun about the upright through its first point | Solid, or a shell along the profile. |
 | **Pyramid** | the middle of its base | Half its base, stretch along x and y, height; solid or a hollow tent. |
 | **Cube** | its middle, and a dot on each of its six sides | A size along each of x, y and z, in whole microbricks; solid or hollow (see [The cube](#the-cube)). |
@@ -207,6 +207,13 @@ pattern runs down it with no seam. Under it:
 | **Plinth**, **Plinth height** | A block under each pier, wider than it on every side by a sixth of the arch's thickness, from 2 microbricks tall. It takes the arch's pattern on its sides. |
 | **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; a cushion column 8, and Ionic, Corinthian and clustered 12. An order the arch is too thin for is greyed in the list; and an arch made thinner than its column needs has its column set to the order it is built as (none, a plain pier, under 6), with a line saying why until the width or the column is changed again. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. An open arch and a window (a filled arch with Glass) stand on columns. A filled arch of brick, a wall, stands on its band carried down to the floor, and a hedge on hedge: for either a line says why in the list's place, and a column left on one (a window whose glass is taken off) is set to none with a note. |
 
+A deep arch stands on a colonnade: under each foot a row of columns
+through the depth, one at each corner, flush with the arch's faces, and
+more evenly between as the depth grows, about two and a quarter
+diameters of clear space apart (the classical spacing, as the Pillar's
+row has). Under about two and a half diameters deep there is room for
+only one column, which stands at the middle of the depth.
+
 A window on columns has its head cut level at the springing, sitting on
 the imposts or the capitals, and is glazed down to its sill between the
 columns' inner faces (their widest part), stepped in round the plinths
@@ -224,18 +231,53 @@ piers, and takes no plinth, impost or column.
 the floor between them: a wall with the arch's shape cut along its top.
 Glazed, it is an arched window (see [Glass](#glass)).
 
+### A rotunda and a vault
+
+A sphere stretched longer than round is drawn out as its **Elongate**
+list says. **Stretch**, the usual, scales it into an ellipsoid, as a
+sphere always was. **Vault** keeps it round, as wide as it is across its
+narrower way, and puts a straight part in its middle for the rest: a dome
+dragged up taller than it is wide stands on upright walls, a rotunda or a
+conservatory; one stretched longer one way is a long vault with domed
+ends; both at once, a tall, long greenhouse. The straight parts are whole
+microbricks long, the round part's own middle section pushed straight
+along, so the walls and the vault are as smooth as the dome. A sphere
+round or only squashed is the same either way, and a line under the list
+says what Vault makes of it. With **Glass** these are greenhouses (see
+[Glass](#glass)); without, the same shapes in brick.
+
 ## Shaping a form
 
 - **Drag a dot** to move a point or change a size. Dots snap to the grid.
 - **Dots move** (in the panel) chooses the plane a dragged point moves in:
   facing the camera, or with x, y or z held still.
+- **Shift + drag** a light blue size dot scales the whole form, its width,
+  depth and height together by one factor, about the point it stands on
+  (a cube's or a piece of furniture's middle, a plant's, maze's or
+  pillar's foot, the middle between an arch's feet), so it keeps its
+  proportions and stays as symmetric as it was; one step to undo. A plain
+  drag of the dot still changes that one size. A landscape is not scaled
+  this way (its size is the outline of its points), and says so; nor are
+  placed bricks, which have the game's own sizes.
 - **Ctrl + scroll** makes a circle, sphere, pyramid, cube, plant or piece
   of furniture larger or smaller. A cube keeps its proportions as nearly
   as whole microbricks allow, and so does furniture.
 - **Stretch** scales a form along each axis, up to 1000 times.
 - **Flip** mirrors the finished bricks along x, y or z: a dome becomes a bowl.
-- **Quarter turn X / Y / Z** turns the form a quarter turn within its grid.
-  It is the same bricks facing another way, so a pyramid can lie on its side.
+- **R, Numpad 7, Numpad 9**, Brickadia's own keys, turn the form within its
+  grid. It is the same bricks facing another way, so a pyramid can lie on
+  its side. R turns it a quarter turn clockwise seen from above; Numpad 7
+  does the same and Numpad 9 turns it back, anticlockwise, about the same
+  upright. Neither tips the form over. **Hold R** to choose which of the
+  six directions of its grid the form's top faces: a cube shows at its
+  middle, its face now outlined in blue; point the cursor at a face, and
+  let go of R to turn it so (Escape lets go without turning). The face
+  the cursor's ray enters by is chosen, or where it passes beside the cube,
+  the side it passes, so a face turned away from the camera can be had
+  too. Each turn is one step to undo. The keys do nothing while a box of
+  the panel is being typed in. The browser page has R alone: it cannot
+  tell the number pad's 7 and 9 from the top row's. Drag a ring for any
+  other angle.
 - **Neighbouring dots follow** sets how much of a dragged dot's movement the
   dots near it share, from 0 (it moves alone) to 1. The share falls away
   with distance, out to 24 microbricks. A lawn's touches never follow.
@@ -409,14 +451,25 @@ elsewhere is pasted as a Bricks form, its bricks to be edited one by one
 A short notice at the top of the view confirms a copy or paste and fades.
 A failure shows a message that has to be closed (Enter or Escape will do).
 
+**Very dense builds.** The game keeps a grid's bricks in chunks, cubes of
+2048 units, and reads no more than 1,000,000 bricks in one chunk (its
+setting `br.Msgpack.Default.MaxContainerSize`). Over that, it refuses the
+whole prefab or world with "While reading field BrickTypeIndices: While
+reading array length: mpack_error_too_big". So where a chunk would hold
+more, the prefab or world puts the bricks over the limit on grids of their
+own, frozen, at the same place and turn as the grid they came from: each
+brick stands where it would have, and nothing in the game moves. A chunk
+is cut into even pieces in layers from the bottom up, so each extra grid
+is one block of the build. Builds under the limit, nearly all, are written
+as before. (A world of 6.5 million bricks of the user's had 1.7 million in
+one chunk, and the game would not open it.)
+
 ### Saving as a world
 
 **Save as World**, beside **Copy to Clipboard**, saves the same bricks as
 a Brickadia world (a `.brdb` file) in the game's worlds folder,
 `%LOCALAPPDATA%\Brickadia\Saved\Worlds`, where the game lists it with your
-other worlds. Builds with a very large number of bricks close together can
-fail to load into the game as a prefab; a world is opened, not pasted.
-The world holds what a copy would: the form being edited and any marked
+other worlds. The world holds what a copy would: the form being edited and any marked
 `+`, forms on a grid at an angle on a grid of their own, and the forms'
 settings in its description, as a prefab carries them. It is not in the
 browser page, which writes no files.
@@ -621,14 +674,17 @@ together, about the middle of the box round them. **Delete picked** and
 |---|---|
 | Ctrl, during a drag of a picked brick | keep the picked bricks at their height |
 | X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
+| R, Numpad 7, Numpad 9; hold R | turn the picked bricks about the upright, or stand them with the first one's top to a face, as for a form |
 | Delete, Ctrl+X | delete the picked bricks; with none picked, the form |
 | Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
 | Ctrl+C | copy the picked bricks alone; with none picked, the form and any marked `+` |
 
 A turn into another brick on the grid is refused, with a note over the
 view. Each placement, move, resize, turn and deletion is one step to undo.
-The quarter-turn buttons lower in the panel turn the picked bricks, or all
-of the form's bricks if none is picked.
+R and the number pad's 7 and 9 turn the picked bricks, or all of the
+form's bricks if none is picked (see
+[Shaping a form](#shaping-a-form)); held, R stands them with the first
+picked brick's top towards the face chosen.
 
 A Bricks form is saved and copied with its bricks: each brick's asset,
 turn, place in half microbricks, size, colour, and its material where
@@ -638,8 +694,8 @@ Ctrl+V of a copied Bricks form gives it back as it was.
 ### Prefabs from the game
 
 A prefab copied in the game, or any `.brz` file not made by this editor,
-is pasted with Ctrl+V or dropped on the window as one Bricks form on the
-world's grid, set down beside what is there:
+is pasted with Ctrl+V or dropped on the window as Bricks forms, a form to
+each grid it has bricks on, set down beside what is there:
 
 - Every brick the editor can draw comes in as it is, in its colour. Glass
   comes in as a colour with alpha (its intensity read as that alpha), and
@@ -661,9 +717,31 @@ world's grid, set down beside what is there:
   in `%LOCALAPPDATA%\brickloft` on Windows or `~/.config/brickloft` on
   macOS and Linux: one name to a line, sorted. If the file cannot be read
   or written, the paste still happens and the message says so.
-- Lights and other components on a brick are not kept, and bricks on grids
-  of their own (a vehicle, a frozen grid) are not read; the message counts
-  both.
+- **Several grids.** A prefab may hold bricks on the world's grid and on
+  grids of their own: a frozen grid set down beside a build, a vehicle's
+  grid, the parts of a build at an angle. Each grid comes in as a Bricks
+  form on a grid at the same turn and place, and all of them are one
+  **group**, shown in the workspace list as `group N`. The group is set
+  down as a whole, and dragging any of its forms by its bricks or by an
+  arrow moves the rest by as far, so the parts stay exactly where they were
+  relative to each other. It moves by whole half microbricks of the
+  world: a form on a grid at an angle dragged within its grid takes its
+  grid with it to the nearest such step instead. The rings turn the grid
+  of the form being edited alone. A paste is one step to undo, and a move
+  of the group another. Each paste is a group of its own; a form copied
+  with Duplicate is in none. Grids that stand at the same place and turn,
+  as the pieces of a very dense build cut onto extra grids do (see
+  [Copy and paste](#copy-and-paste)), come in as one form, unless a brick
+  of one overlaps a brick of another, which keeps them apart as the game
+  had them. A level grid standing apart from the world's stays a grid of
+  its own (shown as `level, apart`): its bricks put on the world's grid
+  could overlap the world's own. Copied back, each grid is written at its
+  turn exactly and its place as the file keeps one (single precision), its
+  bricks as they were. A grid that moved in the game (not frozen) is
+  copied back frozen, as every grid the editor writes is.
+- Lights and other components on a brick are not kept, and the bricks
+  inside a microchip (the chip's logic, on a grid of its own that stands
+  nowhere in the build) are not read; the message counts both.
 
 ## Patterns
 
@@ -849,6 +927,8 @@ section 7.14.
 | a sphere, a dome or a segment | a geodesic dome, its windows of 3, 5, 6 or 8 corners: triangles, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a hollow glass box, whether **Solid** is ticked or not. Each of its six faces is a window grid of its own, with a frame round its edge, bars across it and panes set into the wall, and the inside is empty. **Solid floor** makes the bottom face frame to stand on. A box too thin to hold two walls with a gap between them is one window through its shortest length. |
+| a sphere vaulted | a glass rotunda or vault: the dome's windows on its round part; its upright walls barred as a greenhouse's walls are, posts evenly round (a multiple of four, so one stands at each side), rails up them the panes' height apart, and a rail round the foot and where the dome begins; a long vault's barrel ribbed across, the panes' width apart, with purlins along it evenly round its arch. **Pane height** is shown for a vaulted sphere for its rails and purlins. |
+| a circle lying flat deeper than 3 | a round greenhouse, once a filled circle with Glass facing Z is more than 1.5 times as deep as a circle starts (2): upright glass walls round the circle, its **Depth** tall, its wall the **Thickness** centred on the circle's line, posts evenly round and rails up them, standing open on a rail on the ground; under a **Roof**: **Dome** (the usual), the glass rotunda's dome as tall as the radius; **Cone**, as tall, its posts carried up to the top as rafters with rings round it; or **Flat**, a lid within the walls' height, rafters and rings again. At 3 or less it is the round window, and so is a circle facing X or Y at any depth: standing up, it is a window in a wall. Thickness 4 or more stands the frame proud of the panes. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built. A ring takes no glass: Glass on an unfilled circle ticks **Fill**, and unticking Fill on a glazed circle ticks it again, each with a line saying why (take the glass off first for a ring). |
 | a spline lying flat in one plane | its band a greenhouse along the spline, as an arch's is, or a curved glass wall where it stands upright; filled, a window of its outline: a rim, with posts and rails across the opening, at least 3 deep with its pane at the middle. A spline whose points do not lie in one plane, or a round tube, cannot be glazed: its glass is taken off, its Texture set to none, and the panel says why. |
 | an arch on legs | a greenhouse with upright walls: the piers are the arch's band run on down, glazed as it is, so the purlins run on down them as the walls' rails, with a sill of frame on the ground, and the ribs become the walls' posts. On columns, the columns, plinths and imposts are frame, and only the roof is glass: a column cannot hold a pane. |
@@ -1803,7 +1883,7 @@ side or moving a slider builds it again: a taller bookcase gains shelves, a
 wider one gains uprights, and the books are set out again on the shelves
 that changed size. The width and depth sliders change it about its middle
 and the height slider at its top, so it stays on the floor. Its front is on
-the low Y side, and a quarter turn about Z faces it another way.
+the low Y side, and R (a quarter turn about the upright) faces it another way.
 
 | Setting | What it does |
 |---|---|
@@ -2271,6 +2351,13 @@ undo. The colour wheel's own **click to copy** puts the colour's value on
 the system's clipboard as text, to paste into another program (on Windows
 and in a browser).
 
+Beside every colour is the **eyedropper**, a small pipette. Click it, then
+click a brick in the view, and the colour becomes that brick's colour as
+it is drawn (a form's colour where it was clicked, or a placed brick's
+own). The pointer is a cross while it waits; Escape, or the pipette again,
+lets go without changing anything, and a click on nothing says so and
+keeps waiting.
+
 Each brick is one colour. For a blend or stripes, a brick that runs along
 the chosen axis is cut wherever the colour changes, so the blend shows on a
 form of any size: a cube 20 microbricks tall blended through three colours
@@ -2443,14 +2530,20 @@ The file is saved beside the screenshots, in `Pictures/brickloft`, as
 The time is universal time (UTC), so it differs from your clock by your
 time zone's offset; its purpose is to sort recordings in the order they
 were made. When the recording stops, a notice says where the file is, how
-long it plays, how many pictures it holds and how large it is.
+long it plays, how many pictures it holds and how large it is. The saved
+file is also put on the clipboard as a file, as Explorer's Copy does, and
+the notice says so: paste it into a message or a folder and it keeps its
+animation (a picture on the clipboard would be its first frame alone).
+This is on Windows only; an editor run hidden, as agents and tests run it,
+leaves the clipboard alone.
 
-Two settings beside the button apply to the next recording:
+Three settings under the button apply to the next recording:
 
 | Setting | Choices | What it changes |
 |---|---|---|
 | Size | Full size, Half size, A third | Each pixel of the recording is the average of a square of 1, 4 or 9 of the window's pixels. Half size, the usual one, has a quarter of the pixels of full size and under half the file. |
 | Rate | 10, 20 or 25 a second | How often a picture is taken. 20, the usual one, is every third frame of a display that shows 60. |
+| Longest recording | 0.5 to 10 minutes, by halves | Where a recording stops by itself; 1, the usual one. The largest its file may grow is scaled with it, 64 MB a minute, and the line under the slider says both. Kept on this computer. |
 
 Pictures are taken by the clock and not by counting frames, and each is
 shown for the time that passed before the next. A slow frame therefore
@@ -2472,8 +2565,10 @@ ones are far from, such as a form of a new colour, the colours are chosen
 again from that picture on. A pixel that did not change is never written
 again, so nothing that stands still can flicker.
 
-A recording stops by itself, and says so, when it has run for 60 seconds or
-its file has reached 64 MB. It also stops if the window changes size,
+A recording stops by itself, and says so, when it has run for its
+**Longest recording** or its file has reached 64 MB for each of those
+minutes (at full size, a camera that never rests reaches that after about
+40 seconds of each minute). It also stops if the window changes size,
 because a GIF has one size throughout. A minimised window is not drawn, so
 the recording holds its last picture until the window is back. Closing the
 editor while it records finishes the file first.
@@ -2533,8 +2628,13 @@ passes a megabyte.
 | Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
 | Drag a picked brick, or one of its arrows | move the picked bricks; with Ctrl, at their height |
 | Drag a light blue dot of a picked brick | resize that side |
+| Shift + drag a light blue size dot | scale the whole form, width, depth and height together; one step to undo |
+| The pipette beside a colour, then a brick | take that brick's colour; Escape cancels |
 | Escape while a brick from the palette is carried | put it back |
 | X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
+| R, Numpad 7 | turn the form, or the picked bricks, a quarter turn clockwise seen from above; one step to undo |
+| Numpad 9 | the same, anticlockwise |
+| Hold R, point at a face of the cube, let go | stand the form, or the picked bricks, with its top towards that face; Escape cancels |
 | Ctrl + scroll | resize a circle, sphere, pyramid, cube, plant, piece of furniture or model from a file |
 | Drop a `.glb`, `.obj` or `.ply` file on the window | build it (see [Meshes from files](#meshes-from-files)) |
 | Right-drag, middle-click | look around, face the cursor |

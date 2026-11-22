@@ -142,8 +142,32 @@ pub fn text_on_clipboard(_: &str) -> Result<(), String> {
     Err("the clipboard is only reached on Windows".into())
 }
 
+/// Put the file at `path` on the clipboard as a file, in place of what was
+/// there, as Explorer's Copy does (the file-list format, `CF_HDROP`): a
+/// paste into a message or a folder then takes the file whole, which for a
+/// GIF keeps its animation (a picture on the clipboard is one frame).
+/// Emptied first, as for a picture, so that a paste is never of something
+/// copied earlier. The one way a file goes on the clipboard: a saved GIF,
+/// and the prefab Copy to Clipboard writes (`brz::copy`).
+/// https://learn.microsoft.com/en-us/windows/win32/shell/clipboard#cf_hdrop
+#[cfg(windows)]
+pub fn file_on_clipboard(path: &std::path::Path) -> Result<(), String> {
+    use clipboard_win::{options::DoClear, raw, Clipboard};
+    let name = path.to_str().ok_or("its path is not text the clipboard can hold")?;
+    // (opening can fail while another program holds the clipboard: tried a few times)
+    let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+    raw::set_file_list_with(&[name], DoClear).map_err(|e| e.to_string())
+}
+
+/// Only Windows has a clipboard this program can reach without another
+/// dependency (see `picture_on_clipboard`).
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
+pub fn file_on_clipboard(_: &std::path::Path) -> Result<(), String> {
+    Err("the clipboard is only reached on Windows".into())
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
+pub(crate) mod tests {
     use three_d::egui;
     /// A copy asked for in a pass, as the colour wheel's "click to copy"
     /// asks for one, is handed to the clipboard, once, and nothing else is
@@ -184,15 +208,16 @@ mod tests {
     /// (<https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats>).
     /// What a test put there may still be seen by Windows' clipboard
     /// history (Win+V), which keeps each copy as it is made.
+    /// (Also taken by `gif`'s test of a recording copied as a file.)
     #[cfg(windows)]
-    struct Kept {
+    pub(crate) struct Kept {
         formats: Vec<(u32, Vec<u8>)>,
         _alone: std::sync::MutexGuard<'static, ()>,
     }
 
     #[cfg(windows)]
     impl Kept {
-        fn take() -> Kept {
+        pub(crate) fn take() -> Kept {
             // (the two tests run on threads of one process, and the clipboard is the whole system's: one at a time, or each would keep the other's text)
             static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -235,6 +260,23 @@ mod tests {
         super::text_on_clipboard("brickloft clipboard test \u{e9}").expect("the text was not copied");
         let read: String = clipboard_win::get_clipboard_string().unwrap();
         assert_eq!(read, "brickloft clipboard test \u{e9}");
+    }
+
+    /// A file is put on the clipboard as a file, alone: what was there
+    /// before is gone (the user, 2026-11-20, for a saved GIF).
+    #[cfg(windows)]
+    #[test]
+    fn a_file_put_on_the_clipboard_is_there_as_a_file_alone() {
+        use clipboard_win::{formats, Getter};
+        let _kept = Kept::take();
+        super::text_on_clipboard("copied before").unwrap();
+        let path = std::env::temp_dir().join("brickloft clipboard test \u{e9}.gif");
+        super::file_on_clipboard(&path).expect("the file was not copied");
+        let _open = clipboard_win::Clipboard::new_attempts(10).unwrap();
+        let mut files: Vec<String> = Vec::new();
+        formats::FileList.read_clipboard(&mut files).expect("no file list is on the clipboard");
+        assert_eq!(files, [path.display().to_string()]);
+        assert!(!clipboard_win::is_format_avail(formats::CF_UNICODETEXT), "the text copied before is still there");
     }
 
     #[test]
