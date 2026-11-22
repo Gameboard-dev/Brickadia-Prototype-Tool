@@ -149,19 +149,20 @@ fn one_climate_list_sets_the_ground_and_the_plants() {
     assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen, &read[0].1.colours), (Climate::Temperate, saved.grass.frozen, &winter.colours));
 }
 
-/// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly
-/// wider"). Its rounded edge runs inside the four dots it starts with,
+/// A new landscape is about 216 by 144 (144 by 96, the user, 2026-11-20:
+/// "slightly wider"; half as large again each way since 2026-11-22,
+/// "a bigger starting lawn", `LAWN_START`). Its rounded edge runs inside the four dots it starts with,
 /// so with the dots 144 by 96 apart it was 131 by 87; the dots are
 /// spread so that what is built is the size.
 #[test]
-fn a_new_landscape_is_about_144_by_96() {
+fn a_new_landscape_is_about_216_by_144() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
     state.refresh(|| 0.0);
     let (lo, hi) = state.bounds.expect("a lawn with no bricks");
     let size = [hi[0] - lo[0], hi[1] - lo[1]];
-    assert!((size[0] - 144).abs() <= 2 && (size[1] - 96).abs() <= 2, "{size:?}");
+    assert!((size[0] - 216).abs() <= 2 && (size[1] - 144).abs() <= 2, "{size:?}");
 }
 
 /// The mouse dragged straight up or down from where the grass was
@@ -359,8 +360,8 @@ fn a_new_lawn_holds_a_usual_hill_in_its_middle_and_a_waterfall() {
     // (the user, 2026-11-20; half as large again each way since
     // 2026-11-22, `LAWN_START`). Rounded, as a new lawn starts since
     // 2026-11-19, the edge comes in from them, most at the corners, see
-    // `brickloft_core::spec::rounded`: about 216 by 144. Square, it is 216
-    // by 144 from its outline to its outline, which runs through the
+    // `brickloft_core::spec::rounded`: about 216 by 144. Made square after it was laid out, it is
+    // 238 by 158, its dots, from its outline to its outline, which runs through the
     // middles of cells: one cell more each way of bricks.)
     assert!((210..=224).contains(&(hi[0] - lo[0])) && (138..=150).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
     let mut square = State::new();
@@ -369,7 +370,7 @@ fn a_new_lawn_holds_a_usual_hill_in_its_middle_and_a_waterfall() {
     square.spec.grass.curvy = 0;
     assert!(square.refresh(|| 0.0) && square.problem.is_none());
     let (lo, hi) = square.bounds.unwrap();
-    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (217, 145), "a new lawn made square from {lo:?} to {hi:?}");
+    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (239, 159), "a new lawn made square from {lo:?} to {hi:?}");
     // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
     let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
     // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
@@ -787,7 +788,9 @@ fn a_wide_island_randomizes_and_one_over_the_most_cells_says_so() {
     state.form = Menu::Landscape;
     state.preset();
     let middle = state.spec.points.iter().sum::<DVec3>() / state.spec.points.len() as f64;
-    state.spec.points = state.spec.points.iter().map(|p| middle + (*p - middle) * DVec3::new(8.0, 8.0, 1.0)).collect();
+    // (eight times the lawn that started 144 by 96: the start is half as large again each way since 2026-11-22, `LAWN_START`)
+    let wide = 8.0 / crate::state::LAWN_START;
+    state.spec.points = state.spec.points.iter().map(|p| middle + (*p - middle) * DVec3::new(wide, wide, 1.0)).collect();
     state.spec.grass.island = true;
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     assert_eq!(state.most_cells, brickloft_core::spec::USUAL_MOST_CELLS);
