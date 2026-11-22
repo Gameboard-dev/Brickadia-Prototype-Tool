@@ -335,7 +335,7 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 10] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 11] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
@@ -346,7 +346,17 @@ impl State {
         ("colours_set_because", |s| s.colours_note().map(str::to_string)),
         ("size_set_because", State::size_note),
         ("ivy_set_because", |s| s.ivy_note().map(str::to_string)),
+        ("detail_held_because", State::detail_note),
     ];
+
+    /// What a stained form's picture leaves out at its size, and from what
+    /// size it has it all: a rose's rings and spokes (see
+    /// `brickloft_core::glass::detail_note`). Held back by the size and not
+    /// a fallback, so it sets nothing; asked of the form as it is built.
+    pub fn detail_note(&self) -> Option<String> {
+        self.spec.glass.filter(|g| g.stained())?;
+        brickloft_core::glass::detail_note(&self.full_spec())
+    }
 
     /// Why the form was built in bricks larger than a microbrick. Every
     /// form is built at single microbricks unless that is refused, and then
