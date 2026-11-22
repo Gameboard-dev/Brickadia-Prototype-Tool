@@ -119,18 +119,14 @@ fn under_plates_deep_water_has_beds_and_banks_of_whole_plates() {
     }
 }
 
-/// Randomize picks how deep its rivers and ponds are, from the seed and
-/// within [`land::WATER_PICKS`], held by Max depth; not every seed the
-/// same, and the same seed the same.
+/// Randomize sets Grass coverage about its Grass setting, ten either way
+/// at the most and less near the ends: 0 and 100 exactly; not every seed
+/// the same, and the same seed the same.
 #[test]
-fn randomize_picks_a_depth_for_its_rivers_and_ponds() {
+fn randomize_sets_grass_coverage_about_its_grass_setting() {
     let usual = Grass::usual();
-    let picks: Vec<[i32; 2]> = (1..=12).map(|seed| land::depths(&usual, seed)).collect();
-    for [river, pond] in &picks {
-        assert!((land::WATER_PICKS[0].0..=land::WATER_PICKS[0].1).contains(river) && (land::WATER_PICKS[1].0..=land::WATER_PICKS[1].1.min(usual.depth - usual.water)).contains(pond), "{picks:?}");
-    }
-    assert!(picks.iter().any(|p| *p != picks[0]), "{picks:?}");
-    assert_eq!(land::depths(&usual, 5), land::depths(&usual, 5));
-    let shallow = Grass { depth: 10, ..usual };
-    assert!(land::depths(&shallow, 3).iter().all(|d| *d <= 10 - usual.water));
+    let picks: Vec<i32> = (1..=12).map(|seed| land::cover(&usual, seed)).collect();
+    assert!(picks.iter().all(|c| (usual.cover - 10..=usual.cover + 10).contains(c)) && picks.iter().any(|c| *c != picks[0]), "{picks:?}");
+    assert_eq!(land::cover(&usual, 5), land::cover(&usual, 5));
+    assert!((1..=12).all(|seed| land::cover(&Grass { cover: 0, ..usual }, seed) == 0 && land::cover(&Grass { cover: 100, ..usual }, seed) == 100));
 }

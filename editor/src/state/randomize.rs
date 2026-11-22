@@ -28,10 +28,11 @@ pub(super) struct Composed {
     /// what the bricks were built from: the ground, with the foliage and
     /// the landscape's number (which change no brick of the lawn), fitted
     built_of: Spec,
-    /// and the box of its bricks (see `State::put_bounded`), and the lawn
+    /// and the box of its bricks (see `State::put_bounded`), the lawn
     /// drawn as the window draws it apart while its plants' join is put
-    /// together (see `State::stand_in`), by the paint it was given
-    built: Result<(Built, Option<Bounds>, Part), BuildError>,
+    /// together (see `State::stand_in`), by the paint it was given, and
+    /// how far it reached (see `build::reach_of`)
+    built: Result<(Built, Option<Bounds>, Part, Option<build::Reach>), BuildError>,
     /// where the lawn stood when it was drawn (its drawing is kept only
     /// if it stands there still)
     drawn_at: [i32; 3],
@@ -71,8 +72,11 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i
     // (`full` is `spec` with the panel's choices: what is set on one is set on both, see `State::full_spec`)
     for s in [&mut spec, &mut full] {
         (s.grass.raised, s.grass.cliffs, s.grass.water) = (set.grass.raised, set.grass.cliffs, set.grass.water);
-        // (and how deep its rivers and ponds are, which Randomize picks as it picks where they are: the user, 2026-11-22, "There is also no 'depth' slider of rivers spawning in with randomize, and the water depth (compared to player size) is always really shallow")
-        [s.grass.river_depth, s.grass.pond_depth] = land::depths(&set.grass, seed);
+        // (How deep its rivers and ponds are is River depth's and Pond depth's, which act at once and which Randomize leaves as they are: the
+        // user, 2026-11-22, "Pond depth is not purely a Randomization specific setting ... It does still determine the depth of ponds/rivers on
+        // randomized landscapes"; land53 had each press pick its own and set the sliders to it. How much grass is Randomize's own to set,
+        // about its Grass setting: see `land::cover`.)
+        s.grass.coverage = land::cover(&set.grass, seed);
         s.pulls = landscape.pulls.clone();
     }
     let ground = spec.clone();
@@ -85,7 +89,9 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i
         let bounds = bounds_of(&built);
         // (coloured and sorted into tiles on the window's thread, its 1.4 million bricks were some 80 ms of the frame the landscape came in, finish42)
         let part = Part::drawn_apart((&built, &paint, bounds, place, &built_of), None);
-        (built, bounds, part)
+        // (asked here, of the lawn just built, and not of the store when the window puts it in place: see `build::reach_of`)
+        let reach = build::reach_of(&built_of);
+        (built, bounds, part, reach)
     });
     // (`spec` is the lawn as it is put in place, whose grid, climate and leaves its plants follow)
     let planting = planting_of(&built_of, seed, &spec.grass, ceiling).map(|planting| {
@@ -195,7 +201,8 @@ impl State {
             self.settle_orders();
             self.show_blend();
             if fitted(self.most_cells, &self.full_spec()) == built_of {
-                let (built, bounds, part) = built;
+                let (built, bounds, part, reach) = built;
+                self.reach_noted(&built_of, reach);
                 self.put_bounded(built_of, Ok((built, bounds)), 0.0);
                 // (drawn by what the lawn is drawn by now, or else not used: see `State::painted_of`)
                 if self.place == drawn_at {

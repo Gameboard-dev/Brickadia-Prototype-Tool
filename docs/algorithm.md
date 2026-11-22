@@ -2744,19 +2744,53 @@ thickness out, so its inner side is two fifths into the wood. So every
 patch touches the bark and none floats, and none is deeper in the bark
 than that: a brick takes the colour of the part it is deepest in, so a
 cell deeper than two fifths of a patch is bark. A patch is held to what a
-trunk of its radius stays under, so its edges lie against the bark. Some
-strands go on up the main limbs, on their tops and sides, but not where a
-limb is still within the trunk's top, a crotch between limbs where ivy
-would be hidden. Its leaves are lit where open sky is just over them and
-dark under a patch's overhang, on a finer pattern than a crown's, since
-an ivy leaf is a cell and a crown's cluster three.
+trunk of its radius stays under, so its edges lie against the bark. It
+lies square to the bark, the way the wood's distance grows fastest, so
+that on a flared foot or a root it lies along the slope (stood upright,
+its top stood off the bark there). Some strands go on up the main limbs,
+on their tops and sides, but not where a limb is still within the trunk's
+top, a crotch between limbs where ivy would be hidden. Its leaves are lit
+where open sky is just over them and dark under a patch's overhang, on a
+finer pattern than a crown's, since an ivy leaf is a cell and a crown's
+cluster three.
+
+Three rules keep every cell of ivy at the surface, with open air within
+two cells of it, and joined to the wood. No patch, nor the spray standing
+out from it, stands more than 1.75 cells off the wood: a cell at the bark
+has its middle up to a quarter cell into it, and the cell two out from it
+is filled when the leaves reach over that one's middle; patches drawn up
+to 2.1 cells off, and sprays to 2.7, buried the leaves under them where
+several lay over each other. No patch or stem is laid where the bark is
+closed in, where the wood comes within 1.6 cells of a point 2.5 out from
+it, straight out or leant 45 degrees up or to a side (2.0 or more off a
+trunk's side): in a crotch, between roots, or under a limb leaving just
+over it, ivy fills the space to the other wood and buries itself. And
+none is laid among the crown's leaves: a strand up a trunk that carries on
+up through the crown (a birch's) lays nothing where leaves come within 1.5
+cells of a point 1.5 out from the bark, and a run along a limb stops for
+good there, since the leaves take the cells round the limb and ivy among
+them touches no wood, or is buried in them.
 
 Vines follow a liana's growth round the tree's own trunk and limbs: two
 or three stems up the trunk's low y side, which the kapok's buttresses
 leave clear, each with a thinner one twined round it; along the main
 limbs that run out, leafy where they reach the light; and stems hanging
 from under the limbs to a quarter to three fifths of the tree's height,
-straight with leaves at their ends, or in loops between two places.
+straight with leaves at their ends, or in loops between two places. The
+runs and the stems up the trunk lay nothing where the crown's leaves
+cover them, by the same rule as ivy's, and go on past (a kapok's leaves
+lie over its limbs, and the places to hang from are under them). A
+hanging stem hangs clear of the tree, half a cell off every leaf and,
+away from its place, off the wood: one that would pass through the crown
+or a limb below, or meet a buttress, ends over it with its leaves, one
+whose place is among the leaves is not hung, and a loop that would pass
+through the tree (between limbs on either side of the trunk its chord
+went through it) hangs straight instead. Stems hanging from among the
+leaves were cut off from the limb by them, and hung floating, 40 cells
+long on a kapok 150 tall. A hanging stem's radius is 0.85: the fit gives
+a stem a cell at every height only from 0.8, where a quarter of it, run
+down between four cells, is over half a cell; at 0.6 the end of one hung
+cut off from it.
 
 With the box ticked, a slider sets how far the ivy has grown (**Ivy
 growth**) or how long the vines are (**Vine length**), the tree's
@@ -2764,7 +2798,9 @@ growth**) or how long the vines are (**Vine length**), the tree's
 foot of a young one and a coat over the trunk and the lower limbs of an
 old one, and a liana's runs and hanging stems lengthen as it grows. At
 50, where it starts, the tree is what the box grew before the slider,
-brick for brick (pinned in `core/tests/pinned.rs`). The ivy of 50 is
+as near as the rules above leave it (pinned in `core/tests/pinned.rs`;
+the pins were taken anew when those rules came, on 2026-11-22, and moved
+every tree with ivy or vines a little). The ivy of 50 is
 grown at every value, from the same numbers in the same order, so moving
 the slider changes how much of it there is and not which ivy it is.
 Under 50 it is laid only up to a height that falls from over the highest
@@ -2776,21 +2812,18 @@ again climb between them, the runs along the limbs run on to three
 quarters of a limb, and the limbs not climbed are taken, every one at
 100. The patches grown on are closer together and more often, and a
 little flatter, since a coat of patches as thick as lone ones buries its
-own leaves. Two things keep growing on clean: no ivy within the trunk's
-girth (and up to two cells more) where a limb leaves it, nor on the first
-stretch of a limb rising from an oak's fork, where the crotches between
-all the limbs would fill; and a run stops where its limb goes into the
-crown, whose leaves would take the cells round the limb and leave the
-ivy among them touching no wood. Vines are grown the same way: under 50
-the runs are laid part of the way (three tenths at 0) and the stems hang
-shorter (a quarter as far at 0); over 50 the runs run on to nearly the
-limbs' ends and the stems hang further, to 2 cells over the ground at
-100. Away from 50 a hanging stem is thicker, its radius 0.6 at 50 rising
-to 0.9 at 0 and at 100: one as thin as 50's lost cells to the fit where
-it ran between them and was cut in two (and a liana thickens as it
-grows). A test
-holds the ivy's cells and the vines' stems to rising from 0 to 50 to 100,
-every cell still climbing the wood (`tree::tests_climber`).
+own leaves. Growing on also keeps clear of the trunk's girth (and up to
+two cells more) where a limb leaves it, and of the first stretch of a
+limb rising from an oak's fork, where the crotches between all the limbs
+would fill. Vines are grown the same way: under 50 the runs are laid part
+of the way (three tenths at 0) and the stems hang shorter (a quarter as
+far at 0); over 50 the runs run on to nearly the limbs' ends and the
+stems hang further, to 2 cells over the ground at 100, a hanging stem
+thickening from 0.85 to 1.0 (a liana thickens as it grows). Whether a
+stem hangs straight or in a loop does not change the numbers drawn for
+the stems after it. A test holds the ivy's cells and the vines' stems to
+rising from 0 to 50 to 100, every cell still climbing the wood
+(`tree::tests_climber`).
 
 They are one solid with the tree and fitted with it at the closest fit,
 so their outline is as exact as the leaves', and no brick of them shares
@@ -2800,8 +2833,15 @@ colours in each set: an oak's eight are all in use, and ivy, evergreen,
 is green on an oak in its autumn gold. A set of eight, a player's own,
 paints them by going round (`pattern::colour_of`): the stems as a leaf
 and the leaves as the tree's own three greens. A test holds every cell of
-ivy or vines to being joined to the wood through cells of them, and
-within two cells of open air (`tree::tests_climber`).
+ivy or vines to being joined to the wood (a birch's black marks are
+wood too) through cells of them, within two cells of open air, and in no
+cell another brick fills (`tree::tests_climber`), among them the three
+trees found failing at the start: a kapok 150 tall at seed 18, whose
+leaves at a hanging stem's end were cut off from it, and a beech and a
+thin birch with a cell of ivy buried. A sweep of 51 trees of every kind
+at growth 0, 25, 50, 75 and 100, run while the rules were made and not
+kept as a test, found 40 of its 255 builds failing before them and none
+of some 2,000 after.
 
 #### The bushes
 
@@ -3720,7 +3760,13 @@ the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. Each **Climate** grows its own
+the edge or within ten of falling water, and nothing reaches over water
+at its foot (`land::foot_reach`): a tree's trunk, at the widest its age
+may make it (a kapok's buttresses three times as far), and any other
+plant's spread is clear of every cell of water. Only the foot's own cell
+was asked to be dry, and a flower or a bush a cell from a river's edge
+spread over the water, and a large willow's trunk stood in it (the user,
+2026-11-22: "flowers and trees keep spawning over the rivers"). Each **Climate** grows its own
 kinds and no others (the user, 2026-11-19):
 
 | Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |
@@ -3802,7 +3848,7 @@ oak, a beech, a willow and a kapok are 85 to 100 full, since in scale
 with a lawn they are half their usual size or less. A yucca in the desert
 grows on a trunk, a Joshua tree. A share of each kind has its extras:
 coconuts or dates on 45 in 100 of the mature palms, a bunch on a third of
-the bananas, flowers on a quarter to a third of the cacti and
+the bananas (one on each stem of the clump grown enough to fruit), flowers on a quarter to a third of the cacti and
 succulents, berries on one box in eight, and a broadleaf tree bare, as a
 dead or dying one stands in a wood: one veteran in twelve and one other
 tree in seventy, and in autumn as many again of the deciduous ones, the
@@ -3823,7 +3869,31 @@ a tree tried for every 1,400 cells, about as many bushes, half as many
 again flowers and two troops under each tree that has any. A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
-nor more than 260,000 bricks as reckoned from each kind's usual count.
+nor more than 260,000 bricks as reckoned from each kind's usual count,
+on a lawn of 50,000 cells, and in proportion on a larger one. A banana
+is a clump of one to four stems (`land::clump`): one alone 1 time in 5,
+two 7 in 20, three 3 in 10 and four 3 in 20, chosen by its seed so that
+nothing else is drawn differently, as a mat of *Musa* is a mother plant
+with a sucker or two coming on, thinned by growers to three or four. Its
+suckers widen the ground it keeps clear under it, and its bricks are
+reckoned with theirs.
+
+Where a bound holds the plants (the lawn's share of bricks, or the most
+this computer gives), each group keeps as many as its share holds,
+chosen evenly over the lawn (`land::thinning`): one from every square of
+64 cells that has any, then a second from each, and so on, each square's
+by the plants' own seeds. Where trees were cut, the landscape is planted
+again with the trees kept, and a try for a bush or a flower that falls
+to a tree cut is a place anywhere on the lawn, so the plants that would
+have stood round it are spread as that tree was. The plants used to be
+kept in the order found: the trees of the groves begun first, and the
+bushes and flowers round them, so a large lawn held by its bricks was
+planted in patches (the user, 2026-11-22: "it didn't spread the plants
+which were placed down across the entire area of the land"). On lawns
+1000 by 800 and 2000 by 400 at 75% under this computer's 4 million
+bricks, seeds 1 to 4, the squares of 100 cells of dry ground with no
+plant fell from 9 to 19% and 26 to 33% to 6 to 12% and 10 to 16% (with
+no bound, 3 to 8% and 4 to 10%).
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a

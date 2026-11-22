@@ -1890,31 +1890,37 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 /// some (the user: "All the trees/plants look very similar when I use
 /// 'Randomize'"), and the print came to take in a plant's trunk, extras
 /// and ivy. Every plant moved: the numbers are drawn in another order.
+///
+/// Pinned anew on 2026-11-22 (quick54), when a plant came to be kept
+/// from reaching over water (`land::foot_reach`): 16 of the 21 prints
+/// changed, each lawn here having had a plant or two over a river or a
+/// pond, and every place tried after it drawing other numbers.
 #[test]
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // (pinned again on 2026-11-22, when Randomize's river came to run to the edge and fall over it, a level bed narrower than the hollows it was: seed 1's plantings and seed 3's desert and Mediterranean ones changed with the ground, seed 2's are as they were)
+    // (and on 2026-11-22, when the ground became plates under tufts, one style: every planting stands on the plates' tops)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0x922c3f80be6a1c0b),
-        (land::Climate::Autumn, 1, 0x603766445f7dc80e),
-        (land::Climate::Desert, 1, 0xc821588e80213fc8),
-        (land::Climate::Dry, 1, 0x922c3f80be6a1c0b),
-        (land::Climate::Meadow, 1, 0x922c3f80be6a1c0b),
-        (land::Climate::Mediterranean, 1, 0xe3565a6c5f5cd2b),
-        (land::Climate::Winter, 1, 0x922c3f80be6a1c0b),
-        (land::Climate::Temperate, 2, 0x3631165658eb2f59),
-        (land::Climate::Autumn, 2, 0x3631165658eb2f59),
-        (land::Climate::Desert, 2, 0x81ce0c3a1cf8840),
-        (land::Climate::Dry, 2, 0x3631165658eb2f59),
-        (land::Climate::Meadow, 2, 0x3631165658eb2f59),
-        (land::Climate::Mediterranean, 2, 0x87f19e743cdf1f58),
-        (land::Climate::Winter, 2, 0x3631165658eb2f59),
-        (land::Climate::Temperate, 3, 0xe433e681626ef605),
-        (land::Climate::Autumn, 3, 0x11071b0aaabcd71a),
-        (land::Climate::Desert, 3, 0xd2cef84cc70aabeb),
-        (land::Climate::Dry, 3, 0xe433e681626ef605),
-        (land::Climate::Meadow, 3, 0xe433e681626ef605),
-        (land::Climate::Mediterranean, 3, 0xecf56f825d271a2c),
-        (land::Climate::Winter, 3, 0xe433e681626ef605),
+        (land::Climate::Temperate, 1, 0x49ae5e37067b8a34),
+        (land::Climate::Autumn, 1, 0x49ae5e37067b8a34),
+        (land::Climate::Desert, 1, 0x111261a006b598ed),
+        (land::Climate::Dry, 1, 0x49ae5e37067b8a34),
+        (land::Climate::Meadow, 1, 0x49ae5e37067b8a34),
+        (land::Climate::Mediterranean, 1, 0x6708549b6778bf4c),
+        (land::Climate::Winter, 1, 0x49ae5e37067b8a34),
+        (land::Climate::Temperate, 2, 0x9406f43c276668fb),
+        (land::Climate::Autumn, 2, 0x9406f43c276668fb),
+        (land::Climate::Desert, 2, 0x1b7749fa543484c8),
+        (land::Climate::Dry, 2, 0x9406f43c276668fb),
+        (land::Climate::Meadow, 2, 0x9406f43c276668fb),
+        (land::Climate::Mediterranean, 2, 0x7387ff8b00afd0ca),
+        (land::Climate::Winter, 2, 0x9406f43c276668fb),
+        (land::Climate::Temperate, 3, 0xabb48ea86cc8855),
+        (land::Climate::Autumn, 3, 0xabb48ea86cc8855),
+        (land::Climate::Desert, 3, 0x44d2d1cc8f8457d5),
+        (land::Climate::Dry, 3, 0xabb48ea86cc8855),
+        (land::Climate::Meadow, 3, 0xabb48ea86cc8855),
+        (land::Climate::Mediterranean, 3, 0xcc5e34288de72683),
+        (land::Climate::Winter, 3, 0xabb48ea86cc8855),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {

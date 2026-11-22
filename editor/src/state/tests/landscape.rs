@@ -56,7 +56,7 @@ fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
         state.preset();
         state.refresh(|| 0.0);
         state.set_climate(climate);
-        // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+        // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
         state.spec.grass.depth = 16;
         state.randomize_lawn(3, 100).unwrap();
         let season = crate::paint::grass_set_of(climate);
@@ -218,6 +218,8 @@ fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
+    // (a tuft at every place, so that the raised ground's top has blades as the flat lawn's had: see `a_lawn`)
+    state.spec.grass.coverage = 100;
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     let (lowest, highest) = state.bounds.unwrap();
     let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
@@ -426,46 +428,28 @@ fn the_landscapes_leaves_tick_is_every_plant_it_sets() {
 fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window() {
     use brickloft_core::tree::Kind;
     let mut state = a_lawn();
-    // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+    // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
     state.spec.grass.depth = 16;
     state.record();
     let (flat, before) = (state.built.bricks.len(), state.forms());
-    // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; the window's
-    // share is its own thread's processor time in the press and in the frame that makes it the landscape, the frames between asking only
-    // whether it is done)
-    // The window's share is counted in the thread's own processor cycles
-    // where the system tells them (`timing::thread_cycles`), turned into
-    // time by the rate of the cycle counter against the clock over the
-    // press. `GetThreadTimes` (`par::meter::thread_time`) moves in whole
-    // ticks of 15.6 ms, so a press of a few milliseconds read as 62.5 ms
-    // against a whole press of 93.75 and failed under load (2026-11-21);
-    // it is the fallback where cycles are not told.
-    use brickloft_core::par::meter::thread_time;
-    use crate::timing::thread_cycles;
-    let precise = thread_cycles().1 != 0;
-    let now = || if precise { thread_cycles().0 } else { thread_time().unwrap_or(0) };
-    let (counter_from, clock_from) = (thread_cycles().1, std::time::Instant::now());
-    let mine = |work: &mut dyn FnMut() -> bool| {
-        let from = now();
-        let done = work();
-        (done, now() - from)
-    };
-    let (_, begun) = mine(&mut || state.begin_randomize(3, 60, true).is_ok());
-    let put = (0..12000).find_map(|_| match mine(&mut || state.poll_randomize()) {
-        (true, put) => Some(put),
-        _ => {
+    // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; what the
+    // press costs the window is the processor time of the press and of every frame that asks whether it is done, held to a frame below)
+    let press = |state: &mut State| {
+        use brickloft_core::par::meter::processor_time;
+        let (begun, mut took) = processor_time(|| state.begin_randomize(3, 60, true));
+        begun.expect("Randomize could not begin");
+        for _ in 0..12000 {
+            let (done, put) = processor_time(|| state.poll_randomize());
+            took += put;
+            if done {
+                return took;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
-            None
         }
-    });
-    let (made, units) = (state.randomize_done.take().unwrap().unwrap(), begun + put.expect("the Randomize was never composed"));
-    let in_time = |units: u64| if precise {
-        let per_cycle = clock_from.elapsed().as_nanos() as f64 / (thread_cycles().1 - counter_from).max(1) as f64;
-        std::time::Duration::from_nanos((units as f64 * per_cycle) as u64)
-    } else {
-        std::time::Duration::from_nanos(units)
+        panic!("the Randomize was never composed");
     };
-    let took = in_time(units);
+    let took = press(&mut state);
+    let made = state.randomize_done.take().unwrap().unwrap();
     // the lawn: sculpted, with raised ponds and cliffs, built here and now, and a fall in it
     assert!(made.fall.is_some_and(|tall| tall >= 6) && made.ponds >= 2 && state.spec.pulls.len() == made.touches && state.spec.grass.raised && state.spec.grass.cliffs >= 2);
     assert!(state.built.bricks.len() != flat && state.built.shades.contains(&brickloft_core::grass::FOAM));
@@ -487,31 +471,53 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     // built and its plants found on a thread of its own, and the window's
     // thread only puts them in place. That a press builds no plant is held
     // above, by what it leaves (every plant owed, none with a brick), which
-    // no load can change. The window's share is its own cycles (see above),
-    // which load does not lengthen: the press on the clock against its
-    // plants on the clock failed under the load of the other tests
-    // (2026-11-18, -19, -21: 7.85 s against 447 ms).
-    // A second press on a lawn of its own, and the window's share is the
-    // less of the two, held to one frame at 60 a second: what the user
-    // asked of Randomize is that it not freeze the window. Run alone the
-    // share is 0.2 to 0.4 ms; once in the full suite it read 39 ms, where
-    // the other tests of this program contend for its allocator and the
-    // cycles spent waiting count as the thread's own (2026-11-22). The
-    // less of two presses is the press's cost and not a neighbour's. It
-    // was held to half a press made here and now, counted in the 15.6 ms
-    // ticks of `par::meter`, which read as little as one tick.
-    let mut here = a_lawn();
-    let (_, begun) = mine(&mut || here.begin_randomize(3, 60, true).is_ok());
-    let again = (0..12000).find_map(|_| match mine(&mut || here.poll_randomize()) {
-        (true, put) => Some(put),
-        _ => {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            None
-        }
-    });
-    let took = took.min(in_time(begun + again.expect("the second Randomize was never composed")));
+    // no load can change.
+    //
+    // What it costs the window is held to one frame at 60 a second, the
+    // user's requirement that Randomize not freeze the window. It is
+    // measured as `par::meter` measures a build: the processor time of the
+    // window's thread and of every thread it shares work out to and waits
+    // for, counted in the time-stamp counter's units on Windows. Run alone
+    // the press is 0.2 to 0.4 ms, all of it on the window's thread. The
+    // measure leaves out two things a busy machine changes. One is the
+    // wait for a core, which the clock counts: the press on the clock
+    // against its plants on the clock failed under the other tests' load
+    // (2026-11-18 to -21). The other is which thread does work shared out:
+    // the window's thread counted alone (its own cycles, as this test was
+    // until 2026-11-22) does all of it when the threads it shares with are
+    // kept waiting, and a sixteenth when they are not. Counted in the
+    // 15.6 ms ticks of `GetThreadTimes`, a press of a few milliseconds
+    // read as 62.5 ms. A bound against a press made here and now (half of
+    // one, before) is no stricter than a frame: that press is a whole
+    // build of the lawn, 100 ms.
+    //
+    // In the full suite a press read 18 to 87 ms, nearly all of it in the
+    // frame that put the landscape in place: that frame asked the store of
+    // kept lawns how far the lawn reached, and the editor's other tests,
+    // building lawns beside it, had pushed the lawn out of the store, so
+    // the window laid it out again, sharing it out over every core
+    // (meter52). The reach is now asked where the lawn is built
+    // (`build::reach_of`), and the second check below makes the store
+    // miss every time: four other lawns built between the composing and
+    // the putting in place push the composed lawn out of it.
     let frame = std::time::Duration::from_micros(16_667);
-    assert!(took < frame, "the press held the window for {took:?} of its thread, more than a frame ({frame:?})");
+    assert!(took < frame, "the press took {took:?} of the processor, more than a frame ({frame:?})");
+    {
+        use brickloft_core::par::meter::processor_time;
+        let mut here = a_lawn();
+        here.record();
+        let composed = super::super::randomize::compose(here.spec.clone(), here.full_spec(), (here.paint.clone(), here.place), 3, 60, here.most_cells, here.most_plant_bricks.0, true).unwrap();
+        for seed in 1..=4 {
+            let mut other = a_lawn();
+            other.spec.grass.seed = 1000 + seed;
+            other.refresh(|| 0.0);
+        }
+        let (made, put) = processor_time(|| here.finish_randomize(3, composed));
+        // (printed, to be read with --nocapture)
+        eprintln!("Randomize's press took {took:?} of the processor, and its landscape put in place with nothing kept of its lawn {put:?}");
+        assert!(made.is_ok() && here.reach.is_some(), "the composed landscape was not put in place");
+        assert!(put < frame, "with nothing of its lawn kept, the landscape took {put:?} of the processor to put in place, more than a frame ({frame:?})");
+    }
     // (a troop of fungi is a few dozen bricks, any other plant more)
     // (and so is a small flower, a few bricks a head: a daisy of one head, its stem and leaves is 26, and Randomize gives a daisy one to thirteen, see `land::planting`'s `own`;
     // a flower under 20 cells tall, or a sunflower under 32, is built small, see `tree::small::is_small`)
@@ -624,6 +630,8 @@ fn colouring_a_tile_at_a_time_is_colouring_the_whole() {
     lawn.form = Menu::Landscape;
     lawn.preset();
     lawn.spec.radius = 120.0;
+    // (a tuft at every place, so that the lawn is many tiles of bricks: see `a_lawn`)
+    lawn.spec.grass.coverage = 100;
     lawn.spec.points = vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)];
     let touch = |at: [f64; 2], amount: f64| move |state: &mut State| state.spec.pulls.push((DVec3::new(at[0], at[1], 0.5), DVec3::new(20.0, 0.0, amount)));
     let again = check(&mut lawn, &[&|_| {}, &touch([-150.5, 40.5], 7.0), &touch([90.5, -60.5], -5.0), &|state: &mut State| state.paint.colours[0] = [9, 9, 9, 255], &touch([-60.5, -30.5], 6.0)]);
@@ -649,7 +657,8 @@ fn a_frame_with_nothing_new_lays_no_large_lawn_out_again() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
-    // (a lawn of this size as the panel starts one is some 1.5 million bricks, over what is kept whole)
+    // (a lawn of this size as the panel starts one is some 1.5 million bricks, over what is kept whole; with a tuft at every place, as these were written on blades)
+    state.spec.grass.coverage = 100;
     let (w, h) = (1400.0, 1100.0);
     state.spec.points = vec![DVec3::new(-w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5), DVec3::new(-w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5)];
     state.refresh(|| 0.0);
@@ -931,7 +940,7 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
         let (mut state, k) = (1..=24).find_map(|seed| {
             let mut state = a_lawn();
             state.spec.grass.island = !island;
-            // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+            // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
             state.spec.grass.depth = 16;
             state.refresh(|| 0.0);
             state.record();
@@ -973,9 +982,9 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
         state.refresh(|| 0.0);
         // (b) Clear plants takes every plant Randomize set, the changed one off the lawn's bricks among them, and leaves the oak
         if island {
-            let (lo, hi) = state.bounds.unwrap();
-            let at = [0, 1].map(|k| changed[k] - state.place[k]);
-            assert!((0..2).any(|k| at[k] < 2 * lo[k] || at[k] > 2 * hi[k]), "the changed plant stands within the island's bricks, and says nothing of them");
+            // (off every brick of the island, which its box may not be: the slope it stood on may be in a bay of the island's curvy outline)
+            let at = [0, 1].map(|k| (changed[k] - state.place[k]).div_euclid(2));
+            assert!(!state.built.bricks.iter().any(|b| (0..2).all(|k| (b.min[k]..b.min[k] + b.ext[k]).contains(&at[k]))), "the changed plant stands on the island's bricks, and says nothing of them");
         }
         let left = state.randomized_plants();
         assert!(left > 0 && made > 0);
@@ -1002,8 +1011,10 @@ fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
 }
 
 /// The user, 2026-11-22: "There is still no pond/river depth slider".
-/// Randomize picks how deep its rivers and ponds are, and sets the
-/// sliders to it; moved, deeper than Max depth lets the water stand, a
+/// And (the user, 2026-11-22): "Pond depth is updated immediately when
+/// the slider is adjusted. It does still determine the depth of
+/// ponds/rivers on randomized landscapes." Randomize digs its rivers and
+/// ponds as deep as the sliders say and leaves them as they were; moved, deeper than Max depth lets the water stand, a
 /// depth is set to what is built and a line says why; and moved, the
 /// plants Randomize set stand on the ground as it then is, followed once
 /// the slider is let go (`settle_ground`). (Deeper water moves only the
@@ -1011,9 +1022,10 @@ fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
 /// seeds 1 to 3 left no plant off the ground: `follow_ground` had nothing
 /// to do, and this holds that none is left off if it has.)
 #[test]
-fn river_and_pond_depth_are_picked_by_randomize_held_by_max_depth_and_the_plants_follow() {
+fn river_and_pond_depth_are_kept_by_randomize_held_by_max_depth_and_the_plants_follow() {
     for seed in 1..=3 {
         let mut state = a_lawn();
+        (state.spec.grass.river_depth, state.spec.grass.pond_depth) = (13, 19);
         state.refresh(|| 0.0);
         state.record();
         state.randomize_lawn(seed, 60).unwrap();
@@ -1021,8 +1033,7 @@ fn river_and_pond_depth_are_picked_by_randomize_held_by_max_depth_and_the_plants
         state.record();
         state.settle_ground(true);
         let g = state.spec.grass;
-        let picks = brickloft_core::grass::land::WATER_PICKS;
-        assert!((picks[0].0..=picks[0].1).contains(&g.river_depth) && (picks[1].0..=picks[1].1).contains(&g.pond_depth), "seed {seed}: {} and {}", g.river_depth, g.pond_depth);
+        assert_eq!([g.river_depth, g.pond_depth], [13, 19], "seed {seed}: Randomize changed the depths");
         // held: 40 asked under a Max depth of 24, the water 3 under the lawn
         let mut grass = state.spec.grass;
         (grass.depth, grass.river_depth, grass.pond_depth) = (24, 40, 40);
@@ -1039,4 +1050,37 @@ fn river_and_pond_depth_are_picked_by_randomize_held_by_max_depth_and_the_plants
         state.refresh(|| 0.0);
         assert!(off_the_ground(&state, &[]).is_empty(), "seed {seed}: plants off the ground at {:?}", off_the_ground(&state, &[]));
     }
+}
+
+/// A stroke of the brush that leaves a plant Randomize set off the ground
+/// plants the landscape again once it is let go of, as a change of a
+/// setting does (`settle_ground` follows the touches too): it waited for
+/// the next change of a setting (plantfix48). The stroke and the planting
+/// are one step to undo.
+#[test]
+fn a_stroke_of_the_brush_that_moves_ground_under_a_plant_plants_again() {
+    let mut state = a_lawn();
+    state.refresh(|| 0.0);
+    state.record();
+    state.randomize_lawn(3, 60).unwrap();
+    state.build_owed_now();
+    state.record();
+    state.settle_ground(true);
+    assert!(off_the_ground(&state, &[]).is_empty());
+    let before = state.forms();
+    // a hill raised under a plant, as the brush's Elevation raises one where it is touched
+    let plant = state.others.iter().find(|o| o.spec.weights.first() == Some(&MADE) && o.spec.tree.kind != brickloft_core::tree::Kind::Bracket).unwrap().place;
+    let at = [0, 1].map(|k| (plant[k] - state.place[k]).div_euclid(2) as f64);
+    let z = state.spec.points.first().unwrap().z;
+    state.spec.pulls.push((DVec3::new(at[0], at[1], z), DVec3::new(10.0, 0.0, 6.0)));
+    state.refresh(|| 0.0);
+    assert!(!off_the_ground(&state, &[]).is_empty(), "the touch moved no plant's ground");
+    // held: nothing yet; let go of: planted again on the ground the touch made
+    state.settle_ground(false);
+    assert!(state.forms()[1..] == before[1..]);
+    state.settle_ground(true);
+    state.refresh(|| 0.0);
+    assert!(state.owed() > 0 && off_the_ground(&state, &[]).is_empty(), "plants off the ground at {:?}", off_the_ground(&state, &[]));
+    state.record();
+    assert!(state.undo() && state.forms() == before);
 }

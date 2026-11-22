@@ -131,7 +131,8 @@ const PLANT_SHAPES: [(usize, u64); 54] = [(10453, 15589008950363069636), (10408,
 /// the ivy's Growth setting (`tree::GROWTH`) was added: a tree whose line
 /// does not give it, at its start of 50, is the tree it was, brick for brick
 /// and cell for cell (the user, 2026-11-22: a slider for how far ivy has
-/// grown and how long vines are; its start is the look it had).
+/// grown and how long vines are; its start is the look it had). Pinned
+/// anew since, when its cells came to be held to the wood (see below).
 const CLAD: [&str; 6] = [
     "form = tree\ntree = oak,1,60,5,50,0,100,0,0,0,1,80,1\npoints = 0.5,0.5,0\nradius = 30\nrise = 60",
     "form = tree\ntree = oak,7,60,5,50,0,100,0,0,0,1,80,1\npoints = 0.5,0.5,0\nradius = 30\nrise = 60",
@@ -154,5 +155,12 @@ fn trees_with_ivy_or_vines_at_their_start_are_as_they_were() {
     assert!(said.is_empty(), "{said}");
 }
 
-const CLAD_DIGESTS: [(usize, u64); 6] = [(2520, 15593115291582546397), (2208, 7246674179485716539), (1400, 6016260523677525415), (2109, 121699076098248369), (2693, 7375916929402586967), (2683, 12469774226784810780)];
-const CLAD_SHAPES: [(usize, u64); 6] = [(4368, 12009891478272482406), (4007, 11454633061978733689), (2535, 15097323962951838580), (5008, 17804367304475935019), (6364, 9671618710688513753), (6144, 3915902327285089290)];
+// Pinned anew on 2026-11-22 (climbfix51), when the climber came to be held
+// to the wood and the surface (`tree::climber`: no cell of it floating, none
+// buried): patches no further than 1.75 off the bark and square to it, no
+// ivy in a closed crotch or among the crown's leaves, sprays 5 apart, vines
+// hanging clear of the tree and 0.85 thick. Bricks 2520 to 2285, 2208 to
+// 2091, 1400 to 1304, 2109 to 1860, 2693 to 2229 and 2683 to 2361; the
+// trees' own parts are as they were (every pin of a tree without ivy holds).
+const CLAD_DIGESTS: [(usize, u64); 6] = [(2285, 12572543121058566801), (2091, 13627809321549677108), (1304, 13338564172513135858), (1860, 9762209007028022568), (2229, 5161716688658209023), (2361, 3818578073419239975)];
+const CLAD_SHAPES: [(usize, u64); 6] = [(4013, 15706850410682830612), (3767, 12666745082585854070), (2361, 16260352494027829545), (4664, 8066531167081236778), (5518, 2186269899442941505), (5680, 4151366775070359430)];

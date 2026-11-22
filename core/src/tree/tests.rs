@@ -83,7 +83,7 @@ fn every_kind_has_its_own_row() {
     }
     assert_eq!(KINDS.map(|k| k.0), PLANTS.map(|p| p.kind));
     // (but a clump of bamboo, whose canes are many and a cell or two thick, and a liana, whose stem climbs a trunk and is none)
-    assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree && !matches!(p.kind, Kind::Bamboo | Kind::Liana))), "only a tree has a trunk, and every tree has one");
+    assert!(PLANTS.iter().all(|p| p.trunk == (p.category == Category::Tree && p.kind != Kind::Bamboo)), "only a tree has a trunk, and every tree has one");
 }
 
 #[test]
@@ -1003,9 +1003,10 @@ fn a_plant_in_a_pot_is_the_bricks_it_was_as_furniture() {
     let (bare, planted) = (pot(BARE), pot(3));
     assert!(bare.shades.iter().all(|s| *s < crate::furniture::LEAF) && bare.bricks.len() * 3 < planted.bricks.len(), "{} bricks bare and {} planted", bare.bricks.len(), planted.bricks.len());
     assert!(crate::furniture::KINDS.iter().all(|(kind, _)| !Furniture::of(*kind).planted()));
-    // (every category has kinds since phase 8 brought the fungi, and the climbing vine stands in Potted beside the trellis)
+    // (every category has kinds since phase 8 brought the fungi; the climbing vine and the liana are Climbers, not Potted or Tree: the user, 2026-11-22)
     assert!(Category::ALL.iter().all(|c| c.kinds().count() > 0));
-    assert_eq!(Category::Potted.kinds().collect::<Vec<_>>(), [Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis, Kind::Vine]);
+    assert_eq!(Category::Potted.kinds().collect::<Vec<_>>(), [Kind::Potted, Kind::Basket, Kind::WindowBox, Kind::Trellis]);
+    assert_eq!(Category::Climbers.kinds().collect::<Vec<_>>(), [Kind::Vine, Kind::Liana]);
     assert_eq!((Kind::Reeds.plant().category, Kind::Yucca.plant().category), (Category::Bush, Category::Succulent));
 }
 

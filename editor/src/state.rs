@@ -409,7 +409,7 @@ struct Behind {
     of: Spec,
     started: f64,
     loaded: u64,
-    answer: std::sync::mpsc::Receiver<Result<Built, BuildError>>,
+    answer: std::sync::mpsc::Receiver<Result<(Built, Option<build::Reach>), BuildError>>,
     progress: Arc<Progress>,
     began_ms: f64,
 }
@@ -470,7 +470,7 @@ struct Planting {
 /// answer (see `brickloft_core::progress::run`); one whose window has gone
 /// by the time it is done has nobody to tell.
 #[cfg(not(target_arch = "wasm32"))]
-fn build_elsewhere(spec: Spec, measured: bool) -> (std::sync::mpsc::Receiver<Result<Built, BuildError>>, Arc<Progress>) {
+fn build_elsewhere(spec: Spec, measured: bool) -> (std::sync::mpsc::Receiver<Result<(Built, Option<build::Reach>), BuildError>>, Arc<Progress>) {
     let (answer_to, answer) = std::sync::mpsc::channel();
     let progress = Progress::new();
     let theirs = progress.clone();
@@ -479,7 +479,8 @@ fn build_elsewhere(spec: Spec, measured: bool) -> (std::sync::mpsc::Receiver<Res
         if let Ok(built) = brickloft_core::progress::run(&theirs, || brickloft_core::spec::try_build(&spec, measured, brickloft_core::par::Threads::available())) {
             // (what the build took on its own thread, for a frame's timing: see `timing`)
             crate::timing::note("build", crate::now_ms() - start);
-            let _ = answer_to.send(built);
+            // (and how far a landscape reached, asked here of the lawn just built and not by the window: see `build::reach_of`)
+            let _ = answer_to.send(built.map(|built| (built, build::reach_of(&spec))));
         }
     });
     (answer, progress)
@@ -594,7 +595,7 @@ pub struct State {
     /// window's thread, which nothing was kept for (see
     /// `brickloft_core::grass::kept::with`). `None` for any other form, or
     /// one not yet built.
-    reach: Option<(f64, f64, Vec<DVec3>)>,
+    reach: Option<build::Reach>,
     /// what `reach` was noted for: the spec built from, and whether it was built without a problem
     reach_from: Option<(Option<Spec>, bool)>,
     /// where the last report went, or why it could not be made
@@ -846,10 +847,10 @@ pub struct State {
     /// they are being built: Cancel takes the Randomize back if nothing
     /// has changed since (see [`State::cancel`]).
     randomized: Option<Snapshot>,
-    /// The settings of the landscape being edited when its ground was last
-    /// followed, `None` until a frame after it was loaded (see
-    /// [`State::settle_ground`]).
-    ground_for: Option<brickloft_core::grass::Grass>,
+    /// The settings and the touches of the landscape being edited when its
+    /// ground was last followed, `None` until a frame after it was loaded
+    /// (see [`State::settle_ground`]).
+    ground_for: Option<(brickloft_core::grass::Grass, Vec<(DVec3, DVec3)>)>,
     /// a Randomize composed behind the window (see [`State::begin_randomize`])
     #[cfg(not(target_arch = "wasm32"))]
     composing: Option<randomize::Composing>,

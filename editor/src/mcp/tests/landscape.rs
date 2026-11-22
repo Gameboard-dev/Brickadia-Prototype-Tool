@@ -70,8 +70,9 @@ fn a_lawn_is_made_a_landscape_and_what_was_made_is_told() {
     assert!(said.get("forms_still_building").is_none() && forms.iter().all(|form| form["still_building"] == false));
     // (a troop of fungi may be a few dozen bricks)
     let built = forms.iter().filter(|form| form["settings"]["form"] == "tree" && form["bricks"].as_u64().is_some_and(|bricks| bricks > 10)).count();
-    // (its raised ponds on: the sixth of its own settings)
-    let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(5)) == Some("1");
+    // (its raised ponds on: found by its name in the line)
+    let at = brickloft_core::grass::Grass::FIELDS.iter().position(|f| f.name == "raised").unwrap();
+    let raised = forms[0]["settings"]["grass"].as_str().and_then(|grass| grass.split(',').nth(at)) == Some("1");
     assert!(raised && built == plants.len(), "{built} forms with bricks for {} plants", plants.len());
     // its fall faces the view: the camera's heading, rounded to 5 degrees, kept in the lawn for the next press
     assert!(made["facing"].as_i64().is_some_and(|facing| facing % 5 == 0), "{made}");

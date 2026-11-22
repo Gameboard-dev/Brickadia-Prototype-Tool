@@ -22,9 +22,9 @@
 //! Words `key=value` among them set the lawn's own settings before
 //! Randomize: `rough=60`, `river=250`, `pond=250`, `climate=desert`,
 //! `bushes=80`, `flowers=80`, `fungi=80`, `island=1`, `protrude=80`,
-//! `curvy=50`, `depth=24`, `shore=10` (under a plated style, to the
-//! nearest whole stud, as the editor builds it), `style=plates` (one of
-//! `brickloft_core::grass::style::STYLES`) (see `settings`). `foliage` is the trees'
+//! `curvy=50`, `depth=24`, `shore=10` (to the
+//! nearest whole stud, as the editor builds it), `coverage=30` (see
+//! `settings`). `foliage` is the trees'
 //! density; the others are 50 unless given, but Curviness, 0 (square
 //! corners, as the four dots are laid), and Max depth, 80. `dip=16` digs a
 //! hollow that deep in the middle of the lawn, 30 microbricks across,
@@ -81,7 +81,7 @@ fn main() {
     for word in &sets_of {
         settings(&mut lawn.grass, word);
     }
-    // (the Shore width as it is built: whole studs under a plated style, see `brickloft_editor::state::follow_landscape`)
+    // (the Shore width as it is built: whole studs, see `brickloft_editor::state::follow_landscape`)
     lawn.grass.shore = lawn.grass.clamped().shore;
     state.load_spec(lawn);
     let sets = brickloft_editor::paint::palettes("grass");
@@ -152,8 +152,8 @@ fn settings(grass: &mut Grass, word: &str) {
         "curvy" => grass.curvy = number(),
         "depth" => grass.depth = number(),
         "shore" => grass.shore = number(),
-        "style" => grass.style = value.parse().unwrap_or_else(|why| panic!("{why}")),
+        "coverage" => grass.coverage = number(),
         "climate" => grass.climate = brickloft_core::grass::land::CLIMATES.iter().find(|c| c.1 == value).unwrap_or_else(|| panic!("no climate {value}")).0,
-        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi, climate, island, protrude, curvy, depth, shore or style"),
+        _ => panic!("no setting {key}: rough, river, pond, bushes, flowers, fungi, climate, island, protrude, curvy, depth, shore or coverage"),
     }
 }

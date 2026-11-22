@@ -55,7 +55,11 @@ use std::f64::consts::TAU;
 
 // A tree's age, a kind's limits, and what a tree is made by its age and
 // where it stands: the variety of a landscape's plants (`variety`).
+mod layout;
+mod thinning;
 mod variety;
+pub use layout::{compose, cover, fall_of};
+use thinning::{keeping, thinning};
 pub use variety::*;
 
 /// How many cells the water must come down, from the level it falls from
@@ -193,272 +197,6 @@ pub fn settings(lawn: &Spec) -> Spec {
     lawn
 }
 
-/// The least and most River depth and Pond depth Randomize picks, in
-/// cells: a river from a third of a player's height (25 cells) to over
-/// half, and a pond from its waist to just under its head. Within what a
-/// river and a pond of a park or a hillside are, a metre or two (a cell is
-/// 8 cm, a player 2 m), and none so deep that a player falling in cannot
-/// see the bed; the sliders go on to [`super::WATER_DEPTH`] for more.
-pub const WATER_PICKS: [(i32, i32); 2] = [(8, 14), (12, 22)];
-
-/// The River depth and Pond depth Randomize picks for landscape `seed`,
-/// within [`WATER_PICKS`] and as deep as the lawn's Max depth lets it
-/// stand under its water (see `Grass::clamped`).
-pub fn depths(grass: &super::Grass, seed: u64) -> [i32; 2] {
-    let mut numbers = Numbers::new(seed, 0xDEE9);
-    let picked = WATER_PICKS.map(|(least, most)| least + (numbers.next() * (most - least + 1) as f64) as i32);
-    let held = super::Grass { river_depth: picked[0].min(WATER_PICKS[0].1), pond_depth: picked[1].min(WATER_PICKS[1].1), ..*grass }.clamped();
-    [held.river_depth, held.pond_depth]
-}
-
-/// How far the water of a ground's falls comes down, from the highest
-/// level any falls from to the lowest any lands at: `None` if no stream
-/// drops two cells at a step anywhere.
-pub fn fall_of(ground: &Ground) -> Option<i32> {
-    let (lo, hi) = ground.cells();
-    let mut span: Option<(i32, i32)> = None;
-    for y in lo[1]..hi[1] {
-        for x in lo[0]..hi[0] {
-            let Some(place) = ground.at(x, y) else { continue };
-            if let (Some(from), Some(level)) = (place.falls_from, place.water) {
-                if from - level >= 2 {
-                    span = Some(span.map_or((from, level), |(top, foot)| (top.max(from), foot.min(level))));
-                }
-            }
-        }
-    }
-    span.map(|(top, foot)| top - foot)
-}
-
-/// The landscape `seed` gives the lawn `lawn`: its touches, in place of
-/// any the lawn has. The lawn's outline, where it stands and how far
-/// below it water stands are the lawn's; its touches and the rest of its
-/// settings are not read. The same on any machine and any number of
-/// threads: the ground it looks at is ([`Ground`]), and the rest is one
-/// run of numbers.
-///
-/// `facing` is the way the fall is to face, in degrees round from the x
-/// axis: the way the editor's view looks, so that its fall faces the
-/// camera (the user's request, docs/plan/plants.md §5.3.1). Uphill is
-/// that way, so the table is beyond the fall and its cliff faces back.
-/// The first tries keep within 25 degrees of it and the later ones go
-/// round, so a patch with room one way only still gets its fall. `None`
-/// leaves the way to the seed.
-///
-/// No touches for a patch too small for any; an error for a lawn whose
-/// ground could not be made, one over the most cells as its build is
-/// ([`crate::spec::try_lawn_ground`]).
-pub fn compose(lawn: &Spec, seed: u64, facing: Option<i32>) -> Result<Landscape, crate::spec::BuildError> {
-    let lawn = settings(lawn);
-    let flat = Spec { pulls: Vec::new(), ..lawn.clone() }.snapped();
-    let none = Landscape { pulls: Vec::new(), ponds: 0, fall: None, tries: 0 };
-    // (a lawn with no ground says why: one over the most cells is not "too small", see `try_lawn_ground`)
-    let ground = crate::spec::try_lawn_ground(&flat)?;
-    let patch = Patch::of(&ground);
-    let Some(floor) = flat.points.first().map(|p| p.z) else { return Ok(none) };
-    if patch.cells < 1.0 {
-        return Ok(none);
-    }
-    let water = flat.grass.water.max(1) as f64;
-    // (how many cells across the bank at the edge takes for each cell of height, if the ground slopes down there: see `laid_out`)
-    let bank = if flat.grass.edge { 100.0 / flat.grass.slope.clamp(super::LEAST_SLOPE, super::MOST_SLOPE) as f64 } else { 0.0 };
-    // (how much wider the river and larger the ponds are than they were before there were settings for them)
-    // (Pond size is of a pond's area, so its reach goes by the square root: at 250% a pond reached two and a half times as far, and the fall's lower pond took the low side of a lawn 180 by 120 with no room left for the river or another pond)
-    let sizes = Sizes { river: flat.grass.clamped().river as f64 / 100.0, pond: (flat.grass.pond as f64 / 100.0).sqrt() };
-    let mut best: Option<Landscape> = None;
-    for tries in 0..TRIES {
-        let (touches, ponds) = laid_out(&patch, water, bank, sizes, seed, tries, facing);
-        // (as a form keeps a touch: where, on the lawn's own level, and its range, what it does and its amount, in whole and half cells)
-        let half = |v: f64| (v * 2.0).round() / 2.0;
-        let pulls: Vec<(DVec3, DVec3)> = touches.iter().map(|touch| (DVec3::new(touch.at.x.floor() + 0.5, touch.at.y.floor() + 0.5, floor), DVec3::new(half(touch.range).max(crate::tree::LEAST_RANGE), if touch.sharp { SHARP } else { 0.0 } + if touch.flatten { FLATTENS } else { 0.0 }, half(touch.amount)))).collect();
-        let fall = crate::spec::lawn_ground(&Spec { pulls: pulls.clone(), ..flat.clone() }).as_ref().and_then(fall_of);
-        let made = Landscape { pulls, ponds, fall: fall.filter(|tall| *tall >= TALL), tries };
-        if made.fall.is_some() {
-            return Ok(made);
-        }
-        // (kept if it is the tallest so far, to have something to give a patch no fall fits on)
-        if best.as_ref().is_none_or(|was| fall.unwrap_or(0) > was.fall.unwrap_or(0)) || best.is_none() {
-            best = Some(Landscape { fall: None, ..made });
-        }
-    }
-    Ok(best.unwrap_or(none))
-}
-
-/// How much wider a landscape's river is and how much larger its ponds
-/// are than they were before the user asked for them wider and larger
-/// (2026-11-19), 1 for as they were: [`super::Grass::river`] as a fraction,
-/// which is how much wider; and the square root of [`super::Grass::pond`]
-/// as one, which is how much further a pond reaches for that much more
-/// water.
-#[derive(Clone, Copy)]
-struct Sizes {
-    river: f64,
-    pond: f64,
-}
-
-/// The touches of try `tries` at a landscape for `patch`, and how many ponds they dig.
-///
-/// `sizes` widens the river and enlarges the ponds: the fall's lower pond,
-/// the tarns' hollows and the meres by `sizes.pond` across, and the river's
-/// hollows by `sizes.river` across and apart, each pushed down as deep as
-/// before. Wider and not deeper, since a pond's depth is what its bowl
-/// needs to hold water at its middle and a wider bowl with the same depth
-/// is a wider pond; and the fall's upper pond is left as it was, since it
-/// must fit on the table by its rim for the stream to go over it.
-///
-/// `bank` is how many cells across the slope at the patch's edge takes
-/// for each cell of height ([`super::edged`]), or 0 where the ground keeps
-/// its height to the outline. The ground under that slope is brought
-/// down, so the upper pond is kept off it: its hollow and the table round
-/// it stand at their full height only a bank's width in from the outline.
-/// The fall is set no further uphill than leaves that room, and to the
-/// side where there is room; where there is none, on a patch too small
-/// for the table's height, the table is made lower to fit. Without this
-/// the slope at the edge took the upper pond's rim away on every try at a
-/// patch 80 by 60 and on most at one 180 by 120, and there was no fall.
-fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries: u32, facing: Option<i32>) -> (Vec<Touch>, usize) {
-    let u = patch.cells.sqrt();
-    // (the fall from numbers of its own, one run for each try; the rest from one run whatever the try, so that a second try moves the fall and leaves the hills)
-    let mut fall = Numbers::new(seed, 1 + tries as u64);
-    let mut rest = Numbers::new(seed, 0);
-    let mut touches: Vec<Touch> = Vec::new();
-    // Which way is uphill: any way at first, and after two tries with a
-    // higher table, round by a little over a third of a turn each try,
-    // which goes through every side of a patch that has room one way only.
-    // Or, facing the camera, near its way first and round it after.
-    let seeded = TAU * Numbers::new(seed, 0x51DE).next() + (tries.saturating_sub(2) as f64) * 2.4;
-    const AROUND: [f64; TRIES as usize] = [0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 180.0, 130.0, -130.0];
-    let turn = facing.map_or(seeded, |facing| (facing as f64 + AROUND[tries as usize % AROUND.len()]).to_radians());
-    let up = DVec2::from_angle(turn);
-    let across = DVec2::new(-up.y, up.x);
-    let (low, high) = patch.reach(up);
-    let (left, right) = patch.reach(across);
-    // The fall: smaller on later tries, to fit where the first did not.
-    let shrink = 1.0 - 0.07 * tries.saturating_sub(4) as f64;
-    let table = (0.2 * u).clamp(11.0, 40.0) * shrink;
-    let lower = (0.17 * u).clamp(9.0, 30.0) * shrink * sizes.pond;
-    let upper = (0.36 * table).clamp(5.5, 11.0);
-    let band = (0.2 * table).max(2.0);
-    let mut tall = (0.7 * table).clamp(10.0, 30.0) + 2.0 * tries.min(3) as f64;
-    let tilt = (0.05 * u).clamp(3.0, 8.0);
-    // (how far in from the outline the upper pond's hollow must be for the table round it to stand at its full height: see above)
-    let clear = |tall: f64| upper + bank * (tall + tilt + super::KNEE);
-    // along the way uphill, from the low end: the lower pond, a little flat, the table's edge, and the whole of the table, which has the upper pond on it by that edge
-    let long = lower * 1.6 + 3.0 + 2.0 * table + 2.0;
-    let to_upper = 0.6 * lower + 3.0 + band + 1.5 + upper;
-    let slack = (high - low - 4.0 - long).max(0.0).min((high - low - 2.0 - lower - to_upper - clear(tall)).max(0.0));
-    let foot = low + 2.0 + lower + slack * fall.between(0.3, 1.0);
-    let edge = foot + 0.6 * lower + 3.0;
-    let (at_table, at_upper) = (edge + table, edge + band + 1.5 + upper);
-    // (to one side or the other of the middle, where the table and both ponds are on the lawn, and the upper pond off the bank at the edge: a few places are tried)
-    let room = ((right - left) / 2.0 - table.max(lower) - 3.0).max(0.0);
-    let aside = (0..8).map(|_| (left + right) / 2.0 + room * fall.between(-1.0, 1.0)).find(|aside| patch.holds(patch.middle + up * foot + across * *aside, lower * 0.8) && patch.holds(patch.middle + up * at_table + across * *aside, table) && (bank == 0.0 || patch.holds(patch.middle + up * at_upper + across * *aside, clear(tall)))).unwrap_or((left + right) / 2.0);
-    let on = |along: f64, aside: f64| patch.middle + up * along + across * aside;
-    let (pool, tarn) = (on(foot, aside), on(at_upper, aside));
-    if bank > 0.0 {
-        tall = tall.min(((patch.room(tarn) - upper) / bank - tilt - super::KNEE).max(water + 6.0));
-    }
-    // the tilt first, under everything: a broad hill beyond the high edge
-    touches.push(Touch { at: on(high + 0.2 * (high - low), (left + right) / 2.0), range: 1.2 * (high - low), amount: tilt, sharp: false, flatten: false });
-    touches.push(Touch { at: on(at_table, aside), range: table, amount: tall, sharp: true, flatten: false });
-    touches.push(Touch { at: tarn, range: upper, amount: -(water + 3.0 + fall.between(0.0, 2.0)), sharp: false, flatten: false });
-    // (deep for its width: water stands where the hollow is more than a cell under the level, and a shallow bowl is a wide ring of sand round a puddle)
-    touches.push(Touch { at: pool, range: lower, amount: -(water + 8.0 + fall.between(0.0, 4.0)), sharp: false, flatten: false });
-    // The river, from the pool down to the low edge and over it: its bed
-    // brought level along a winding line, flat across with steep sides, by
-    // touches that flatten with a sharp edge, half their reach apart, the
-    // last on the outline or past it; and a sill at each end.
-    // (So that the river is open to the edge, and its water falls over it there, down the bank, a wall or a floating island's underside: see `super::water::spill`. It stopped a hollow's width short of the edge, and so short of the pool on most lawns, a pond of one to five hollows that went nowhere; the user, 2026-11-22: "I am not seeing rivers creating waterfalls at the edges".)
-    // (Water open to the edge drains, and stands instead at the highest point of its way out, the lip, which is the top of the soil there: a cell under the lawn's water at the least, since water stands only where the soil is under it. So the river's water is a cell under the lawn's, and the pool's would be too if the two were one water: the pool's edge, where the fall from the upper pond lands, was then dry, and its white water gone. The sill at its head, its soil's top at the lawn's water, keeps the pool apart and at its level, as a weir does; the river's water starts below it.)
-    // (Level, and not hollows pushed down: pushed hollows overlap into a bed as deep as their sum, and the lip was a cell over the deepest bed, 9 cells under the lawn's water, where the pool drained to. A level bed three and a half cells under the water, and a sill at the edge a cell higher, keep the river's water two cells deep. How deep it is, is then River depth's, see `super::water::deepened`. Narrower than a pond, so that its water is a river's, see `super::water::narrow_water`.)
-    let phase = rest.between(0.0, TAU);
-    let swing = (0.04 * u).min(6.0);
-    // (the head's sill where the pool's water ends, a little over half the pool's reach from its middle; the river a reach on from it, so that none of its bed reaches back past the sill)
-    let head = foot - 0.75 * lower;
-    let along_of = |along: f64| on(along, aside + swing * ((foot - along) * TAU / 40.0 + phase).sin() * ((foot - along) / 12.0).min(1.0));
-    // (as wide as River width says, or as fits between the pool and the edge where the pool is near it: twice the room about the head, so that its sill is on the lawn; a river at 250% found no room on a lawn 180 by 120, seed 2, and there was none)
-    let reach = (RIVER_REACH.0 + RIVER_REACH.1 * sizes.river).max(crate::tree::LEAST_RANGE).min(2.0 * patch.room(along_of(head)));
-    let apart = 0.5 * reach;
-    // (Laid last, after the hills, ponds and mounds, which keep clear of it but whose easing edges reached into it: a bed brought level before them was lifted a cell in places, and the river was two waters with dry ground between.)
-    let mut river_touches = vec![Touch { at: along_of(head), range: reach, amount: -(water + 1.5), sharp: true, flatten: true }];
-    let mut river: Vec<DVec2> = vec![along_of(head)];
-    // (Until a touch is half its reach past the outline, where it brings the outline down to the river's bed; and where the ground slopes down at the edge, on down the bank until the bank is under the water, which it is `bank` cells out for each cell of height and the bend at its top: short of that the bank was a dam across the river's end, and its water stood. The edge is no further than `low` along the way, but the river winds, and the outline may be nearer to one side.)
-    let past = 0.5 * reach + bank * (water + 1.0 + super::KNEE);
-    // (The sill at the edge, a cell over the bed and still under the lawn's water, so that the water reaches the edge and drains over it, at the sill: with no sill the lip was the bed itself, and the river's water stood level with its soil and was no water. A little wider than the bed, so that it is across the whole of it where the river winds.)
-    // (none where there is no room for the least touch: the pool is then at the edge, and the river's bed would be the bank's)
-    let (mut along, mut sill) = (head - reach, false);
-    if reach < crate::tree::LEAST_RANGE {
-        (river_touches, river) = (Vec::new(), Vec::new());
-        along = f64::NEG_INFINITY;
-    }
-    while along > low - 2.0 * reach - past && river.len() < 120 {
-        let p = along_of(along);
-        sill = sill || !patch.holds(p, 0.5 * reach);
-        let amount = if sill { -(water + 2.5) } else { -(water + 3.5) };
-        river_touches.push(Touch { at: p, range: if sill { reach + 2.0 } else { reach }, amount, sharp: true, flatten: true });
-        river.push(p);
-        if !patch.covers(p + up * past) {
-            break;
-        }
-        along -= apart;
-    }
-    let mut ponds = 2;
-    // What is there already, as round places to keep clear of: the table, the pool, and the way between them.
-    let mut taken: Vec<(DVec2, f64)> = vec![(on(at_table, aside), table), (pool, lower), (on(edge, aside), 6.0)];
-    taken.extend(river.iter().map(|p| (*p, reach + 2.0)));
-    // the furthest of a dozen places from everything there, for something `range` across; `None` if none of them is on the lawn
-    let place = |numbers: &mut Numbers, taken: &[(DVec2, f64)], range: f64, lowest: f64, highest: f64| {
-        (0..12)
-            .map(|_| on(numbers.between(lowest, highest), numbers.between(left, right)))
-            .filter(|p| patch.holds(*p, range * 0.5))
-            .map(|p| (taken.iter().map(|(at, r)| p.distance(*at) - r - 0.8 * range).fold(f64::MAX, f64::min), p))
-            .filter(|(clear, _)| *clear > 1.0)
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p)| p)
-    };
-    // the ridge: two or three hills on the high side, to the other side of the middle from the table
-    let side = if aside > (left + right) / 2.0 { -1.0 } else { 1.0 };
-    let hills = 2 + (rest.next() * 2.0) as usize;
-    for hill in 0..hills {
-        let range = rest.between(0.14, 0.22) * u;
-        let at = on(low + (high - low) * rest.between(0.5, 0.9), (left + right) / 2.0 + side * (right - left) * (0.12 + 0.13 * hill as f64) + rest.between(-0.05, 0.05) * u);
-        if taken[..2].iter().all(|(p, r)| at.distance(*p) > r + 0.6 * range) && patch.covers(at) {
-            touches.push(Touch { at, range, amount: range * rest.between(0.3, 0.5), sharp: false, flatten: false });
-            taken.push((at, 0.6 * range));
-        }
-    }
-    // the other ponds: by turns a tarn on a hill of its own and a mere in the low ground
-    let wanted = ((patch.cells / 9000.0).round() as usize + 1).clamp(2, 6);
-    for pond in 2..wanted {
-        if pond % 2 == 0 {
-            let range = (0.16 * u).clamp(14.0, 34.0) * rest.between(0.85, 1.1);
-            let Some(at) = place(&mut rest, &taken, range, low + 0.25 * (high - low), high) else { continue };
-            let hollow = 0.42 * range * sizes.pond.min(1.6);
-            // (the hill is 0.376 of its height lower at the hollow's rim than at its middle: the hollow is dug that much deeper, and as deep again as a pond need be)
-            touches.push(Touch { at, range, amount: 0.5 * range, sharp: false, flatten: false });
-            // (a wider hollow's rim is lower down the hill: (1 - cos(pi f)) / 2 of its height lower, for a hollow f of the hill's range across, which is 0.376 at 0.42)
-            let drop = (1.0 - (std::f64::consts::PI * hollow / range).cos()) / 2.0;
-            touches.push(Touch { at, range: hollow, amount: -(drop * 0.5 * range + water + 3.5), sharp: false, flatten: false });
-            taken.push((at, range));
-        } else {
-            let range = (0.13 * u).clamp(9.0, 26.0) * rest.between(0.8, 1.2) * sizes.pond;
-            let Some(at) = place(&mut rest, &taken, range, low, low + 0.55 * (high - low)) else { continue };
-            touches.push(Touch { at, range, amount: -(water + rest.between(7.0, 11.0)), sharp: false, flatten: false });
-            taken.push((at, range));
-        }
-        ponds += 1;
-    }
-    // the mounds, of differing sizes, wherever there is most room left
-    for _ in 0..((patch.cells / 6000.0).round() as usize).clamp(1, 7) {
-        let range = (rest.between(0.08, 0.16) * u).max(7.0);
-        let Some(at) = place(&mut rest, &taken, range, low, high) else { continue };
-        touches.push(Touch { at, range, amount: range * rest.between(0.28, 0.48), sharp: false, flatten: false });
-        taken.push((at, 0.7 * range));
-    }
-    touches.extend(river_touches);
-    (touches, ponds)
-}
-
 /// One plant of a landscape: which, where it stands on the lawn, how
 /// large, which of its kind it is, and its own settings, each drawn
 /// within what suits its kind (see [`planting`]).
@@ -487,6 +225,20 @@ pub struct Planted {
     pub ivy: bool,
     /// how far its ivy has grown or how long its vines are, by its age, where it has them ([`crate::tree::Tree::growth`]); the setting's start where it has none
     pub growth: i32,
+    /// a banana's stems in its clump ([`crate::tree::Tree::stems`], see [`clump`]); 1 for every other kind
+    pub stems: i32,
+}
+
+/// How many stems a banana's clump has (see `tree::jungle::banana`), by
+/// its seed, so that no number is drawn for it and the rest of the
+/// landscape is as it was: one alone 1 time in 5, two 7 in 20, three 3 in
+/// 10 and four 3 in 20. A mat of *Musa* is a mother plant with a sucker or
+/// two coming on, and growers thin it to three or four, the mother, a
+/// daughter and a granddaughter; one stem alone is a young or a thinned one.
+/// <https://en.wikipedia.org/wiki/Banana#Description>
+pub fn clump(seed: u64) -> i32 {
+    let n = (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64;
+    if n < 0.2 { 1 } else if n < 0.55 { 2 } else if n < 0.85 { 3 } else { 4 }
 }
 
 /// Which plants a landscape grows: each climate its own kinds, and only
@@ -728,6 +480,8 @@ fn canopy(plant: &Planted) -> Option<(f64, f64)> {
         Kind::Kapok => Some((0.105 * h + 1.5, 0.5 * h)),
         Kind::Palm => Some((0.03 * h + 2.0, 0.5 * h)),
         Kind::DatePalm => Some((0.06 * h + 2.0, 0.5 * h)),
+        // (and a clump of stems reaches out to its suckers' trunks, a little over twice the mother's trunk and a sucker's apart: see `tree::jungle::banana`)
+        Kind::Banana if plant.stems > 1 => Some((0.16 * h + 2.5, 0.4 * h)),
         Kind::Banana => Some((0.05 * h + 1.5, 0.4 * h)),
         Kind::TreeFern => Some((0.04 * h + 1.5, 0.5 * h)),
         _ => None,
@@ -814,6 +568,19 @@ fn trunk_of(tree: Kind) -> Option<f64> {
     }
 }
 
+/// How far a plant on the ground reaches at its foot, which is kept off
+/// water (see `found`): a tree its trunk's half width, `girth` times the
+/// usual (see [`trunk_of`]; a kapok's plank buttresses run out three times
+/// as far), and any other plant its spread, which its leaves reach to at
+/// the ground.
+pub(crate) fn foot_reach(kind: Kind, height: f64, spread: f64, girth: f64) -> f64 {
+    if kind.plant().category != crate::tree::Category::Tree {
+        return spread;
+    }
+    let trunk = if kind == Kind::Kapok { 0.1 } else { trunk_of(kind).unwrap_or(0.03) };
+    trunk * height * girth
+}
+
 /// A number drawn about a kind's own starting `start`, `spread` to each
 /// side and held in `range`: a plant's own fullness, count or bend.
 fn about(numbers: &mut Numbers, start: i32, spread: i32, range: (i32, i32)) -> i32 {
@@ -872,9 +639,10 @@ fn about(numbers: &mut Numbers, start: i32, spread: i32, range: (i32, i32)) -> i
 /// Where the plants found are more bricks than that, every group is thinned
 /// alike, each to the same part of its bricks ([`shared`]): so the groups
 /// keep the proportions their sliders gave them, no group takes another's
-/// share, and none whose slider is above zero is left out. A group keeps the plants it found in the
-/// order found, as many as its share holds, and its first whatever that
-/// is. Where the trees are cut, the landscape is planted again with the
+/// share, and none whose slider is above zero is left out. A group keeps as many
+/// of the plants it found as its share holds, chosen evenly over the lawn
+/// so that every part of it keeps its share ([`thinning`]), and one
+/// whatever its share. Where the trees are cut, the landscape is planted again with the
 /// trees kept, so that the bushes, flowers and fungi take the room of
 /// those left out and every plant that grows on a tree has its tree.
 /// (The trees went first, and on a large lawn a few tall trees took all
@@ -936,7 +704,9 @@ impl Planting {
 /// About how many bricks a plant will be: its kind's at its usual size
 /// ([`usual_bricks`]), times the square of its height over that size's.
 pub fn reckoned(plant: &Planted) -> f64 {
-    usual_bricks(plant.kind) * (plant.height / crate::tree::Tree::usual_size(plant.kind).0).powi(2)
+    // (a banana's suckers, each at the square of its part of the mother's height, about 0.83, 0.63 and 0.43: see `tree::jungle::banana`)
+    let clump = [1.0, 1.68, 2.07, 2.25][(plant.stems.clamp(1, 4) - 1) as usize];
+    clump * usual_bricks(plant.kind) * (plant.height / crate::tree::Tree::usual_size(plant.kind).0).powi(2)
 }
 
 /// [`planting`] under the ceiling `ceiling` on its plants' bricks (the
@@ -951,7 +721,7 @@ pub fn planted(ground: &Ground, seed: u64, density: Density, climate: Climate, c
     let mut got = shared(&wanted, budget);
     let trees = kept(&first.groups[0], got[0]);
     let found = if trees < first.groups[0].len() {
-        // (the first `trees` are found again as they were, the numbers drawn for them the same; the rest then find their places among those alone)
+        // (the trees are found again as they were, the numbers drawn for them the same, and `trees` of them kept as `kept` chose them; the rest then find their places among those alone)
         let again = found(ground, seed, density, climate, Some((trees, first.groups[0].len()))).unwrap_or_default();
         // (the trees keep what they were given, which held them; the rest is shared among the others)
         let mut others = wants(&again);
@@ -965,7 +735,7 @@ pub fn planted(ground: &Ground, seed: u64, density: Density, climate: Climate, c
     let kept: [usize; 7] = std::array::from_fn(|g| kept(&found.groups[g], got[g]));
     let mut found_count = found.groups.each_ref().map(Vec::len);
     found_count[0] = trees_found;
-    let plants: Vec<Planted> = found.groups.into_iter().zip(kept).flat_map(|(group, n)| group.into_iter().take(n)).collect();
+    let plants: Vec<Planted> = found.groups.into_iter().zip(kept).flat_map(|(group, n)| { let keep = keeping(&group, n); group.into_iter().zip(keep).filter_map(|(plant, keep)| keep.then_some(plant)) }).collect();
     Planting { bricks: plants.iter().map(reckoned).sum(), plants, kept, found: found_count, wanted: wanted.iter().sum(), share, ceiling }
 }
 
@@ -983,13 +753,18 @@ fn shared(wants: &[f64; 7], total: f64) -> [f64; 7] {
     wants.map(|w| w * part)
 }
 
-/// How many of a group's plants, from the first, are within `bricks`:
-/// and the first whatever it is, so that a group is never left out by a
-/// share smaller than its first plant.
+/// How many of a group's plants, from the first in [`thinning`]'s order,
+/// are within `bricks`: all where all are, and the first whatever it is,
+/// so that a group is never left out by a share smaller than its first
+/// plant.
 fn kept(group: &[Planted], bricks: f64) -> usize {
+    // (all of them where their bricks summed as `planted` summed them are within it, so that a lawn no bound holds keeps every plant whatever the order adds up to)
+    if group.iter().map(reckoned).sum::<f64>() <= bricks {
+        return group.len();
+    }
     let mut sum = 0.0;
-    group.iter().take_while(|plant| {
-        sum += reckoned(plant);
+    thinning(group).into_iter().take_while(|&n| {
+        sum += reckoned(&group[n]);
         sum <= bricks
     }).count().max(group.len().min(1))
 }
@@ -1032,6 +807,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
         at(p).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) && patch.holds(p, 3.0) && falls.iter().all(|fall| fall.distance(p) > 10.0)
     };
+    // and whether nothing of a plant standing at a place reaches over water: within `reach` of it, its trunk's or its leaves' at the ground (see `foot_reach`)
+    // (The user, 2026-11-22: "flowers and trees keep spawning over the rivers". Only the cell of a plant's foot was asked to be dry, so a flower or a bush a cell from a river's edge spread its leaves over the water, and an oak's or a willow's trunk, 6 or 7 cells round on a large tree, stood in it.)
+    let off_water = |p: DVec2, reach: f64| {
+        let (x, y, r) = (p.x.floor() as i32, p.y.floor() as i32, reach.ceil() as i32);
+        (-r..=r).all(|dy| (-r..=r).all(|dx| ((dx * dx + dy * dy) as f64) > reach * reach || !ground.at(x + dx, y + dy).is_some_and(|place| place.water.is_some())))
+    };
     let by_water = |p: DVec2| {
         let here = at(p).map_or(0.0, |place| place.height);
         (0..16).any(|k| (3..=7).step_by(2).any(|far| at(p + DVec2::from_angle(TAU * k as f64 / 16.0) * far as f64).is_some_and(|place| place.water.is_some_and(|level| here - (level as f64) <= 3.0 + 1.6))))
@@ -1060,7 +841,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (count, bend) = (about(numbers, count, wide, limits.count), about(numbers, bend, 25, limits.bend));
         let girth = if crate::tree::Tree::has_trunk(kind) { numbers.between(90.0, 112.0).round() as i32 } else { 100 };
         let extras = numbers.next() < extras_share(kind, None, climate);
-        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false, growth: crate::tree::GROWTH.2 }
+        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false, growth: crate::tree::GROWTH.2, stems: if kind == Kind::Banana { clump(seed) } else { 1 } }
     };
     // which kind of a list grows at a place: the kind of its grove (the same over squares `side` across) three times in four, and any the fourth
     let grove = |p: DVec2, side: f64, list: &[Kind], pick: f64| {
@@ -1076,8 +857,6 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     if dt > 0.0 {
         let tries = (dt * patch.cells / 1400.0 * 3.0).ceil() as usize;
         let wanted = ((dt * patch.cells / 1400.0).round() as usize).clamp(1, most_of[0]);
-        // (as many as were kept, where the landscape is planted again for them: see `planted`)
-        let wanted = trees_cut.map_or(wanted, |(kept, _)| wanted.min(kept));
         for _ in 0..tries {
             if trees.len() >= wanted {
                 break;
@@ -1140,7 +919,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             // (nor may a tree's crown reach over a fall)
             // (A jungle's crowns close over it, each reaching into the next: a little over half the two spreads apart.)
             let apart = if jungle { 0.55 } else { 0.8 };
-            if trees.iter().any(|(other, q)| p.distance(*q) < apart * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) {
+            if trees.iter().any(|(other, q)| p.distance(*q) < apart * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) || !off_water(p, foot_reach(kind, height, spread, limits(kind).girth.1 as f64 / 100.0)) {
                 continue;
             }
             let Some(place) = at(p) else { continue };
@@ -1171,6 +950,11 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (least, most) = ivy_growth(tree.kind, *age);
         tree.growth = growing.between(least as f64, most as f64).round() as i32;
     }
+    // (where the landscape is planted again for the trees kept (see `planted`), the same trees are found, and those kept are the ones `keeping` chooses, all over the lawn: not the first found, the groves begun first)
+    if let Some((n, _)) = trees_cut {
+        let keep = keeping(&trees.iter().map(|(tree, _)| *tree).collect::<Vec<_>>(), n);
+        trees = trees.into_iter().zip(keep).filter_map(|(tree, keep)| keep.then_some(tree)).collect();
+    }
     // (the bushes and flowers go by the trees found, kept or not: their room is the lawn's)
     let count = trees_cut.map_or(trees.len(), |(_, found)| found);
     // whether a plant reaching `spread` may stand at `p` among those set so far: outside three quarters of a large tree's crown, and clear of every other plant, touching it at most
@@ -1189,17 +973,19 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     // a place at the edge of a clearing: just outside a tree's crown, or anywhere if there are no trees, or the water's edge if asked
     // (bushes in a ring just outside the crowns and flowers a little further out, so that the two keep to their own drifts)
     // (in a jungle, anywhere: under the trees from their feet out, and between them)
+    // (Where the trees were cut (see `planted`), a try that falls to a tree cut is a place anywhere: so the plants that went round the trees cut are spread over the lawn as those trees were, and not crowded round the trees kept, which left the rest of a large lawn bare.)
+    let anchor = |numbers: &mut Numbers, trees: &[(Planted, DVec2)]| trees.get((numbers.next() * count.max(trees.len()) as f64) as usize % count.max(trees.len())).copied();
     let clearing = |numbers: &mut Numbers, trees: &[(Planted, DVec2)], spread: f64, out: (f64, f64)| {
         if jungle {
             if !trees.is_empty() && numbers.next() < 0.6 {
-                let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
+                let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
                 let foot = canopy(&tree).map_or(2.0, |c| c.0);
                 return q + DVec2::from_angle(numbers.between(0.0, TAU)) * (foot + spread + numbers.between(0.0, 1.1) * tree.spread);
             }
             return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64));
         }
         if !trees.is_empty() && numbers.next() < 0.8 {
-            let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
+            let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
             q + DVec2::from_angle(numbers.between(0.0, TAU)) * (tree.spread * numbers.between(out.0, out.1) + spread)
         } else {
             DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64))
@@ -1228,12 +1014,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             let (height, spread) = size(numbers, kind);
             // (a row's next a bush's width on; a clump's or a drift's the nearest free place of a few thrown about the middle, so that it closes up)
             let p = if m == 0 {
-                Some(middle).filter(|p| stands(*p) && clear(*p, spread, height, set))
+                Some(middle).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread))
             } else if row {
                 along += 2.0 * spread + numbers.between(0.5, 2.0);
-                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, height, set))
+                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread))
             } else {
-                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, height, set)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
             };
             let Some(p) = p else { continue };
             let Some(place) = at(p) else { continue };
@@ -1407,7 +1193,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 let spread = (wide * numbers.between(1.6, 3.0)).round();
                 let p = *q + DVec2::from_angle(numbers.between(0.0, TAU)) * tree.spread * numbers.between(0.33, 0.75);
                 let trunk = trunk_of(tree.kind).unwrap_or(0.03) * tree.height * tree.girth as f64 / 100.0 + 2.0;
-                if p.distance(*q) < trunk + spread || !stands(p) || !set.iter().filter(|(other, _)| other.height < 30.0).all(|(other, o)| p.distance(*o) >= other.spread + spread + 1.0) {
+                if p.distance(*q) < trunk + spread || !stands(p) || !off_water(p, spread) || !set.iter().filter(|(other, _)| other.height < 30.0).all(|(other, o)| p.distance(*o) >= other.spread + spread + 1.0) {
                     continue;
                 }
                 let Some(place) = at(p) else { continue };

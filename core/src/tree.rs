@@ -218,12 +218,14 @@ pub enum Category {
     Fungi,
     /// cacti and succulents
     Succulent,
+    /// the climbing vine and the liana, which grow up a wall, a post or a trunk
+    Climbers,
 }
 
 impl Category {
     /// Every category, in the user's order (Tree, Flower, Bush, Potted,
-    /// Fungi, Cacti & succulents). A menu sorts them by title.
-    pub const ALL: [Category; 6] = [Category::Tree, Category::Flower, Category::Bush, Category::Potted, Category::Fungi, Category::Succulent];
+    /// Fungi, Cacti & succulents, Climbers). A menu sorts them by title.
+    pub const ALL: [Category; 7] = [Category::Tree, Category::Flower, Category::Bush, Category::Potted, Category::Fungi, Category::Succulent, Category::Climbers];
 
     /// Its kinds, in the order of [`PLANTS`].
     pub fn kinds(self) -> impl Iterator<Item = Kind> {
@@ -239,6 +241,7 @@ impl Category {
             Category::Potted => "Potted",
             Category::Fungi => "Fungi",
             Category::Succulent => "Cacti & succulents",
+            Category::Climbers => "Climbers",
         }
     }
 }
@@ -388,7 +391,7 @@ pub const PLANTS: [Plant; 50] = {
         Plant { least_height: 6.0, ..row(Kind::Chanterelle, "chanterelle", Fungi, (50, 1, 40), (1, 30), (6.0, 2.5), 41, false, Plain(fungus::chanterelle)) },
         Plant { least_height: 6.0, ..row(Kind::Bracket, "bracket", Fungi, (40, 4, 30), (1, 12), (10.0, 4.0), 45, false, Plain(fungus::bracket)) },
         // the climbing vine: about the height and reach of the user's Creeping Vine (see `vine`)
-        row(Kind::Vine, "vine", Potted, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
+        row(Kind::Vine, "vine", Climbers, (60, 5, 40), (1, 12), (80.0, 30.0), 46, false, Plain(vine::vine)),
         // The jungle, at their real sizes beside a player 25 tall (a
         // microbrick is about 7 cm), but the kapok, which is 60 m and more
         // in a rainforest, 800 microbricks: it is kept a tree's size here,
@@ -410,7 +413,7 @@ pub const PLANTS: [Plant; 50] = {
         row(Kind::Heliconia, "heliconia", Flower, (60, 5, 30), (1, 10), (34.0, 12.0), 54, false, Plain(jungle::heliconia)),
         row(Kind::Hibiscus, "hibiscus", Bush, (60, 12, 30), (1, 40), (34.0, 15.0), 55, false, Plain(jungle::hibiscus)),
         Plant { least_height: ORCHID_LEAST, ..row(Kind::Orchid, "orchid", Flower, (60, 6, 40), (1, 12), (10.0, 5.0), 56, false, Plain(jungle::orchid)) },
-        row(Kind::Liana, "liana", Tree, (60, 7, 60), (1, 16), (90.0, 24.0), 57, false, Plain(jungle::liana)),
+        row(Kind::Liana, "liana", Climbers, (60, 7, 60), (1, 16), (90.0, 24.0), 57, false, Plain(jungle::liana)),
     ]
 };
 

@@ -50,6 +50,9 @@ fn pond_depth_kept(g: &Grass) -> i32 {
     water_depth_kept(g, g.pond_depth)
 }
 
+/// The most hanging points a floating island's underside may have ([`Grass::tips`]).
+const MOST_TIPS: i32 = 12;
+
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
     /// what Randomize last made of it. Its blades' length is the form's
@@ -265,6 +268,33 @@ settings! {
             label: "Grass coverage", unit: "%",
             help: "How much of the grass has tufts of blades standing on its plates: 0% is bare studded plates, 100% a tuft at every place one can stand. Only on level plates of grass, not on ramps, sand or rock.",
             mcp: "how much of the level grass has tufts of blades standing on its plates, 0 for bare plates to 100 for a tuft everywhere one can stand",
+        }
+        /// Randomize: how much of the ground it covers with grass, about
+        /// which each press sets [`Grass::coverage`] (see `land::cover`).
+        /// The user, 2026-11-22: a grass intensity among Randomize's
+        /// options that can be seen, where How thick it grows and Lean
+        /// could not.
+        cover: whole(0, 100) = USUAL_COVERAGE => {
+            label: "Grass", unit: "%",
+            help: "How much of the ground Randomize covers with tufts of grass: each press sets Grass coverage to about this, up to ten either way. 0% is bare plates and 100% grass everywhere.",
+            mcp: "how much of the ground randomize_lawn covers with tufts of grass: each call sets `coverage` to about this, up to ten either way (0 and 100 exactly)",
+        }
+        /// How far apart a floating island's hanging points are pulled, 0 to
+        /// 100 (see [`underside`]): at 0 where the seed puts them among the
+        /// lumps, as before there was a choice. The user, 2026-11-22: "pull
+        /// hanging points apart so each stalactite reads on its own at high
+        /// Protrusion".
+        separation: whole(0, 100) = 0, new 40 => {
+            label: "Separation", unit: "%",
+            help: "How far apart the floating island's hanging points are pulled: higher, each stands further from the others and is narrower, and the rock between them is shallower, so that each point reads on its own. Clearest at a high Protrusion.",
+            mcp: "how far apart a floating island's hanging points are pulled: higher sets each as far from the others as the island lets it, narrower, with shallower rock between them",
+        }
+        /// How many hanging points a floating island has, 0 for one to three
+        /// by the seed, as before there was a choice (see [`underside`]).
+        tips: whole(0, MOST_TIPS) = 0, new 3 => {
+            label: "Points",
+            help: "How many hanging points the floating island's underside has, 1 to 12; 0 lets the seed choose one to three. More points are narrower, to fit side by side.",
+            mcp: "how many hanging points a floating island's underside has, 0 for one to three by the seed",
         }
     }
 }

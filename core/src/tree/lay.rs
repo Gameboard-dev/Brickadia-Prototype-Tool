@@ -32,8 +32,8 @@ pub struct Lay {
     pub rough: f64,
     /// grass: how far a stream's water reaches to each side of its middle, in cells; 0 for the usual 1.7
     pub stream: f64,
-    /// grass: a floating island's underside, how far it hangs as a share of the island's narrower width; `None` for no island (see `grass::underside`)
-    pub island: Option<f64>,
+    /// grass: a floating island's underside, how far it hangs as a share of the island's narrower width, how far apart its hanging points are pulled (0 to 1) and how many there are (0 for by the seed); `None` for no island (see `grass::underside`)
+    pub island: Option<[f64; 3]>,
     /// grass: the smooth curve through its dots, which `curvy` blends its straight outline towards; empty for none
     pub curve: Vec<DVec3>,
     /// grass: how far its outline is from the straight one towards `curve`, 0 to 1, and how far it wobbles in and out, in cells

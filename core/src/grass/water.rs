@@ -501,7 +501,8 @@ pub(super) fn rimmed(made: &mut Ground) -> Vec<Spilled> {
 /// stream's was one or two (the user, 2026-11-22: "the water depth
 /// (compared to player size) is always really shallow"). 40 is the most
 /// water may stand under the lawn ([`MOST_WATER`]), and half again a
-/// player's height. Randomize picks its own within [`land::WATER_PICKS`].
+/// player's height. Randomize digs its water as deep as these say (the
+/// user, 2026-11-22: it picked its own until then, and set the sliders).
 pub const WATER_DEPTH: (i32, i32, i32) = (10, 16, 40);
 
 /// Puts back the beds a ground's last build set (`list`, see

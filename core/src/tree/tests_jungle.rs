@@ -166,3 +166,50 @@ fn a_trunks_face_is_where_the_tree_is() {
     }
     assert!(trunk(&Tree::of(Kind::Monstera), 20.0, 10.0).is_none());
 }
+
+/// A banana grows in a clump (the user, 2026-11-22: "There is only one
+/// 'bunch of bananas' on the Banana tree"): Stems 1 to 4 is that many
+/// pseudostems, each shorter than the one before, standing clear of one
+/// another (their trunks a cell or more apart, every pair, at every
+/// height); with its fruit, a bunch, each with its bell, on every stem
+/// grown to 0.7 of the tallest's height or more; and built, nothing of it
+/// floats. One stem is the banana it always was: the plant digests in
+/// `tests/pinned.rs` are unchanged.
+#[test]
+fn a_banana_grows_in_a_clump_of_stems_clear_of_one_another_each_grown_one_with_its_bunch() {
+    // (the least distance between two polylines, by samples a fifth of a cell apart)
+    let near = |a: &[DVec3], b: &[DVec3]| {
+        let along = |p: &[DVec3]| p.windows(2).flat_map(|w| (0..=((w[1] - w[0]).length() * 5.0).ceil() as usize).map(move |k| w[0].lerp(w[1], k as f64 / ((w[1] - w[0]).length() * 5.0).ceil().max(1.0)))).collect::<Vec<_>>();
+        let (a, b) = (along(a), along(b));
+        a.iter().flat_map(|p| b.iter().map(move |q| p.distance(*q))).fold(f64::MAX, f64::min)
+    };
+    for height in heights(Kind::Banana) {
+        let spread = spread_at(Kind::Banana, height);
+        for seed in 1..=4u64 {
+            for stems in 1..=4 {
+                let name = format!("{height} tall, seed {seed}, {stems} stems");
+                let tree = Tree { seed, stems, extras: true, ..Tree::of(Kind::Banana) };
+                let (_, _, _, grown) = Model::grow(&tree, height, spread, &[], None, true);
+                let trunks: Vec<&Limb> = grown.limbs.iter().filter(|limb| limb.parent.is_none()).collect();
+                assert_eq!(trunks.len(), stems as usize, "{name}");
+                let tops: Vec<f64> = trunks.iter().map(|t| t.path.last().unwrap().z).collect();
+                assert!(tops.windows(2).all(|w| w[1] < w[0]), "{name}: stems {tops:?} tall");
+                for a in 0..trunks.len() {
+                    for b in a + 1..trunks.len() {
+                        let gap = near(&trunks[a].path, &trunks[b].path) - trunks[a].radius[0] - trunks[b].radius[0];
+                        assert!(gap >= 1.0, "{name}: stems {a} and {b} {gap:.2} apart");
+                    }
+                }
+                let bells = grown.parts.iter().filter(|part| part.shade == STAR).count();
+                let grown_up = tops.iter().filter(|top| **top >= 0.7 * tops[0] - 1e-9).count();
+                assert_eq!(bells, grown_up, "{name}: {bells} bunches on {grown_up} grown stems of {tops:?}");
+                if seed == 1 {
+                    let built = grow(tree, height);
+                    for piece in pieces(&built) {
+                        assert!(piece.iter().any(|c| c[2] == 0), "{name}: a piece of {} cells floats, at {:?}", piece.len(), piece[0]);
+                    }
+                }
+            }
+        }
+    }
+}

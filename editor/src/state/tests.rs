@@ -250,6 +250,9 @@ fn a_lawn() -> State {
     state.form = Menu::Landscape;
     state.preset();
     let lawn = Spec { points: vec![cell(-90.0, -60.0, 0.0), cell(90.0, -60.0, 0.0), cell(90.0, 60.0, 0.0), cell(-90.0, 60.0, 0.0)], closed: true, protrude: true, radius: 4.0, ..state.full_spec() };
+    // (a tuft at every place, as on the lawn of blades these tests were written on: the ground has been plates since 2026-11-22, and at the usual
+    // coverage a hill's top or a tile may have no blade, which tests of the highest brick and of a large lawn's many bricks read)
+    let lawn = Spec { grass: brickloft_core::grass::Grass { coverage: 100, ..lawn.grass }, ..lawn };
     state.load_spec(lawn);
     state.paint = Paint { mode: crate::paint::Mode::Pattern, colours: crate::paint::palette("grass").to_vec(), ..Paint::default() };
     state.refresh(|| 0.0);

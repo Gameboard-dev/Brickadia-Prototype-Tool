@@ -73,10 +73,14 @@ fn the_plant_categories_and_their_kinds_are_listed_by_name() {
     let with_kinds: Vec<&str> = Category::ALL.into_iter().filter(|c| c.kinds().next().is_some()).map(Category::title).collect();
     let listed: Vec<&str> = in_order(&with_kinds, 0).into_iter().map(|n| with_kinds[n]).collect();
     // (Fungi is listed since phase 8 brought it kinds: it was left out while it had none)
-    assert_eq!(listed, ["Bush", "Cacti & succulents", "Flower", "Fungi", "Potted", "Tree"]);
+    assert_eq!(listed, ["Bush", "Cacti & succulents", "Climbers", "Flower", "Fungi", "Potted", "Tree"]);
     let potted: Vec<&str> = Category::Potted.kinds().map(plant_title).collect();
     let listed: Vec<&str> = in_order(&potted, 0).into_iter().map(|n| potted[n]).collect();
-    assert_eq!(listed, ["Climbing vine", "Hanging basket", "Potted plant", "Trellis", "Window box"]);
+    assert_eq!(listed, ["Hanging basket", "Potted plant", "Trellis", "Window box"]);
+    // (the climbing vine and the liana in a category of their own: the user, 2026-11-22, "I also don't think 'Climbing Vine' belongs in potted")
+    let climbers: Vec<&str> = Category::Climbers.kinds().map(plant_title).collect();
+    let listed: Vec<&str> = in_order(&climbers, 0).into_iter().map(|n| climbers[n]).collect();
+    assert_eq!(listed, ["Climbing vine", "Liana"]);
     let fungi: Vec<&str> = Category::Fungi.kinds().map(plant_title).collect();
     let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
     assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
@@ -446,8 +450,8 @@ use std::collections::{BTreeMap, BTreeSet};
 fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
     let written: BTreeMap<String, String> = serde_json::from_str(include_str!("../help.json")).expect("help.json is not a list of names and sentences");
     // the names this file asks for: whatever follows `help("`, up to the next quote
-    // (in this file, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
-    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
+    // (in this file and its forms' and Save as World's, in the one that lays out a mesh's settings, and in the palette's, which use the same explanations)
+    let asked: BTreeSet<&str> = concat!(include_str!("../panel.rs"), include_str!("arch.rs"), include_str!("furniture.rs"), include_str!("landscape.rs"), include_str!("maze.rs"), include_str!("pillar.rs"), include_str!("plant.rs"), include_str!("texture.rs"), include_str!("world.rs"), include_str!("../import/panel.rs"), include_str!("../palette.rs")).split("help(\"").skip(1).filter_map(|rest| rest.split('"').next()).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     assert!(asked.len() > 50, "only {} names were found: the search for them is broken", asked.len());
     for name in &asked {
         assert!(written.get(*name).is_some_and(|text| !text.trim().is_empty()), "help.json has no explanation named {name}");
@@ -456,4 +460,17 @@ fn every_explanation_asked_for_is_written_and_every_one_written_is_used() {
         assert!(asked.contains(name.as_str()), "help.json has an explanation named {name} that no control asks for");
     }
     assert_eq!(super::help("form"), written["form"]);
+}
+
+/// Save as World sits beside Copy to Clipboard, with the box for the
+/// world's name and the file it makes: the usual name until one is typed.
+#[test]
+fn save_as_world_is_beside_copy_with_its_name_and_file() {
+    let mut state = State::new();
+    let said = panel_text(&mut state);
+    let usual = crate::world::usual_name("", state.form.name());
+    assert!(said.contains("Copy to Clipboard") && said.contains("Save as World") && said.contains("World name"), "{said}");
+    assert!(said.contains(&format!("Saved as {usual}.brdb")), "{said}");
+    // (no note: under a test the worlds go to a folder of the temporary folder, which is no fallback)
+    assert!(!said.contains("worlds are saved in"), "{said}");
 }

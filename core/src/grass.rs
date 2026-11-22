@@ -248,6 +248,8 @@ mod settings;
 mod blades;
 pub use blades::USUAL_COVERAGE;
 use blades::{TUFT_GAP, TUFT_LEAN};
+mod underside;
+use underside::underside;
 mod water;
 use blades::*;
 pub use water::*;
@@ -406,88 +408,6 @@ pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
     let lumps = 2.0 * (noise(p, 9.0, 53, seed) - 0.5) + (noise(p, 4.0, 54, seed) - 0.5);
     let size = (0.4 + 0.08 * h.abs()).min(1.5);
     h + rough * relief * (terraced - h + size * lumps)
-}
-
-/// How far under a floating island's level its underside hangs at each
-/// cell of a table `n` cells each way, the first at `first` from the foot,
-/// whose distances inside the outline are `far`: `protrude` times the
-/// island's narrower width at its deepest. The user, 2026-11-19: "a large
-/// rocky bottom of interlocking spheres, ridges, etc., with the protrusion
-/// adjustable".
-///
-/// The underside is the deepest of several shapes at each place, each
-/// from the seed:
-///
-/// - a bowl under the whole island, going down from the outline with the
-///   distance inside it ($`0.45\,D\,t^{0.7}`$ for $`t`$ the distance as a
-///   share of the greatest), so the rim is a lip and the middle hangs;
-/// - lumps, half-spheres flattened or drawn out into ridges two or three
-///   times as long as they are wide, a quarter to a half of the width
-///   across and a third to two thirds of the depth $`D`$ down, set
-///   anywhere a fifth of the way in or more;
-/// - one to three tips, narrow and as deep as $`D`$ or nearly, set half
-///   way in or more: the craggy point, or several hanging points;
-///
-/// and on that a little noise of two sizes, 5 and 11 cells across, so the
-/// faces are craggy and not smooth bowls. Each shape is the depth of a
-/// half-ellipsoid, $`d\sqrt{1 - r^2}`$, so where two overlap the deeper
-/// shows: spheres that interlock.
-///
-/// Worked out once for an outline and kept, as its distances are, and laid
-/// as rock in level beds whose pieces join across the cells into slabs
-/// (see `Rule::tile`): the volume fitted in bricks as large as its beds
-/// allow, and not a brick for each cell of it.
-fn underside(far: &[f32], n: [usize; 2], first: DVec2, protrude: f64, seed: u32) -> Vec<f32> {
-    let at = |c: usize| first + DVec2::new((c % n[0]) as f64, (c / n[0]) as f64);
-    let covered: Vec<usize> = (0..far.len()).filter(|c| far[*c].is_sign_positive()).collect();
-    if covered.is_empty() {
-        return vec![0.0; far.len()];
-    }
-    let most = covered.iter().map(|c| far[*c] as f64).fold(1.0, f64::max);
-    let (lo, hi) = covered.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), c| (lo.min(at(*c)), hi.max(at(*c))));
-    let width = (hi - lo).min_element().max(4.0);
-    let deep = protrude * width;
-    // (numbers in turn from the seed: each from its own place in the run)
-    let mut k = 0;
-    let mut next = || {
-        k += 1;
-        hash(k, 7, 71, seed)
-    };
-    // a covered cell at least `share` of the greatest distance in, of a few thrown
-    let inner = |share: f64, next: &mut dyn FnMut() -> f64| (0..24).map(|_| covered[(next() * covered.len() as f64) as usize % covered.len()]).find(|c| far[*c] as f64 >= share * most).map(at);
-    // each shape: its middle, how far across it reaches, how deep, which way it is drawn out and by how much
-    let mut shapes: Vec<(DVec2, f64, f64, DVec2, f64)> = Vec::new();
-    let tips = 1 + (next() * 3.0) as usize;
-    for _ in 0..tips {
-        if let Some(c) = inner(0.5, &mut next) {
-            shapes.push((c, width * (0.1 + 0.08 * next()), deep * (0.8 + 0.2 * next()), DVec2::from_angle(TAU * next()), 1.0 + 0.4 * next()));
-        }
-    }
-    let lumps = 4 + ((hi - lo).x * (hi - lo).y / 2500.0).min(8.0) as usize;
-    for _ in 0..lumps {
-        if let Some(c) = inner(0.2, &mut next) {
-            let ridge = next() < 0.4;
-            shapes.push((c, width * (0.12 + 0.12 * next()), deep * (0.33 + 0.33 * next()), DVec2::from_angle(TAU * next()), if ridge { 2.0 + next() } else { 1.0 + 0.3 * next() }));
-        }
-    }
-    (0..far.len())
-        .map(|c| {
-            if !far[c].is_sign_positive() {
-                return 0.0;
-            }
-            let p = at(c);
-            let t = (far[c] as f64 / most).clamp(0.0, 1.0);
-            let bowl = 0.45 * deep * t.powf(0.7);
-            let lumpy = shapes.iter().map(|&(middle, reach, down, way, long)| {
-                let q = p - middle;
-                let r2 = (q.dot(way) / (reach * long)).powi(2) + (q.perp_dot(way) / reach).powi(2);
-                if r2 < 1.0 { down * (1.0 - r2).sqrt() } else { 0.0 }
-            }).fold(0.0, f64::max);
-            let crag = (2.5 * (noise(p, 5.0, 60, seed) - 0.5) + 4.0 * (noise(p, 11.0, 61, seed) - 0.5)) * (deep / 20.0).min(1.0);
-            // (at least two cells of rock all round: a lip under the soil at the outline)
-            (bowl.max(lumpy) + crag).max(2.0 + 2.0 * t) as f32
-        })
-        .collect()
 }
 
 /// The height `h` of the ground at a place `far` inside a landscape's
@@ -702,7 +622,7 @@ struct Site {
     edge: Option<u64>,
     rough: u64,
     stream: u64,
-    island: Option<u64>,
+    island: Option<[u64; 3]>,
     curve: Vec<[u64; 3]>,
     curvy: u64,
     wobble: u64,
@@ -719,7 +639,7 @@ struct Site {
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, plated: plated::plating(), depths: [grass.river_depth, grass.pond_depth] }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, plated: plated::plating(), depths: [grass.river_depth, grass.pond_depth] }
     }
 }
 
@@ -1053,7 +973,7 @@ impl Ground {
         let under: Vec<f32> = match lay.island {
             None => Vec::new(),
             Some(_) if under_kept.len() == core_cells => under_kept,
-            Some(protrude) => underside(&far_core, core_n, core_first, protrude, seed),
+            Some([protrude, separation, tips]) => underside(&far_core, core_n, core_first, [protrude, separation, tips], seed),
         };
         let floor = stand.z as i32;
         // Where the edge slopes, it slopes on down past the outline to

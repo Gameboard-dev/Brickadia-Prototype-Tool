@@ -52,6 +52,9 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     tick(ui, &mut g.island, &T.island);
     if g.island {
         slider(ui, &mut g.protrude, &T.protrude);
+        // (the user, 2026-11-22: hanging points pulled apart, and how many, so that each reads on its own at a high Protrusion; see `brickloft_core::grass::underside`)
+        slider(ui, &mut g.separation, &T.separation);
+        slider(ui, &mut g.tips, &T.tips);
     } else {
         tick(ui, &mut g.edge, &T.edge);
         if g.edge {
@@ -95,11 +98,6 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = state.colours_note().map(str::to_string) {
         note_line(ui, note, T.climate.help);
     }
-    let g = &mut state.spec.grass;
-    slider(ui, &mut g.foliage, &T.foliage);
-    slider(ui, &mut g.bushes, &T.bushes);
-    slider(ui, &mut g.flowers, &T.flowers);
-    slider(ui, &mut g.fungi, &T.fungi);
     // (the user, 2026-11-19: wider rivers and larger ponds. River width widens the streams of raised ponds at once, and Randomize's river when it next makes one)
     // (a plated style's rivers a stud wide at the least: a narrower width asked for is set to it, and why is said under the slider)
     let mut grass = state.spec.grass;
@@ -109,8 +107,6 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = state.river_note().map(str::to_string) {
         note_line(ui, note, T.river.help);
     }
-    let g = &mut state.spec.grass;
-    slider(ui, &mut g.pond, &T.pond);
     // (the user, 2026-11-22: "There is still no pond/river depth slider". No deeper than Max depth less where the water stands: a deeper one asked for is set to that, and why is said under them. Moved, the ground under the water moves, and the plants Randomize set follow it once the slider is let go, see `State::settle_ground`)
     // (and a Max depth or a water level changed above that holds them: they are set to what is built, and why is said, as when they are moved)
     let mut grass = state.spec.grass;
@@ -139,6 +135,23 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if tick(ui, &mut grass.soft, &T.soft).changed() {
         state.change_landscape(grass);
     }
+    // What only Randomize reads, under a heading of its own, so that a
+    // slider that changes nothing until the next press is not taken for
+    // one that does nothing (the user, 2026-11-22: "a 'Randomization
+    // Settings' section"). River depth and Pond depth are not here: they
+    // act at once, and Randomize digs its water as deep as they say (the
+    // user's correction, 2026-11-22). Open unless closed, its state egui's.
+    egui::CollapsingHeader::new("Randomization Settings").default_open(true).show(ui, |ui| {
+        ui.label("Used when Randomize is pressed: changing these changes nothing until the next press.");
+        let g = &mut state.spec.grass;
+        slider(ui, &mut g.foliage, &T.foliage);
+        slider(ui, &mut g.bushes, &T.bushes);
+        slider(ui, &mut g.flowers, &T.flowers);
+        slider(ui, &mut g.fungi, &T.fungi);
+        // (the user, 2026-11-22: a grass intensity one can see, among Randomize's options: each press sets Grass coverage about it, see `land::cover`)
+        slider(ui, &mut g.cover, &T.cover);
+        slider(ui, &mut g.pond, &T.pond);
+    });
     let (mut pressed, mut clear) = (false, false);
     // (the user, 2026-11-21: a button to take away the plants Randomize set, greyed where there are none)
     let made = state.randomized_plants();

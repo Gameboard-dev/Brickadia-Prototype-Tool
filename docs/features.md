@@ -81,6 +81,7 @@ the one that has run longer has the bar.
 | Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
 | Writing a report | A large form, which the report builds and measures again: about a second for a tree three times its usual size | The build | Stops; no report is written |
 | Copying to the clipboard | A large workspace: 80 milliseconds for 150,000 bricks | Not measured: a moving block | Stops before the clipboard is touched |
+| Saving as a world | A large workspace: half a second for 113,000 bricks | Not measured: a moving block | Stops; nothing is left in the worlds folder, and a world being replaced is kept |
 
 A form that is slow to build is built behind the window, and the view
 goes on drawing its old bricks until the new ones are ready. A change
@@ -407,6 +408,40 @@ elsewhere is pasted as a Bricks form, its bricks to be edited one by one
 
 A short notice at the top of the view confirms a copy or paste and fades.
 A failure shows a message that has to be closed (Enter or Escape will do).
+
+### Saving as a world
+
+**Save as World**, beside **Copy to Clipboard**, saves the same bricks as
+a Brickadia world (a `.brdb` file) in the game's worlds folder,
+`%LOCALAPPDATA%\Brickadia\Saved\Worlds`, where the game lists it with your
+other worlds. Builds with a very large number of bricks close together can
+fail to load into the game as a prefab; a world is opened, not pasted.
+The world holds what a copy would: the form being edited and any marked
+`+`, forms on a grid at an angle on a grid of their own, and the forms'
+settings in its description, as a prefab carries them. It is not in the
+browser page, which writes no files.
+
+The name is typed in **World name** under the buttons. Left empty, it is
+the name in the Saved forms box, or else Brickloft and the form's kind.
+The line under it shows the file the name makes: characters Windows does
+not allow in a file name (`< > : " / \ | ? *`) are left out, spaces and
+dots at the ends are dropped, a name is cut at 100 characters, and a
+Windows device name such as `CON` gets a `_` before it.
+
+A world of that name already there is never written over unasked. The
+editor asks **Replace** or **Choose another name**; Escape chooses another
+name, and Enter does nothing here. A world is written beside its place
+under another name (`<name>.brdb.part`) and moved into place only when it
+is whole, so a save that fails or is cancelled leaves the worlds folder as
+it was.
+
+A short notice says where the world was saved. If the game's worlds folder
+is not there (Brickadia not installed, or on macOS or Linux, where the
+editor does not know where the game keeps them), a note under the name
+says so and where worlds go instead: `Documents/brickloft/worlds` in your
+home folder. Move a world from there into the game's worlds folder to open
+it. The environment variable `BRICKLOFT_WORLDS` names another folder to
+save worlds in (see [development.md](development.md)).
 
 ### Saved forms
 
@@ -1007,11 +1042,11 @@ method of its own, from the facts of how that plant grows: how they are
 made is in [algorithm.md](algorithm.md), section 7.10.
 
 A kind is chosen in two lists. **Category** is Bush, Cacti & succulents,
-Flower, Fungi, Potted or Tree, and **Kind** lists that category's kinds.
+Climbers, Flower, Fungi, Potted or Tree, and **Kind** lists that category's kinds.
 Both lists are alphabetical. A category keeps the kind last chosen in it,
 so going back to Tree finds the tree you had. The reeds are a bush, the
-yucca is in Cacti & succulents, and the climbing vine is in Potted beside
-the trellis.
+yucca is in Cacti & succulents, and Climbers holds the climbing vine and
+the liana.
 
 <img src="images/tree-pine-decorated.png" width="330" alt="A pine with a gold star on its leader and red and gold baubles under the ends of its boughs"> <img src="images/tree-oak-autumn.png" width="330" alt="An oak in its early autumn colours: gold leaves in clumps, orange in their shade, on dark spreading limbs">
 
@@ -1257,7 +1292,7 @@ so it can be set against a tree or a wall, or on a stump of its own.
 
 ### The climbing vine
 
-The **Climbing vine**, in Potted beside the trellis, grows as the user's
+The **Climbing vine**, in Climbers beside the liana, grows as the user's
 Creeping Vine prefab does: one stem at its foot that branches as it
 climbs, narrow for its lowest third and spreading widest between a half
 and four fifths of its height, with leaves and small flowers all through
@@ -1273,16 +1308,22 @@ a player 25 cells tall:
 | Plant | Category | Height in a landscape (cells) | What it is |
 |---|---|---|---|
 | Kapok | Tree | 100 to 190 | a tall bole, level limbs and a wide flat crown, with plank buttresses flaring at its foot (**Bare** leaves it without leaves) |
-| Banana | Tree | 40 to 62 | a soft trunk under big paddle leaves, some torn (**A bunch of bananas** hangs fruit under the crown) |
+| Banana | Tree | 40 to 62 | a clump of soft trunks under big paddle leaves, some torn: **Stems** 1 to 4, the mother plant and shorter suckers round it, each clear of the others (**A bunch of bananas** hangs fruit under the crown of each stem 0.7 of the tallest's height or more) |
 | Tree fern | Tree | 42 to 75 | a thin trunk with a crown of arching fronds |
 | Bamboo | Tree | 60 to 95 | a clump of tall canes with a ring at each node and sprays of leaves |
-| Liana | Tree | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
+| Liana | Climbers | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
 | Monstera | Bush | 16 to 30 | big leaves split from the edge |
 | Elephant ear | Bush | 18 to 34 | huge heart-shaped leaves on long stalks |
 | Hibiscus | Bush | 24 to 40 | a shrub with big open flowers |
 | Bird of paradise | Flower | 16 to 26 | paddle leaves and orange and blue flowers shaped like a bird's head |
 | Heliconia | Flower | 20 to 40 | red or yellow bracts like lobster claws |
 | Orchid | Flower | 7 to 11 | a spray of flowers clinging to a trunk |
+
+A banana's suckers stand a cell and a half clear of the mother's trunk
+and of each other, at 0.75 to 0.9 of her height, then 0.55 to 0.7 and
+0.35 to 0.5, as a mat of bananas is a mother, a daughter coming on and
+younger suckers; their leaves keep to their outer side, where the light
+is. One stem is the banana it was before the setting.
 
 The kapok is kept the size of the other trees, since a real one would be
 about 800 cells tall. The orchid and the liana grow against one face of
@@ -1307,8 +1348,7 @@ and in proportion on a larger one.
 
 The Potted category holds the plants in pots: a **Potted plant**, a
 **Hanging basket**, a **Window box**, and a **Trellis** in a planter with a
-climber, and the **Climbing vine** (above), which is grown as a plant is
-and has a plant's settings. The four in pots were kinds of furniture
+climber. The four were kinds of furniture
 until 2026-11-18, and they build the same bricks they did. Each fills a box, as it did as furniture, set
 by its **Height**, **Width** and **Depth** (a hanging basket's are
 **Width, side to side** and **Width, front to back**: its bowl is as wide
@@ -1524,20 +1564,28 @@ brush:
   to broad veterans, the youngest at the edges of their groves, each its
   own height, width for its height and trunk; a tree crowded among others
   is sparser, one on a slope crookeder, and a palm leans on a slope and
-  over water. A share of them have their extras (fruit on palms and
+  over water. A banana grows as a clump of one to four stems (one 1 time
+  in 5, two 7 in 20, three 3 in 10, four 3 in 20). A share of them have their extras (fruit on palms and
   bananas, flowers on cacti, now and then a bare tree, more of them in
   Autumn) and ivy or vines (see the plant's **Ivy** box). Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
-  the kinds that grow beside it among them. Each plant has its own seed,
+  the kinds that grow beside it among them. No plant stands in water or
+  reaches over it: a tree's trunk and any other plant's leaves at the
+  ground keep off a river or a pond. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
   and **Fungi** set how thickly each group grows; a lawn saved with one
-  Foliage density gives it to all four. Up to 80 plants and about
+  Foliage density gives it to all four. **Grass** sets **Grass coverage**
+  at each press to about itself, up to ten either way (0 and 100
+  exactly). These, with **Pond size**, are under **Randomization
+  Settings** in the panel, since they change nothing until the next
+  press. Randomize digs its rivers and ponds as deep as **River depth**
+  and **Pond depth** say, and leaves those sliders as they are. Up to 80 plants and about
   260,000 bricks on a lawn of 50,000 cells (a lawn 180 by 120 has a
   little less), and in proportion on a larger one, so that a large lawn
   is planted as thickly. Where the plants found room for would be more
   bricks than that, every group is thinned alike, keeping the
-  proportions the sliders give them; none whose slider is above zero is
-  left out. Whatever the lawn, the plants are held to the most bricks
+  proportions the sliders give them, and evenly over the whole lawn;
+  none whose slider is above zero is left out. Whatever the lawn, the plants are held to the most bricks
   this computer gives them: a quarter of its memory at about 400 bytes a
   brick, half the graphics card's at about 64, and never more than 4
   million (`--most-plant-bricks` raises that; a browser page keeps 1
@@ -1553,8 +1601,9 @@ brush:
   landscape, which says which landscape it is of. A change of the
   landscape's settings that moves ground its plants stand on (**Floating
   island** on or off, **Sloped edge**, its steepness, **Curviness**,
-  **Roughness**, the seed, **Grass coverage**) plants it again on the new ground
-  from the same seed once you let go of the control, as a new climate
+  **Roughness**, the seed, **Grass coverage**), or a stroke of the brush or a
+  touch's dot dragged that does, plants it again on the new ground
+  from the same seed once you let go of the control or the mouse, as a new climate
   does: the plants Randomize set that you have not changed are replaced,
   the rest stay, and one Ctrl + Z takes back the change and the planting.
   A change that moves no ground under a plant, such as **Protrusion**,
@@ -1707,6 +1756,10 @@ user merged them into this one.)
 - **Plants.** Plants, reeds and stones stand on the plates, and in water
   on the bed: Randomize and the brush work as they do in Blades, and the
   plates follow the ground they shape.
+- **Floating island.** **Separation** pulls the underside's hanging
+  points apart, each narrower with shallower rock between them, so that
+  each reads on its own at a high Protrusion; **Points** is how many
+  there are, 1 to 12 (0 lets the seed choose one to three).
 - **Tufts.** A tuft stands only on a level plate of grass, never on a
   ramp, sand or rock. **Blade length** and **Blades can be walked
   through** are shown only while Grass coverage is over 0.

@@ -11,6 +11,8 @@ mod maze;
 mod pillar;
 mod plant;
 mod texture;
+#[cfg(not(target_arch = "wasm32"))]
+mod world;
 use arch::arch_legs;
 use furniture::furniture;
 use landscape::landscape;
@@ -331,6 +333,9 @@ pub struct Asked {
     pub gif: bool,
     /// put the workspace on the clipboard as a .brz file
     pub copy: bool,
+    /// save what Copy would copy as a world of this name in the game's
+    /// worlds folder, replacing one there if true (see `panel::world`)
+    pub world: Option<(String, bool)>,
     /// search for the best fit near the current settings
     pub best: bool,
     /// turn the form a quarter turn about this axis
@@ -501,6 +506,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
     }
     failure(ui, state);
     report_prompt(ui, &mut asked);
+    #[cfg(not(target_arch = "wasm32"))]
+    world::taken(ui, &mut asked);
     // A saved form about to be deleted. A file once deleted is not brought
     // back by Ctrl+Z, so it is asked about first. Enter says yes and Escape
     // says no, as the two buttons do.
@@ -1054,8 +1061,15 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     told(rate, help("gif_rate"));
                 });
             });
-            asked.copy = helped(ui, help("copy_to_clipboard"), |ui| ui.add_enabled(state.problem.is_none() && !state.built.bricks.is_empty(), egui::Button::new("Copy to Clipboard")))
-                .clicked();
+            // (a world is the same bricks as the prefab, for builds too large for the game to paste: see `world`)
+            let can = state.problem.is_none() && !state.built.bricks.is_empty();
+            ui.horizontal(|ui| {
+                asked.copy = helped(ui, help("copy_to_clipboard"), |ui| ui.add_enabled(can, egui::Button::new("Copy to Clipboard"))).clicked();
+                #[cfg(not(target_arch = "wasm32"))]
+                world::button(ui, state, &mut asked, can);
+            });
+            #[cfg(not(target_arch = "wasm32"))]
+            world::name_box(ui, state);
         }
         if !state.report_note.is_empty() {
             ui.label(state.report_note.as_str());

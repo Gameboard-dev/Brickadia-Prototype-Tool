@@ -886,13 +886,28 @@
     {
       "name": "cancel_job",
       "title": "Stop a job under way",
-      "description": "Stop one of the jobs get_jobs lists, by the word it gives as that job's `cancel`, leaving the workspace as it was before the job began. `build` stops a build of the form being edited and puts the form back to what its bricks on screen show, with its colours and place then; the change is not kept as a step to undo. `plants` takes back the Randomize whose plants are being built, if nothing has changed since. `search` stops a search for the best fit and leaves the form as it was. `mesh`, `report` and `copy` stop a mesh file being opened, a report being written and a copy to the clipboard, leaving the workspace, the imports folder and the clipboard as they were. Refused if no such job is under way. Returns the workspace afresh.",
+      "description": "Stop one of the jobs get_jobs lists, by the word it gives as that job's `cancel`, leaving the workspace as it was before the job began. `build` stops a build of the form being edited and puts the form back to what its bricks on screen show, with its colours and place then; the change is not kept as a step to undo. `plants` takes back the Randomize whose plants are being built, if nothing has changed since. `search` stops a search for the best fit and leaves the form as it was. `mesh`, `report`, `copy` and `world` stop a mesh file being opened, a report being written, a copy to the clipboard and a world being saved from the panel, leaving the workspace, the imports folder, the clipboard and the worlds folder as they were. Refused if no such job is under way. Returns the workspace afresh.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "job": { "type": "string", "enum": ["build", "plants", "search", "mesh", "report", "copy"], "description": "Which job: the word get_jobs gives as its `cancel`." }
+          "job": { "type": "string", "enum": ["build", "plants", "search", "mesh", "report", "copy", "world"], "description": "Which job: the word get_jobs gives as its `cancel`." }
         },
         "required": ["job"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "save_world",
+      "title": "Save as a Brickadia world",
+      "annotations": { "destructiveHint": true },
+      "description": "Save the bricks Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, a .brdb file, in the game's worlds folder (%LOCALAPPDATA%\\Brickadia\\Saved\\Worlds on Windows), where the game lists it with the player's other worlds. For builds too large for the game to paste as a prefab. The same bricks as the prefab, grids at an angle and the forms included, so the editor can read its forms back. The file is the name with the characters Windows does not allow left out, and .brdb. A world of that name already there is refused, naming it, unless `replace` is true: ask the player before replacing one. If the game's folder is not there (or not known on this system), the world is saved in Documents/brickloft/worlds instead, and `outside_the_games_folder` says so and what to do; the variable BRICKLOFT_WORLDS names another folder. Returns the file's path, the bricks and the bytes. Waits for any plants still being built.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "The world's name, as the game lists it, and its file's." },
+          "replace": { "type": "boolean", "description": "True to replace a world of that name already in the folder. False if not given." }
+        },
+        "required": ["name"],
         "additionalProperties": false
       }
     },

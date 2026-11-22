@@ -141,6 +141,7 @@ options and what a hidden editor cannot do.
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
+| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -227,8 +228,25 @@ last join come, 11 to 13 seconds after the Randomize on a desktop with
 
 `cancel_job` also stops the other work a player may start: `plants`
 takes back a Randomize while its plants are being built, `search` stops a
-search for the best fit, and `mesh`, `report` and `copy` stop a mesh file
-being opened, a report being written or a copy to the clipboard.
+search for the best fit, and `mesh`, `report`, `copy` and `world` stop a
+mesh file being opened, a report being written, a copy to the clipboard or
+a world being saved from the panel.
+
+### Saving a world
+
+`save_world` takes `name`, which it needs, and `replace`, false unless
+given. It writes the bricks a copy would copy as a Brickadia world in the
+game's worlds folder (`%LOCALAPPDATA%\Brickadia\Saved\Worlds`), where the
+game lists it, for builds too large for the game to paste as a prefab.
+The name is cleaned as the panel cleans it (characters Windows does not
+allow in a file name are left out; see
+[features.md](features.md#saving-as-a-world)), so it cannot name another
+folder. A world of that name already there is refused, saying so, and is
+replaced only with `replace: true`: ask the player before replacing one,
+since it may be one of their own worlds. If the game's folder is not
+there, the world is saved in `Documents/brickloft/worlds` and
+`outside_the_games_folder` says why. The call waits for any plants still
+being built; the save itself takes about half a second for 113,000 bricks.
 
 ### Forms and their settings
 
@@ -333,7 +351,7 @@ along a hedge, a hydrangea's heads, the flowers in a clump, a stand's
 stems), how bent (0 to 100: a pine's droop, a
 palm's lean, an oak's gnarl, a hedge's looseness, how open a peony or a
 tulip is, a sunflower's nod, how far petunias trail, reeds' sway) and 1 or 0 for its extras (a star and baubles, coconuts,
-an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number, `girth`, is a tree's trunk width, 10 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then `hang`, how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. Then `ivy` (1 or 0, 0 if not given): ivy up the trunk and main limbs of an oak, beech, birch or Scots pine 40 tall or more whose trunk is 4 cells across or more at its foot, or vines (lianas) climbing a kapok 70 tall or more and hanging from its limbs; on any other plant, or one too small, it is unticked as the plant is built and `get_workspace` says why under `ivy_set_because`. After it, `growth` (0 to 100, 50 if not given): with `ivy` ticked, how far the ivy has grown (0 a few strands at the foot of the trunk, 100 the whole trunk and every main limb, thicker) or how long a kapok's vines are (how far they run along its limbs and hang from them, at 100 to near the ground). A
+an oak or beech bare, berries on a boxwood or hedge, plumes on reeds). A seventh number, `girth`, is a tree's trunk width, 10 to 200 as a percentage of the usual, 100 if not given. A pine takes four more for its decorations: baubles (0 to 100), tinsel (1 or 0), lights (0 for none, 1 for a string, 2 for candles) and whether the lights shine in the game (1 or 0), then `hang`, how far out the tinsel hangs (40 to 110, a percentage of the way from the stem to the ends of the boughs, 80 if not given). Its `extras` is the star. Then `ivy` (1 or 0, 0 if not given): ivy up the trunk and main limbs of an oak, beech, birch or Scots pine 40 tall or more whose trunk is 4 cells across or more at its foot, or vines (lianas) climbing a kapok 70 tall or more and hanging from its limbs; on any other plant, or one too small, it is unticked as the plant is built and `get_workspace` says why under `ivy_set_because`. After it, `growth` (0 to 100, 50 if not given): with `ivy` ticked, how far the ivy has grown (0 a few strands at the foot of the trunk, 100 the whole trunk and every main limb, thicker) or how long a kapok's vines are (how far they run along its limbs and hang from them, at 100 to near the ground). Last, `stems` (1 to 4, 1 if not given): a banana's stems in its clump, the mother plant and up to three shorter suckers round it; with `extras`, each stem 0.7 of the tallest's height or more carries its own bunch. A
 hedge or reeds given two or more `points` lies along the curve
 through them, closed into a ring with `closed`. `move_point` moves one of
 them. With one point it is straight along x, `stretch` `[n, 1, 1]` times
@@ -426,6 +444,9 @@ the same lawn give the same landscape.
 | `river_depth` | 0 to 40 (0 if not given, 10 for a lawn the editor starts): how deep rivers and streams are in their middles, in cells (a player is 25 tall), with banks under the water as steep as that needs; 0 leaves the water as deep as the ground was dug. Narrow water is a river's, and a stream's from a raised pond. randomize_lawn picks one. No deeper than `depth` less `water` and 2 (the soil's top over the ground): a deeper one given is set to that, and get_workspace's `water_depth_held_because` says what was asked and why. |
 | `pond_depth` | 0 to 40 (0 if not given, 16 for a lawn the editor starts): how deep ponds are in their middles, in cells (a player is 25 tall), with banks under the water steep enough to reach it six cells from the shore (a pond too small is as deep as that reaches); 0 leaves the water as deep as the ground was dug. randomize_lawn picks one. No deeper than `depth` less `water` and 2: a deeper one given is set to that, and get_workspace's `water_depth_held_because` says what was asked and why. |
 | `coverage` | 0 to 100 (30 if not given): how much of the level grass has tufts of blades standing on its plates, 0 for bare plates to 100 for a tuft everywhere one can stand. |
+| `cover` | 0 to 100 (30 if not given): how much of the ground randomize_lawn covers with tufts of grass: each call sets `coverage` to about this, up to ten either way (0 and 100 exactly). |
+| `separation` | 0 to 100 (0 if not given, 40 for a lawn the editor starts): how far apart a floating island's hanging points are pulled: higher sets each as far from the others as the island lets it, narrower, with shallower rock between them. |
+| `tips` | 0 to 12 (0 if not given, 3 for a lawn the editor starts): how many hanging points a floating island's underside has, 0 for one to three by the seed. |
 <!-- end of rows -->
 
 The kind `flower` is a single flower head with no plant under it, and
@@ -462,7 +483,7 @@ those there are, as is a kind that is not one. A daisy, daffodil, tulip, peony, 
 the user builds them.
 
 The plants in pots are four kinds of `tree`, the Plant form's Potted
-category (the climbing vine is in it too, but grown as a plant is): `potted` (a plant in a pot), `basket` (a hanging basket),
+category: `potted` (a plant in a pot), `basket` (a hanging basket),
 `windowbox` and `trellis` (a trellis in a planter with a climber). They
 were kinds of furniture until 2026-11-18, and `furniture = potted` (or
 `basket`, `windowbox`, `trellis`) is refused with where they went. Each
@@ -969,8 +990,12 @@ tools below allow.
 
 **The tools are narrow.** They read and change the forms in the workspace,
 move the camera, and take a picture of the editor's own window. No tool
-writes a file, runs a command, reaches the network, or touches the game.
-Saved forms, reports and the clipboard are out of reach.
+runs a command, reaches the network, or starts the game. Two write a
+file, each in one folder only: `start_gif` a recording in the pictures
+folder, and `save_world` a world in the game's worlds folder. A world's
+name is cleaned of anything but a file name (no slash, no `..`, no drive
+letter), and a world already there is replaced only when `replace` is
+true. Saved forms, reports and the clipboard are out of reach.
 
 **One folder of files can be read, and only by name.** `list_meshes`
 gives the names and sizes of the mesh files in the editor's imports
