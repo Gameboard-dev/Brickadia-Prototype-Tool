@@ -3725,7 +3725,13 @@ the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. Each **Climate** grows its own
+the edge or within ten of falling water, and nothing reaches over water
+at its foot (`land::foot_reach`): a tree's trunk, at the widest its age
+may make it (a kapok's buttresses three times as far), and any other
+plant's spread is clear of every cell of water. Only the foot's own cell
+was asked to be dry, and a flower or a bush a cell from a river's edge
+spread over the water, and a large willow's trunk stood in it (the user,
+2026-11-22: "flowers and trees keep spawning over the rivers"). Each **Climate** grows its own
 kinds and no others (the user, 2026-11-19):
 
 | Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |

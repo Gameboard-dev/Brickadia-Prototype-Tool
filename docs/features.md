@@ -1525,7 +1525,9 @@ brush:
   bananas, flowers on cacti, now and then a bare tree, more of them in
   Autumn) and ivy or vines (see the plant's **Ivy** box). Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with
-  the kinds that grow beside it among them. Each plant has its own seed,
+  the kinds that grow beside it among them. No plant stands in water or
+  reaches over it: a tree's trunk and any other plant's leaves at the
+  ground keep off a river or a pond. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
   and **Fungi** set how thickly each group grows; a lawn saved with one
   Foliage density gives it to all four. Up to 80 plants and about

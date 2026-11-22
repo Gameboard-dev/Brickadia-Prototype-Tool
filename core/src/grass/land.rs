@@ -761,6 +761,19 @@ fn trunk_of(tree: Kind) -> Option<f64> {
     }
 }
 
+/// How far a plant on the ground reaches at its foot, which is kept off
+/// water (see `found`): a tree its trunk's half width, `girth` times the
+/// usual (see [`trunk_of`]; a kapok's plank buttresses run out three times
+/// as far), and any other plant its spread, which its leaves reach to at
+/// the ground.
+pub(crate) fn foot_reach(kind: Kind, height: f64, spread: f64, girth: f64) -> f64 {
+    if kind.plant().category != crate::tree::Category::Tree {
+        return spread;
+    }
+    let trunk = if kind == Kind::Kapok { 0.1 } else { trunk_of(kind).unwrap_or(0.03) };
+    trunk * height * girth
+}
+
 /// A number drawn about a kind's own starting `start`, `spread` to each
 /// side and held in `range`: a plant's own fullness, count or bend.
 fn about(numbers: &mut Numbers, start: i32, spread: i32, range: (i32, i32)) -> i32 {
@@ -979,6 +992,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
         at(p).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) && patch.holds(p, 3.0) && falls.iter().all(|fall| fall.distance(p) > 10.0)
     };
+    // and whether nothing of a plant standing at a place reaches over water: within `reach` of it, its trunk's or its leaves' at the ground (see `foot_reach`)
+    // (The user, 2026-11-22: "flowers and trees keep spawning over the rivers". Only the cell of a plant's foot was asked to be dry, so a flower or a bush a cell from a river's edge spread its leaves over the water, and an oak's or a willow's trunk, 6 or 7 cells round on a large tree, stood in it.)
+    let off_water = |p: DVec2, reach: f64| {
+        let (x, y, r) = (p.x.floor() as i32, p.y.floor() as i32, reach.ceil() as i32);
+        (-r..=r).all(|dy| (-r..=r).all(|dx| ((dx * dx + dy * dy) as f64) > reach * reach || !ground.at(x + dx, y + dy).is_some_and(|place| place.water.is_some())))
+    };
     let by_water = |p: DVec2| {
         let here = at(p).map_or(0.0, |place| place.height);
         (0..16).any(|k| (3..=7).step_by(2).any(|far| at(p + DVec2::from_angle(TAU * k as f64 / 16.0) * far as f64).is_some_and(|place| place.water.is_some_and(|level| here - (level as f64) <= 3.0 + 1.6))))
@@ -1087,7 +1106,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             // (nor may a tree's crown reach over a fall)
             // (A jungle's crowns close over it, each reaching into the next: a little over half the two spreads apart.)
             let apart = if jungle { 0.55 } else { 0.8 };
-            if trees.iter().any(|(other, q)| p.distance(*q) < apart * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) {
+            if trees.iter().any(|(other, q)| p.distance(*q) < apart * (spread + other.spread)) || falls.iter().any(|fall| fall.distance(p) < spread + 6.0) || !off_water(p, foot_reach(kind, height, spread, limits(kind).girth.1 as f64 / 100.0)) {
                 continue;
             }
             let Some(place) = at(p) else { continue };
@@ -1175,12 +1194,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             let (height, spread) = size(numbers, kind);
             // (a row's next a bush's width on; a clump's or a drift's the nearest free place of a few thrown about the middle, so that it closes up)
             let p = if m == 0 {
-                Some(middle).filter(|p| stands(*p) && clear(*p, spread, height, set))
+                Some(middle).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread))
             } else if row {
                 along += 2.0 * spread + numbers.between(0.5, 2.0);
-                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, height, set))
+                Some(middle + way * along + way.perp() * numbers.between(-0.6, 0.6)).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread))
             } else {
-                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, height, set)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+                (0..10).map(|_| middle + DVec2::from_angle(numbers.between(0.0, TAU)) * numbers.between(1.0, 1.5) * (2.0 * spread + 1.0) * (1.0 + 0.3 * m as f64).sqrt()).filter(|p| stands(*p) && clear(*p, spread, height, set) && off_water(*p, spread)).min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
             };
             let Some(p) = p else { continue };
             let Some(place) = at(p) else { continue };
@@ -1354,7 +1373,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 let spread = (wide * numbers.between(1.6, 3.0)).round();
                 let p = *q + DVec2::from_angle(numbers.between(0.0, TAU)) * tree.spread * numbers.between(0.33, 0.75);
                 let trunk = trunk_of(tree.kind).unwrap_or(0.03) * tree.height * tree.girth as f64 / 100.0 + 2.0;
-                if p.distance(*q) < trunk + spread || !stands(p) || !set.iter().filter(|(other, _)| other.height < 30.0).all(|(other, o)| p.distance(*o) >= other.spread + spread + 1.0) {
+                if p.distance(*q) < trunk + spread || !stands(p) || !off_water(p, spread) || !set.iter().filter(|(other, _)| other.height < 30.0).all(|(other, o)| p.distance(*o) >= other.spread + spread + 1.0) {
                     continue;
                 }
                 let Some(place) = at(p) else { continue };

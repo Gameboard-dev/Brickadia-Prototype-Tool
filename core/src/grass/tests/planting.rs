@@ -99,3 +99,36 @@ fn the_bounds_grow_with_the_lawn_past_the_base() {
         assert_eq!(land::planted(&ground, seed, land::Density::all(70), Temperate, f64::INFINITY).share, land::MOST_BRICKS, "seed {seed}");
     }
 }
+
+/// No plant Randomize sets on the ground reaches over water (the user,
+/// 2026-11-22: "flowers and trees keep spawning over the rivers"): a
+/// tree's trunk, and any other plant's spread, is clear of every cell of
+/// water, and no water within two cells of its foot stands above it (it is
+/// on no bank below the waterline), over several seeds, climates and
+/// River widths. Only the foot's own cell was asked to be dry, and 1 to 6
+/// plants of each lawn here reached over the water: a willow's trunk, a
+/// hydrangea, a heliconia a cell from a river's edge.
+#[test]
+fn no_plant_stands_on_or_reaches_over_water() {
+    let mut planted = 0;
+    for seed in 1..=3u64 {
+        for river in [crate::grass::RIVER.2, crate::grass::RIVER.1] {
+            let lawn = land::settings(&Spec { grass: Grass { river, ..plain(180.0, 120.0).grass }, ..plain(180.0, 120.0) });
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
+            let ground = crate::spec::lawn_ground(&spec).unwrap();
+            for climate in [Temperate, Tropical, Mediterranean, land::Climate::Desert] {
+                for plant in land::planting(&ground, seed, land::Density::all(100), climate).iter().filter(|p| p.lift == 0) {
+                    planted += 1;
+                    let reach = land::foot_reach(plant.kind, plant.height, plant.spread, plant.girth as f64 / 100.0).max(2.0);
+                    let r = reach.ceil() as i32;
+                    for (dx, dy) in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))).filter(|(dx, dy)| ((dx * dx + dy * dy) as f64) <= reach * reach) {
+                        let Some(level) = ground.at(plant.cell[0] + dx, plant.cell[1] + dy).and_then(|place| place.water) else { continue };
+                        assert!(reach > 2.0 && dx * dx + dy * dy > 8 || level <= plant.top, "seed {seed}, river {river}, {climate:?}: {plant:?} by water standing at {level} two cells or less from its foot");
+                        assert!(((dx * dx + dy * dy) as f64) > land::foot_reach(plant.kind, plant.height, plant.spread, plant.girth as f64 / 100.0).powi(2), "seed {seed}, river {river}, {climate:?}: {plant:?} reaches over water {dx}, {dy} from its foot");
+                    }
+                }
+            }
+        }
+    }
+    assert!(planted > 1000, "{planted} plants");
+}
