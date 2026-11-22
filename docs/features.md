@@ -234,8 +234,20 @@ Glazed, it is an arched window (see [Glass](#glass)).
   as whole microbricks allow, and so does furniture.
 - **Stretch** scales a form along each axis, up to 1000 times.
 - **Flip** mirrors the finished bricks along x, y or z: a dome becomes a bowl.
-- **Quarter turn X / Y / Z** turns the form a quarter turn within its grid.
-  It is the same bricks facing another way, so a pyramid can lie on its side.
+- **R, Numpad 7, Numpad 9**, Brickadia's own keys, turn the form within its
+  grid. It is the same bricks facing another way, so a pyramid can lie on
+  its side. R turns it a quarter turn clockwise seen from above; Numpad 7
+  does the same and Numpad 9 turns it back, anticlockwise, about the same
+  upright. Neither tips the form over. **Hold R** to choose which of the
+  six directions of its grid the form's top faces: a cube shows at its
+  middle, its face now outlined in blue; point the cursor at a face, and
+  let go of R to turn it so (Escape lets go without turning). The face
+  the cursor's ray enters by is chosen, or where it passes beside the cube,
+  the side it passes, so a face turned away from the camera can be had
+  too. Each turn is one step to undo. The keys do nothing while a box of
+  the panel is being typed in. The browser page has R alone: it cannot
+  tell the number pad's 7 and 9 from the top row's. Drag a ring for any
+  other angle.
 - **Neighbouring dots follow** sets how much of a dragged dot's movement the
   dots near it share, from 0 (it moves alone) to 1. The share falls away
   with distance, out to 24 microbricks. A lawn's touches never follow.
@@ -621,14 +633,17 @@ together, about the middle of the box round them. **Delete picked** and
 |---|---|
 | Ctrl, during a drag of a picked brick | keep the picked bricks at their height |
 | X, Y, Z | turn the picked bricks a quarter turn about that axis; with Shift, the other way |
+| R, Numpad 7, Numpad 9; hold R | turn the picked bricks about the upright, or stand them with the first one's top to a face, as for a form |
 | Delete, Ctrl+X | delete the picked bricks; with none picked, the form |
 | Ctrl+D | duplicate the picked bricks beside them; with none picked, the form |
 | Ctrl+C | copy the picked bricks alone; with none picked, the form and any marked `+` |
 
 A turn into another brick on the grid is refused, with a note over the
 view. Each placement, move, resize, turn and deletion is one step to undo.
-The quarter-turn buttons lower in the panel turn the picked bricks, or all
-of the form's bricks if none is picked.
+R and the number pad's 7 and 9 turn the picked bricks, or all of the
+form's bricks if none is picked (see
+[Shaping a form](#shaping-a-form)); held, R stands them with the first
+picked brick's top towards the face chosen.
 
 A Bricks form is saved and copied with its bricks: each brick's asset,
 turn, place in half microbricks, size, colour, and its material where
@@ -1764,7 +1779,7 @@ side or moving a slider builds it again: a taller bookcase gains shelves, a
 wider one gains uprights, and the books are set out again on the shelves
 that changed size. The width and depth sliders change it about its middle
 and the height slider at its top, so it stays on the floor. Its front is on
-the low Y side, and a quarter turn about Z faces it another way.
+the low Y side, and R (a quarter turn about the upright) faces it another way.
 
 | Setting | What it does |
 |---|---|
@@ -2504,6 +2519,9 @@ passes a megabyte.
 | Drag a light blue dot of a picked brick | resize that side |
 | Escape while a brick from the palette is carried | put it back |
 | X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
+| R, Numpad 7 | turn the form, or the picked bricks, a quarter turn clockwise seen from above; one step to undo |
+| Numpad 9 | the same, anticlockwise |
+| Hold R, point at a face of the cube, let go | stand the form, or the picked bricks, with its top towards that face; Escape cancels |
 | Ctrl + scroll | resize a circle, sphere, pyramid, cube, plant, piece of furniture or model from a file |
 | Drop a `.glb`, `.obj` or `.ply` file on the window | build it (see [Meshes from files](#meshes-from-files)) |
 | Right-drag, middle-click | look around, face the cursor |

@@ -767,14 +767,14 @@ impl State {
     /// `back`), about the middle of the box round them. Refused, with a
     /// word why, if they would then overlap a brick on their grid.
     pub fn turn_bricks(&mut self, axis: usize, back: bool) -> Result<(), String> {
-        use brickloft_core::shapes::{compose, quarter, UPRIGHT};
+        self.turn_bricks_by(super::turning::quarters(axis, if back { 3 } else { 1 }))
+    }
+
+    /// [`State::turn_bricks`] by any of the 24 orientations.
+    pub fn turn_bricks_by(&mut self, turn: u8) -> Result<(), String> {
         let picked = self.selection();
         if picked.is_empty() {
             return Err("Pick a brick to turn first.".into());
-        }
-        let mut turn = UPRIGHT;
-        for _ in 0..if back { 3 } else { 1 } {
-            turn = compose(turn, quarter(axis % 3));
         }
         let bricks: Vec<Brick> = picked.iter().map(|&n| self.spec.bricks[n]).collect();
         // the middle of their box, in units, to the unit below if it is half a unit

@@ -446,3 +446,52 @@ fn a_camera_inside_a_solid_block_sees_the_faces_round_it() {
     let [r, g, b] = middle(port);
     assert!(r > 1.5 * g && r > 1.5 * b && r > 20.0, "the middle of the view from inside the red block: {:?}", [r, g, b]);
 }
+
+/// The form's `turned`, as get_workspace gives it (16 is upright).
+fn turned(port: u16) -> String {
+    let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+    forms["forms"][0]["settings"]["turned"].as_str().unwrap_or("16").to_string()
+}
+
+/// Keys pressed or let go of, in order, one a frame, with the mouse moved to `at` first.
+fn keys(port: u16, at: [f64; 2], steps: &[(&str, bool)]) {
+    let steps: Vec<serde_json::Value> = std::iter::once(serde_json::json!({"action": "move", "x": at[0], "y": at[1]})).chain(steps.iter().map(|(key, down)| serde_json::json!({"action": if *down { "key_down" } else { "key_up" }, "key": key, "x": at[0], "y": at[1]}))).collect();
+    call(port, "pointer", serde_json::json!({ "steps": steps }));
+}
+
+/// The rotation keys, Brickadia's (the user, 2026-11-21), through the
+/// window's events as the player's keys go: R tapped turns the cube the
+/// editor starts with a quarter turn clockwise seen from above (16, upright,
+/// to 19); Numpad 9 turns it back, and the top row's 9 does nothing; R held
+/// with the cursor on the middle of the view, looking at the cube's -y
+/// face, stands its top towards -y (15) when let go; held and let go of
+/// after Escape, it turns nothing.
+#[test]
+fn r_taps_and_holds_and_the_number_pad_turn_the_form() {
+    let (_editor, port) = started();
+    let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+    let c: Vec<f64> = forms["forms"][0]["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    // (the camera square to the -y face, the middle of the view on the cube's middle)
+    call(port, "move_camera", serde_json::json!({"path": [{"position": [c[0], c[1] - 150.0, c[2]], "look_at": c}]}));
+    let middle = [640.0, 400.0];
+    assert_eq!(turned(port), "16");
+    keys(port, middle, &[("R", true), ("R", false)]);
+    assert_eq!(turned(port), "19", "R tapped did not turn the cube a quarter turn clockwise");
+    keys(port, middle, &[("9", true), ("9", false)]);
+    assert_eq!(turned(port), "19", "the top row's 9 turned the cube");
+    keys(port, middle, &[("Numpad9", true), ("Numpad9", false)]);
+    assert_eq!(turned(port), "16", "Numpad 9 did not turn it back");
+    keys(port, middle, &[("Numpad7", true), ("Numpad7", false)]);
+    assert_eq!(turned(port), "19", "Numpad 7 did not turn it as R does");
+    keys(port, middle, &[("Numpad9", true), ("Numpad9", false)]);
+    // held: longer than a tap (`state::turning::HOLD_MS`) by the clock, the frames running on between the calls
+    keys(port, middle, &[("R", true)]);
+    std::thread::sleep(Duration::from_millis(600));
+    keys(port, middle, &[("R", true), ("R", true), ("R", false)]);
+    assert_eq!(turned(port), "15", "R held over the cube's -y face did not stand its top towards -y");
+    keys(port, middle, &[("R", true)]);
+    std::thread::sleep(Duration::from_millis(600));
+    keys(port, [900.0, 100.0], &[("R", true), ("Escape", true), ("Escape", false), ("R", false)]);
+    assert_eq!(turned(port), "15", "R held and let go of after Escape turned the cube");
+    call(port, "quit", serde_json::json!({}));
+}

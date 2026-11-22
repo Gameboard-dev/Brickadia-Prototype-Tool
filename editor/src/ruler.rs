@@ -15,7 +15,7 @@ const SHADE: Color32 = Color32::from_rgb(20, 22, 26);
 
 /// Where a point of the scene is on the screen, in egui's points (from the
 /// top left), or `None` if it is behind the camera.
-fn on_screen(camera: &Camera, pixels_per_point: f32, p: Vec3) -> Option<Pos2> {
+pub(crate) fn on_screen(camera: &Camera, pixels_per_point: f32, p: Vec3) -> Option<Pos2> {
     if (p - camera.position()).dot(camera.view_direction()) <= camera.z_near() {
         return None;
     }

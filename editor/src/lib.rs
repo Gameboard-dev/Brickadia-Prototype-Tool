@@ -35,6 +35,7 @@ pub mod panel;
 pub mod places;
 pub mod render;
 pub mod ruler;
+pub mod turn_cube;
 pub mod send;
 pub mod settings;
 pub mod shown;
@@ -322,6 +323,11 @@ pub fn run_form(launch: launch::Launch) {
     // it was last worked out for, the brick and the pointer
     let mut carried_at: Option<(u16, egui::Pos2)> = None;
     let mut dragging: Option<Handle> = None;
+    // R held (see `state::turning`): when it went down, and the face of the
+    // cube the cursor chooses once it has been held long enough to be a hold
+    let mut r_held: Option<(f64, Option<usize>)> = None;
+    // where the cursor last was over the window, for the face R held chooses
+    let mut pointer: Option<PhysicalPoint> = None;
     let mut shown_handles: Vec<(Handle, DVec3)> = Vec::new();
     let mut shown_eye = (Vec3::zero(), Vec3::zero());
     let mut first = true;
@@ -357,12 +363,20 @@ pub fn run_form(launch: launch::Launch) {
         camera.set_viewport(frame.viewport);
         // (a step of the mouse a test asked for over MCP, one a frame, handled as the player's is: see `mcp::Server::next_pointer`)
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(step) = claude.as_mut().and_then(|server| server.next_pointer(frame.viewport.height)) {
+        if let Some((step, numpad)) = claude.as_mut().and_then(|server| server.next_pointer(frame.viewport.height)) {
+            // (a key of the number pad is told apart as the window's are: see `render::Frame::numpad`)
+            if let (true, Event::KeyPress { kind, .. }) = (numpad, &step) {
+                frame.numpad.push(*kind);
+            }
             frame.events.push(step);
         }
         let mut asked = panel::Asked::default();
         gui.update(&mut frame.events, frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, |ui| {
             asked = panel::show(ui, &mut state);
+            // (the cube R held chooses a face of, over the view: see `turn_cube`)
+            if let Some((_, Some(face))) = r_held {
+                turn_cube::draw(ui, &camera, frame.device_pixel_ratio, state.panel_right, &state, face);
+            }
             // Drawn here because only the panel's painter has text. The camera
             // is where the last frame left it, so while the view is turning
             // the rulers trail it by one frame.
@@ -517,6 +531,22 @@ pub fn run_form(launch: launch::Launch) {
                     *handled = true;
                 }
             }
+            if let Event::MouseMotion { position, .. } = event {
+                pointer = Some(*position);
+            }
+            // R let go: a quarter turn if it was tapped, or held, the form
+            // stood with its top to the face chosen (see `state::turning`);
+            // one step to undo either way
+            if let Event::KeyRelease { kind: Key::R, .. } = event {
+                if let Some((since, face)) = r_held.take() {
+                    state.record();
+                    if frame.accumulated_time - since < state::turning::HOLD_MS {
+                        state.turn_upright(true);
+                    } else if let Some(face) = face {
+                        state.stand_towards(face);
+                    }
+                }
+            }
             if let Event::KeyPress { kind, modifiers, handled } = event {
                 if typing || *handled {
                     continue;
@@ -547,6 +577,19 @@ pub fn run_form(launch: launch::Launch) {
                         if let Err(why) = state.turn_bricks(axis, modifiers.shift) {
                             state.toast = Some((why, None));
                         }
+                        true
+                    }
+                    // R, Brickadia's: tapped, a quarter turn clockwise seen from
+                    // above; held, the top stood towards a face of a cube. Acted
+                    // on when let go, above. (The key repeats while held: the
+                    // first press is the one kept.) Escape lets go of a hold
+                    // without turning.
+                    Key::R if !held => {
+                        r_held.get_or_insert((frame.accumulated_time, None));
+                        true
+                    }
+                    Key::Escape if r_held.is_some() => {
+                        r_held = None;
                         true
                     }
                     Key::A if held => {
@@ -598,6 +641,22 @@ pub fn run_form(launch: launch::Launch) {
         // drag of a dot or of a slider is then one step, not one per frame.
         // nor in the middle of a best-fit search, which is one step however
         // many of the form's numbers it ends up changing.
+        // Numpad 7 and 9, Brickadia's: a quarter turn clockwise or
+        // anticlockwise seen from above, each one step to undo
+        if !typing {
+            for key in &frame.numpad {
+                if let Key::Num7 | Key::Num9 = key {
+                    state.record();
+                    state.turn_upright(*key == Key::Num7);
+                }
+            }
+        }
+        // R held long enough to be a hold: the face of the cube the cursor chooses
+        if let (Some((since, face)), Some(at)) = (r_held.as_mut(), pointer) {
+            if frame.accumulated_time - *since >= state::turning::HOLD_MS {
+                *face = state.stand_face(d(camera.position_at_pixel(at)), d(camera.view_direction_at_pixel(at)));
+            }
+        }
         if dragging.is_none() && !gui.context().input(|i| i.pointer.any_down()) && !state.searching() {
             state.record();
         }
@@ -697,9 +756,6 @@ pub fn run_form(launch: launch::Launch) {
         }
         if asked.best {
             state.snap_best(None);
-        }
-        if let Some(axis) = asked.turn {
-            state.turn(axis, false);
         }
         if asked.level {
             state.level();
@@ -1315,7 +1371,7 @@ pub fn run_form(launch: launch::Launch) {
     {
         let (mut renderer, mut body) = (renderer, body);
         window.render_loop(move |input| {
-            let frame = render::Frame { events: input.events, elapsed_time: input.elapsed_time, accumulated_time: input.accumulated_time, viewport: input.viewport, device_pixel_ratio: input.device_pixel_ratio };
+            let frame = render::Frame { events: input.events, elapsed_time: input.elapsed_time, accumulated_time: input.accumulated_time, viewport: input.viewport, device_pixel_ratio: input.device_pixel_ratio, numpad: Vec::new() };
             FrameOutput { exit: body(frame, renderer.as_mut()), ..FrameOutput::default() }
         });
     }

@@ -18,6 +18,7 @@ mod drawing;
 pub use drawing::Drawing;
 pub(crate) use drawing::drawn_colour;
 mod handles;
+pub mod turning;
 mod history;
 mod imported;
 mod joins;

@@ -338,8 +338,6 @@ pub struct Asked {
     pub world: Option<(String, bool)>,
     /// search for the best fit near the current settings
     pub best: bool,
-    /// turn the form a quarter turn about this axis
-    pub turn: Option<usize>,
     /// put the form back on the world's grid
     pub level: bool,
     /// a brick from the palette let go of over the view: which, and where in the panel's points
@@ -992,14 +990,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         if is_curve && s.tube && s.thick < 3.0 {
             ui.label("A round tube this thin is, in bricks, a square bar: there is no room for a rounder cross-section under 3 microbricks.");
         }
-        helped(ui, help("quarter_turn"), |ui| {
-            ui.label("Quarter turn");
-            for (axis, name) in AXES.iter().enumerate() {
-                if ui.button(*name).clicked() {
-                    asked.turn = Some(axis);
-                }
-            }
-        });
+        // (the Quarter turn buttons were replaced by Brickadia's keys, the user, 2026-11-21: see `state::turning`)
+        helped(ui, help("quarter_turn"), |ui| ui.label("Turn: R, Numpad 7 and 9; hold R to stand it"));
         if crate::state::on_own_grid(s) {
             helped(ui, help("grid_at_an_angle"), |ui| {
                 ui.label("Its grid is at an angle.");

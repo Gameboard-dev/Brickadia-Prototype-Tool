@@ -16,22 +16,26 @@ impl State {
     /// Turn the form being edited a quarter turn about x, y or z, or with
     /// `back`, a quarter turn the other way.
     pub fn turn(&mut self, axis: usize, back: bool) {
-        use brickloft_core::shapes::{compose, quarter};
+        self.turn_by(turning::quarters(axis, if back { 3 } else { 1 }));
+    }
+
+    /// Turn the form being edited by `turn`, one of the 24 orientations,
+    /// within its grid: after the turns it has. In a Bricks form, the
+    /// bricks picked, or else all of them.
+    pub fn turn_by(&mut self, turn: u8) {
         // (placed bricks are turned themselves, the picked or else all of them: a turn of the form would make bricks the game has not got)
         if self.is_bricks() {
             let kept = self.selected.clone();
             if self.selection().is_empty() {
                 self.selected = (0..self.spec.bricks.len()).collect();
             }
-            if let Err(why) = self.turn_bricks(axis, back) {
+            if let Err(why) = self.turn_bricks_by(turn) {
                 self.toast = Some((why, None));
             }
             self.selected = kept;
             return;
         }
-        for _ in 0..if back { 3 } else { 1 } {
-            self.spec.turned = compose(self.spec.turned, quarter(axis));
-        }
+        self.spec.turned = brickloft_core::shapes::compose(self.spec.turned, turn);
     }
 
     /// The rings the form's grid is turned by: their middle and how wide

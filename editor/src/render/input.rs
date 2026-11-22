@@ -34,6 +34,8 @@ pub struct Events {
     secondary_finger_id: Option<u64>,
     modifiers: Modifiers,
     mouse_pressed: Option<MouseButton>,
+    /// the number pad's keys pressed since the last frame (see [`Frame::numpad`])
+    numpad: Vec<Key>,
 }
 
 impl Events {
@@ -58,6 +60,7 @@ impl Events {
             secondary_finger_id: None,
             modifiers: Modifiers::default(),
             mouse_pressed: None,
+            numpad: Vec::new(),
         }
     }
 
@@ -85,6 +88,7 @@ impl Events {
             accumulated_time: self.accumulated_time,
             viewport: self.viewport,
             device_pixel_ratio: self.device_pixel_ratio as f32,
+            numpad: self.numpad.drain(..).collect(),
         }
     }
 
@@ -117,6 +121,9 @@ impl Events {
                     use winit::event::VirtualKeyCode;
                     let state = input.state == winit::event::ElementState::Pressed;
                     if let Some(kind) = translate_virtual_key_code(keycode) {
+                        if state && is_numpad(keycode) {
+                            self.numpad.push(kind);
+                        }
                         self.events.push(if state {
                             three_d::Event::KeyPress {
                                 kind,
@@ -374,6 +381,14 @@ fn is_printable_char(chr: char) -> bool {
         || ('\u{100000}'..='\u{10fffd}').contains(&chr);
 
     !is_in_private_use_area && !chr.is_ascii_control()
+}
+
+/// Whether `key` is on the number pad: three-d's keys give its digits as
+/// the top row's, and Numpad 7 and 9 turn the form (`lib.rs`) where 7 and
+/// 9 do not.
+fn is_numpad(key: winit::event::VirtualKeyCode) -> bool {
+    use winit::event::VirtualKeyCode::*;
+    matches!(key, Numpad0 | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6 | Numpad7 | Numpad8 | Numpad9)
 }
 
 fn translate_virtual_key_code(key: winit::event::VirtualKeyCode) -> Option<three_d::Key> {

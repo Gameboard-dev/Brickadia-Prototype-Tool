@@ -17,7 +17,12 @@ pub(super) fn pointer_steps(arguments: &Value) -> Result<Vec<Pointing>, String> 
                 Some("press") => Step::Press,
                 Some("move") => Step::Move,
                 Some("release") => Step::Release,
-                _ => return Err("each step's action is press, move or release".to_string()),
+                Some(action @ ("key_down" | "key_up")) => {
+                    let named = step.get("key").and_then(Value::as_str);
+                    let (_, key, numpad) = KEYS.iter().find(|(name, ..)| Some(*name) == named).ok_or(format!("a key step's key is one of {}", KEYS.map(|(name, ..)| name).join(", ")))?;
+                    Step::Key { key: *key, down: action == "key_down", numpad: *numpad }
+                }
+                _ => return Err("each step's action is press, move, release, key_down or key_up".to_string()),
             };
             let pixel = |name: &str| step.get(name).and_then(Value::as_f64).filter(|v| (0.0..=WIDEST as f64).contains(v)).map(|v| v as f32).ok_or(format!("each step's {name} is a pixel of the window, from 0 to {WIDEST}"));
             let flag = |name: &str| match step.get(name) {
