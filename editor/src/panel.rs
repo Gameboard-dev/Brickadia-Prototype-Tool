@@ -1164,7 +1164,11 @@ pub(crate) fn lock_choice(ui: &mut Ui, state: &mut State, label: &str) {
 /// The workspace's forms: which is being edited, and adding and removing them.
 fn workspace(ui: &mut Ui, state: &mut State) {
     told(ui.label("Workspace"), help("workspace"));
-    let tilted = |spec: &brickloft_core::spec::Spec| if crate::state::on_own_grid(spec) { ", at an angle" } else { "" };
+    // (and the group of a pasted prefab's parts, which move together: see `state::group`)
+    let tilted = |spec: &brickloft_core::spec::Spec| {
+        let grid = if spec.grid == crate::state::APART { ", level, apart" } else if crate::state::on_own_grid(spec) { ", at an angle" } else { "" };
+        if spec.group == 0 { grid.to_string() } else { format!("{grid}, group {}", spec.group) }
+    };
     ui.label(format!("> {} (editing) on grid {}{}", state.form.name(), state.spec.on_grid + 1, tilted(&state.spec)));
     let mut switch = None;
     for (k, item) in state.others.iter().enumerate() {

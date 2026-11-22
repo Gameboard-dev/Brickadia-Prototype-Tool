@@ -113,6 +113,12 @@ fn written(spec: &Spec, named: bool) -> String {
     line("grid", spec.grid.map(number).join(","));
     line("grid_at", spec.grid_at.map(number).join(","));
     line("on_grid", spec.on_grid.to_string());
+    // (only when in one: a form in none is written as it was before groups,
+    // and a plant's mark, a hash of its text, stays what it was: see the
+    // editor's `landscape::mark_of`)
+    if spec.group != 0 {
+        line("group", spec.group.to_string());
+    }
     // each pull as where it takes hold, then how far it moves
     line("pulls", list(spec.pulls.iter().map(|(at, by)| format!("{} > {}", vec3(at), vec3(by))).collect()));
     line("pull_reach", number(spec.pull_reach));
@@ -245,11 +251,15 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
                 spec.grid_at = at.map(|v| if v.is_finite() { v.clamp(-10_000.0, 10_000.0) } else { 0.0 });
             }
             "on_grid" => spec.on_grid = whole("on_grid", value)?.clamp(0, 10_000) as u32,
+            "group" => spec.group = whole("group", value)?.clamp(0, 10_000) as u32,
             "grid" => {
                 let q = <[f64; 4]>::try_from(numbers("grid", value)?).map_err(|_| exactly("grid", &["x", "y", "z", "w"], false))?;
-                // a quaternion of length one, whatever was written
+                // A quaternion of length one, whatever was written. One within a
+                // millionth of one is kept as it is: a grid's turn read from a
+                // game's file is in single precision, a hair off one, and is to be
+                // written back to the game as it was read (`brz::foreign`).
                 let length = q.iter().map(|v| v * v).sum::<f64>().sqrt();
-                spec.grid = if length.is_finite() && length > 1e-9 { q.map(|v| v / length) } else { [0.0, 0.0, 0.0, 1.0] };
+                spec.grid = if (length - 1.0).abs() < 1e-6 { q } else if length.is_finite() && length > 1e-9 { q.map(|v| v / length) } else { [0.0, 0.0, 0.0, 1.0] };
             }
             "mirror" => spec.mirror = <[bool; 3]>::try_from(flags("mirror", value)?).map_err(|_| exactly("mirror", &["x", "y", "z"], false))?,
             "flip" => spec.flip = <[bool; 3]>::try_from(flags("flip", value)?).map_err(|_| exactly("flip", &["x", "y", "z"], false))?,
@@ -394,6 +404,7 @@ mosaic = {values}
                 grid: [0.0, 0.6, 0.0, 0.8],
                 grid_at: [3.0, -1.5, 20.0],
                 on_grid: 2,
+                group: 3,
                 pulls: Vec::new(),
                 pull_reach: 6.5,
                 thick: 3.5,
@@ -566,6 +577,7 @@ turned = 7
 grid = 0,0.6,0,0.8
 grid_at = 3,-1.5,20
 on_grid = 2
+group = 3
 pulls =\x20
 pull_reach = 6.5
 blend = 2.5
@@ -604,6 +616,7 @@ stones = 6.5,1.5,0.25,99
             grid: [0.0, 0.6, 0.0, 0.8],
             grid_at: [3.0, -1.5, 20.0],
             on_grid: 2,
+            group: 3,
             pulls: Vec::new(),
             pull_reach: 6.5,
             max_ext: crate::bricks::MOST,

@@ -293,6 +293,7 @@ The settings Claude can give:
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
+| `group` | The group the form is in, `0` for none: the forms of a prefab of several grids pasted from the game, which a drag in the editor moves together (a move through MCP moves only the form named) |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
 

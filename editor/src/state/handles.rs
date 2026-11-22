@@ -479,9 +479,11 @@ impl State {
     /// Add a copy of the form being edited to its grid: the same form,
     /// coloured the same, set down beside it. (A form added from the saved
     /// ones starts in the plain colour: a saved form has none of its own.)
+    /// A copy is in no group: it is set down apart from the prefab it was
+    /// copied from, and is not one of its parts.
     pub fn add_copy(&mut self) {
         let paint = self.paint.clone();
-        self.add_form(self.full_spec());
+        self.add_form(Spec { group: 0, ..self.full_spec() });
         self.paint = paint;
     }
 
@@ -541,8 +543,18 @@ impl State {
     }
 
     /// Move `handle` to where the ray from the eye through the cursor meets
-    /// its drag plane.
+    /// its drag plane. A form of a group moved whole takes the rest of its
+    /// group with it (see `state::group`).
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+        let stood = self.stood(handle);
+        self.drag_handle(handle, origin, dir, view);
+        if let Some(stood) = stood {
+            self.carry(stood, matches!(handle, Handle::Slide(_)));
+        }
+    }
+
+    /// [`State::drag`], of the form being edited alone.
+    fn drag_handle(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
         // (a size dot taken hold of with Shift scales the whole form: see `scale`)
         if self.uniform.is_some() {
             return self.drag_uniform(origin, dir);

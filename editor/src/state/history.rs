@@ -6,29 +6,65 @@ impl State {
     /// Add copies of forms to the workspace, standing as they stood with
     /// each other when they were copied, and as a group clear of what is
     /// already there.
-    pub fn paste(&mut self, forms: Vec<Placed>) {
-        let Some(first) = forms.first().map(|f| f.2) else { return };
-        let mut origin = None;
+    ///
+    /// The forms of a group (`Spec::group`: a prefab of several grids) keep
+    /// their places with each other exactly: each is moved in the world by
+    /// as far as the first was set down, a level one by its place and one
+    /// on a grid of its own by its grid's (see `state::group`). A group is
+    /// numbered after the groups already here, as its grids are.
+    pub fn paste(&mut self, mut forms: Vec<Placed>) {
+        let grouped = forms.iter().any(|f| f.0.group != 0);
+        // (a level form of a group first where there is one: it is set down in whole units of the world, which its group follows exactly)
+        if grouped {
+            forms.sort_by_key(|f| on_own_grid(&f.0));
+        }
+        if forms.is_empty() {
+            return;
+        }
+        // How far the first was moved as it was set down, in units.
+        let mut by: Option<[i32; 3]> = None;
         // The grid of the first form pasted becomes the grid being worked
         // on, so that a pasted form joins the forms beside it. (Pasting
         // onto a grid of its own made every paste a separate grid, to be
         // moved and turned apart from what it was pasted next to.) Any
         // further grids in what is pasted stay grids of their own, numbered
-        // after the ones already here.
+        // after the ones already here. A group's level form joins a level
+        // grid only: put on a turned one it would be turned, and no longer
+        // stand as it stood with the rest of its group.
         let (joined, here) = (forms[0].0.on_grid, (self.spec.on_grid, self.spec.grid, self.spec.grid_at));
-        let after = self.next_grid();
+        let joins = forms[0].0.group == 0 || (!on_own_grid(&forms[0].0) && !on_own_grid(&self.spec));
+        let (after, groups) = (self.next_grid(), self.next_group() - 1);
         for (mut spec, paint, place) in forms {
-            if spec.on_grid == joined {
+            if joins && spec.on_grid == joined {
                 (spec.on_grid, spec.grid, spec.grid_at) = here;
             } else {
                 spec.on_grid += after;
             }
-            // the first is set down beside what is there; the rest keep
-            // their distance from it
-            let at = origin.map(|o: [i32; 3]| [0, 1, 2].map(|k| o[k] + place[k] - first[k]));
-            self.add_form_at(spec, at);
+            if spec.group != 0 {
+                spec.group += groups;
+            }
+            // (a form of a group on a grid of its own moves with its grid, by as far in the world, and stays where it is on it)
+            let with_grid = spec.group != 0 && on_own_grid(&spec);
+            match by {
+                // the first is set down beside what is there; the rest keep
+                // their distance from it
+                None => {
+                    let (grid, at) = (spec.grid, spec.grid_at);
+                    self.add_form_at(spec, None);
+                    let moved = [0, 1, 2].map(|k| self.place[k] - place[k]);
+                    if with_grid {
+                        self.place = place;
+                        self.set_grid(grid, [0, 1, 2].map(|k| at[k] + moved[k] as f64 / 2.0));
+                    }
+                    by = Some(moved);
+                }
+                Some(by) if with_grid => {
+                    spec.grid_at = [0, 1, 2].map(|k| spec.grid_at[k] + by[k] as f64 / 2.0);
+                    self.add_form_at(spec, Some(place));
+                }
+                Some(by) => self.add_form_at(spec, Some([0, 1, 2].map(|k| place[k] + by[k]))),
+            }
             self.paint = paint;
-            origin.get_or_insert(self.place);
             self.refresh(|| 0.0);
         }
     }
