@@ -152,6 +152,12 @@ pub struct Spec {
     /// Which grid the form is on. Forms with the same number share a grid:
     /// they are turned and moved together, and kept clear of each other.
     pub on_grid: u32,
+    /// Which group the form is in; 0 for none. The forms of a group are
+    /// the parts of one prefab pasted from several grids (a part a grid):
+    /// moved, each with its grid, by the same distance, so that they stand
+    /// as they stood with each other (see the editor's `state::group`).
+    /// Nothing in this library reads it.
+    pub group: u32,
     /// The touches of a brush on a lawn's ground (the `Landscape` form):
     /// where each touched, and its range, what it does
     /// and its amount (see `grass_touches`). `pull_reach` is the range of
@@ -265,6 +271,7 @@ impl Default for Spec {
             grid: [0.0, 0.0, 0.0, 1.0],
             grid_at: [0.0; 3],
             on_grid: 0,
+            group: 0,
             pulls: Vec::new(),
             pull_reach: 8.0,
             stones: None,

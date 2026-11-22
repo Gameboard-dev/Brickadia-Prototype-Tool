@@ -147,8 +147,8 @@ pub fn text_on_clipboard(_: &str) -> Result<(), String> {
 /// paste into a message or a folder then takes the file whole, which for a
 /// GIF keeps its animation (a picture on the clipboard is one frame).
 /// Emptied first, as for a picture, so that a paste is never of something
-/// copied earlier. (`brz` puts its prefab on the clipboard the same way,
-/// with its own copy of this, which may come here.)
+/// copied earlier. The one way a file goes on the clipboard: a saved GIF,
+/// and the prefab Copy to Clipboard writes (`brz::copy`).
 /// https://learn.microsoft.com/en-us/windows/win32/shell/clipboard#cf_hdrop
 #[cfg(windows)]
 pub fn file_on_clipboard(path: &std::path::Path) -> Result<(), String> {

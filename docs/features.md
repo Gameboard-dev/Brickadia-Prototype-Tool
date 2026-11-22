@@ -694,8 +694,8 @@ Ctrl+V of a copied Bricks form gives it back as it was.
 ### Prefabs from the game
 
 A prefab copied in the game, or any `.brz` file not made by this editor,
-is pasted with Ctrl+V or dropped on the window as one Bricks form on the
-world's grid, set down beside what is there:
+is pasted with Ctrl+V or dropped on the window as Bricks forms, a form to
+each grid it has bricks on, set down beside what is there:
 
 - Every brick the editor can draw comes in as it is, in its colour. Glass
   comes in as a colour with alpha (its intensity read as that alpha), and
@@ -717,9 +717,31 @@ world's grid, set down beside what is there:
   in `%LOCALAPPDATA%\brickloft` on Windows or `~/.config/brickloft` on
   macOS and Linux: one name to a line, sorted. If the file cannot be read
   or written, the paste still happens and the message says so.
-- Lights and other components on a brick are not kept, and bricks on grids
-  of their own (a vehicle, a frozen grid) are not read; the message counts
-  both.
+- **Several grids.** A prefab may hold bricks on the world's grid and on
+  grids of their own: a frozen grid set down beside a build, a vehicle's
+  grid, the parts of a build at an angle. Each grid comes in as a Bricks
+  form on a grid at the same turn and place, and all of them are one
+  **group**, shown in the workspace list as `group N`. The group is set
+  down as a whole, and dragging any of its forms by its bricks or by an
+  arrow moves the rest by as far, so the parts stay exactly where they were
+  relative to each other. It moves by whole half microbricks of the
+  world: a form on a grid at an angle dragged within its grid takes its
+  grid with it to the nearest such step instead. The rings turn the grid
+  of the form being edited alone. A paste is one step to undo, and a move
+  of the group another. Each paste is a group of its own; a form copied
+  with Duplicate is in none. Grids that stand at the same place and turn,
+  as the pieces of a very dense build cut onto extra grids do (see
+  [Copy and paste](#copy-and-paste)), come in as one form, unless a brick
+  of one overlaps a brick of another, which keeps them apart as the game
+  had them. A level grid standing apart from the world's stays a grid of
+  its own (shown as `level, apart`): its bricks put on the world's grid
+  could overlap the world's own. Copied back, each grid is written at its
+  turn exactly and its place as the file keeps one (single precision), its
+  bricks as they were. A grid that moved in the game (not frozen) is
+  copied back frozen, as every grid the editor writes is.
+- Lights and other components on a brick are not kept, and the bricks
+  inside a microchip (the chip's logic, on a grid of its own that stands
+  nowhere in the build) are not read; the message counts both.
 
 ## Patterns
 

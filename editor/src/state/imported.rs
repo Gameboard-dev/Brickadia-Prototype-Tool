@@ -86,7 +86,7 @@ impl State {
                             Err(why) => said.push_str(&format!(" Their names could not be kept: {why}.")),
                         }
                     }
-                    if pasted.left_out.is_empty() && pasted.components == 0 && pasted.other_grids == 0 {
+                    if !pasted.short() {
                         self.toast = Some((said, None));
                     } else {
                         self.alert = Some(("Pasted, with bricks left out", said));

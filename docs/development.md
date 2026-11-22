@@ -154,7 +154,13 @@ What the tests hold the code to:
 - **Prefabs and worlds:** written and read back with the `brdb` crate,
   every brick the same and in the same place; no chunk of any grid over
   the most the game reads (`brz::MOST_IN_A_CHUNK`), tried at a small
-  limit and at the game's own with over a million bricks in one chunk.
+  limit and at the game's own with over a million bricks in one chunk. A
+  prefab of several grids, made in memory as the game makes one, is pasted
+  and copied back with every brick of every grid the same
+  (`brz::bricks_by_grid` reads each grid's bricks by where the grid
+  stands), and a build the editor cut onto extra grids pastes back as its
+  forms; through the workspace, a pasted group is set down, dragged and
+  undone as one (`state/tests/group.rs`).
 
 A fix for a bug comes with a test that fails when the bug is put back.
 
@@ -330,7 +336,7 @@ editor/src/
   panel.rs        the settings panel and its shared helpers; panel/ a file per form's controls
   help.json       the explanation shown for each control not in a settings table, by name
   camera.rs       the flown camera
-  brz.rs          the prefab file, and the clipboard; a chunk of more bricks than the game reads (MOST_IN_A_CHUNK, 1,000,000) has the rest put on grids of their own
+  brz.rs          the prefab file, and the clipboard; a chunk of more bricks than the game reads (MOST_IN_A_CHUNK, 1,000,000) has the rest put on grids of their own; brz/pasted.rs a prefab made elsewhere read, every grid of it, as Bricks forms in one group
   world.rs        Save as World: the prefab's bricks as a world (.brdb) in the game's worlds folder
   mesh.rs         a triangle mesh for each brick shape
   material.rs     the bricks' shader, with edge lines
