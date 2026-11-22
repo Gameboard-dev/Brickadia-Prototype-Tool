@@ -73,10 +73,14 @@ fn the_plant_categories_and_their_kinds_are_listed_by_name() {
     let with_kinds: Vec<&str> = Category::ALL.into_iter().filter(|c| c.kinds().next().is_some()).map(Category::title).collect();
     let listed: Vec<&str> = in_order(&with_kinds, 0).into_iter().map(|n| with_kinds[n]).collect();
     // (Fungi is listed since phase 8 brought it kinds: it was left out while it had none)
-    assert_eq!(listed, ["Bush", "Cacti & succulents", "Flower", "Fungi", "Potted", "Tree"]);
+    assert_eq!(listed, ["Bush", "Cacti & succulents", "Climbers", "Flower", "Fungi", "Potted", "Tree"]);
     let potted: Vec<&str> = Category::Potted.kinds().map(plant_title).collect();
     let listed: Vec<&str> = in_order(&potted, 0).into_iter().map(|n| potted[n]).collect();
-    assert_eq!(listed, ["Climbing vine", "Hanging basket", "Potted plant", "Trellis", "Window box"]);
+    assert_eq!(listed, ["Hanging basket", "Potted plant", "Trellis", "Window box"]);
+    // (the climbing vine and the liana in a category of their own: the user, 2026-11-22, "I also don't think 'Climbing Vine' belongs in potted")
+    let climbers: Vec<&str> = Category::Climbers.kinds().map(plant_title).collect();
+    let listed: Vec<&str> = in_order(&climbers, 0).into_iter().map(|n| climbers[n]).collect();
+    assert_eq!(listed, ["Climbing vine", "Liana"]);
     let fungi: Vec<&str> = Category::Fungi.kinds().map(plant_title).collect();
     let listed: Vec<&str> = in_order(&fungi, 0).into_iter().map(|n| fungi[n]).collect();
     assert_eq!(listed, ["Bracket fungus", "Chanterelle", "Fly agaric", "Porcini"]);
