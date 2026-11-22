@@ -817,3 +817,93 @@ fn clear_plants_takes_away_randomizes_plants_and_keeps_ones_added_by_hand() {
     // nothing to clear on a bare lawn
     assert_eq!(a_lawn().randomized_plants(), 0);
 }
+
+
+/// The places, from the lawn's, of the plants Randomize set on the lawn
+/// being edited (by the mark alone) whose foot is not in the soil a cell
+/// under the top of a covered, dry cell of its ground as its settings lay
+/// it now: plants hanging in the air or sunk in the ground. But `mine`.
+fn off_the_ground(state: &State, mine: &[[i32; 3]]) -> Vec<[i32; 3]> {
+    let ground = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &state.full_spec())).unwrap();
+    let ours = state.others.iter().filter(|o| o.spec.weights.first() == Some(&MADE) && o.spec.tree.kind != brickloft_core::tree::Kind::Bracket && !mine.contains(&o.place));
+    ours.map(|o| [0, 1, 2].map(|k| o.place[k] - state.place[k])).filter(|at| !ground.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && p.water.is_none() && at[2] == 2 * (p.top - 1))).collect()
+}
+
+/// The user, 2026-11-22: "'Clear Plants' doesn't work if I Randomize ->
+/// Switch to 'Floating Island' -> Clear Plants. Some plants are left
+/// over. Switching to floating island also leaves some plants hovering in
+/// thin air around the land." Turned on, as the panel's tick turns it on
+/// and the frame lets it go, the island is planted again on its own
+/// ground, in the same step to undo; a plant changed by hand that stood
+/// on the slope the island took away stays where it was, out of the
+/// lawn's bricks, and Clear plants still takes it, with every other
+/// plant Randomize set, and leaves the one added by hand. The same
+/// turned off again, and from an island Randomized.
+#[test]
+fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_all() {
+    for island in [true, false] {
+        let mut state = a_lawn();
+        state.spec.grass.island = !island;
+        state.refresh(|| 0.0);
+        state.record();
+        state.randomize_lawn(3, 60).unwrap();
+        state.build_owed_now();
+        state.record();
+        // (the panel notes the settings once a frame: see `settle_ground`)
+        state.settle_ground(true);
+        assert!(off_the_ground(&state, &[]).is_empty());
+        // a plant Randomize set that the change will leave off the ground, changed by hand; and an oak added by hand
+        let turned = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &Spec { grass: brickloft_core::grass::Grass { island, ..state.spec.grass }, ..state.full_spec() })).unwrap();
+        let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)) }).expect("no plant stands where the change moves the ground");
+        state.others[k].spec.radius += 2.0;
+        let changed = state.others[k].place;
+        let (spec, paint) = State::plant_form(brickloft_core::tree::Kind::Oak, 40.0, 12.0, 9, 0);
+        let by_hand = state.others[(k + 1) % state.others.len()].place;
+        state.others.push(Item { spec, paint, place: by_hand, built: Default::default(), bounds: None, picked: false, owed: true });
+        state.record();
+        let (before, made) = (state.forms(), state.randomized_plants());
+        // turned, and a frame with the mouse held changes nothing: the change is followed once it is let go of
+        state.spec.grass.island = island;
+        state.settle_ground(false);
+        assert!(state.forms()[1..] == before[1..]);
+        state.settle_ground(true);
+        state.refresh(|| 0.0);
+        // (a) every plant Randomize set and nobody changed stands on the ground, the one changed by hand where it was
+        assert!(state.owed() > 0 && off_the_ground(&state, &[changed]).is_empty(), "island {island}: plants off the ground at {:?}", off_the_ground(&state, &[changed]));
+        assert!(state.others.iter().any(|o| o.place == changed && o.spec.weights.first() == Some(&MADE)) && state.others.iter().any(|o| o.place == by_hand && o.spec.weights.is_empty()));
+        // (and the ground was not composed again)
+        assert_eq!(state.spec.pulls, before[0].0.pulls);
+        // one step to undo, the change and the planting
+        state.record();
+        assert!(state.undo() && state.forms() == before && state.spec.grass.island != island);
+        assert!(state.redo() && state.spec.grass.island == island);
+        state.refresh(|| 0.0);
+        // (b) Clear plants takes every plant Randomize set, the changed one off the lawn's bricks among them, and leaves the oak
+        if island {
+            let (lo, hi) = state.bounds.unwrap();
+            let at = [0, 1].map(|k| changed[k] - state.place[k]);
+            assert!((0..2).any(|k| at[k] < 2 * lo[k] || at[k] > 2 * hi[k]), "the changed plant stands within the island's bricks, and says nothing of them");
+        }
+        let left = state.randomized_plants();
+        assert!(left > 0 && made > 0);
+        assert_eq!(state.clear_plants(), left);
+        assert!(state.others.len() == 1 && state.others[0].place == by_hand && state.others[0].spec.weights.is_empty() && state.randomized_plants() == 0, "island {island}: {} forms left", state.others.len());
+    }
+}
+
+/// A setting that moves no ground a plant stands on plants nothing again:
+/// an island's Protrusion only hangs its underside lower, and the plants
+/// being built go on.
+#[test]
+fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
+    let mut state = a_lawn();
+    state.spec.grass.island = true;
+    state.refresh(|| 0.0);
+    state.randomize_lawn(3, 60).unwrap();
+    state.build_owed_now();
+    state.settle_ground(true);
+    let before = state.forms();
+    state.spec.grass.protrude += 40;
+    state.settle_ground(true);
+    assert!(state.forms()[1..] == before[1..] && state.owed() == 0);
+}
