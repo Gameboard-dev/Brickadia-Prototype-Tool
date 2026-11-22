@@ -260,10 +260,11 @@ fn a_small_brick_pressed_in_its_middle_is_dragged_and_not_resized() {
     }
 }
 
-/// The middle of a picture of the editor's view: the mean colour of the
-/// 8 by 8 pixels there, once every job behind the window has finished and
-/// the view has had a moment to be drawn.
-fn middle(port: u16) -> [f64; 3] {
+/// A picture of the editor's window, with the panel or the view alone, once
+/// every job behind the window has finished and the view has had a moment
+/// to be drawn: its pixels row by row from the top left, its width and its
+/// height.
+fn picture(port: u16, panel: bool) -> (Vec<[u8; 3]>, usize, usize) {
     let asked = Instant::now();
     loop {
         let jobs: serde_json::Value = serde_json::from_str(&call(port, "get_jobs", serde_json::json!({}))).unwrap();
@@ -274,22 +275,79 @@ fn middle(port: u16) -> [f64; 3] {
         std::thread::sleep(Duration::from_millis(200));
     }
     std::thread::sleep(Duration::from_millis(1500));
-    let shot = post(port, r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"take_screenshot","arguments":{"max_width":4096}}}"#);
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "take_screenshot", "arguments": {"max_width": 4096, "panel": panel}}});
+    let shot = post(port, &body.to_string());
     let png = unbase64(shot["result"]["content"][0]["data"].as_str().expect("no picture came"));
     let mut reader = png::Decoder::new(&png[..]).read_info().unwrap();
     let mut pixels = vec![0; reader.output_buffer_size()];
     let frame = reader.next_frame(&mut pixels).unwrap();
     let step = frame.line_size / frame.width as usize;
     let (w, h) = (frame.width as usize, frame.height as usize);
+    let rgb = (0..h).flat_map(|y| (0..w).map(move |x| y * frame.line_size + x * step)).map(|at| [pixels[at], pixels[at + 1], pixels[at + 2]]).collect();
+    (rgb, w, h)
+}
+
+/// The middle of a picture of the editor's window: the mean colour of the
+/// 8 by 8 pixels there (see `picture`).
+fn middle(port: u16) -> [f64; 3] {
+    let (pixels, w, h) = picture(port, true);
     let mut sum = [0.0; 3];
     for y in h / 2 - 4..h / 2 + 4 {
         for x in w / 2 - 4..w / 2 + 4 {
             for k in 0..3 {
-                sum[k] += pixels[y * frame.line_size + x * step + k] as f64 / 64.0;
+                sum[k] += pixels[y * w + x][k] as f64 / 64.0;
             }
         }
     }
     sum
+}
+
+/// Two hundred forms, the most a workspace holds, each of one brick of its
+/// own colour and set apart from the others, are drawn where they stand:
+/// as the same bricks are drawn in one form, pixel for pixel. OpenGL reads
+/// each form's place from a table of forms, 128 forms to a row (see
+/// `bricks::Bricks::prepare`), and three-d's texture fill turns the rows
+/// over; laid from the first row, the forms of one row were drawn where
+/// those of another stand, and those with none there nowhere (gldraw45,
+/// 2026-11-22: 27% of the pixels of a planted landscape, and no test with
+/// more than 128 forms). The one form, standing at the origin unturned
+/// and not being edited, was left out of that table until the camera
+/// moved, and cast no shadow (glfollow47): 2.4% of the pixels.
+#[test]
+fn two_hundred_forms_are_drawn_where_they_stand() {
+    // (mcp::MAX_FORMS: the last of them empty and the one edited, so that every brick is in a form not edited, dimmed alike in both)
+    const FORMS: usize = 200;
+    const ACROSS: usize = 20;
+    let colour = |n: usize| format!("#{:02x}{:02x}{:02x}", 40 + n * 37 % 200, 40 + n * 71 % 200, 40 + n * 113 % 200);
+    let at = |n: usize| [10.0 * (n % ACROSS) as f64, 10.0 * (n / ACROSS) as f64, 0.0];
+    let view = |apart: bool| {
+        let (_editor, port) = started();
+        call(port, "update_form", serde_json::json!({"index": 0, "settings": {"form": "bricks"}}));
+        let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+        let place: Vec<f64> = forms["forms"][0]["place"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let brick = |n: usize, low: [f64; 3]| call(port, "place_brick", serde_json::json!({"index": 0, "asset": "PB_DefaultMicroBrick", "at": low, "size": [4, 4, 2], "colour": colour(n)}));
+        for n in 0..FORMS - 1 {
+            if apart && n > 0 {
+                call(port, "add_form", serde_json::json!({"settings": {"form": "bricks"}, "place": at(n)}));
+                brick(n, [0.0; 3]);
+            } else {
+                brick(n, [0, 1, 2].map(|k| at(n)[k] - place[k]));
+            }
+        }
+        call(port, "add_form", serde_json::json!({"settings": {"form": "bricks"}, "place": [0, 0, 0]}));
+        let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+        assert_eq!(forms["forms"].as_array().map(|f| f.len()), Some(if apart { FORMS } else { 2 }));
+        call(port, "set_view", serde_json::json!({"rulers": false, "rings": false, "arrows": false, "dots": false}));
+        // (from in front and above, every brick in view)
+        let middle = [at(FORMS - 2)[0] / 2.0 + 2.0, at(FORMS - 2)[1] / 2.0 + 2.0, 1.0];
+        call(port, "move_camera", serde_json::json!({"path": [{"position": [middle[0] + 3.0, middle[1] - 40.0, 220.0], "look_at": middle}]}));
+        picture(port, false)
+    };
+    let (apart, together) = (view(true), view(false));
+    assert_eq!((apart.1, apart.2), (together.1, together.2));
+    let differ = apart.0.iter().zip(&together.0).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 24)).count();
+    // (both renderers draw the two alike to the pixel: none differ)
+    assert!(differ * 1000 < apart.0.len(), "{differ} of {} pixels differ between {FORMS} forms and one form of the same bricks", apart.0.len());
 }
 
 /// Three panes of glass of different colours stacked over the floor, the

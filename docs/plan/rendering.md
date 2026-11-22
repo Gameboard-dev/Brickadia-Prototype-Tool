@@ -197,6 +197,25 @@ joined where it holds no more than 16,384 corners), a call a run, made
 with glow inside three-d's `Program::draw_with`. A click's pick reads the
 form from the hit's instance, which `brick.vert` makes the brick's form.
 
+The table holds 128 forms a row. three-d's texture fill turns the rows
+over, as for a picture, so the table is written from its last row; written
+from its first, the forms past the first 128 were drawn where others
+stand. A form new to the table is written into it even when it stands at
+the origin unturned: compared only with the filler, a form there that was
+not being edited was drawn nowhere until the camera moved, and cast no
+shadow (glfollow47). The hidden test
+`two_hundred_forms_are_drawn_where_they_stand` holds both: 200 forms, each
+of one brick, are drawn pixel for pixel as one form of the same bricks, on
+either renderer.
+
+The sun's shadow map is made once and drawn again at each cast
+(`render/sun.rs`, three-d's directional light otherwise word for word).
+three-d's own made a new map at each cast and let the last go while the
+card might still draw with it, and the driver then made the frame's next
+framebuffer wait for the card: a median 16 ms after each of the 250 casts
+while a planted landscape's plants arrive, now 1 to 2 (glfollow47,
+docs/performance.md).
+
 Why not the other ways: WebGL 2 has instancing but no multi-draw or first
 instance, so a run is drawn from attributes pointed at its start, which
 works in both; `glMultiDrawElementsIndirect` (step 4) is not needed with a

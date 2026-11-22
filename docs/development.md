@@ -120,7 +120,11 @@ What differs in a hidden editor:
 
 [editor/tests/hidden.rs](../editor/tests/hidden.rs) runs the program this
 way on every `cargo test`: it reads the port, asks for a screenshot,
-checks its size and that it is not blank, and quits it.
+checks its size and that it is not blank, and quits it. Its other tests
+drive the editor as the player or an agent does, and compare pictures by
+their pixels: bricks dragged from the bar, glass, a camera inside a block,
+and 200 forms drawn where they stand (more than a row of OpenGL's table
+of forms).
 
 ## Test it
 

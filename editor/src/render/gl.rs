@@ -143,7 +143,7 @@ pub struct Gl {
     /// the size the last scene was drawn at
     viewport: Viewport,
     ambient: AmbientLight,
-    sun: DirectionalLight,
+    sun: super::sun::Sun,
     fill: DirectionalLight,
     /// the solid bricks of the form being edited (set 0)
     own: Gm<bricks::Bricks, material::BrickMaterial>,
@@ -198,7 +198,7 @@ impl Gl {
         // faces turned away from the sun still differ from one another, and a
         // little ambient light so that nothing is black.
         let ambient = AmbientLight::new(&context, 0.32, Srgba::WHITE);
-        let sun = DirectionalLight::new(&context, 2.6, Srgba::new_opaque(255, 247, 235), vec3(-0.45, 0.6, -1.0));
+        let sun = super::sun::Sun::new(&context, 2.6, Srgba::new_opaque(255, 247, 235), vec3(-0.45, 0.6, -1.0));
         let fill = DirectionalLight::new(&context, 0.55, Srgba::new_opaque(200, 215, 255), vec3(0.7, -0.5, -0.35));
         // The bricks seen through (`state::seen_through`), a layer of
         // instanced meshes each (see `Layer`), drawn after everything solid:
@@ -358,7 +358,7 @@ impl Renderer for Gl {
         self.own.geometry.prepare();
         self.rest.geometry.prepare();
         let casters: Vec<&dyn Geometry> = [&self.rest, &self.own].into_iter().filter(|set| set.geometry.count() > 0).map(|set| &set.geometry as &dyn Geometry).collect();
-        self.sun.generate_shadow_map(2048, casters).map_err(|e| e.to_string())
+        self.sun.cast(2048, &casters).map_err(|e| e.to_string())
     }
 
     fn pick(&mut self, camera: &Camera, pixel: PhysicalPoint, among: Among) -> Option<Hit> {

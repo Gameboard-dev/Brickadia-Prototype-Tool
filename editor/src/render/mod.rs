@@ -21,6 +21,7 @@
 pub mod vulkan;
 
 pub mod gl;
+pub mod sun;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod input;
 pub mod panel;

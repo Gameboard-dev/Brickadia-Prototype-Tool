@@ -601,8 +601,12 @@ impl Bricks {
 
     /// Where the form of set `set` stands, and how its grid is turned: every brick of it is moved by this.
     pub fn set_transformation(&mut self, set: usize, transformation: Mat4) {
+        // (a set new to the table is written into it even if it stands where the table's filler says, at the origin unturned: compared
+        // only, a form at the origin that was not being edited was left out of the table, its bricks drawn nowhere until the camera
+        // moved and casting no shadow until the next cast)
         if self.places.len() <= set {
             self.places.resize(set + 1, Mat4::identity());
+            (self.forms_stale, self.moved) = (true, true);
         }
         if self.places[set] != transformation {
             self.places[set] = transformation;
