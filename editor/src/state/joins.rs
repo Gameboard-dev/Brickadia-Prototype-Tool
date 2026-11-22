@@ -1,6 +1,8 @@
 //! Forms that touch: joined, blended, cut out, or pushed clear of each other.
 
 use super::*;
+// (only the join on a thread of its own colours its shares there, which a browser has not)
+#[cfg(not(target_arch = "wasm32"))]
 use super::drawing::Colouring;
 
 /// A form's bricks where they stand: its place in units, the box that

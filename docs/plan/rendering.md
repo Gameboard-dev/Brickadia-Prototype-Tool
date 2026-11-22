@@ -168,6 +168,58 @@ after each step:
 The window's multisampling (4 samples) need not be weighed: the card's
 time hardly changes with the pixels it fills.
 
+### OpenGL's draw calls (gldraw45, 2026-11-22)
+
+A landscape 2,000 by 400 planted at 100% (740 plants, each a form; 4.7
+million bricks) drew at 165 to 320 ms a frame on OpenGL against 7 on
+Vulkan. Each form was a set of its own and each set drew a call a shape a
+tile through three-d: 7,165 calls a frame still, 9,850 flying, twice that
+while the shadows were drawn again. A call was dear for two reasons:
+three-d's `Program::use_vertex_attribute` and `use_instance_attribute` set
+every attribute again for each call, switching the program off and on
+round each one, and each set is an object of its own, its program and
+lights set up again.
+
+Now (`editor/src/bricks.rs`, `render/gl.rs`) there are two sets: the form
+being edited, and every other form together. In a set, every brick of a
+shape is in one instance buffer (corner, size, colour, form: 40 bytes) and
+one bits buffer, whatever its tile and form, each tile a range; a tile
+given fewer bricks keeps its range, a range no tile has is drawn not at all
+(`GONE`), and the buffers grow and are put together again on the card
+(`copyBufferSubData`), so nothing is kept on the processor's side but the
+ranges. Each brick's form is its row in a table of forms, a float texture
+of each form's matrix and the camera on its lattice, which `brick.vert`
+reads with `texelFetch` (measured: no card time). The attributes sit at
+fixed places (`layout(location = ..)`), so each shape's vertex array is
+made once and serves the scene's, the shadows' and a click's programs; a
+draw is the shape's tiles in the view joined into runs of its buffer (a gap
+joined where it holds no more than 16,384 corners), a call a run, made
+with glow inside three-d's `Program::draw_with`. A click's pick reads the
+form from the hit's instance, which `brick.vert` makes the brick's form.
+
+Why not the other ways: WebGL 2 has instancing but no multi-draw or first
+instance, so a run is drawn from attributes pointed at its start, which
+works in both; `glMultiDrawElementsIndirect` (step 4) is not needed with a
+call a shape. Index buffers of only each brick's shown faces would at most
+halve the corners (50 to 55% of the corners of the planted landscape's
+bricks are on faces shown) for hundreds of calls more (1,524 sets of faces
+shown among its bricks, 99% of them in 585).
+
+Bricks are written to a staging buffer given anew and copied on the card,
+not into the buffers drawn from, where the driver waited for the frame
+before; and a tile that outgrows its range is put after the rest with an
+eighth to spare, so that a lawn under the brush is rarely put together
+again.
+
+Measured (docs/performance.md, "OpenGL's draw calls"): on that landscape,
+174 calls still and 268 flying, frames 19.6 and 18.9 ms where they were
+193 and 260, and the plants all given the card as they are built; a touch
+of the brush on the lawn 300 by 240 as quick as before. What is left is
+the card's own work on corners: the same frame at a quarter of the pixels
+is as long, and Vulkan drawing every brick from its look's mesh as OpenGL
+does (`BRICKLOFT_VULKAN_MESH=0`) takes 30.6 ms; Vulkan's 7 ms comes from
+its mesh shaders, which emit only the faces shown.
+
 ## Branch B: a Vulkan renderer
 
 This branch draws the bricks with Vulkan through the `ash` crate, which is a
@@ -321,8 +373,9 @@ the camera (below).
 every face of a brick is drawn, its bits or not, so that from inside a
 solid the bricks round the camera are seen, as LEGO Worlds shows them (the
 user, 2026-11-21). The distance is from the camera to the nearest point of
-the brick's box, on the set's lattice: OpenGL's `brick.vert` takes it as
-the uniform `nearEye` (the camera on the lattice, and the radius in w),
+the brick's box, on the set's lattice: OpenGL's `brick.vert` reads it
+from the table of forms, `nearEye` (the camera on the form's lattice, and
+the radius in w; see "OpenGL's draw calls"),
 Vulkan's `look.vert`, `look.mesh` and `box.mesh` as the push constant
 `eyeLocal`'s w (`nearEye` in `common.glsl`). The buried bricks, which are
 in no buffer, are given within 8 cells of the camera as a tile of their
