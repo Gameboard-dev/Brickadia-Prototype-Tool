@@ -447,6 +447,7 @@ the same lawn give the same landscape.
 | `cover` | 0 to 100 (30 if not given): how much of the ground randomize_lawn covers with tufts of grass: each call sets `coverage` to about this, up to ten either way (0 and 100 exactly). |
 | `separation` | 0 to 100 (0 if not given, 40 for a lawn the editor starts): how far apart a floating island's hanging points are pulled: higher sets each as far from the others as the island lets it, narrower, with shallower rock between them. |
 | `tips` | 0 to 12 (0 if not given, 3 for a lawn the editor starts): how many hanging points a floating island's underside has, 0 for one to three by the seed. |
+| `area` | 25 to 400 (100 if not given): the whole landscape's size, as a percentage of the size it was laid out at: a change moves its points and its pulls out from their middle (or in) by as much and scales each pull's range with them, keeping its shape and leaving heights alone. add_form takes the points given as 100. |
 <!-- end of rows -->
 
 The kind `flower` is a single flower head with no plant under it, and
