@@ -2912,8 +2912,8 @@ word).
 
 One wait a run is left, 250 to 310 ms, in the same place (making a
 framebuffer) but not after the casts, sometimes with the window thread's
-own time (up to 460 ms in the probed runs): the driver's work, cause not
-found. Keeping the shadow map's framebuffer as well changed nothing
+own time (up to 460 ms in the probed runs): the driver's work, its cause
+found by glstall50 ([OpenGL's stall while plants arrive](#opengls-stall-while-plants-arrive-glstall50)). Keeping the shadow map's framebuffer as well changed nothing
 measurable. The frames that wait come while the other forms' bricks grow
 by 50,000 to 70,000 a frame, with 2,000 to 4,000 staging writes a frame,
 each `bufferData` a new allocation for the driver; but most frames with
@@ -2921,6 +2921,73 @@ as many writes do not wait. Load during the runs: median 26 to 54% (another
 agent at work; another editor ran in one run). Pictures from the four
 cameras before and after: the same but for the panel's port number (26
 pixels).
+
+#### OpenGL's stall while plants arrive (glstall50)
+
+glfollow47's last slow frame, found with the driver's own report: the
+debug output (`KHR_debug`, `glDebugMessageCallback`, every type and
+severity, synchronous and not; probes since taken out,
+brickloft-notes/glstall50 `dbg.py`) during the arrival, against each
+frame's fences. Each wait came with a pair of these, the instance buffer
+and the bits buffer of one shape, the wait between the two messages:
+
+    Buffer performance warning: Buffer object 151 (bound to
+    GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING_ARB (4), (5), (6), and (8), usage
+    hint is GL_DYNAMIC_DRAW) is being copied/moved from VIDEO memory to
+    HOST memory.
+
+A shape's buffers are made again each time they grow (426 times in a
+run); made `DYNAMIC_DRAW`, a hint that the program writes them, the
+driver moved most new ones to the computer's memory once they were drawn
+from (294 pairs a run) and said "the GPU is the primary producer and
+consumer ... try GL_STREAM_COPY_ARB, GL_STATIC_COPY_ARB, or
+GL_DYNAMIC_COPY_ARB". A move waits for the card to finish everything
+given it, and a hidden editor, which never swaps, was eleven frames ahead
+of the card in most frames (a fence at each frame's end, counted at the
+next): most moves took a few ms, the worst 75, 223 and 367 ms. The wait
+fell on the first call that needed the driver's own thread, which was
+making the frame's framebuffer, hence glfollow47's finding.
+
+Now the buffers are made `DYNAMIC_COPY` (`bricks::buffer`): the moves
+never come (0 warnings a run where there were 657). As backstops,
+whatever the cause: the OpenGL renderer gives the card at most two frames
+it has not finished (`render::gl::AHEAD`, a fence at the end of each
+frame), so a wait for the card is two frames at most, as on Vulkan; and
+the frame loop gives the card at most 6 MiB of bricks a frame past the
+first group (`OWN_FILL_BYTES`, beside `OWN_FILL_MS`), since a driver on a
+thread of its own uploads after the window's clock has stopped (up to
+170,000 bricks went in a frame's 6 ms). A staging ring in place of a
+`bufferData` a write (2,000 to 4,000 a frame) was not needed: with the
+moves gone, no frame of the arrival waits on the driver.
+
+2026-11-22, release, hidden, 1920 by 1080, `run.py LABEL EXE gl fill
+2000 400`, base 2eab003 and after alternating, three runs each, the
+arrival from the Randomize to the first look round (`summary.py`). The
+machine was not to itself: quiet.py waited each time (load 9 to 26% when
+it let a run start), then load median 35 to 77% during the runs (another
+agent compiling in one base and one after run; another editor running in 1 of
+10 samples of one base run and 7 of 12 of one after run); the window
+thread's own time is the figure load does not lengthen.
+
+| arrival, 3 runs each | base | after |
+|---|---|---|
+| interval median / 1% | 20.2 to 20.7 / 58.7 to 74.3 ms | 20.3 to 20.7 / 49.4 to 50.7 ms |
+| slowest frame | 337, 449, 258 ms | 86, 87, 110 ms |
+| frames over 100 ms waiting in the scene stage | 3, 4, 3 | 0, 0, 0 |
+| window thread median / 1% / slowest | 5.2 to 5.8 / 26 to 30 / 72 to 326 ms | 5.0 to 5.6 / 25 to 28 / 68 to 77 ms |
+| card median | 20.0 to 20.1 ms | 20.0 to 20.2 ms |
+| plants built (`filled_s`) | 12.8 to 15.1 s | 13.7 to 14.1 s |
+
+The one frame over 100 ms left (110 ms in one after run, 147 in one base
+run, 62 to 94 ms of the window thread's own time in every run) is not
+OpenGL's: it is MCP answering the `randomize_lawn` call once the lawn is
+made (`tools::randomized_told`: `build_owed` and the workspace as JSON,
+818 forms), which the panel's Randomize does not do; it passes 100 ms
+only under load. Every brick on the card after the jobs ended (`pic45.py`,
+sampled every 2 s): 22 s base, 24 after, Vulkan 10. Pictures from the
+four cameras (`cmp45.py`): base and after the same but for the panel's
+port number (74 pixels), OpenGL against Vulkan 1.7 to 4.1% of pixels over
+32 levels apart (measure44's 5.9%).
 
 ## Where it stands (2026-11-22)
 
@@ -2999,8 +3066,10 @@ OpenGL (19 to 21 ms a frame), against 60 on Vulkan, which needs 7 ms
 ([OpenGL's draw calls](#opengls-draw-calls-gldraw45)). The calls are down
 to a few hundred; what is left is the card's work on the corners of faces
 not shown, which Vulkan's mesh shaders leave out. While a planted
-landscape's plants arrive, one frame a run still waits 250 to 310 ms in
-the driver ([OpenGL's slow frames while plants arrive](#opengls-slow-frames-while-plants-arrive-glfollow47)).
+landscape's plants arrive, no frame waits on the driver any more
+([OpenGL's stall while plants arrive](#opengls-stall-while-plants-arrive-glstall50));
+the slowest left is MCP's answer to `randomize_lawn`, 62 to 94 ms of the
+window thread.
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They

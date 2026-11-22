@@ -242,7 +242,7 @@ fn bytes<T: Copy>(data: &[T]) -> &[u8] {
 /// card to finish all it has been given: with eleven frames queued (a
 /// hidden editor runs ahead of the card, see `render::gl::AHEAD`), one
 /// frame of the plants' arrival on the landscape 2,000 by 400 waited 250
-/// to 370 ms (its debug output said "Buffer performance warning: Buffer
+/// to 450 ms (its debug output said "Buffer performance warning: Buffer
 /// object N ... usage hint is GL_DYNAMIC_DRAW ... is being copied/moved
 /// from VIDEO memory to HOST memory", 294 times in a run; with this hint,
 /// never: docs/performance.md, "OpenGL's stall while plants arrive").

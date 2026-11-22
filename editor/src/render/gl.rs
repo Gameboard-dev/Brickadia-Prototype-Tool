@@ -139,7 +139,7 @@ fn shape_marked(look: u16, marked: bool) -> CpuMesh {
 /// by the driver's own count; a hidden editor never swaps, and ran eleven
 /// frames ahead (held only by `timing`'s twelve). Anything that makes the
 /// driver wait for the card, as a buffer moved between memories did (see
-/// `bricks::buffer`), then waits for every frame queued: 250 to 370 ms on
+/// `bricks::buffer`), then waits for every frame queued: 250 to 450 ms on
 /// the planted landscape 2,000 by 400, at 25 to 35 ms of the card's a frame
 /// while plants arrive. Two keeps such a wait under 100 ms and the card
 /// fed: the processor readies a frame while the card draws the last.
