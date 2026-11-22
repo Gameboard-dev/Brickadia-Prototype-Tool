@@ -13,6 +13,13 @@ fn pinned() -> Grass {
     Grass { rough: 0, river: 100, pond: 100, depth: DEPTH.1, curvy: 0, coverage: 100, shore: 4, ..Grass::default() }
 }
 
+/// A height taken down to a whole plate, the plate under it: where the
+/// plated ground stands a level of water and its foot (see `plated`). The
+/// lawn's water 3 below it stands at -4.
+fn plate_under(z: i32) -> i32 {
+    z.div_euclid(crate::studded::PLATE) * crate::studded::PLATE
+}
+
 /// Grass through `points`, reaching `spread` to each side, as a spec.
 fn along(points: &[(f64, f64)], spread: f64, closed: bool) -> Spec {
     let (height, _) = USUAL_SIZE;
@@ -70,10 +77,10 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
         }
     }
     assert_eq!(covered, all, "bare ground showing through the grass");
-    // (two cells thick, in few large bricks: level ground is one box to a tile)
-    let soil: Vec<&CellBrick> = flat.bricks.iter().zip(&flat.shades).filter(|(_, s)| **s == TRUNK).map(|(b, _)| b).collect();
+    // (a plate thick, two cells, in few large bricks: level ground is one box to a tile; studded plates of the greens on level ground, where there was a skin of soil before the ground was plates alone, 2026-11-22)
+    let soil: Vec<&CellBrick> = flat.bricks.iter().filter(|b| b.special.piece() == Some(crate::special::Piece::Studded)).collect();
     let cells: i32 = soil.iter().map(|b| b.ext[0] * b.ext[1] * b.ext[2]).sum();
-    assert!(cells > 60 * 36 * 2 && soil.len() < 200 && soil.iter().all(|b| b.min[2] >= 0 && b.min[2] + b.ext[2] <= 2), "{cells} cells of soil in {} bricks", soil.len());
+    assert!(cells > 60 * 36 * 2 && soil.len() < 200 && soil.iter().all(|b| b.min[2] >= 0 && b.min[2] + b.ext[2] <= 2), "{cells} cells of plates in {} bricks", soil.len());
     // three greens, and blades of different heights
     for shade in [LEAF, LEAF_DARK, LEAF_LIGHT] {
         assert!(bricks_of(&flat, &[shade]).len() > 200, "few bricks of green {shade}");
@@ -88,17 +95,19 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
     let mound = build(&Spec { pulls: vec![(DVec3::new(10.5, 2.5, 0.5), DVec3::new(16.0, 0.0, 12.0))], ..strip.clone() }).unwrap();
     let (at_it, far) = (top_at(&mound, 10.5, 2.5).unwrap(), top_at(&mound, -25.5, 2.5).unwrap());
     assert!(at_it as f64 > 12.0 && at_it as f64 <= 12.0 + height + 3.0 && far as f64 <= height + 3.0, "{at_it} high at the mound, {far} far from it");
-    // a surface: under the mound there is nothing
-    assert!(!mound.bricks.iter().any(|b| b.min[0] <= 10 && 10 < b.min[0] + b.ext[0] && b.min[1] <= 2 && 2 < b.min[1] + b.ext[1] && b.min[2] <= 4 && 4 < b.min[2] + b.ext[2]), "the mound is solid");
-    // the soil is its skin still: soil bricks up at the mound's height
-    assert!(bricks_of(&mound, &[TRUNK]).iter().any(|b| b.z > 9.0));
+
+    // a surface: under the mound there is nothing (under the ground round it: the game's ramps down a hill of plates are solid from the
+    // terrace they land on, and a block between them reaches down to their foot, so the mound is solid down to the lawn's plate, 2026-11-22)
+    assert!(!mound.bricks.iter().any(|b| b.min[0] <= 10 && 10 < b.min[0] + b.ext[0] && b.min[1] <= 2 && 2 < b.min[1] + b.ext[1] && b.min[2] <= 1 && 1 < b.min[2] + b.ext[2]), "the mound is solid");
+    // the soil is its skin still: soil bricks up at the mound's height (the ground's plates, green on top, 2026-11-22)
+    assert!(mound.bricks.iter().any(|b| b.special.piece() == Some(crate::special::Piece::Studded) && b.min[2] + b.ext[2] > 9));
     // pushed down, the ground stays on the floor it stands on
     let dip = build(&Spec { pulls: vec![(DVec3::new(10.5, 2.5, 0.5), DVec3::new(16.0, 0.0, -12.0))], ..strip.clone() }).unwrap();
     // (pushed down in flat ground it digs below the floor, and the soil goes down with it)
     let lowest = dip.bricks.iter().map(|b| b.min[2]).min().unwrap();
     assert!(lowest <= -10 && lowest >= -15, "a hollow dug 12 deep reaches {lowest}");
-    // (water stands in it, 3 below the lawn)
-    assert!(top_at(&dip, 10.5, 2.5).unwrap() == -3 && top_at(&dip, -25.5, 2.5).unwrap() >= 1);
+    // (water stands in it, 3 below the lawn on the plate under that)
+    assert!(top_at(&dip, 10.5, 2.5).unwrap() == plate_under(-3) && top_at(&dip, -25.5, 2.5).unwrap() >= 1, "the water at {:?}", top_at(&dip, 10.5, 2.5));
 
     // The ground as a brush shapes it. A wide push is a hill, not a
     // spike: half way out it is half as high, and at its edge it is gone.
@@ -121,7 +130,8 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
     // strokes are in order: a hill pushed up after the flattening stands on the terrace
     assert!(at(&[terrace, hill], 12.0) > 3.0);
     // and built: a flattened top is level, where the hill it was cut from was not
-    let top = |pulls: Vec<(DVec3, DVec3)>| { let built = build(&Spec { pulls, ..strip.clone() }).unwrap(); bricks_of(&built, &[TRUNK]).iter().filter(|b| (b.x - 0.5).abs() < 6.0 && b.y.abs() < 6.0).map(|b| b.z).fold((f64::MAX, f64::MIN), |(lo, hi), z| (lo.min(z), hi.max(z))) };
+    // (the middle of the top cell of the ground's plates and ramps over each cell of the place, the ground being plates alone since 2026-11-22: a soil brick's middle until then)
+    let top = |pulls: Vec<(DVec3, DVec3)>| { let g = crate::spec::lawn(&Spec { pulls, ..strip.clone() }.snapped()).unwrap().ground.clone(); (-5..=6).flat_map(|x| (-5..=5).map(move |y| (x, y))).map(|(x, y)| g.at(x, y).unwrap().top as f64 - 0.5).fold((f64::MAX, f64::MIN), |(lo, hi), z| (lo.min(z), hi.max(z))) };
     let (raised, levelled) = (top(vec![(DVec3::new(8.5, 0.5, 0.5), DVec3::new(24.0, 0.0, 12.0))]), top(vec![(DVec3::new(8.5, 0.5, 0.5), DVec3::new(24.0, 0.0, 12.0)), (DVec3::new(0.5, 0.5, 0.5), DVec3::new(20.0, 16.0, 6.0))]));
     assert!(raised.1 - raised.0 > 2.5 && levelled.1 - levelled.0 <= 2.0 && (levelled.0 - 6.0).abs() < 2.5, "raised {raised:?}, flattened {levelled:?}");
 
@@ -134,8 +144,9 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
 #[test]
 fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 5);
-    let level = -(lawn.grass.water as f64);
-    // a hollow 10 deep, 22 wide: far deeper than the water stands (3 below the lawn)
+    // (the water 3 below the lawn, on the plate under that: 4 below)
+    let level = plate_under(-lawn.grass.water) as f64;
+    // a hollow 10 deep, 22 wide: far deeper than the water stands
     let dig = |amount: f64| Spec { pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, amount))], ..lawn.clone() };
     let pond = build(&dig(-10.0)).unwrap();
     let water = bricks_of(&pond, &[WATER]);
@@ -174,9 +185,12 @@ fn a_hollow_dug_below_the_waters_level_is_a_pond() {
     assert!(bricks_of(&build(&with(dig(-10.0), |g| g.water = 0)).unwrap(), &[WATER]).is_empty());
     // Digging the pond leaves the lawn far from it blade for blade as it was. (From its own level up: a patch with a pond in it is cut off at the pond's depth and not at its own level, so the underside of its soil, most of a cell, is built all over it where a flat lawn's is cut away.
     // And short of its outline: past it the pond's depth is a skirt of ground down to the lawn's new foot, see `deepest`, with grass of its own leaning in.)
-    let flat = build(&lawn).unwrap();
+    // (On a lawn 180 long, as far from the pond as the plates' reach and a blade's past it, 22 + 25 + 7 cells, and as far short of the outline as
+    // before: the plates move the blocks and ramps round a dig with it, see `PLATES_REACH`, which on the lawn 80 long reach the whole of it, 2026-11-22.)
+    let long = with(Spec { closed: true, ..along(&[(-90.0, -30.0), (90.0, -30.0), (90.0, 30.0), (-90.0, 30.0)], 4.0, true) }, |g| g.reeds = 5);
+    let (flat, pond) = (build(&long).unwrap(), build(&Spec { pulls: dig(-10.0).pulls, ..long.clone() }).unwrap());
     // (as the cells it fills: the bricks are joined up a little differently, the fit having begun from another corner)
-    let far = |built: &crate::spec::Built| { let mut cells = std::collections::BTreeSet::new(); for b in built.bricks.iter().filter(|b| b.min[0] > 24 && b.min[0] + b.ext[0] <= 34 && b.min[1] >= -24 && b.min[1] + b.ext[1] <= 24 && b.min[2] >= 2 && b.mask == CUBE) { for x in 0..b.ext[0] { for y in 0..b.ext[1] { for z in 0..b.ext[2] { cells.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]); } } } } cells };
+    let far = |built: &crate::spec::Built| { let mut cells = std::collections::BTreeSet::new(); for b in built.bricks.iter().filter(|b| b.min[0] > 56 && b.min[0] + b.ext[0] <= 84 && b.min[1] >= -24 && b.min[1] + b.ext[1] <= 24 && b.min[2] >= 2 && b.mask == CUBE) { for x in 0..b.ext[0] { for y in 0..b.ext[1] { for z in 0..b.ext[2] { cells.insert([b.min[0] + x, b.min[1] + y, b.min[2] + z]); } } } } cells };
     let (was, now) = (far(&flat), far(&pond));
     assert!(was.len() > 300 && was.symmetric_difference(&now).count() * 50 < was.len(), "{} of {} cells differ", was.symmetric_difference(&now).count(), was.len());
 }
@@ -274,17 +288,18 @@ fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_be
     // one level: water only at the lawn's own, in the lower hollow
     // (a cell of water at a pond's very edge may be a cell lower, under the lip of its bank)
     let level = |tops: &std::collections::BTreeSet<i32>| { let (low, high) = (*tops.iter().next().unwrap(), *tops.iter().next_back().unwrap()); assert!(high - low <= 1, "a pond's water at {tops:?}"); high };
-    assert_eq!(level(&water_tops_along(&flat, -100.0, 100.0)), -3);
+    let own = plate_under(-3);
+    assert_eq!(level(&water_tops_along(&flat, -100.0, 100.0)), own);
     assert!(water_tops_along(&flat, -100.0, 5.0).is_empty());
     // two: the hollow on the hill holds water too, higher, and each pond is level
     let (upper, lower) = (water_tops_along(&stepped, -30.0, -20.0), water_tops_along(&stepped, 26.0, 34.0));
-    assert_eq!(level(&lower), -3);
+    assert_eq!(level(&lower), own);
     let high = level(&upper);
     assert!(high >= 0, "the upper pond stands at {high}");
     // the stream: water all the way from one to the other, never rising on the way down, never over its banks
     let along: Vec<i32> = (-18..=22).map(|x| water_tops_along(&stepped, x as f64 + 0.25, x as f64 + 0.75).into_iter().max().unwrap_or_else(|| panic!("the stream is dry at {x}"))).collect();
     // (taken two cells apart: where it bends, the end of one reach lies beside the start of the next, and which is the higher at one x is by a cell either way)
-    assert!(along.windows(3).all(|w| w[2] <= w[0]) && along[0] == high && *along.last().unwrap() == -3, "the stream's water, going down: {along:?}");
+    assert!(along.windows(3).all(|w| w[2] <= w[0]) && along[0] == high && *along.last().unwrap() == own, "the stream's water, going down: {along:?}");
     assert!(along.iter().collect::<std::collections::BTreeSet<_>>().len() >= 4, "it falls in {along:?}: no steps");
     let mut worst: f64 = f64::MIN;
     for (b, _) in stepped.bricks.iter().zip(&stepped.shades).filter(|(b, s)| **s == WATER && b.min[0] > -12 && b.min[0] + b.ext[0] < 10) {
@@ -300,7 +315,9 @@ fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_be
     let across = |x: i32| stepped.bricks.iter().zip(&stepped.shades).filter(|(b, s)| **s == WATER && b.min[0] <= x && x < b.min[0] + b.ext[0]).map(|(b, _)| (b.min[1], b.min[1] + b.ext[1])).fold((i32::MAX, i32::MIN), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
     assert!((2..=9).contains(&(across(0).1 - across(0).0)), "the stream is {:?} across", across(0));
     // its bed is sand, and the same on any number of threads
-    assert!(bricks_of(&stepped, &[SAND]).iter().filter(|p| p.x > -10.0 && p.x < 12.0).count() > 20);
+    // (as cells: the plates of a stream's bed are joined into a few long bricks, 2026-11-22)
+    let sand: i32 = stepped.bricks.iter().zip(&stepped.shades).filter(|(b, s)| **s == SAND && b.min[0] > -10 && b.min[0] + b.ext[0] < 12).map(|(b, _)| b.ext[0] * b.ext[1] * b.ext[2]).sum();
+    assert!(sand > 20, "{sand} cells of sand in the stream's bed");
     let many = crate::spec::build_with(&two, true, crate::par::Threads::forced(5)).unwrap();
     assert_eq!((&stepped.bricks, &stepped.shades), (&many.bricks, &many.shades));
     // one hollow in a flat lawn: two levels are the same bricks as one
@@ -322,10 +339,11 @@ fn a_pond_is_a_basin_as_deep_as_it_was_dug_with_water_down_to_its_bed() {
         column.sort();
         column.reverse();
         let water: Vec<i32> = column.iter().filter(|c| c.1 == WATER).map(|c| c.0).collect();
-        // water from the level (3 below the lawn) down to within a cell or two of the dug depth, with nothing else in it
-        assert_eq!(column[0], (-4, WATER), "dug {deep}: the top of {column:?}");
+        // water from the level (3 below the lawn, on the plate under it) down to within a cell or two of the dug depth, with nothing else in it
+        let level = plate_under(-3);
+        assert_eq!(column[0], (level - 1, WATER), "dug {deep}: the top of {column:?}");
         let bottom = *water.last().unwrap();
-        assert!(water.len() as i32 == -3 - bottom && (bottom as f64 + deep).abs() <= 2.0, "dug {deep}: water in {water:?}");
+        assert!(water.len() as i32 == level - bottom && (bottom as f64 + deep).abs() <= 2.0, "dug {deep}: water in {water:?}");
         // and under it the bed, at the dug depth: not soil under the surface, nor a slab of water on flat ground
         let under: Vec<(i32, u8)> = column.iter().filter(|c| c.0 < bottom).copied().collect();
         assert!(!under.is_empty() && under.iter().all(|c| matches!(c.1, BED | STONE)) && under.len() <= 4, "dug {deep}: under the water {under:?}");
@@ -373,6 +391,34 @@ fn no_two_bricks_of_a_lawn_share_a_cell_and_it_is_the_same_on_any_number_of_thre
     }
 }
 
+/// How far past a touch's range the plates it moves may reach: a block a
+/// stud across that the touch reaches moves whole, and a ramp running
+/// onto it or off it is four studs long at the most (`plated::MOST_LONG`),
+/// so the ramps and blocks round a touch move with it (2026-11-22, when
+/// the ground became plates alone: 20 cells at the most on the lawns here).
+const PLATES_REACH: f64 = (5 * crate::studded::STUD) as f64;
+
+/// The cells whose ground differs between two grounds of one lawn: its
+/// top, its water, its flags, its skin or its block of plates.
+fn moved_ground(a: &Ground, b: &Ground) -> Vec<[i32; 2]> {
+    let (lo, hi) = a.cells();
+    (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| [x, y])).filter(|&[x, y]| {
+        let c = a.index(x, y).unwrap();
+        b.index(x, y).is_none_or(|d| (a.top[c], a.level[c], a.flags[c], a.skin[c], a.plated.kind[c], a.plated.base[c]) != (b.top[d], b.level[d], b.flags[d], b.skin[d], b.plated.kind[d], b.plated.base[d]))
+    }).collect()
+}
+
+/// Whether ground moved at the cells `moved` comes within a blade's reach
+/// of the tile `tile` (blades of the usual height lean under 7 cells).
+fn reaches(moved: &[[i32; 2]], tile: &[i32; 2]) -> bool {
+    moved.iter().any(|c| (0..2).all(|k| c[k] + 7 >= tile[k] * TILE && c[k] - 7 < (tile[k] + 1) * TILE))
+}
+
+/// Whether every cell of `moved` is within `range` and the plates' reach of the touch at `at`.
+fn within_plates_reach(moved: &[[i32; 2]], at: DVec3, range: f64) -> bool {
+    moved.iter().all(|c| (0..2).all(|k| (c[k] as f64 + 0.5 - at[k]).abs() < range + PLATES_REACH))
+}
+
 /// A build's bricks tile by tile, less its water: a tile's, in the order they were laid.
 fn by_tile(built: &crate::spec::Built) -> std::collections::BTreeMap<[i32; 2], Vec<(CellBrick, u8)>> {
     let mut tiles: std::collections::BTreeMap<[i32; 2], Vec<(CellBrick, u8)>> = std::collections::BTreeMap::new();
@@ -391,11 +437,16 @@ fn a_touch_changes_the_bricks_of_the_tiles_it_reaches_and_of_no_other() {
     touched.pulls.push((at, DVec3::new(range, 0.0, 9.0)));
     let (before, after) = (by_tile(&build(&lawn).unwrap()), by_tile(&build(&touched).unwrap()));
     assert!(before.len() >= 20 && before.keys().eq(after.keys()), "{} tiles before and {} after", before.len(), after.len());
-    // a tile is reached if the touch comes within a blade's reach of it (blades of the usual height lean under 7 cells)
-    let reached = |tile: &[i32; 2]| (0..2).all(|k| at[k] + range + 7.0 > (tile[k] * TILE) as f64 && at[k] - range - 7.0 < ((tile[k] + 1) * TILE) as f64);
+    // The ground the touch moves: within its range and the plates' reach
+    // round it. A tile is reached if that ground comes within a blade's
+    // reach of it (a touch's own range and a blade's reach until the
+    // ground was plates alone, 2026-11-22: the plates move the blocks and
+    // ramps round a touch with it, see `PLATES_REACH`).
+    let moved = moved_ground(&crate::spec::lawn_ground(&lawn.snapped()).unwrap(), &crate::spec::lawn_ground(&touched.snapped()).unwrap());
+    assert!(!moved.is_empty() && within_plates_reach(&moved, at, range), "the touch at {at} moved the ground at {:?}", moved.iter().find(|c| !within_plates_reach(&[**c], at, range)));
     let (mut same, mut changed) = (0, 0);
     for (tile, bricks) in &before {
-        if reached(tile) {
+        if reaches(&moved, tile) {
             changed += (after[tile] != *bricks) as usize;
         } else {
             assert!(after[tile] == *bricks, "the tile {tile:?} changed, which the touch at {at} does not reach");
@@ -414,7 +465,11 @@ fn the_ground_can_be_asked_its_height_its_slope_and_its_water() {
     // its height is the sculpted ground's, wherever no stream is cut
     for (x, y) in [(-50, -30), (-25, 0), (30, 0), (50, 30), (-45, 5)] {
         let here = crate::spec::grass_ground(&spec, DVec3::new(x as f64 + 0.5, y as f64 + 0.5, 0.5));
-        assert!((at(x, y).height - here).abs() < 1e-9 && at(x, y).top == (here + SOIL_OVER).round() as i32, "at {x}, {y}: {:?}, sculpted {here}", at(x, y));
+        let c = g.index(x, y).unwrap();
+        // (the soil's top as the ground is worked out, which the plates are laid on; and the plates' top, its block's on a whole plate, or over it on a ramp or a wedge, 2026-11-22)
+        let (base, kind) = (g.plated.base[c], g.plated.kind[c]);
+        assert!((at(x, y).height - here).abs() < 1e-9 && g.plated.raw[c] == (here + SOIL_OVER).round() as i32, "at {x}, {y}: {:?}, sculpted {here}", at(x, y));
+        assert!(kind & plated::KIND != plated::MARGIN && base.rem_euclid(crate::studded::PLATE) == 0 && (at(x, y).top == base || kind & plated::PIECE != 0 && at(x, y).top > base), "at {x}, {y}: {:?} on a block {kind} to {base}", at(x, y));
     }
     // flat lawn far from everything; uphill towards the hill's middle on its flank
     assert_eq!(g.slope(52, 32).unwrap(), DVec2::ZERO);
@@ -422,14 +477,14 @@ fn the_ground_can_be_asked_its_height_its_slope_and_its_water() {
     assert!(flank.x > 0.3 && flank.y.abs() < 0.1, "the hill's west flank slopes {flank}");
     // water: the lower pond at the lawn's level, the upper higher, both ponds and not streams; none on the open lawn
     let (lower, upper) = (at(30, 0), at(-25, 0));
-    assert!(lower.water == Some(-3) && !lower.stream && lower.skin == BED && lower.top < -3, "{lower:?}");
+    assert!(lower.water == Some(plate_under(-3)) && !lower.stream && lower.skin == BED && lower.top < plate_under(-3), "{lower:?}");
     assert!(upper.water.is_some_and(|level| level >= 0) && !upper.stream, "{upper:?}");
     assert!(at(50, 30).water.is_none() && at(50, 30).skin == TRUNK && at(50, 30).covered);
     // a stream between them: on the way down there is water that is a stream's, stepping down from the upper level to the lower
     let stream: Vec<Place> = (-12..=18).filter_map(|x| (-8..=8).map(|y| at(x, y)).find(|p| p.stream && p.water.is_some())).collect();
     assert!(stream.len() >= 25, "stream water at {} of 31 places across", stream.len());
     let levels: Vec<i32> = stream.iter().map(|p| p.water.unwrap()).collect();
-    assert!(levels[0] > *levels.last().unwrap() && levels.iter().all(|l| *l >= -3 && *l <= upper.water.unwrap()), "{levels:?}");
+    assert!(levels[0] > *levels.last().unwrap() && levels.iter().all(|l| *l >= plate_under(-3) && *l <= upper.water.unwrap()), "{levels:?}");
     // beyond the table there is nothing to say; a cell past the lawn's edge is there, and not covered
     let (lo, hi) = g.cells();
     assert!(g.at(lo[0] - 1, 0).is_none() && g.at(hi[0], 0).is_none() && !at(lo[0], lo[1]).covered);
@@ -565,13 +620,22 @@ fn wet_cells(built: &crate::spec::Built) -> std::collections::HashSet<[i32; 3]> 
     cells
 }
 
-/// The cells of water that can be reached from `from` through water, going from a cell to one that shares a face with it.
-fn reached(wet: &std::collections::HashSet<[i32; 3]>, from: [i32; 3]) -> std::collections::HashSet<[i32; 3]> {
+/// The cells of water that can be reached from `from` through water,
+/// going from a cell to one that shares a face with it, and also to one
+/// beside it up to a plate and a lip higher or lower: where water laid cell by cell meets a block of water on its
+/// whole plate (2026-11-22). A plated pond's surface is on the plate under
+/// its level, a cell under the stream that drains it; and a block of water
+/// stands where most of its water stood, so where a stream runs down into
+/// a pond in a block with the pond, the block is at the pond's level and
+/// the stream laid cell by cell beside it (the landing of a fall, see
+/// `plated`) steps down onto it by up to three cells.
+fn reached_by_steps(wet: &std::collections::HashSet<[i32; 3]>, from: [i32; 3]) -> std::collections::HashSet<[i32; 3]> {
     let (mut seen, mut stack) = (std::collections::HashSet::from([from]), vec![from]);
     while let Some(c) = stack.pop() {
-        for (axis, step) in [(0, 1), (0, -1), (1, 1), (1, -1), (2, 1), (2, -1)] {
-            let mut n = c;
-            n[axis] += step;
+        let step = crate::studded::PLATE + crate::studded::LIP;
+        let ways = [(0, 0, 1), (0, 0, -1)].into_iter().chain([(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().flat_map(|(dx, dy)| (-step..=step).map(move |dz| (dx, dy, dz))));
+        for (dx, dy, dz) in ways {
+            let n = [c[0] + dx, c[1] + dy, c[2] + dz];
             if wet.contains(&n) && seen.insert(n) {
                 stack.push(n);
             }
@@ -582,6 +646,9 @@ fn reached(wet: &std::collections::HashSet<[i32; 3]>, from: [i32; 3]) -> std::co
 
 #[test]
 fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
+    // (bare soil over the two lawns: on the plates a band of bare soil along a face is a cell or two of the blocks it crosses, under the third of a
+    // block that makes it bare, and the fall's faces are rock, 2026-11-22)
+    let (mut all_bare, mut beds) = (0, 0);
     for (name, spec) in every_lawn().into_iter().filter(|(name, _)| name == "a fall" || name == "steep hills") {
         // (with no reeds, which are green too and may hang a leaf over a rock by the water; and with the ground keeping its height to the outline, as the steepness below is the touches' own: a bank at the edge is held to its own slope, see `the_edge_of_a_landscape_slopes_down_to_the_floor`)
         let spec = with(spec, |g| (g.reeds, g.edge) = (0, false)).snapped();
@@ -601,15 +668,30 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
         }
         // (and any green at all over a cell, for rock, which has none)
         let over: std::collections::HashSet<[i32; 2]> = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, LEAF | LEAF_DARK | LEAF_LIGHT)).map(|(b, _)| [b.min[0], b.min[1]]).collect();
-        // what the column of soil under each cell is made of, and what is on top of it
+        // what the column of soil under each cell is made of, and what is on top of it (and the green of a plate's top, or of the turf of a cell laid
+        // cell by cell, the ground being plates alone since 2026-11-22: a blade stands over the top, which the column is taken up to below)
         let mut columns: HashMap<[i32; 2], Vec<(i32, u8)>> = HashMap::new();
-        for (b, s) in built.bricks.iter().zip(&built.shades).filter(|(b, s)| b.mask == CUBE && matches!(**s, TRUNK | CLIFF | ROCK | ROCK_DARK | ROCK_LIGHT | LEDGE | SAND | BED)) {
+        // (of boxes: the plates and the microbricks, and not the game's ramps, whose tops are slopes)
+        let boxed = |b: &CellBrick| b.mask == CUBE && b.special.piece().is_none_or(|piece| piece == crate::special::Piece::Studded);
+        for (b, s) in built.bricks.iter().zip(&built.shades).filter(|(b, s)| boxed(b) && matches!(**s, TRUNK | CLIFF | ROCK | ROCK_DARK | ROCK_LIGHT | LEDGE | SAND | BED | LEAF | LEAF_DARK | LEAF_LIGHT)) {
             for y in b.min[1]..b.min[1] + b.ext[1] {
                 for x in b.min[0]..b.min[0] + b.ext[0] {
                     columns.entry([x, y]).or_default().push((b.min[2] + b.ext[2], *s));
                 }
             }
         }
+        // The plates: a block of a stud is grass, bare soil or rock by most
+        // of its cells (see `plated`), so a block is held to the thresholds
+        // where all its cells are well past one, or well short of the first;
+        // a cell laid cell by cell, where the outline cuts its block or water
+        // falls in it, is held to them itself (2026-11-22). Each block's
+        // steepness at its least and most, and whether all its cells are
+        // plain dry soil; and whether a block is beside a block of rock,
+        // whose side is the face of the cliff, grey under a lip of turf.
+        let kind = |x: i32, y: i32| g.index(x, y).map_or(plated::MARGIN, |c| g.plated.kind[c] & plated::KIND);
+        let stud = crate::studded::STUD;
+        let by_rock = |x: i32, y: i32| [[-stud, 0], [stud, 0], [0, -stud], [0, stud]].iter().any(|d| kind(x + d[0], y + d[1]) == plated::ROCKS);
+        let mut blocks: HashMap<[i32; 2], (f64, f64, usize, u8)> = HashMap::new();
         let (mut grassy, mut bare, mut rocky, mut on_grass, mut on_bare) = (0, 0, 0, 0, 0);
         for y in lo[1]..hi[1] {
             for x in lo[0]..hi[0] {
@@ -619,8 +701,12 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
                     continue;
                 }
                 let s = steep(x, y);
+                if kind(x, y) != plated::MARGIN {
+                    let block = blocks.entry([x.div_euclid(stud), y.div_euclid(stud)]).or_insert((f64::MAX, f64::MIN, 0, place.cliff));
+                    (block.0, block.1, block.2) = (block.0.min(s), block.1.max(s), block.2 + 1);
+                }
                 // well past each threshold it is that, and well short of the first it is neither
-                if s * 0.85 >= rock {
+                else if s * 0.85 >= rock {
                     assert_eq!(place.cliff, 2, "{name}: the ground at {x}, {y} rises {s:.2} for each cell along, and is not rock");
                 } else if s * 0.85 >= soil {
                     assert!(place.cliff >= 1, "{name}: the ground at {x}, {y} rises {s:.2} for each cell along, and is no cliff");
@@ -629,7 +715,7 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
                 }
                 let here = blades.get(&[x, y]).copied().unwrap_or(0);
                 // (up to the top of the soil: a reed's head over the cell is no part of its ground)
-                let column: Vec<(i32, u8)> = columns.get(&[x, y]).unwrap_or_else(|| panic!("{name}: no soil at {x}, {y}")).iter().copied().filter(|c| c.0 <= place.top).collect();
+                let column: Vec<(i32, u8)> = columns.get(&[x, y]).unwrap_or_else(|| panic!("{name}: no soil at {x}, {y}: {place:?}, kind {}, bricks {:?}", g.plated.kind[g.index(x, y).unwrap()], built.bricks.iter().zip(&built.shades).filter(|(b, _)| (b.min[0]..b.min[0] + b.ext[0]).contains(&x) && (b.min[1]..b.min[1] + b.ext[1]).contains(&y)).collect::<Vec<_>>())).iter().copied().filter(|c| c.0 <= place.top).collect();
                 let top = column.iter().max().unwrap();
                 match place.cliff {
                     2 => {
@@ -641,7 +727,9 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
                     1 => {
                         bare += 1;
                         on_bare += here;
-                        assert!(column.iter().all(|c| matches!(c.1, TRUNK | CLIFF)), "{name}: the cliff of soil at {x}, {y} is {column:?}");
+                        // (and a block of bare soil beside rock is grey, as the face of the cliff it is part of)
+                        let grey = |s: u8| kind(x, y) != plated::MARGIN && by_rock(x, y) && matches!(s, ROCK | ROCK_DARK | ROCK_LIGHT);
+                        assert!(column.iter().all(|c| matches!(c.1, TRUNK | CLIFF) || grey(c.1)), "{name}: the cliff of soil at {x}, {y} is {column:?}");
                     }
                     _ => {
                         // (ground with all its grass: short of where it begins to thin)
@@ -649,16 +737,39 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
                             grassy += 1;
                             on_grass += here;
                         }
-                        assert!(column.iter().all(|c| c.1 == TRUNK), "{name}: the soil at {x}, {y} is {column:?}");
+                        // (soil under a top of green, a plate thick; grey under it, beside rock)
+                        let grey = |s: u8| kind(x, y) != plated::MARGIN && by_rock(x, y) && matches!(s, ROCK | ROCK_DARK | ROCK_LIGHT);
+                        assert!(column.iter().all(|c| c.1 == TRUNK || grey(c.1) || c.0 > top.0 - crate::studded::PLATE && matches!(c.1, LEAF | LEAF_DARK | LEAF_LIGHT)), "{name}: the soil at {x}, {y} is {column:?}");
                     }
                 }
             }
         }
+        // each block whose cells are all plain dry soil and all well past a threshold is that, and all well short of the first neither
+        let whole = (stud * stud) as usize;
+        let mut held = [0; 3];
+        for (at, (least, most, cells, cliff)) in &blocks {
+            if *cells < whole {
+                continue;
+            }
+            if least * 0.85 >= rock {
+                assert_eq!(*cliff, 2, "{name}: the block at {at:?} rises {least:.2} and more for each cell along, and is not rock");
+                held[2] += 1;
+            } else if least * 0.85 >= soil {
+                assert!(*cliff >= 1, "{name}: the block at {at:?} rises {least:.2} and more for each cell along, and is no cliff");
+                held[1] += 1;
+            } else if most * 1.15 < soil {
+                assert_eq!(*cliff, 0, "{name}: the block at {at:?} rises {most:.2} at the most for each cell along, and is a cliff");
+                held[0] += 1;
+            }
+        }
+        assert!(held[0] > 100, "{name}: {held:?} blocks of grass, soil and rock held to the thresholds, of {}", blocks.len());
         // both kinds of cliff are there, in both tones and all the greys; and a cliff of soil has the odd tuft: a quarter of the blades level ground has, or fewer (one tuft in fourteen is kept, and the cells are a hundred or two, so the share is rough)
-        assert!(rocky > 60 && bare > 60 && grassy > 2000, "{name}: {rocky} cells of rock, {bare} of bare soil, {grassy} of grass");
+        all_bare += bare;
+        assert!(rocky > 60 && grassy > 2000, "{name}: {rocky} cells of rock, {bare} of bare soil, {grassy} of grass");
         assert!(on_bare * grassy * 4 <= on_grass * bare, "{name}: {on_bare} blades on {bare} cells of cliff, {on_grass} on {grassy} of grass");
         let count = |shades: &[u8]| built.shades.iter().filter(|s| shades.contains(s)).count();
-        for shade in [CLIFF, ROCK, LEDGE] {
+        beds += count(&[CLIFF]);
+        for shade in [ROCK, LEDGE] {
             assert!(count(&[shade]) > 3, "{name}: no bricks of part {shade}");
         }
         // (the rock in more greys than one: which beds are darker and which paler goes by the seed, and a low face may have none of one)
@@ -671,6 +782,7 @@ fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
         let plain = build(&with(spec.clone(), |g| g.cliffs = 0)).unwrap();
         assert!(!plain.shades.iter().any(|s| matches!(*s, CLIFF | ROCK | ROCK_DARK | ROCK_LIGHT | LEDGE)) || name == "a fall", "{name}: cliffs at none, and there is rock");
     }
+    assert!(all_bare > 60 && beds > 3, "{all_bare} cells of bare soil, {beds} bricks of its darker beds");
 }
 
 #[test]
@@ -703,9 +815,11 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
     let wet = wet_cells(&built);
     // the upper pond on the table and the lower in the low ground, each level, the upper well above the lower
     let (upper, lower) = (g.at(-18, 0).unwrap().water.expect("no water in the hollow on the table"), g.at(22, 2).unwrap().water.expect("no water in the low hollow"));
-    assert!(upper >= lower + 10 && upper - g.at(-18, 0).unwrap().top >= 3, "the upper pond stands at {upper} and the lower at {lower}");
+    // (and deep: 3 cells as the ground is worked out, and a plate in the plates, its surface taken down to a whole plate)
+    assert!(upper >= lower + 10 && upper - g.at(-18, 0).unwrap().top >= plate_under(3), "the upper pond stands at {upper} and the lower at {lower}");
     // one piece of water from the one to the other, cell to cell through faces: the stream out through the lip, the fall down the face, the stream to the pool
-    let from_upper = reached(&wet, [-18, 0, upper - 1]);
+    // (stepping where water laid cell by cell meets water on a whole plate, see `reached_by_steps`)
+    let from_upper = reached_by_steps(&wet, [-18, 0, upper - 1]);
     // (most of the lower pond's top layer of water: a stone or a reed may stand in a cell of it)
     let pool = |cells: &std::collections::HashSet<[i32; 3]>| cells.iter().filter(|c| c[2] == lower - 1 && c[0] > 12).count();
     assert!(pool(&wet) > 100 && pool(&from_upper) == pool(&wet), "the water of the upper pond does not reach the lower: {} of its {} cells, and down to {:?}", pool(&from_upper), pool(&wet), from_upper.iter().map(|c| c[2]).min());
@@ -715,8 +829,8 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
     assert!(tallest >= 3, "the water comes down {tallest} cells at the most in one place");
     let (x, y, place) = falls.iter().max_by_key(|(_, _, p)| p.falls_from.unwrap() - p.water.unwrap()).unwrap();
     assert!((place.top..place.falls_from.unwrap()).all(|z| wet.contains(&[*x, *y, z])), "the fall at {x}, {y} is not water from {} up to {}", place.top, place.falls_from.unwrap());
-    // a notch in the lip: the stream's water where the table's edge was, well below the table's top
-    assert!((-9..=-5).all(|x| (-4..=4).any(|y| g.at(x, y).is_some_and(|p| p.stream && p.water == Some(upper) && p.top < 16))), "no channel through the lip of the table");
+    // a notch in the lip: the stream's water where the table's edge was, well below the table's top (at the pond's level, which its plates are on the plate under, 2026-11-22)
+    assert!((-9..=-5).all(|x| (-4..=4).any(|y| g.at(x, y).is_some_and(|p| p.stream && p.water.is_some_and(|w| plate_under(w) == upper) && p.top < 16))), "no channel through the lip of the table");
     // rock behind and beside it, and white water where it lands, lying in the water's top cell
     assert!(falls.iter().filter(|(_, _, p)| p.falls_from.unwrap() - p.water.unwrap() >= 2).all(|(_, _, p)| p.cliff == 2), "a fall with no rock under it");
     assert!(falls.iter().all(|(x, y, _)| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(dx, dy)| g.at(x + dx, y + dy).is_some_and(|beside| beside.water.is_some() || beside.cliff == 2 || beside.skin == SAND))), "grass or soil beside the fall");
@@ -730,9 +844,10 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
     let (upper, lower) = (g.at(-25, 0).unwrap().water.expect("no water in the hollow on the hill"), g.at(32, 2).unwrap().water.expect("no water in the low hollow"));
     assert!(upper > lower + 3);
     let (wet, pool) = (wet_cells(&built), |cells: &std::collections::HashSet<[i32; 3]>| cells.iter().filter(|c| c[2] == lower - 1 && c[0] > 22).count());
-    assert!(pool(&wet) > 100 && pool(&reached(&wet, [-25, 0, upper - 1])) == pool(&wet), "the stream is broken");
+    assert!(pool(&wet) > 100 && pool(&reached_by_steps(&wet, [-25, 0, upper - 1])) == pool(&wet), "the stream is broken");
     let drops: Vec<i32> = (lo[0]..hi[0]).flat_map(|x| (lo[1]..hi[1]).map(move |y| (x, y))).filter_map(|(x, y)| g.at(x, y)).filter_map(|p| Some(p.falls_from? - p.water?)).collect();
-    assert!(!drops.is_empty() && drops.iter().all(|d| *d < 2), "on a gentle slope the water comes down {:?} cells at a step", drops.iter().max());
+    // (none at all, it may be: the plates lay a stream in blocks of water each standing level, and its steps from block to block are no falls, 2026-11-22; it is one piece of water, above)
+    assert!(drops.iter().all(|d| *d < 2), "on a gentle slope the water comes down {:?} cells at a step", drops.iter().max());
     assert!(bricks_of(&built, &[FOAM]).is_empty() && (lo[0]..hi[0]).all(|x| (lo[1]..hi[1]).all(|y| g.at(x, y).unwrap().cliff == 0)));
     // and with raised ponds off, on the ground with the cliff: no water up on the table, and none coming down
     let off = build(&with(spec.clone(), |g| g.raised = false)).unwrap();
@@ -749,7 +864,7 @@ fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
     let top_at = |x: i32, y: i32| level(&water_tops(&Spec::snapped(&lawn), &built, x, y));
     let (high, low, ground) = (top_at(-38, 0), top_at(38, 0), top_at(0, 22));
     // each as far below its own rim as the lowest is below the lawn: the high one about 13 above the low one, as its hill is
-    assert!(ground == -3 && low >= 4 && high >= low + 8, "the ponds stand at {high}, {low} and {ground}");
+    assert!(ground == plate_under(-3) && low >= 4 && high >= low + 8, "the ponds stand at {high}, {low} and {ground}");
     // and each is deep: water for several cells down, where at the lowest raised pond's level the higher hollow held none
     let g = crate::spec::lawn_ground(&lawn).unwrap();
     for (x, at) in [(-38, high), (38, low)] {
@@ -853,14 +968,14 @@ fn a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches() {
         let again = laid_from(&mut lawn, &spec, Threads::available());
         assert!(Arc::ptr_eq(&first, &again) && lawn.laid == 0);
         drop((first, again));
-        // a touch 14 in range, on dry ground: the tiles within its range and a blade's reach of it, nine at the most
+        // a touch 14 in range, on dry ground: the tiles within its range, the plates' reach and a blade's reach of it, a box 92 across, sixteen at the most (nine, in its range and a blade's reach, until the ground was plates alone, 2026-11-22)
         let mut touched = spec.clone();
         touched.pulls.push((DVec3::new(-100.5, 60.5, 0.5), DVec3::new(14.0, 0.0, 6.0)));
         laid_from(&mut lawn, &touched, Threads::available());
-        assert!((1..=9).contains(&lawn.laid), "{levels} level(s): a touch laid {} of {all} tiles", lawn.laid);
+        assert!((1..=16).contains(&lawn.laid), "{levels} level(s): a touch laid {} of {all} tiles", lawn.laid);
         // taken away again: the same few
         laid_from(&mut lawn, &spec, Threads::available());
-        assert!((1..=9).contains(&lawn.laid), "{levels} level(s): undoing a touch laid {} of {all} tiles", lawn.laid);
+        assert!((1..=16).contains(&lawn.laid), "{levels} level(s): undoing a touch laid {} of {all} tiles", lawn.laid);
         // thicker grass: every tile that has grass, from the ground as it was
         laid_from(&mut lawn, &with(spec.clone(), |g| g.coverage = 80), Threads::available());
         assert_eq!(lawn.laid, all);
@@ -1069,8 +1184,9 @@ fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
     let before = laid_from(&mut kept, &lawn, Threads::available());
     let all = kept.laid;
     let after = laid_from(&mut kept, &touched, Threads::available());
-    assert!((1..=9).contains(&kept.laid), "a touch laid {} of {all} tiles", kept.laid);
-    // (and the bricks: those of the tiles out of its reach, a blade's reach of 7 past its range, are the very bricks they were)
+    // (sixteen at the most: the tiles within its range, the plates' reach and a blade's reach of it, see `a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches`)
+    assert!((1..=16).contains(&kept.laid), "a touch laid {} of {all} tiles", kept.laid);
+    // (and the bricks: those of the tiles out of a blade's reach of 7 of the ground it moved, within the plates' reach of its range, are the very bricks they were)
     let tiles = |model: &Model| {
         let mut tiles: std::collections::BTreeMap<[i32; 2], Vec<(CellBrick, u8)>> = std::collections::BTreeMap::new();
         for (b, s) in model.bricks.iter().zip(&model.shades).filter(|(_, s)| **s != WATER) {
@@ -1078,11 +1194,23 @@ fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
         }
         tiles
     };
-    let (before, after) = (tiles(&before), tiles(&after));
-    assert!(before.keys().eq(after.keys()), "{} tiles before and {} after", before.len(), after.len());
-    let reached = |tile: &[i32; 2]| (0..2).all(|k| at[k] + range + 7.0 > (tile[k] * TILE) as f64 && at[k] - range - 7.0 < ((tile[k] + 1) * TILE) as f64);
-    let changed: Vec<&[i32; 2]> = before.keys().filter(|tile| after[*tile] != before[*tile]).collect();
-    assert!(!changed.is_empty() && changed.iter().all(|tile| reached(tile)), "the tiles changed were {changed:?}, of {}", before.len());
+    let (before_tiles, after_tiles) = (tiles(&before), tiles(&after));
+    assert!(before_tiles.keys().eq(after_tiles.keys()), "{} tiles before and {} after", before_tiles.len(), after_tiles.len());
+    let moved = moved_ground(&before.ground, &after.ground);
+    assert!(!moved.is_empty() && within_plates_reach(&moved, at, range), "the touch at {at} moved the ground at {:?}", moved.iter().find(|c| !within_plates_reach(&[**c], at, range)));
+    let changed: Vec<&[i32; 2]> = before_tiles.keys().filter(|tile| after_tiles[*tile] != before_tiles[*tile]).collect();
+    assert!(!changed.is_empty() && changed.iter().all(|tile| reaches(&moved, tile)), "the tiles changed were {changed:?}, of {}", before_tiles.len());
+}
+
+/// Each cell of a plated ground as it was worked out before the plates
+/// were laid out on it (`Plated::undo` holds what the plates changed): its
+/// index, its water's level and its flags.
+fn worked_out(g: &Ground) -> Vec<(usize, i32, u8)> {
+    let mut cells: Vec<(usize, i32, u8)> = (0..g.top.len()).map(|c| (c, g.level[c], g.flags[c])).collect();
+    for was in &g.plated.undo {
+        cells[was.c as usize] = (was.c as usize, was.level, was.flags);
+    }
+    cells
 }
 
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
@@ -1108,8 +1236,14 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
             let places: Vec<Place> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| ground.at(x, y)).collect();
             assert_eq!(land::fall_of(&ground), Some(tall), "{name}, seed {seed}");
             assert!(places.iter().any(|p| p.falls_from.zip(p.water).is_some_and(|(from, level)| from - level >= 2) && p.cliff == 2), "{name}, seed {seed}: no rock under the fall");
-            let levels: std::collections::BTreeSet<i32> = places.iter().filter(|p| !p.stream).filter_map(|p| p.water).collect();
+            // (the ponds of the ground as it is worked out, under the plates: a block of the plates is a stream's where most of its water is, and a small
+            // raised pond, half of it the stream's mouth, may be laid as blocks of a stream's water at its level, 2026-11-22; and the plates hold water at
+            // each, on the plate under it, or at it where its water is laid cell by cell)
+            let levels: std::collections::BTreeSet<i32> = worked_out(&ground).into_iter().filter(|(_, _, flags)| flags & STREAM == 0).filter_map(|(_, level, flags)| (flags & WET != 0).then_some(level)).collect();
             assert!(levels.len() >= 2 && levels.iter().next_back().unwrap() - levels.iter().next().unwrap() >= land::TALL, "{name}, seed {seed}: ponds at {levels:?}");
+            for level in [*levels.iter().next().unwrap(), *levels.iter().next_back().unwrap()] {
+                assert!(places.iter().any(|p| p.falls_from.is_none() && (p.water == Some(plate_under(level)) || p.water == Some(level))), "{name}, seed {seed}: no water in the plates at the pond's level {level}");
+            }
             // hills as well as hollows: ground well above the lawn's level and well below it
             let (low, high) = places.iter().filter(|p| p.covered).fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.height), high.max(p.height)));
             assert!(high >= 9.0 && low <= -5.0, "{name}, seed {seed}: the ground is from {low} to {high}");
@@ -1283,7 +1417,8 @@ fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
     // to be hovering; since 2026-11-19 it is a wall down to the floor,
     // the lawn's lowest brick, see `deepest`.)
     let (built, flat) = (build(&spec).unwrap(), build(&with(spec.clone(), |g| g.edge = false)).unwrap());
-    let soil_at_floor = |built: &crate::spec::Built, x: i32, y: i32| built.bricks.iter().zip(&built.shades).any(|(b, s)| *s == TRUNK && b.min[2] <= 0 && b.min[2] + b.ext[2] > 0 && (b.min[0]..b.min[0] + b.ext[0]).contains(&x) && (b.min[1]..b.min[1] + b.ext[1]).contains(&y));
+    // (soil, or the turf a cell of the ground at the outline is laid in: green, as the plates are on top, 2026-11-22)
+    let soil_at_floor = |built: &crate::spec::Built, x: i32, y: i32| built.bricks.iter().zip(&built.shades).any(|(b, s)| matches!(*s, TRUNK | LEAF | LEAF_DARK | LEAF_LIGHT) && b.min[2] <= 0 && b.min[2] + b.ext[2] > 0 && (b.min[0]..b.min[0] + b.ext[0]).contains(&x) && (b.min[1]..b.min[1] + b.ext[1]).contains(&y));
     assert!(rim.iter().all(|&(x, y)| soil_at_floor(&built, x, y)) && rim.iter().all(|&(x, y)| soil_at_floor(&flat, x, y)));
     let mut blades = [(0usize, 0usize); 2];
     for &(x, y) in cells.iter().filter(|&&(x, y)| covered(&on, x, y)) {
@@ -1294,8 +1429,9 @@ fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
     }
     let thickness = |(blades, cells): (usize, usize)| blades as f64 / cells as f64;
     assert!(blades[1].1 > 3000 && thickness(blades[1]) > 0.7 * thickness(blades[0]), "{blades:?}: blades and cells, on the top and on the bank");
-    // and the bricks: a bank is a few more than a wall, and nowhere near twice
-    assert!(built.bricks.len() > flat.bricks.len() && built.bricks.len() < flat.bricks.len() * 3 / 2, "{} bricks with the slope, {} without", built.bricks.len(), flat.bricks.len());
+    // and the bricks: a bank is nowhere near twice a wall (and fewer since the ground became plates alone, 2026-11-22: the bank is plates and
+    // ramps, and the wall, where the outline cuts its blocks, is laid cell by cell)
+    assert!(built.bricks.len() < flat.bricks.len() * 3 / 2, "{} bricks with the slope, {} without", built.bricks.len(), flat.bricks.len());
 }
 
 /// Whether every cell of water on a ground is held in: each cell beside
@@ -1342,7 +1478,10 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
             let (lo, hi) = g.cells();
             // (but a river open to the edge, which falls down the bank to the foot, see `spill`)
             for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some() && !by_a_fall(&g, x, y)) {
-                assert!(far_and_raw(&spec, x, y).0 >= 0.0, "{long} by {wide}, seed {seed}: water at {x}, {y} outside the outline");
+                // (or within a stud of it, in a block of water that reaches past it, held in by the plates beside it as `held_in` says: a block of the plates
+                // is water where more than half of its cells are, and all of its cells are, 2026-11-22)
+                let far = far_and_raw(&spec, x, y).0;
+                assert!(far >= 0.0 || far > -(crate::studded::STUD as f64) && g.plated.kind[g.index(x, y).unwrap()] & plated::KIND == plated::WATER, "{long} by {wide}, seed {seed}: water at {x}, {y} outside the outline, {far:.1} in: {:?}", g.at(x, y));
             }
         }
     }
@@ -1407,8 +1546,10 @@ fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
                 }
                 // (and the slope grown past the outline, as far as its foot is deep: no steeper than set where nothing is dug on it, which `the_edge_of_a_landscape_slopes_down_to_the_floor` holds the bank to; ground dug on it is as steep as it was dug)
                 let skirt = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && far_and_raw(&spec, x, y).0 < 0.0).count();
-                let deep = spec.points[0].z.floor() - foot as f64;
-                assert!(deep == 0.0 || skirt > 100 && (ground.grown() - (deep + KNEE) / slope).abs() < 1e-9, "{name}: grown {} round a foot {deep} deep", ground.grown());
+                // (the bank grows as deep as the ground is dug, and the foot is the plate under that: so the foot of a bank grown to 3 deep is 4 down, 2026-11-22)
+                let floor = spec.points[0].z.floor() as i32;
+                let deep = ground.grown() * slope - KNEE;
+                assert!(if ground.grown() == 0.0 { foot == plate_under(floor) } else { skirt > 100 && foot == plate_under(floor - (deep + 1e-4).floor() as i32) }, "{name}: grown {} round a foot {} deep", ground.grown(), floor - foot);
             }
         }
     }
@@ -1420,11 +1561,18 @@ fn mound(rough: i32) -> Spec {
 }
 
 /// The tops of the soil along a row through the mound's middle, from its
-/// middle out, and round a ring 12 from its middle.
+/// middle out, and round a ring 12 from its middle: of the ground as it is
+/// worked out, which the plates are laid on (`Plated::raw`). Roughness
+/// shapes that ground; the plates round it to whole plates and studs, and
+/// on the stud grid a ring round a smooth mound crosses its terraces at
+/// other places each way, so the plates' tops round it are some cells
+/// apart where the ground's were not (2026-11-22, when the ground became
+/// plates alone).
 fn profile(spec: &Spec) -> (Vec<i32>, Vec<i32>) {
     let g = crate::spec::lawn_ground(&spec.clone().snapped()).unwrap();
-    let along = (0..26).map(|x| g.at(x, 0).unwrap().top).collect();
-    let ring = (0..96).map(|k| { let a = TAU * k as f64 / 96.0; g.at((12.0 * a.cos()).floor() as i32, (12.0 * a.sin()).floor() as i32).unwrap().top }).collect();
+    let top = |x: i32, y: i32| g.plated.raw[g.index(x, y).unwrap()];
+    let along = (0..26).map(|x| top(x, 0)).collect();
+    let ring = (0..96).map(|k| { let a = TAU * k as f64 / 96.0; top((12.0 * a.cos()).floor() as i32, (12.0 * a.sin()).floor() as i32) }).collect();
     (along, ring)
 }
 
@@ -1510,10 +1658,11 @@ fn wet_and_streams(spec: &Spec) -> (usize, usize) {
 /// still has its fall; and a line that leaves them out has the usual.
 #[test]
 fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
-    // a stream from a raised pond: wider water, half as wide again and more
+    // a stream from a raised pond: wider water, by a third and more for five thirds the width
+    // (laid in plates, a River width under `PLATE_RIVER` is built at it, so 50% and 100% are the same stream, 2026-11-22: wider from there, at 250% and at the most)
     let stream = |river: i32| wet_and_streams(&with(two_hollows(), |g| (g.raised, g.river) = (true, river))).1;
-    let (narrow, usual, wide) = (stream(RIVER.0), stream(100), stream(250));
-    assert!(narrow < usual && usual * 3 / 2 < wide, "stream cells: {narrow} at 50%, {usual} at 100%, {wide} at 250%");
+    let (narrow, usual, wide, widest) = (stream(RIVER.0), stream(PLATE_RIVER), stream(250), stream(RIVER.1));
+    assert!(narrow == usual && usual * 4 / 3 < wide && wide < widest, "stream cells: {narrow} at 50%, {usual} at {PLATE_RIVER}%, {wide} at 250%, {widest} at {}%", RIVER.1);
     // Randomize: a wider river and more water in larger ponds, on every seed, and still a fall
     for seed in 1..=4u64 {
         let made = |river: i32, pond: i32| {
@@ -1526,7 +1675,8 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
         };
         let ((small, narrow), (usual, _), (_, wide), (ponds, _), (both, _)) = (made(50, 50), made(100, 100), made(250, 100), made(100, 250), made(250, 250));
         // (a wider river is not always more water in all: the ponds keep clear of it, and one may find no room left; so its bed, and the ponds' water)
-        assert!(narrow < f64::MAX && wide > 2.0 * narrow && small < usual.max(ponds) && usual < ponds && ponds < both, "seed {seed}: the river's bed reaching {narrow} at 50% and {wide} at 250%; wet cells {small} small, {usual} usual, {ponds} large ponds, {both} both");
+        // (the least River width is built at `PLATE_RIVER`, so from 150% to 250%: by a third and more, where from 50% it was twice, 2026-11-22)
+        assert!(narrow < f64::MAX && wide * 3.0 > narrow * 4.0 && small < usual.max(ponds) && usual < ponds && ponds < both, "seed {seed}: the river's bed reaching {narrow} at 50% and {wide} at 250%; wet cells {small} small, {usual} usual, {ponds} large ponds, {both} both");
     }
     // a line that stops before them, as MCP may send one, has each at the table's default
     let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,3,0,0,1,0,1,50,0,-1,1,50").unwrap();

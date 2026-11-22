@@ -64,9 +64,11 @@ fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
             let deepest = |v: &[i32]| v.iter().copied().max().unwrap_or(0);
             // (a lawn whose pool is by the edge has no river: see `land::laid_out`)
             rivers_seen += !rivers.is_empty() as usize;
-            assert!(deepest(&ponds) == pond && (rivers.is_empty() || deepest(&rivers) == river) && deepest(&streams) <= river.max(pond), "seed {seed}, river {river}, pond {pond}: ponds to {}, the river to {}, streams to {}", deepest(&ponds), deepest(&rivers), deepest(&streams));
+            // (to the plate: a block of water stands on the plate under its level, its bed on the plate under its own, and a block where a stream steps down may take its surface from the upper reach and its bed from the lower)
+            let near = |deepest: i32, asked: i32| (asked - crate::studded::PLATE..=asked + crate::studded::PLATE).contains(&deepest);
+            assert!(near(deepest(&ponds), pond) && (rivers.is_empty() || near(deepest(&rivers), river)) && deepest(&streams) <= river.max(pond) + crate::studded::PLATE, "seed {seed}, river {river}, pond {pond}: ponds to {}, the river to {}, streams to {}", deepest(&ponds), deepest(&rivers), deepest(&streams));
             // (and as deep in much of a pond, not a well in its middle)
-            let full = ponds.iter().filter(|d| **d == pond).count();
+            let full = ponds.iter().filter(|d| near(**d, pond)).count();
             assert!(full > 100, "seed {seed}, pond {pond}: {full} cells that deep");
             assert_eq!(surface(&g), surface(&as_dug), "seed {seed}, river {river}, pond {pond}: the water's surface moved");
             held_in(&g).unwrap_or_else(|why| panic!("seed {seed}, river {river}, pond {pond}: {why}"));
@@ -89,7 +91,9 @@ fn max_depth_holds_the_water_and_the_setting_says_so() {
     assert_eq!(with(lawn.clone(), |g| g.pond_depth = 0).grass.clamped().pond_depth, 0, "as dug is kept");
     let g = crate::spec::lawn_ground(&lawn).unwrap();
     let (_, ponds, _) = depths_of(&lawn, &g);
-    assert_eq!(ponds.iter().max(), Some(&held.pond_depth));
+    // (in the plates: the water on the plate under its level, 3 under the lawn, and the bed held 15 under that on the plate under it, 14 under the water)
+    let level = -lawn.grass.water;
+    assert_eq!(ponds.iter().max(), Some(&(plate_under(level) - plate_under(level - held.pond_depth))));
 }
 
 /// Under Plates the beds and banks of water of any depth are whole plates

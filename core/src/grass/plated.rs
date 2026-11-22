@@ -819,6 +819,20 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
             (g.level[c], g.over[c], g.flags[c], g.skin[c]) = (level, over, flags, skin);
         }
     }
+    // The foot a plate under the column of every block with nothing laid
+    // over it, so that each has a plate in it (see `Rule::block_under`,
+    // which stops at the foot). The foot is worked out from the ground
+    // before the plates (`deepest`), and a block of water's bed is a plate
+    // under its surface at least: in a shallow pond that takes the bed
+    // down past the soil the ground had under it, onto the foot, and its
+    // water stood on nothing (2026-11-22, a pond dug 6 deep with the water
+    // 3 down). (A ramp is solid from its column's foot, and a block it
+    // lands on has its apron over it: the foot is left at Max depth there.)
+    if g.foot != i32::MIN {
+        if let Some(lowest) = (0..cells).filter(|c| kind[*c] & KIND != MARGIN && kind[*c] & PIECE == 0).map(|c| base[c]).min() {
+            g.foot = g.foot.min(lowest - PLATE);
+        }
+    }
     g.plated = Plated { kind, base, raw, undo, pieces };
     g.top = top;
 }
