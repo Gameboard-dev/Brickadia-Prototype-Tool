@@ -153,8 +153,7 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     if helped(ui, help("tree_height"), |ui| ui.add(Slider::new(&mut height, Tree::least_height(kind)..=largest.max(LEAST_HEIGHT)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Height"))).changed() {
         s.rise = Some(height);
     }
-    // (the climbing vine is in Potted beside the trellis, and is grown as a plant is, with a plant's controls)
-    if kind.plant().category == Category::Potted && kind != Kind::Vine {
+    if kind.plant().category == Category::Potted {
         return pot(ui, state, largest);
     }
     let spread = match kind {
@@ -297,6 +296,7 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         }
         Kind::Banana => {
             helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "A bunch of bananas"));
+            slider(ui, &mut s.tree.stems, &T.stems);
         }
         // (the rest of the jungle's have nothing to tick: a bird of paradise and a heliconia always flower, and a heliconia's bend is how its flowers hang)
         Kind::TreeFern | Kind::Bamboo | Kind::Monstera | Kind::ElephantEar | Kind::BirdOfParadise | Kind::Heliconia | Kind::Hibiscus | Kind::Orchid | Kind::Liana => {}

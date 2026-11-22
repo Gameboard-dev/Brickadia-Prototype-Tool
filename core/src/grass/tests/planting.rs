@@ -99,3 +99,94 @@ fn the_bounds_grow_with_the_lawn_past_the_base() {
         assert_eq!(land::planted(&ground, seed, land::Density::all(70), Temperate, f64::INFINITY).share, land::MOST_BRICKS, "seed {seed}");
     }
 }
+
+/// A long lawn held to half the bricks its plants want keeps them spread
+/// over all of it, as they were found (the user, 2026-11-22: at 75% on a
+/// large landscape "it didn't spread the plants which were placed down
+/// across the entire area of the land"): of the squares of 100 cells with
+/// ground to plant, few are bare, and each of five bands along it and
+/// three across has at least half its share of the plants, by the ground
+/// a plant may stand on. Kept in the order found, as they were, with the
+/// bushes and flowers of the trees cut crowded round the trees kept, a
+/// band along seed 1's lawn had 0.32 of its share, and 27% of the squares
+/// of dry ground were bare over these seeds (11% now, and 7% of those a
+/// plant may stand on).
+#[test]
+fn a_lawn_held_by_its_bricks_keeps_its_plants_spread_over_all_of_it() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let (mut bare, mut squares) = (0, 0);
+    for seed in 1..=4u64 {
+        let ground = lawn_of(1000.0, 400.0, seed);
+        let all = land::Density::all(75);
+        let wanted = land::planted(&ground, seed, all, Temperate, f64::INFINITY).wanted;
+        let p = land::planted(&ground, seed, all, Temperate, 0.5 * wanted);
+        assert_eq!(p.held(), Some(land::Held::Ceiling), "seed {seed}");
+        let (lo, hi) = ground.cells();
+        let side = 100;
+        let n = [(hi[0] - lo[0] + side - 1) / side, (hi[1] - lo[1] + side - 1) / side];
+        let square = |x: i32, y: i32| ((y - lo[1]) / side * n[0] + (x - lo[0]) / side) as usize;
+        let (mut room, mut plants) = (vec![0usize; (n[0] * n[1]) as usize], vec![0usize; (n[0] * n[1]) as usize]);
+        for y in lo[1]..hi[1] {
+            for x in lo[0]..hi[0] {
+                // (ground a plant may stand on: covered, dry, no cliff, not by a stream and not steep, as `land::found` asks)
+                if ground.at(x, y).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) {
+                    room[square(x, y)] += 1;
+                }
+            }
+        }
+        for plant in &p.plants {
+            plants[square(plant.cell[0], plant.cell[1])] += 1;
+        }
+        let full: Vec<usize> = (0..room.len()).filter(|c| room[*c] >= 2000).collect();
+        squares += full.len();
+        bare += full.iter().filter(|c| plants[**c] == 0).count();
+        for (bands, along) in [(5, true), (3, false)] {
+            let mut shares = vec![(0.0, 0.0); bands];
+            for c in 0..room.len() {
+                let (i, j) = (c as i32 % n[0], c as i32 / n[0]);
+                let b = if along { i * bands as i32 / n[0] } else { j * bands as i32 / n[1] } as usize;
+                shares[b].0 += room[c] as f64 / room.iter().sum::<usize>() as f64;
+                shares[b].1 += plants[c] as f64 / p.plants.len() as f64;
+            }
+            for (b, (ground, kept)) in shares.iter().enumerate() {
+                assert!(kept / ground >= 0.5, "seed {seed}: band {b} of {bands} {} has {kept:.3} of the plants for {ground:.3} of the ground", if along { "along" } else { "across" });
+            }
+        }
+    }
+    assert!(bare * 100 <= 15 * squares, "{bare} of {squares} squares bare");
+}
+
+/// No plant Randomize sets on the ground reaches over water (the user,
+/// 2026-11-22: "flowers and trees keep spawning over the rivers"): a
+/// tree's trunk, and any other plant's spread, is clear of every cell of
+/// water, and no water within two cells of its foot stands above it (it is
+/// on no bank below the waterline), over several seeds, climates and
+/// River widths. Only the foot's own cell was asked to be dry, and 1 to 6
+/// plants of each lawn here reached over the water: a willow's trunk, a
+/// hydrangea, a heliconia a cell from a river's edge.
+#[test]
+fn no_plant_stands_on_or_reaches_over_water() {
+    let mut planted = 0;
+    for seed in 1..=3u64 {
+        for river in [crate::grass::RIVER.2, crate::grass::RIVER.1] {
+            let lawn = land::settings(&Spec { grass: Grass { river, ..plain(180.0, 120.0).grass }, ..plain(180.0, 120.0) });
+            let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
+            let ground = crate::spec::lawn_ground(&spec).unwrap();
+            for climate in [Temperate, Tropical, Mediterranean, land::Climate::Desert] {
+                for plant in land::planting(&ground, seed, land::Density::all(100), climate).iter().filter(|p| p.lift == 0) {
+                    planted += 1;
+                    let reach = land::foot_reach(plant.kind, plant.height, plant.spread, plant.girth as f64 / 100.0).max(2.0);
+                    let r = reach.ceil() as i32;
+                    for (dx, dy) in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))).filter(|(dx, dy)| ((dx * dx + dy * dy) as f64) <= reach * reach) {
+                        let Some(level) = ground.at(plant.cell[0] + dx, plant.cell[1] + dy).and_then(|place| place.water) else { continue };
+                        assert!(reach > 2.0 && dx * dx + dy * dy > 8 || level <= plant.top, "seed {seed}, river {river}, {climate:?}: {plant:?} by water standing at {level} two cells or less from its foot");
+                        assert!(((dx * dx + dy * dy) as f64) > land::foot_reach(plant.kind, plant.height, plant.spread, plant.girth as f64 / 100.0).powi(2), "seed {seed}, river {river}, {climate:?}: {plant:?} reaches over water {dx}, {dy} from its foot");
+                    }
+                }
+            }
+        }
+    }
+    assert!(planted > 1000, "{planted} plants");
+}

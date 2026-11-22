@@ -842,10 +842,10 @@ pub struct State {
     /// they are being built: Cancel takes the Randomize back if nothing
     /// has changed since (see [`State::cancel`]).
     randomized: Option<Snapshot>,
-    /// The settings of the landscape being edited when its ground was last
-    /// followed, `None` until a frame after it was loaded (see
-    /// [`State::settle_ground`]).
-    ground_for: Option<brickloft_core::grass::Grass>,
+    /// The settings and the touches of the landscape being edited when its
+    /// ground was last followed, `None` until a frame after it was loaded
+    /// (see [`State::settle_ground`]).
+    ground_for: Option<(brickloft_core::grass::Grass, Vec<(DVec3, DVec3)>)>,
     /// a Randomize composed behind the window (see [`State::begin_randomize`])
     #[cfg(not(target_arch = "wasm32"))]
     composing: Option<randomize::Composing>,

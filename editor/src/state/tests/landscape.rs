@@ -991,3 +991,36 @@ fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
     state.settle_ground(true);
     assert!(state.forms()[1..] == before[1..] && state.owed() == 0);
 }
+
+/// A stroke of the brush that leaves a plant Randomize set off the ground
+/// plants the landscape again once it is let go of, as a change of a
+/// setting does (`settle_ground` follows the touches too): it waited for
+/// the next change of a setting (plantfix48). The stroke and the planting
+/// are one step to undo.
+#[test]
+fn a_stroke_of_the_brush_that_moves_ground_under_a_plant_plants_again() {
+    let mut state = a_lawn();
+    state.refresh(|| 0.0);
+    state.record();
+    state.randomize_lawn(3, 60).unwrap();
+    state.build_owed_now();
+    state.record();
+    state.settle_ground(true);
+    assert!(off_the_ground(&state, &[]).is_empty());
+    let before = state.forms();
+    // a hill raised under a plant, as the brush's Elevation raises one where it is touched
+    let plant = state.others.iter().find(|o| o.spec.weights.first() == Some(&MADE) && o.spec.tree.kind != brickloft_core::tree::Kind::Bracket).unwrap().place;
+    let at = [0, 1].map(|k| (plant[k] - state.place[k]).div_euclid(2) as f64);
+    let z = state.spec.points.first().unwrap().z;
+    state.spec.pulls.push((DVec3::new(at[0], at[1], z), DVec3::new(10.0, 0.0, 6.0)));
+    state.refresh(|| 0.0);
+    assert!(!off_the_ground(&state, &[]).is_empty(), "the touch moved no plant's ground");
+    // held: nothing yet; let go of: planted again on the ground the touch made
+    state.settle_ground(false);
+    assert!(state.forms()[1..] == before[1..]);
+    state.settle_ground(true);
+    state.refresh(|| 0.0);
+    assert!(state.owed() > 0 && off_the_ground(&state, &[]).is_empty(), "plants off the ground at {:?}", off_the_ground(&state, &[]));
+    state.record();
+    assert!(state.undo() && state.forms() == before);
+}

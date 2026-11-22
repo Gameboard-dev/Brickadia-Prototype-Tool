@@ -3725,7 +3725,13 @@ the edge unticked.
 
 Plants are set on the finished ground (`land::planting`). Nothing stands
 in water, on a cliff, on ground steeper than 0.45, within three cells of
-the edge or within ten of falling water. Each **Climate** grows its own
+the edge or within ten of falling water, and nothing reaches over water
+at its foot (`land::foot_reach`): a tree's trunk, at the widest its age
+may make it (a kapok's buttresses three times as far), and any other
+plant's spread is clear of every cell of water. Only the foot's own cell
+was asked to be dry, and a flower or a bush a cell from a river's edge
+spread over the water, and a large willow's trunk stood in it (the user,
+2026-11-22: "flowers and trees keep spawning over the rivers"). Each **Climate** grows its own
 kinds and no others (the user, 2026-11-19):
 
 | Climate | Trees (low ground; high ground; by water) | Bushes | Flowers | Fungi |
@@ -3807,7 +3813,7 @@ oak, a beech, a willow and a kapok are 85 to 100 full, since in scale
 with a lawn they are half their usual size or less. A yucca in the desert
 grows on a trunk, a Joshua tree. A share of each kind has its extras:
 coconuts or dates on 45 in 100 of the mature palms, a bunch on a third of
-the bananas, flowers on a quarter to a third of the cacti and
+the bananas (one on each stem of the clump grown enough to fruit), flowers on a quarter to a third of the cacti and
 succulents, berries on one box in eight, and a broadleaf tree bare, as a
 dead or dying one stands in a wood: one veteran in twelve and one other
 tree in seventy, and in autumn as many again of the deciduous ones, the
@@ -3828,7 +3834,31 @@ a tree tried for every 1,400 cells, about as many bushes, half as many
 again flowers and two troops under each tree that has any. A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
-nor more than 260,000 bricks as reckoned from each kind's usual count.
+nor more than 260,000 bricks as reckoned from each kind's usual count,
+on a lawn of 50,000 cells, and in proportion on a larger one. A banana
+is a clump of one to four stems (`land::clump`): one alone 1 time in 5,
+two 7 in 20, three 3 in 10 and four 3 in 20, chosen by its seed so that
+nothing else is drawn differently, as a mat of *Musa* is a mother plant
+with a sucker or two coming on, thinned by growers to three or four. Its
+suckers widen the ground it keeps clear under it, and its bricks are
+reckoned with theirs.
+
+Where a bound holds the plants (the lawn's share of bricks, or the most
+this computer gives), each group keeps as many as its share holds,
+chosen evenly over the lawn (`land::thinning`): one from every square of
+64 cells that has any, then a second from each, and so on, each square's
+by the plants' own seeds. Where trees were cut, the landscape is planted
+again with the trees kept, and a try for a bush or a flower that falls
+to a tree cut is a place anywhere on the lawn, so the plants that would
+have stood round it are spread as that tree was. The plants used to be
+kept in the order found: the trees of the groves begun first, and the
+bushes and flowers round them, so a large lawn held by its bricks was
+planted in patches (the user, 2026-11-22: "it didn't spread the plants
+which were placed down across the entire area of the land"). On lawns
+1000 by 800 and 2000 by 400 at 75% under this computer's 4 million
+bricks, seeds 1 to 4, the squares of 100 cells of dry ground with no
+plant fell from 9 to 19% and 26 to 33% to 6 to 12% and 10 to 16% (with
+no bound, 3 to 8% and 4 to 10%).
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a

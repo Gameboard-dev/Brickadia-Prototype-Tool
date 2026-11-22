@@ -322,7 +322,7 @@ impl State {
         // and those that belong on this ground are set down
         let (planting, sown) = planting?;
         // (planted on the ground the settings now lay: nothing for `settle_ground` to follow, and no ground worked out again to find so)
-        self.ground_for = Some(self.spec.grass);
+        self.ground_for = Some((self.spec.grass, self.spec.pulls.clone()));
         // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
         self.planting_note = held_note(&planting, &self.most_plant_bricks.1).map(|note| (seed, note));
         let mut plants = Vec::with_capacity(sown.len());
@@ -404,7 +404,7 @@ pub(super) fn sown(lawn: &Spec, planting: &brickloft_core::grass::land::Planting
         let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
         // (its own fullness, count and bend, drawn within its kind's by `land::planting` (an oak, a beech, a willow and a kapok 85 to 100, nearly as full of leaf as they come, see `land::limits`), a Joshua tree's trunk, its trunk's width, its extras, and its ivy and how far that has grown)
         (spec.tree.fullness, spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.fullness, planted.count, planted.bend, planted.trunk);
-        (spec.tree.girth, spec.tree.ivy, spec.tree.growth) = (planted.girth, planted.ivy, planted.growth);
+        (spec.tree.girth, spec.tree.ivy, spec.tree.growth, spec.tree.stems) = (planted.girth, planted.ivy, planted.growth, planted.stems);
         // (in winter the broadleaf trees are bare whatever was drawn: see `plant_form`)
         spec.tree.extras |= planted.extras;
         // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
@@ -487,17 +487,21 @@ impl State {
         self.replant()
     }
 
-    /// [`State::follow_ground`] once the landscape's settings have
-    /// changed and the change is let go of (`settled`: no button of the
-    /// mouse held, so that a slider dragged is followed once, at its end,
-    /// and is one step to undo with the planting). Called by the panel
-    /// each frame; costs a comparison unless the settings changed.
+    /// [`State::follow_ground`] once the landscape's settings or its
+    /// touches have changed and the change is let go of (`settled`: no
+    /// button of the mouse held, so that a slider dragged, or a stroke of
+    /// the brush, is followed once, at its end, and is one step to undo
+    /// with the planting). Called by the panel each frame; costs a
+    /// comparison unless the settings or the touches changed.
+    /// (The touches too since quick54: a stroke that left a plant
+    /// Randomize set off the ground, or under water, left it there until
+    /// the next change of a setting.)
     pub fn settle_ground(&mut self, settled: bool) {
-        if !settled || self.ground_for == Some(self.spec.grass) {
+        if !settled || self.ground_for.as_ref().is_some_and(|(grass, pulls)| *grass == self.spec.grass && *pulls == self.spec.pulls) {
             return;
         }
         // (the first since the form was loaded only notes them: see `load_spec`)
-        if self.ground_for.replace(self.spec.grass).is_some() {
+        if self.ground_for.replace((self.spec.grass, self.spec.pulls.clone())).is_some() {
             self.follow_ground(self.place);
         }
     }
@@ -513,8 +517,9 @@ impl State {
         if made.peek().is_none() {
             return true;
         }
-        // (the ground the planting is found on: see `planting_now`)
-        let Some(ground) = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())) else { return true };
+        // (the ground the planting is found on: see `planting_now`; the one the lawn's last build kept, where it is of this lawn as it is now, so that the end of a stroke of the brush does not lay the lawn out again)
+        let lawn_spec = fitted(self.most_cells, &self.full_spec());
+        let Some(ground) = brickloft_core::spec::kept_lawn_ground(&lawn_spec).or_else(|| brickloft_core::spec::lawn_ground(&lawn_spec).map(std::sync::Arc::new)) else { return true };
         made.all(|other| {
             let at = [0, 1, 2].map(|k| other.place[k] - lawn[k]);
             ground.at(at[0].div_euclid(2), at[1].div_euclid(2)).is_some_and(|place| {

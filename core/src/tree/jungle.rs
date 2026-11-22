@@ -135,20 +135,72 @@ fn paddle(g: &mut Grown, from: DVec3, out: DVec3, polar: f64, arch: f64, long: f
 ///
 /// Fullness is how broad its leaves are, count how many, and bend how
 /// torn: none whole and all of them shredded.
+///
+/// A banana grows in a clump, a mat of pseudostems from one rootstock:
+/// the mother plant and the suckers round it, each shorter than the last
+/// (the user, 2026-11-22: "There is only one 'bunch of bananas' on the
+/// Banana tree"). Stems is how many, 1 to 4. The first is the banana as
+/// it always was, its numbers drawn first, so one stem is the same plant
+/// whatever the setting was. Each sucker stands just clear of the stems
+/// beside it, a little over the two trunks apart, at 0.75 to 0.9 of the
+/// mother's height, then 0.55 to 0.7 and 0.35 to 0.5, with fewer, shorter
+/// leaves that keep to its outer side, where the light is, and none
+/// through the mother's trunk. A stem 0.7 of the mother's height or more
+/// is grown up and fruits: with Extras, each carries its own bunch.
 pub(super) fn banana(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
     let (full, torn) = (tree.fullness as f64 / 100.0, tree.bend as f64 / 100.0);
-    let leaves = tree.count.max(3) as usize;
-    let crown = height * 0.5;
     let stem = ((height * 0.038).max(1.6) * tree.stout()).max(1.1);
     let (lean, tilt) = (g.between(0.0, TAU), g.between(0.0, 0.035) * height);
-    let top = DVec3::Z * crown + DVec3::new(lean.cos(), lean.sin(), 0.0) * tilt;
-    g.limb(vec![DVec3::ZERO, top * 0.5, top], vec![stem, stem * 0.86, stem * 0.72], None, 0, TRUNK);
-    let long = spread * 1.02;
+    let top = DVec3::Z * 0.5 * height + DVec3::new(lean.cos(), lean.sin(), 0.0) * tilt;
     let turn = g.between(0.0, TAU);
+    pseudostem(g, tree, (DVec3::ZERO, top, stem), (spread * 1.02, full, torn), turn, None);
+    if tree.extras {
+        bunch(g, top, height, turn + 1.3);
+    }
+    let stems = tree.stems.clamp(1, 4) as usize;
+    if stems < 2 {
+        return;
+    }
+    // the suckers, round the mother at even turns, each from its own numbers drawn after hers
+    let first = g.between(0.0, TAU);
+    let mut stood: Vec<(DVec3, f64)> = vec![(DVec3::ZERO, stem + tilt)];
+    for k in 1..stems {
+        let (least, most) = [(0.75, 0.9), (0.55, 0.7), (0.35, 0.5)][k - 1];
+        let part = g.between(least, most);
+        let (tall, thick) = (height * part, (stem * part.sqrt()).max(1.1));
+        let way = first + TAU * (k - 1) as f64 / (stems - 1) as f64 + g.between(-0.25, 0.25);
+        let out = DVec3::new(way.cos(), way.sin(), 0.0);
+        // (as near the mother as it may stand: a cell and a half clear of every trunk set, hers with her lean)
+        let mut far = stem + tilt + thick + 1.5;
+        while stood.iter().any(|(at, r)| (out * far).distance(*at) < r + thick + 1.5) {
+            far += 0.5;
+        }
+        let foot = out * far;
+        // (leaning a little out from the clump, as a sucker does)
+        let crown = foot + DVec3::Z * 0.5 * tall + out * g.between(0.0, 0.035) * tall;
+        let leaves = (tree.count as f64 * part).round().max(3.0) as usize;
+        pseudostem(g, &Tree { count: leaves as i32, ..*tree }, (foot, crown, thick), (spread * 1.02 * part, full, torn), way, Some(way));
+        if tree.extras && part >= 0.7 {
+            bunch(g, crown, tall, way);
+        }
+        stood.push((foot, thick));
+    }
+}
+
+/// One pseudostem of a banana's clump (see [`banana`]): its trunk from
+/// `foot` to `top`, `stem` round at the foot, and its crown of paddle
+/// leaves, `long`, `full` broad and `torn`, set round it in a spiral from
+/// `turn`. A sucker's (`outward` the way out from the clump) keep within
+/// a little over a quarter turn of that way, to its outer side.
+fn pseudostem(g: &mut Grown, tree: &Tree, (foot, top, stem): (DVec3, DVec3, f64), (long, full, torn): (f64, f64, f64), turn: f64, outward: Option<f64>) {
+    let leaves = tree.count.max(3) as usize;
+    g.limb(vec![foot, (foot + top) * 0.5, top], vec![stem, stem * 0.86, stem * 0.72], None, 0, TRUNK);
     for i in 0..leaves {
         // 0 for the youngest, 1 for the oldest
         let age = i as f64 / (leaves - 1).max(1) as f64;
-        let way = turn + i as f64 * GOLDEN_ANGLE;
+        let spiral = turn + i as f64 * GOLDEN_ANGLE;
+        // (a sucker's spiral pressed into the half turn and a little more on its outer side)
+        let way = outward.map_or(spiral, |out| out + ((spiral - out + PI).rem_euclid(TAU) - PI) * 0.6);
         let out = DVec3::new(way.cos(), way.sin(), 0.0);
         let polar = 0.22 + 1.2 * age + g.between(-0.08, 0.08);
         let arch = 0.35 + 1.1 * age;
@@ -160,26 +212,28 @@ pub(super) fn banana(g: &mut Grown, tree: &Tree, height: f64, spread: f64) {
         let size = long * g.between(0.88, 1.0) * (1.0 - 0.12 * (1.0 - age));
         paddle(g, from + stalk, out, polar, arch, size * 0.9, size * (0.13 + 0.07 * full), torn * (0.25 + 0.75 * age), shade, TOP);
     }
-    if tree.extras {
-        // the stalk out of the crown, over and down, and the bunch along it
-        let way = turn + 1.3;
-        let out = DVec3::new(way.cos(), way.sin(), 0.0);
-        let drop = height * 0.2;
-        let path = [top, top + out * 3.0 + DVec3::Z * 1.5, top + out * 5.5 - DVec3::Z * drop * 0.4, top + out * 6.0 - DVec3::Z * drop];
-        for w in path.windows(2) {
-            g.cone(w[0], w[1], 0.8, 0.75, LIMB);
-        }
-        let hands = 5;
-        for h in 0..hands {
-            let c = path[2].lerp(path[3], h as f64 / hands as f64);
-            for f in 0..7 {
-                let a = TAU * f as f64 / 7.0 + h as f64 * 0.4;
-                let off = DVec3::new(a.cos(), a.sin(), 0.0) * 1.5;
-                g.blob(c + off + DVec3::Z * 0.6, DVec3::new(0.8, 0.8, 1.4), EXTRA, false);
-            }
-        }
-        g.blob(path[3] - DVec3::Z * 1.8, DVec3::new(1.5, 1.5, 2.3), STAR, false);
+}
+
+/// A banana's bunch, from the crown at `top` of a stem `height` tall: the
+/// stalk out of the crown the way `way`, over and down, the hands of
+/// bananas along it and the purple bell at its end.
+fn bunch(g: &mut Grown, top: DVec3, height: f64, way: f64) {
+    let out = DVec3::new(way.cos(), way.sin(), 0.0);
+    let drop = height * 0.2;
+    let path = [top, top + out * 3.0 + DVec3::Z * 1.5, top + out * 5.5 - DVec3::Z * drop * 0.4, top + out * 6.0 - DVec3::Z * drop];
+    for w in path.windows(2) {
+        g.cone(w[0], w[1], 0.8, 0.75, LIMB);
     }
+    let hands = 5;
+    for h in 0..hands {
+        let c = path[2].lerp(path[3], h as f64 / hands as f64);
+        for f in 0..7 {
+            let a = TAU * f as f64 / 7.0 + h as f64 * 0.4;
+            let off = DVec3::new(a.cos(), a.sin(), 0.0) * 1.5;
+            g.blob(c + off + DVec3::Z * 0.6, DVec3::new(0.8, 0.8, 1.4), EXTRA, false);
+        }
+    }
+    g.blob(path[3] - DVec3::Z * 1.8, DVec3::new(1.5, 1.5, 2.3), STAR, false);
 }
 
 /// A tree fern, *Cyathea* or *Dicksonia*: a thin rough trunk, a little

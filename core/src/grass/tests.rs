@@ -1930,29 +1930,34 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 /// some (the user: "All the trees/plants look very similar when I use
 /// 'Randomize'"), and the print came to take in a plant's trunk, extras
 /// and ivy. Every plant moved: the numbers are drawn in another order.
+///
+/// Pinned anew on 2026-11-22 (quick54), when a plant came to be kept
+/// from reaching over water (`land::foot_reach`): 16 of the 21 prints
+/// changed, each lawn here having had a plant or two over a river or a
+/// pond, and every place tried after it drawing other numbers.
 #[test]
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xfea57f8c9565f883),
-        (land::Climate::Autumn, 1, 0xfea57f8c9565f883),
-        (land::Climate::Desert, 1, 0x68635cfcd6da206e),
-        (land::Climate::Dry, 1, 0xfea57f8c9565f883),
-        (land::Climate::Meadow, 1, 0xfea57f8c9565f883),
-        (land::Climate::Mediterranean, 1, 0xa009206780b21f0),
-        (land::Climate::Winter, 1, 0xfea57f8c9565f883),
-        (land::Climate::Temperate, 2, 0x3631165658eb2f59),
-        (land::Climate::Autumn, 2, 0x3631165658eb2f59),
-        (land::Climate::Desert, 2, 0x81ce0c3a1cf8840),
-        (land::Climate::Dry, 2, 0x3631165658eb2f59),
-        (land::Climate::Meadow, 2, 0x3631165658eb2f59),
-        (land::Climate::Mediterranean, 2, 0x87f19e743cdf1f58),
-        (land::Climate::Winter, 2, 0x3631165658eb2f59),
+        (land::Climate::Temperate, 1, 0x98a6061e153f4645),
+        (land::Climate::Autumn, 1, 0x98a6061e153f4645),
+        (land::Climate::Desert, 1, 0xb7033b715e21f88f),
+        (land::Climate::Dry, 1, 0x98a6061e153f4645),
+        (land::Climate::Meadow, 1, 0x98a6061e153f4645),
+        (land::Climate::Mediterranean, 1, 0x24d1b93bfb8baae6),
+        (land::Climate::Winter, 1, 0x98a6061e153f4645),
+        (land::Climate::Temperate, 2, 0x25427d6b1c333065),
+        (land::Climate::Autumn, 2, 0x25427d6b1c333065),
+        (land::Climate::Desert, 2, 0xcc80646c62d64980),
+        (land::Climate::Dry, 2, 0x25427d6b1c333065),
+        (land::Climate::Meadow, 2, 0x25427d6b1c333065),
+        (land::Climate::Mediterranean, 2, 0x76a8e5903fb5f5c3),
+        (land::Climate::Winter, 2, 0x25427d6b1c333065),
         (land::Climate::Temperate, 3, 0xe433e681626ef605),
         (land::Climate::Autumn, 3, 0x11071b0aaabcd71a),
-        (land::Climate::Desert, 3, 0x92865eeec60c1bfd),
+        (land::Climate::Desert, 3, 0x4b623222db3405b0),
         (land::Climate::Dry, 3, 0xe433e681626ef605),
         (land::Climate::Meadow, 3, 0xe433e681626ef605),
-        (land::Climate::Mediterranean, 3, 0x7db01fa8bd4f894b),
+        (land::Climate::Mediterranean, 3, 0x9255be08524423a4),
         (land::Climate::Winter, 3, 0xe433e681626ef605),
     ];
     let mut got = Vec::new();
