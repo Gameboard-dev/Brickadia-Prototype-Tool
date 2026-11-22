@@ -131,7 +131,8 @@ impl State {
 
 /// A fitted form of a join as its thread is given it: what it is coloured
 /// by now, and its share of the last join, where it was the same form
-/// there (see [`drawn`]).
+/// there (see [`drawn`]). Only for the join on a thread of its own (not in a browser).
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) type Colouring = (DrawnBy, Option<Arc<Part>>);
 
 /// `part`, the share of `member` in a join, drawn as `colouring` says: the
@@ -139,6 +140,7 @@ pub(super) type Colouring = (DrawnBy, Option<Arc<Part>>);
 /// coloured the same way (a plant on a lawn, when the plants that arrive
 /// cut the lawn and not it), and made afresh otherwise, in tiles of the
 /// side its last ones had.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn drawn(part: &Part, member: &Member, colouring: &Colouring) -> Arc<Drawing> {
     let (by, before) = colouring;
     let last = before.as_ref().and_then(|before| before.drawing.as_ref().map(|drawing| (before, drawing)));
