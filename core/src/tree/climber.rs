@@ -57,6 +57,18 @@
 //! in the light, and stems hanging from under the limbs, straight or in
 //! loops.
 //!
+//! **Never floating, never buried** (the user's rule: nothing floating or
+//! wrongly buried). Every cell of a climber is joined to the wood through
+//! cells of it, and has open air within two cells. So a patch lies square
+//! to the bark ([`Wood::facing`]) and stands no further off it than
+//! [`STANDS`]; nothing of ivy is laid where the bark is closed in, in a
+//! crotch or between roots ([`open`]); nothing is laid among the crown's
+//! leaves, which would take the cells round it and cut it off from the
+//! wood ([`Wood::covers`]); and a vine hangs clear of the tree, thick
+//! enough to keep its cells ([`hang`]). Before these, a sweep of 51 trees
+//! at five amounts of growth found 40 of its 255 builds with cells floating
+//! or buried, 11 at the start; with them, none of 2,000 such builds had.
+//!
 //! **How far it has grown** (the tree's `growth`, [`GROWTH`]; the user,
 //! 2026-11-22: "For vines and for ivy, there should be a slider that
 //! determines its length (vines) of extent of growth (ivy)"). Ivy takes
@@ -66,8 +78,8 @@
 //! slider reads 0 to 100 and starts at 50, the look the box had before
 //! it, and every amount is a factor that is exactly 1 (or a term that
 //! is exactly 0) there, with the same numbers drawn in the same order, so
-//! a tree at 50 is the tree it was, brick for brick (pinned in
-//! `tests/pinned.rs`). Under 50 the strands are shorter and fewer and
+//! a tree at 50 is the tree it was but for the rules above (pinned in
+//! `tests/pinned.rs`, and pinned anew when they came). Under 50 the strands are shorter and fewer and
 //! climb no limbs at 0; over 50 they reach the fork, go on along every
 //! main limb and carry more patches, closer together. Vines keep their
 //! stems up the trunk, which a liana has from the ground, and their
@@ -234,6 +246,8 @@ pub(super) fn grow(g: &mut Grown, tree: &Tree, height: f64, climber: Climber) {
 /// grid to build as `Model` files parts in.
 struct Wood {
     parts: Vec<(Shape, DVec3, DVec3)>,
+    /// where the sprays standing out from patches on it have been laid ([`patch`])
+    sprays: std::cell::RefCell<Vec<DVec3>>,
 }
 
 impl Wood {
@@ -244,7 +258,7 @@ impl Wood {
     /// The same of the parts whose colour number `keep` keeps: the crown's,
     /// everything grown before the climber but the wood.
     fn with(g: &Grown, keep: impl Fn(u8) -> bool) -> Wood {
-        Wood { parts: g.parts.iter().filter(|p| keep(p.shade)).map(|p| { let (lo, hi) = p.shape.bounds(); (p.shape, lo, hi) }).collect() }
+        Wood { parts: g.parts.iter().filter(|p| keep(p.shade)).map(|p| { let (lo, hi) = p.shape.bounds(); (p.shape, lo, hi) }).collect(), sprays: Default::default() }
     }
 
     /// How far `p` is from the wood: under 0 inside it.
@@ -256,6 +270,34 @@ impl Wood {
             }
         }
         best
+    }
+
+    /// Whether these parts (a crown's) cover the bark at `on`, facing out
+    /// along `way`: where a limb has gone into the crown the leaves take
+    /// the cells round it, and a climber among them touches no wood (it
+    /// floats, cut off from the rest) or is buried in the leaves, unseen.
+    /// So a run along a limb stops there, at the start and grown on alike
+    /// (it once stopped only grown on, and the start's runs left patches of
+    /// ivy among a birch's leaves and stems of vine among a kapok's).
+    fn covers(&self, on: DVec3, way: DVec3) -> bool {
+        self.distance(on + way * 1.5) < 1.5
+    }
+
+    /// The way the bark at `on` (just off it) faces, and `up` turned to
+    /// lie along it: square to the bark, from the wood's distance a
+    /// quarter cell to each side. `out`, the way `on` was walked to, and
+    /// `up` as they are where that cannot be found or is far from `out`.
+    /// Off a trunk's side the two are the same; on its flared foot or a
+    /// root the bark leans, and a patch stood upright on it stood off its
+    /// top, the leaves piled over those at the bark until they were buried.
+    fn facing(&self, on: DVec3, out: DVec3, up: DVec3) -> (DVec3, DVec3) {
+        let h = 0.25;
+        let slope = |way: DVec3| self.distance(on + way * h) - self.distance(on - way * h);
+        let n = DVec3::new(slope(DVec3::X), slope(DVec3::Y), slope(DVec3::Z)).try_normalize().filter(|n| n.dot(out) > 0.5);
+        match n.and_then(|n| (up - n * up.dot(n)).try_normalize().map(|up| (n, up))) {
+            Some(faced) => faced,
+            None => (out, up),
+        }
     }
 
     /// Where the bark is, walking from `from` (inside the wood) along
@@ -306,19 +348,26 @@ fn square_to(ahead: DVec3) -> (DVec3, DVec3) {
     (up, ahead.cross(up))
 }
 
-/// A patch of leaves lying against bark at `on`, facing out along `out`,
+/// A patch of leaves lying against bark at `on`, facing out from it (the
+/// way `out` it was found by, turned square to the bark: [`Wood::facing`]),
 /// `up` the way it is longest along (the trunk's or the limb's): a
 /// flattened ball whose middle is three fifths of its thickness out from
 /// the bark, so that its inner side is two fifths into it and it touches,
 /// with now and then a smaller spray standing out from it. Its width
 /// across the bark is held to what a trunk of `round` radius stays under,
 /// so that its edges lie against the bark and do not stand off it. Laid
-/// as `lay` says ([`Lay`]); its numbers are drawn whether it is laid or not.
-fn patch(g: &mut Grown, on: DVec3, out: DVec3, up: DVec3, round: f64, lay: &Lay) {
+/// as `lay` says ([`Lay`]), and only where the bark is [`open`], standing
+/// no further off the wood than [`STANDS`], and its spray [`SPACING`] from
+/// any other; its numbers are drawn whether it is laid or not.
+#[allow(clippy::too_many_arguments)]
+fn patch(g: &mut Grown, wood: &Wood, on: DVec3, out: DVec3, up: DVec3, round: f64, lay: &Lay) {
     let thick = g.between(0.9, 1.3) * lay.flat;
     let (long, wide) = (g.between(1.6, 3.0), g.between(1.5, 2.8).min(0.8 * round + 0.6));
+    let (out, up) = wood.facing(on, out, up);
+    let laid = on.z <= lay.cut && open(wood, on, out, up);
+    // (its outer side, 1.6 of its thickness out, no further off the wood than it may stand)
+    let thick = if laid { thick.min((STANDS - wood.distance(on)) / 1.6) } else { thick };
     let middle = on + out * thick * 0.6;
-    let laid = on.z <= lay.cut;
     if laid {
         disc(g, middle, out, up, DVec3::new(thick, long, wide), IVY);
     }
@@ -326,10 +375,46 @@ fn patch(g: &mut Grown, on: DVec3, out: DVec3, up: DVec3, round: f64, lay: &Lay)
         let side = out.cross(up).normalize_or_zero();
         let at = middle + out * thick * 0.7 + up * g.between(-1.5, 0.5) + side * g.between(-1.0, 1.0);
         let (r, thin) = (g.between(1.0, 1.5), g.between(0.8, 1.0));
-        if laid {
+        if laid && !wood.sprays.borrow().iter().any(|s| s.distance(at) < SPACING) {
             disc(g, at, out, up, DVec3::new(thin, r, r), IVY);
+            wood.sprays.borrow_mut().push(at);
         }
     }
+}
+
+/// The most a patch of leaves stands off the wood at its outer side, in
+/// cells. A cell of ivy is at the bark or just into it (a patch's inner
+/// side goes two fifths of its thickness in), and the leaves over it must
+/// leave open air within two cells of it, or it is buried under them,
+/// unseen. A cell's middle at the bark is a quarter cell into it at the
+/// most, and the cell two out from it is filled where the leaves reach
+/// over that one's middle, 1.75 off: so patches no further off than that
+/// leave it open wherever they lie over each other, as a coat of them
+/// does. Drawn 0.9 to 1.3 thick, a patch stood 1.7 to 2.3 off the bark;
+/// held to this, it is 0.94 thick at the most on open bark.
+const STANDS: f64 = 1.75;
+
+/// The least distance between the middles of two sprays, the smaller
+/// patches standing out from the coat (to 2.7 cells off the bark). A
+/// spray is at most 3 cells across, so two this far apart leave 2 cells
+/// open between them, and the cells at the bark under a spray have open
+/// air within two cells to one side; where sprays lay closer they covered
+/// all of it, and the cells under them were buried. About half the sprays
+/// drawn are laid.
+const SPACING: f64 = 5.0;
+
+/// Whether the bark at `on` is open, facing out along `out`, for a patch
+/// whose length runs along `up`: the wood no nearer than 1.6 cells to a
+/// point 2.5 out from it, straight out and leant 45 degrees up and to each
+/// side, as it is off a trunk or a limb's side (2.0 or more on flat bark).
+/// Where it is nearer, the bark is in a crotch, or between two roots, or
+/// a limb leaves just over it, and a patch there fills the space between
+/// the two with leaves, under which those at the bark are buried (a thin
+/// birch's ivy, crowded where its limbs leave the trunk). Not leant down,
+/// where a trunk's flared foot lies under a patch low on it.
+fn open(wood: &Wood, on: DVec3, out: DVec3, up: DVec3) -> bool {
+    let side = out.cross(up).normalize_or_zero();
+    [out, (out + up).normalize(), (out + side).normalize(), (out - side).normalize()].iter().all(|way| wood.distance(on + *way * 2.5) > 1.6)
 }
 
 /// How ivy is laid: what it is at its start ([`Lay::START`]), cut to a
@@ -350,6 +435,10 @@ impl Lay {
     const START: Lay = Lay { cut: f64::INFINITY, flat: 1.0, denser: 0.0, closer: 1.0 };
 }
 
+/// The start's, laying nothing: for leaves whose numbers are drawn where
+/// none are laid.
+const UNLAID: Lay = Lay { cut: f64::NEG_INFINITY, ..Lay::START };
+
 /// A strand of ivy up the trunk: the way round it that it starts, how far
 /// it sways and where in its sway, how high it has climbed and its last
 /// stem, so that one grown on carries on from where it stopped.
@@ -365,20 +454,24 @@ struct Strand {
 /// ground) to `to`, a stem along the bark and patches on it, thick near
 /// the foot and thinner up the trunk.
 #[allow(clippy::too_many_arguments)]
-fn climb_trunk(g: &mut Grown, wood: &Wood, trunk: &Limb, top: f64, foot: f64, strand: &mut Strand, to: f64, lay: &Lay) {
+fn climb_trunk(g: &mut Grown, wood: &Wood, crown: &Wood, trunk: &Limb, top: f64, foot: f64, strand: &mut Strand, to: f64, lay: &Lay) {
     while strand.z < to {
         let turn = strand.start + strand.sway * (strand.z / 7.0 + strand.phase).sin();
         let way = DVec3::new(turn.cos(), turn.sin(), 0.0);
         let (middle, _) = along(&trunk.path, strand.z / top.max(1e-9));
         if let Some((on, r)) = wood.bark(DVec3::new(middle.x, middle.y, strand.z), way, 4.0 * foot + 8.0) {
-            let stem = on + way * 0.35;
-            if let Some(was) = strand.was.filter(|_| stem.z <= lay.cut) {
+            // (not among the crown's leaves, where a birch's or a Scots pine's trunk carries on up through it, nor its stem on to the next: its numbers drawn all the same)
+            let covered = crown.covers(on, way);
+            let lay = &if covered { Lay { cut: f64::NEG_INFINITY, ..*lay } } else { *lay };
+            // (nor a stem into a crotch closed round it, where the wood buries it: an oak's fork)
+            let stem = Some(on + way * 0.35).filter(|_| !covered && open(wood, on, way, DVec3::Z));
+            if let Some((was, stem)) = strand.was.zip(stem).filter(|(_, stem)| stem.z <= lay.cut) {
                 g.cone(was, stem, 0.6, 0.6, IVY_STEM);
             }
-            strand.was = Some(stem);
+            strand.was = stem;
             let chance = 0.9 - 0.35 * strand.z / top.max(1e-9);
             if g.unit() < chance + (1.0 - chance) * lay.denser {
-                patch(g, on, way, DVec3::Z, r, lay);
+                patch(g, wood, on, way, DVec3::Z, r, lay);
             }
         }
         strand.z += g.between(1.4, 2.2) * lay.closer;
@@ -397,9 +490,10 @@ struct Run {
 
 /// Run `run` along `limb` to `end` of its length, on its top and sides,
 /// passing over where `crotch` says the limb is still among the others
-/// leaving the trunk, and stopping where a part of `crown` would cover it.
+/// leaving the trunk, and stopping for good where a part of `crown` would
+/// cover it ([`Wood::covers`]).
 #[allow(clippy::too_many_arguments)]
-fn climb_limb(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, end: f64, lay: &Lay, crotch: impl Fn(DVec3, DVec3) -> bool, crown: Option<&Wood>) {
+fn climb_limb(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, end: f64, lay: &Lay, crotch: impl Fn(DVec3, DVec3) -> bool, crown: &Wood) {
     let length: f64 = limb.path.windows(2).map(|w| w[0].distance(w[1])).sum();
     while run.s < end {
         let (middle, ahead) = along(&limb.path, run.s);
@@ -413,18 +507,18 @@ fn climb_limb(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, end: f64, 
         let way = up * a.cos() + across * a.sin();
         let i = ((run.s * (limb.radius.len() - 1) as f64).round() as usize).min(limb.radius.len() - 1);
         if let Some((on, _)) = wood.bark(middle, way, 3.0 * limb.radius[i] + 6.0) {
-            // (where the limb has gone into the crown the leaves take the cells round it, and ivy among them touches no wood and is not seen)
-            if crown.is_some_and(|crown| crown.distance(on + way * 1.5) < 0.0) {
-                run.s = end;
+            if crown.covers(on, way) {
+                run.s = f64::INFINITY;
                 return;
             }
-            let stem = on + way * 0.35;
-            if let Some(was) = run.was.filter(|_| stem.z <= lay.cut) {
+            // (no stem into a crotch closed round it: see `climb_trunk`)
+            let stem = Some(on + way * 0.35).filter(|_| open(wood, on, way, ahead));
+            if let Some((was, stem)) = run.was.zip(stem).filter(|(_, stem)| stem.z <= lay.cut) {
                 g.cone(was, stem, 0.55, 0.55, IVY_STEM);
             }
-            run.was = Some(stem);
+            run.was = stem;
             if g.unit() < 0.7 + 0.3 * lay.denser {
-                patch(g, on, way, ahead, limb.radius[i], lay);
+                patch(g, wood, on, way, ahead, limb.radius[i], lay);
             }
         }
         run.s += g.between(1.4, 2.2) * lay.closer / length.max(1.0);
@@ -453,6 +547,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
     let limbs = main_limbs(g);
     let rim = trunk.radius.last().copied().unwrap_or(foot);
     let axis = trunk.path.last().copied().unwrap_or_default();
+    let crown = Wood::with(g, |shade| !matches!(shade, TRUNK | LIMB | IVY_STEM | IVY));
     // (the highest the start's ivy can be laid: the fork, or three quarters along a main limb)
     let highest = limbs.iter().map(|l| along(&l.path, 0.75).0.z + l.radius[0]).fold(top * 1.05, f64::max);
     let lay = Lay { cut: if d < 0.0 { highest * (0.1 + 0.9 * (1.0 + d)) } else { f64::INFINITY }, ..Lay::START };
@@ -467,7 +562,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
         let reach = top * g.between(0.45, 1.05);
         onward += (reach >= top * 0.9) as usize;
         let mut strand = Strand { start, sway, phase, z: g.between(0.0, 1.2), was: None };
-        climb_trunk(g, wood, &trunk, top, foot, &mut strand, reach.min(top), &lay);
+        climb_trunk(g, wood, &crown, &trunk, top, foot, &mut strand, reach.min(top), &lay);
         strands.push((strand, reach));
     }
     // on up the main limbs, as many as strands reached the fork, and one or two besides
@@ -481,7 +576,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
         }
         let end = g.between(0.3, 0.75);
         let mut run = Run { side: g.between(-1.0, 1.0), phase: g.between(0.0, TAU), s: 0.0, was: None };
-        climb_limb(g, wood, limb, &mut run, end, &lay, crotch, None);
+        climb_limb(g, wood, limb, &mut run, end, &lay, crotch, &crown);
         runs.push(Some((run, end)));
     }
     if d <= 0.0 {
@@ -490,7 +585,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
     // Grown on (see above).
     let on = Lay { cut: f64::INFINITY, flat: 1.0 - 0.3 * d, denser: 0.8 * d, closer: 1.0 - 0.15 * d };
     for (strand, reach) in strands.iter_mut() {
-        climb_trunk(g, wood, &trunk, top, foot, strand, toward(*reach, d, top * 1.05, 0.0).min(top), &on);
+        climb_trunk(g, wood, &crown, &trunk, top, foot, strand, toward(*reach, d, top * 1.05, 0.0).min(top), &on);
     }
     let more = (count as f64 * 0.5 * d).round() as usize;
     for k in 0..more {
@@ -498,7 +593,7 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
         let (sway, phase) = (g.between(0.15, 0.45), g.between(0.0, TAU));
         let reach = toward(top * g.between(0.45, 1.05), d, top * 1.05, 0.0);
         let mut strand = Strand { start, sway, phase, z: g.between(0.0, 1.2), was: None };
-        climb_trunk(g, wood, &trunk, top, foot, &mut strand, reach.min(top), &on);
+        climb_trunk(g, wood, &crown, &trunk, top, foot, &mut strand, reach.min(top), &on);
     }
     // (every limb climbed fills the crotches between them: so none within the trunk's own girth where a limb leaves it, and two cells more at the most, as along a Scots pine's stem; nor on the first stretch of a limb rising from an oak's fork)
     let crotch = |middle: DVec3, ahead: DVec3| {
@@ -507,17 +602,16 @@ fn ivy(g: &mut Grown, wood: &Wood, d: f64) {
         let r = trunk.radius[((f * (trunk.radius.len() - 1) as f64).round() as usize).min(trunk.radius.len() - 1)];
         (ahead.z < 0.9 || middle.z < axis.z + rim * d) && (middle - at).truncate().length() < r + 1.0 + 2.0 * d
     };
-    let crown = Wood::with(g, |shade| !matches!(shade, TRUNK | LIMB | IVY_STEM | IVY));
     let untaken = runs.iter().filter(|r| r.is_none()).count();
     let mut taking = (untaken as f64 * d).round() as usize;
     for (limb, run) in limbs.iter().zip(runs.iter_mut()) {
         match run {
-            Some((run, end)) => climb_limb(g, wood, limb, run, toward(*end, d, 0.75, 0.0), &on, crotch, Some(&crown)),
+            Some((run, end)) => climb_limb(g, wood, limb, run, toward(*end, d, 0.75, 0.0), &on, crotch, &crown),
             None if taking > 0 => {
                 taking -= 1;
                 let end = toward(g.between(0.3, 0.75), d, 0.75, 0.0);
                 let mut run = Run { side: g.between(-1.0, 1.0), phase: g.between(0.0, TAU), s: 0.0, was: None };
-                climb_limb(g, wood, limb, &mut run, end, &on, crotch, Some(&crown));
+                climb_limb(g, wood, limb, &mut run, end, &on, crotch, &crown);
             }
             None => {}
         }
@@ -541,6 +635,7 @@ fn vines(g: &mut Grown, wood: &Wood, height: f64, d: f64) {
     let trunk = g.limbs[0].clone();
     let top = trunk.path.last().map_or(0.0, |p| p.z);
     let foot = trunk.radius.first().copied().unwrap_or(2.0);
+    let crown = Wood::with(g, |shade| !matches!(shade, TRUNK | LIMB | IVY_STEM | IVY));
     let strands = 2 + (g.unit() * 2.0) as usize;
     for k in 0..strands {
         // (spread over the low y side, between the buttresses: see `jungle::kapok`)
@@ -553,18 +648,20 @@ fn vines(g: &mut Grown, wood: &Wood, height: f64, d: f64) {
             let way = DVec3::new(turn.cos(), turn.sin(), 0.0);
             let (middle, _) = along(&trunk.path, z / top.max(1e-9));
             if let Some((on, _)) = wood.bark(DVec3::new(middle.x, middle.y, z), way, 4.0 * foot + 8.0) {
+                // (none among the crown's leaves, as with ivy: see `climb_trunk`)
+                let covered = crown.covers(on, way);
                 let stem = on + way * 0.6;
                 // (a thinner stem twined round it)
                 let side = DVec3::Z.cross(way);
                 let twine = stem + side * 1.2 * (z / 3.5).sin() + way * 0.5 * (z / 3.5).cos().abs();
-                if let Some((was, twined)) = was {
+                if let Some((was, twined)) = was.filter(|_| !covered) {
                     g.cone(was, stem, 0.9, 0.85, IVY_STEM);
                     g.cone(twined, twine, 0.55, 0.55, IVY_STEM);
                 }
-                was = Some((stem, twine));
+                was = (!covered).then_some((stem, twine));
                 // (few leaves low down, in the shade; more as it climbs)
                 if z > top * 0.4 && g.unit() < 0.3 {
-                    patch(g, on, way, DVec3::Z, foot, &Lay::START);
+                    patch(g, wood, on, way, DVec3::Z, foot, if covered { &UNLAID } else { &Lay::START });
                 }
             }
             z += 2.0;
@@ -579,17 +676,17 @@ fn vines(g: &mut Grown, wood: &Wood, height: f64, d: f64) {
     for limb in limbs.iter().take(runs) {
         let end = g.between(0.5, 0.9);
         let mut run = Run { side: g.between(-0.8, 0.8), phase: 0.0, s: 0.0, was: None };
-        run_vine(g, wood, limb, &mut run, end, if d < 0.0 { end * (1.0 + 0.7 * d) } else { end }, &mut hung);
+        run_vine(g, wood, &crown, limb, &mut run, end, if d < 0.0 { end * (1.0 + 0.7 * d) } else { end }, &mut hung);
         ran.push((run, end));
     }
-    hang(g, &hung, height, d);
+    hang(g, wood, &crown, &hung, height, d);
     // (grown on, the runs run on from where they stopped, and what hangs from the new stretch hangs after)
     if d > 0.0 {
         let mut more: Vec<DVec3> = Vec::new();
         for (limb, (run, end)) in limbs.iter().zip(ran.iter_mut()) {
-            run_vine(g, wood, limb, run, toward(*end, d, 0.97, 0.0), f64::INFINITY, &mut more);
+            run_vine(g, wood, &crown, limb, run, toward(*end, d, 0.97, 0.0), f64::INFINITY, &mut more);
         }
-        hang(g, &more, height, d);
+        hang(g, wood, &crown, &more, height, d);
     }
 }
 
@@ -597,25 +694,29 @@ fn vines(g: &mut Grown, wood: &Wood, height: f64, d: f64) {
 /// keeps to, leafy where it reaches the light, with a place under the limb
 /// now and then for a stem to hang from, put in `hung`. It is laid only
 /// to `laid` of the length (under the start, see [`vines`]), and its
-/// numbers are drawn to `to` all the same.
-fn run_vine(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, to: f64, laid: f64, hung: &mut Vec<DVec3>) {
+/// numbers are drawn to `to` all the same. Nothing of it is laid where
+/// `crown` covers the limb's side it keeps to ([`Wood::covers`]), a
+/// kapok's leaves lying over its limbs, but its places to hang from go on
+/// (each is hung only clear of the crown: see [`hang`]).
+#[allow(clippy::too_many_arguments)]
+fn run_vine(g: &mut Grown, wood: &Wood, crown: &Wood, limb: &Limb, run: &mut Run, to: f64, laid: f64, hung: &mut Vec<DVec3>) {
     let length: f64 = limb.path.windows(2).map(|w| w[0].distance(w[1])).sum();
-    let unlaid = Lay { cut: f64::NEG_INFINITY, ..Lay::START };
     while run.s < to {
-        let lay = if run.s < laid { &Lay::START } else { &unlaid };
         let (middle, ahead) = along(&limb.path, run.s);
         let (up, across) = square_to(ahead);
         let way = up * run.side.cos() + across * run.side.sin();
         let i = ((run.s * (limb.radius.len() - 1) as f64).round() as usize).min(limb.radius.len() - 1);
         if let Some((on, _)) = wood.bark(middle, way, 3.0 * limb.radius[i] + 6.0) {
+            let covered = crown.covers(on, way);
+            let laying = run.s < laid && !covered;
             let stem = on + way * 0.5;
-            if let Some(was) = run.was.filter(|_| run.s < laid) {
+            if let Some(was) = run.was.filter(|_| laying) {
                 g.cone(was, stem, 0.75, 0.7, IVY_STEM);
             }
-            run.was = Some(stem);
+            run.was = (!covered).then_some(stem);
             // leaves where it reaches the light
             if g.unit() < 0.75 {
-                patch(g, on, way, ahead, limb.radius[i], lay);
+                patch(g, wood, on, way, ahead, limb.radius[i], if laying { &Lay::START } else { &UNLAID });
             }
         }
         // and from under the limb, now and then, a stem that hangs
@@ -633,10 +734,17 @@ fn run_vine(g: &mut Grown, wood: &Wood, limb: &Limb, run: &mut Run, to: f64, lai
 /// to the next. `d` ([`grown`]) makes them longer, at the most to 2 cells
 /// over the ground, or as short as a quarter at the least; a stem the
 /// start's would leave out is left out, and one too short to hang is not
-/// laid but its numbers are drawn, so the rest are the same stems.
-fn hang(g: &mut Grown, hung: &[DVec3], height: f64, d: f64) {
-    // (a liana thickens as it grows: a stem hanging far is a thick one, and one as thin as the start's, 0.6, lost cells to the fit where it ran between them and was cut in two)
-    let thick = 0.6 + 0.3 * d.abs();
+/// laid, its numbers drawn all the same, so the rest are the same stems.
+///
+/// A stem hangs clear of the tree ([`clear`]): one that would pass through
+/// the crown's leaves or a limb below, or a buttress at the foot, ends
+/// over it, and one whose place is among the leaves is not hung, as the
+/// leaves take the cells round its top and it would hang cut off from the
+/// limb, floating (a kapok 150 tall had stems 40 cells long so). A loop
+/// that would pass through the tree (between limbs on either side of the
+/// trunk its chord went through the trunk) hangs straight instead.
+fn hang(g: &mut Grown, wood: &Wood, crown: &Wood, hung: &[DVec3], height: f64, d: f64) {
+    let thick = HUNG + 0.15 * d.max(0.0);
     for (k, from) in hung.iter().enumerate() {
         let low = (height * g.between(0.25, 0.6)).min(from.z - 4.0).max(2.0);
         if from.z - low < 4.0 {
@@ -644,32 +752,74 @@ fn hang(g: &mut Grown, hung: &[DVec3], height: f64, d: f64) {
         }
         // (longer to 2 cells over the ground at the most, a quarter as long at the least: a term that is 0 at the start)
         let low = low + if d > 0.0 { (2.0 - low).min(0.0) * d } else { (from.z - low) * -0.75 * d };
-        let long_enough = from.z - low >= 4.0;
-        match hung.get(k + 1).filter(|to| k % 3 == 2 && to.distance(*from) > 6.0) {
-            // a loop, hanging between two places
-            Some(to) => {
-                if long_enough {
-                    let sag = (from.z.min(to.z) - low) * 0.6;
-                    let n = 10;
-                    let points: Vec<DVec3> = (0..=n).map(|i| { let t = i as f64 / n as f64; from.lerp(*to, t) - DVec3::Z * sag * 4.0 * t * (1.0 - t) }).collect();
-                    for w in points.windows(2) {
-                        g.cone(w[0], w[1], thick, thick, IVY_STEM);
-                    }
-                }
+        // (drawn for every stem, a loop or not, so that which it is never changes the stems after it)
+        let sway = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * g.between(0.5, 1.5);
+        if from.z - low < 4.0 {
+            continue;
+        }
+        // a loop, hanging between two places
+        let looped = hung.get(k + 1).filter(|to| k % 3 == 2 && to.distance(*from) > 6.0).map(|to| {
+            let sag = (from.z.min(to.z) - low) * 0.6;
+            let n = 10;
+            (0..=n).map(|i| { let t = i as f64 / n as f64; from.lerp(*to, t) - DVec3::Z * sag * 4.0 * t * (1.0 - t) }).collect::<Vec<DVec3>>()
+        });
+        if let Some(points) = looped.filter(|points| clear(wood, crown, points, thick, true).len() == points.len()) {
+            for w in points.windows(2) {
+                g.cone(w[0], w[1], thick, thick, IVY_STEM);
             }
-            // straight down, swaying a little, with leaves at its end
-            None => {
-                let sway = DVec3::new(g.between(-1.0, 1.0), g.between(-1.0, 1.0), 0.0) * g.between(0.5, 1.5);
-                if long_enough {
-                    let n = ((from.z - low) / 5.0).ceil().max(1.0) as usize;
-                    let points: Vec<DVec3> = (0..=n).map(|i| { let t = i as f64 / n as f64; DVec3::new(from.x, from.y, from.z + (low - from.z) * t) + sway * (t * PI).sin() }).collect();
-                    for w in points.windows(2) {
-                        g.cone(w[0], w[1], thick, thick, IVY_STEM);
-                    }
-                    let end = *points.last().unwrap();
-                    g.blob(end + DVec3::Z * 1.0, DVec3::new(1.3, 1.3, 1.7), IVY, false);
+            continue;
+        }
+        // or straight down, swaying a little, with leaves at its end
+        let n = ((from.z - low) / 5.0).ceil().max(1.0) as usize;
+        let points: Vec<DVec3> = (0..=n).map(|i| { let t = i as f64 / n as f64; DVec3::new(from.x, from.y, from.z + (low - from.z) * t) + sway * (t * PI).sin() }).collect();
+        let kept = clear(wood, crown, &points, thick, false);
+        let end = kept[kept.len() - 1];
+        if from.z - end.z < 4.0 {
+            continue;
+        }
+        for w in kept.windows(2) {
+            g.cone(w[0], w[1], thick, thick, IVY_STEM);
+        }
+        g.blob(end + DVec3::Z * 1.0, DVec3::new(1.3, 1.3, 1.7), IVY, false);
+    }
+}
+
+/// The radius of a hanging stem at the start. A stem is a line of cells
+/// only where it is thick enough for the fit to give it a cell at every
+/// height: one 0.6 thick lost its cells where it ran down between four
+/// of them (a quarter of its round in each is under half a cell), and its
+/// end hung cut off (a kapok 150 tall at seed 18 had its leaves float so).
+/// From 0.8 a quarter of it is over half a cell.
+const HUNG: f64 = 0.85;
+
+/// The part of `points` (a stem `thick`, hanging from the first, and if
+/// `looped` to the last) that hangs clear of the tree: as far as the whole
+/// of it, a step of half a cell at a time, keeps half a cell off every
+/// part of `crown` and, but near the places it hangs from, of `wood`.
+/// Only its first point where that is among the crown's leaves.
+fn clear(wood: &Wood, crown: &Wood, points: &[DVec3], thick: f64, looped: bool) -> Vec<DVec3> {
+    let (first, last) = (points[0], points[points.len() - 1]);
+    let off = thick + 0.5;
+    let near = |p: DVec3| p.distance(first) < 2.5 || (looped && p.distance(last) < 2.5);
+    let free = |p: DVec3| crown.distance(p) > off && (near(p) || wood.distance(p) > off);
+    if !free(first) {
+        return vec![first];
+    }
+    let mut kept = vec![first];
+    for w in points.windows(2) {
+        let steps = (w[0].distance(w[1]) / 0.5).ceil().max(1.0) as usize;
+        for k in 1..=steps {
+            let p = w[0].lerp(w[1], k as f64 / steps as f64);
+            if !free(p) {
+                // (to the last step that was clear)
+                let back = w[0].lerp(w[1], (k - 1) as f64 / steps as f64);
+                if k > 1 {
+                    kept.push(back);
                 }
+                return kept;
             }
         }
+        kept.push(w[1]);
     }
+    kept
 }

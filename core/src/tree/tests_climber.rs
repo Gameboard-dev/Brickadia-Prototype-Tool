@@ -56,20 +56,29 @@ fn a_tree_too_small_for_ivy_is_the_same_tree_ticked_or_not() {
     assert_eq!((a.bricks.len(), &a.shades), (b.bricks.len(), &b.shades));
 }
 
-/// Each cell of a build with its colour number: a cell filled whole by
-/// one brick is filled by no other (two sloped bricks may each fill part
-/// of one, as the fit lays a ridge).
-fn cells_of(built: &Built) -> HashMap<[i32; 3], u8> {
+/// Each cell of a build with its colour number, and the cells two bricks
+/// share: a cell filled whole by one brick is filled by no other (two
+/// sloped bricks may each fill part of one, as the fit lays a ridge).
+fn cells_and_shared(built: &Built) -> (HashMap<[i32; 3], u8>, Vec<[i32; 3]>) {
     let mut cells: HashMap<[i32; 3], u8> = HashMap::new();
     let mut whole: HashSet<[i32; 3]> = HashSet::new();
+    let mut shared = Vec::new();
     for (c, shade, part) in crate::occupied::cells(&built.bricks, &built.shades) {
         let full = part == crate::occupied::Part::Whole;
-        assert!(!whole.contains(&c) && !(full && cells.contains_key(&c)), "two bricks share the cell {c:?}");
+        if whole.contains(&c) || (full && cells.contains_key(&c)) {
+            shared.push(c);
+        }
         if full {
             whole.insert(c);
         }
         cells.entry(c).or_insert(shade);
     }
+    (cells, shared)
+}
+
+fn cells_of(built: &Built) -> HashMap<[i32; 3], u8> {
+    let (cells, shared) = cells_and_shared(built);
+    assert!(shared.is_empty(), "two bricks share the cell {:?}", shared[0]);
     cells
 }
 
@@ -77,17 +86,25 @@ fn is_climber(shade: u8) -> bool {
     matches!(shade, IVY_STEM | IVY | IVY_DARK | IVY_LIGHT)
 }
 
-/// That a build's ivy or vines climb its wood: every cell of them joined
-/// to a cell of trunk or limb through cells of them (at a face, an edge or
-/// a corner), and every one at the surface, with open air within two cells.
-/// Returns how many cells of them there are.
-fn climbs(built: &Built, what: &str) -> usize {
-    let cells = cells_of(built);
+/// What is wrong with a build's ivy or vines, if anything, and how many
+/// cells of them there are. They are to climb its wood: every cell of them
+/// joined to a cell of trunk or limb through cells of them (at a face, an
+/// edge or a corner), so that no group of them floats; every one at the
+/// surface, with open air within two cells, so that none is buried deeper
+/// in the bark than a patch's inner side goes; and no cell shared by two
+/// bricks. (A birch's bark is marked black, `EXTRA`: wood too.)
+fn faults(built: &Built, kind: Kind) -> (usize, Vec<String>) {
+    let (cells, shared) = cells_and_shared(built);
+    let mut wrong = Vec::new();
+    if !shared.is_empty() {
+        wrong.push(format!("{} cells shared by two bricks, as {:?}", shared.len(), &shared[..shared.len().min(3)]));
+    }
     let ours: HashSet<[i32; 3]> = cells.iter().filter(|(_, s)| is_climber(**s)).map(|(c, _)| *c).collect();
     let near = |c: [i32; 3], r: i32| (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
     // (from the wood, through the climber's cells)
     let mut reached: HashSet<[i32; 3]> = HashSet::new();
-    let mut queue: VecDeque<[i32; 3]> = ours.iter().filter(|c| near(**c, 1).any(|n| matches!(cells.get(&n), Some(&TRUNK) | Some(&LIMB)))).copied().collect();
+    let wood = |s: u8| s == TRUNK || s == LIMB || (kind == Kind::Birch && s == EXTRA);
+    let mut queue: VecDeque<[i32; 3]> = ours.iter().filter(|c| near(**c, 1).any(|n| cells.get(&n).is_some_and(|s| wood(*s)))).copied().collect();
     reached.extend(queue.iter().copied());
     while let Some(c) = queue.pop_front() {
         for n in near(c, 1) {
@@ -96,18 +113,32 @@ fn climbs(built: &Built, what: &str) -> usize {
             }
         }
     }
-    let floating: Vec<&[i32; 3]> = ours.iter().filter(|c| !reached.contains(*c)).collect();
-    assert!(floating.is_empty(), "{what}: {} of {} cells float, as {:?}", floating.len(), ours.len(), floating.iter().take(5).collect::<Vec<_>>());
-    let buried: Vec<&[i32; 3]> = ours.iter().filter(|c| near(**c, 2).all(|n| cells.contains_key(&n))).collect();
-    assert!(buried.is_empty(), "{what}: {} cells are buried, as {:?}", buried.len(), buried.iter().take(5).collect::<Vec<_>>());
-    ours.len()
+    let mut floating: Vec<[i32; 3]> = ours.iter().filter(|c| !reached.contains(*c)).copied().collect();
+    if !floating.is_empty() {
+        floating.sort();
+        wrong.push(format!("{} of {} cells float, as {:?}", floating.len(), ours.len(), &floating[..floating.len().min(4)]));
+    }
+    let mut buried: Vec<[i32; 3]> = ours.iter().filter(|c| near(**c, 2).all(|n| cells.contains_key(&n))).copied().collect();
+    if !buried.is_empty() {
+        buried.sort();
+        wrong.push(format!("{} cells are buried, as {:?}", buried.len(), &buried[..buried.len().min(4)]));
+    }
+    (ours.len(), wrong)
+}
+
+/// That a build's ivy or vines climb its wood ([`faults`]). Returns how
+/// many cells of them there are.
+fn climbs(built: &Built, kind: Kind, what: &str) -> usize {
+    let (n, wrong) = faults(built, kind);
+    assert!(wrong.is_empty(), "{what}: {}", wrong.join("; "));
+    n
 }
 
 #[test]
 fn ivy_climbs_the_trunk_and_limbs_and_never_floats_or_is_buried() {
     for (kind, height, seed) in [(Kind::Oak, 60.0, 1), (Kind::Oak, 70.0, 7), (Kind::Beech, 90.0, 3), (Kind::ScotsPine, 60.0, 2)] {
         let built = build(&spec_of(with_ivy(kind, seed), height)).unwrap();
-        let n = climbs(&built, &format!("{kind:?} {height} seed {seed}"));
+        let n = climbs(&built, kind, &format!("{kind:?} {height} seed {seed}"));
         assert!(n > 150, "{kind:?}: only {n} cells of ivy");
         // (in leafy patches, its three tones, and its stems)
         let shades: HashSet<u8> = built.shades.iter().copied().filter(|s| is_climber(*s)).collect();
@@ -119,7 +150,7 @@ fn ivy_climbs_the_trunk_and_limbs_and_never_floats_or_is_buried() {
 fn vines_climb_a_kapok_and_hang_from_its_limbs() {
     for seed in [1, 4] {
         let built = build(&spec_of(with_ivy(Kind::Kapok, seed), 110.0)).unwrap();
-        let n = climbs(&built, &format!("kapok seed {seed}"));
+        let n = climbs(&built, Kind::Kapok, &format!("kapok seed {seed}"));
         assert!(n > 300, "kapok: only {n} cells of vines");
         // (and some hang: cells of stem under the lowest limb's fork, away from the trunk)
         let cells = cells_of(&built);
@@ -158,7 +189,7 @@ fn growth_grows_ivy_further_and_vines_longer() {
         for growth in [least, start, most] {
             let what = format!("{kind:?} seed {seed} at {growth}");
             let built = build(&spec_of(Tree { growth, ..with_ivy(kind, seed) }, height)).unwrap();
-            let n = climbs(&built, &what);
+            let n = climbs(&built, kind, &what);
             let cells = cells_of(&built);
             let climber: Vec<[i32; 3]> = cells.iter().filter(|(_, s)| is_climber(**s)).map(|(c, _)| *c).collect();
             let stems = cells.values().filter(|s| **s == IVY_STEM).count();
@@ -179,3 +210,23 @@ fn growth_grows_ivy_further_and_vines_longer() {
     }
 }
 
+
+/// The trees found with their climber floating or buried at the start
+/// (growth 50), before [`climber`]'s rules against it: a kapok 150 tall at
+/// seed 18, the leaves at a hanging stem's end cut off from it by the fit
+/// (23 cells); a beech 120 tall at seed 2 and a birch 100 tall at seed 15
+/// with its trunk widened to 180%, a cell of ivy buried each (and the
+/// birch more as its ivy grows on). Each at 0, 50 and 100, built side by
+/// side: no group of climber cells floats, none is buried, no cell shared.
+#[test]
+fn the_trees_once_floating_or_buried_are_clean_at_any_growth() {
+    let trees = [(Kind::Kapok, 150.0, 100, 18), (Kind::Beech, 120.0, 100, 2), (Kind::Birch, 100.0, 180, 15)];
+    let jobs: Vec<(Kind, f64, i32, u64, i32)> = trees.iter().flat_map(|&(kind, height, girth, seed)| [0, 50, 100].map(move |growth| (kind, height, girth, seed, growth))).collect();
+    let said: Vec<String> = crate::par::Threads::available().map(jobs.len(), 1, |i| {
+        let (kind, height, girth, seed, growth) = jobs[i];
+        let (n, wrong) = faults(&build(&spec_of(Tree { girth, growth, ..with_ivy(kind, seed) }, height)).unwrap(), kind);
+        assert!(n > 0, "{kind:?} at {growth}: no climber grown");
+        wrong.iter().map(|w| format!("{kind:?} {height} tall, trunk {girth}%, seed {seed}, at {growth}: {w}")).collect::<Vec<_>>()
+    }).concat();
+    assert!(said.is_empty(), "{}", said.join("\n"));
+}
