@@ -832,9 +832,10 @@ fn about(numbers: &mut Numbers, start: i32, spread: i32, range: (i32, i32)) -> i
 /// Where the plants found are more bricks than that, every group is thinned
 /// alike, each to the same part of its bricks ([`shared`]): so the groups
 /// keep the proportions their sliders gave them, no group takes another's
-/// share, and none whose slider is above zero is left out. A group keeps the plants it found in the
-/// order found, as many as its share holds, and its first whatever that
-/// is. Where the trees are cut, the landscape is planted again with the
+/// share, and none whose slider is above zero is left out. A group keeps as many
+/// of the plants it found as its share holds, chosen evenly over the lawn
+/// so that every part of it keeps its share ([`thinning`]), and one
+/// whatever its share. Where the trees are cut, the landscape is planted again with the
 /// trees kept, so that the bushes, flowers and fungi take the room of
 /// those left out and every plant that grows on a tree has its tree.
 /// (The trees went first, and on a large lawn a few tall trees took all
@@ -911,7 +912,7 @@ pub fn planted(ground: &Ground, seed: u64, density: Density, climate: Climate, c
     let mut got = shared(&wanted, budget);
     let trees = kept(&first.groups[0], got[0]);
     let found = if trees < first.groups[0].len() {
-        // (the first `trees` are found again as they were, the numbers drawn for them the same; the rest then find their places among those alone)
+        // (the trees are found again as they were, the numbers drawn for them the same, and `trees` of them kept as `kept` chose them; the rest then find their places among those alone)
         let again = found(ground, seed, density, climate, Some((trees, first.groups[0].len()))).unwrap_or_default();
         // (the trees keep what they were given, which held them; the rest is shared among the others)
         let mut others = wants(&again);
@@ -925,7 +926,7 @@ pub fn planted(ground: &Ground, seed: u64, density: Density, climate: Climate, c
     let kept: [usize; 7] = std::array::from_fn(|g| kept(&found.groups[g], got[g]));
     let mut found_count = found.groups.each_ref().map(Vec::len);
     found_count[0] = trees_found;
-    let plants: Vec<Planted> = found.groups.into_iter().zip(kept).flat_map(|(group, n)| group.into_iter().take(n)).collect();
+    let plants: Vec<Planted> = found.groups.into_iter().zip(kept).flat_map(|(group, n)| { let keep = keeping(&group, n); group.into_iter().zip(keep).filter_map(|(plant, keep)| keep.then_some(plant)) }).collect();
     Planting { bricks: plants.iter().map(reckoned).sum(), plants, kept, found: found_count, wanted: wanted.iter().sum(), share, ceiling }
 }
 
@@ -943,15 +944,61 @@ fn shared(wants: &[f64; 7], total: f64) -> [f64; 7] {
     wants.map(|w| w * part)
 }
 
-/// How many of a group's plants, from the first, are within `bricks`:
-/// and the first whatever it is, so that a group is never left out by a
-/// share smaller than its first plant.
+/// How many of a group's plants, from the first in [`thinning`]'s order,
+/// are within `bricks`: all where all are, and the first whatever it is,
+/// so that a group is never left out by a share smaller than its first
+/// plant.
 fn kept(group: &[Planted], bricks: f64) -> usize {
+    // (all of them where their bricks summed as `planted` summed them are within it, so that a lawn no bound holds keeps every plant whatever the order adds up to)
+    if group.iter().map(reckoned).sum::<f64>() <= bricks {
+        return group.len();
+    }
     let mut sum = 0.0;
-    group.iter().take_while(|plant| {
-        sum += reckoned(plant);
+    thinning(group).into_iter().take_while(|&n| {
+        sum += reckoned(&group[n]);
         sum <= bricks
     }).count().max(group.len().min(1))
+}
+
+/// The order a group held by a bound keeps its plants in, the first kept
+/// first: one from each square of [`THINNING`] cells that has any, then a
+/// second from each, and so on, each square's by the plants' own seeds,
+/// which have nothing to do with where they stand. So every part of the
+/// lawn keeps its share of what was found there. (Kept in the order
+/// found, as they were, a large lawn held by its bricks kept the trees of
+/// the groves begun first, and the bushes, flowers and fungi found round
+/// them, and left the rest bare: the user, 2026-11-22, "it didn't spread
+/// the plants which were placed down across the entire area of the land".
+/// Kept by seed alone, a share of every part on average, but a square of
+/// a few plants lost all of them as often as not.)
+fn thinning(group: &[Planted]) -> Vec<usize> {
+    let square = |n: usize| (group[n].cell[0].div_euclid(THINNING), group[n].cell[1].div_euclid(THINNING));
+    let mut by_square: Vec<usize> = (0..group.len()).collect();
+    by_square.sort_by_key(|&n| (square(n), group[n].seed, n));
+    // (how many of its square come before it)
+    let mut rank = vec![0usize; group.len()];
+    for k in 1..by_square.len() {
+        if square(by_square[k]) == square(by_square[k - 1]) {
+            rank[by_square[k]] = rank[by_square[k - 1]] + 1;
+        }
+    }
+    let mut order: Vec<usize> = (0..group.len()).collect();
+    order.sort_by_key(|&n| (rank[n], group[n].seed, n));
+    order
+}
+
+/// The side of the squares [`thinning`] keeps plants evenly over, in
+/// cells: about the crowns of two large trees across.
+const THINNING: i32 = 64;
+
+/// Which of a group's plants are among the first `n` of [`thinning`]'s
+/// order, in the order they were found.
+fn keeping(group: &[Planted], n: usize) -> Vec<bool> {
+    let mut keep = vec![n >= group.len(); group.len()];
+    for k in thinning(group).into_iter().take(n) {
+        keep[k] = true;
+    }
+    keep
 }
 
 /// The plants a landscape finds room for, group by group in the order of
@@ -1042,8 +1089,6 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     if dt > 0.0 {
         let tries = (dt * patch.cells / 1400.0 * 3.0).ceil() as usize;
         let wanted = ((dt * patch.cells / 1400.0).round() as usize).clamp(1, most_of[0]);
-        // (as many as were kept, where the landscape is planted again for them: see `planted`)
-        let wanted = trees_cut.map_or(wanted, |(kept, _)| wanted.min(kept));
         for _ in 0..tries {
             if trees.len() >= wanted {
                 break;
@@ -1137,6 +1182,11 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (least, most) = ivy_growth(tree.kind, *age);
         tree.growth = growing.between(least as f64, most as f64).round() as i32;
     }
+    // (where the landscape is planted again for the trees kept (see `planted`), the same trees are found, and those kept are the ones `keeping` chooses, all over the lawn: not the first found, the groves begun first)
+    if let Some((n, _)) = trees_cut {
+        let keep = keeping(&trees.iter().map(|(tree, _)| *tree).collect::<Vec<_>>(), n);
+        trees = trees.into_iter().zip(keep).filter_map(|(tree, keep)| keep.then_some(tree)).collect();
+    }
     // (the bushes and flowers go by the trees found, kept or not: their room is the lawn's)
     let count = trees_cut.map_or(trees.len(), |(_, found)| found);
     // whether a plant reaching `spread` may stand at `p` among those set so far: outside three quarters of a large tree's crown, and clear of every other plant, touching it at most
@@ -1155,17 +1205,19 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     // a place at the edge of a clearing: just outside a tree's crown, or anywhere if there are no trees, or the water's edge if asked
     // (bushes in a ring just outside the crowns and flowers a little further out, so that the two keep to their own drifts)
     // (in a jungle, anywhere: under the trees from their feet out, and between them)
+    // (Where the trees were cut (see `planted`), a try that falls to a tree cut is a place anywhere: so the plants that went round the trees cut are spread over the lawn as those trees were, and not crowded round the trees kept, which left the rest of a large lawn bare.)
+    let anchor = |numbers: &mut Numbers, trees: &[(Planted, DVec2)]| trees.get((numbers.next() * count.max(trees.len()) as f64) as usize % count.max(trees.len())).copied();
     let clearing = |numbers: &mut Numbers, trees: &[(Planted, DVec2)], spread: f64, out: (f64, f64)| {
         if jungle {
             if !trees.is_empty() && numbers.next() < 0.6 {
-                let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
+                let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
                 let foot = canopy(&tree).map_or(2.0, |c| c.0);
                 return q + DVec2::from_angle(numbers.between(0.0, TAU)) * (foot + spread + numbers.between(0.0, 1.1) * tree.spread);
             }
             return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64));
         }
         if !trees.is_empty() && numbers.next() < 0.8 {
-            let (tree, q) = trees[(numbers.next() * trees.len() as f64) as usize % trees.len()];
+            let Some((tree, q)) = anchor(numbers, trees) else { return DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)) };
             q + DVec2::from_angle(numbers.between(0.0, TAU)) * (tree.spread * numbers.between(out.0, out.1) + spread)
         } else {
             DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64))

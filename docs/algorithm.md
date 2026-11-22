@@ -3834,7 +3834,25 @@ a tree tried for every 1,400 cells, about as many bushes, half as many
 again flowers and two troops under each tree that has any. A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
-nor more than 260,000 bricks as reckoned from each kind's usual count.
+nor more than 260,000 bricks as reckoned from each kind's usual count,
+on a lawn of 50,000 cells, and in proportion on a larger one.
+
+Where a bound holds the plants (the lawn's share of bricks, or the most
+this computer gives), each group keeps as many as its share holds,
+chosen evenly over the lawn (`land::thinning`): one from every square of
+64 cells that has any, then a second from each, and so on, each square's
+by the plants' own seeds. Where trees were cut, the landscape is planted
+again with the trees kept, and a try for a bush or a flower that falls
+to a tree cut is a place anywhere on the lawn, so the plants that would
+have stood round it are spread as that tree was. The plants used to be
+kept in the order found: the trees of the groves begun first, and the
+bushes and flowers round them, so a large lawn held by its bricks was
+planted in patches (the user, 2026-11-22: "it didn't spread the plants
+which were placed down across the entire area of the land"). On lawns
+1000 by 800 and 2000 by 400 at 75% under this computer's 4 million
+bricks, seeds 1 to 4, the squares of 100 cells of dry ground with no
+plant fell from 9 to 19% and 26 to 33% to 6 to 12% and 10 to 16% (with
+no bound, 3 to 8% and 4 to 10%).
 
 Each plant is a form of its own in the workspace, on the lawn's grid
 and joined into the lawn, its foot one cell into the soil. It carries a

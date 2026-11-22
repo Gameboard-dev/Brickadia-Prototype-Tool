@@ -1535,8 +1535,8 @@ brush:
   little less), and in proportion on a larger one, so that a large lawn
   is planted as thickly. Where the plants found room for would be more
   bricks than that, every group is thinned alike, keeping the
-  proportions the sliders give them; none whose slider is above zero is
-  left out. Whatever the lawn, the plants are held to the most bricks
+  proportions the sliders give them, and evenly over the whole lawn;
+  none whose slider is above zero is left out. Whatever the lawn, the plants are held to the most bricks
   this computer gives them: a quarter of its memory at about 400 bytes a
   brick, half the graphics card's at about 64, and never more than 4
   million (`--most-plant-bricks` raises that; a browser page keeps 1
