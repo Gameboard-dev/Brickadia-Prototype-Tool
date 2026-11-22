@@ -299,6 +299,35 @@ fn a_climate_replants_and_clear_plants_clears_over_mcp() {
     assert!(count > 0 && apply(&mut state, "clear_plants", &json!({ "index": tree }), || 0.0).is_err());
 }
 
+/// Over MCP as in the panel: update_form making a Randomized landscape a
+/// floating island plants it again on the island's ground, so that no
+/// plant hangs where the slope at its edge was, and clear_plants then
+/// takes every plant randomize_lawn set.
+#[test]
+fn a_floating_island_replants_over_mcp() {
+    let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
+    let mut state = State::new();
+    apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+    state.others.clear();
+    apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 3, "foliage": 60 }), || 0.0).unwrap();
+    state.build_owed_now();
+    state.record();
+    let was: Vec<[i32; 3]> = state.others.iter().map(|o| o.place).collect();
+    let grass = brickloft_core::grass::Grass { island: true, ..state.forms()[0].0.grass };
+    let text = brickloft_core::report::spec_text(&brickloft_core::spec::Spec { grass, ..state.forms()[0].0.clone() });
+    let value = text.lines().find_map(|line| line.strip_prefix("grass = ")).unwrap().to_string();
+    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "grass": value } }), || 0.0).unwrap();
+    assert!(state.spec.grass.island && state.owed() > 0 && state.others.iter().map(|o| o.place).collect::<Vec<_>>() != was, "not planted again");
+    let ground = brickloft_core::spec::lawn_ground(&crate::state::fitted(state.most_cells, &state.full_spec())).unwrap();
+    for o in state.others.iter().filter(|o| o.spec.tree.kind != brickloft_core::tree::Kind::Bracket) {
+        let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]);
+        assert!(ground.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)), "a plant off the island at {at:?}");
+    }
+    let planted = state.others.len();
+    let said: Value = serde_json::from_str(&apply(&mut state, "clear_plants", &json!({ "index": 0 }), || 0.0).unwrap()).unwrap();
+    assert!(said["plants_cleared"] == planted && state.others.is_empty(), "{}", said["plants_cleared"]);
+}
+
 /// randomize_lawn over the socket is composed behind the window, the
 /// frame loop going on meanwhile, and answered once the landscape is made,
 /// with what a Randomize here and now answers; a second call while one is

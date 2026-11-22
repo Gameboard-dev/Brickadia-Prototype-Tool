@@ -837,6 +837,10 @@ pub struct State {
     /// they are being built: Cancel takes the Randomize back if nothing
     /// has changed since (see [`State::cancel`]).
     randomized: Option<Snapshot>,
+    /// The settings of the landscape being edited when its ground was last
+    /// followed, `None` until a frame after it was loaded (see
+    /// [`State::settle_ground`]).
+    ground_for: Option<brickloft_core::grass::Grass>,
     /// a Randomize composed behind the window (see [`State::begin_randomize`])
     #[cfg(not(target_arch = "wasm32"))]
     composing: Option<randomize::Composing>,
@@ -1246,6 +1250,7 @@ impl State {
             owed: None,
             planting: None,
             randomized: None,
+            ground_for: None,
             #[cfg(not(target_arch = "wasm32"))]
             composing: None,
             randomize_done: None,
@@ -1600,6 +1605,8 @@ impl State {
             self.build_ms = 4.0 * SLOW_BUILD_MS;
         }
         self.spec = spec;
+        // (another form, or the same put back by an undo: its settings are noted afresh, and not followed as a change)
+        self.ground_for = None;
         // (a hedge given one point, as MCP may give one, is given its line)
         self.lay_tree();
     }

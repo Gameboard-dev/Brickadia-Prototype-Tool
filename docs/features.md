@@ -1515,7 +1515,16 @@ brush:
   set on the landscape, those you have changed among them, and keeps those
   you added yourself; it is greyed where there are none, and Ctrl + Z puts
   them back. A plant keeps Randomize's mark through any change you make
-  to it, which is how it is known. **Another**
+  to it, which is how it is known, with where it stands from the
+  landscape, which says which landscape it is of. A change of the
+  landscape's settings that moves ground its plants stand on (**Floating
+  island** on or off, **Sloped edge**, its steepness, **Curviness**,
+  **Roughness**, the seed, **Style**) plants it again on the new ground
+  from the same seed once you let go of the control, as a new climate
+  does: the plants Randomize set that you have not changed are replaced,
+  the rest stay, and one Ctrl + Z takes back the change and the planting.
+  A change that moves no ground under a plant, such as **Protrusion**,
+  plants nothing again. **Another**
   beside the seed still changes the blades alone.
 - The waterfall faces the view: the first press takes the way the camera
   looks, to the nearest 5 degrees, and every later press keeps it, so

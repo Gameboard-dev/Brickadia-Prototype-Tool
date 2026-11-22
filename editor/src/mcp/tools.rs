@@ -583,22 +583,29 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 *place = crate::state::on_studs(spec, placed(to)?);
             }
             // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
+            let stood = *place;
             let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, &asked(settings, &was.grass), &mut spec.grass, paint, place, colours_set) } else { Default::default() };
             // (a landscape given a new climate is planted again for it, as the panel's Climate list does: see `State::replant`)
-            let climate = spec.form == brickloft_core::spec::Form::Landscape && spec.grass.climate != was.grass.climate;
-            let (lawn, soft) = (*place, spec.grass.soft);
+            let landscape = spec.form == brickloft_core::spec::Form::Landscape;
+            let climate = landscape && spec.grass.climate != was.grass.climate;
+            let (lawn, soft, grass) = (*place, spec.grass.soft, spec.grass);
             if followed.soft {
                 crate::state::State::soften(&mut forms, lawn, soft);
             }
+            // (and its plants follow ground the change moved under them, as the panel's do: see `State::follow_ground`; asked only of a landscape with plants Randomize set, as making it the form being edited reorders the forms)
+            let regrow = landscape && grass != was.grass && forms.iter().any(|(spec, _, place)| crate::state::State::marked_from(spec, *place, stood));
             state.open(forms);
             if at == 0 {
                 state.keep_notes(&was.grass, &followed);
             }
-            if climate {
+            if climate || regrow {
                 if at > 0 {
                     state.activate(at - 1);
                 }
-                state.replant();
+                // (planted again once: for the ground, in the new climate's plants, or for the climate on the same ground)
+                if state.follow_ground(stood).is_none() && climate {
+                    state.replant();
+                }
             }
         }
         // One dot of a form, as the mouse moves one: a point the form is

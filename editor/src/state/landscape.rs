@@ -189,12 +189,18 @@ impl State {
     /// editor: a list is forgotten by a save, a copy and a paste, and has
     /// to be kept in step with every undo, where a mark is part of the
     /// form and goes wherever the form goes.
+    ///
+    /// After the two numbers, where it stands from the lawn's place, in
+    /// units, written out: what says which lawn it is of once it has been
+    /// changed and the two numbers no longer agree (see
+    /// [`State::set_by_randomize`]). A mark of the first three alone is
+    /// one set before 2026-11-22, and is still known ([`State::is_made`]).
     pub(super) fn mark_of(spec: &Spec, paint: &Paint, from_lawn: [i32; 3]) -> Vec<f64> {
         let plain = Spec { weights: Vec::new(), grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, ..spec.clone() };
         let text = format!("{}|{:?}|{:?}|{:?}", brickloft_core::report::spec_text(&plain), paint.mode, paint.colours, from_lawn);
         // (FNV-1a, 64 bits: http://www.isthe.com/chongo/tech/comp/fnv/ ; in two halves, each a whole number a save writes exactly)
         let hash = text.bytes().fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x100000001b3));
-        vec![MADE, (hash >> 32) as f64, (hash & 0xffff_ffff) as f64]
+        vec![MADE, (hash >> 32) as f64, (hash & 0xffff_ffff) as f64, from_lawn[0] as f64, from_lawn[1] as f64, from_lawn[2] as f64]
     }
 
     /// Give every plant Randomize set on the lawn being edited, and that has
@@ -233,7 +239,12 @@ impl State {
 
     /// Whether a form is a plant Randomize set down that has not been changed since (see [`State::mark_of`]).
     pub(super) fn is_made(spec: &Spec, paint: &Paint, place: [i32; 3], lawn: [i32; 3]) -> bool {
-        spec.form == Form::Tree && spec.weights.first() == Some(&MADE) && spec.weights == State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]))
+        if spec.form != Form::Tree || spec.weights.first() != Some(&MADE) {
+            return false;
+        }
+        // (or the first three of it: a mark set before it said where the plant stands, in a save made then)
+        let mark = State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]));
+        spec.weights == mark || spec.weights[..] == mark[..3]
     }
 
     /// A plant as the editor starts one of its kind, at a size and seed
@@ -309,6 +320,8 @@ impl State {
         self.owed = None;
         // and those that belong on this ground are set down
         let (planting, sown) = planting?;
+        // (planted on the ground the settings now lay: nothing for `settle_ground` to follow, and no ground worked out again to find so)
+        self.ground_for = Some(self.spec.grass);
         // (a bound that left plants out says so, and how many: the user, 2026-11-21, "The user should also be warned if bricks are not placed because of a cap")
         self.planting_note = held_note(&planting, &self.most_plant_bricks.1).map(|note| (seed, note));
         let mut plants = Vec::with_capacity(sown.len());
@@ -391,18 +404,120 @@ impl State {
         Some(plants.len())
     }
 
+    /// Plant the landscape being edited again ([`State::replant`]) if a
+    /// change of its settings has moved or taken away ground that a plant
+    /// Randomize set stands on (the user, 2026-11-22: a Floating island
+    /// "leaves some plants hovering in thin air around the land. This
+    /// could easily be fixed by triggering a re-randomization on/after
+    /// floating island change"). Plants the user changed or added stay,
+    /// wherever they are. The ground is not composed again.
+    ///
+    /// Asked of the ground and not of which setting changed: Floating
+    /// island and Sloped edge take away or add the slope at the edge;
+    /// its steepness, Curviness, Roughness, the seed (the edge's wobble)
+    /// and Style move cells of the ground up or down; and a setting that
+    /// moves no ground a plant stands on (Protrusion, which only hangs
+    /// the underside lower) replants nothing, and the plants being built
+    /// go on. A list of settings would be kept in step with every rule of
+    /// the ground by hand. The cost is the ground worked out once (as a
+    /// planting works it out) when a change is let go of (see
+    /// [`State::settle_ground`]), and only on a lawn Randomize planted.
+    ///
+    /// `was` is where the lawn stood before the change: another style
+    /// puts it on the world's studs ([`follow_landscape`]), and the plants
+    /// Randomize set on it go with it, so that each still stands where its
+    /// mark says and is still known.
+    ///
+    /// Not a step of its own, as with a climate: one Ctrl + Z takes back
+    /// the change and the planting. Returns how many plants were set
+    /// down, or `None` if none needed to be.
+    pub fn follow_ground(&mut self, was: [i32; 3]) -> Option<usize> {
+        if !self.is_grass() {
+            return None;
+        }
+        let by = [0, 1, 2].map(|k| self.place[k] - was[k]);
+        if by != [0; 3] {
+            for other in self.others.iter_mut().filter(|other| State::marked_from(&other.spec, other.place, was)) {
+                other.place = [0, 1, 2].map(|k| other.place[k] + by[k]);
+            }
+            self.scene += 1;
+        }
+        if self.plants_stand() {
+            return None;
+        }
+        self.replant()
+    }
+
+    /// [`State::follow_ground`] once the landscape's settings have
+    /// changed and the change is let go of (`settled`: no button of the
+    /// mouse held, so that a slider dragged is followed once, at its end,
+    /// and is one step to undo with the planting). Called by the panel
+    /// each frame; costs a comparison unless the settings changed.
+    pub fn settle_ground(&mut self, settled: bool) {
+        if !settled || self.ground_for == Some(self.spec.grass) {
+            return;
+        }
+        // (the first since the form was loaded only notes them: see `load_spec`)
+        if self.ground_for.replace(self.spec.grass).is_some() {
+            self.follow_ground(self.place);
+        }
+    }
+
+    /// Whether every plant Randomize set on the lawn being edited, and
+    /// nobody has changed, stands on the lawn's ground as its settings now
+    /// lay it: its foot in the soil a cell under the top of a covered cell
+    /// with no water on it, where [`sown`] sets it (a bracket fungus, up a
+    /// trunk, over it).
+    fn plants_stand(&self) -> bool {
+        let lawn = self.place;
+        let mut made = self.others.iter().filter(|other| State::is_made(&other.spec, &other.paint, other.place, lawn)).peekable();
+        if made.peek().is_none() {
+            return true;
+        }
+        // (the ground the planting is found on: see `planting_now`)
+        let Some(ground) = brickloft_core::spec::lawn_ground(&fitted(self.most_cells, &self.full_spec())) else { return true };
+        made.all(|other| {
+            let at = [0, 1, 2].map(|k| other.place[k] - lawn[k]);
+            ground.at(at[0].div_euclid(2), at[1].div_euclid(2)).is_some_and(|place| {
+                let foot = 2 * (place.top - 1);
+                place.covered && place.water.is_none() && if other.spec.tree.kind == brickloft_core::tree::Kind::Bracket { at[2] >= foot } else { at[2] == foot }
+            })
+        })
+    }
+
+    /// Whether `spec` at `place` is a plant Randomize set on a lawn
+    /// standing at `lawn`, where it set it: its mark says so, changed
+    /// since or not ([`State::mark_of`]).
+    pub fn marked_from(spec: &Spec, place: [i32; 3], lawn: [i32; 3]) -> bool {
+        let from = spec.weights.get(3..6).filter(|_| spec.form == Form::Tree && spec.weights.first() == Some(&MADE));
+        from.is_some_and(|from| (0..3).all(|k| place[k] - from[k] as i32 == lawn[k]))
+    }
+
     /// Whether `other` is a plant Randomize set on the lawn being edited,
     /// changed since or not: it bears Randomize's mark ([`MADE`] first in
-    /// its `weights`, which no control of a plant changes), and stands on
-    /// the lawn's ground, within the box of its bricks. The rest of the
-    /// mark says whether it is as it was set down ([`State::is_made`]);
-    /// the first number alone says Randomize set it. A plant added by
-    /// hand has no mark. One copied and pasted keeps it, as it keeps
-    /// everything else of the plant it was copied from.
+    /// its `weights`, which no control of a plant changes), and stands
+    /// where Randomize set it from this lawn's place, as its mark says
+    /// ([`State::mark_of`]). The rest of the mark says whether it is as it
+    /// was set down ([`State::is_made`]); the first number alone says
+    /// Randomize set it. A plant added by hand has no mark. One copied
+    /// and pasted keeps it, as it keeps everything else of the plant it
+    /// was copied from, and is not where the mark says.
+    ///
+    /// The plant's own mark says which lawn, and not the lawn's bricks.
+    /// It was "within the box of the lawn's bricks", and a Floating
+    /// island, which takes away the slope at the lawn's edge, shrank the
+    /// box: the plants that had stood on the slope were left out of it,
+    /// and Clear plants left them hanging in the air (the user,
+    /// 2026-11-22). The other way weighed, the cells of the lawn's ground
+    /// as its settings lay them, shrink with the island too. A plant moved by
+    /// hand, whose place no longer agrees with its mark, and one marked
+    /// before the mark said where it stands, are still the lawn's where
+    /// they stand within the box of its bricks.
     fn set_by_randomize(&self, other: &Item) -> bool {
-        let Some((lo, hi)) = self.bounds else { return false };
-        let over = (0..2).all(|k| (2 * lo[k]..=2 * hi[k]).contains(&(other.place[k] - self.place[k])));
-        other.spec.form == Form::Tree && other.spec.weights.first() == Some(&MADE) && over
+        if other.spec.form != Form::Tree || other.spec.weights.first() != Some(&MADE) {
+            return false;
+        }
+        State::marked_from(&other.spec, other.place, self.place) || self.bounds.is_some_and(|(lo, hi)| (0..2).all(|k| (2 * lo[k]..=2 * hi[k]).contains(&(other.place[k] - self.place[k]))))
     }
 
     /// How many plants Randomize set on the lawn being edited, changed or not.
@@ -604,9 +719,13 @@ impl State {
     /// change sets beyond itself ([`follow_landscape`]): what the panel
     /// does when a setting with a hook changes.
     pub fn change_landscape(&mut self, grass: brickloft_core::grass::Grass) {
-        let was = self.spec.grass;
+        let (was, place) = (self.spec.grass, self.place);
         self.spec.grass = grass;
         self.landscape_followed(&was, &grass, false);
+        // (a style that put the lawn on the studs takes the plants Randomize set with it, now, while where it stood is known: see `follow_ground`)
+        if self.place != place {
+            self.follow_ground(place);
+        }
         self.scene += 1;
     }
 

@@ -192,7 +192,7 @@ settings! {
         /// a craggy point or several (see [`underside`]). The user, 2026-11-19.
         island: flag = false => {
             label: "Floating island",
-            help: "Makes the landscape a floating island: in place of the slope at its edge, a rocky underside of lumps and ridges hanging to a craggy point or several, shaped by the seed. It floats on purpose, so its edge is not brought down to the ground.",
+            help: "Makes the landscape a floating island: in place of the slope at its edge, a rocky underside of lumps and ridges hanging to a craggy point or several, shaped by the seed. It floats on purpose, so its edge is not brought down to the ground. The plants Randomize set are planted again on the island's ground, so that none is left in the air where the slope was.",
             mcp: "a floating island, a rocky underside of lumps, ridges and hanging tips in place of the slope at its edge, which floats on purpose and is not brought down to the ground",
         }
         /// How far a floating island's underside hangs down, as a percentage

@@ -386,7 +386,11 @@ kind, place, height and spread, and how many are `plants_still_building`
 (see [Long work](#long-work)). `clear_plants` takes them away again,
 changed or not, and keeps plants added by hand. A landscape given a new
 `climate` by update_form is planted again with that climate's plants, on
-the same ground from its last seed, as the panel's Climate list does. The fall faces `facing`, or the way the
+the same ground from its last seed, as the panel's Climate list does;
+one given settings that move ground its plants stand on (`island` on or
+off, `edge`, `slope`, `curvy`, `rough`, `seed`, `style`) is planted again
+on the new ground from the same seed. Either keeps the plants changed or
+added since, and is one step to undo with the change. The fall faces `facing`, or the way the
 lawn's last landscape faced, or at the first call the way the camera
 looks; the facing is kept for the next call. The same seed and facing on
 the same lawn give the same landscape.

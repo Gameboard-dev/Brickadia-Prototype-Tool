@@ -174,6 +174,8 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = state.planting_note().map(str::to_string) {
         note_line(ui, note, help("grass_randomize"));
     }
+    // (the plants Randomize set follow ground a change moved, once it is let go of: see `State::settle_ground`)
+    state.settle_ground(!ui.input(|i| i.pointer.any_down()));
 }
 
 /// The brush grass's ground is shaped with, and the touch last made with it.
