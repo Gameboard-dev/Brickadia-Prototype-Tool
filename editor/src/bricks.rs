@@ -248,6 +248,14 @@ unsafe fn buffer(gl: &Context, size: usize) -> context::Buffer {
 /// microseconds of the processor's and the card's.
 const JOIN_CORNERS: u64 = 1 << 14;
 
+/// A tile that has outgrown its range is put after the rest with room for
+/// an eighth more, drawn not at all until the tile grows into it: a touch
+/// of the brush grows a tile a little, and the range it leaves is drawn
+/// to no pixel until the buffers are put together again. With none, the
+/// lawn 300 by 240 under the brush put them together 221 times in 40
+/// touches (120 ms); with it, 51 (51 ms).
+const SPARE: u32 = 8;
+
 /// The least room a shape's buffers are made with, in bricks.
 const LEAST_ROOM: u32 = 256;
 
@@ -264,6 +272,8 @@ struct Shape {
     vao: context::VertexArray,
     instances: context::Buffer,
     bits: context::Buffer,
+    /// what is written is put here first (see `write`)
+    staging: context::Buffer,
     /// bricks the buffers have room for, and how far into them bricks have been put
     capacity: u32,
     end: u32,
@@ -319,7 +329,8 @@ impl Shape {
             gl.bind_buffer(context::ARRAY_BUFFER, None);
             gl.bind_buffer(context::ELEMENT_ARRAY_BUFFER, None);
             let (instances, bits) = (buffer(gl, LEAST_ROOM as usize * std::mem::size_of::<Instance>()), buffer(gl, LEAST_ROOM as usize));
-            Shape { corners: corner_buffer, triangles: triangle_buffer, indices: triangles.len() as i32, corner_count: corners.len() as u32, vao, instances, bits, capacity: LEAST_ROOM, end: 0, live: 0, tiles: BTreeMap::new(), order: Vec::new(), changed: true, pointed: Cell::new(u32::MAX) }
+            let staging = buffer(gl, 0);
+            Shape { staging, corners: corner_buffer, triangles: triangle_buffer, indices: triangles.len() as i32, corner_count: corners.len() as u32, vao, instances, bits, capacity: LEAST_ROOM, end: 0, live: 0, tiles: BTreeMap::new(), order: Vec::new(), changed: true, pointed: Cell::new(u32::MAX) }
         }
     }
 
@@ -343,17 +354,27 @@ impl Shape {
         gl.bind_buffer(context::ARRAY_BUFFER, None);
     }
 
-    /// Write bricks, or bits alone, from brick `start` on.
+    /// Write bricks, or bits alone, from brick `start` on: into `staging`,
+    /// its storage given anew each time, then copied on the card into
+    /// place. The buffers drawn from are written only by the card, in the
+    /// order of its work, so the driver has no cause to wait for the frame
+    /// before to be drawn. Written straight into them (`bufferSubData`),
+    /// giving a touch's tiles on the lawn 300 by 240 took 7.1 to 7.8 ms a
+    /// frame, the slowest tenth 15; staged, 6.6 to 6.9 and 9.8 (with
+    /// [`SPARE`] as well, less again: docs/performance.md, "OpenGL's draw
+    /// calls").
     unsafe fn write(&self, gl: &Context, start: u32, instances: &[Instance], bits: &[u8]) {
-        if !instances.is_empty() {
-            gl.bind_buffer(context::ARRAY_BUFFER, Some(self.instances));
-            gl.buffer_sub_data_u8_slice(context::ARRAY_BUFFER, (start as usize * std::mem::size_of::<Instance>()) as i32, bytes(instances));
+        for (data, into, at) in [(bytes(instances), self.instances, start as usize * std::mem::size_of::<Instance>()), (bits, self.bits, start as usize)] {
+            if data.is_empty() {
+                continue;
+            }
+            gl.bind_buffer(context::COPY_READ_BUFFER, Some(self.staging));
+            gl.buffer_data_u8_slice(context::COPY_READ_BUFFER, data, context::STREAM_DRAW);
+            gl.bind_buffer(context::COPY_WRITE_BUFFER, Some(into));
+            gl.copy_buffer_sub_data(context::COPY_READ_BUFFER, context::COPY_WRITE_BUFFER, 0, at as i32, data.len() as i32);
         }
-        if !bits.is_empty() {
-            gl.bind_buffer(context::ARRAY_BUFFER, Some(self.bits));
-            gl.buffer_sub_data_u8_slice(context::ARRAY_BUFFER, start as i32, bits);
-        }
-        gl.bind_buffer(context::ARRAY_BUFFER, None);
+        gl.bind_buffer(context::COPY_READ_BUFFER, None);
+        gl.bind_buffer(context::COPY_WRITE_BUFFER, None);
     }
 
     /// Draw `count` bricks from `start` on not at all: a range no tile has now.
@@ -364,7 +385,8 @@ impl Shape {
     }
 
     /// Put the tile `key`'s bricks of this shape in the buffers, where it
-    /// had them if they fit, or else after the rest.
+    /// had them if they fit, or else after the rest, with room to grow by
+    /// an eighth if it has outgrown its range (see [`SPARE`]).
     unsafe fn put(&mut self, gl: &Context, key: (usize, Key), instances: &[Instance], bits: &[u8], from: Vec<u32>, low: Vec3, high: Vec3) {
         let n = instances.len() as u32;
         let (start, room) = match self.tiles.remove(&key) {
@@ -374,15 +396,18 @@ impl Shape {
                 (old.start, old.room)
             }
             old => {
+                // (a tile given the first time is put as it is: room no brick is in costs the card corners every frame, and most tiles are never given again)
+                let room = if old.is_some() { n + n / SPARE } else { n };
                 if let Some(old) = old {
                     self.gone(gl, old.start, old.count);
                     self.live -= old.count;
                 }
-                if self.end + n > self.capacity {
-                    self.compact(gl, n);
+                if self.end + room > self.capacity {
+                    self.compact(gl, room);
                 }
-                self.end += n;
-                (self.end - n, n)
+                self.end += room;
+                self.gone(gl, self.end - room + n, room - n);
+                (self.end - room, room)
             }
         };
         self.write(gl, start, instances, bits);
@@ -405,11 +430,12 @@ impl Shape {
     }
 
     /// Move every tile's bricks to new buffers, one after another with
-    /// nothing between, with room for `more` after them and as many again
+    /// nothing between but each tile's room to grow, with room for `more` after them and as many again
     /// as half of them, so that the buffers grow by half each time. Copied
     /// on the card, so nothing is held here but the ranges.
     unsafe fn compact(&mut self, gl: &Context, more: u32) {
-        let capacity = (self.live + more + self.live / 2).max(LEAST_ROOM);
+        let kept: u32 = self.tiles.values().map(|batch| batch.room).sum();
+        let capacity = (kept + more + kept / 2).max(LEAST_ROOM);
         let mut moves: Vec<(u32, u32, u32)> = Vec::new();
         let mut batches: Vec<&mut Batch> = self.tiles.values_mut().collect();
         batches.sort_unstable_by_key(|batch| batch.start);
@@ -417,11 +443,11 @@ impl Shape {
         for batch in batches {
             // (ranges next to each other, as most are, copied together)
             match moves.last_mut() {
-                Some((from, at, count)) if *from + *count == batch.start && *at + *count == to => *count += batch.count,
-                _ => moves.push((batch.start, to, batch.count)),
+                Some((from, at, count)) if *from + *count == batch.start && *at + *count == to => *count += batch.room,
+                _ => moves.push((batch.start, to, batch.room)),
             }
-            (batch.start, batch.room) = (to, batch.count);
-            to += batch.count;
+            batch.start = to;
+            to += batch.room;
         }
         let (instances, bits) = (buffer(gl, capacity as usize * std::mem::size_of::<Instance>()), buffer(gl, capacity as usize));
         for (old, new, size) in [(self.instances, instances, std::mem::size_of::<Instance>()), (self.bits, bits, 1)] {
@@ -441,7 +467,7 @@ impl Shape {
 
     unsafe fn delete(&self, gl: &Context) {
         gl.delete_vertex_array(self.vao);
-        for buffer in [self.corners, self.triangles, self.instances, self.bits] {
+        for buffer in [self.corners, self.triangles, self.instances, self.bits, self.staging] {
             gl.delete_buffer(buffer);
         }
     }
