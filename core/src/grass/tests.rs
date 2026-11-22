@@ -1038,7 +1038,7 @@ fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
 }
 
 /// A lawn `long` by `wide` with square corners and nothing done to it, as the editor makes one.
-fn plain(long: f64, wide: f64) -> Spec {
+pub(super) fn plain(long: f64, wide: f64) -> Spec {
     Spec { protrude: true, grass: Grass { reeds: 3, cliffs: 2, ..pinned() }, ..along(&[(-long / 2.0, -wide / 2.0), (long / 2.0, -wide / 2.0), (long / 2.0, wide / 2.0), (-long / 2.0, wide / 2.0)], 4.0, true) }
 }
 
@@ -1136,9 +1136,9 @@ fn the_plants_of_a_landscape_stand_where_their_kind_grows_and_clear_of_one_anoth
             assert!(ground.slope(plant.cell[0], plant.cell[1]).unwrap().length() <= 0.45, "seed {seed}: {plant:?} on a slope");
             // no falling water within ten cells
             assert!((-9..=9).all(|dy| (-9..=9).all(|dx: i32| dx * dx + dy * dy > 81 || !ground.at(plant.cell[0] + dx, plant.cell[1] + dy).is_some_and(|p| p.falls_from.zip(p.water).is_some_and(|(from, level)| from - level >= 2)))), "seed {seed}: {plant:?} by a fall");
-            // a size of its own, in range: a tree 40 to 130 tall, a bush or a flower under half that, a fungus its own few cells
+            // a size of its own, in range: a tree 34 to 130 tall (see `land::LEAST_TREE`), a bush or a flower under half that, a fungus its own few cells
             let fungus = plant.kind.plant().category == crate::tree::Category::Fungi;
-            assert!(if tree(plant.kind) { (40.0..=130.0).contains(&plant.height) } else if fungus { (6.0..=14.0).contains(&plant.height) } else { (9.0..=40.0).contains(&plant.height) } && plant.spread >= 2.0, "seed {seed}: {plant:?}");
+            assert!(if tree(plant.kind) { (land::LEAST_TREE..=130.0).contains(&plant.height) } else if fungus { (6.0..=14.0).contains(&plant.height) } else { (9.0..=40.0).contains(&plant.height) } && plant.spread >= 2.0, "seed {seed}: {plant:?}");
             // pines on the high ground, and no willow far from water
             if matches!(plant.kind, Kind::Pine | Kind::ScotsPine) {
                 assert!(place.height > 0.5 * highest, "seed {seed}: {plant:?} at {} of {highest}", place.height);
@@ -1474,7 +1474,7 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
 }
 
 /// The plants of four landscapes, one in each climate, each planted at `density` in every group.
-fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)> {
+pub(super) fn climates(seed: u64, density: i32) -> Vec<(land::Climate, Vec<land::Planted>)> {
     land::CLIMATES
         .iter()
         .map(|&(climate, _)| {
@@ -1525,7 +1525,7 @@ fn the_plants_of_each_climate_are_its_own_and_fungi_keep_to_their_trees() {
                 if f.kind == Bracket {
                     // up the trunk of an oak, a beech or a willow 60 or taller, against its side
                     brackets += 1;
-                    assert!(f.lift > 0 && trees.iter().any(|t| matches!(t.kind, Oak | Beech | Willow) && t.height >= 60.0 && (at(t) - at(f)).length() <= 0.06 * t.height + f.spread + 2.5), "seed {seed}: {f:?} on no large trunk");
+                    assert!(f.lift > 0 && trees.iter().any(|t| matches!(t.kind, Oak | Beech | Willow) && t.height >= 60.0 && (at(t) - at(f)).length() <= 0.06 * t.height * t.girth as f64 / 100.0 + f.spread + 2.5), "seed {seed}: {f:?} on no large trunk");
                 } else {
                     // under the crown of a tree it lives with
                     let host = |t: &&&land::Planted| match f.kind {
@@ -1912,7 +1912,7 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     let mut take = |v: i64| { h = (h ^ v as u64).wrapping_mul(0x100000001b3); };
     for p in plants {
-        [p.kind as i64, p.cell[0] as i64, p.cell[1] as i64, p.top as i64, p.height.to_bits() as i64, p.spread.to_bits() as i64, p.seed as i64, p.fullness as i64, p.count as i64, p.bend as i64, p.trunk as i64, p.lift as i64].into_iter().for_each(&mut take);
+        [p.kind as i64, p.cell[0] as i64, p.cell[1] as i64, p.top as i64, p.height.to_bits() as i64, p.spread.to_bits() as i64, p.seed as i64, p.fullness as i64, p.count as i64, p.bend as i64, p.trunk as i64, p.lift as i64, p.girth as i64, p.extras as i64, p.ivy as i64].into_iter().for_each(&mut take);
     }
     h
 }
@@ -1922,31 +1922,38 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 /// climates are those they were before it, pinned by their prints, taken
 /// on `water13` (the fixes of that day, before the jungle was merged).
 /// The temperate climate's seasons and grounds share its flora, so their
-/// prints are its own.
+/// prints are its own, but an autumn's, where more of the deciduous trees
+/// stand bare (`land::extras_share`).
+///
+/// Pinned anew on 2026-11-22 (variety46), when each tree came to have an
+/// age, a width for its height, a trunk and extras of its own, and ivy on
+/// some (the user: "All the trees/plants look very similar when I use
+/// 'Randomize'"), and the print came to take in a plant's trunk, extras
+/// and ivy. Every plant moved: the numbers are drawn in another order.
 #[test]
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xbc624205ef1f9afd),
-        (land::Climate::Autumn, 1, 0xbc624205ef1f9afd),
-        (land::Climate::Desert, 1, 0x7ebb68352b57cbe2),
-        (land::Climate::Dry, 1, 0xbc624205ef1f9afd),
-        (land::Climate::Meadow, 1, 0xbc624205ef1f9afd),
-        (land::Climate::Mediterranean, 1, 0x565d4d2c09c95b37),
-        (land::Climate::Winter, 1, 0xbc624205ef1f9afd),
-        (land::Climate::Temperate, 2, 0x202d20255eceab12),
-        (land::Climate::Autumn, 2, 0x202d20255eceab12),
-        (land::Climate::Desert, 2, 0xf94172198fa803af),
-        (land::Climate::Dry, 2, 0x202d20255eceab12),
-        (land::Climate::Meadow, 2, 0x202d20255eceab12),
-        (land::Climate::Mediterranean, 2, 0x93d01567398c1d7e),
-        (land::Climate::Winter, 2, 0x202d20255eceab12),
-        (land::Climate::Temperate, 3, 0xf8cb953b6fdd98e9),
-        (land::Climate::Autumn, 3, 0xf8cb953b6fdd98e9),
-        (land::Climate::Desert, 3, 0x1aefcef1533c44bf),
-        (land::Climate::Dry, 3, 0xf8cb953b6fdd98e9),
-        (land::Climate::Meadow, 3, 0xf8cb953b6fdd98e9),
-        (land::Climate::Mediterranean, 3, 0xd08c1685ffabaa38),
-        (land::Climate::Winter, 3, 0xf8cb953b6fdd98e9),
+        (land::Climate::Temperate, 1, 0xfea57f8c9565f883),
+        (land::Climate::Autumn, 1, 0xfea57f8c9565f883),
+        (land::Climate::Desert, 1, 0x68635cfcd6da206e),
+        (land::Climate::Dry, 1, 0xfea57f8c9565f883),
+        (land::Climate::Meadow, 1, 0xfea57f8c9565f883),
+        (land::Climate::Mediterranean, 1, 0xa009206780b21f0),
+        (land::Climate::Winter, 1, 0xfea57f8c9565f883),
+        (land::Climate::Temperate, 2, 0x3631165658eb2f59),
+        (land::Climate::Autumn, 2, 0x3631165658eb2f59),
+        (land::Climate::Desert, 2, 0x81ce0c3a1cf8840),
+        (land::Climate::Dry, 2, 0x3631165658eb2f59),
+        (land::Climate::Meadow, 2, 0x3631165658eb2f59),
+        (land::Climate::Mediterranean, 2, 0x87f19e743cdf1f58),
+        (land::Climate::Winter, 2, 0x3631165658eb2f59),
+        (land::Climate::Temperate, 3, 0xe433e681626ef605),
+        (land::Climate::Autumn, 3, 0x11071b0aaabcd71a),
+        (land::Climate::Desert, 3, 0x92865eeec60c1bfd),
+        (land::Climate::Dry, 3, 0xe433e681626ef605),
+        (land::Climate::Meadow, 3, 0xe433e681626ef605),
+        (land::Climate::Mediterranean, 3, 0x7db01fa8bd4f894b),
+        (land::Climate::Winter, 3, 0xe433e681626ef605),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {
@@ -2009,8 +2016,8 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
         }
         // the orchids and lianas, each on a trunk
         let grown = |p: &land::Planted| {
-            // (as the editor grows it: a kapok as full of leaf as it comes, see `State::plant_form`)
-            let tree = Tree { seed: p.seed, fullness: if p.kind == Kapok { 100 } else { p.fullness }, count: p.count, bend: p.bend, trunk: p.trunk, ..Tree::of(p.kind) };
+            // (as the editor grows it, with its own trunk: see `landscape::sown` in the editor)
+            let tree = Tree { seed: p.seed, fullness: p.fullness, count: p.count, bend: p.bend, trunk: p.trunk, girth: p.girth, extras: p.extras, ivy: p.ivy, ..Tree::of(p.kind) };
             Model::new(&tree, DVec3::new(p.cell[0] as f64 + 0.5, p.cell[1] as f64 + 0.5, (p.top - 1 + p.lift) as f64 + 0.5), p.height, p.spread)
         };
         for climber in plants.iter().filter(|p| matches!(p.kind, Orchid | Liana)) {
@@ -2030,7 +2037,7 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
                 for y in lo.y.floor() as i32..=hi.y.ceil() as i32 {
                     for x in lo.x.floor() as i32..=hi.x.ceil() as i32 {
                         let c = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5);
-                        if model.eval(c) < 0.0 && [DVec3::ZERO, DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z].iter().any(|d| tree.eval(c + *d) < 0.0 && c.z < stem && (c + *d - DVec3::new(at(host).x, at(host).y, c.z)).length() < 0.12 * host.height + 2.0) {
+                        if model.eval(c) < 0.0 && [DVec3::ZERO, DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z].iter().any(|d| tree.eval(c + *d) < 0.0 && c.z < stem && matches!(tree.shade(c + *d), crate::tree::TRUNK | crate::tree::LIMB)) {
                             touch = true;
                             break 'cells;
                         }

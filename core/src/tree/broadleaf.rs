@@ -160,6 +160,22 @@ pub(super) const WILLOW: Habit = Habit { girth: 0.05, bole: (0.2, 0.26), mass: (
 /// few limbs that fork.
 pub(super) const SCOTS: Habit = Habit { girth: 0.034, bole: (0.52, 0.6), mass: (0.12, 0.06), leader: true, polar: (1.0, 1.45), out: 0.3, sag: 0.04, up: 0.02, wander: 0.5, flat: 0.34, heart: 0.5, leafy: 1.3, roots: 0.5, fine: 0.0, weep: 0.0, spray: 0.1, bloom: false, stagger: 0.0, foot: HELD_FOOT };
 
+/// The radius a broadleaf trunk is grown from at its foot, before its
+/// flare, for a tree `height` tall whose Trunk width makes it `stout`
+/// times the usual: what its crown is grown from, and what it is. One
+/// rule for [`broadleaf`] and for whether a tree is big enough for ivy
+/// ([`super::climber_fits`]), so the two cannot drift apart.
+pub(super) fn trunk_girth(habit: &Habit, height: f64, stout: f64) -> (f64, f64) {
+    // (As thick as asked, and three cells through at the least. Its limbs share what it is at its fork, so they follow it: a stout trunk has stout limbs.)
+    let usual = (height * habit.girth).max(2.4);
+    // The trunk of a birch is seven tenths of what its crown is grown
+    // from, and of a beech, a willow or a cherry five sixths: each was
+    // too wide for the limbs it carried. Their crowns are grown as they
+    // were, and their limbs are thinner with their trunks.
+    let slim = if habit.leader && habit.girth < 0.03 { 0.71 } else if habit.stagger > 0.0 { 0.83 } else { 1.0 };
+    (usual, (usual * slim * stout).max(1.6))
+}
+
 /// The thinnest an oak's branch is followed to, in cells: thinner than
 /// this it would not survive the fit, and it ends in leaves.
 pub(super) const TWIG: f64 = 1.0;
@@ -216,14 +232,7 @@ pub(super) struct Shoot {
 pub(super) fn broadleaf(g: &mut Grown, tree: &Tree, height: f64, spread: f64, habit: &Habit, fallen: bool) {
     let (dense, gnarl) = (tree.fullness as f64 / 100.0, tree.bend as f64 / 100.0);
     let limbs = tree.count.max(2) as usize;
-    // (As thick as asked, and three cells through at the least. Its limbs share what it is at its fork, so they follow it: a stout trunk has stout limbs.)
-    let usual = (height * habit.girth).max(2.4);
-    // The trunk of a birch is seven tenths of what its crown is grown
-    // from, and of a beech, a willow or a cherry five sixths: each was
-    // too wide for the limbs it carried. Their crowns are grown as they
-    // were, and their limbs are thinner with their trunks.
-    let slim = if habit.leader && habit.girth < 0.03 { 0.71 } else if habit.stagger > 0.0 { 0.83 } else { 1.0 };
-    let girth = (usual * slim * tree.stout()).max(1.6);
+    let (usual, girth) = trunk_girth(habit, height, tree.stout());
     // The crown is grown as the usual trunk's would be, and its limbs
     // then made thicker or thinner by what the trunk is. Grown from the
     // trunk asked for, which was tried, a thin trunk's limbs came to twigs

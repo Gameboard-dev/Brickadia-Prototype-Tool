@@ -38,6 +38,8 @@ pub fn settle_orders(spec: &mut Spec) -> Option<String> {
     match spec.form {
         Form::Pillar => crate::pillar::settle(&mut spec.pillar, 2.0 * spec.radius),
         Form::Arch(_) => legs::settle(spec),
+        // (a plant's Ivy, where it would grow none: see `tree::settle`)
+        Form::Tree => crate::tree::settle(spec),
         _ => None,
     }
     // (glass, on any form that takes it: a picture where none can be drawn, a spline that cannot be glazed; see `glass::settle`)

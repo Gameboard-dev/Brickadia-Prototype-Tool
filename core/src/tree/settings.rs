@@ -101,7 +101,16 @@ settings! {
             help: "How far from the stem the tinsel is wound, as a share of the boughs' reach. At 100% it lies on their ends.",
             mcp: "how far out a pine's tinsel hangs, a percentage of the way from the stem to the ends of the boughs",
         }
+        /// Ivy up the trunk and main limbs of a tree that carries it in
+        /// nature, or vines on a kapok, where the tree is big enough
+        /// ([`climber_fits`]); unticked, with a note, where it is not
+        /// ([`settle`]). Its box is named for each kind, Ivy or Vines.
+        ivy: flag = false => {
+            help: "oak, beech, birch, scotspine: Ivy climbing the trunk and on up the main limbs, in leafy patches against the bark. Shown on a tree 40 tall or more whose trunk is 4 cells across or more at its foot.\nkapok: Vines (lianas) climbing the trunk, running out along the main limbs with leaves in the light, and hanging from under them. Shown on a kapok 70 tall or more.",
+            mcp: "ivy up the trunk and main limbs of an oak, beech, birch or Scots pine 40 tall or more with a trunk 4 cells across or more, or vines (lianas) climbing a kapok 70 tall or more and hanging from its limbs; on any other kind, or a tree too small, it is unticked and `get_workspace` says why under `ivy_set_because`",
+        }
     }
+
     also {
         /// A single flower head: which flower, which way it faces and what lies with it.
         bloom: Bloom = Bloom::default(), clamp |t| t.bloom.clamped();

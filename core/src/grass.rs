@@ -1994,3 +1994,5 @@ pub fn legacy_outline(run: &[DVec3], closed: bool, spread: f64, foot: DVec3) -> 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_variety;

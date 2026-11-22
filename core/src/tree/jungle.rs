@@ -46,7 +46,7 @@ pub const ORCHID_LEAST: f64 = 6.0;
 /// Its buttresses are its own (see [`kapok`]): the round ridges the
 /// broadleaf rule gives an oak's foot are none here (`roots` 0), and no
 /// flare either, so the trunk stands straight between its planks.
-const KAPOK: Habit = Habit { girth: 0.036, bole: (0.58, 0.66), mass: (0.07, 0.045), leader: false, polar: (1.15, 1.45), out: 0.55, sag: 0.02, up: 0.08, wander: 0.25, flat: 0.42, heart: 0.25, leafy: 2.0, roots: 0.0, fine: 0.3, weep: 0.0, spray: 0.15, bloom: false, stagger: 4.0, foot: HELD_FOOT };
+pub(super) const KAPOK: Habit = Habit { girth: 0.036, bole: (0.58, 0.66), mass: (0.07, 0.045), leader: false, polar: (1.15, 1.45), out: 0.55, sag: 0.02, up: 0.08, wander: 0.25, flat: 0.42, heart: 0.25, leafy: 2.0, roots: 0.0, fine: 0.3, weep: 0.0, spray: 0.15, bloom: false, stagger: 4.0, foot: HELD_FOOT };
 
 /// A kapok: [`broadleaf`] with the [`KAPOK`] habit, and plank buttresses.
 ///

@@ -63,6 +63,10 @@ mod vine;
 pub use vine::{Climb, CLIMBS};
 mod jungle;
 pub use jungle::{LIANA_WALL, ORCHID_LEAST};
+mod climber;
+pub use climber::{climber_fits, settle, Climber, Unfit, LEAST_CLIMBED_TRUNK};
+#[cfg(test)]
+mod tests_climber;
 #[cfg(test)]
 mod tests_jungle;
 mod settings;
@@ -287,6 +291,11 @@ pub struct Plant {
     pub trunk: bool,
     /// whether it lies along a line the form's points give (see [`Lay`])
     pub along: bool,
+    /// what climbs it in nature, which its Ivy (or Vines) box grows on it
+    /// where it is big enough (see [`climber_fits`]): `None` for a kind
+    /// nothing climbs, or nothing that would show. The kinds and why are
+    /// in `climber`'s notes.
+    pub climber: Option<Climber>,
     grow: Grow,
 }
 
@@ -302,14 +311,14 @@ pub const PLANTS: [Plant; 50] = {
     use Grow::*;
     #[allow(clippy::too_many_arguments)]
     const fn row(kind: Kind, word: &'static str, category: Category, start: (i32, i32, i32), count: (i32, i32), size: (f64, f64), salt: u64, trunk: bool, grow: Grow) -> Plant {
-        Plant { kind, word, category, start, count, size, least_height: LEAST_HEIGHT, salt, trunk, along: false, grow }
+        Plant { kind, word, category, start, count, size, least_height: LEAST_HEIGHT, salt, trunk, along: false, climber: None, grow }
     }
     [
         row(Kind::Pine, "pine", Tree, (60, 15, 50), (4, 40), (140.0, 36.0), 0, true, Plain(pine)),
         row(Kind::Palm, "palm", Tree, (60, 20, 45), (5, 40), (120.0, 44.0), 1, true, Plain(coconut_palm)),
-        row(Kind::Oak, "oak", Tree, (60, 5, 50), (2, 7), (110.0, 62.0), 2, true, Broadleaf { habit: &OAK, fallen: false }),
+        Plant { climber: Some(Climber::Ivy), ..row(Kind::Oak, "oak", Tree, (60, 5, 50), (2, 7), (110.0, 62.0), 2, true, Broadleaf { habit: &OAK, fallen: false }) },
         // (a beech is about three quarters as wide as it is tall)
-        row(Kind::Beech, "beech", Tree, (65, 6, 30), (3, 9), (140.0, 52.0), 7, true, Broadleaf { habit: &BEECH, fallen: false }),
+        Plant { climber: Some(Climber::Ivy), ..row(Kind::Beech, "beech", Tree, (65, 6, 30), (3, 9), (140.0, 52.0), 7, true, Broadleaf { habit: &BEECH, fallen: false }) },
         row(Kind::Boxwood, "boxwood", Bush, (60, 6, 40), (2, 12), (40.0, 21.0), 3, false, Plain(boxwood)),
         // a hedge's spread is half its thickness; its length is apart (see [`Model::with_length`])
         Plant { along: true, ..row(Kind::Hedge, "hedge", Bush, (60, 5, 25), (1, 40), (36.0, 12.0), 8, false, Along) },
@@ -325,10 +334,10 @@ pub const PLANTS: [Plant; 50] = {
         // a stand of reeds' spread is half its width; its length is apart, as a hedge's is
         Plant { along: true, ..row(Kind::Reeds, "reeds", Bush, (60, 24, 35), (1, 120), (84.0, 10.0), 12, false, Along) },
         // (no kind has 13, which grass had: it is the Landscape form, `crate::grass`)
-        row(Kind::Birch, "birch", Tree, (60, 8, 35), (3, 9), (130.0, 34.0), 14, true, Broadleaf { habit: &BIRCH, fallen: false }),
+        Plant { climber: Some(Climber::Ivy), ..row(Kind::Birch, "birch", Tree, (60, 8, 35), (3, 9), (130.0, 34.0), 14, true, Broadleaf { habit: &BIRCH, fallen: false }) },
         row(Kind::Willow, "willow", Tree, (60, 5, 45), (3, 9), (100.0, 58.0), 15, true, Broadleaf { habit: &WILLOW, fallen: false }),
         row(Kind::DatePalm, "datepalm", Tree, (60, 34, 10), (8, 60), (120.0, 40.0), 16, true, Plain(date_palm)),
-        row(Kind::ScotsPine, "scotspine", Tree, (60, 5, 55), (3, 9), (130.0, 44.0), 17, true, Broadleaf { habit: &SCOTS, fallen: false }),
+        Plant { climber: Some(Climber::Ivy), ..row(Kind::ScotsPine, "scotspine", Tree, (60, 5, 55), (3, 9), (130.0, 44.0), 17, true, Broadleaf { habit: &SCOTS, fallen: false }) },
         // (one column: its count has nothing to count)
         row(Kind::Cypress, "cypress", Tree, (60, 1, 15), (1, 1), (110.0, 11.0), 18, true, Plain(cypress)),
         // (with Trunk above 0, a Joshua tree: see `succulent::yucca_plant`)
@@ -391,7 +400,7 @@ pub const PLANTS: [Plant; 50] = {
         // `jungle`). Counts: the kapok's main limbs, the leaves or fronds
         // of the rest, a clump's canes or shoots, a hibiscus's and an
         // orchid's flowers, and the stems that hang from a liana.
-        row(Kind::Kapok, "kapok", Tree, (60, 6, 30), (3, 9), (180.0, 72.0), 47, true, Plain(jungle::kapok)),
+        Plant { climber: Some(Climber::Vines), ..row(Kind::Kapok, "kapok", Tree, (60, 6, 30), (3, 9), (180.0, 72.0), 47, true, Plain(jungle::kapok)) },
         row(Kind::Banana, "banana", Tree, (60, 9, 40), (4, 16), (56.0, 24.0), 48, true, Plain(jungle::banana)),
         row(Kind::TreeFern, "treefern", Tree, (60, 14, 40), (6, 28), (64.0, 28.0), 49, true, Plain(jungle::tree_fern)),
         row(Kind::Bamboo, "bamboo", Tree, (60, 14, 30), (3, 40), (110.0, 24.0), 50, false, Plain(jungle::bamboo)),
@@ -602,6 +611,21 @@ pub const HANG: (i32, i32, i32) = (40, 110, 80);
 pub const FLAME: u8 = 28;
 /// a pine's candles
 pub const WAX: u8 = 13;
+// Ivy and vines (see `climber`): numbers past the eight of a tree's own,
+// so that a set of colours with twelve gives them colours of their own
+// (the sets of the kinds that carry them, in the editor's `paint`), and
+// one of eight, a player's own, paints them by going round
+// (`pattern::colour_of`): the stem as a leaf, the leaves as the tree's
+// own three greens. Not the eight a tree has already: an oak's are all
+// in use, and ivy, evergreen, is green on an oak in its autumn gold.
+/// the woody stems of ivy and of vines
+pub const IVY_STEM: u8 = 8;
+/// ivy's or a vine's leaves, of the middle tone
+pub const IVY: u8 = 9;
+/// ivy's leaves in shade, under a patch or on its underside
+pub const IVY_DARK: u8 = 10;
+/// ivy's leaves in the light, on the top of a patch
+pub const IVY_LIGHT: u8 = 11;
 
 // Grass and its pond: the bed under the water, which reeds' heads share; the water; sand; and stones.
 pub const BED: u8 = LIMB;

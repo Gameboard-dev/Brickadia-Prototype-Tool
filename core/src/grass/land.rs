@@ -421,6 +421,214 @@ pub struct Planted {
     pub trunk: i32,
     /// how many cells over the soil its foot is: a bracket fungus up a trunk, 0 for anything standing on the ground
     pub lift: i32,
+    /// its trunk's width, by its age ([`crate::tree::Tree::girth`]); 100 for a plant with no trunk
+    pub girth: i32,
+    /// its kind's extras, on a share of each kind: fruit or flowers, a tree bare of leaves now and then ([`crate::tree::Tree::extras`])
+    pub extras: bool,
+    /// ivy or vines on a share of the trees that carry them and are big enough ([`crate::tree::Tree::ivy`])
+    pub ivy: bool,
+}
+
+/// How old a landscape's tree is: what its height, its width against its
+/// height, its trunk, its crookedness and its extras go by (see
+/// [`planting`]).
+///
+/// A wood is of all ages: saplings and young trees where it is spreading,
+/// mature trees through it, and here and there a veteran, broad and
+/// thick-trunked. A grove spreads out from the trees that began it, so a
+/// tree set beside another is a generation younger than it, on the whole,
+/// and the youngest are at the grove's edges ([`Age::drawn`]). Before,
+/// every tree was 0.3 to 0.5 of the patch's size in its kind's own
+/// proportions, its trunk the usual for its height: the user found a
+/// Randomized landscape's plants "all look very similar" (2026-11-22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Age {
+    Sapling,
+    Young,
+    Mature,
+    Veteran,
+}
+
+impl Age {
+    /// The age a throw from 0 to 1 gives a tree `generation` trees out
+    /// from the one that began its grove: a sapling 15 times in 100, young
+    /// 25, mature 45 and a veteran 15 for the first; each generation out
+    /// shifts the throw by 0.12 towards the young, to three, where a
+    /// sapling is half of them and none is a veteran.
+    pub fn drawn(throw: f64, generation: u32) -> Age {
+        let t = throw - 0.12 * generation.min(3) as f64;
+        if t < 0.15 {
+            Age::Sapling
+        } else if t < 0.4 {
+            Age::Young
+        } else if t < 0.85 {
+            Age::Mature
+        } else {
+            Age::Veteran
+        }
+    }
+
+    /// Its height, as a share of `u` (see [`planting`]), the least and the
+    /// most: a veteran about three times a sapling's, as an old oak of 25 m
+    /// is to one of 8. They meet, so the heights run on without a gap.
+    pub fn size(self) -> (f64, f64) {
+        match self {
+            Age::Sapling => (0.17, 0.25),
+            Age::Young => (0.25, 0.34),
+            Age::Mature => (0.34, 0.46),
+            Age::Veteran => (0.46, 0.56),
+        }
+    }
+
+    /// Its trunk's width, as a percentage of what is usual for its kind
+    /// and height (Trunk width), the least and the most: a sapling's
+    /// slender, a veteran's thick for its height, as a tree's girth goes on
+    /// growing after its height has stopped.
+    pub fn girth(self) -> (i32, i32) {
+        match self {
+            Age::Sapling => (75, 92),
+            Age::Young => (88, 105),
+            Age::Mature => (98, 118),
+            Age::Veteran => (118, 150),
+        }
+    }
+
+    /// How much wider for its height than its kind's proportions it is, on
+    /// the whole: a young tree narrower, as it reaches up for the light,
+    /// and a veteran grown out in the open broader.
+    pub fn wider(self) -> f64 {
+        match self {
+            Age::Sapling => -0.07,
+            Age::Young => -0.03,
+            Age::Mature => 0.0,
+            Age::Veteran => 0.08,
+        }
+    }
+}
+
+/// The least a landscape's tree may be tall: a sapling on a small lawn.
+/// It was 40, where every kind is itself; at 34 a pine, a birch or a
+/// palm is still one, with a little less of its detail.
+pub const LEAST_TREE: f64 = 34.0;
+
+/// What a landscape's plant of a kind may be, each its own about its
+/// kind's: its height in cells; its width against its height, as a share
+/// of its kind's proportions (its usual spread over its usual height);
+/// its trunk's width, as Trunk width; and its fullness, count and bend
+/// (see [`planting`]). The drawing in [`planting`] is held to these, and
+/// a test holds every plant of every climate's landscapes to them
+/// (`every_planted_plant_is_within_its_kinds_limits`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    pub height: (f64, f64),
+    pub aspect: (f64, f64),
+    pub girth: (i32, i32),
+    pub fullness: (i32, i32),
+    pub count: (i32, i32),
+    pub bend: (i32, i32),
+}
+
+/// A kind's [`Limits`].
+///
+/// Fullness 35 under its kind's start and 25 over (a tree crowded among
+/// others is the sparser, see [`grown_up`]), but the oak, the beech, the
+/// willow and the kapok, 85 to 100: in scale with a lawn a tree is half
+/// its usual size or less, and those are a trunk with a few tufts under
+/// that. Count a third of its range to each side of its start (a pine of
+/// four tiers, or a peony of nine blooms, is a setting someone chooses).
+/// Bend 30 under its start and 45 over, which a palm's lean on a slope or
+/// over water takes. Width for its height 0.75 to 1.32 of its kind's
+/// proportions. A trunk 70 to 150% of the usual, for the kinds with one.
+pub fn limits(kind: Kind) -> Limits {
+    let plant = kind.plant();
+    let (fullness, count, bend) = plant.start;
+    let wide = ((plant.count.1 - plant.count.0) / 3).max(1);
+    let tall = plant.size.0;
+    let height = match kind {
+        Kind::Kapok => (100.0, 190.0),
+        Kind::Yucca => (9.0, 60.0),
+        Kind::Saguaro | Kind::Candelabra => (LEAST_TREE, 110.0),
+        Kind::Liana => (30.0, 190.0),
+        _ if plant.category == crate::tree::Category::Tree => jungle_heights(kind).unwrap_or((LEAST_TREE, 130.0)),
+        _ if plant.category == crate::tree::Category::Fungi => (crate::tree::Tree::least_height(kind), (tall * 1.4).ceil()),
+        _ => jungle_heights(kind).unwrap_or((9.0, tall.max(9.0))),
+    };
+    let full = matches!(kind, Kind::Oak | Kind::Beech | Kind::Willow | Kind::Kapok);
+    Limits {
+        height,
+        aspect: (0.75, 1.32),
+        girth: if crate::tree::Tree::has_trunk(kind) { (70, 150) } else { (100, 100) },
+        fullness: if full { (85, 100) } else { ((fullness - 35).max(0), (fullness + 25).min(100)) },
+        count: ((count - wide).max(plant.count.0), (count + wide).min(plant.count.1)),
+        bend: ((bend - 30).max(0), (bend + 45).min(100)),
+    }
+}
+
+/// How often a plant of a kind has its extras in a landscape, where it is
+/// `age` (a tree) or of no age told (the rest), in `climate`: fruit on a
+/// palm or a banana old enough to bear it, flowers on a share of the cacti
+/// and succulents, berries on a box now and then, and a broadleaf tree bare
+/// of leaves, as a dead or dying one stands in a wood: one in twelve of the
+/// veterans and one in seventy of the rest, and in autumn as many again of
+/// the deciduous, as the first to drop their leaves. Never a pine's star,
+/// a bracket's stump of its own or anything else that is no part of a
+/// wild plant.
+fn extras_share(kind: Kind, age: Option<Age>, climate: Climate) -> f64 {
+    let old = matches!(age, None | Some(Age::Mature | Age::Veteran));
+    match kind {
+        Kind::Palm | Kind::DatePalm => if old { 0.45 } else if age == Some(Age::Young) { 0.15 } else { 0.0 },
+        Kind::Banana => 0.35,
+        Kind::Oak | Kind::Beech | Kind::Birch | Kind::Willow | Kind::ScotsPine | Kind::Kapok => {
+            let dead = if age == Some(Age::Veteran) { 0.08 } else { 0.015 };
+            let early = if climate == Climate::Autumn && !matches!(kind, Kind::ScotsPine | Kind::Kapok) { 0.08 } else { 0.0 };
+            dead + early
+        }
+        Kind::Saguaro | Kind::Candelabra | Kind::Yucca => 0.25,
+        Kind::Aloe | Kind::Barrel => 0.35,
+        Kind::PricklyPear | Kind::OrganPipe => 0.3,
+        Kind::Agave => 0.06,
+        Kind::Boxwood => 0.12,
+        _ => 0.0,
+    }
+}
+
+/// How often a tree that carries ivy or vines and is big enough for them
+/// has them in a landscape: ivy on over half the oaks, its picture, and
+/// fewer of the others (a tree with ivy has no bracket fungus, liana or
+/// orchid, which would grow through it, and those want trees too); vines on half the kapoks no liana of the landscape's
+/// climbs; and a fifth more of the veterans, which have had longest.
+fn ivy_share(kind: Kind, age: Age) -> f64 {
+    let share = match kind {
+        Kind::Oak => 0.55,
+        Kind::Kapok => 0.5,
+        Kind::Beech => 0.4,
+        Kind::ScotsPine => 0.35,
+        Kind::Birch => 0.3,
+        _ => 0.0,
+    };
+    share + if age == Age::Veteran { 0.2 } else { 0.0 }
+}
+
+/// A landscape's tree made the age it is (see [`Age`]), where it stands:
+/// its trunk's width by its age; sparser of leaf where it is `crowded`
+/// among other trees, in their shade; crookeder or droopier the older it
+/// is, and a palm leaning on a `slope` and over water (`wet`), as palms
+/// lean out to the light; and its extras by its age. Each held to its
+/// kind's [`limits`]. Its ivy is drawn last, once what else grows on the
+/// trees is known (see [`found`]).
+fn grown_up(numbers: &mut Numbers, plant: &mut Planted, age: Age, crowded: usize, slope: f64, wet: bool, climate: Climate) {
+    let limits = limits(plant.kind);
+    if crate::tree::Tree::has_trunk(plant.kind) {
+        let (least, most) = age.girth();
+        plant.girth = (numbers.between(least as f64, most as f64).round() as i32).clamp(limits.girth.0, limits.girth.1);
+    }
+    plant.fullness = (plant.fullness - 6 * crowded.min(2) as i32).clamp(limits.fullness.0, limits.fullness.1);
+    let lean = match plant.kind {
+        Kind::Palm | Kind::DatePalm => slope * 60.0 + if wet { 15.0 } else { 0.0 },
+        _ => (match age { Age::Sapling => -10.0, Age::Young => -4.0, Age::Mature => 0.0, Age::Veteran => 12.0 }) + slope * 25.0,
+    };
+    plant.bend = (plant.bend + lean.round() as i32).clamp(limits.bend.0, limits.bend.1);
+    plant.extras = numbers.next() < extras_share(plant.kind, Some(age), climate);
 }
 
 /// Which plants a landscape grows: each climate its own kinds, and only
@@ -976,13 +1184,25 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     // range either way. (Not over the whole range: a pine with four tiers
     // or a peony of nine blooms is a setting someone chooses, and every
     // plant of a landscape at the far ends of its kind looked strange.)
+    // (Wider than it was, fifteen either way and a quarter of the count's
+    // range, which with every tree of one size and shape made a
+    // landscape's plants look alike (the user, 2026-11-22); held to the
+    // kind's [`limits`]. A trunk a little wider or narrower than the
+    // usual, and the kind's extras on a share of them. A tree is then made
+    // its age by [`grown_up`].)
     let own = |numbers: &mut Numbers, kind: Kind, cell: [i32; 2], top: i32, height: f64, spread: f64| {
         let plant = kind.plant();
         let (fullness, count, bend) = plant.start;
-        let wide = ((plant.count.1 - plant.count.0) / 4).max(1);
+        let limits = limits(kind);
+        let wide = ((plant.count.1 - plant.count.0) / 3).max(1);
         // (a yucca in the desert is a Joshua tree: up on a trunk)
         let trunk = if kind == Kind::Yucca && climate == Climate::Desert && height >= 30.0 { numbers.between(45.0, 90.0).round() as i32 } else { 0 };
-        Planted { kind, cell, top, height, spread, seed: numbers.whole(), fullness: about(numbers, fullness, 15, (0, 100)), count: about(numbers, count, wide, plant.count), bend: about(numbers, bend, 15, (0, 100)), trunk, lift: 0 }
+        let seed = numbers.whole();
+        let fullness = if limits.fullness.0 >= 85 { numbers.between(85.0, 100.0).round() as i32 } else { about(numbers, fullness, 22, limits.fullness) };
+        let (count, bend) = (about(numbers, count, wide, limits.count), about(numbers, bend, 25, limits.bend));
+        let girth = if crate::tree::Tree::has_trunk(kind) { numbers.between(90.0, 112.0).round() as i32 } else { 100 };
+        let extras = numbers.next() < extras_share(kind, None, climate);
+        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false }
     };
     // which kind of a list grows at a place: the kind of its grove (the same over squares `side` across) three times in four, and any the fourth
     let grove = |p: DVec2, side: f64, list: &[Kind], pick: f64| {
@@ -991,6 +1211,9 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         list[(if pick < 0.75 { of_grove } else { (pick - 0.75) * 4.0 } * list.len() as f64) as usize % list.len()]
     };
     let mut trees: Vec<(Planted, DVec2)> = Vec::new();
+    // (how many trees out from the one that began its grove each is, and its age: see `Age`)
+    let mut generations: Vec<u32> = Vec::new();
+    let mut ages: Vec<Age> = Vec::new();
     // the trees
     if dt > 0.0 {
         let tries = (dt * patch.cells / 1400.0 * 3.0).ceil() as usize;
@@ -1002,45 +1225,60 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 break;
             }
             // (seven tries in ten beside a tree already there, a little more than the two crowns apart: trees stand in groves, not spread evenly)
-            let beside = (!trees.is_empty() && numbers.next() < 0.7).then(|| trees[(numbers.next() * trees.len() as f64) as usize % trees.len()]);
-            let p = match beside {
+            let beside = (!trees.is_empty() && numbers.next() < 0.7).then(|| (numbers.next() * trees.len() as f64) as usize % trees.len());
+            let p = match beside.map(|b| trees[b]) {
                 Some((tree, q)) => q + DVec2::from_angle(numbers.between(0.0, TAU)) * tree.spread * numbers.between(1.7, 2.2),
                 None => DVec2::new(numbers.between(lo[0] as f64, hi[0] as f64), numbers.between(lo[1] as f64, hi[1] as f64)),
             };
-            let (pick, size) = (numbers.next(), numbers.between(0.3, 0.5) * u);
+            // (its age, a generation younger than the tree it is set beside: see `Age`)
+            let generation = beside.map_or(0, |b| generations[b] + 1);
+            let (pick, age) = (numbers.next(), Age::drawn(numbers.next(), generation));
+            let size = numbers.between(age.size().0, age.size().1) * u;
+            let aspect = numbers.between(0.82, 1.2) + age.wider();
             if !stands(p) {
                 continue;
             }
             let high = at(p).map_or(0.0, |place| place.height) > 0.5 * highest && highest > 6.0;
             // (An oak or a beech only where it will be large: their leaves are in masses whose size goes with the tree's, and under 60 tall an oak is a trunk with a few tufts, and a beech under 85. A birch, a cherry, a pine and a willow are themselves at 40.)
             // (a grove of oaks or beeches has birches among it where a tree would be too small for either, see above)
-            let zone = if by_water(p) { flora.wet } else if high { flora.high } else { flora.low };
+            let wet = by_water(p);
+            let zone = if wet { flora.wet } else if high { flora.high } else { flora.low };
             // (and of the kind of the tree it is beside, where that kind grows here, nine times in ten)
-            let kind = match beside.map(|(tree, _)| tree.kind).filter(|kind| zone.contains(kind) && numbers.next() < 0.9) {
+            let kind = match beside.map(|b| trees[b].0.kind).filter(|kind| zone.contains(kind) && numbers.next() < 0.9) {
                 Some(kind) => kind,
                 None => grove(p, 80.0, zone, pick),
             };
             // (A jungle's canopy is kapoks above all: one in three of its trees at the least, two at the least, where a kapok grows. A grove of palms begun first kept them out of some.)
             let kapoks = trees.iter().filter(|(t, _)| t.kind == Kind::Kapok).count();
             let kind = if jungle && zone.contains(&Kind::Kapok) && kapoks < (trees.len() / 3).max(2) { Kind::Kapok } else { kind };
-            let kind = match kind {
-                Kind::Oak if size < 60.0 && zone == flora.low => Kind::Birch,
-                Kind::Beech if size < 85.0 && zone == flora.low => Kind::Birch,
-                kind => kind,
+            // (An oak or a beech too small for its kind is, three times in
+            // five, an older one at the least it may be (and no younger than
+            // mature), and a birch the other two. Always a birch, as it was,
+            // a temperate landscape of 180 by 120, whose trees are 0.17 to
+            // 0.56 of 147 cells, was birches with a cherry or two: 14 of the
+            // 15 trees of seed 1, which is what the user saw as "all the
+            // trees look very similar". An oak grove is old trees.)
+            let least = match kind { Kind::Oak => 60.0, Kind::Beech => 85.0, _ => 0.0 };
+            let (kind, size, age) = if size < least && zone == flora.low {
+                if numbers.next() < 0.6 { (kind, least * numbers.between(1.0, 1.15), if age == Age::Veteran { age } else { Age::Mature }) } else { (Kind::Birch, size, age) }
+            } else {
+                (kind, size, age)
             };
             let (tall, wide) = usual(kind);
             // (a willow is as wide as it is tall and a cherry nearly: they are kept lower, to be no wider than a pine twice their height; the plants of a dry country are lower than a temperate wood's)
             // (a kapok, the jungle's canopy, is the tallest tree of any landscape, standing over its palms; see `JUNGLE`)
-            let (squat, most) = match kind {
-                Kind::Willow | Kind::Cherry => (0.75, 130.0),
-                Kind::Yucca => (0.5, 60.0),
-                Kind::Saguaro | Kind::Candelabra => (0.9, 110.0),
-                Kind::Kapok => (1.7, 190.0),
-                _ => (1.0, 130.0),
+            // (the heights a kind is held to, its `limits`: a Joshua tree 30 at the least, and a kapok 100)
+            let squat = match kind {
+                Kind::Willow | Kind::Cherry => 0.75,
+                Kind::Yucca => 0.5,
+                Kind::Saguaro | Kind::Candelabra => 0.9,
+                Kind::Kapok => 1.7,
+                _ => 1.0,
             };
-            let height = (size * squat).clamp(match kind { Kind::Yucca => 30.0, Kind::Kapok => 100.0, _ => 40.0 }, most).round();
-            // (a kapok's crown a little narrower than on its own, three tenths of its height: as wide, two filled a lawn 180 by 120 and kept the palms out)
-            let spread = (wide * height / tall * if kind == Kind::Kapok { 0.75 } else { 1.0 }).round().max(4.0);
+            let (least, most) = limits(kind).height;
+            let height = (size * squat).clamp(if kind == Kind::Yucca { 30.0 } else { least }, most).round();
+            // (its own width for its height, about its kind's proportions; a kapok's crown a little narrower than on its own, three tenths of its height: as wide, two filled a lawn 180 by 120 and kept the palms out)
+            let spread = (wide * height / tall * aspect * if kind == Kind::Kapok { 0.75 } else { 1.0 }).round().max(4.0);
             // (nor may a tree's crown reach over a fall)
             // (A jungle's crowns close over it, each reaching into the next: a little over half the two spreads apart.)
             let apart = if jungle { 0.55 } else { 0.8 };
@@ -1048,9 +1286,26 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 continue;
             }
             let Some(place) = at(p) else { continue };
-            let plant = own(&mut numbers, kind, [p.x.floor() as i32, p.y.floor() as i32], place.top, height, spread);
+            // (in the shade of the trees round it: how many stand within a little over the two crowns)
+            let crowded = trees.iter().filter(|(other, q)| p.distance(*q) < 1.3 * (spread + other.spread)).count();
+            let slope = ground.slope(p.x.floor() as i32, p.y.floor() as i32).map_or(0.0, |s| s.length());
+            let mut plant = own(&mut numbers, kind, [p.x.floor() as i32, p.y.floor() as i32], place.top, height, spread);
+            grown_up(&mut numbers, &mut plant, age, crowded, slope, wet, climate);
             trees.push((plant, p));
+            generations.push(generation);
+            ages.push(age);
         }
+    }
+    // Ivy, or vines, on a share of the trees that carry them and are big
+    // enough (see `ivy_share` and `tree::climber_fits`), on a tree nothing
+    // else grows on, a liana, an orchid or a bracket, which it would grow
+    // through: so they are drawn first, and the lianas, orchids and
+    // brackets below keep off a tree that has them. From numbers of their
+    // own, so the rest of the landscape is the same whichever trees have
+    // them.
+    let mut climbing = Numbers::new(seed, 0x1717_C11B);
+    for ((tree, _), age) in trees.iter_mut().zip(&ages) {
+        tree.ivy = climbing.next() < ivy_share(tree.kind, *age) && crate::tree::climber_fits(&host(tree), tree.height).is_ok();
     }
     // (the bushes and flowers go by the trees found, kept or not: their room is the lawn's)
     let count = trees_cut.map_or(trees.len(), |(_, found)| found);
@@ -1129,19 +1384,22 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         }
     };
     // (In scale with the trees: a bush a third to a half as tall as the trees are in the middle of their range, and a flower a quarter to a third. At their usual sizes a tulip is 64 tall, as tall as the trees of a lawn 180 by 120, and the first landscape had tulips standing among the oaks like street lamps.)
+    // (Each its own width for its height, about its kind's proportions, as a tree is.)
     let small = |numbers: &mut Numbers, kind: Kind, bush: bool| {
         let (tall, wide) = usual(kind);
         let size = 0.4 * u * if bush { numbers.between(0.3, 0.5) } else { numbers.between(0.16, 0.26) };
         // (and no wider than 9 cells to a side for a bush or 6 for a flower: an agave or a prickly pear is wider than it is tall, and one as tall as a boxwood reached 20 cells, too wide for a clump to close up round it)
-        let height = size.min(tall * if bush { 9.0 } else { 6.0 } / wide).clamp(9.0, tall).round();
-        (height, (wide * height / tall).round().max(2.0))
+        let most = if bush { 9.0 } else { 6.0 };
+        let height = size.min(tall * most / wide).clamp(9.0, tall).round();
+        let aspect = numbers.between(0.82, 1.2);
+        (height, (wide * height / tall * aspect).min(most.max(wide * height / tall)).round().max(2.0))
     };
     // (the jungle's own kinds at their real heights beside a player, whatever the patch: see `jungle_heights`)
     let real = |numbers: &mut Numbers, kind: Kind, bush: bool| match jungle_heights(kind) {
         Some((least, most)) => {
             let (tall, wide) = usual(kind);
             let height = numbers.between(least, most).round();
-            (height, (wide * height / tall).round().max(3.0))
+            (height, (wide * height / tall * numbers.between(0.82, 1.2)).round().max(3.0))
         }
         None => small(numbers, kind, bush),
     };
@@ -1179,7 +1437,8 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     let mut climbed: Vec<usize> = Vec::new();
     if jungle && dt > 0.0 {
         for (n, (tree, _)) in trees.iter().enumerate() {
-            if tree.kind != Kind::Kapok || tree.height < 70.0 || lianas.len() >= most_of[2] || numbers.next() >= 0.6 * dt {
+            // (none on a kapok with vines of its own: see `grown_up`)
+            if tree.kind != Kind::Kapok || tree.height < 70.0 || tree.ivy || lianas.len() >= most_of[2] || numbers.next() >= 0.6 * dt {
                 continue;
             }
             let Some(trunk) = crate::tree::trunk(&host(tree), tree.height, tree.spread) else { continue };
@@ -1241,7 +1500,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     let mut orchids: Vec<Planted> = Vec::new();
     if jungle && dfl > 0.0 {
         for (n, (tree, _)) in trees.iter().enumerate() {
-            if !matches!(tree.kind, Kind::Kapok | Kind::Palm | Kind::DatePalm) || climbed.contains(&n) {
+            if !matches!(tree.kind, Kind::Kapok | Kind::Palm | Kind::DatePalm) || climbed.contains(&n) || tree.ivy {
                 continue;
             }
             let Some(trunk) = crate::tree::trunk(&host(tree), tree.height, tree.spread) else { continue };
@@ -1283,7 +1542,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
                 let height = (tall * numbers.between(0.85, 1.4)).round().max(crate::tree::Tree::least_height(kind));
                 let spread = (wide * numbers.between(1.6, 3.0)).round();
                 let p = *q + DVec2::from_angle(numbers.between(0.0, TAU)) * tree.spread * numbers.between(0.33, 0.75);
-                let trunk = trunk_of(tree.kind).unwrap_or(0.03) * tree.height + 2.0;
+                let trunk = trunk_of(tree.kind).unwrap_or(0.03) * tree.height * tree.girth as f64 / 100.0 + 2.0;
                 if p.distance(*q) < trunk + spread || !stands(p) || !set.iter().filter(|(other, _)| other.height < 30.0).all(|(other, o)| p.distance(*o) >= other.spread + spread + 1.0) {
                     continue;
                 }
@@ -1298,10 +1557,11 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
             // trunk's -y side, which is the side of its box a bracket
             // grows from (see `tree::fungus::bracket`), a cell off the
             // wood, four to twelve cells up.
-            if let (Some(girth), true) = (trunk_of(tree.kind), tree.height >= 60.0 && fungi.len() < most_of[6] && numbers.next() < dfu) {
+            // (none on a tree with ivy, which would grow through it)
+            if let (Some(girth), true) = (trunk_of(tree.kind), tree.height >= 60.0 && !tree.ivy && fungi.len() < most_of[6] && numbers.next() < dfu) {
                 let (tall, wide) = usual(Kind::Bracket);
                 let (height, spread) = ((tall * numbers.between(0.8, 1.3)).round(), (wide * numbers.between(0.9, 1.4)).round());
-                let p = *q - DVec2::Y * (girth * tree.height + 1.0 + spread);
+                let p = *q - DVec2::Y * (girth * tree.height * tree.girth as f64 / 100.0 + 1.0 + spread);
                 let mut plant = own(&mut numbers, Kind::Bracket, [p.x.floor() as i32, p.y.floor() as i32], tree.top, height, spread);
                 plant.lift = 4 + (numbers.next() * 9.0) as i32;
                 set.push((plant, p));
@@ -1330,7 +1590,7 @@ fn over_share(group: &[Planted], kind: Kind, list: &[Kind], wanted: usize) -> bo
 /// (`State::plant_form` in the editor): its own seed, fullness, count and
 /// bend, and its kind's for the rest. To read its trunk by.
 fn host(tree: &Planted) -> crate::tree::Tree {
-    crate::tree::Tree { seed: tree.seed, fullness: tree.fullness, count: tree.count, bend: tree.bend, trunk: tree.trunk, ..crate::tree::Tree::of(tree.kind) }
+    crate::tree::Tree { seed: tree.seed, fullness: tree.fullness, count: tree.count, bend: tree.bend, trunk: tree.trunk, girth: tree.girth, extras: tree.extras, ivy: false, ..crate::tree::Tree::of(tree.kind) }
 }
 
 /// The cell for a plant that grows against a face `face` cells behind its
