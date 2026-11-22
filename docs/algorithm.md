@@ -2703,6 +2703,72 @@ close-angled, and an oak's fewer and crooked. The skeleton under them is
 the tree's own: the same seed bare and in leaf is the same tree, limb for
 limb.
 
+#### Ivy and vines
+
+An oak, a beech, a birch or a Scots pine may carry ivy, and a kapok
+vines: the plant's **Ivy** (or **Vines**) box, in
+[core/src/tree/climber.rs](../core/src/tree/climber.rs). Common ivy,
+[*Hedera helix*](https://en.wikipedia.org/wiki/Hedera_helix), roots into
+bark and climbs most broadleaf trees of Europe's woods and many conifers,
+and an old oak clad in it is the usual picture of it. The weeping willow
+is left out because its curtains hang to the ground round its trunk, so
+ivy on it would not be seen. The Japanese cherry is a garden tree kept
+clear. A spruce's boughs and a cypress's foliage reach the ground. Palms,
+cacti and succulents grow where ivy does not. A rainforest's tall trees
+carry [lianas](https://en.wikipedia.org/wiki/Liana), woody climbers rooted
+in the ground that climb to the canopy and hang from it; palms rarely do,
+having no limbs to run out on.
+
+The box shows only on a tree big enough for it: ivy on one 40 tall or
+more whose trunk is at least four cells across at its foot, and vines on
+a kapok 70 tall or more. A patch of ivy is two or three cells thick, and
+on a trunk three cells across (a birch's at any height, unless widened)
+it doubled the trunk's width. The trunk's width is worked out by the
+rule the trunk is grown by (`broadleaf::trunk_girth`), without growing
+it, so the panel can ask every frame. A box ticked on a tree then made
+too small is unticked as the tree is built, with a note saying why,
+which stays until the plant's kind, height or trunk changes.
+
+Ivy is grown after the tree, from its skeleton and from numbers of its
+own, so a tree with the box unticked is the tree it was, part for part.
+Three to eight strands climb the trunk, one for every three cells round
+it, each to between 0.45 and 1.05 of its height, wandering a little round
+it. At each step of 1.4 to 2.2 cells the bark is found by walking out
+from the trunk's middle, a quarter cell at a time, until the distance of
+the tree's wood (the exact distance of its trunk's and limbs' parts) is
+above 0. A stem 1.2 cells thick is laid along the bark, and a patch of
+leaves is set there 90 times in 100 at the foot, fewer higher up. A patch
+is a flattened ball 1.8 to 2.6 cells thick, 3.2 to 6 tall and up to 5.6
+wide, lying against the bark with its middle three fifths of its
+thickness out, so its inner side is two fifths into the wood. So every
+patch touches the bark and none floats, and none is deeper in the bark
+than that: a brick takes the colour of the part it is deepest in, so a
+cell deeper than two fifths of a patch is bark. A patch is held to what a
+trunk of its radius stays under, so its edges lie against the bark. Some
+strands go on up the main limbs, on their tops and sides, but not where a
+limb is still within the trunk's top, a crotch between limbs where ivy
+would be hidden. Its leaves are lit where open sky is just over them and
+dark under a patch's overhang, on a finer pattern than a crown's, since
+an ivy leaf is a cell and a crown's cluster three.
+
+Vines follow a liana's growth round the tree's own trunk and limbs: two
+or three stems up the trunk's low y side, which the kapok's buttresses
+leave clear, each with a thinner one twined round it; along the main
+limbs that run out, leafy where they reach the light; and stems hanging
+from under the limbs to a quarter to three fifths of the tree's height,
+straight with leaves at their ends, or in loops between two places.
+
+They are one solid with the tree and fitted with it at the closest fit,
+so their outline is as exact as the leaves', and no brick of them shares
+a cell with one of the tree. Their colours are four numbers past a tree's
+eight (`IVY_STEM` to `IVY_LIGHT`). The kinds that carry them have twelve
+colours in each set: an oak's eight are all in use, and ivy, evergreen,
+is green on an oak in its autumn gold. A set of eight, a player's own,
+paints them by going round (`pattern::colour_of`): the stems as a leaf
+and the leaves as the tree's own three greens. A test holds every cell of
+ivy or vines to being joined to the wood through cells of them, and
+within two cells of open air (`tree::tests_climber`).
+
 #### The bushes
 
 <img src="images/plant-boxwood.png" width="330" alt="A boxwood bush in bricks: a dense rounded mound of lumpy green foliage, lighter on top, on several short stems">
@@ -3599,12 +3665,46 @@ The Hedge plant is left out, since it is to become a texture, and so are
 the potted plants, the vine and the single flower head, which belong to
 a garden. "By water" is within seven cells of water and no more than three
 above it; "high ground" is over half the lawn's greatest height. An oak
-grows only where the tree is 60 tall or more and a beech from 85, a birch
-in its place below that, because an oak or a beech smaller than that is a
-trunk with a few tufts of leaf. A tree is 0.3 to 0.5 of $`u`$ tall,
-between 40 and 130 (a Joshua tree 30 to 60, a saguaro or candelabra to
-110). Two trees stand at least 0.8 of their two spreads apart, so crowns
+grows only where the tree is 60 tall or more and a beech from 85, because
+an oak or a beech smaller than that is a trunk with a few tufts of leaf.
+One drawn smaller is, three times in five, an older tree at that least
+height, and a birch the other two. When a small one was always a birch, a
+temperate landscape 180 by 120 grew 14 birches and a cherry on one seed.
+Two trees stand at least 0.8 of their two spreads apart, so crowns
 overlap by a fifth at most.
+
+Each tree has an age, and its height, its width, its trunk and its
+extras go by it (`land::Age`). A wood is of all ages, and a grove spreads
+out from the trees that began it, so a tree set beside another is a
+generation younger than it on the whole. The first tree of a grove is a
+sapling 15 times in 100, young 25, mature 45 and a veteran 15; each
+generation out moves the throw 0.12 towards the young, up to three, where
+half are saplings and none is a veteran. So the youngest stand at a
+grove's edges, as they do where a wood is spreading.
+
+| Age | Height, of $`u`$ | Trunk width | Width for its height |
+|---|---|---|---|
+| Sapling | 0.17 to 0.25 | 75 to 92% | 0.07 narrower |
+| Young | 0.25 to 0.34 | 88 to 105% | 0.03 narrower |
+| Mature | 0.34 to 0.46 | 98 to 118% | as drawn |
+| Veteran | 0.46 to 0.56 | 118 to 150% | 0.08 wider |
+
+A veteran is about three times a sapling's height, as an old oak of 25 m
+is to one of 8. Its trunk is thick for its height, since a tree's girth
+goes on growing after its height has stopped. A tree's width for its
+height is drawn from 0.82 to 1.2 of its kind's proportions and moved by
+its age: a young tree reaches up for the light, and one grown old in the
+open is broad. The heights are held to each kind's (34 to 130, a Joshua
+tree 30 to 60, a saguaro or candelabra to 110, a kapok 100 to 190).
+
+Where a tree stands changes it too. Each tree within 1.3 of the two
+crowns' spreads takes 6 from its fullness, up to two of them, since a
+crown in another's shade is thinner. On a slope a tree is crookeder, by
+25 points of bend at the steepest; a veteran by 12 more and a sapling by
+10 less. A palm leans by up to 27 points on a slope and 15 more by water,
+as coconut palms lean out over a shore. Every number is held to its
+kind's limits (`land::limits`), which a test holds every plant of every
+climate to.
 
 Like grows by like. Seven tries in ten for a tree are beside a tree
 already there, 1.7 to 2.2 of its spread off, and take its kind nine times
@@ -3626,9 +3726,24 @@ oak, beech or willow 60 tall or more, four to twelve cells up, against
 the trunk's side, a cell off the wood by its kind's girth.
 
 Every plant's own numbers are drawn about its kind's: its seed, its
-height and spread, its fullness and bend fifteen either way and its
-count a quarter of its range either way; a yucca in the desert grows on
-a trunk, a Joshua tree. Bushes are a third to a half and flowers a sixth
+height and spread (its width 0.82 to 1.2 of its kind's proportions), its
+fullness 22 and its bend 25 either way, its count a third of its range
+either way, and a trunk 90 to 112% of the usual for a kind with one; an
+oak, a beech, a willow and a kapok are 85 to 100 full, since in scale
+with a lawn they are half their usual size or less. A yucca in the desert
+grows on a trunk, a Joshua tree. A share of each kind has its extras:
+coconuts or dates on 45 in 100 of the mature palms, a bunch on a third of
+the bananas, flowers on a quarter to a third of the cacti and
+succulents, berries on one box in eight, and a broadleaf tree bare, as a
+dead or dying one stands in a wood: one veteran in twelve and one other
+tree in seventy, and in autumn as many again of the deciduous ones, the
+first to drop their leaves. Never a pine's star or anything else that is
+no part of a wild plant. Ivy is on over half the oaks big enough for it,
+two beeches in five, a third of the Scots pines, and vines on half the
+kapoks, a fifth more of each on a veteran (see
+[Ivy and vines](#ivy-and-vines)). They are drawn before the lianas,
+orchids and brackets, which keep off a tree that has them, from numbers
+of their own. Bushes are a third to a half and flowers a sixth
 to a quarter of a middling tree's height. **Trees**, **Bushes**,
 **Flowers** and **Fungi** each set how thickly their group grows: at 100,
 a tree tried for every 1,400 cells, about as many bushes, half as many

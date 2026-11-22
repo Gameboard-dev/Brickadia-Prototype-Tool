@@ -144,6 +144,8 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         // else changed)
         state.scene += 1;
     }
+    // (said under the Ivy box's place, where a tick could not be grown: see `State::ivy_note`)
+    let ivy_note = state.ivy_note().map(str::to_string);
     let s = &mut state.spec;
     // (first of the plant's own settings, since it moves the ones under it)
     plant_size(ui, s, largest);
@@ -362,6 +364,18 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
             helped(ui, help("bloom_fallen"), |ui| ui.checkbox(&mut bloom.fallen, "Fallen petals beside it"));
         }
         Kind::Peony | Kind::Sunflower | Kind::Tulip | Kind::Hydrangea | Kind::Petunia | Kind::Cypress | Kind::Daisy | Kind::Daffodil | Kind::Bed | Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => {}
+    }
+    // Ivy, or Vines on a kapok: shown only on a kind that carries them and
+    // a tree big enough for them (the user, 2026-11-22: "If the tree is too
+    // small or isn't seen with Ivy/Vines in real life then it doesn't
+    // appear"). One ticked on a tree that then grows too small is taken off
+    // as it is built, and said why here (`State::settle_orders`).
+    let height = s.rise.unwrap_or(Tree::usual_size(kind).0);
+    if let Ok(climber) = brickloft_core::tree::climber_fits(&s.tree, height) {
+        helped(ui, for_kind(T.ivy.help, kind), |ui| ui.checkbox(&mut s.tree.ivy, climber.title()));
+    }
+    if let Some(note) = &ivy_note {
+        note_line(ui, note, for_kind(T.ivy.help, kind));
     }
     seed_row(ui, &mut s.tree.seed, T.seed.help);
 }

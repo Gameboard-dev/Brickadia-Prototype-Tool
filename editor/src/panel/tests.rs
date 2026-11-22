@@ -396,6 +396,41 @@ fn a_filled_arch_says_why_it_has_no_columns_and_a_window_offers_them() {
 {said}");
 }
 
+/// The user, 2026-11-22: the Ivy box "should only be shown if it would
+/// look good on the tree. If the tree is too small or isn't seen with
+/// Ivy/Vines in real life then it doesn't appear", and "For Jungle trees,
+/// Ivy doesn't make sense and the tickbox is for Vines instead". One
+/// ticked on a tree then made too small is taken off, and says why.
+#[test]
+fn the_ivy_box_is_offered_only_where_ivy_would_grow_and_says_why_it_went() {
+    use brickloft_core::tree::Kind;
+    let plant = |kind: Kind, height: f64| {
+        let mut state = State::new();
+        state.form = Menu::Plant;
+        state.preset();
+        state.usual_tree(kind);
+        let (tall, wide) = brickloft_core::tree::Tree::usual_size(kind);
+        (state.spec.rise, state.spec.radius) = (Some(height), (wide * height / tall).round());
+        state
+    };
+    let boxes = |said: &str| (said.lines().any(|l| l.trim() == "Ivy"), said.lines().any(|l| l.trim() == "Vines"));
+    let mut oak = plant(Kind::Oak, 60.0);
+    assert_eq!(boxes(&panel_text(&mut oak)), (true, false), "an oak 60 tall");
+    assert_eq!(boxes(&panel_text(&mut plant(Kind::Kapok, 90.0))), (false, true), "a kapok 90 tall");
+    for (kind, height) in [(Kind::Oak, 36.0), (Kind::Pine, 100.0), (Kind::Willow, 100.0), (Kind::Kapok, 60.0), (Kind::Birch, 120.0)] {
+        assert_eq!(boxes(&panel_text(&mut plant(kind, height))), (false, false), "a {kind:?} {height} tall");
+    }
+    // ticked, then made too short: taken off as it is built, and said why until the plant changes again
+    oak.spec.tree.ivy = true;
+    oak.spec.rise = Some(36.0);
+    let said = panel_text(&mut oak);
+    assert!(!oak.spec.tree.ivy && said.contains("Ivy is left off") && boxes(&said) == (false, false), "{said}");
+    assert!(State::NOTES.iter().any(|(name, note)| *name == "ivy_set_because" && note(&oak).is_some()));
+    oak.spec.rise = Some(60.0);
+    let said = panel_text(&mut oak);
+    assert!(!said.contains("Ivy is left off") && boxes(&said) == (true, false), "{said}");
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]

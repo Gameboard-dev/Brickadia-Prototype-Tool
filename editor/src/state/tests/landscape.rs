@@ -46,6 +46,42 @@ fn alt_click_adds_a_point_to_no_form_but_grass() {
 /// pond and with no flowers; Tropical never plants a sunflower or a
 /// cherry; and colours of the player's own are replaced, with a note.
 #[test]
+fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
+    // (the user, 2026-11-22: "Colour coordination follows the Climate setting value", and the plants "all look very similar")
+    use brickloft_core::grass::land::Climate;
+    let mut ivy = 0;
+    for climate in [Climate::Temperate, Climate::Autumn, Climate::Winter, Climate::Mediterranean, Climate::Tropical] {
+        let mut state = State::new();
+        state.form = Menu::Landscape;
+        state.preset();
+        state.refresh(|| 0.0);
+        state.set_climate(climate);
+        state.randomize_lawn(3, 100).unwrap();
+        let season = crate::paint::grass_set_of(climate);
+        let trees: Vec<&Item> = state.others.iter().filter(|o| o.spec.form == Form::Tree && o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Tree).collect();
+        for item in state.others.iter().filter(|o| o.spec.form == Form::Tree) {
+            let kind = item.spec.tree.kind;
+            let sets = crate::paint::palettes(brickloft_core::tree::KINDS[kind as usize].1);
+            // (one of the sets its climate's season has for its kind, or any of a kind whose sets are varieties)
+            let allowed: Vec<usize> = match super::super::landscape::season_sets(kind, season) {
+                [] => (0..sets.len()).collect(),
+                some => some.to_vec(),
+            };
+            assert!(allowed.iter().any(|s| item.paint.colours == sets[*s]), "{climate:?}: a {kind:?} in colours of no set its climate has for it");
+            // (ivy only where it can be grown)
+            if item.spec.tree.ivy {
+                ivy += 1;
+                assert!(brickloft_core::tree::climber_fits(&item.spec.tree, item.spec.rise.unwrap()).is_ok(), "{climate:?}: ivy on a {kind:?} that cannot carry it");
+            }
+        }
+        // and its trees of their own heights, widths and trunks, not their kind's alone
+        let distinct = |f: &dyn Fn(&Item) -> i64| trees.iter().map(|t| f(t)).collect::<std::collections::BTreeSet<i64>>().len();
+        assert!(trees.len() >= 4 && distinct(&|t| t.spec.rise.unwrap() as i64) * 2 >= trees.len() && distinct(&|t| t.spec.tree.girth as i64) * 2 >= trees.len() && distinct(&|t| (100.0 * t.spec.radius / t.spec.rise.unwrap()) as i64) * 2 >= trees.len(), "{climate:?}: {} trees too much alike", trees.len());
+    }
+    assert!(ivy >= 1, "no ivy or vines on any landscape");
+}
+
+#[test]
 fn one_climate_list_sets_the_ground_and_the_plants() {
     use brickloft_core::grass::land::Climate;
     use brickloft_core::tree::Kind;
@@ -82,7 +118,8 @@ fn one_climate_list_sets_the_ground_and_the_plants() {
                 (Climate::Autumn, Kind::Oak) => &[1, 2],
                 (Climate::Autumn, Kind::Willow) => &[2],
                 (Climate::Autumn, Kind::Cherry) => &[5],
-                (Climate::Winter, Kind::Pine | Kind::ScotsPine) => &[1],
+                (Climate::Winter, Kind::Pine) => &[1, 3],
+                (Climate::Winter, Kind::ScotsPine) => &[1],
                 (Climate::Winter, Kind::Cherry | Kind::Hydrangea) => &[2],
                 _ => &[],
             };

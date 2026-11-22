@@ -72,6 +72,21 @@ impl State {
         self.spec.tree.pot.furniture(self.spec.tree.kind, self.spec.tree.seed, false).is_some()
     }
 
+    /// Why the plant's Ivy box was taken off, while its kind, height and
+    /// trunk are as they were when it was (see `brickloft_core::tree::settle`):
+    /// a change of any of them may make room for ivy again, and then the
+    /// box is there to tick and the note goes.
+    pub fn ivy_note(&self) -> Option<&str> {
+        let key = self.ivy_key();
+        self.ivy_note.as_ref().filter(|(_, was)| *was == key && self.form == Menu::Plant).map(|(note, _)| note.as_str())
+    }
+
+    /// What decides whether a plant may have ivy: its kind, height and trunk.
+    pub fn ivy_key(&self) -> String {
+        let t = &self.spec.tree;
+        format!("{:?} {:?} {}", t.kind, self.spec.rise, t.girth)
+    }
+
     pub fn tree_height(&self) -> f64 {
         let usual = if self.form == Menu::Landscape { brickloft_core::grass::USUAL_SIZE.0 } else { brickloft_core::tree::Tree::usual_size(self.spec.tree.kind).0 };
         self.spec.rise.unwrap_or(usual)

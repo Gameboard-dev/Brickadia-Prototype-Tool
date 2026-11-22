@@ -235,7 +235,8 @@ fn stuff_of(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_core::sh
             // A chanterelle's stem is its pale part, running up into the
             // funnel (see `tree::fungus::chanterelle`).
             (Kind::FlyAgaric | Kind::Porcini | Kind::Chanterelle, tree::STAR) | (Kind::Chanterelle, tree::LEAF_LIGHT) => Stuff::Solid,
-            (_, tree::TRUNK | tree::LIMB) => Stuff::Solid,
+            // (and the woody stems of ivy and vines; their leaves are greenery)
+            (_, tree::TRUNK | tree::LIMB | tree::IVY_STEM) => Stuff::Solid,
             // A dressed pine's decorations, by the part and not the colour. They are solid whether or not its needles are walked through: a bauble is a thing to bump into.
             (Kind::Pine, tree::STAR | tree::EXTRA | tree::BAUBLE_GOLD | tree::BAUBLE_PALE | tree::TINSEL) => Stuff::Metal,
             (Kind::Pine, tree::FLAME) => if shine && lit.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < tree::MOST_LIGHTS { Stuff::Lamp } else { Stuff::Glow },
