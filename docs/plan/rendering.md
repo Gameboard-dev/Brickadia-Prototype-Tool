@@ -208,6 +208,14 @@ shadow (glfollow47). The hidden test
 of one brick, are drawn pixel for pixel as one form of the same bricks, on
 either renderer.
 
+The sun's shadow map is made once and drawn again at each cast
+(`render/sun.rs`, three-d's directional light otherwise word for word).
+three-d's own made a new map at each cast and let the last go while the
+card might still draw with it, and the driver then made the frame's next
+framebuffer wait for the card: a median 16 ms after each of the 250 casts
+while a planted landscape's plants arrive, now 1 to 2 (glfollow47,
+docs/performance.md).
+
 Why not the other ways: WebGL 2 has instancing but no multi-draw or first
 instance, so a run is drawn from attributes pointed at its start, which
 works in both; `glMultiDrawElementsIndirect` (step 4) is not needed with a

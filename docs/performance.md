@@ -2858,7 +2858,8 @@ card):
 
 (Of the two slow frames, one is the landscape's own build by `add_form`,
 before the Randomize; the other, 136 and 178 ms, came while the plants
-arrived, 8 and 18 ms of it the window thread's own time; not traced.)
+arrived, 8 and 18 ms of it the window thread's own time: traced in
+[OpenGL's slow frames while plants arrive](#opengls-slow-frames-while-plants-arrive-glfollow47).)
 Before, the card had not been given every plant when the run ended; in
 the pictures' runs it took 227 s, after 22 (Vulkan 10). Pictures from four
 cameras (brickloft-notes/gldraw45 `pic45.py`, `cmp45.py`): before and after
@@ -2887,6 +2888,39 @@ copied on the card, and a tile that outgrows its range is given an eighth
 to spare). Its pictures, touched and built whole, are the same to the
 pixel in the view as before gldraw45, and OpenGL against Vulkan 5.894% as
 measure44 found.
+
+#### OpenGL's slow frames while plants arrive (glfollow47)
+
+The same landscape, 2,000 by 400 at 100% flora, OpenGL, traced with
+probes since taken out (brickloft-notes/glfollow47). As each group of
+plants arrives the shadows are cast again, about 250 times in the
+arrival. The frame after a cast waited in its scene stage, the window
+thread idle, inside the driver's making of the frame's framebuffer
+(`canvas.target()`): three-d makes a new shadow map (2048 by 2048
+depths) at each cast and lets the last go while the card may still draw
+with it. A `glFinish` after the cast moved the whole wait there (21 ms,
+the shadow pass's own work). The shadow map is now made once and drawn
+again at each cast (`render/sun.rs`, three-d's light otherwise word for
+word).
+
+| arrival phase, frames that cast | before (base, unprobed) | after (two runs) |
+|---|---|---|
+| scene stage after a cast, median / p90 | 16.0 / 37.7 ms | 2.2 / 9.9, 1.3 / 2.6 ms |
+| of those over 30 ms | 48 of 243 | 3 of 257, 4 of 256 |
+| frames over 100 ms in the arrival | 4 | 1, 2 |
+| interval 1% | 67.6 ms | 71.3, 59.3 ms |
+
+One wait a run is left, 250 to 310 ms, in the same place (making a
+framebuffer) but not after the casts, sometimes with the window thread's
+own time (up to 460 ms in the probed runs): the driver's work, cause not
+found. Keeping the shadow map's framebuffer as well changed nothing
+measurable. The frames that wait come while the other forms' bricks grow
+by 50,000 to 70,000 a frame, with 2,000 to 4,000 staging writes a frame,
+each `bufferData` a new allocation for the driver; but most frames with
+as many writes do not wait. Load during the runs: median 26 to 54% (another
+agent at work; another editor ran in one run). Pictures from the four
+cameras before and after: the same but for the panel's port number (26
+pixels).
 
 ## Where it stands (2026-11-22)
 
@@ -2964,7 +2998,9 @@ A large landscape with its plants draws at about 50 frames a second on
 OpenGL (19 to 21 ms a frame), against 60 on Vulkan, which needs 7 ms
 ([OpenGL's draw calls](#opengls-draw-calls-gldraw45)). The calls are down
 to a few hundred; what is left is the card's work on the corners of faces
-not shown, which Vulkan's mesh shaders leave out.
+not shown, which Vulkan's mesh shaders leave out. While a planted
+landscape's plants arrive, one frame a run still waits 250 to 310 ms in
+the driver ([OpenGL's slow frames while plants arrive](#opengls-slow-frames-while-plants-arrive-glfollow47)).
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They
