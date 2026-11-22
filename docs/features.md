@@ -1273,7 +1273,7 @@ a player 25 cells tall:
 | Plant | Category | Height in a landscape (cells) | What it is |
 |---|---|---|---|
 | Kapok | Tree | 100 to 190 | a tall bole, level limbs and a wide flat crown, with plank buttresses flaring at its foot (**Bare** leaves it without leaves) |
-| Banana | Tree | 40 to 62 | a soft trunk under big paddle leaves, some torn (**A bunch of bananas** hangs fruit under the crown) |
+| Banana | Tree | 40 to 62 | a clump of soft trunks under big paddle leaves, some torn: **Stems** 1 to 4, the mother plant and shorter suckers round it, each clear of the others (**A bunch of bananas** hangs fruit under the crown of each stem 0.7 of the tallest's height or more) |
 | Tree fern | Tree | 42 to 75 | a thin trunk with a crown of arching fronds |
 | Bamboo | Tree | 60 to 95 | a clump of tall canes with a ring at each node and sprays of leaves |
 | Liana | Climbers | to just under a kapok's lowest limbs | woody stems hanging from a high limb down a trunk |
@@ -1283,6 +1283,12 @@ a player 25 cells tall:
 | Bird of paradise | Flower | 16 to 26 | paddle leaves and orange and blue flowers shaped like a bird's head |
 | Heliconia | Flower | 20 to 40 | red or yellow bracts like lobster claws |
 | Orchid | Flower | 7 to 11 | a spray of flowers clinging to a trunk |
+
+A banana's suckers stand a cell and a half clear of the mother's trunk
+and of each other, at 0.75 to 0.9 of her height, then 0.55 to 0.7 and
+0.35 to 0.5, as a mat of bananas is a mother, a daughter coming on and
+younger suckers; their leaves keep to their outer side, where the light
+is. One stem is the banana it was before the setting.
 
 The kapok is kept the size of the other trees, since a real one would be
 about 800 cells tall. The orchid and the liana grow against one face of
@@ -1521,7 +1527,8 @@ brush:
   to broad veterans, the youngest at the edges of their groves, each its
   own height, width for its height and trunk; a tree crowded among others
   is sparser, one on a slope crookeder, and a palm leans on a slope and
-  over water. A share of them have their extras (fruit on palms and
+  over water. A banana grows as a clump of one to four stems (one 1 time
+  in 5, two 7 in 20, three 3 in 10, four 3 in 20). A share of them have their extras (fruit on palms and
   bananas, flowers on cacti, now and then a bare tree, more of them in
   Autumn) and ivy or vines (see the plant's **Ivy** box). Like grows by like: trees in groves, bushes in
   clumps and short rows, flowers in drifts, each mostly of one kind with

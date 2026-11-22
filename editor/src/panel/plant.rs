@@ -296,6 +296,7 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
         }
         Kind::Banana => {
             helped(ui, extra_help, |ui| ui.checkbox(&mut s.tree.extras, "A bunch of bananas"));
+            slider(ui, &mut s.tree.stems, &T.stems);
         }
         // (the rest of the jungle's have nothing to tick: a bird of paradise and a heliconia always flower, and a heliconia's bend is how its flowers hang)
         Kind::TreeFern | Kind::Bamboo | Kind::Monstera | Kind::ElephantEar | Kind::BirdOfParadise | Kind::Heliconia | Kind::Hibiscus | Kind::Orchid | Kind::Liana => {}

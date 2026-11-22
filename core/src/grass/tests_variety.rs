@@ -140,3 +140,28 @@ fn randomize_sets_how_far_each_trees_ivy_has_grown() {
     let values: Vec<f64> = grown.iter().map(|(_, g)| *g as f64).collect();
     assert!(values.len() >= 4 && deviation(&values) >= 8.0, "{grown:?}");
 }
+
+/// Randomize's bananas grow in clumps of one to four stems, chosen by
+/// each one's seed (`land::clump`), several of them clumps of more than
+/// one, as a mat of bananas is; every other plant has the one stem. The
+/// ground kept clear under a clump reaches out to its suckers.
+#[test]
+fn a_landscapes_bananas_grow_in_clumps_of_one_to_four_stems() {
+    let mut counts = [0usize; 5];
+    for seed in 1..=3u64 {
+        for (climate, plants) in climates(seed, 100) {
+            for p in &plants {
+                if p.kind == Kind::Banana {
+                    assert!((1..=4).contains(&p.stems), "{climate:?}, seed {seed}: {p:?}");
+                    counts[p.stems as usize] += 1;
+                } else {
+                    assert_eq!(p.stems, 1, "{climate:?}, seed {seed}: {p:?}");
+                }
+            }
+        }
+    }
+    assert!(counts[2..].iter().sum::<usize>() >= 3, "stems of the bananas: {counts:?}");
+    let shares: Vec<i32> = (0..10_000u64).map(|seed| land::clump(seed.wrapping_mul(2_654_435_761) % (1 << 32))).collect();
+    let share = |n: i32| shares.iter().filter(|s| **s == n).count() as f64 / shares.len() as f64;
+    assert!((share(1) - 0.2).abs() < 0.03 && (share(2) - 0.35).abs() < 0.03 && (share(3) - 0.3).abs() < 0.03 && (share(4) - 0.15).abs() < 0.03, "{:?}", (1..=4).map(share).collect::<Vec<_>>());
+}

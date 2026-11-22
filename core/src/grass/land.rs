@@ -55,7 +55,9 @@ use std::f64::consts::TAU;
 
 // A tree's age, a kind's limits, and what a tree is made by its age and
 // where it stands: the variety of a landscape's plants (`variety`).
+mod thinning;
 mod variety;
+use thinning::{keeping, thinning};
 pub use variety::*;
 
 /// How many cells the water must come down, from the level it falls from
@@ -434,6 +436,20 @@ pub struct Planted {
     pub ivy: bool,
     /// how far its ivy has grown or how long its vines are, by its age, where it has them ([`crate::tree::Tree::growth`]); the setting's start where it has none
     pub growth: i32,
+    /// a banana's stems in its clump ([`crate::tree::Tree::stems`], see [`clump`]); 1 for every other kind
+    pub stems: i32,
+}
+
+/// How many stems a banana's clump has (see `tree::jungle::banana`), by
+/// its seed, so that no number is drawn for it and the rest of the
+/// landscape is as it was: one alone 1 time in 5, two 7 in 20, three 3 in
+/// 10 and four 3 in 20. A mat of *Musa* is a mother plant with a sucker or
+/// two coming on, and growers thin it to three or four, the mother, a
+/// daughter and a granddaughter; one stem alone is a young or a thinned one.
+/// <https://en.wikipedia.org/wiki/Banana#Description>
+pub fn clump(seed: u64) -> i32 {
+    let n = (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64;
+    if n < 0.2 { 1 } else if n < 0.55 { 2 } else if n < 0.85 { 3 } else { 4 }
 }
 
 /// Which plants a landscape grows: each climate its own kinds, and only
@@ -675,6 +691,8 @@ fn canopy(plant: &Planted) -> Option<(f64, f64)> {
         Kind::Kapok => Some((0.105 * h + 1.5, 0.5 * h)),
         Kind::Palm => Some((0.03 * h + 2.0, 0.5 * h)),
         Kind::DatePalm => Some((0.06 * h + 2.0, 0.5 * h)),
+        // (and a clump of stems reaches out to its suckers' trunks, a little over twice the mother's trunk and a sucker's apart: see `tree::jungle::banana`)
+        Kind::Banana if plant.stems > 1 => Some((0.16 * h + 2.5, 0.4 * h)),
         Kind::Banana => Some((0.05 * h + 1.5, 0.4 * h)),
         Kind::TreeFern => Some((0.04 * h + 1.5, 0.5 * h)),
         _ => None,
@@ -897,7 +915,9 @@ impl Planting {
 /// About how many bricks a plant will be: its kind's at its usual size
 /// ([`usual_bricks`]), times the square of its height over that size's.
 pub fn reckoned(plant: &Planted) -> f64 {
-    usual_bricks(plant.kind) * (plant.height / crate::tree::Tree::usual_size(plant.kind).0).powi(2)
+    // (a banana's suckers, each at the square of its part of the mother's height, about 0.83, 0.63 and 0.43: see `tree::jungle::banana`)
+    let clump = [1.0, 1.68, 2.07, 2.25][(plant.stems.clamp(1, 4) - 1) as usize];
+    clump * usual_bricks(plant.kind) * (plant.height / crate::tree::Tree::usual_size(plant.kind).0).powi(2)
 }
 
 /// [`planting`] under the ceiling `ceiling` on its plants' bricks (the
@@ -958,47 +978,6 @@ fn kept(group: &[Planted], bricks: f64) -> usize {
         sum += reckoned(&group[n]);
         sum <= bricks
     }).count().max(group.len().min(1))
-}
-
-/// The order a group held by a bound keeps its plants in, the first kept
-/// first: one from each square of [`THINNING`] cells that has any, then a
-/// second from each, and so on, each square's by the plants' own seeds,
-/// which have nothing to do with where they stand. So every part of the
-/// lawn keeps its share of what was found there. (Kept in the order
-/// found, as they were, a large lawn held by its bricks kept the trees of
-/// the groves begun first, and the bushes, flowers and fungi found round
-/// them, and left the rest bare: the user, 2026-11-22, "it didn't spread
-/// the plants which were placed down across the entire area of the land".
-/// Kept by seed alone, a share of every part on average, but a square of
-/// a few plants lost all of them as often as not.)
-fn thinning(group: &[Planted]) -> Vec<usize> {
-    let square = |n: usize| (group[n].cell[0].div_euclid(THINNING), group[n].cell[1].div_euclid(THINNING));
-    let mut by_square: Vec<usize> = (0..group.len()).collect();
-    by_square.sort_by_key(|&n| (square(n), group[n].seed, n));
-    // (how many of its square come before it)
-    let mut rank = vec![0usize; group.len()];
-    for k in 1..by_square.len() {
-        if square(by_square[k]) == square(by_square[k - 1]) {
-            rank[by_square[k]] = rank[by_square[k - 1]] + 1;
-        }
-    }
-    let mut order: Vec<usize> = (0..group.len()).collect();
-    order.sort_by_key(|&n| (rank[n], group[n].seed, n));
-    order
-}
-
-/// The side of the squares [`thinning`] keeps plants evenly over, in
-/// cells: about the crowns of two large trees across.
-const THINNING: i32 = 64;
-
-/// Which of a group's plants are among the first `n` of [`thinning`]'s
-/// order, in the order they were found.
-fn keeping(group: &[Planted], n: usize) -> Vec<bool> {
-    let mut keep = vec![n >= group.len(); group.len()];
-    for k in thinning(group).into_iter().take(n) {
-        keep[k] = true;
-    }
-    keep
 }
 
 /// The plants a landscape finds room for, group by group in the order of
@@ -1073,7 +1052,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (count, bend) = (about(numbers, count, wide, limits.count), about(numbers, bend, 25, limits.bend));
         let girth = if crate::tree::Tree::has_trunk(kind) { numbers.between(90.0, 112.0).round() as i32 } else { 100 };
         let extras = numbers.next() < extras_share(kind, None, climate);
-        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false, growth: crate::tree::GROWTH.2 }
+        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false, growth: crate::tree::GROWTH.2, stems: if kind == Kind::Banana { clump(seed) } else { 1 } }
     };
     // which kind of a list grows at a place: the kind of its grove (the same over squares `side` across) three times in four, and any the fourth
     let grove = |p: DVec2, side: f64, list: &[Kind], pick: f64| {

@@ -3813,7 +3813,7 @@ oak, a beech, a willow and a kapok are 85 to 100 full, since in scale
 with a lawn they are half their usual size or less. A yucca in the desert
 grows on a trunk, a Joshua tree. A share of each kind has its extras:
 coconuts or dates on 45 in 100 of the mature palms, a bunch on a third of
-the bananas, flowers on a quarter to a third of the cacti and
+the bananas (one on each stem of the clump grown enough to fruit), flowers on a quarter to a third of the cacti and
 succulents, berries on one box in eight, and a broadleaf tree bare, as a
 dead or dying one stands in a wood: one veteran in twelve and one other
 tree in seventy, and in autumn as many again of the deciduous ones, the
@@ -3835,7 +3835,13 @@ again flowers and two troops under each tree that has any. A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
 nor more than 260,000 bricks as reckoned from each kind's usual count,
-on a lawn of 50,000 cells, and in proportion on a larger one.
+on a lawn of 50,000 cells, and in proportion on a larger one. A banana
+is a clump of one to four stems (`land::clump`): one alone 1 time in 5,
+two 7 in 20, three 3 in 10 and four 3 in 20, chosen by its seed so that
+nothing else is drawn differently, as a mat of *Musa* is a mother plant
+with a sucker or two coming on, thinned by growers to three or four. Its
+suckers widen the ground it keeps clear under it, and its bricks are
+reckoned with theirs.
 
 Where a bound holds the plants (the lawn's share of bricks, or the most
 this computer gives), each group keeps as many as its share holds,

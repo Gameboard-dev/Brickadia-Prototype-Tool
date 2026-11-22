@@ -404,7 +404,7 @@ pub(super) fn sown(lawn: &Spec, planting: &brickloft_core::grass::land::Planting
         let (mut spec, paint) = State::plant_form(planted.kind, planted.height, planted.spread, planted.seed, season);
         // (its own fullness, count and bend, drawn within its kind's by `land::planting` (an oak, a beech, a willow and a kapok 85 to 100, nearly as full of leaf as they come, see `land::limits`), a Joshua tree's trunk, its trunk's width, its extras, and its ivy and how far that has grown)
         (spec.tree.fullness, spec.tree.count, spec.tree.bend, spec.tree.trunk) = (planted.fullness, planted.count, planted.bend, planted.trunk);
-        (spec.tree.girth, spec.tree.ivy, spec.tree.growth) = (planted.girth, planted.ivy, planted.growth);
+        (spec.tree.girth, spec.tree.ivy, spec.tree.growth, spec.tree.stems) = (planted.girth, planted.ivy, planted.growth, planted.stems);
         // (in winter the broadleaf trees are bare whatever was drawn: see `plant_form`)
         spec.tree.extras |= planted.extras;
         // on the lawn's grid, joined into the lawn with a sharp crease, its foot a cell into the soil where it stands
