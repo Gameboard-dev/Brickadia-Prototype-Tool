@@ -637,14 +637,6 @@ pub(super) fn deepened(made: &mut Ground, floor: i32, depths: [i32; 2], narrow: 
     changed
 }
 
-/// How far a fall off a floating island's edge drops into the air past the
-/// lowest of the island's underside before it is spray, in cells: a fall to
-/// nothing would be a column hanging from the lip to the world's floor.
-/// (Past the underside since 2026-11-22: it dropped 8 cells from the lip
-/// and ended in spray beside the rock, which hangs as deep as the island
-/// is wide at a high Protrusion; the user asked for the island's fall to
-/// "reach the bottom properly".)
-pub(super) const ISLAND_FALL: i32 = 8;
 
 /// How high over its water a shore [`Grass::shore`] cells wide reaches,
 /// in cells: a beach rises gently, three tenths of a cell for each cell
@@ -700,7 +692,8 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// few cells round. (Marked as a stream's water, which runs: it is not
 /// held in as a pond is.) Where the edge is a wall, the fall stands against the
 /// wall in the cell outside it, down to the foot, white at the bottom;
-/// off a floating island, it drops [`ISLAND_FALL`] cells into the air and
+/// off a floating island, it drops into the air past the island's lowest
+/// rock, as far as [`Grass::fall`] says, and
 /// ends in spray.
 ///
 /// `floor` is the lawn's level as a cell's floor; `still`, the top of the
@@ -708,14 +701,15 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// `foot`, the landscape's foot as a cell's floor (`None` for an island);
 /// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
 /// `deep`, the deeper of River depth and Pond depth, which the beds are dug
-/// to after this (see [`deepened`]).
+/// to after this (see [`deepened`]); `fall`, how far a fall off a floating
+/// island drops past its lowest rock ([`Grass::fall`]).
 /// Returns what it changed (see [`Made::spilled`]).
-pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32, deep: i32) -> Vec<Spilled> {
+pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32, deep: i32, fall: i32) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
     let mut changed: Vec<Spilled> = Vec::new();
-    // (the floor of a floating island's lowest rock, which its falls drop past: see `ISLAND_FALL`)
+    // (the floor of a floating island's lowest rock, which its falls drop past: see `Grass::fall`)
     // (and under the beds that River depth and Pond depth dig after this, `deepened`, which take the rock under them down with them: the lowest that can be, under the lawn's own water that deep, a plate under its bed)
     let lowest = made.hang.iter().copied().filter(|h| *h != i32::MAX).min().unwrap_or(i32::MAX).min(if made.hang.is_empty() { i32::MAX } else { still - deep.max(1) - 6 });
     if !drained.iter().any(|d| *d) {
@@ -1008,7 +1002,7 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 // (down the wall to the foot, a cell of white water on it)
                 Some(foot) => foot + 1,
                 // (into the air past the island's lowest rock, ending in spray)
-                None => lowest.min(surface) - ISLAND_FALL,
+                None => lowest.min(surface) - fall,
             };
             if bottom >= surface {
                 continue;

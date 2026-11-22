@@ -253,7 +253,7 @@ use underside::underside;
 mod water;
 use blades::*;
 pub use water::*;
-pub use settings::{Grass, GrassTable, AREA};
+pub use settings::{Grass, GrassTable, AREA, FALL};
 
 /// How many cells a tile of ground is along each side.
 ///
@@ -632,12 +632,14 @@ struct Site {
     shore: i32,
     /// how deep the water of its rivers and of its ponds stands ([`Grass::river_depth`], [`Grass::pond_depth`])
     depths: [i32; 2],
+    /// how far a fall off a floating island drops past its rock ([`Grass::fall`])
+    fall: i32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth] }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth], fall: grass.fall }
     }
 }
 
@@ -1296,7 +1298,7 @@ impl Ground {
                 }
             }
         }
-        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore, grass.river_depth.max(grass.pond_depth)) };
+        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore, grass.river_depth.max(grass.pond_depth), grass.fall) };
         // (and a raised pond's water held in where the flood's grid let it stand by a cliff's foot, see `rimmed`; put back with the spill's changes)
         if lay.levels >= 2 && waters.is_some() {
             spilled.extend(rimmed(&mut made));

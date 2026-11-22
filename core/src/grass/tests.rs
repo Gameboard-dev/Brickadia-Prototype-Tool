@@ -2182,7 +2182,13 @@ fn a_pond_dug_through_the_edge_stands_at_its_rim_and_falls_over_it() {
                 let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
                 // (and nothing under the fall in the air: its spray stood on a slab of rock)
                 assert!(falls.iter().all(|(x, y, p)| built.bricks.iter().all(|b| b.min[2] >= p.water.unwrap() - 1 || !(b.min[0] <= *x && *x < b.min[0] + b.ext[0] && b.min[1] <= *y && *y < b.min[1] + b.ext[1]))), "{name}: something under the fall in the air");
-                assert!(lowest <= rock - ISLAND_FALL + 1, "{name}: the fall drops only to {lowest}, the island's rock to {rock}");
+                assert!(lowest <= rock - spec.grass.fall + 1, "{name}: the fall drops only to {lowest}, the island's rock to {rock}");
+                // and as far past it as Fall length says, short or long (the user, 2026-11-22: "configure the falloff extent for longer waterfalls")
+                for fall in [FALL.0, 100] {
+                    let g = crate::spec::lawn_ground(&with(spec.clone(), |g| g.fall = fall)).unwrap();
+                    let lowest = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y)).filter(|p| p.falls_from.is_some()).filter_map(|p| p.water).min().unwrap();
+                    assert!((rock - fall - 1..=rock - fall + 1).contains(&lowest), "{name}: Fall length {fall}: the fall drops to {lowest}, the rock to {rock}");
+                }
             }
         }
         // no beach round a level no water stands at: dry sand only as high as a beach over the pond's own level

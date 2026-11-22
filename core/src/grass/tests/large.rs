@@ -38,3 +38,26 @@ fn the_largest_lawn_keeps_its_tiles_and_a_touch_lays_only_its_own() {
     assert!(most <= 9, "a touch laid {most} tiles");
     assert!(took * 3.0 < whole, "a touch took {took:.3} s from what was kept, and the whole lawn {whole:.3} s");
 }
+
+/// A landscape 1000 by 800 from Randomize, composed and built whole: the
+/// processor time of every thread (`par::meter`, which a machine busy with
+/// other tests does not lengthen), the least of two, printed
+/// (`-- --nocapture`). Step 5 of the landscape rework (2026-11-22: wider
+/// rivers and ponds, larger hills) measured it before and after:
+/// docs/performance.md. The ceiling is some three times what was measured.
+#[test]
+fn a_randomized_landscape_1000_by_800_is_built_in_its_time() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let lawn = land::settings(&as_measured(1000.0, 800.0));
+    let spec = Spec { pulls: land::compose(&lawn, 1, None).unwrap().pulls, ..lawn };
+    let took = crate::par::meter::least(2, || {
+        // (from nothing kept: `build` keeps the lawn, and its second run was the first's)
+        std::hint::black_box(laid_from(&mut kept::Lawn::default(), &spec, Threads::available()));
+    })
+    .as_secs_f64();
+    println!("a Randomized landscape 1000 by 800, {} touches: {took:.2} s of processor time", spec.pulls.len());
+    // (13.6 s before step 5, 2026-11-22)
+    assert!(took < 40.0, "{took:.2} s");
+}

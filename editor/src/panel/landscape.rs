@@ -60,6 +60,8 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         // (the user, 2026-11-22: hanging points pulled apart, and how many, so that each reads on its own at a high Protrusion; see `brickloft_core::grass::underside`)
         slider(ui, &mut g.separation, &T.separation);
         slider(ui, &mut g.tips, &T.tips);
+        // (the user, 2026-11-22: how far a waterfall off the island's edge falls past its rock, see `brickloft_core::grass::Grass::fall`)
+        slider(ui, &mut g.fall, &T.fall);
     } else {
         tick(ui, &mut g.edge, &T.edge);
         if g.edge {

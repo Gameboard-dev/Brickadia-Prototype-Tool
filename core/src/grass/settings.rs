@@ -58,6 +58,11 @@ const MOST_TIPS: i32 = 12;
 /// small garden.
 pub const AREA: (i32, i32) = (25, 400);
 
+/// The least and most of [`Grass::fall`], and what it starts at: from just
+/// past the underside's tip to five times a player's height past it; a
+/// player's height (25) at the start, so the fall clearly passes the rock.
+pub const FALL: (i32, i32, i32) = (4, 125, 25);
+
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
     /// what Randomize last made of it. Its blades' length is the form's
@@ -310,10 +315,29 @@ settings! {
         /// whole landscape's size", in place of dragging each dot. Nothing
         /// is built from it: the dots and touches it moved are the
         /// landscape, and it is kept to say how far they were moved.
+        /// The landscape's size, as a percentage of the size it was laid out
+        /// at: changed, the editor moves its dots and the touches of its
+        /// brush out from, or in towards, their middle by as much, and widens
+        /// or narrows each touch's range with them, so that the whole
+        /// landscape grows or shrinks at once and keeps its shape (heights
+        /// are left as they are). The user, 2026-11-22: "one slider for the
+        /// whole landscape's size", in place of dragging each dot. Nothing
+        /// is built from it: the dots and touches it moved are the
+        /// landscape, and it is kept to say how far they were moved.
         area: whole(AREA.0, AREA.1) = 100 => {
             label: "Area Size", unit: "%",
             help: "The whole landscape's size, as a share of the size it was laid out at: its dots and the touches of its brush move out from their middle, or in, with their ranges, so that it grows or shrinks and keeps its shape. Heights stay as they are.",
             mcp: "the whole landscape's size, as a percentage of the size it was laid out at: a change moves its points and its pulls out from their middle (or in) by as much and scales each pull's range with them, keeping its shape and leaving heights alone. add_form takes the points given as 100",
+        }
+        /// How far a fall off a floating island drops past the island's
+        /// lowest rock before it is spray, in cells ([`FALL`]). The user,
+        /// 2026-11-22: "You should be able to configure the falloff extent
+        /// for longer waterfalls off the edge of an island". It stopped 8
+        /// cells under the lip, beside the rock.
+        fall: whole(FALL.0, FALL.1) = FALL.2 => {
+            label: "Fall length",
+            help: "How far a waterfall off the floating island's edge falls past the lowest of its rock before it turns to spray, in microbricks.",
+            mcp: "how far a waterfall off a floating island's edge falls past the island's lowest rock before it is spray, in cells",
         }
     }
 }
