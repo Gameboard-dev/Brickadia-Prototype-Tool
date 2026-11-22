@@ -9,6 +9,12 @@
 //! `--most-plant-bricks` gives another; and a browser page, which can ask
 //! for neither, keeps the core's fixed one
 //! (`brickloft_core::grass::land::MOST_PLANTED_BRICKS`).
+//!
+//! That is where the panel's **Most plant bricks** starts, and the user may
+//! set it to anything (the user, 2026-11-22: "Can you let the user set any
+//! arbitrary value for the maximum number of plant bricks (the cap) even to
+//! a ridiculous value ... in the settings / in the editor"): see
+//! [`at_start`].
 
 /// What a brick of a plant takes of the computer's memory once built and
 /// drawn, in bytes: its `CellBrick` (32 bytes) in the plant's build, the
@@ -75,9 +81,24 @@ pub fn most_for(ram: Option<u64>, card: Option<u64>, hard: Option<f64>) -> (f64,
     }
     limits.push(match hard {
         Some(n) => (n, "the most --most-plant-bricks gives".into()),
-        None => (HARD_MOST, "the most on any computer unless --most-plant-bricks gives more".into()),
+        None => (HARD_MOST, "the most on any computer unless you set more".into()),
     });
     limits.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(n, why)| (n.floor(), why)).unwrap_or_default()
+}
+
+/// The most bricks a landscape's plants may be at start, and why, and
+/// this computer's own ([`most_for`] without the launch word), over which
+/// the panel warns that it may run out of memory. `--most-plant-bricks`
+/// (`launch`) wins where it is given, as it was before the setting; else
+/// the setting kept from an earlier run (`kept`, its text: any whole
+/// number over 0, taken as it is, past what memory allows: the user's to
+/// choose); else this computer's.
+pub fn at_start(launch: Option<f64>, kept: Option<&str>, ram: Option<u64>, card: Option<u64>) -> ((f64, String), f64) {
+    let own = most_for(ram, card, None).0;
+    match (launch, kept.and_then(|text| text.trim().parse::<u64>().ok()).filter(|n| *n > 0)) {
+        (None, Some(n)) => ((n as f64, crate::state::SET_IN_PANEL.into()), own),
+        _ => (most_for(ram, card, launch), own),
+    }
 }
 
 /// The computer's memory in bytes, where it can be read without a crate:
@@ -139,5 +160,27 @@ mod tests {
         // (this computer's, for the report)
         println!("this computer: {:?} bytes, {:?}", installed(), most_plant_bricks(None, None));
         assert!(cfg!(not(windows)) || installed().is_some_and(|n| n > 1 << 30));
+    }
+
+    /// **Most plant bricks** (see [`at_start`]): kept as any whole number,
+    /// a hundred million among them, and read back from the settings' text
+    /// as it was written; at start `--most-plant-bricks` wins over it, it
+    /// wins over the computer's own, and a kept line that is not a whole
+    /// number over 0 is passed over for the computer's.
+    #[test]
+    fn the_launch_word_wins_over_most_plant_bricks_kept_and_that_over_the_computer() {
+        let gb = |n: u64| n << 30;
+        let mut settings = crate::settings::Settings::default();
+        settings.set(crate::state::PLANT_BRICKS_KEPT_AS, "100000000");
+        let kept = crate::settings::Settings::parse(&settings.text());
+        let ((n, why), own) = at_start(None, kept.get(crate::state::PLANT_BRICKS_KEPT_AS), Some(gb(32)), Some(gb(16)));
+        assert_eq!((n, why.as_str()), (1e8, crate::state::SET_IN_PANEL));
+        assert_eq!(own, most_for(Some(gb(32)), Some(gb(16)), None).0);
+        assert!(own < n);
+        let ((n, why), _) = at_start(Some(2e6), kept.get(crate::state::PLANT_BRICKS_KEPT_AS), Some(gb(32)), Some(gb(16)));
+        assert!(n == 2e6 && why.contains("--most-plant-bricks"), "{n} {why}");
+        for text in [None, Some("0"), Some("-5"), Some("many"), Some("1.5")] {
+            assert_eq!(at_start(None, text, Some(gb(32)), Some(gb(16))).0, most_for(Some(gb(32)), Some(gb(16)), None), "{text:?}");
+        }
     }
 }
