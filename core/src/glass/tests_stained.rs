@@ -1,0 +1,305 @@
+//! Tests of the redesigned stained glass (2026-11-20): the real-glass cut,
+//! the period palettes, the measured roses and grisaille. Kept apart from
+//! `tests.rs`, which is near the length a file may have.
+
+use super::stained::{paint, Canvas, Outline, Picture, OUTSIDE};
+use super::*;
+use crate::spec::build_with;
+use std::collections::{HashMap, HashSet};
+
+/// A disc of radius `r` cells, as a round window's face.
+fn disc(r: usize) -> Canvas {
+    let w = 2 * r;
+    let inside = (0..w * w).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r as f64, (i / w) as f64 + 0.5 - r as f64); x * x + y * y < (r * r) as f64 }).collect();
+    Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4 }
+}
+
+/// A round-headed lancet `w` across and `h` tall, as an arched window's face.
+fn lancet(w: usize, h: usize) -> Canvas {
+    let r = w as f64 / 2.0;
+    let spring = h as f64 - r;
+    let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
+    Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 }
+}
+
+fn stained_glass(period: Period, rose: Preset, tracery: Tracery) -> Glass {
+    Glass { kind: Kind::Stained, piece: 8, lead: 1, border: 2, period, rose, tracery, ..Glass::DEFAULT }
+}
+
+/// Every picture of the redesign on a small and a large round window and a
+/// lancet: each preset with each tracery, each period, and grisaille.
+fn pictures() -> Vec<(String, Picture)> {
+    let mut all = Vec::new();
+    for (canvas_name, canvas) in [("disc 14", disc(14)), ("disc 70", disc(70)), ("lancet", lancet(40, 110))] {
+        for (preset, preset_name) in PRESETS {
+            for (tracery, tracery_name) in TRACERIES {
+                for (period, period_name) in PERIODS {
+                    let glass = stained_glass(period, preset, tracery);
+                    all.push((format!("{canvas_name} {preset_name} {tracery_name} {period_name}"), paint(Subject::Floral, &canvas, &glass, 3)));
+                }
+            }
+        }
+        all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3)));
+    }
+    all
+}
+
+/// The share of a picture's glass (not lead, not stone) in each colour
+/// family of the report (see [`palette::family`]).
+fn shares(picture: &Picture, lead: &[bool]) -> [f64; 6] {
+    let mut count = [0.0f64; 6];
+    for i in 0..picture.piece.len() {
+        if picture.piece[i] != OUTSIDE && !lead[i] {
+            if let Some(f) = palette::family(picture.colour[picture.piece[i] as usize]) {
+                count[f] += 1.0;
+            }
+        }
+    }
+    let whole: f64 = count.iter().sum::<f64>().max(1.0);
+    count.map(|c| c / whole)
+}
+
+/// Every change of colour is on a lead line (report 4.1: "every change of
+/// colour needs a lead line"): no two cells of glass side by side differ
+/// in colour, at a lead of 1 and of 2, on every picture.
+#[test]
+fn every_change_of_colour_is_on_lead() {
+    for (name, picture) in pictures() {
+        for width in [1, 2] {
+            let lead = picture.lead(width);
+            let (w, h) = (picture.w, picture.h);
+            let colour = |i: usize| (picture.piece[i] != OUTSIDE && !lead[i]).then(|| picture.colour[picture.piece[i] as usize]);
+            for i in 0..w * h {
+                let Some(c) = colour(i) else { continue };
+                for n in [(i % w + 1 < w).then_some(i + 1), (i + w < w * h).then_some(i + w)].into_iter().flatten() {
+                    assert!(colour(n).is_none_or(|d| d == c), "{name}, lead {width}: colours {c} and {:?} meet at {},{}", colour(n), i % w, i / w);
+                }
+            }
+        }
+    }
+}
+
+/// Pieces are cut as real glass is (report 5.1): most about the size the
+/// Piece size asks (points 6 apart across and 12 along at a piece of 8),
+/// none a pane, and longer than wide, along the drawing.
+#[test]
+fn pieces_are_of_a_glaziers_size_and_longer_than_wide() {
+    let (wide, long) = (cut::across(8), cut::across(8) * cut::STRETCH);
+    for (name, picture) in pictures().into_iter().filter(|(name, _)| !name.starts_with("disc 14")) {
+        let lead = picture.lead(1);
+        let mut cells: HashMap<u32, Vec<(f64, f64)>> = HashMap::new();
+        for i in 0..picture.piece.len() {
+            let p = picture.piece[i];
+            if p != OUTSIDE && !lead[i] && picture.colour[p as usize] != 0 {
+                cells.entry(p).or_default().push(((i % picture.w) as f64, (i / picture.w) as f64));
+            }
+        }
+        let mut areas: Vec<usize> = cells.values().map(Vec::len).collect();
+        areas.sort_unstable();
+        let median = areas[areas.len() / 2] as f64;
+        assert!(median >= wide * wide / 4.0 && median <= wide * long * 1.5, "{name}: the middle piece is {median} cells of glass");
+        let largest = *areas.last().unwrap() as f64;
+        // (a grisaille's quarries are its pieces, half as wide again as a piece and as tall again)
+        assert!(largest <= 6.0 * wide * long, "{name}: a piece of {largest} cells is a pane");
+        // (how long against how wide, from the spread of its cells each way along its own axes)
+        let elongation: Vec<f64> = cells.values().filter(|c| c.len() >= 12).map(|c| {
+            let n = c.len() as f64;
+            let (mx, my) = (c.iter().map(|p| p.0).sum::<f64>() / n, c.iter().map(|p| p.1).sum::<f64>() / n);
+            let (sxx, syy, sxy) = c.iter().fold((0.0, 0.0, 0.0), |(a, b, d), p| (a + (p.0 - mx).powi(2), b + (p.1 - my).powi(2), d + (p.0 - mx) * (p.1 - my)));
+            let (t, det) = ((sxx + syy) / n, (sxx * syy - sxy * sxy) / (n * n));
+            let root = (t * t / 4.0 - det).max(0.0).sqrt();
+            ((t / 2.0 + root) / (t / 2.0 - root).max(0.25)).sqrt()
+        }).collect();
+        let mean = elongation.iter().sum::<f64>() / elongation.len() as f64;
+        assert!(mean >= 1.4, "{name}: pieces are {mean:.2} times as long as wide on the average");
+    }
+}
+
+/// A picture's glass comes in its period's shares (report 4.4): each
+/// family within 0.15 of its share on a large rose, blue and red together
+/// and white and yellow together within 0.12; and a grisaille nine tenths
+/// white and yellow or more (report 5.2f: "about 0.9 white and yellow").
+/// A Floral lancet is left out: its ground, one part of more than half its
+/// glass, is one colour, as a lancet's ground is, and no colouring of a
+/// few parts can come near six shares.
+#[test]
+fn a_pictures_colours_come_in_its_periods_shares() {
+    for (name, picture) in pictures().into_iter().filter(|(name, _)| name.starts_with("disc 70") || name.ends_with("subject grisaille")) {
+        let lead = picture.lead(1);
+        let got = shares(&picture, &lead);
+        if name.ends_with("subject grisaille") {
+            assert!(got[palette::WHITES] + got[palette::YELLOWS] >= 0.85, "{name}: {got:.2?}");
+            continue;
+        }
+        let period = PERIODS.iter().find(|p| name.ends_with(p.1)).unwrap().0;
+        let want = palette::shares(period).map(|s| s as f64 / 1000.0);
+        for f in 0..6 {
+            assert!((got[f] - want[f]).abs() <= 0.15, "{name}: family {f} is {:.2} against {:.2}: {got:.2?}", got[f], want[f]);
+        }
+        for (a, b) in [(palette::BLUES, palette::REDS), (palette::WHITES, palette::YELLOWS)] {
+            assert!((got[a] + got[b] - want[a] - want[b]).abs() <= 0.12, "{name}: families {a} and {b} are {:.2} against {:.2}: {got:.2?}", got[a] + got[b], want[a] + want[b]);
+        }
+    }
+}
+
+/// A round window of radius `radius` glazed in a Floral rose of `preset`.
+fn rose_window(radius: f64, preset: Preset) -> Spec {
+    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, radius + 0.5)], radius, depth: 3, fill: true, plane: 1, glass: Some(Glass { kind: Kind::Stained, subject: Subject::Floral, rose: preset, ..Glass::DEFAULT }), ..Spec::default() }
+}
+
+/// A rose window of each preset has the spokes it was measured with once it
+/// is large enough, and fewer on a smaller window, which a note says, with
+/// the size it has them all from; a larger window never has fewer.
+#[test]
+fn a_rose_window_has_its_presets_spokes_as_its_size_allows() {
+    for (preset, _) in PRESETS {
+        let measured = rose::spokes_of(preset).to_vec();
+        let full = rose::full_from(preset) as f64;
+        // (the rim and the border in, and a little over)
+        let large = rose_window(full + 8.0, preset);
+        assert_eq!(rose_used(&large).map(|laid| laid.spokes()), Some(measured.clone()), "{preset:?}");
+        assert_eq!(detail_note(&large), None, "{preset:?}");
+        let small = rose_window(20.0, preset);
+        let laid = rose_used(&small).unwrap();
+        assert!(laid.compartments() < measured.iter().sum::<u32>(), "{preset:?}: {laid:?}");
+        let note = detail_note(&small).unwrap_or_else(|| panic!("{preset:?}: nothing said"));
+        assert!(note.contains("has them all from"), "{preset:?}: {note}");
+        let mut was = 0;
+        for radius in (14..90).step_by(4) {
+            let now = rose_used(&rose_window(radius as f64, preset)).unwrap().compartments();
+            assert!(now >= was, "{preset:?}: {was} compartments, then {now} at radius {radius}");
+            was = now;
+        }
+    }
+}
+
+/// A larger window is drawn in more pieces, and its rose in more
+/// compartments (the user, 2026-11-20: "The illustration should become
+/// more detailed as the window absolute size becomes larger").
+#[test]
+fn a_larger_window_is_drawn_in_more_detail() {
+    for (preset, _) in PRESETS {
+        let glass = stained_glass(Period::Thirteenth, preset, Tracery::Petal);
+        let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(Subject::Floral, &disc(r), &glass, 3).colour.len()).collect();
+        assert!(counts.windows(2).all(|w| w[1] > w[0]), "{preset:?}: {counts:?} pieces");
+    }
+    let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3).colour.len()).collect();
+    assert!(counts.windows(2).all(|w| w[1] > w[0]), "grisaille: {counts:?} pieces");
+}
+
+/// The cells of every brick, none in two bricks.
+fn cells(built: &Built) -> HashSet<[i32; 3]> {
+    let mut at = HashSet::new();
+    for brick in &built.bricks {
+        for cell in brick.cells() {
+            assert!(at.insert(cell), "two bricks share the cell {cell:?}");
+        }
+    }
+    at
+}
+
+/// No two bricks share a cell, on round windows, an arched window and a
+/// box face in each new subject.
+#[test]
+fn no_two_bricks_of_a_stained_picture_share_a_cell() {
+    let arched = Spec { form: Form::Arch(crate::curves::ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() };
+    for subject in [Subject::Floral, Subject::Grisaille] {
+        for (name, spec) in [("round window", rose_window(20.0, Preset::Paris)), ("large round window", rose_window(45.0, Preset::Chartres)), ("arched window", arched.clone()), ("window", window.clone())] {
+            let glass = Glass { kind: Kind::Stained, subject, period: Period::Fourteenth, ..spec.glass.unwrap() };
+            let built = build_with(&Spec { glass: Some(glass), ..spec }, true, crate::par::Threads::ONE).unwrap();
+            assert!(!cells(&built).is_empty(), "{subject:?} {name}");
+            assert!(built.shades.iter().any(|s| *s > 1), "{subject:?} {name}: one colour");
+        }
+    }
+}
+
+/// A rose is drawn as its own mirror image left to right, stone for stone,
+/// and each ring the same round it, colour for colour, turned by two of
+/// its first ring's compartments; a grisaille is its own mirror image,
+/// lead and colour.
+#[test]
+fn a_symmetric_picture_is_drawn_symmetrically() {
+    let canvas = disc(60);
+    let r = 60.0;
+    for (preset, _) in PRESETS {
+        for (tracery, _) in TRACERIES {
+            let glass = stained_glass(Period::Thirteenth, preset, tracery);
+            let picture = paint(Subject::Floral, &canvas, &glass, 3);
+            let lead = picture.lead(1);
+            let (w, h) = (picture.w, picture.h);
+            let stone = |x: usize, y: usize| picture.piece[x + w * y] != OUTSIDE && picture.colour[picture.piece[x + w * y] as usize] == 0;
+            let (mut same, mut all) = (0, 0);
+            for y in 0..h {
+                for x in 0..w {
+                    if picture.piece[x + w * y] != OUTSIDE {
+                        all += 1;
+                        same += (stone(x, y) == stone(w - 1 - x, y)) as usize;
+                    }
+                }
+            }
+            assert!(same * 1000 >= all * 995, "{preset:?} {tracery:?}: stone mirrored at {same} of {all}");
+            // turned about the middle by two compartments of the first ring
+            let first = rose::layout(preset, stained::rose_reach(Outline::Round, canvas.size, 1, 2)).rings[0].spokes;
+            let turn = 2.0 * std::f64::consts::TAU / first as f64;
+            let (mut same, mut all) = (0, 0);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = x + w * y;
+                    if picture.piece[i] == OUTSIDE || lead[i] {
+                        continue;
+                    }
+                    let d = DVec2::new(x as f64 + 0.5 - r, y as f64 + 0.5 - r);
+                    let t = DVec2::from_angle(turn).rotate(d) + DVec2::splat(r);
+                    let (tx, ty) = (t.x.floor() as usize, t.y.floor() as usize);
+                    let j = tx + w * ty;
+                    if tx < w && ty < h && picture.piece[j] != OUTSIDE && !lead[j] {
+                        all += 1;
+                        same += (picture.colour[picture.piece[i] as usize] == picture.colour[picture.piece[j] as usize]) as usize;
+                    }
+                }
+            }
+            assert!(same * 100 >= all * 95, "{preset:?} {tracery:?}: colours the same turned at {same} of {all}");
+        }
+    }
+    let canvas = lancet(40, 110);
+    let picture = paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3);
+    // (colour by colour, its lead aside: a lead of one cell lies on the low side of each edge, so a mirrored edge has its lead a cell over)
+    let look = |i: usize| (picture.piece[i] != OUTSIDE).then(|| picture.colour[picture.piece[i] as usize]);
+    let (w, h) = (picture.w, picture.h);
+    let same = (0..w * h).filter(|&i| look(i).is_some() && look(i) == look((w - 1 - i % w) + w * (i / w))).count();
+    let all = (0..w * h).filter(|&i| look(i).is_some()).count();
+    assert!(same * 100 >= all * 97, "grisaille mirrored at {same} of {all}");
+}
+
+/// Stained glass as it was before the periods, roses and grisaille (built
+/// at commit 43a60bb) is built the same, brick for brick and colour for
+/// colour, while its Period is Mixed: greenhouses random and striped, round
+/// windows striped and random, an arched window's and a box window's
+/// quarries, and domes random and striped (the user, 2026-11-20: Striped
+/// stays as it is on greenhouses).
+#[test]
+fn stained_glass_of_before_is_unchanged() {
+    let greenhouse = Spec { form: Form::Arch(crate::curves::ArchType::Round), points: vec![DVec3::new(-20.5, 0.5, 0.5), DVec3::new(20.5, 0.5, 0.5)], thick: 4.0, depth: 60, glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let round = Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 20.0, depth: 3, fill: true, plane: 1, glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let arched = Spec { form: Form::Arch(crate::curves::ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let dome = Spec { form: Form::Sphere, points: vec![DVec3::splat(0.5)], radius: 30.0, thick: 4.0, cut: Some((0.0, f64::INFINITY)), glass: Some(Glass::DEFAULT), ..Spec::default() };
+    let geometric = |spec: &Spec, pattern: Pattern, direction: Direction| Spec { glass: Some(Glass { kind: Kind::Stained, subject: Subject::Geometric, pattern, direction, ..Glass::DEFAULT }), ..spec.clone() };
+    let forms = [
+        ("greenhouse random", geometric(&greenhouse, Pattern::Random, Direction::Along), 1253, 0xe449ea25645a312a, (13200, 5902677280913091429)),
+        ("greenhouse along", geometric(&greenhouse, Pattern::Striped, Direction::Along), 1253, 0xeb3c8aa3e85d20f2, (13200, 18303908836678425061)),
+        ("greenhouse across", geometric(&greenhouse, Pattern::Striped, Direction::Across), 477, 0xa7a29830c037de91, (13312, 17518893965285028645)),
+        ("round window striped", geometric(&round, Pattern::Striped, Direction::Diagonal), 282, 0x1acb071ece50ce2d, (2245, 15805184839238376728)),
+        ("round window random", geometric(&round, Pattern::Random, Direction::Along), 302, 0xc67e73e5fc25b6a4, (2439, 4008941381185702607)),
+        ("arched window random", geometric(&arched, Pattern::Random, Direction::Along), 103, 0x8d37b947413d0418, (3898, 8942199036001574033)),
+        ("window random", geometric(&window, Pattern::Random, Direction::Along), 65, 0xbca19adac2c10e50, (3687, 9854728502076392102)),
+        ("dome random", geometric(&dome, Pattern::Random, Direction::Along), 2573, 0x1fb599f11f32ee98, (12580, 8575611195768892986)),
+        ("dome striped", geometric(&dome, Pattern::Striped, Direction::Along), 2573, 0xae6b8efd26c04ecc, (12580, 1575697970511260093)),
+    ];
+    let digest = |built: &Built| built.bricks.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| [b.mask as i32].iter().chain(&b.min).chain(&b.ext).fold(h, |h, v| (h ^ *v as u32 as u64).wrapping_mul(0x0100_0000_01b3)));
+    for (name, spec, count, pinned, shape) in forms {
+        let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
+        assert_eq!((built.bricks.len(), digest(&built), crate::occupied::digest(&built.bricks, &built.shades)), (count, pinned, shape), "{name}");
+    }
+}

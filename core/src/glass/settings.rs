@@ -97,8 +97,8 @@ settings! {
         /// a picture has its pieces coloured (see [`settle`]).
         subject: word(Subject, SUBJECTS) = Subject::Any => {
             label: "Subject",
-            help: "What stained glass shows: Floral (a rose window), Geometric (coloured pieces, random or striped), or Any, which the seed chooses. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
-            mcp: "`any`, the rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `floral`, a rose window (in a tall window the flower at the head over its stem and leaves); or `geometric`, coloured pieces laid out as `pattern` says",
+            help: "What stained glass shows: Floral (a rose window laid out as a measured one), Geometric (coloured pieces, random or striped), Grisaille (white quarries with a scroll of leaves leaded over them), or Any, which the seed chooses between the rose and coloured pieces. A picture needs a flat face 24 microbricks across; on a smaller face, a dome, a curved band or a ring the glass is coloured pieces, and a picture asked for there is set to Geometric with a note saying why.",
+            mcp: "`any`, the rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `floral`, a rose window laid out as `rose` (in a tall window the rose at the head over a stem and leaves); `geometric`, coloured pieces laid out as `pattern` says; or `grisaille`, white lozenge quarries with a mirrored scroll of stems and leaves leaded over them, bosses where the stems cross and a coloured fillet",
         }
         /// About how large a piece of stained glass is, in microbricks: a
         /// quarry's side on a box, the spacing of a round window's rings and
@@ -159,6 +159,31 @@ settings! {
             label: "Direction",
             help: "Which way stripes run: along or across a curved band's curve; upright, level or diagonal on a flat window. Diagonal stripes are for flat windows; a band asked for them is striped along its curve, with a note.",
             mcp: "which way stripes run: `along` or `across` a band's curve, or on a flat window `along` upright, `across` level or `diagonal` at 45 degrees (its slant from the seed); a band asked for `diagonal` is striped `along`, and `glass_set_because` says why",
+        }
+        /// Which period's colours random pieces and a picture are drawn in
+        /// (see [`palette`]): each colour's share of the glass as measured on
+        /// photographed windows of the period. Mixed, the start, is stained
+        /// glass as it was before the periods, so that a form saved before
+        /// them is coloured as it was (the user, 2026-11-20: "Period
+        /// palettes: 13th, 14th and 15th century and grisaille").
+        period: word(Period, PERIODS) = Period::Mixed => {
+            label: "Period",
+            help: "Which period's colours random pieces and a picture are drawn in, each colour as much of the glass as on real windows of the time. Mixed: windows of every period, from the Colours count. 13th century: deep blue and ruby, more colour than white. 14th: paler, with yellow. 15th: mostly white touched with yellow. Grisaille: nine tenths white. Stripes take every colour evenly; a Grisaille subject is always in grisaille's.",
+            mcp: "`mixed` (as before the periods, from `colours`), `thirteenth`, `fourteenth`, `fifteenth` or `grisaille`: which period's colour shares random pieces and a picture are drawn in, measured on real windows (the 13th century over half blue and red, the 15th over half white and yellow, grisaille nine tenths white); stripes ignore it, and a `grisaille` subject is always in grisaille's",
+        }
+        /// Which measured rose a Floral picture is laid out as (see
+        /// [`rose::Preset`]), held to what the window's size has room for.
+        rose: word(Preset, PRESETS) = Preset::Paris => {
+            label: "Rose",
+            help: "Which measured rose window a Floral picture is laid out as. Paris: rings of 8, 16, 32 and 32 compartments. Chartres: 12, 12 and 24. York: 12 then 24. A smaller window has fewer rings and spokes, a compartment needing 6 microbricks round its inner edge; a note says what it has and from what size it has them all.",
+            mcp: "which measured rose a `floral` picture is laid out as: `paris` (rings at 0.12, 0.25, 0.5 and 0.83 of the radius with 8, 16, 32 and 32 spokes), `chartres` (0.2, 0.55, 0.9 with 12, 12, 24) or `york` (0.13, 0.53 with 12, 24); each ring keeps at most 2 pi times its inner radius over 6 spokes, halving them or joining a ring to the next where it has no room, so a larger window has more, and `glass_rose_spokes` and `detail_held_because` tell what was built",
+        }
+        /// How a Floral rose's outer compartments end (see
+        /// [`rose::Tracery`]).
+        tracery: word(Tracery, TRACERIES) = Tracery::Petal => {
+            label: "Tracery",
+            help: "How the rose's outer ring ends. Petal: each compartment in a rounded foil, with a jewel of glass between two where there is room. Wheel: spokes straight to the rim.",
+            mcp: "`petal`, the rose's outer compartments each ending in a foil with a jewel between two, or `wheel`, spokes straight to the rim",
         }
     }
 }

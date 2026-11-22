@@ -6743,26 +6743,74 @@ measures this. A dome's panes are already pieces, and the user asked for
 them coloured and otherwise unchanged ("the exact same algorithm as the
 glass but would be coloured", 2026-11-19).
 
-**The picture.** The rose is drawn by rule from the seed, in units of
-half the face's width so that it keeps its proportions on any face. Each
-part is drawn in the colour of what it is, from the stained set (a blue,
-a red, a green, a gold, a pale glass, a violet, a deep blue and a leaf
-green): a gold middle, a ring of petals and a second ring between them,
-a green wreath, and in a tall window the flower at the head over a stem
-with leaves. The seed chooses 4, 6, 8 or 12 petals, of those that leave a
-petal at least 6 cells across. A Figure and a Landscape were drawn as
-well and taken out at the user's request (2026-11-19): the figure was
-"too simple and doesn't look right on a round window", and the landscape
-"too simple, and inconsistent with real life stained glass depictions in
-churches, cathedrals".
+**The pictures** (rebuilt on 2026-11-20 from the written research,
+brickloft-notes/windows-research/report.md). A picture is drawn in four
+steps, each in its own file of `core/src/glass/`: its parts by rule
+(`rose.rs` or `grisaille.rs`), their colours (`palette.rs`), its cut into
+pieces (`cut.rs`), and its lead (`stained::Picture::lead`).
 
-A patch of one or two cells, where an edge drawn by rule passes between
-cells, is joined to the part round it, since it would be a blot of lead.
-Each part larger than three pieces' area is then cut into pieces of
-about the piece size, as glass comes in sheets of a limited size: on a
-box's face on a square grid, as quarries are; in a round window in rings
-cut round, so that the cuts follow its curve; elsewhere about scattered
-points. A border, where asked, is a band of pieces round the picture:
+*Floral* is a rose window laid out as one of three measured roses
+(`rose::Preset`): Paris north, rings at 0.12, 0.25, 0.50 and 0.83 of the
+radius with 8, 16, 32 and 32 spokes; Chartres north, 0.2, 0.55 and 0.9
+with 12, 12 and 24; York, 0.13 and 0.53 with 12 and 24 (report 4.4 and
+5.2a). Each ring keeps at most 2 pi r / 6 spokes, r its inner radius, so
+that a compartment keeps one piece and its lead; where it has no room its
+spokes are halved, keeping the doubling outward, and where half has no
+room either, or the ring is under 6 cells deep, it is joined to the ring
+beside it ("drop a ring rather than squeezing the spokes"). So a rose
+has more rings and spokes as the window grows, all of them from a radius
+of 64 (Paris), 60 (Chartres) or 88 (York); a smaller one is said in a
+note (`glass::detail_note`), which is not a fallback, since the preset
+chosen is built as far as the window has room. The rings are chosen at
+the radius the window's size says (`stained::rose_reach`), not the one
+its cells give, so the note and the build agree. The stone, rings and
+spokes 2 cells wide (or the lead's width), is frame. Inside it: a centre
+roundel with a band, a boss and a rosette once it has room; in each
+compartment a ground, two colours in turn round the ring, and a
+medallion where it has room, with a core in a large one. **Tracery**
+says how the outer ring ends: **Petal**, each compartment in a foil
+touching both spokes and the rim (radius sin(phi) / (1 + sin(phi)) of the
+rim's, report 1.4), its spokes stopping where the foils touch them, and
+the spandrel between two foils glazed with a jewel where there is room;
+or **Wheel**, spokes to the rim. A rose is drawn as its own mirror image
+left to right, and every compartment of a ring is cut from one cartoon:
+each cell is folded into the right half of the first compartment of its
+ring, and the cut is made there and repeated. In a tall window the rose
+is at the head, over a stem and leaves on a ground.
+
+*Grisaille* is white glass in upright lozenge quarries, each one piece,
+with two stems winding up the window as each other's mirror image (round
+a round window, round a ring of it), crossing on its middle line once a
+wave, a leaf on the outer side of each crest and a boss where they
+cross, and the border a coloured fillet (report 3.3 and 5.2f). Its
+quarries are 1.5 times the Piece size across and half as tall again: the
+report gives a period of 6 to 8 and a dark share of about 0.15, and at a
+lead of one cell a lattice of 6 to 8 is a quarter to a third lead, so
+the dark share is kept. A round window under about 54 across has no room
+for the scroll, and the note says so.
+
+*Colours* come from the **Period** (`palette::Period`): each colour
+family's share of the glass as measured on photographed windows of the
+period (report 4.4), the 13th century over half blue and red, the 15th
+over half white and yellow, grisaille nine tenths white. A picture's parts
+are coloured largest first, each in the family furthest below its share
+so far among those no part beside it has, unless that family has room
+for less than three quarters of it (`palette::colour_groups`); random
+pieces draw a family in its shares. **Mixed**, the start, is the colouring
+of before the periods, so that stained glass saved before them is built
+as it was (`stained_glass_of_before_is_unchanged` pins it).
+
+*The cut* is the report's rule for a mosaic (5.1): points thrown as darts
+about 6 cells apart across the drawing and twice that along it (from the
+Piece size), each cell joined to the nearest point of its part by that
+stretched distance, and a sliver joined to the piece beside it. The
+drawing's direction is the rose's own (out along a long compartment,
+round a short one) or, elsewhere, along the edge of the part nearest
+the cell, so that pieces lie along a part's outline. Every change of
+colour is then on a lead line, as real glass needs (report 4.1), since
+each piece lies inside one part. A patch of one or two cells, where an
+edge drawn by rule passes between cells, is joined to the part round
+it first. A border, where asked, is a band of pieces round the picture:
 square, with gold corners, on a box's face; cut by the angle in a round
 or arched window. On a box, each face draws its own picture from a seed
 of its own, so the box shows six and not one six times; a face too small

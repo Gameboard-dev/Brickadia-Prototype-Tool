@@ -70,17 +70,21 @@ pub enum Subject {
     /// Coloured pieces in a pattern of lead: rings and spokes in a round
     /// window, square quarries on a box, long pieces along a curve.
     Geometric,
-    /// A rose window: a flower of petals about a gold middle; in a tall
-    /// window the flower at the head and its stem and leaves below.
+    /// A rose window (see [`super::rose`]): rings of compartments about a
+    /// centre roundel, laid out as a measured rose; in a tall window the
+    /// rose at the head and a stem and leaves below.
     Floral,
+    /// Grisaille (see [`super::grisaille`]): white quarries with a scroll of
+    /// foliage leaded over them and a little colour.
+    Grisaille,
 }
 
 /// The save words of the subjects, in the panel's order: Any first, the
 /// rest alphabetical.
-pub const SUBJECTS: [(Subject, &str); 3] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric")];
+pub const SUBJECTS: [(Subject, &str); 4] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
-pub const PICTURES: [Subject; 1] = [Subject::Floral];
+pub const PICTURES: [Subject; 2] = [Subject::Floral, Subject::Grisaille];
 
 /// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
 /// asked for stripes beside the random pieces, as a choice under Geometric
@@ -303,6 +307,11 @@ pub struct Canvas {
     pub h: usize,
     pub inside: Vec<bool>,
     pub outline: Outline,
+    /// How many microbricks across the face is, as `glass::across`
+    /// measures it: what a rose's rings are chosen by (see [`rose_reach`]),
+    /// so that the panel's note of them (`glass::detail_note`) is what is
+    /// built.
+    pub size: i32,
 }
 
 impl Canvas {
@@ -408,7 +417,12 @@ impl Picture {
                 if p == OUTSIDE {
                     continue;
                 }
-                let differs = |nx: isize, ny: isize| nx >= 0 && ny >= 0 && nx < w && ny < h && { let q = self.piece[(nx + w * ny) as usize]; q != OUTSIDE && q != p };
+                // (a piece of colour 0 is stone, frame already, and needs no lead beside it)
+                if self.colour[p as usize] == 0 {
+                    lead[i] = true;
+                    continue;
+                }
+                let differs = |nx: isize, ny: isize| nx >= 0 && ny >= 0 && nx < w && ny < h && { let q = self.piece[(nx + w * ny) as usize]; q != OUTSIDE && q != p && self.colour[q as usize] != 0 };
                 lead[i] = (-low..=high).filter(|d| *d != 0).any(|d| differs(x + d, y) || differs(x, y + d));
             }
         }
@@ -452,11 +466,11 @@ fn from_edge(canvas: &Canvas) -> Vec<u32> {
 /// Where a picture lies on its canvas, in units of half its width so that
 /// a picture's parts keep their proportions on any face: `x` from -1 at
 /// the left to 1 at the right, `y` from 0 at the bottom up to `tall`.
-struct Place {
-    centre: f64,
-    bottom: f64,
-    half: f64,
-    tall: f64,
+pub(super) struct Place {
+    pub centre: f64,
+    pub bottom: f64,
+    pub half: f64,
+    pub tall: f64,
 }
 
 impl Place {
@@ -472,196 +486,239 @@ impl Place {
     }
 }
 
-/// The choices the seed makes for a picture, so that Another gives another
-/// rose.
-struct Choices {
-    seed: u64,
+/// A cell's colour group of a [`Drawn`] that is stone: frame, colour 0.
+pub const STONE: u32 = u32::MAX - 1;
+
+/// A picture drawn by rule, before it is coloured and cut: each cell's
+/// colour group ([`OUTSIDE`] outside the face, [`STONE`] for stone), the
+/// groups (each coloured by `palette::colour_groups`), and each cell's
+/// piece: given whole (`piece`, a quarry or a leaf), or to be cut by the
+/// real-glass cut (`cells`, see [`super::cut`]). A cell to be cut whose
+/// drawing has no direction of its own (`along` zero) is laid along the
+/// edge of its group nearest it.
+pub struct Drawn {
+    pub group: Vec<u32>,
+    pub cells: Vec<super::cut::Cell>,
+    pub piece: Vec<u64>,
+    pub groups: Vec<super::palette::Group>,
 }
 
-impl Choices {
-    /// One of `n`, for the choice named `what`.
-    fn one(&self, what: u64, n: u64) -> u64 {
-        mix(self.seed, what) % n
+impl Drawn {
+    /// A blank drawing of `w` by `h` cells, every cell outside, with
+    /// `groups` groups.
+    pub fn new(w: usize, h: usize, groups: usize) -> Drawn {
+        let cell = super::cut::Cell { part: OUTSIDE, at: DVec2::ZERO, along: DVec2::ZERO, copy: 0, canon: false };
+        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups] }
     }
 }
 
-/// A rose window's flower about `(0, cy)` of radius `r`, or `None` outside
-/// it. Measured from straight up, so the flower is its own mirror image
-/// left to right.
-///
-/// Laid out as a real rose window is divided. Measured by program on two
-/// photographed rose windows (2026-11-19), the lead runs all the way round
-/// at about a quarter and a half of the radius, and its pattern round the
-/// window grows finer outward: 6 then 8 then 24 about one, 4 then 8 then 16
-/// about the other. And most of a church window's glass is clear or pale
-/// (see [`CHURCH_SHARES`]). So the flower is a blue boss in a gold middle
-/// to a quarter of the radius; a ring of petals out to a half, on clear
-/// glass; a second ring of petals between them out to 0.84, on clear glass
-/// again; and outside that a band of medallions three to a petal, the
-/// finest division, alternately ruby and gold on deep blue. The first rose
-/// had a coloured ground and a green wreath, and read as a flower on a
-/// plate more than as a window.
-///
-/// The seed chooses 4, 6 or 8 petals, of those that leave a petal at least
-/// 6 cells across half way out (`cells` is the flower's radius in cells):
-/// narrower, a petal is a strip of lead with a cell of glass in it. Twelve,
-/// once offered, is in neither window measured.
-fn rose(p: DVec2, cy: f64, r: f64, cells: f64, c: &Choices) -> Option<u8> {
-    let d = (p - DVec2::new(0.0, cy)) / r;
-    let at = d.length();
-    if at > 1.0 {
-        return None;
-    }
-    let fits: Vec<f64> = [4.0, 6.0, 8.0].into_iter().filter(|n| std::f64::consts::PI * cells * 0.55 / n >= 6.0).collect();
-    let petals = if fits.is_empty() { 4.0 } else { fits[c.one(1, fits.len() as u64) as usize] };
-    let angle = d.x.atan2(d.y);
-    let (petal, second) = [(RUBY, BLUE), (BLUE, RUBY), (BLUE, GOLD), (RUBY, VIOLET)][c.one(2, 4) as usize];
-    // (the medallions: three to a petal where a medallion is still 4 cells round, as few as one to a petal on a small window)
-    let band = [3.0, 2.0, 1.0].into_iter().find(|k| std::f64::consts::TAU * 0.92 * cells / (k * petals) >= 4.0).unwrap_or(1.0) * petals;
-    Some(if at < 0.09 && cells * 0.09 >= 1.5 {
-        BLUE
-    } else if at < 0.25 {
-        GOLD
-    } else if at < 0.5 {
-        if at < 0.25 + 0.27 * (petals * angle / 2.0).cos().abs().sqrt() { petal } else { PALE }
-    } else if at < 0.84 {
-        if at < 0.42 + 0.4 * (petals * angle / 2.0).sin().abs().sqrt() { second } else { PALE }
-    } else if at < 0.88 {
-        DEEP
-    } else {
-        // (a medallion in each of `band` sectors, round about the middle of the band)
-        let sector = std::f64::consts::TAU / band;
-        let k = ((angle + std::f64::consts::PI) / sector).floor();
-        let middle = -std::f64::consts::PI + (k + 0.5) * sector;
-        let centre = DVec2::new(middle.sin(), middle.cos()) * 0.94;
-        if (d - centre).length() < (0.94 * sector * 0.32).max(0.055_f64) {
-            if (k as i64).rem_euclid(2) == 0 { RUBY } else { GOLD }
-        } else {
-            DEEP
-        }
-    })
+/// How wide a rose's stone is, its rings and spokes: two cells, a bar at
+/// every angle (`glass::CURVED_FRAME`), or the lead where that is wider,
+/// so that the stone is never thinner than the lead it holds (report 5.2a:
+/// "a 2-cell stone circle", spokes of "1- to 2-cell stone colonnettes").
+pub fn stone(lead: i32) -> f64 {
+    lead.max(2) as f64
 }
 
-/// The Floral subject: a rose window (see [`rose`]) at the middle of a
-/// face, or at the head of a tall one with its stem and leaves below, on a
-/// ground of deep blue or blue.
-fn floral(p: DVec2, place: &Place, outline: Outline, c: &Choices) -> u8 {
+/// The radius, in cells, a rose is laid out for on a face `size`
+/// microbricks across (as `glass::across` measures it) of `outline`: in a
+/// round window the disc inside its rim, the rim a lead and at least 2; in
+/// an arched window the head, 0.92 of the opening's half width; on a box's
+/// face or a free outline 0.96 of half; each less the border. The rose is
+/// drawn at this radius where the face has room, and its rings are always
+/// chosen at it, so that what the panel says of them is what is built.
+pub fn rose_reach(outline: Outline, size: i32, lead: i32, border: i32) -> f64 {
+    let half = size as f64 / 2.0;
+    let reach = match outline {
+        Outline::Round => half - lead.max(2) as f64,
+        Outline::Arched => 0.92 * (half - 2.0),
+        Outline::Square | Outline::Free => 0.96 * half,
+    };
+    (reach - border as f64).max(super::rose::LEAST_CENTRE + 1.0)
+}
+
+/// The Floral subject: a rose window ([`super::rose::Rose`]) at the middle
+/// of a face, or at the head of a tall one with a stem and leaves below,
+/// on a ground; on a box's face a small flower in each corner of the field.
+fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
+    use super::palette::{BLUES, GREENS, REDS, YELLOWS};
+    use super::rose::{Part, Rose};
+    let (w, h) = (canvas.w, canvas.h);
+    let outline = canvas.outline;
     let tall = outline != Outline::Round && place.tall > 2.2;
-    let (cy, r) = if tall { (place.tall - 1.0, 0.92) } else { (place.tall / 2.0, (place.tall / 2.0).min(1.0) * 0.96) };
-    if let Some(colour) = rose(p, cy, r, r * place.half, c) {
-        return colour;
+    let (cy, r) = match outline {
+        _ if tall => (place.tall - 1.0, 0.92),
+        Outline::Round => (place.tall / 2.0, (place.tall / 2.0).min(1.0)),
+        _ => (place.tall / 2.0, (place.tall / 2.0).min(1.0) * 0.96),
+    };
+    let nominal = rose_reach(outline, canvas.size, glass.lead, glass.border);
+    let room = r * place.half - glass.border as f64;
+    let rose = Rose::new(glass.rose, glass.tracery, nominal, nominal.min(room).max(2.0), stone(glass.lead));
+    let parts = rose.parts();
+    // the rose's parts, then the ground, the stem, the leaves and the corner flowers
+    let (ground, stem, leaf, corner) = (parts.len() as u32, parts.len() as u32 + 1, parts.len() as u32 + 2, parts.len() as u32 + 3);
+    let mut drawn = Drawn::new(w, h, parts.len() + 4);
+    for (a, b) in rose.apart() {
+        drawn.groups[a].apart.push(b);
     }
-    let ground = if c.one(2, 4) % 2 == 0 { DEEP } else { BLUE };
-    if tall && p.y < cy - r {
-        // a stem up the middle, with leaves on alternate sides, each a narrow ellipse tilted up
-        if p.x.abs() < 0.08 {
-            return EMERALD;
+    // (a gold boss on a blue ground inside a red band, the report's centre roundel; green stems and leaves)
+    let at = |part: Part| Rose::index(part).unwrap_or(0);
+    drawn.groups[at(Part::Boss)].prefer = Some(YELLOWS);
+    drawn.groups[at(Part::Ground)].prefer = Some(BLUES);
+    drawn.groups[at(Part::Band)].prefer = Some(REDS);
+    drawn.groups[stem as usize].prefer = Some(GREENS);
+    drawn.groups[leaf as usize].prefer = Some(GREENS);
+    let outermost = parts.len() - 4;
+    drawn.groups[ground as usize].apart.extend([outermost, outermost + 1]);
+    drawn.groups[corner as usize].apart.push(ground as usize);
+    drawn.groups[leaf as usize].apart.push(ground as usize);
+    drawn.groups[stem as usize].apart.push(ground as usize);
+    for i in (0..w * h).filter(|&i| canvas.inside[i]) {
+        let (x, y) = (i % w, i / w);
+        let p = place.at(x, y);
+        if let Some(cell) = rose.at((p - DVec2::new(0.0, cy)) * place.half) {
+            match Rose::index(cell.part) {
+                None => drawn.group[i] = STONE,
+                Some(g) => {
+                    drawn.group[i] = g as u32;
+                    drawn.cells[i] = super::cut::Cell { part: g as u32, at: cell.at, along: cell.along, copy: cell.copy, canon: cell.canon };
+                }
+            }
+            continue;
         }
-        let step = 0.7;
-        let k = (p.y / step).floor();
-        let side = if k as i64 % 2 == 0 { 1.0 } else { -1.0 };
-        let base = DVec2::new(side * 0.36, k * step + step / 2.0);
-        let q = p - base;
-        let (u, v) = ((q.x * 0.8 + q.y * 0.6 * side) / 0.3, (q.y * 0.8 - q.x * 0.6 * side) / 0.12);
-        if u * u + v * v < 1.0 {
-            return LEAF;
+        let mut group = ground;
+        if tall && p.y < cy - r {
+            // a stem up the middle, with leaves on alternate sides, each a narrow ellipse tilted up
+            let step = 0.7;
+            let k = (p.y / step).floor();
+            let side = if k as i64 % 2 == 0 { 1.0 } else { -1.0 };
+            let q = p - DVec2::new(side * 0.36, k * step + step / 2.0);
+            let (u, v) = ((q.x * 0.8 + q.y * 0.6 * side) / 0.3, (q.y * 0.8 - q.x * 0.6 * side) / 0.12);
+            if p.x.abs() < 0.08 {
+                group = stem;
+            } else if u * u + v * v < 1.0 {
+                group = leaf;
+            }
         }
+        // (on a square face, a small flower in each corner of the field)
+        if outline == Outline::Square {
+            let q = DVec2::new(p.x.abs(), if p.y > place.tall / 2.0 { p.y } else { place.tall - p.y });
+            if (q - DVec2::new(0.78, place.tall - 0.22)).length() < 0.13 {
+                group = corner;
+            }
+        }
+        drawn.group[i] = group;
+        drawn.cells[i] = super::cut::Cell { part: group, at: DVec2::new(x as f64, y as f64), along: DVec2::ZERO, copy: 0, canon: true };
     }
-    // (on a square face, a small flower in each corner of the field)
-    if outline == Outline::Square {
-        let corner = DVec2::new(0.78, place.tall - 0.22);
-        let q = DVec2::new(p.x.abs(), if p.y > place.tall / 2.0 { p.y } else { place.tall - p.y });
-        if (q - corner).length() < 0.13 {
-            return GOLD;
-        }
-    }
-    ground
+    drawn
 }
 
-/// A picture of `subject` on `canvas`, from `seed`: its parts drawn by
-/// rule, any speck of fewer than three cells joined to the part round it,
-/// a border `border` cells wide round it cut into pieces, and every part
-/// larger than two pieces of `piece` cut into pieces of about that size,
-/// since glass comes in sheets of a limited size and a wide sky in one
-/// piece is a pane and not stained glass.
+/// A picture of `subject` on `canvas` from `glass`'s settings and `seed`:
+/// its parts drawn by rule (Floral or Grisaille), any speck of fewer than
+/// three cells joined to the part round it, a border of pieces round it,
+/// its parts coloured in the period's shares (see
+/// [`super::palette::colour_groups`]), and every part cut into pieces as
+/// real glass is (see [`super::cut`]), lead between every two.
 ///
-/// The one picture is Floral; the caller asks for a picture only of
-/// [`PICTURES`].
-pub fn paint(subject: Subject, canvas: &Canvas, seed: u64, piece: i32, border: i32) -> Picture {
+/// The caller asks for a picture only of [`PICTURES`].
+pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64) -> Picture {
+    use super::cut;
+    use super::palette::{self, Group, Period};
     let (w, h) = (canvas.w, canvas.h);
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
-    let c = Choices { seed };
-    let mut part = vec![0u8; w * h];
-    for i in (0..w * h).filter(|&i| canvas.inside[i]) {
-        let p = place.at(i % w, i / w);
-        let _ = subject;
-        part[i] = floral(p, &place, canvas.outline, &c);
+    let mut drawn = match subject {
+        Subject::Grisaille => super::grisaille::draw(canvas, &place, glass.piece, glass.lead),
+        _ => floral(canvas, &place, glass),
+    };
+    despeck(w, h, &mut drawn);
+    // the border: its own pieces, whatever the picture under it, in two colours in turn and a third at a box's corners
+    let border = glass.border;
+    let first = drawn.groups.len();
+    drawn.groups.extend([Group { apart: vec![first + 1], ..Group::default() }, Group { apart: vec![first], ..Group::default() }, Group { apart: vec![first, first + 1], prefer: Some(palette::YELLOWS), ..Group::default() }]);
+    if border > 0 {
+        let edge = from_edge(canvas);
+        for i in (0..w * h).filter(|&i| canvas.inside[i] && edge[i] as i32 <= border) {
+            let (k, which) = bordered(canvas, &place, i % w, i / w, border, glass.piece.max(LEAST_PIECE) as f64);
+            drawn.group[i] = (first + which) as u32;
+            drawn.piece[i] = k;
+        }
     }
-    // (specks: a patch of one or two cells, where an edge drawn by rule passes between cells, is lead and nothing else)
-    let key: Vec<Option<u64>> = (0..w * h).map(|i| canvas.inside[i].then_some(part[i] as u64)).collect();
-    let rough = Picture::of(w, h, &key, |k| k as u8);
-    let mut size = vec![0u32; rough.colour.len()];
-    for &p in rough.piece.iter().filter(|p| **p != OUTSIDE) {
+    for &g in drawn.group.iter().filter(|g| **g != OUTSIDE && **g != STONE) {
+        drawn.groups[g as usize].area += 1.0;
+    }
+    let period = if subject == Subject::Grisaille { Period::Grisaille } else { glass.period };
+    let colours = palette::colour_groups(&drawn.groups, period, seed);
+    // the cut, each cell's piece key with its group in the top 12 bits
+    if drawn.cells.iter().any(|c| c.part != OUTSIDE && c.along == DVec2::ZERO) {
+        let edges = cut::along_edges(w, h, &drawn.group);
+        for (cell, along) in drawn.cells.iter_mut().zip(edges) {
+            if cell.along == DVec2::ZERO {
+                cell.along = along;
+            }
+        }
+    }
+    let wide = cut::across(glass.piece);
+    let cut_keys = cut::cut(&drawn.cells, wide, seed);
+    const LOW: u64 = (1 << 52) - 1;
+    let mut key: Vec<u64> = (0..w * h)
+        .map(|i| match drawn.group[i] {
+            OUTSIDE => u64::MAX,
+            STONE => (0xfff << 52) | 1,
+            g if drawn.piece[i] != u64::MAX => (g as u64) << 52 | 1 << 51 | (drawn.piece[i] & ((1 << 51) - 1)),
+            g => (g as u64) << 52 | (cut_keys[i] & LOW),
+        })
+        .collect();
+    cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
+    let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
+    Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] })
+}
+
+/// Join every patch of one colour group of fewer than three cells, where
+/// an edge drawn by rule passes between cells, to the group round it that
+/// most of its neighbours are in, taking a neighbour's piece: a patch of
+/// one or two cells is lead and nothing else.
+fn despeck(w: usize, h: usize, drawn: &mut Drawn) {
+    let keys: Vec<Option<u64>> = drawn.group.iter().map(|g| (*g != OUTSIDE).then_some(*g as u64)).collect();
+    let patches = Picture::of(w, h, &keys, |_| 1);
+    let mut size = vec![0u32; patches.colour.len()];
+    for &p in patches.piece.iter().filter(|p| **p != OUTSIDE) {
         size[p as usize] += 1;
     }
     for i in 0..w * h {
-        let p = rough.piece[i];
+        let p = patches.piece[i];
         if p == OUTSIDE || size[p as usize] >= 3 {
             continue;
         }
         let (x, y) = (i % w, i / w);
-        let round: Vec<u8> = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)].into_iter().filter(|(nx, ny)| *nx < w && *ny < h).map(|(nx, ny)| nx + w * ny).filter(|&n| rough.piece[n] != OUTSIDE && size[rough.piece[n] as usize] >= 3).map(|n| part[n]).collect();
-        if let Some(most) = round.iter().copied().max_by_key(|c| round.iter().filter(|o| *o == c).count()) {
-            part[i] = most;
+        let round: Vec<usize> = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)].into_iter().filter(|(nx, ny)| *nx < w && *ny < h).map(|(nx, ny)| nx + w * ny).filter(|&n| patches.piece[n] != OUTSIDE && size[patches.piece[n] as usize] >= 3).collect();
+        if let Some(&most) = round.iter().max_by_key(|&&n| (round.iter().filter(|&&o| drawn.group[o] == drawn.group[n]).count(), std::cmp::Reverse(n))) {
+            drawn.group[i] = drawn.group[most];
+            drawn.cells[i] = drawn.cells[most];
+            drawn.piece[i] = drawn.piece[most];
         }
     }
-    // the parts as they are now, to measure each and cut the large ones
-    let key: Vec<Option<u64>> = (0..w * h).map(|i| canvas.inside[i].then_some(part[i] as u64)).collect();
-    let parts = Picture::of(w, h, &key, |k| k as u8);
-    let mut size = vec![0u32; parts.colour.len()];
-    for &p in parts.piece.iter().filter(|p| **p != OUTSIDE) {
-        size[p as usize] += 1;
-    }
-    let edge = from_edge(canvas);
-    let piece = piece.max(LEAST_PIECE) as f64;
-    let large = (3.0 * piece * piece) as u32;
-    let mut keys = vec![None; w * h];
-    for i in (0..w * h).filter(|&i| canvas.inside[i]) {
-        let (x, y) = (i % w, i / w);
-        let colour = part[i] as u64;
-        keys[i] = Some(if (edge[i] as i32) <= border {
-            // the border: its own pieces, whatever the picture under it
-            let (k, colour) = bordered(canvas, &place, x, y, border, piece);
-            1 << 62 | (colour as u64) << 48 | k
-        } else if size[parts.piece[i] as usize] > large {
-            colour << 48 | (parts.piece[i] as u64) << 24 | cut(canvas.outline, &place, x, y, piece, seed)
-        } else {
-            colour << 48 | (parts.piece[i] as u64) << 24
-        });
-    }
-    Picture::of(w, h, &keys, |k| (k >> 48 & 0xff) as u8)
 }
 
-/// Which piece of the border a cell is in, and its colour. On a box's face
-/// the border is square: a gold square in each corner and the bands
-/// between cut into pieces of about `piece`, ruby and blue in turn. On any
-/// other outline it is cut by the angle about the middle, as a rose
-/// window's outer ring is, counted from straight down both ways so that it
-/// is its own mirror image.
-fn bordered(canvas: &Canvas, place: &Place, x: usize, y: usize, border: i32, piece: f64) -> (u64, u8) {
-    let alternate = |n: u64| if n % 2 == 0 { RUBY } else { BLUE };
+/// Which piece of the border a cell is in (its key, under 2 to the 51),
+/// and which of the border's three groups: 0 and 1 in turn, 2 a box's
+/// corners. On a box's face the border is square: a square in each corner
+/// and the bands between cut into pieces of about `piece`. On any other
+/// outline it is cut by the angle about the middle, as a rose window's
+/// outer ring is, counted from straight down both ways so that it is its
+/// own mirror image.
+fn bordered(canvas: &Canvas, place: &Place, x: usize, y: usize, border: i32, piece: f64) -> (u64, usize) {
     if canvas.outline == Outline::Square {
-        let Some((lo, hi)) = canvas.bounds() else { return (0, GOLD) };
+        let Some((lo, hi)) = canvas.bounds() else { return (0, 2) };
         let b = border.max(1) as usize;
         let near = |v: usize, lo: usize, hi: usize| v < lo + b || v + b >= hi;
         let (side_x, side_y) = (near(x, lo[0], hi[0]), near(y, lo[1], hi[1]));
         if side_x && side_y {
-            return ((x >= (lo[0] + hi[0]) / 2) as u64 | ((y >= (lo[1] + hi[1]) / 2) as u64) << 1, GOLD);
+            return ((x >= (lo[0] + hi[0]) / 2) as u64 | ((y >= (lo[1] + hi[1]) / 2) as u64) << 1, 2);
         }
         // (along the band: pieces counted out from its middle, so the band is its own mirror image)
         let (along, mid, side) = if side_y { (x as f64 + 0.5, (lo[0] + hi[0]) as f64 / 2.0, 4 + (y >= (lo[1] + hi[1]) / 2) as u64) } else { (y as f64 + 0.5, (lo[1] + hi[1]) as f64 / 2.0, 6 + (x >= (lo[0] + hi[0]) / 2) as u64) };
         let n = ((along - mid) / piece + 0.5).floor();
-        return (side << 32 | (n as i64 + 1024) as u64, alternate(n.abs() as u64));
+        return (side << 32 | (n as i64 + 1024) as u64, (n.abs() as u64 % 2) as usize);
     }
     let p = place.at(x, y) - DVec2::new(0.0, place.tall / 2.0);
     let round = std::f64::consts::PI * place.half * (1.0 + place.tall / 2.0);
@@ -669,45 +726,7 @@ fn bordered(canvas: &Canvas, place: &Place, x: usize, y: usize, border: i32, pie
     // (0 straight down, rising to n / 2 straight up, on each side alike)
     let from_down = (-p.y).atan2(p.x.abs()).abs();
     let k = ((from_down / std::f64::consts::PI) * (n / 2) as f64).floor().min((n / 2 - 1) as f64) as u64;
-    ((k << 1) | (p.x >= 0.0) as u64, alternate(k))
-}
-
-/// Which piece of a large part a cell is in, about `piece` across: on a
-/// box's face a square grid about the middle, as quarries are; in a round
-/// window rings about the middle cut into pieces round each, as a rose
-/// window's glass is cut, so that the cuts follow its curve; on any other a
-/// division about scattered points (a Voronoi division, as the stepping
-/// stones divide the ground), since there square pieces meet a curved edge
-/// at slivers.
-fn cut(outline: Outline, place: &Place, x: usize, y: usize, piece: f64, seed: u64) -> u64 {
-    let p = DVec2::new(x as f64 + 0.5 - place.centre, y as f64 + 0.5 - place.bottom);
-    if outline == Outline::Round {
-        let q = p - DVec2::new(0.0, place.tall * place.half / 2.0);
-        let ring = (q.length() / piece).floor();
-        let round = (std::f64::consts::TAU * (ring + 0.5) * piece / piece).round().max(1.0);
-        let k = ((q.y.atan2(q.x) / std::f64::consts::TAU + 0.5) * round).floor();
-        return (ring as u64) << 24 | k as u64;
-    }
-    let cell = (p / piece + 0.5).floor();
-    let key = |c: DVec2| ((c.x as i64 + 2048) as u64) << 12 | (c.y as i64 + 2048) as u64 & 0xfff;
-    if outline == Outline::Square {
-        return key(cell);
-    }
-    let point = |c: DVec2| {
-        let k = key(c);
-        c * piece + (DVec2::new((mix(seed, k) >> 11) as f64, (mix(seed ^ 1, k) >> 11) as f64) / (1u64 << 53) as f64 - 0.5) * piece * 0.8
-    };
-    let mut best = (f64::INFINITY, 0);
-    for dy in -1..=1 {
-        for dx in -1..=1 {
-            let c = cell + DVec2::new(dx as f64, dy as f64);
-            let d = (point(c) - p).length_squared();
-            if d < best.0 {
-                best = (d, key(c));
-            }
-        }
-    }
-    best.1
+    ((k << 1) | (p.x >= 0.0) as u64, (k % 2) as usize)
 }
 
 #[cfg(test)]
@@ -717,7 +736,7 @@ mod tests {
     fn disc(r: usize) -> Canvas {
         let w = 2 * r;
         let inside = (0..w * w).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r as f64, (i / w) as f64 + 0.5 - r as f64); x * x + y * y < (r * r) as f64 }).collect();
-        Canvas { w, h: w, inside, outline: Outline::Round }
+        Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4 }
     }
 
     /// Lead round every piece: no two cells of glass side by side are of
@@ -727,8 +746,8 @@ mod tests {
     fn no_two_pieces_meet_without_lead() {
         for subject in PICTURES {
             for width in LEAST_LEAD..=MOST_LEAD {
-                let canvas = disc(20);
-                let picture = paint(subject, &canvas, 3, 8, 2);
+                let canvas = disc(40);
+                let picture = paint(subject, &canvas, &super::super::Glass { piece: 8, border: 2, ..super::super::Glass::DEFAULT }, 3);
                 let lead = picture.lead(width);
                 let (w, h) = (picture.w, picture.h);
                 for y in 0..h {
@@ -743,10 +762,12 @@ mod tests {
                     }
                 }
                 let inside = canvas.inside.iter().filter(|v| **v).count();
-                let leaded = lead.iter().filter(|v| **v).count();
+                let stone = (0..picture.piece.len()).filter(|&i| picture.piece[i] != OUTSIDE && picture.colour[picture.piece[i] as usize] == 0).count();
+                let leaded = lead.iter().filter(|v| **v).count() - stone;
                 if width == 1 {
-                    // (no more lead than the heaviest of six church windows measured, 41% of the window; the lightest was 24%)
+                    // (no more lead than the heaviest of six church windows measured, 41% of the window, the lightest 24%; and a rose no darker with its stone than the report's measured roses, 0.48 to 0.73, its recipe 0.55)
                     assert!(leaded * 100 <= inside * 42, "{subject:?}: {leaded} of {inside} cells are lead");
+                    assert!((leaded + stone) * 100 <= inside * 65, "{subject:?}: {leaded} lead and {stone} stone of {inside}");
                 }
             }
         }
@@ -782,12 +803,14 @@ mod tests {
     /// Each subject draws several colours, and another seed another picture.
     #[test]
     fn each_subject_is_drawn_in_several_colours_and_the_seed_changes_it() {
-        let canvas = disc(20);
+        let canvas = disc(40);
         for subject in PICTURES {
-            let a = paint(subject, &canvas, 1, 8, 0);
-            let colours: std::collections::HashSet<u8> = a.colour.iter().copied().collect();
-            assert!(colours.len() >= 4, "{subject:?}: {colours:?}");
-            let differs = (2..8).any(|seed| paint(subject, &canvas, seed, 8, 0).piece != a.piece || paint(subject, &canvas, seed, 8, 0).colour != a.colour);
+            let glass = super::super::Glass { piece: 8, border: 0, ..super::super::Glass::DEFAULT };
+            let a = paint(subject, &canvas, &glass, 1);
+            let colours: std::collections::HashSet<u8> = a.colour.iter().copied().filter(|c| *c != 0).collect();
+            // (grisaille is white with a little colour: white, yellow and red at the least)
+            assert!(colours.len() >= if subject == Subject::Grisaille { 3 } else { 4 }, "{subject:?}: {colours:?}");
+            let differs = (2..8).any(|seed| { let b = paint(subject, &canvas, &glass, seed); b.piece != a.piece || b.colour != a.colour });
             assert!(differs, "{subject:?}: every seed draws the same");
         }
     }
