@@ -207,6 +207,13 @@ pattern runs down it with no seam. Under it:
 | **Plinth**, **Plinth height** | A block under each pier, wider than it on every side by a sixth of the arch's thickness, from 2 microbricks tall. It takes the arch's pattern on its sides. |
 | **Column** | **None** for the plain pier, or a column of one of the [pillar](#pillars) orders, as thick as the arch is thin either way. A column needs the arch 6 thick and deep; a cushion column 8, and Ionic, Corinthian and clustered 12. An order the arch is too thin for is greyed in the list; and an arch made thinner than its column needs has its column set to the order it is built as (none, a plain pier, under 6), with a line saying why until the width or the column is changed again. It carries the arch's colour and not its pattern. With an impost, the impost is a block on the column's capital. An open arch and a window (a filled arch with Glass) stand on columns. A filled arch of brick, a wall, stands on its band carried down to the floor, and a hedge on hedge: for either a line says why in the list's place, and a column left on one (a window whose glass is taken off) is set to none with a note. |
 
+A deep arch stands on a colonnade: under each foot a row of columns
+through the depth, one at each corner, flush with the arch's faces, and
+more evenly between as the depth grows, about two and a quarter
+diameters of clear space apart (the classical spacing, as the Pillar's
+row has). Under about two and a half diameters deep there is room for
+only one column, which stands at the middle of the depth.
+
 A window on columns has its head cut level at the springing, sitting on
 the imposts or the capitals, and is glazed down to its sill between the
 columns' inner faces (their widest part), stepped in round the plinths

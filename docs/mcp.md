@@ -682,7 +682,9 @@ the editor sets it, and `get_workspace` tells it back. `impost` 1 is a
 ledge where the arch springs; `plinth` is how tall a block under each
 pier is, 0 for none; `column` is `none` for a plain pier, part of the
 arch's own outline that its pattern and glass run down, or an order of
-`pillar`, which needs the arch 6 thick and deep. An arch whose feet are at
+`pillar`, which needs the arch 6 thick and deep; a deep arch stands on a
+row of them through its depth, one at each corner and more evenly between
+as the depth grows. An arch whose feet are at
 different heights, or on a grid tilted off level, stands on none. One
 built as a round tube stands on its tube carried straight down, with no
 plinth, impost or column: any asked for are set to none and

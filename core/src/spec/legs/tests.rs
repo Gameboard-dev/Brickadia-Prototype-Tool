@@ -382,3 +382,61 @@ fn a_tube_arch_stands_on_straight_tubes_to_the_ground() {
     let note = settle(&mut parts).expect("a tube's plinth said nothing");
     assert!(note.contains("tubes") && parts.legs == Some(legs()), "{note}");
 }
+
+/// The colonnade (the user, 2026-11-21): a deepened arch on columns stands
+/// on a row of them through its depth under each foot, one at each corner
+/// and evenly between, as many as [`COLONNADE_SPACING`] asks of the depth
+/// and the diameter. At mid height each foot's shafts are counted, the
+/// first and the last are flush with the band's faces (within the half
+/// cell a column is moved to the lattice), the gaps between them differ by
+/// a cell at the most, and the row is its own mirror image through the
+/// depth. No cell is held twice. An arch too shallow for two apart keeps
+/// its one column, centred.
+#[test]
+fn a_deepened_arch_stands_on_a_colonnade() {
+    for (thick, depth, count) in [(8.0, 30, 2), (8.0, 60, 3), (8.0, 90, 4), (12.0, 70, 2), (12.0, 90, 3), (8.0, 13, 1), (6.0, 13, 1)] {
+        for column in [Order::Tuscan, Order::Doric] {
+            let case = format!("{column:?} under {thick} by {depth}");
+            let spec = arch(ArchType::Round, thick, depth, Some(Legs { column: Some(column), plinth: 2, impost: true, ..legs() }));
+            let built = build(&spec).unwrap();
+            let held = cells(&built.bricks);
+            assert!(held.values().all(|n| *n == 1), "{case}: a cell held twice");
+            let solid = solid_cells(&built.bricks);
+            // (the band's cells through its depth: the arch's points are on row 0, see `arch`)
+            let w0 = -(depth - 1) / 2;
+            let w1 = w0 + depth;
+            for left in [true, false] {
+                let rows: std::collections::BTreeSet<i32> = solid.iter().filter(|c| c[2] == 15 && (c[0] < 0) == left).map(|c| c[1]).collect();
+                // the shafts: runs of rows through the depth
+                let mut runs: Vec<(i32, i32)> = Vec::new();
+                for &w in &rows {
+                    match runs.last_mut() {
+                        Some(run) if run.1 + 1 == w => run.1 = w,
+                        _ => runs.push((w, w)),
+                    }
+                }
+                assert_eq!(runs.len(), count, "{case}: {runs:?}");
+                assert!(rows.iter().all(|w| (w0..w1).contains(w)), "{case}: a shaft outside the depth {w0}..{w1}: {runs:?}");
+                if count >= 2 {
+                    assert!(runs[0].0 - w0 <= 1 && w1 - 1 - runs[count - 1].1 <= 1, "{case}: the corner columns {runs:?} not at the faces {w0}..{w1}");
+                    let gaps: Vec<i32> = runs.windows(2).map(|r| r[1].0 - r[0].1).collect();
+                    assert!(gaps.iter().max().unwrap() - gaps.iter().min().unwrap() <= 1, "{case}: uneven gaps {gaps:?}");
+                } else {
+                    let middle = (runs[0].0 + runs[0].1 + 1) as f64 / 2.0;
+                    assert!((middle - (w0 + w1) as f64 / 2.0).abs() <= 0.5, "{case}: the one column at {middle}");
+                }
+                // its own mirror image through the depth
+                let flipped: std::collections::BTreeSet<i32> = rows.iter().map(|w| w0 + w1 - 1 - w).collect();
+                assert_eq!(rows, flipped, "{case}: the row is not its own mirror image");
+            }
+            // the report's form has every column: none is measured as all extra
+            let probe = crate::spec::Probe::new(&spec, built.grain).unwrap();
+            let analysis = crate::report::analyse_probe(&probe, &built).unwrap();
+            assert!(analysis.extra < 0.05 * analysis.form_volume, "{case}: {} of {} measured as extra", analysis.extra, analysis.form_volume);
+        }
+    }
+    // a window on a colonnade: the frame between each column and the opening, and no cell held twice
+    let window = Spec { glass: Some(crate::glass::Glass::DEFAULT), fill: true, ..arch(ArchType::Round, 8.0, 40, Some(Legs { column: Some(Order::Tuscan), ..legs() })) };
+    let held = cells(&build(&window).unwrap().bricks);
+    assert!(held.values().all(|n| *n == 1), "the window on a colonnade: a cell held twice");
+}

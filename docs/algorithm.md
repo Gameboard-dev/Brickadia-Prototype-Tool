@@ -6796,6 +6796,28 @@ cell outward along the arch, each foot the same way, since only about an
 axis of one kind both ways is a ring of cells its own image under a
 quarter turn.
 
+**A colonnade.** An arch deeper than its column is wide stands on a row
+of columns through its depth under each foot (the user, 2026-11-21: "the
+pillars run along the depth: one at each corner ... and more between them
+as the depth grows"; `legs::column_axes`). The first and last are at the
+corners, each shaft's face flush with the band's face at that end, so no
+corner of the arch juts out past its column; the rest are evenly between.
+The count is the whole number of gaps nearest the depth less a diameter
+over 3.25 diameters (a shaft and Vitruvius's eustyle of 2.25 diameters of
+clear space, the Pillar form's usual spacing), and one gap, two columns,
+at the least; then fewer while the bases or capitals of two neighbours
+would come within 2 cells of each other. Where even two cannot stand
+apart (a depth under about two and a half diameters), the one column
+stays, centred: two touching would read as one wide column with a seam.
+Each axis is moved to the depth middle's kind of place (see the axis
+above): the corner ones inward, so they stay within the depth, the others
+to the nearest, and the second half of the row is the first's mirror
+image, so the row is its own mirror image through the depth and the gaps
+are within a cell of each other. The plinth and the impost run the whole
+depth under and over the row, a stylobate and an architrave; a window on
+a colonnade has the frame between each shaft and its opening's side, row
+by row of cells, where a shaft stands.
+
 **A column** stands in place of the pier: the band is cut level at the
 springing, the same rectangle squares its end above, and a pillar of the
 chosen order (section 7.16) as thick as the arch is thin either way runs
