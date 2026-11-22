@@ -212,6 +212,10 @@ pub struct Spec {
     pub import: crate::mesh::Import,
     /// Which pillar a `Form::Pillar` is (see [`crate::pillar`]). Other forms take no notice of it.
     pub pillar: crate::pillar::Pillar,
+    /// How a `Form::Sphere` is drawn out past round, and a round
+    /// greenhouse's roof on a glazed `Form::Circle` (see
+    /// [`crate::rotunda`]). Other forms take no notice of it.
+    pub rotunda: crate::rotunda::Rotunda,
     /// An arch's legs to the ground (see [`Legs`]), `None` for none. Other
     /// forms take no notice of them, and an arch that may not stand on them
     /// (see [`legs_refused`]) is built without.
@@ -275,6 +279,7 @@ impl Default for Spec {
             maze: crate::maze::Maze::default(),
             import: crate::mesh::Import { colours: crate::mesh::form::USUAL_COLOURS, ..crate::mesh::Import::default() },
             pillar: crate::pillar::Pillar::default(),
+            rotunda: crate::rotunda::Rotunda::default(),
             legs: None,
             bricks: Default::default(),
             max_ext: crate::bricks::MOST,

@@ -92,13 +92,13 @@ fn rows(fields: &[&brickloft_core::settings::Field], lines: Vec<String>, end: &s
 /// with `BRICKLOFT_WRITE_DOCS=1` to write the rows after a table changes.
 #[test]
 fn the_docs_hold_every_setting_of_every_table() {
-    use brickloft_core::{furniture::Furniture, glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar, tree::Tree};
+    use brickloft_core::{furniture::Furniture, glass::Glass, grass::Grass, maze::Maze, pattern::Mosaic, pillar::Pillar, rotunda::Rotunda, tree::Tree};
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let path = root.join("docs/mcp.md");
     let mcp = std::fs::read_to_string(&path).unwrap();
     let end = if mcp.contains("\r\n") { "\r\n" } else { "\n" };
     let mut written = mcp.clone();
-    for (name, fields, lines) in [("grass", Grass::FIELDS, Grass::mcp_lines()), ("maze", Maze::FIELDS, Maze::mcp_lines()), ("pillar", Pillar::FIELDS, Pillar::mcp_lines()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_lines()), ("glass", Glass::FIELDS, Glass::mcp_lines())] {
+    for (name, fields, lines) in [("grass", Grass::FIELDS, Grass::mcp_lines()), ("maze", Maze::FIELDS, Maze::mcp_lines()), ("pillar", Pillar::FIELDS, Pillar::mcp_lines()), ("mosaic", Mosaic::FIELDS, Mosaic::mcp_lines()), ("glass", Glass::FIELDS, Glass::mcp_lines()), ("rotunda", Rotunda::FIELDS, Rotunda::mcp_lines())] {
         let start = format!("<!-- rows of {name} -->{end}");
         let from = written.find(&start).unwrap_or_else(|| panic!("docs/mcp.md has no `<!-- rows of {name} -->`")) + start.len();
         let to = from + written[from..].find("<!-- end of rows -->").expect("a table's rows in docs/mcp.md have no end marker");
@@ -119,7 +119,7 @@ fn the_docs_hold_every_setting_of_every_table() {
     }
     // (a label's words before any bracket, in any case and across lines: "Base (Roman Doric)" is told of as "a base")
     let features = std::fs::read_to_string(root.join("docs/features.md")).unwrap().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS, Tree::FIELDS, Furniture::FIELDS] {
+    for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS, Rotunda::FIELDS, Tree::FIELDS, Furniture::FIELDS] {
         missing.extend(fields.iter().filter(|f| !f.label.is_empty() && !features.contains(&f.label.split(" (").next().unwrap().to_lowercase())).map(|f| format!("docs/features.md does not tell of {} (`{}`)", f.label, f.name)));
     }
     assert!(missing.is_empty(), "{}", missing.join("

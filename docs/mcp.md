@@ -292,6 +292,7 @@ The settings Claude can give:
 | `glass` | `[width, height, post, rail, corners, frame, floor, kind, subject, piece, lead, colours, border, seed]` glazes a sphere, an arch, a cube, a circle or a spline lying flat with panes of the game's glass in a frame, plain or stained; `none` for none (see below) |
 | `pillar` | `[order, square, fluted, base, composite, pedestal, entablature, shafts, count, spacing]` says which pillar a `pillar` form is; only the order is needed (see below) |
 | `legs` | `[ground, impost, plinth, column]` stands an arch on pillars to the ground; `none` (the usual) for none (see below) |
+| `rotunda` | `[elongate, roof]`: how a sphere stretched past round is drawn out, and a round greenhouse's roof (see below) |
 | `on_grid`, `grid_degrees`, `grid_at` | Which grid the form is on, the grid's angle in degrees about x, y and z, and where the grid stands |
 | `blend` | Joins the form to the forms it stands in: `0` for a sharp crease, up to `6` for a fillet that many microbricks wide, `none` for a form that stands apart (see below) |
 | `carve` | `true` takes a joined form away from the forms it joins and builds none of its own bricks; `false`, the usual, adds it (see below) |
@@ -640,6 +641,24 @@ depth of 2 or more.
 
 A rug wants a rectangle 100 microbricks or more across to show its detail.
 
+`rotunda` is `[elongate, roof]`, or the same as text with commas, of
+which any left out from the end keep their usual values. A sphere reads
+`elongate`: `vault` keeps a sphere stretched longer than round round,
+with whole cells of straight wall or barrel in its middle, so that a dome
+raised taller than it is wide is upright walls under a dome (a rotunda)
+and one stretched longer one way is a vault with domed ends; with glass,
+greenhouses. A filled circle with glass lying flat (`plane` 2) and deeper than 3 (more than 1.5
+times the depth a circle starts at, 2) is a round greenhouse, upright
+glass walls round it its depth tall, under the roof `roof` names. Saved
+only for a sphere or a circle, and only where it is not the usual.
+
+<!-- rows of rotunda -->
+| Value | Meaning |
+|---|---|
+| `elongate` | `stretch` if not given: `stretch` (the usual: stretched longer than round, a sphere is scaled into an ellipsoid) or `vault` (kept round with a straight part in the middle: taller, upright walls under a dome, a rotunda; longer one way, a barrel vault with domed ends), for a sphere. |
+| `roof` | `dome` if not given: a round greenhouse's roof, `dome`, `cone` (each as tall as the radius over the walls) or `flat`: a filled circle with glass lying flat (plane 2) and deeper than 3 is a greenhouse with upright glass walls its depth tall. |
+<!-- end of rows -->
+
 `pillar` says which pillar a `pillar` form is, as `[order, square,
 fluted, base, composite, pedestal, entablature, shafts, count, spacing]` or the same as text with commas, of which only the order is
 needed. Its point is the middle of its foot, `radius` half its lower
@@ -682,7 +701,9 @@ the editor sets it, and `get_workspace` tells it back. `impost` 1 is a
 ledge where the arch springs; `plinth` is how tall a block under each
 pier is, 0 for none; `column` is `none` for a plain pier, part of the
 arch's own outline that its pattern and glass run down, or an order of
-`pillar`, which needs the arch 6 thick and deep. An arch whose feet are at
+`pillar`, which needs the arch 6 thick and deep; a deep arch stands on a
+row of them through its depth, one at each corner and more evenly between
+as the depth grows. An arch whose feet are at
 different heights, or on a grid tilted off level, stands on none. One
 built as a round tube stands on its tube carried straight down, with no
 plinth, impost or column: any asked for are set to none and

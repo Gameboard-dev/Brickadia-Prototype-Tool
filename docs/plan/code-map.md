@@ -24,7 +24,8 @@ are in [extending.md](extending.md).
 | `furniture.rs`, `furniture/` | furniture: the kinds; its settings table (`settings`); what a seed picks and each kind's own settings (`kinds`); a file per family |
 | `maze.rs`, `maze/` | the Maze form; `maze/settings.rs` its settings table, `maze/walls.rs` its walls |
 | `pillar.rs`, `pillar/` | the Pillar form; `pillar/settings.rs` its settings table |
-| `glass.rs`, `glass/` | glazing: `settings.rs` its table; `forms.rs` how each form is glazed (box, greenhouse, windows, dome); `stained.rs` stained glass; `tiling.rs` a dome's windows |
+| `glass.rs`, `glass/` | glazing: `settings.rs` its table; `forms.rs` how each form is glazed (box, greenhouse, windows); `rotunda.rs` a dome, a vault and a round greenhouse (`Dome`); `stained.rs` stained glass; `tiling.rs` a dome's windows |
+| `rotunda.rs`, `rotunda/` | a sphere drawn out past round, Stretch or Vault (`Plan`: its round part and straight lengths, which `sdf`, `fit_round` and the glass share), and the glazed circle deep enough to be a round greenhouse (`round_house`) with its roof; `settings.rs` its table |
 | `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
 | `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |

@@ -468,11 +468,12 @@ pub(super) fn attach(spec: &Spec, stance: &Stance, built: &mut Built, glazed: bo
             add(block(stance, (u0 - out, u1 + out), (top - tall, top), (w0 - out, w1 + out), |u, _, w| pier && (u0..u1).contains(&u) && (w0..w1).contains(&w), max_ext), None, built);
         }
         if let Some((order, d)) = stance.column {
-            let axis = column_axis(stance, foot);
             let lay = Lay { max_ext, reach: spec.reach, threads, most_cells: spec.most_cells };
-            if let Some(column) = Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay) {
-                let filler = opening.as_ref().map(|opening| between(stance, foot, opening, &column.bricks, (ground + stance.plinth, top - tall), max_ext)).unwrap_or_default();
-                add(column.bricks, None, built);
+            // (the row along the depth, each column apart from the next: see `column_axes`)
+            let columns: Vec<CellBrick> = column_axes(stance, foot).into_iter().filter_map(|axis| Model::column(order, false, d, axis, ground + stance.plinth, top - tall, lay)).flat_map(|column| column.bricks).collect();
+            if !columns.is_empty() {
+                let filler = opening.as_ref().map(|opening| between(stance, foot, opening, &columns, (ground + stance.plinth, top - tall), max_ext)).unwrap_or_default();
+                add(columns, None, built);
                 add(filler, None, built);
             }
         }
@@ -534,6 +535,71 @@ fn column_axis(stance: &Stance, foot: &Foot) -> DVec2 {
     if ua == 0 { DVec2::new(u, across) } else { DVec2::new(across, u) }
 }
 
+/// The clear space between two columns of an arch's row along its depth
+/// that the count aims for, in diameters: Vitruvius's eustyle (III.3.6),
+/// the Pillar form's usual spacing ([`crate::pillar::Pillar`]'s
+/// `spacing`), so that a colonnade under an arch is spaced as a row of
+/// pillars is.
+pub const COLONNADE_SPACING: f64 = 2.25;
+
+/// The least clear space, in cells, between the widest parts (base and
+/// capital) of two neighbouring columns of a row. Two cells and not one:
+/// each column's place is moved up to half a cell to put it on the lattice
+/// (see [`column_axes`]), and two may move towards each other.
+const COLONNADE_GAP: f64 = 2.0;
+
+/// Where the columns under `foot` stand along the arch's depth, as the
+/// world's (x, y) of each axis: a row through the depth (the user,
+/// 2026-11-21: "the pillars run along the depth: one at each corner ... and
+/// more between them as the depth grows").
+///
+/// The first and last stand at the corners, each shaft's face flush with
+/// the band's face at that end, so that no corner of the arch juts out
+/// past its column; the rest are evenly between. How many is chosen from
+/// the depth and the column's diameter `d`: as near
+/// [`COLONNADE_SPACING`] diameters of clear space between shafts as a
+/// whole number of columns comes, and two at the least, the corners. Fewer
+/// where the bases and capitals, which stand out past the shaft, would
+/// come nearer than [`COLONNADE_GAP`]; and where even two cannot stand
+/// apart, one, centred on the depth as before, whose corners then stand a
+/// little past it: two that touched would be one wide column with a seam,
+/// and two that overlapped would share cells.
+///
+/// Each axis is of the same kind as the depth's middle, on a lattice line
+/// or half way between (see [`column_axis`]): the corner column moved
+/// inward to it where it is not, so that it stands within the depth, and
+/// the others to the nearest, so that the gaps stay within a cell of each
+/// other. That is done for the first half's columns, and the second half
+/// are their mirror images about the middle, so the row is its own mirror
+/// image through the depth.
+fn column_axes(stance: &Stance, foot: &Foot) -> Vec<DVec2> {
+    let middle_axis = column_axis(stance, foot);
+    let Some((order, d)) = stance.column else { return vec![middle_axis] };
+    // (the depth's world axis, x or y: an arch on legs lies across one of them, see `stance`)
+    let wa = stance.axis;
+    let across = (stance.w0 as f64 + (stance.w0 + stance.depth) as f64) / 2.0;
+    // the widest the column is through the depth: its base or its capital
+    let widest = Model::column_form(order, false, d, middle_axis, stance.ground as i32 + stance.plinth, foot.spring.round() as i32 - stance.impost.0).map_or(d, |m| m.extent().1[wa] - m.extent().0[wa]);
+    let room = stance.depth as f64 - d;
+    let wanted = (room / (d * (1.0 + COLONNADE_SPACING))).round().max(1.0) as usize;
+    let Some(count) = (1..=wanted).rev().find(|&gaps| room / gaps as f64 >= widest + COLONNADE_GAP).map(|gaps| gaps + 1) else { return vec![middle_axis] };
+    let half_way = (across - across.floor() - 0.5).abs() < 0.25;
+    let pitch = room / (count - 1) as f64;
+    let first = stance.w0 as f64 + d / 2.0;
+    // (to the depth middle's kind of place: the corner column inward, so that it stands within the depth, and the others to the nearest, so that the gaps stay even)
+    let inward = |w: f64| if half_way { (w - 0.5).ceil() + 0.5 } else { w.ceil() };
+    let nearest = |w: f64| if half_way { (w - 0.5).round() + 0.5 } else { w.round() };
+    let placed = |k: usize| if k == 0 { inward(first) } else { nearest(first + k as f64 * pitch) };
+    (0..count)
+        .map(|k| {
+            let w = if 2 * k + 1 == count { across } else if 2 * k < count { placed(k) } else { 2.0 * across - placed(count - 1 - k) };
+            let mut axis = middle_axis;
+            axis[wa] = w;
+            axis
+        })
+        .collect()
+}
+
 /// Where across the arch's plane the column under `foot` stands: see
 /// [`column_axis`].
 fn column_u(stance: &Stance, foot: &Foot) -> f64 {
@@ -564,8 +630,8 @@ impl Parts {
 }
 
 /// Where each standing foot's plinth and impost are, as boxes of whole
-/// cells in the world's axes, and its column's axis and height.
-fn places(stance: &Stance) -> Vec<(Option<([i32; 3], [i32; 3])>, Option<([i32; 3], [i32; 3])>, Option<(DVec2, i32, i32)>)> {
+/// cells in the world's axes, and each of its columns' axis and height.
+fn places(stance: &Stance) -> Vec<(Option<([i32; 3], [i32; 3])>, Option<([i32; 3], [i32; 3])>, Vec<(DVec2, i32, i32)>)> {
     let m = stance.margin();
     let (w0, w1) = (stance.w0, stance.w0 + stance.depth);
     let ground = stance.ground as i32;
@@ -583,8 +649,8 @@ fn places(stance: &Stance) -> Vec<(Option<([i32; 3], [i32; 3])>, Option<([i32; 3
             let (tall, out) = stance.impost;
             let top = foot.spring.round() as i32;
             let impost = (tall > 0).then(|| corner([u0 - out, top - tall, w0 - out], [u1 + out, top, w1 + out]));
-            let column = stance.column.map(|_| (column_axis(stance, foot), ground + stance.plinth, top - tall));
-            (plinth, impost, column)
+            let columns = if stance.column.is_some() { column_axes(stance, foot).into_iter().map(|axis| (axis, ground + stance.plinth, top - tall)).collect() } else { Vec::new() };
+            (plinth, impost, columns)
         })
         .collect()
 }
@@ -594,10 +660,10 @@ pub(crate) fn parts(stance: &Stance) -> Parts {
     let mut boxes = Vec::new();
     let mut columns = Vec::new();
     let as_f = |c: [i32; 3]| DVec3::from_array(c.map(|v| v as f64));
-    for (plinth, impost, column) in places(stance) {
+    for (plinth, impost, row) in places(stance) {
         boxes.extend(plinth.into_iter().chain(impost).map(|(lo, hi)| (as_f(lo), as_f(hi))));
-        if let (Some((axis, z0, z1)), Some((order, d))) = (column, stance.column) {
-            columns.extend(Model::column_form(order, false, d, axis, z0, z1));
+        if let Some((order, d)) = stance.column {
+            columns.extend(row.into_iter().filter_map(|(axis, z0, z1)| Model::column_form(order, false, d, axis, z0, z1)));
         }
     }
     Parts { boxes, columns }
