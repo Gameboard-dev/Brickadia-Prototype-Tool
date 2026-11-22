@@ -283,14 +283,14 @@ impl State {
             #[cfg(target_arch = "wasm32")]
             Cancel::Mesh => Err("no mesh is being opened".into()),
             #[cfg(not(target_arch = "wasm32"))]
-            Cancel::Report | Cancel::Copy => {
+            Cancel::Report | Cancel::Copy | Cancel::World => {
                 let at = self.chores.iter().position(|chore| chore.cancel == what).ok_or("nothing of that is being written")?;
                 let chore = self.chores.remove(at);
                 chore.progress.cancel();
                 Ok(format!("Stopped: {}", chore.name.to_lowercase()))
             }
             #[cfg(target_arch = "wasm32")]
-            Cancel::Report | Cancel::Copy => Err("nothing of that is being written".into()),
+            Cancel::Report | Cancel::Copy | Cancel::World => Err("nothing of that is being written".into()),
         }
     }
 

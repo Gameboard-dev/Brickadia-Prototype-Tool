@@ -81,6 +81,7 @@ the one that has run longer has the bar.
 | Opening a mesh file | A large file: a quarter of a second for 10 MB | Not measured: a moving block | Stops; nothing is added, and the file is not copied into the imports folder unless it had got that far |
 | Writing a report | A large form, which the report builds and measures again: about a second for a tree three times its usual size | The build | Stops; no report is written |
 | Copying to the clipboard | A large workspace: 80 milliseconds for 150,000 bricks | Not measured: a moving block | Stops before the clipboard is touched |
+| Saving as a world | A large workspace: half a second for 113,000 bricks | Not measured: a moving block | Stops; nothing is left in the worlds folder, and a world being replaced is kept |
 
 A form that is slow to build is built behind the window, and the view
 goes on drawing its old bricks until the new ones are ready. A change
@@ -407,6 +408,40 @@ elsewhere is pasted as a Bricks form, its bricks to be edited one by one
 
 A short notice at the top of the view confirms a copy or paste and fades.
 A failure shows a message that has to be closed (Enter or Escape will do).
+
+### Saving as a world
+
+**Save as World**, beside **Copy to Clipboard**, saves the same bricks as
+a Brickadia world (a `.brdb` file) in the game's worlds folder,
+`%LOCALAPPDATA%\Brickadia\Saved\Worlds`, where the game lists it with your
+other worlds. Builds with a very large number of bricks close together can
+fail to load into the game as a prefab; a world is opened, not pasted.
+The world holds what a copy would: the form being edited and any marked
+`+`, forms on a grid at an angle on a grid of their own, and the forms'
+settings in its description, as a prefab carries them. It is not in the
+browser page, which writes no files.
+
+The name is typed in **World name** under the buttons. Left empty, it is
+the name in the Saved forms box, or else Brickloft and the form's kind.
+The line under it shows the file the name makes: characters Windows does
+not allow in a file name (`< > : " / \ | ? *`) are left out, spaces and
+dots at the ends are dropped, a name is cut at 100 characters, and a
+Windows device name such as `CON` gets a `_` before it.
+
+A world of that name already there is never written over unasked. The
+editor asks **Replace** or **Choose another name**; Escape chooses another
+name, and Enter does nothing here. A world is written beside its place
+under another name (`<name>.brdb.part`) and moved into place only when it
+is whole, so a save that fails or is cancelled leaves the worlds folder as
+it was.
+
+A short notice says where the world was saved. If the game's worlds folder
+is not there (Brickadia not installed, or on macOS or Linux, where the
+editor does not know where the game keeps them), a note under the name
+says so and where worlds go instead: `Documents/brickloft/worlds` in your
+home folder. Move a world from there into the game's worlds folder to open
+it. The environment variable `BRICKLOFT_WORLDS` names another folder to
+save worlds in (see [development.md](development.md)).
 
 ### Saved forms
 

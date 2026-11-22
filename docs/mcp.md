@@ -141,6 +141,7 @@ options and what a hidden editor cannot do.
 | `pointer` | In a hidden editor only: presses, moves and lets go of the mouse at pixels of the window, one step a frame, through the same handling as the player's mouse, to test it. Pixels count from the window's top left, as in a full-width screenshot. |
 | `get_jobs` | Lists the long work under way: each job's name, stage, how far it has got, how long it has run, and the word `cancel_job` takes to stop it (see [Long work](#long-work)). |
 | `cancel_job` | Stops a job that `get_jobs` lists, leaving the workspace as it was before the job began. |
+| `save_world` | Saves what Copy to Clipboard would copy (the form being edited and any picked with it) as a Brickadia world, `<name>.brdb`, in the game's worlds folder, as **Save as World** does (see [Saving a world](#saving-a-world)). A world of that name already there is refused, naming it, unless `replace` is true. Returns the file's path, its bricks and its size. |
 | `quit` | Closes a hidden editor once the answer has been sent (see [For automated testing](#for-automated-testing)). An editor with a window refuses. |
 
 The brick tools refuse a change whole, saying why, if it would overlap a
@@ -227,8 +228,25 @@ last join come, 11 to 13 seconds after the Randomize on a desktop with
 
 `cancel_job` also stops the other work a player may start: `plants`
 takes back a Randomize while its plants are being built, `search` stops a
-search for the best fit, and `mesh`, `report` and `copy` stop a mesh file
-being opened, a report being written or a copy to the clipboard.
+search for the best fit, and `mesh`, `report`, `copy` and `world` stop a
+mesh file being opened, a report being written, a copy to the clipboard or
+a world being saved from the panel.
+
+### Saving a world
+
+`save_world` takes `name`, which it needs, and `replace`, false unless
+given. It writes the bricks a copy would copy as a Brickadia world in the
+game's worlds folder (`%LOCALAPPDATA%\Brickadia\Saved\Worlds`), where the
+game lists it, for builds too large for the game to paste as a prefab.
+The name is cleaned as the panel cleans it (characters Windows does not
+allow in a file name are left out; see
+[features.md](features.md#saving-as-a-world)), so it cannot name another
+folder. A world of that name already there is refused, saying so, and is
+replaced only with `replace: true`: ask the player before replacing one,
+since it may be one of their own worlds. If the game's folder is not
+there, the world is saved in `Documents/brickloft/worlds` and
+`outside_the_games_folder` says why. The call waits for any plants still
+being built; the save itself takes about half a second for 113,000 bricks.
 
 ### Forms and their settings
 
@@ -969,8 +987,12 @@ tools below allow.
 
 **The tools are narrow.** They read and change the forms in the workspace,
 move the camera, and take a picture of the editor's own window. No tool
-writes a file, runs a command, reaches the network, or touches the game.
-Saved forms, reports and the clipboard are out of reach.
+runs a command, reaches the network, or starts the game. Two write a
+file, each in one folder only: `start_gif` a recording in the pictures
+folder, and `save_world` a world in the game's worlds folder. A world's
+name is cleaned of anything but a file name (no slash, no `..`, no drive
+letter), and a world already there is replaced only when `replace` is
+true. Saved forms, reports and the clipboard are out of reach.
 
 **One folder of files can be read, and only by name.** `list_meshes`
 gives the names and sizes of the mesh files in the editor's imports
