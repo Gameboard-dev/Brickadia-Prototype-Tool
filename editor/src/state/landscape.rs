@@ -835,6 +835,14 @@ impl State {
         self.climate_note.as_ref().filter(|(said, _)| *said == self.spec.grass.climate && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
+    /// Sets **Most plant bricks**, the most bricks a landscape's plants may
+    /// be (`State::most_plant_bricks`): any whole number over 0, however
+    /// large, for the next Randomize or planting; the plants already set
+    /// stay as they are.
+    pub fn set_most_plant_bricks(&mut self, most: f64) {
+        self.most_plant_bricks = (most.floor().max(1.0), super::SET_IN_PANEL.into());
+    }
+
     /// Why Randomize planted fewer than it found room for, while the lawn is
     /// still the landscape it was said of (see [`held_note`]).
     pub fn planting_note(&self) -> Option<&str> {
@@ -987,7 +995,7 @@ pub fn held_note(planting: &brickloft_core::grass::land::Planting, why: &str) ->
     let millions = |n: f64| if n >= 1e6 { format!("{:.1} million", n / 1e6) } else { brickloft_core::spec::grouped(n.round() as i64) };
     let kept: Vec<String> = planting.kept.iter().zip(brickloft_core::grass::land::GROUPS).filter(|(n, _)| **n > 0).map(|(n, group)| format!("{n} {group}")).collect();
     let cap = match held {
-        brickloft_core::grass::land::Held::Ceiling => format!("the most bricks this computer gives a landscape's plants, {} ({why})", millions(planting.ceiling)),
+        brickloft_core::grass::land::Held::Ceiling => format!("the setting Most plant bricks, {} ({why})", millions(planting.ceiling)),
         brickloft_core::grass::land::Held::Share => format!("this lawn's share of bricks, {} ({} for every {} cells of lawn, so that a large lawn is planted as thickly as the usual one)", millions(planting.share), millions(brickloft_core::grass::land::MOST_BRICKS), millions(brickloft_core::grass::land::BASE_CELLS)),
     };
     Some(format!("{left} of the {} plants found room for were left out, about {} bricks, by {cap}. Every group was thinned alike; planted: {}, about {} bricks.", planting.found.iter().sum::<usize>(), millions(bricks), kept.join(", "), millions(planting.bricks)))

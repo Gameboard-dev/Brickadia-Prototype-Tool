@@ -185,6 +185,28 @@ fn a_landscape_held_to_the_ceiling_says_what_it_left_out() {
     }
 }
 
+/// **Most plant bricks** (the user, 2026-11-22: "Can you let the user set
+/// any arbitrary value for the maximum number of plant bricks (the cap)
+/// even to a ridiculous value"): set small, Randomize leaves plants out
+/// and says the setting did; set to a hundred million, it is taken as it
+/// is, `get_workspace` gives it, and nothing is left out.
+#[test]
+fn most_plant_bricks_takes_any_number_and_holds_the_plants_to_it() {
+    let corners = json!([[-89.5, -59.5, 0.5], [90.5, -59.5, 0.5], [90.5, 60.5, 0.5], [-89.5, 60.5, 0.5]]);
+    for (most, held) in [(20_000.0, true), (100_000_000.0, false)] {
+        let mut state = State::new();
+        state.set_most_plant_bricks(most);
+        apply(&mut state, "add_form", &json!({ "settings": { "form": "landscape", "points": corners, "closed": true, "protrude": true, "radius": 4 } }), || 0.0).unwrap();
+        let said: Value = serde_json::from_str(&apply(&mut state, "randomize_lawn", &json!({ "index": 0, "seed": 3, "foliage": 100 }), || 0.0).unwrap()).unwrap();
+        assert_eq!(said["most_plant_bricks"].as_f64(), Some(most));
+        let note = &said["forms"][0]["plants_held_because"];
+        assert_eq!(note.is_string(), held, "{note}");
+        if let Some(why) = note.as_str() {
+            assert!(why.contains("Most plant bricks") && why.contains("20,000") && why.contains(crate::state::SET_IN_PANEL), "{why}");
+        }
+    }
+}
+
 /// `get_workspace` with a thousand forms, about what Randomize sets on a
 /// lawn 1000 by 800 (`docs/performance.md`, "Randomize on a large lawn"),
 /// answers in well under a second, and asking every frame whether the

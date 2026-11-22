@@ -1586,11 +1586,16 @@ brush:
   bricks than that, every group is thinned alike, keeping the
   proportions the sliders give them, and evenly over the whole lawn;
   none whose slider is above zero is left out. Whatever the lawn, the plants are held to the most bricks
-  this computer gives them: a quarter of its memory at about 400 bytes a
-  brick, half the graphics card's at about 64, and never more than 4
-  million (`--most-plant-bricks` raises that; a browser page keeps 1
-  million). A note under **Randomize** says when a bound left plants
-  out, how many and about how many bricks, and which bound. Press again for another landscape: the last one's
+  set by **Most plant bricks**, under **Most cells in one form**: it
+  starts at what this computer gives them, a quarter of its memory at
+  about 400 bytes a brick, half the graphics card's at about 64, and
+  never more than 4 million (a browser page keeps 1 million), and takes
+  any number you type, kept on this computer for the next run. Over what
+  the computer gives, a line under it says planting may run out of
+  memory, and nothing stops it. It is read at the next Randomize;
+  `--most-plant-bricks` at launch sets it for that run. A note under
+  **Randomize** says when a bound left plants out, how many and about
+  how many bricks, and which bound. Press again for another landscape: the last one's
   plants are replaced, except any you have changed. One Ctrl + Z takes
   it all back. The plants appear as they are built, many at once behind
   the window. **Clear plants** beside it takes away every plant Randomize

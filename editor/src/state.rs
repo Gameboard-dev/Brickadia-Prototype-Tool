@@ -55,6 +55,15 @@ pub const LONGEST_SPAN: f64 = 24.0;
 /// 1000 itself until the user asked for taller trees (2026-11-18).
 pub const USUAL_MAX_SIZE: f64 = 1000.0;
 
+/// Why the most bricks a landscape's plants may be is what it is, where
+/// the panel's **Most plant bricks** set it (`State::most_plant_bricks`),
+/// for the note that says it held plants back.
+pub const SET_IN_PANEL: &str = "set in the panel";
+
+/// The name **Most plant bricks** is kept under in the editor's settings
+/// on this computer (`settings`), once it is set in the panel.
+pub const PLANT_BRICKS_KEPT_AS: &str = "most_plant_bricks";
+
 /// Which coordinate stays fixed while a handle is dragged. `Free` moves it
 /// in the plane facing the camera.
 #[derive(Clone, Copy, PartialEq)]
@@ -689,6 +698,13 @@ pub struct State {
     /// set at start (`memory::most_plant_bricks`), or the core's fixed
     /// ceiling in a browser page and in tests.
     pub most_plant_bricks: (f64, String),
+    /// What this computer's memory and card allow the plants
+    /// (`memory::at_start`): where **Most plant bricks** starts, and over
+    /// which the panel says it may run out of memory.
+    pub plant_bricks_own: f64,
+    /// Whether `--most-plant-bricks` set the ceiling at launch, in place of
+    /// the setting kept from an earlier run (said beside the setting).
+    pub plant_bricks_by_launch: bool,
     /// Why Randomize planted fewer than its landscape found room for, with
     /// the landscape it was said of (see `randomize_lawn`). Shown under the
     /// Randomize button while the lawn is still that landscape.
@@ -1230,6 +1246,8 @@ impl State {
             climate_note: None,
             planting_note: None,
             most_plant_bricks: (brickloft_core::grass::land::MOST_PLANTED_BRICKS, "the fixed ceiling a browser page has".into()),
+            plant_bricks_own: brickloft_core::grass::land::MOST_PLANTED_BRICKS,
+            plant_bricks_by_launch: false,
             river_note: None,
             shore_note: None,
             water_depth_note: None,
