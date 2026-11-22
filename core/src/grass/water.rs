@@ -704,12 +704,13 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// `floor` is the lawn's level as a cell's floor; `still`, the top of the
 /// lawn's own water; `drained`, the cells whose water drains to the edge;
 /// `foot`, the landscape's foot as a cell's floor (`None` for an island);
+/// `sheer`, whether the edge is a wall or an island's, with nothing beyond;
 /// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
 /// `deep`, the deeper of River depth and Pond depth, which the beds are dug
 /// to after this (see [`deepened`]); `fall`, how far a fall off a floating
 /// island drops past its lowest rock ([`Grass::fall`]).
 /// Returns what it changed (see [`Made::spilled`]).
-pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32, deep: i32, fall: i32) -> Vec<Spilled> {
+pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, sheer: bool, shore: i32, deep: i32, fall: i32) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
@@ -829,6 +830,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     // basin as its lip is looked for, where looking in the basin's list of
     // cells was a search as long as the basin for each)
     let mut basin_of = vec![u32::MAX; cells];
+    // (which basin's sill each cell is on, by number, as `basin_of`: see the lip below)
+    let mut sill_of = vec![u32::MAX; cells];
     for start in 0..cells {
         if !under(start) || basin_of[start] != u32::MAX {
             continue;
@@ -854,9 +857,52 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // beside ground that drains on out without climbing back to it.
         let in_basin = |c: usize| basin_of[c] == start as u32;
         let outward = |c: usize| around4(c).any(|m| m.is_none_or(|m| !covered(made, m) || fill[m] < spill_at - 1e-6));
-        let lip = basin.iter().flat_map(|c| around4(*c).flatten()).find(|c| !in_basin(*c) && covered(made, *c) && (made.high[*c] - spill_at).abs() < 1e-6 && outward(*c));
+        // (Or, where the ground at the spill height is a level sill some cells
+        // across, as a river's is at the edge (see `crate::grass::land`), the
+        // first cell on the way out of the ground at that height reached from
+        // beside the basin, by steps side by side. Looked for beside the
+        // basin only, the cell there was not on the way out, the sill's other
+        // cells being at its height too, and there was no lip: the river's
+        // water stood in its bed and went nowhere, short of the edge by the
+        // sill's width, on five seeds in eight; the user, 2026-11-22, "the
+        // river just seems to stop at the edge and doesn't run off as a
+        // waterfall". The cells beside the basin come first, so a lip beside
+        // it is the one it was.)
+        // (at the spill height within a twentieth of a cell, the same soil top: the touches that level a sill ease into one another, and left its cells a hundred-thousandth of a cell apart, which stopped the search at the first)
+        // (and of the water that drains, under the lawn's own level, straight to the edge and in no basin: so the search keeps to the sill, and not to dry ground that happens to be at its height)
+        // (On a sheer edge, a wall's or an island's, on through that ground a cell and a half under the spill height as well, to the outline, where nothing is beyond and the water falls off at once. A pool by the edge spilled over its own rim a little over the river's sill below it, and the way down from there ran along the edge, to stand in a pool and fall nowhere; seed 2. Not on a sloped edge, whose bank is ground under the spill height to its foot, down which the fall runs from the lip, below.)
+        let at_spill = |made: &Ground, c: usize| !in_basin(c) && drained[c] && !under(c) && covered(made, c) && made.high[c] < spill_at + 0.05 && made.high[c] > spill_at - if sheer { 1.5 } else { 0.05 };
+        let at_outline = |made: &Ground, c: usize| sheer && around4(c).flatten().any(|m| !covered(made, m));
+        let mut sill: Vec<usize> = Vec::new();
+        for m in basin.iter().flat_map(|c| around4(*c).flatten()) {
+            if sill_of[m] != start as u32 && at_spill(made, m) {
+                sill_of[m] = start as u32;
+                sill.push(m);
+            }
+        }
+        let (mut lip, mut at_edge) = (None, None);
+        let mut k = 0;
+        while k < sill.len() {
+            let c = sill[k];
+            if lip.is_none() && (made.high[c] - spill_at).abs() < 0.05 && outward(c) {
+                lip = Some(c);
+            }
+            if at_edge.is_none() && at_outline(made, c) {
+                at_edge = Some(c);
+            }
+            // (the whole sill, to lay the water over it below)
+            for m in around4(c).flatten() {
+                if sill_of[m] != start as u32 && at_spill(made, m) {
+                    sill_of[m] = start as u32;
+                    sill.push(m);
+                }
+            }
+            k += 1;
+        }
         // the water's top: the lip's soil top (or, with no lip, where soil at the spill height would be)
         let surface = lip.map_or(floor + (spill_at + SOIL_OVER).round() as i32, |lip| made.top[lip]);
+        // (and the water goes over at the outline, where the search came to it with the water's top over the soil)
+        let lip = at_edge.filter(|c| made.top[*c] <= surface).or(lip);
         // (the same as a height of the ground, as a pond's level is: see `Ground::after`)
         let level = (surface - floor) as f64;
         // the water: from the basin, every cell inside the rim whose soil is under its top
@@ -908,7 +954,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // ground inside the rim that is level with the water's top (by steps
         // side by side, https://en.wikipedia.org/wiki/Breadth-first_search),
         // three cells wide, cut a cell down with the pond's water in it.
-        let level_with = |made: &Ground, c: usize| covered(made, c) && made.flags[c] & WET == 0 && inside(c) && made.top[c] <= surface;
+        // (or on the sill, whose cells at the far side are a little under the spill height, outside the rim as the flood found it)
+        let level_with = |made: &Ground, c: usize| covered(made, c) && made.flags[c] & WET == 0 && (inside(c) || sill_of[c] == start as u32) && made.top[c] <= surface;
         let mut back = vec![usize::MAX; cells];
         let mut queue: std::collections::VecDeque<usize> = wet.iter().copied().collect();
         wet.iter().for_each(|c| back[*c] = *c);
@@ -945,11 +992,35 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 rim_of[m] = spill_at;
             }
         }
+        // (and over the rest of the sill, the same, so that a river's water runs over the whole of its sill to the edge as wide as it is, and not in a channel three cells wide across dry ground)
+        let mut over_sill = vec![lip];
+        {
+            for &m in &sill {
+                if made.flags[m] & WET != 0 || !level_with(made, m) {
+                    continue;
+                }
+                note(made, m, &mut changed, &mut noted);
+                made.top[m] = made.top[m].min(surface - 1);
+                made.flags[m] = (made.flags[m] | WET | POOL | STREAM) & !(DRAIN | REED);
+                (made.level[m], made.over[m]) = (surface, surface);
+                made.skin[m] = SAND;
+                rim_of[m] = spill_at;
+                over_sill.push(m);
+            }
+        }
         // the fall, down the steepest way from the lip and away from the basin (where the flood says the ground drains on out), a sheet a cell thick each cell of which reaches up to the one before
+        // (and off the outline where it comes to it on the way and there is a drop beyond, on a floating island or a walled landscape: the way down over the cells at the outline that a river's round touches left under its sill took it along the edge, to stand in a pool there, and nothing fell off; and not where the ground is the foot of a sloped edge, with nothing to fall to)
+        let bottom = match foot {
+            // (down the wall to the foot, a cell of white water on it)
+            Some(foot) => foot + 1,
+            // (into the air past the island's lowest rock, ending in spray)
+            None => lowest.min(surface) - fall,
+        };
+        let off = |made: &Ground, c: usize| bottom < made.top[c] && around4(c).flatten().any(|m| !covered(made, m));
         let mut at = lip;
         let mut from = surface;
         let mut path = Vec::new();
-        loop {
+        while !off(made, at) {
             let next = around4(at).flatten().filter(|m| covered(made, *m) && fill[*m] < spill_at - 1e-6 && made.high[*m] < made.high[at]).min_by(|a, b| made.high[*a].total_cmp(&made.high[*b]));
             let Some(next) = next else { break };
             path.push(next);
@@ -981,7 +1052,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         let end = path.last().copied().unwrap_or(lip);
         let (ei, ej) = ((end % n[0]) as i64, (end / n[0]) as i64);
         let landed = made.top[end];
-        if !path.is_empty() {
+        let fell = off(made, end);
+        if !path.is_empty() && !fell {
             for dj in -2i64..=2 {
                 for di in -2i64..=2 {
                     let (i, j) = (ei + di, ej + dj);
@@ -999,25 +1071,23 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 }
             }
         }
-        // Off the edge at once: the lip at the outline of a lawn whose edge is
-        // a wall or an island's, the fall in the cell beyond it.
-        if path.is_empty() {
-            let Some(out) = around4(lip).flatten().find(|m| !covered(made, *m)) else { continue };
-            let bottom = match foot {
-                // (down the wall to the foot, a cell of white water on it)
-                Some(foot) => foot + 1,
-                // (into the air past the island's lowest rock, ending in spray)
-                None => lowest.min(surface) - fall,
-            };
-            if bottom >= surface {
-                continue;
+        // Off the edge: the lip, or the way down from it, at the outline of
+        // a lawn whose edge is a wall or an island's, the fall in the cell
+        // beyond it.
+        // (From every cell of the water over the sill at the outline, so that the fall is as wide as the river where it goes over: from the lip alone it was a cell wide, a thread off a river eight cells across.)
+        if fell {
+            let sources: Vec<usize> = if path.is_empty() { over_sill } else { vec![end] };
+            for (out, source) in sources.iter().flat_map(|c| around4(*c).flatten().map(move |m| (m, *c))).collect::<Vec<_>>() {
+                if covered(made, out) || bottom >= made.level[source] {
+                    continue;
+                }
+                note(made, out, &mut changed, &mut noted);
+                made.flags[out] = (made.flags[out] | COVERED | WET | POOL | ROCKY | FOAMS | STREAM) & !(DRAIN | REED);
+                made.top[out] = bottom;
+                (made.level[out], made.over[out]) = (bottom + 1, made.level[source]);
+                // (what the cell stands on, the cells under the water: white water at the foot, spray in the air)
+                made.skin[out] = FOAM;
             }
-            note(made, out, &mut changed, &mut noted);
-            made.flags[out] = (made.flags[out] | COVERED | WET | POOL | ROCKY | FOAMS | STREAM) & !(DRAIN | REED);
-            made.top[out] = bottom;
-            (made.level[out], made.over[out]) = (bottom + 1, surface);
-            // (what the cell stands on, the cells under the water: white water at the foot, spray in the air)
-            made.skin[out] = FOAM;
         }
     }
     // The ground round the hollows that was by the lawn's own level (a

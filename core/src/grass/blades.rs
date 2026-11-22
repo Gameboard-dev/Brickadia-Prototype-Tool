@@ -360,7 +360,8 @@ impl Rule<'_> {
                 let wet = g.flags[c] & WET != 0;
                 if plate.is_none() {
                     // (on a slope, soil down to the ground beside it as well, so that the skin has no tear in it)
-                    let lowest = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter_map(|(dx, dy)| g.index(x + dx, y + dy)).map(|n| g.top[n]).fold(top, i32::min);
+                    // (but not to a fall off a floating island beside it, which is in the air: the cells along the edge where a river goes over stood on columns of rock down to its spray, past the island's lowest rock)
+                    let lowest = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter_map(|(dx, dy)| g.index(x + dx, y + dy)).filter(|n| g.hang.get(*n).is_none_or(|hang| *hang != i32::MAX)).map(|n| g.top[n]).fold(top, i32::min);
                     // At the outline, soil down to the edge's foot, the
                     // lawn's lowest brick: a wall where the edge keeps its
                     // height, and where it slopes the foot of the bank, which

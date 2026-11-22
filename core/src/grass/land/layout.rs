@@ -220,7 +220,8 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
     }
     while along > low - 2.0 * reach - past && river.len() < 120 {
         let p = along_of(along);
-        sill = sill || !patch.holds(p, 0.5 * reach);
+        // (a sill from where the bed's touch would reach the outline: a level touch brings the ground all the way down to four fifths of its reach and part of the way to the whole of it, and a bed touch whose half reach the lawn held took the bed through the outline below the sill, where the river drained at its bed's own height, and so stood nowhere and nothing fell, as on seed 8 where the river winds along the edge)
+        sill = sill || !patch.holds(p, reach + 1.0);
         let amount = if sill { -(water + 2.5) } else { -(water + 3.5) };
         river_touches.push(Touch { at: p, range: if sill { reach + 2.0 } else { reach }, amount, sharp: true, flatten: true });
         river.push(p);
@@ -228,6 +229,10 @@ fn laid_out(patch: &Patch, water: f64, bank: f64, sizes: Sizes, seed: u64, tries
             break;
         }
         along -= apart;
+    }
+    // (With no bed between the head and the edge, where the pool is by it, the head a sill too: its sill at the lawn's water held the pool in, and the river was a sill alone, level with its lip, and so dry, and nothing fell; seed 2. The pool's water then stands a cell under the lawn's, at the sill, runs over it and falls.)
+    if river_touches.len() > 1 && river_touches[1..].iter().all(|touch| touch.amount == -(water + 2.5)) {
+        river_touches[0].amount = -(water + 2.5);
     }
     let mut ponds = 2;
     // What is there already, as round places to keep clear of: the table, the pool, and the way between them.

@@ -927,7 +927,8 @@ impl Rule<'_> {
         let (mut lowest, mut outline) = (own - PLATE, false);
         let ring = (0..STUD).flat_map(|i| [[at[0] + i, at[1] - 1], [at[0] + i, at[1] + STUD], [at[0] - 1, at[1] + i], [at[0] + STUD, at[1] + i]]);
         for [x, y] in ring {
-            match g.index(x, y).filter(|n| g.flags[*n] & COVERED != 0) {
+            // (a fall off a floating island beside it is in the air, and no column: the blocks along the edge where a river goes over hung down to its spray)
+            match g.index(x, y).filter(|n| g.flags[*n] & COVERED != 0 && g.hang.get(*n).is_none_or(|hang| *hang != i32::MAX)) {
                 Some(n) => lowest = lowest.min(if p.kind[n] != MARGIN { p.base[n] } else { g.top[n] }),
                 None => outline = true,
             }

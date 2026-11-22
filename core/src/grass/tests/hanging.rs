@@ -80,25 +80,32 @@ fn points_say_how_many_hang_and_separation_pulls_them_apart() {
 
 /// The user, 2026-11-22: "For floating islands, the river just seems to
 /// stop at the edge and doesn't run off as a waterfall". A floating
-/// island from Randomize, four seeds, its water liquid and frozen (the
-/// Winter climate freezes it): its river reaches the edge and falls off
-/// it outside the outline, down past the island's lowest rock by Fall
-/// length.
+/// island from Randomize, eight seeds, its water liquid and frozen (the
+/// Winter climate freezes it), its ground smooth and as rough as a new
+/// lawn's: its river reaches the edge and falls off it outside the
+/// outline, down past the island's lowest rock by Fall length. And the
+/// same of a walled landscape, whose fall goes down its wall to its foot.
 #[test]
 fn a_floating_islands_river_falls_off_its_edge_past_its_rock() {
-    for seed in 1..=4u64 {
-        for frozen in [false, true] {
-            let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.island, g.frozen) = (true, frozen)));
+    for seed in 1..=8u64 {
+        for (island, frozen, rough) in [(true, false, 0), (true, true, 0), (true, false, crate::grass::USUAL_ROUGH), (false, false, 0), (false, false, crate::grass::USUAL_ROUGH)] {
+            let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.island, g.edge, g.frozen, g.rough) = (island, island, frozen, rough)));
             let spec = Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
             let g = crate::spec::lawn_ground(&spec).unwrap();
             let (lo, hi) = g.cells();
             let falls: Vec<(i32, i32, Place)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter_map(|(x, y)| g.at(x, y).map(|p| (x, y, p))).filter(|(x, y, p)| p.falls_from.is_some() && far_and_raw(&spec, *x, *y).0 < 1.0).collect();
-            let what = format!("seed {seed}{}", if frozen { ", frozen" } else { "" });
-            assert!(!falls.is_empty(), "{what}: no fall off the island's edge");
+            let what = format!("seed {seed}{}{}{}", if island { "" } else { ", walled" }, if frozen { ", frozen" } else { "" }, if rough > 0 { ", rough" } else { "" });
+            assert!(!falls.is_empty(), "{what}: no fall off the edge");
             let lowest = falls.iter().filter_map(|(.., p)| p.water).min().unwrap();
             let built = build(&spec).unwrap();
-            let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
-            assert!(lowest <= rock - spec.grass.fall + 1, "{what}: the fall drops to {lowest}, the island's rock to {rock}");
+            if island {
+                let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
+                assert!(lowest <= rock - spec.grass.fall + 1, "{what}: the fall drops to {lowest}, the island's rock to {rock}");
+            } else {
+                // (down the wall to the foot, on which it lands in a cell of white water: the lowest the landscape's bricks go is the plate under the foot)
+                let foot = built.bricks.iter().map(|b| b.min[2]).min().unwrap();
+                assert!(lowest <= foot + 3, "{what}: the fall drops to {lowest}, the foot is at {foot}");
+            }
         }
     }
 }
