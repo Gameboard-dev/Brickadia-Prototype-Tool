@@ -34,6 +34,7 @@ pub mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod places;
 pub mod render;
+pub mod eyedropper;
 pub mod ruler;
 pub mod turn_cube;
 pub mod send;
@@ -373,6 +374,10 @@ pub fn run_form(launch: launch::Launch) {
         let mut asked = panel::Asked::default();
         gui.update(&mut frame.events, frame.accumulated_time, frame.viewport, frame.device_pixel_ratio, |ui| {
             asked = panel::show(ui, &mut state);
+            // (a cross for the pointer while the eyedropper waits for a click on a brick)
+            if eyedropper::waiting(ui.ctx()) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
             // (the cube R held chooses a face of, over the view: see `turn_cube`)
             if let Some((_, Some(face))) = r_held {
                 turn_cube::draw(ui, &camera, frame.device_pixel_ratio, state.panel_right, &state, face);
@@ -408,10 +413,30 @@ pub fn run_form(launch: launch::Launch) {
                     controls.face(&mut camera, towards);
                     *handled = true;
                 }
+                // The eyedropper waiting (see `eyedropper`): a click on a brick gives
+                // the colour that asked the brick's colour, and does nothing else
+                Event::MousePress { button: MouseButton::Left, position, handled, .. } if !*handled && eyedropper::waiting(gui.context()) => {
+                    let dir = camera.view_direction_at_pixel(*position);
+                    let colour = match renderer.pick(&camera, *position, render::Among::Bricks { ghosts: false }) {
+                        Some(render::Hit::Brick { form, at }) => state.colour_at(form, d(at), d(dir)),
+                        _ => None,
+                    };
+                    match colour {
+                        Some(colour) => {
+                            eyedropper::give(gui.context(), colour);
+                        }
+                        None => state.toast = Some(("No colour there: click a brick to take its colour, or press Escape.".into(), None)),
+                    }
+                    *handled = true;
+                }
                 Event::MousePress { button: MouseButton::Left, position, modifiers, handled, .. } if !*handled => {
                     if let Some(render::Hit::Handle(n)) = renderer.pick(&camera, *position, render::Among::Handles) {
                         dragging = shown_handles.get(n).map(|h| h.0);
                         *handled = dragging.is_some();
+                        // (with Shift, a size dot scales the whole form: see `state::scale`)
+                        if let (Some(handle), true) = (dragging, modifiers.shift) {
+                            state.hold_uniform(handle);
+                        }
                     }
                     // then the arrows, which move the form along one axis
                     if dragging.is_none() && state.show_arrows && state.gizmo().is_some() {
@@ -493,13 +518,15 @@ pub fn run_form(launch: launch::Launch) {
                     // (a touch of the lawn's brush just made is let go of: taken hold of again, it is dragged by its dot)
                     state.held_touch = None;
                     state.touch_anchor = None;
+                    // (and a whole form scaled with Shift is left as scaled: a search for the best fit of its one dot would change one of its sizes alone)
+                    let scaled = state.uniform.take().is_some();
                     // a form only moved is the same form: there is no better fit to look for
                     let let_go = dragging.take();
                     // (a spline stretched long is given dots along its long spans: see `State::fill_spline`)
                     if matches!(let_go, Some(Handle::Point(_))) {
                         state.fill_spline();
                     }
-                    if let (Some(handle), true) = (let_go.filter(|h| !matches!(h, Handle::Move | Handle::Slide(_) | Handle::Spin(_))), state.auto_best) {
+                    if let (Some(handle), true) = (let_go.filter(|h| !scaled && !matches!(h, Handle::Move | Handle::Slide(_) | Handle::Spin(_))), state.auto_best) {
                         state.snap_best(Some(handle));
                     }
                 }
@@ -590,6 +617,11 @@ pub fn run_form(launch: launch::Launch) {
                     }
                     Key::Escape if r_held.is_some() => {
                         r_held = None;
+                        true
+                    }
+                    // (and lets go of the eyedropper, changing no colour)
+                    Key::Escape if eyedropper::waiting(gui.context()) => {
+                        eyedropper::cancel(gui.context());
                         true
                     }
                     Key::A if held => {

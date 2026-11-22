@@ -343,6 +343,23 @@ impl State {
         met(standing, p, way).map(|n| boxes[n])
     }
 
+    /// The colour of the brick of form `form` (0 the form being edited)
+    /// that a ray along `dir` has just met at `at`, as it is coloured: for
+    /// the eyedropper (see `eyedropper`). Of the form's own bricks, as its
+    /// paint colours them, and not of a join's, which take those colours.
+    /// `None` for no brick there, or one left to the player's colour.
+    pub fn colour_at(&self, form: usize, at: DVec3, dir: DVec3) -> Option<crate::paint::Rgba> {
+        let full = self.full_spec();
+        let (spec, built, paint, bounds, place) = if form == 0 { (&full, &*self.built, &self.paint, self.bounds, self.place) } else { self.others.get(form - 1).map(|o| (&o.spec, &*o.built, &o.paint, o.bounds, o.place))? };
+        let (p, way) = (into_grid(spec, at) * 2.0, turned_way(spec.grid, dir, true));
+        if spec.form == Form::Bricks {
+            let n = met(spec.bricks.iter().map(|b| placed(b, place)).enumerate(), p, way)?;
+            return Some(spec.bricks[n].colour);
+        }
+        let n = met(built.bricks.iter().map(|b| units(b.min, b.ext, place)).enumerate(), p, way)?;
+        super::painting::colour_of((built, paint, bounds, place, spec), Some(n), &built.bricks[n])
+    }
+
     /// A click on the form being edited, a Bricks form, at `at` along a ray
     /// in direction `dir`: picks the brick there, alone or with Shift added
     /// to the bricks picked (or let go if it was). Returns whether a brick

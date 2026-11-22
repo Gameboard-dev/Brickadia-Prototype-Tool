@@ -68,6 +68,7 @@
   "job_cancel": "Stops this, and puts back what it was changing.",
   "leaves_passable": "Players walk through the leaves, needles and petals in the game. The trunk and stems stay solid.",
   "mushrooms_passable": "Players walk through the mushrooms' caps and gills in the game. Their stems stay solid, as a tree's trunk does, and so does a bracket's stump.",
+  "eyedropper": "Click, then click a brick in the view: this colour becomes that brick's. Escape, or this again, cancels.",
   "longest_recording": "The longest a GIF recording may be, from half a minute to ten. The largest its file may grow is scaled with it, 64 MB a minute; it stops by itself at either. Kept on this computer.",
   "line_up": "Gives the arch a grid of its own that runs along it, so it is fitted smoothly. Its feet stay where they are.",
   "maze_gap": "A corridor and one wall, in microbricks. Changing it resizes the maze and keeps its rings.",

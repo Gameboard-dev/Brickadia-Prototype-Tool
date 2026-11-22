@@ -113,9 +113,12 @@ What differs in a hidden editor:
   scaling, so its pictures are alike on every computer.
 - Edges are not smoothed. The window's surface is multisampled; the
   texture is not.
-- No key or click reaches it. F12 (screenshot), F11 (GIF), Ctrl+C and the
-  panel's buttons cannot be used; `take_screenshot`, `start_gif` and
-  `stop_gif` can.
+- No key or click of the person at the desk reaches it. F12 (screenshot),
+  F11 (GIF), Ctrl+C and the panel's buttons cannot be used; `take_screenshot`,
+  `start_gif` and `stop_gif` can, and MCP's `pointer` presses the mouse and
+  a few keys (the rotation keys among them) for a test.
+- A GIF it saves is not put on the clipboard, which belongs to the person
+  at the desk.
 - It closes on `quit`, or by itself after 20 minutes with no MCP request.
 - If it cannot have its port, it says why on its standard error and stops
   with exit code 1.
@@ -331,9 +334,11 @@ editor/src/
   mcp_tools.json  the tools it offers: names, descriptions and schemas
   paint.rs        colouring a form
   ruler.rs        the rulers
+  turn_cube.rs    the cube R held chooses a face of (state/turning.rs: the rotation keys)
+  eyedropper.rs   the pipette beside each colour: what asks for a colour and what gives one meet there
   store.rs        saved forms
-  send.rs         saving a report and a screenshot
-  gif.rs          recording the window as an animated GIF
+  send.rs         saving a report and a screenshot; a picture, text or a file put on the clipboard
+  gif.rs          recording the window as an animated GIF; gif/tests.rs its tests, with a reader of GIFs
   places.rs       where each kind of file is kept
   settings.rs     settings kept on this computer (the tooltip switch, the most cells in one form, the most plant bricks, the longest GIF recording as `longest_recording` in minutes), in a file of name = value lines
   crash.rs        writing a crash to brickloft-crash.txt

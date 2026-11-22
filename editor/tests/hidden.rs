@@ -495,3 +495,60 @@ fn r_taps_and_holds_and_the_number_pad_turn_the_form() {
     assert_eq!(turned(port), "15", "R held and let go of after Escape turned the cube");
     call(port, "quit", serde_json::json!({}));
 }
+
+/// Shift + drag of the cube's top dot (the user, 2026-11-20) grows the
+/// whole cube about its middle, its proportions kept, through the window's
+/// mouse: seen level from -y with the top dot in the middle of the view,
+/// it is dragged up 100 pixels with Shift held.
+#[test]
+fn shift_dragging_the_top_dot_grows_the_whole_cube() {
+    let (_editor, port) = started();
+    let form = |port: u16| -> serde_json::Value { serde_json::from_str::<serde_json::Value>(&call(port, "get_workspace", serde_json::json!({}))).unwrap()["forms"][0].clone() };
+    let before = form(port);
+    let (c, high) = (before["box_in_world"]["centre"].clone(), before["box_in_world"]["high"].clone());
+    let top = [c[0].as_f64().unwrap(), c[1].as_f64().unwrap(), high[2].as_f64().unwrap()];
+    call(port, "move_camera", serde_json::json!({"path": [{"position": [top[0], top[1] - 150.0, top[2]], "look_at": top}]}));
+    let mut steps = vec![serde_json::json!({"action": "move", "x": 640, "y": 400}), serde_json::json!({"action": "press", "x": 640, "y": 400, "shift": true})];
+    steps.extend((1..=10).map(|k| serde_json::json!({"action": "move", "x": 640, "y": 400 - 10 * k, "shift": true})));
+    steps.push(serde_json::json!({"action": "release", "x": 640, "y": 300, "shift": true}));
+    call(port, "pointer", serde_json::json!({ "steps": steps }));
+    let after = form(port);
+    let (was, now) = (before["settings"]["radius"].as_str().unwrap().parse::<f64>().unwrap(), after["settings"]["radius"].as_str().unwrap().parse::<f64>().unwrap());
+    assert!(now > was, "the cube did not grow: radius {was} to {now}");
+    assert_eq!(after["settings"]["stretch"], before["settings"]["stretch"], "its proportions changed");
+    // (about its middle, to the half cell a cube's middle is rounded to as it is built at another size)
+    let centre = |f: &serde_json::Value| -> Vec<f64> { f["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+    assert!(centre(&after).iter().zip(centre(&before)).all(|(a, b)| (a - b).abs() <= 0.5), "it did not grow about its middle: {:?} to {:?}", centre(&before), centre(&after));
+    call(port, "quit", serde_json::json!({}));
+}
+
+/// The eyedropper (the user, 2026-11-22): the icon beside the brick bar's
+/// colour clicked, then the cube in the middle of the view, and the next
+/// brick dragged in from the bar is the cube's colour. The icon is found
+/// in a picture of the window: the first run of the colour button's own
+/// colour along the bar, and 14 pixels past its end (measured: the button
+/// to 475, the icon 481 to 498).
+#[test]
+fn the_eyedropper_takes_a_bricks_colour_for_the_next_brick() {
+    let (_editor, port) = started();
+    // (a blue cube: the next brick's colour is the light grey the colour button is found by)
+    let cube = "#3070c0";
+    call(port, "update_form", serde_json::json!({"index": 0, "settings": {}, "colour": {"mode": "one", "colours": [cube]}}));
+    let forms: serde_json::Value = serde_json::from_str(&call(port, "get_workspace", serde_json::json!({}))).unwrap();
+    let c: Vec<f64> = forms["forms"][0]["box_in_world"]["centre"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    call(port, "move_camera", serde_json::json!({"path": [{"position": [c[0] - 60.0, c[1] - 90.0, c[2] + 40.0], "look_at": c}]}));
+    let (pixels, w, _) = picture(port, true);
+    // (the next brick's colour, UNPAINTED, as the colour button shows it in the top of the bar's row: its lower edge is drawn darker)
+    let row = 12;
+    let like = |x: usize| pixels[row * w + x].iter().zip([214u8, 208, 196]).all(|(a, b)| a.abs_diff(b) <= 2);
+    // (the first run of it 8 pixels or more long, and where it ends)
+    let start = (0..w - 8).find(|&x| (x..x + 8).all(like)).expect("the colour button was not found in the bar");
+    let end = (start..w).take_while(|&x| like(x)).last().unwrap();
+    let click = |x: f64, y: f64| call(port, "pointer", serde_json::json!({"steps": [{"action": "move", "x": x, "y": y}, {"action": "press", "x": x, "y": y}, {"action": "release", "x": x, "y": y}]}));
+    click(end as f64 + 14.0, 19.0);
+    click(640.0, 400.0);
+    drag(port, [611.0, 19.0], [900.0, 700.0]);
+    let listed: serde_json::Value = serde_json::from_str(&call(port, "list_bricks", serde_json::json!({"index": 0}))).unwrap();
+    assert_eq!(listed["bricks"][0]["colour"].as_str().map(|c| &c[..7]), Some(cube), "the brick placed after the eyedropper is not the cube's colour: {listed}");
+    call(port, "quit", serde_json::json!({}));
+}

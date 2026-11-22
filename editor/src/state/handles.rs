@@ -543,6 +543,10 @@ impl State {
     /// Move `handle` to where the ray from the eye through the cursor meets
     /// its drag plane.
     pub fn drag(&mut self, handle: Handle, origin: DVec3, dir: DVec3, view: DVec3) {
+        // (a size dot taken hold of with Shift scales the whole form: see `scale`)
+        if self.uniform.is_some() {
+            return self.drag_uniform(origin, dir);
+        }
         let place = |state: &State| match handle {
             Handle::Point(i) => state.spec.points.get(i).map(|p| *p + state.grown_out(i)),
             Handle::Pull(i) => state.spec.pulls.get(i).map(|(at, by)| *at + DVec3::Z * by.z),

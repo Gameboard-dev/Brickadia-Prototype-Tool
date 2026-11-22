@@ -229,6 +229,14 @@ Glazed, it is an arched window (see [Glass](#glass)).
 - **Drag a dot** to move a point or change a size. Dots snap to the grid.
 - **Dots move** (in the panel) chooses the plane a dragged point moves in:
   facing the camera, or with x, y or z held still.
+- **Shift + drag** a light blue size dot scales the whole form, its width,
+  depth and height together by one factor, about the point it stands on
+  (a cube's or a piece of furniture's middle, a plant's, maze's or
+  pillar's foot, the middle between an arch's feet), so it keeps its
+  proportions and stays as symmetric as it was; one step to undo. A plain
+  drag of the dot still changes that one size. A landscape is not scaled
+  this way (its size is the outline of its points), and says so; nor are
+  placed bricks, which have the game's own sizes.
 - **Ctrl + scroll** makes a circle, sphere, pyramid, cube, plant or piece
   of furniture larger or smaller. A cube keeps its proportions as nearly
   as whole microbricks allow, and so does furniture.
@@ -2247,6 +2255,13 @@ undo. The colour wheel's own **click to copy** puts the colour's value on
 the system's clipboard as text, to paste into another program (on Windows
 and in a browser).
 
+Beside every colour is the **eyedropper**, a small pipette. Click it, then
+click a brick in the view, and the colour becomes that brick's colour as
+it is drawn (a form's colour where it was clicked, or a placed brick's
+own). The pointer is a cross while it waits; Escape, or the pipette again,
+lets go without changing anything, and a click on nothing says so and
+keeps waiting.
+
 Each brick is one colour. For a blend or stripes, a brick that runs along
 the chosen axis is cut wherever the colour changes, so the blend shows on a
 form of any size: a cube 20 microbricks tall blended through three colours
@@ -2517,6 +2532,8 @@ passes a megabyte.
 | Click, Shift + click a brick of a Bricks form | pick it, add it to those picked |
 | Drag a picked brick, or one of its arrows | move the picked bricks; with Ctrl, at their height |
 | Drag a light blue dot of a picked brick | resize that side |
+| Shift + drag a light blue size dot | scale the whole form, width, depth and height together; one step to undo |
+| The pipette beside a colour, then a brick | take that brick's colour; Escape cancels |
 | Escape while a brick from the palette is carried | put it back |
 | X, Y, Z (Shift for back) | turn the picked bricks a quarter turn |
 | R, Numpad 7 | turn the form, or the picked bricks, a quarter turn clockwise seen from above; one step to undo |

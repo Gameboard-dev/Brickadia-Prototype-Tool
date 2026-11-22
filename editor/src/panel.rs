@@ -1229,6 +1229,11 @@ fn workspace(ui: &mut Ui, state: &mut State) {
 /// in the frame the wheel opened, and the wheel shut as soon as it was
 /// clicked open (the user, 2026-11-18).
 /// https://docs.rs/egui/latest/egui/containers/popup/struct.Popup.html#method.id
+///
+/// Beside it is the eyedropper's icon (the user, 2026-11-22): clicked, the
+/// next click on a brick in the view gives this colour that brick's (see
+/// `eyedropper`). The colour given is taken here, in the frame after the
+/// click, and the button's response is marked changed, as the wheel's is.
 pub(crate) fn colour_button(ui: &mut Ui, colour: &mut crate::paint::Rgba) -> egui::Response {
     use egui::ecolor::Hsva;
     use egui::widgets::color_picker::{color_edit_button_hsva, Alpha};
@@ -1236,11 +1241,17 @@ pub(crate) fn colour_button(ui: &mut Ui, colour: &mut crate::paint::Rgba) -> egu
     let last = egui::Id::new("colour last edited");
     let kept: Option<(crate::paint::Rgba, Hsva)> = ui.data(|data| data.get_temp(last));
     let mut hsva = kept.filter(|k| k.0 == *colour).map_or_else(|| Hsva::from_srgba_unmultiplied(*colour), |k| k.1);
-    let button = color_edit_button_hsva(ui, &mut hsva, Alpha::OnlyBlend);
+    let mut button = color_edit_button_hsva(ui, &mut hsva, Alpha::OnlyBlend);
     if button.changed() {
         *colour = hsva.to_srgba_unmultiplied();
         ui.data_mut(|data| data.insert_temp(last, (*colour, hsva)));
     }
+    let dropper = button.id.with("eyedropper");
+    if let Some(picked) = crate::eyedropper::take(ui.ctx(), dropper) {
+        *colour = picked;
+        button.mark_changed();
+    }
+    crate::eyedropper::button(ui, dropper, help("eyedropper"));
     egui::Popup::context_menu(&button).id(button.id.with("copy or paste")).show(|ui| {
         if ui.button("Copy colour").clicked() {
             ui.data_mut(|data| data.insert_temp(copied, *colour));
