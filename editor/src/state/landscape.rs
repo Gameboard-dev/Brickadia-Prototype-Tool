@@ -193,8 +193,8 @@ impl State {
     /// After the two numbers, where it stands from the lawn's place, in
     /// units, written out: what says which lawn it is of once it has been
     /// changed and the two numbers no longer agree (see
-    /// [`State::set_by_randomize`]). A mark of the first three alone is
-    /// one set before 2026-11-22, and is still known ([`State::is_made`]).
+    /// [`State::set_by_randomize`]). A mark of the first three alone, set
+    /// before 2026-11-22, is no mark ([`State::marked_at`]).
     pub(super) fn mark_of(spec: &Spec, paint: &Paint, from_lawn: [i32; 3]) -> Vec<f64> {
         let plain = Spec { weights: Vec::new(), grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, ..spec.clone() };
         let text = format!("{}|{:?}|{:?}|{:?}", brickloft_core::report::spec_text(&plain), paint.mode, paint.colours, from_lawn);
@@ -239,12 +239,24 @@ impl State {
 
     /// Whether a form is a plant Randomize set down that has not been changed since (see [`State::mark_of`]).
     pub(super) fn is_made(spec: &Spec, paint: &Paint, place: [i32; 3], lawn: [i32; 3]) -> bool {
-        if spec.form != Form::Tree || spec.weights.first() != Some(&MADE) {
-            return false;
+        State::marked_at(spec).is_some() && spec.weights == State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]))
+    }
+
+    /// Where a plant bearing Randomize's mark was set from its lawn's
+    /// place, as the mark says ([`State::mark_of`]); `None` for any other
+    /// form or plant. A mark of three numbers, from a save of before
+    /// 2026-11-22 when the mark did not yet say where the plant stands, is
+    /// none: that plant is the user's, as one added by hand is. The editor
+    /// knew it by the box of the lawn's bricks until 2026-11-22; the user
+    /// asked that old save formats cost the code nothing ("don't sacrifice
+    /// cleaning up the codebase for the sake of compatibility with older
+    /// save formats", docs/plan/extending.md, rule 15), and no release
+    /// has written one.
+    fn marked_at(spec: &Spec) -> Option<[i32; 3]> {
+        match spec.weights[..] {
+            [made, _, _, x, y, z] if made == MADE && spec.form == Form::Tree => Some([x as i32, y as i32, z as i32]),
+            _ => None,
         }
-        // (or the first three of it: a mark set before it said where the plant stands, in a save made then)
-        let mark = State::mark_of(spec, paint, [0, 1, 2].map(|k| place[k] - lawn[k]));
-        spec.weights == mark || spec.weights[..] == mark[..3]
     }
 
     /// A plant as the editor starts one of its kind, at a size and seed
@@ -516,17 +528,16 @@ impl State {
     /// standing at `lawn`, where it set it: its mark says so, changed
     /// since or not ([`State::mark_of`]).
     pub fn marked_from(spec: &Spec, place: [i32; 3], lawn: [i32; 3]) -> bool {
-        let from = spec.weights.get(3..6).filter(|_| spec.form == Form::Tree && spec.weights.first() == Some(&MADE));
-        from.is_some_and(|from| (0..3).all(|k| place[k] - from[k] as i32 == lawn[k]))
+        State::marked_at(spec).is_some_and(|from| (0..3).all(|k| place[k] - from[k] == lawn[k]))
     }
 
     /// Whether `other` is a plant Randomize set on the lawn being edited,
     /// changed since or not: it bears Randomize's mark ([`MADE`] first in
-    /// its `weights`, which no control of a plant changes), and stands
+    /// its `weights`, which no control of a plant changes, and where it
+    /// stands from the lawn's place last: [`State::marked_at`]), and stands
     /// where Randomize set it from this lawn's place, as its mark says
     /// ([`State::mark_of`]). The rest of the mark says whether it is as it
-    /// was set down ([`State::is_made`]); the first number alone says
-    /// Randomize set it. A plant added by hand has no mark. One copied
+    /// was set down ([`State::is_made`]). A plant added by hand has no mark. One copied
     /// and pasted keeps it, as it keeps everything else of the plant it
     /// was copied from, and is not where the mark says.
     ///
@@ -537,11 +548,10 @@ impl State {
     /// and Clear plants left them hanging in the air (the user,
     /// 2026-11-22). The other way weighed, the cells of the lawn's ground
     /// as its settings lay them, shrink with the island too. A plant moved by
-    /// hand, whose place no longer agrees with its mark, and one marked
-    /// before the mark said where it stands, are still the lawn's where
-    /// they stand within the box of its bricks.
+    /// hand, whose place no longer agrees with its mark, is still the
+    /// lawn's where it stands within the box of its bricks.
     fn set_by_randomize(&self, other: &Item) -> bool {
-        if other.spec.form != Form::Tree || other.spec.weights.first() != Some(&MADE) {
+        if State::marked_at(&other.spec).is_none() {
             return false;
         }
         State::marked_from(&other.spec, other.place, self.place) || self.bounds.is_some_and(|(lo, hi)| (0..2).all(|k| (2 * lo[k]..=2 * hi[k]).contains(&(other.place[k] - self.place[k]))))

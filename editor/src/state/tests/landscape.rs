@@ -855,6 +855,27 @@ fn clear_plants_takes_away_randomizes_plants_and_keeps_ones_added_by_hand() {
     assert_eq!(a_lawn().randomized_plants(), 0);
 }
 
+/// A plant whose mark is the three numbers Randomize wrote before the mark
+/// said where the plant stands (before 2026-11-22, a save no release
+/// wrote) is not Randomize's: Clear plants, Randomize and the Leaves tick
+/// leave it, as they leave one added by hand (docs/plan/extending.md, rule
+/// 15: no compatibility path for an unreleased format).
+#[test]
+fn a_plant_with_an_old_three_number_mark_is_the_users() {
+    let mut state = a_lawn();
+    let made = state.randomize_lawn(3, 60).unwrap();
+    state.build_owed();
+    let (lawn, old) = (state.place, state.others[0].place);
+    state.others[0].spec.weights.truncate(3);
+    let other = &state.others[0];
+    assert!(!State::is_made(&other.spec, &other.paint, other.place, lawn) && !State::marked_from(&other.spec, other.place, lawn));
+    assert_eq!(state.randomized_plants(), made.plants.len() - 1);
+    state.spec.grass.soft = !state.spec.grass.soft;
+    assert_eq!(state.soften_plants(), made.plants.len() - 1);
+    assert_eq!(state.clear_plants(), made.plants.len() - 1);
+    assert!(state.others.len() == 1 && state.others[0].place == old && state.others[0].spec.weights.len() == 3);
+}
+
 
 /// The places, from the lawn's, of the plants Randomize set on the lawn
 /// being edited (by the mark alone) whose foot is not in the soil a cell
