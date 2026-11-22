@@ -2987,7 +2987,9 @@ only under load. Every brick on the card after the jobs ended (`pic45.py`,
 sampled every 2 s): 22 s base, 24 after, Vulkan 10. Pictures from the
 four cameras (`cmp45.py`): base and after the same but for the panel's
 port number (74 pixels), OpenGL against Vulkan 1.7 to 4.1% of pixels over
-32 levels apart (measure44's 5.9%).
+32 levels apart (measure44's 5.9%). The lawn 300 by 240 under the
+brush (`lawn86`, two runs each, faces31 `split.py`): from the last build
+to the screen 40.2 and 48.5 ms base, 38.3 and 45.2 after.
 
 ## Where it stands (2026-11-22)
 
