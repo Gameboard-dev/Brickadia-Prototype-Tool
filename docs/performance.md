@@ -2051,8 +2051,30 @@ These settle nothing: two runs of one editor on one scene differ up to
 five times (OpenGL one colour, still 3.2 against 17.3), with only the
 desktop's programs on the card (4% busy idle). The work per frame is the
 same for one colour and for two now (no sort), so the two rows of each
-run should match, and do not. To be measured again with several runs
-interleaved. The faces glass of one colour hides (`faces::seen_bits`)
+run should match, and do not.
+
+Measured again on 2026-11-22 with the machine to itself, two rounds
+interleaved (brickloft-notes/measure44 `g1-*`, `g2-*`; load before each
+run 5 to 25%), the same frame as max(processor, card), median / 1%:
+
+| | Card still | Still | Flying | Skim |
+|---|---|---|---|---|
+| OpenGL, daa5645, one colour | 6.2, 6.3 | 6.2 / 13.2, 6.3 / 9.0 | 7.6 / 12.2, 3.6 / 11.3 | 3.5 / 12.9, 4.4 / 10.0 |
+| OpenGL, 268b3ef, one colour | 6.7, 2.1 | 6.7 / 14.3, 3.1 / 6.9 | 7.0 / 12.6, 6.2 / 11.0 | 2.5 / 4.9, 4.8 / 10.3 |
+| Vulkan, daa5645, one colour | 5.9, 6.4 | 5.9 / 8.4, 6.4 / 10.6 | 7.0 / 11.0, 7.2 / 9.7 | 6.5 / 12.0, 6.2 / 10.7 |
+| Vulkan, 268b3ef, one colour | 4.2, 4.5 | 4.2 / 9.4, 4.5 / 10.0 | 6.4 / 11.5, 4.7 / 14.0 | 6.1 / 13.0, 4.6 / 10.2 |
+| OpenGL, daa5645, two colours | 5.0, 4.9 | 5.0 / 9.8, 4.9 / 10.5 | 3.7 / 14.1, 7.3 / 10.9 | 3.4 / 16.8, 5.9 / 10.9 |
+| OpenGL, 268b3ef, two colours | 6.5, 1.2 | 6.5 / 10.4, 2.8 / 6.9 | 3.8 / 10.3, 6.1 / 15.2 | 7.1 / 10.1, 5.6 / 11.3 |
+| Vulkan, daa5645, two colours | 5.4, 5.2 | 5.4 / 9.8, 5.2 / 11.1 | 6.8 / 11.2, 7.0 / 12.1 | 2.5 / 9.8, 3.4 / 7.7 |
+| Vulkan, 268b3ef, two colours | 5.4, 5.6 | 5.4 / 9.0, 5.6 / 10.8 | 7.2 / 10.6, 6.7 / 14.4 | 7.4 / 10.7, 7.5 / 10.8 |
+
+Quiet, every median is 1 to 8 ms and every slowest 1% under 17 ms, on both
+renderers, one colour or two: the glass lawn is well inside a frame. One
+colour and two cost the same, as they should. The spread left (OpenGL's
+card still 6.7 and 2.1 in two runs of one editor) is on the card, with the
+processor quiet; its clocks, which drop when it is lightly loaded, were not
+recorded. Peak
+memory 160 to 177 MB. The faces glass of one colour hides (`faces::seen_bits`)
 were worked out on the window's thread at each change of a layer; since
 finish42 they are worked out on `shown`'s thread, and the card keeps the
 layer it has until they come (see [The layers seen through off the
@@ -2222,13 +2244,34 @@ touch, 57 and 77 after its last build (`r2`, `t2`).
   and a tile given again with the same bricks is given only its bits; a
   brick whose bits came to none is drawn not at all until `Bricks::tidy`
   gives the tile again whole when nothing waits (docs/plan/rendering.md,
-  "Visible-face bits"). Not yet measured: the machine was never quiet that
-  round (144 compilers running), and a run under that load did not finish.
+  "Visible-face bits"). Measured below (measure44).
 - **OpenGL's touch median with the bits on, 114 against 62 off**, is more
   than the 15 ms: the window waits longer for its builds (58 ms a touch in
   the build stage, 30 with the bits off), and a click's pick on OpenGL
   reads a pixel back and waits for the card, up to 45 ms in one frame.
   Neither is the face-bit path. Two quiet runs are not enough to say more.
+
+Measured again on 2026-11-22 with the machine to itself (no other agent;
+load before each run 4 to 27%, during 6 to 27% median), three rounds
+interleaved, `scenes.py lawn86` driven by brickloft-notes/measure44
+`run.py`, `split.py` as above. Before = faces31's merge (8874fe7, the bits
+given with the bricks); bits = daa5645 (OpenGL's bits in a buffer of their
+own); now = 268b3ef.
+
+| Editor, renderer | Touch median, three runs | After the last build: median (90%), three runs | Brushing 1% | Peak memory |
+|---|---|---|---|---|
+| before, OpenGL | 73, 85, 103 | 42 (53), 42 (52), 42 (52) | 54 to 72 | 275 MB |
+| bits, OpenGL | 76, 67, 72 | 44 (60), 42 (51), 42 (55) | 52 to 64 | 270 MB |
+| bits, Vulkan | 71, 53, 81 | 39 (49), 37 (51), 41 (56) | 50 to 56 | 228 MB |
+| now, OpenGL | 74, 69, 73 | 39 (48), 39 (46), 43 (52) | 50 to 65 | 266 to 333 MB |
+| now, Vulkan | 68, 80, 72 | 35 (48), 40 (45), 38 (47) | 48 to 55 | 223 to 270 MB |
+
+Quiet, OpenGL shows a build 42 ms after it is made with the bits given
+alone or with the bricks: the 58 of the table above was the load, not the
+giving, and the buffer of bits saves nothing measurable here. Vulkan is 3
+to 5 ms quicker. A touch is one or two builds of 22 to 26 ms and that
+giving, 53 to 103 ms in all; no brushing frame over 100 ms in 13 of 15
+runs, one in the others. Peak memory is the working set.
 
 ## Progress
 
@@ -2768,7 +2811,102 @@ after the solid bricks. "sets" in that frame: 41 ms to 2.9. Tests:
 `a_layer_seen_through_comes_with_its_bits` (shown), and
 `two_bricks_of_one_glass_show_as_one_block` (hidden, OpenGL and Vulkan).
 
+#### Measured quiet (measure44)
+
+The same fill, 2026-11-22, the machine to itself, the renderer the card
+chooses (Vulkan), brickloft-notes/measure44 `run.py ... fill 1000 800`.
+Frames from the call to the last join (the finished picture):
+
+| | daa5645 (faces31's bits) | 268b3ef |
+|---|---|---|
+| frames over 100 ms | 10 | 0 |
+| slowest | 2,867 ms (the Randomize's own frame) | 83 ms |
+| slowest 1% | 181 ms | 35 ms |
+| median | 21.4 ms | 16.2 ms (paced at 60) |
+| window thread: median / 1% / slowest | not timed then | 7.5 / 32 / 64 ms |
+| finished picture after the call | 12.7 s | 11.6 s |
+| peak memory: working set / private | 2.3 / 2.8 GB | 2.2 / 2.7 GB |
+
+769 plants and 4.7 million bricks in each. On OpenGL the same lawn
+finished as soon (14.8 s) but draws at 178 ms a frame still and 244
+flying ([Where it stands](#where-it-stands-2026-11-22)).
+
+## Where it stands (2026-11-22)
+
+268b3ef, release, hidden, 1920 by 1080, paced at 60 a second, the machine
+to itself (load before each run 3 to 27%), brickloft-notes/measure44
+`run.py` (logs in its run folders). "Work" is a frame's max(processor,
+card), median / slowest 1%; "over 100 ms" counts frames that lasted that
+long on the clock; the window thread's figure is its own processor time
+(`thread_ms`); memory is the peak working set / peak private bytes.
+
+| Scene | Renderer | Bricks | Build | Still: work | Flying: work | Over 100 ms | Window thread: median / 1% / slowest | Memory |
+|---|---|---|---|---|---|---|---|---|
+| Oak 6 times its size, 660 tall | OpenGL | 370,176 | 1.14 s | 6.0 / 9.4 | 6.2 / 11.5 | 0 | 1.6 / 7.2 / 60 | 214 / 501 MB |
+| | Vulkan | | 1.29 s | 5.3 / 6.6 | 5.3 / 10.1 | 0 | 1.1 / 1.8 / 31 | 175 / 301 MB |
+| Pine 10 times its size, 1400 tall | OpenGL | 180,299 | 0.82 s | 5.1 / 10.6 | 5.5 / 9.3 | 0 | 2.8 / 3.9 / 45 | 140 / 282 MB |
+| | Vulkan | | 0.86 s | 3.8 / 6.1 | 4.4 / 7.5 | 0 | 1.2 / 2.1 / 17 | 117 / 227 MB |
+| Smooth union, sphere r 150 in an oak 3 times its size | OpenGL | 156,984 | join 0.79 s, moved 0.63 s | 5.8 / 12.2 | 5.8 / 8.4 | 2 (MCP) | 3.1 / 5.4 / 1,676 (MCP) | 513 / 742 MB |
+| | Vulkan | | join 0.70 s, moved 0.60 s | 5.0 / 8.0 | 4.9 / 6.7 | 2 (MCP) | 1.1 / 3.3 / 1,695 (MCP) | 486 / 692 MB |
+| Landscape 2000 by 400, Mediterranean, Randomize at 100% flora | OpenGL | 4,714,240 | answered 1.8 s, finished 11.8 s | **165 / 246** | **241 / 320** | **115 of 411** | 8.1 / 60 / 181 | 2.6 / 3.5 GB |
+| | Vulkan | | answered 1.9 s, finished 11.9 s | 6.9 / 22.6 | 6.9 / 9.3 | 2 | 5.0 / 26 / 178 | 2.2 / 2.8 GB |
+| Lawn 300 by 240 under the brush | OpenGL | 246,674 | touch 69 to 74 ms | 4.7 to 7.2 / 6.4 to 11.1 | 5.5 to 7.7 / 10.4 to 12.0 | 0 to 1 | 1.5 / 15 / 170 | 266 to 333 MB |
+| | Vulkan | | touch 68 to 80 ms | 1.6 to 3.4 / 4.1 to 6.5 | 3.6 to 3.7 / 6.5 to 8.1 | 0 to 1 | 1.3 / 19 / 23 (brushing) | 223 to 270 MB |
+| Lawn 300 by 240 in glass, one colour or two | both | 150,510 | | 1 to 7 / under 15 | 4 to 7 / under 16 | 0 | 2.3 / 3.2 | 160 to 177 MB |
+
+- **The trees and the union are no longer slow to look at**: every still
+  and flying frame is 4 to 6 ms of work on either renderer, none over
+  100 ms. Their builds are behind the window: about a second for the trees,
+  0.7 to 0.8 s for the union's join. The union's two long frames are MCP's
+  `add_form` and `update_form` building before they answer (the tools'
+  `wait`, true unless told otherwise; [mcp.md](mcp.md#long-work)), not
+  the panel's way.
+- **The large landscape is slow on OpenGL only, and it is the drawing.**
+  Built and planted in 12 s on both, it then draws in 7 ms on Vulkan and
+  165 to 320 ms on OpenGL, 4 to 6 frames a second. OpenGL's frame grows
+  with its draw calls, about 20 µs of the card's time each (1,653 calls
+  59 ms, 13,630 calls 316 ms), where Vulkan draws 21,201 in 7 ms; the
+  window thread's own processor time is 35 to 55 ms of it, so the rest is
+  waiting on the driver and the card. Each plant is a form and each form
+  a draw a shape a tile, twice with the shadows. OpenGL had still not given
+  the card all the plants 18 s after they were built (2.4 of 2.9 million),
+  its slow frames giving it fewer tiles each. Same on the 1000 by 800 lawn
+  (178 / 244 ms). See [Still slow](#still-slow).
+- **Memory**: the large landscape peaks at 2.2 GB on Vulkan and 2.6 GB on
+  OpenGL (working set), 2.8 and 3.5 GB private; everything else under
+  0.75 GB.
+- **The touch on a lawn**: 53 to 103 ms from touch to screen, of which 35
+  to 44 after its last build, on both renderers
+  ([Touch to screen, quiet](#touch-to-screen-quiet)).
+- **No brick hidden by a touch** (brickloft-notes/measure44 `pic.py`,
+  `cmp.py`): the lawn 300 by 240 touched eight times with the brush, then
+  pictured on each renderer at once and 4 s on, and the same lawn built
+  whole in a fresh editor from its settings. Both renderers made the same
+  217,495 bricks from the same pulls. Touched against built whole, each
+  renderer's pictures are the same to the pixel but for 32 (OpenGL) and
+  117 (Vulkan) grey pixels on the panel's background, its text; and OpenGL
+  against Vulkan differ by the same 5.9% of pixels whether touched or built
+  whole (they shade differently), so no brick is left hidden or shown
+  wrongly on either.
+- **The named measurements run.** `measure_core where_the_time_goes`: a
+  plant's build is 85 to 95% fitting, nearly all of it the field's samples
+  (an oak at its usual size: 0.67 s of fitting on one thread, 0.26 s a
+  whole build on sixteen). `where_a_touch_on_a_lawn_goes`: a touch with the
+  last build kept, 5.5 ms on the lawn 300 by 240 and 8.2 on 600 by 480 (16
+  threads). `measure_editor timing_a_touch_on_lawns_of_three_sizes`: the
+  600 by 480 lawn's touch, 12.7 ms built, 5.0 coloured, 3.1 finding the
+  changed tiles. `timing_the_plants_of_a_large_landscape`: 722 plants,
+  3.25 million bricks behind the window in 4.3 s, `build_owed` at most
+  18.5 ms a frame. Logs in brickloft-notes/measure44 (`core-*.log`,
+  `editor-*.log`).
+
 ## Still slow
+
+A large landscape with its plants draws at 4 to 6 frames a second on
+OpenGL, against 60 on Vulkan ([Where it
+stands](#where-it-stands-2026-11-22)): its 13,000 and more draw calls cost
+the card about 20 µs each there. Fewer calls (the plants' tiles drawn
+together, or several tiles in one call) would close it; not yet tried.
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They
