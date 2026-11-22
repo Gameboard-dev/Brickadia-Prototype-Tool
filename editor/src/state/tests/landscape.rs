@@ -218,8 +218,8 @@ fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
-    // (a tuft at every place, so that the raised ground's top has blades as the flat lawn's had: see `a_lawn`)
-    state.spec.grass.coverage = 100;
+    // (no tufts: the highest brick is then the ground's own. With a tuft at every place, the flat lawn's tufts stood as high as the plates of a hill raised 7 over 14 cells, whose top is ramps, which take no tufts)
+    state.spec.grass.coverage = 0;
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     let (lowest, highest) = state.bounds.unwrap();
     let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
@@ -355,21 +355,21 @@ fn a_new_lawn_holds_a_usual_hill_in_its_middle_and_a_waterfall() {
     state.preset();
     assert!(state.refresh(|| 0.0) && state.problem.is_none());
     let (lo, hi) = state.bounds.unwrap();
-    // (Its dots 158 by 106 apart, a tenth past the 144 by 96 it is to be
-    // (the user, 2026-11-20). Rounded, as a new lawn starts since
-    // 2026-11-19, the edge comes in from them, most at the corners and
-    // 4 at the middles of its sides, see `brickloft_core::spec::rounded`:
-    // about 144 by 96. Square, it is 158 by 106 from its outline to its
-    // outline, which runs through the middles of cells: one cell more
-    // each way of bricks.)
-    assert!((140..=148).contains(&(hi[0] - lo[0])) && (92..=100).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
+    // (Its dots 238 by 158 apart, a tenth past the 216 by 144 it is to be
+    // (the user, 2026-11-20; half as large again each way since
+    // 2026-11-22, `LAWN_START`). Rounded, as a new lawn starts since
+    // 2026-11-19, the edge comes in from them, most at the corners, see
+    // `brickloft_core::spec::rounded`: about 216 by 144. Square, it is 216
+    // by 144 from its outline to its outline, which runs through the
+    // middles of cells: one cell more each way of bricks.)
+    assert!((210..=224).contains(&(hi[0] - lo[0])) && (138..=150).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
     let mut square = State::new();
     square.form = Menu::Landscape;
     square.preset();
     square.spec.grass.curvy = 0;
     assert!(square.refresh(|| 0.0) && square.problem.is_none());
     let (lo, hi) = square.bounds.unwrap();
-    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (159, 107), "a new lawn made square from {lo:?} to {hi:?}");
+    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (217, 145), "a new lawn made square from {lo:?} to {hi:?}");
     // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
     let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
     // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
@@ -632,7 +632,10 @@ fn colouring_a_tile_at_a_time_is_colouring_the_whole() {
     lawn.spec.radius = 120.0;
     // (a tuft at every place, so that the lawn is many tiles of bricks: see `a_lawn`)
     lawn.spec.grass.coverage = 100;
-    lawn.spec.points = vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)];
+    // (twice as long as the lawn of blades this was written on: plates join into a fifth as many bricks as blades did, and that lawn was 92,000 bricks, under six tiles' worth)
+    lawn.spec.points = vec![DVec3::new(-199.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(200.5, 0.5, 0.5)];
+    // (a pond dug from the start, so that the touch dug below the water later is no deeper than it: a pond as deep as Pond depth takes the whole edge down with it, 22 cells, and every tile with it)
+    lawn.spec.pulls.push((DVec3::new(150.5, 50.5, 0.5), DVec3::new(20.0, 0.0, -8.0)));
     let touch = |at: [f64; 2], amount: f64| move |state: &mut State| state.spec.pulls.push((DVec3::new(at[0], at[1], 0.5), DVec3::new(20.0, 0.0, amount)));
     let again = check(&mut lawn, &[&|_| {}, &touch([-150.5, 40.5], 7.0), &touch([90.5, -60.5], -5.0), &|state: &mut State| state.paint.colours[0] = [9, 9, 9, 255], &touch([-60.5, -30.5], 6.0)]);
     assert!(lawn.paint.mode == crate::paint::Mode::Pattern && lawn.built.bricks.len() > 6 * crate::tiles::EACH, "{} bricks", lawn.built.bricks.len());

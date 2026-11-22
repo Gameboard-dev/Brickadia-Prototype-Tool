@@ -536,6 +536,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             // (a landscape is the area inside its dots: four round one point, or the area a strip or a reach given describes, see `state::lay_lawn`)
             if form == crate::state::Menu::Landscape {
                 crate::state::lay_lawn(&mut spec);
+                // (its points as given, or laid round one, are its size at 100%: see `state::scale_area`)
+                crate::state::scale_area(&mut spec, 100);
             }
             stained_start(None, &mut spec, settings);
             // (a landscape's settings as the panel's would have them, from a lawn's start: a Winter pond frozen, a plated lawn on the studs and its rivers wide enough for plates, see `state::follow_landscape`)
@@ -585,6 +587,10 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             // (and what a landscape's change sets beyond itself, as the panel does it: see `state::follow_landscape`)
             let stood = *place;
             let followed = if spec.form == brickloft_core::spec::Form::Landscape { crate::state::follow_landscape(&was.grass, &asked(settings, &was.grass), &mut spec.grass, paint, colours_set) } else { Default::default() };
+            // (and its dots and touches moved for a new Area Size, as the panel's slider moves them: see `state::scale_area`)
+            if spec.form == brickloft_core::spec::Form::Landscape {
+                crate::state::scale_area(spec, was.grass.area);
+            }
             // (a landscape given a new climate is planted again for it, as the panel's Climate list does: see `State::replant`)
             let landscape = spec.form == brickloft_core::spec::Form::Landscape;
             let climate = landscape && spec.grass.climate != was.grass.climate;

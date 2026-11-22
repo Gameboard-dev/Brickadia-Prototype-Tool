@@ -369,7 +369,7 @@ to build, so a call that changes one takes that long to answer.
 The form `landscape` is a lawn, which was the Plant form's grass until
 2026-11-18. It is the area inside its `points`, which are its edge
 (three or more, `closed` true), with `rise` the length of its blades.
-Given one point, it is the lawn the editor starts, 144 by 96 round it.
+Given one point, it is the lawn the editor starts, 216 by 144 round it.
 A `radius` given is a reach past its points, and it is made the area
 that describes, with points of its own round it. `grass` holds its own
 settings in order, as the table of its values below gives them, each

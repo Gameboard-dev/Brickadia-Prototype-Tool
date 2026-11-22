@@ -1037,11 +1037,14 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     // (Each its own width for its height, about its kind's proportions, as a tree is.)
     let small = |numbers: &mut Numbers, kind: Kind, bush: bool| {
         let (tall, wide) = usual(kind);
-        let size = 0.4 * u * if bush { numbers.between(0.3, 0.5) } else { numbers.between(0.16, 0.26) };
+        // (a flower a little smaller than it was, 0.13 to 0.22 for 0.16 to 0.26: the user, 2026-11-22, "flowers slightly smaller by default")
+        let size = 0.4 * u * if bush { numbers.between(0.3, 0.5) } else { numbers.between(0.13, 0.22) };
         // (and no wider than 9 cells to a side for a bush or 6 for a flower: an agave or a prickly pear is wider than it is tall, and one as tall as a boxwood reached 20 cells, too wide for a clump to close up round it)
         let most = if bush { 9.0 } else { 6.0 };
-        let height = size.min(tall * most / wide).clamp(9.0, tall).round();
         let aspect = numbers.between(0.82, 1.2);
+        // (and no shorter than its least width, 2 cells, gives it room in its kind's proportions: a slim kind is held to the height at which 2 cells across is its width for that height. The first try at smaller flowers left a tulip 11 tall and 2 wide, which its kind is not)
+        let slim = 2.0 * tall / (wide * aspect);
+        let height = size.max(slim).min(tall * most / wide).clamp(9.0, tall).round();
         (height, (wide * height / tall * aspect).min(most.max(wide * height / tall)).round().max(2.0))
     };
     // (the jungle's own kinds at their real heights beside a player, whatever the patch: see `jungle_heights`)

@@ -13,24 +13,6 @@ fn pinned() -> Grass {
     Grass { rough: 0, river: 100, pond: 100, depth: DEPTH.1, curvy: 0, coverage: 100, shore: 4, ..Grass::default() }
 }
 
-/// While it is held, the ground is worked out and not laid in plates (see
-/// `plated::plating`): for the tests of the ground under the plates, its
-/// heights, water and tiles to the cell, which were written before the
-/// ground was always plates (2026-11-22) and hold what the plates are laid
-/// on. The plates' own tests are in `tests/plates.rs`.
-pub(super) struct Unplated;
-
-pub(super) fn unplated() -> Unplated {
-    plated::UNPLATED.with(|u| u.set(true));
-    Unplated
-}
-
-impl Drop for Unplated {
-    fn drop(&mut self) {
-        plated::UNPLATED.with(|u| u.set(false));
-    }
-}
-
 /// Grass through `points`, reaching `spread` to each side, as a spec.
 fn along(points: &[(f64, f64)], spread: f64, closed: bool) -> Spec {
     let (height, _) = USUAL_SIZE;
@@ -72,7 +54,6 @@ fn sculpted() -> Spec {
 
 #[test]
 fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
-    let _plates_off = unplated();
     // (a strip 40 across, as a new lawn was until 2026-11-18: the counts below are of it)
     let (height, spread) = (USUAL_SIZE.0, 20.0);
     let strip = along(&[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0)], spread, false);
@@ -152,7 +133,6 @@ fn grass_is_a_skin_of_soil_and_blades_that_added_points_raise() {
 
 #[test]
 fn a_hollow_dug_below_the_waters_level_is_a_pond() {
-    let _plates_off = unplated();
     let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 5);
     let level = -(lawn.grass.water as f64);
     // a hollow 10 deep, 22 wide: far deeper than the water stands (3 below the lawn)
@@ -289,7 +269,6 @@ fn water_tops_along(built: &crate::spec::Built, from: f64, to: f64) -> std::coll
 
 #[test]
 fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_between_them() {
-    let _plates_off = unplated();
     let (one, two) = (two_hollows(), with(two_hollows(), |g| g.raised = true));
     let (flat, stepped) = (build(&one).unwrap(), build(&two).unwrap());
     // one level: water only at the lawn's own, in the lower hollow
@@ -335,7 +314,6 @@ fn two_hollows_at_two_heights_hold_water_at_two_levels_and_a_stream_runs_down_be
 
 #[test]
 fn a_pond_is_a_basin_as_deep_as_it_was_dug_with_water_down_to_its_bed() {
-    let _plates_off = unplated();
     let lawn = with(Spec { closed: true, ..along(&[(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0), (-40.0, 30.0)], 4.0, true) }, |g| g.reeds = 0);
     for deep in [6.0, 10.0, 16.0] {
         let pond = build(&Spec { pulls: vec![(DVec3::new(0.5, 0.5, 0.5), DVec3::new(22.0, 0.0, -deep))], ..lawn.clone() }).unwrap();
@@ -406,7 +384,6 @@ fn by_tile(built: &crate::spec::Built) -> std::collections::BTreeMap<[i32; 2], V
 
 #[test]
 fn a_touch_changes_the_bricks_of_the_tiles_it_reaches_and_of_no_other() {
-    let _plates_off = unplated();
     // (a dry lawn: a pond's level is found from the whole of the ground, and reeds stand where the water is)
     let lawn = with(sculpted(), |g| g.water = 0);
     let (at, range) = (DVec3::new(-38.5, 20.5, 0.5), 14.0);
@@ -430,7 +407,6 @@ fn a_touch_changes_the_bricks_of_the_tiles_it_reaches_and_of_no_other() {
 
 #[test]
 fn the_ground_can_be_asked_its_height_its_slope_and_its_water() {
-    let _plates_off = unplated();
     let spec = with(two_hollows(), |g| g.raised = true).snapped();
     let lawn = crate::spec::lawn(&spec).unwrap();
     let g = &lawn.ground;
@@ -606,7 +582,6 @@ fn reached(wet: &std::collections::HashSet<[i32; 3]>, from: [i32; 3]) -> std::co
 
 #[test]
 fn no_grass_grows_on_a_cliff_and_past_the_second_threshold_it_is_rock() {
-    let _plates_off = unplated();
     for (name, spec) in every_lawn().into_iter().filter(|(name, _)| name == "a fall" || name == "steep hills") {
         // (with no reeds, which are green too and may hang a leaf over a rock by the water; and with the ground keeping its height to the outline, as the steepness below is the touches' own: a bank at the edge is held to its own slope, see `the_edge_of_a_landscape_slopes_down_to_the_floor`)
         let spec = with(spec, |g| (g.reeds, g.edge) = (0, false)).snapped();
@@ -722,7 +697,6 @@ fn a_brush_with_a_sharp_edge_makes_ground_steep_enough_for_rock_and_the_easing_b
 
 #[test]
 fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_slope_by_a_stream() {
-    let _plates_off = unplated();
     let spec = fall().snapped();
     let (lawn, built) = (crate::spec::lawn(&spec).unwrap(), build(&spec).unwrap());
     let g = &lawn.ground;
@@ -767,7 +741,6 @@ fn a_pond_above_a_cliff_above_a_pond_is_joined_by_falling_water_and_on_a_gentle_
 
 #[test]
 fn two_raised_ponds_at_different_heights_hold_water_at_different_heights() {
-    let _plates_off = unplated();
     // two hills, one twice as high as the other, each with a hollow in its top, and a hollow in the low ground between them
     let lawn = Spec { grass: Grass { raised: true, reeds: 0, seed: 4, ..pinned() }, pulls: vec![touch(-38.0, 0.0, 30.0, 26.0, 0.0), touch(-38.0, 0.0, 12.0, -18.0, 0.0), touch(38.0, 0.0, 30.0, 13.0, 0.0), touch(38.0, 0.0, 12.0, -15.0, 0.0), touch(0.0, 22.0, 14.0, -8.0, 0.0)], ..along(&[(-75.0, -40.0), (75.0, -40.0), (75.0, 40.0), (-75.0, 40.0)], 4.0, true) };
     let built = build(&lawn).unwrap();
@@ -870,7 +843,6 @@ fn a_lawn_built_touch_by_touch_from_what_was_kept_is_the_lawn_built_whole() {
 
 #[test]
 fn a_touch_lays_the_tiles_it_reaches_and_works_out_the_ground_it_reaches() {
-    let _plates_off = unplated();
     for levels in [1, 2] {
         let spec = with(sized(300.0, 240.0, 24), |g| (g.raised, g.reeds) = (levels == 2, 5)).snapped();
         let mut lawn = kept::Lawn::default();
@@ -1089,7 +1061,6 @@ fn a_deep_touch_on_a_large_lawn_is_quick() {
 /// drains (so that `spill` works over the whole of it at every build).
 #[test]
 fn a_touch_far_from_the_edge_and_the_water_changes_only_the_tiles_it_reaches() {
-    let _plates_off = unplated();
     let lawn = brushed_as_measured();
     // (a hill 14 in range in the lawn's south-west, well clear of the two touches before and of the edge)
     let (at, range) = (DVec3::new(-180.5, -150.5, 0.5), 14.0);
@@ -1121,7 +1092,6 @@ pub(super) fn plain(long: f64, wide: f64) -> Spec {
 
 #[test]
 fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_same_each_time() {
-    let _plates_off = unplated();
     for (name, long, wide, seeds) in [("small", 80.0, 60.0, 1..=8u64), ("middling", 180.0, 120.0, 1..=8), ("large", 300.0, 240.0, 1..=3)] {
         for seed in seeds {
             let lawn = land::settings(&plain(long, wide));
@@ -1264,7 +1234,6 @@ fn far_and_raw(spec: &Spec, x: i32, y: i32) -> (f64, f64) {
 /// soil at the outline reaches down to the floor, with grass on the bank.
 #[test]
 fn the_edge_of_a_landscape_slopes_down_to_the_floor() {
-    let _plates_off = unplated();
     let slope = USUAL_SLOPE as f64 / 100.0;
     let spec = slab(16.0).snapped();
     let (on, off) = (crate::spec::lawn_ground(&spec).unwrap(), crate::spec::lawn_ground(&with(spec.clone(), |g| g.edge = false)).unwrap());
@@ -1360,7 +1329,6 @@ fn held_in(g: &Ground) -> Result<usize, String> {
 /// and none of it is outside the outline.
 #[test]
 fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
-    let _plates_off = unplated();
     let pond = Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }.snapped();
     let (on, off) = (crate::spec::lawn_ground(&pond).unwrap(), crate::spec::lawn_ground(&with(pond.clone(), |g| g.edge = false)).unwrap());
     let (wet_on, wet_off) = (held_in(&on).unwrap(), held_in(&off).unwrap());
@@ -1398,7 +1366,6 @@ fn by_a_fall(g: &Ground, x: i32, y: i32) -> bool {
 /// on a hill, with the slope on and off.
 #[test]
 fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
-    let _plates_off = unplated();
     let mut lawns: Vec<(String, Spec)> = every_lawn();
     lawns.push(("a pond dug deep".into(), Spec { pulls: vec![touch(10.0, 0.0, 18.0, -22.0, 0.0)], ..slab(0.0) }));
     lawns.push(("a pond dug at the outline".into(), Spec { pulls: vec![touch(56.0, 0.0, 20.0, -12.0, 0.0)], ..slab(0.0) }));
@@ -1471,7 +1438,6 @@ fn profile(spec: &Spec) -> (Vec<i32>, Vec<i32>) {
 /// other ground, and the mound is still the mound: as high, as wide.
 #[test]
 fn rough_ground_is_terraced_and_varied_and_level_ground_stays_level() {
-    let _plates_off = unplated();
     let (smooth, round) = profile(&mound(0));
     // (a step is a change of the top from one cell to the next; its height, and how many cells it is from the step before)
     let steps = |tops: &[i32]| tops.windows(2).enumerate().filter(|(_, w)| w[0] != w[1]).map(|(i, w)| (i, (w[0] - w[1]).abs())).collect::<Vec<(usize, i32)>>();
@@ -1544,7 +1510,6 @@ fn wet_and_streams(spec: &Spec) -> (usize, usize) {
 /// still has its fall; and a line that leaves them out has the usual.
 #[test]
 fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
-    let _plates_off = unplated();
     // a stream from a raised pond: wider water, half as wide again and more
     let stream = |river: i32| wet_and_streams(&with(two_hollows(), |g| (g.raised, g.river) = (true, river))).1;
     let (narrow, usual, wide) = (stream(RIVER.0), stream(100), stream(250));
@@ -1991,7 +1956,12 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
             if climber.kind == Orchid { orchids += 1 } else { lianas += 1 }
             let model = grown(climber);
             let host = canopy.iter().min_by(|a, b| (at(a) - at(climber)).length().total_cmp(&(at(b) - at(climber)).length())).unwrap();
-            assert!(climber.top == host.top && (at(host) - at(climber)).length() < 0.12 * host.height + climber.spread + 4.0, "seed {seed}: {climber:?} far from {host:?}");
+            // (beside its host's trunk where the trunk is at its height: a palm leans, a bend 63 palm 103 tall some 19 cells at 44 up, past the 0.12 of its height this once allowed for a lean)
+            let trunk = &grown(host).limbs[0];
+            let z = (host.top - 1 + climber.lift) as f64 + 0.5;
+            let near = (0..trunk.path.len()).min_by(|a, b| (trunk.path[*a].z - z).abs().total_cmp(&(trunk.path[*b].z - z).abs())).unwrap();
+            let off = (trunk.path[near].truncate() - at(climber)).length();
+            assert!(climber.top == host.top && off < trunk.radius[near] + climber.spread + 4.0, "seed {seed}: {climber:?} {off:.1} from the trunk of {host:?}");
             if climber.kind == Liana {
                 let limbs = grown(host).limbs[0].path.last().unwrap().z - (host.top - 1) as f64;
                 assert!(host.kind == Kapok && climber.height < limbs && climber.height > limbs - 3.0, "seed {seed}: a liana {} tall on a kapok whose limbs leave it at {limbs}", climber.height);
@@ -2056,7 +2026,12 @@ fn a_pond_dug_through_the_edge_stands_at_its_rim_and_falls_over_it() {
         match g.foot() {
             // (the soil at the foot stands two cells over it, SOIL_OVER rounded up, and the water a cell on that)
             Some(foot) => assert!(lowest <= foot + 3, "{name}: the fall stops at {lowest}, over the foot at {foot}"),
-            None => assert!(lowest <= level - ISLAND_FALL + 1, "{name}: the fall drops only to {lowest}"),
+            // (off an island, past its lowest rock and on into the air, the user, 2026-11-22: "reach the bottom properly"; it stopped 8 cells under the lip, beside the rock)
+            None => {
+                let built = build(&spec).unwrap();
+                let rock = built.bricks.iter().zip(&built.shades).filter(|(_, s)| matches!(**s, ROCK | ROCK_DARK | ROCK_LIGHT)).map(|(b, _)| b.min[2]).min().unwrap();
+                assert!(lowest <= rock - ISLAND_FALL + 1, "{name}: the fall drops only to {lowest}, the island's rock to {rock}");
+            }
         }
         // no beach round a level no water stands at: dry sand only as high as a beach over the pond's own level
         for (x, y, p) in &cells {
@@ -2148,7 +2123,6 @@ fn no_water_falls_where_no_water_reaches_the_edge() {
 /// water, and this failed.
 #[test]
 fn sand_lies_only_within_the_shore_width_of_water() {
-    let _plates_off = unplated();
     let lawns = every_lawn();
     for name in ["two levels", "two hollows", "closed"] {
         let spec = &lawns.iter().find(|lawn| lawn.0 == name).unwrap().1;
@@ -2177,3 +2151,5 @@ mod planting;
 mod deep_water;
 // The plates (see `plated`), and Grass coverage
 mod plates;
+// A floating island's Separation and Points (see `underside`)
+mod hanging;

@@ -637,9 +637,13 @@ pub(super) fn deepened(made: &mut Ground, floor: i32, depths: [i32; 2], narrow: 
     changed
 }
 
-/// How far a fall off a floating island's edge drops into the air before
-/// it is spray, in cells: a fall to nothing would be a column hanging from
-/// the lip to the world's floor.
+/// How far a fall off a floating island's edge drops into the air past the
+/// lowest of the island's underside before it is spray, in cells: a fall to
+/// nothing would be a column hanging from the lip to the world's floor.
+/// (Past the underside since 2026-11-22: it dropped 8 cells from the lip
+/// and ended in spray beside the rock, which hangs as deep as the island
+/// is wide at a high Protrusion; the user asked for the island's fall to
+/// "reach the bottom properly".)
 pub(super) const ISLAND_FALL: i32 = 8;
 
 /// How high over its water a shore [`Grass::shore`] cells wide reaches,
@@ -709,6 +713,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     let n = made.n;
     let cells = n[0] * n[1];
     let mut changed: Vec<Spilled> = Vec::new();
+    // (the floor of a floating island's lowest rock, which its falls drop past: see `ISLAND_FALL`)
+    let lowest = made.hang.iter().copied().filter(|h| *h != i32::MAX).min().unwrap_or(i32::MAX);
     if !drained.iter().any(|d| *d) {
         return changed;
     }
@@ -998,8 +1004,8 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
             let bottom = match foot {
                 // (down the wall to the foot, a cell of white water on it)
                 Some(foot) => foot + 1,
-                // (into the air, ending in spray)
-                None => surface - ISLAND_FALL,
+                // (into the air past the island's lowest rock, ending in spray)
+                None => lowest.min(surface) - ISLAND_FALL,
             };
             if bottom >= surface {
                 continue;

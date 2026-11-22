@@ -1403,10 +1403,14 @@ the lattice always shows through.
 brush shapes, with water, reeds, cliffs and falls. Until 2026-11-18 it was
 the Plant form's grass; it became a form of its own, with settings of its
 own, and a save from before then is refused. It is the area inside its
-yellow dots, four to begin with, 158 by 106 microbricks apart, so that
-with its rounded edge it is about 144 by 96 and a hill raised in its
+yellow dots, four to begin with, 238 by 158 microbricks apart, so that
+with its rounded edge it is about 216 by 144 and a hill raised in its
 middle keeps its height under the slope at its edge. The
-dots sit on its edge as built: drag them to shape it. **Curviness** sets
+dots sit on its edge as built: drag them to shape it. **Area Size**
+grows or shrinks the whole landscape at once: its dots and the touches of
+its brush move out from their middle (or in) with their ranges, keeping
+its shape and its heights; 100% is the size it was laid out at, from 25%
+to 400%. **Curviness** sets
 how curvy the edge is: at 0% it runs straight from dot to dot with square
 corners; up to 30% the corners round off, the edge passing inside them,
 so a corner's dot sits in from where the square corner was; past that
@@ -1525,7 +1529,7 @@ brush:
   in. At 50% the bank keeps its grass; at 100% it is bare soil where
   **Cliffs** is 3. On a narrow strip the bank also limits how high the
   middle can be: a lawn 40 across holds a hill 10 high at 50%. A new
-  lawn is about 144 by 96, and keeps a hill 20 high in its middle at its full
+  lawn is about 216 by 144, and keeps a hill 20 high in its middle at its full
   height. Untick it to keep the ground at its height to the edge, as every
   lawn did before 2026-11-18.
 - **Randomize** makes the lawn a landscape in one press. Its ground is

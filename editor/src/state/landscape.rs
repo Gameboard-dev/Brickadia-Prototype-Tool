@@ -139,13 +139,19 @@ pub(super) const LAWN_SPREAD: f64 = 1.1;
 pub(super) const ROUNDED_FROM: f64 = 30.0;
 
 /// A landscape is the area inside its dots (the user, 2026-11-19: never a
-/// strip along a line): given one point, four dots round it, 158 by 106
+/// strip along a line): given one point, four dots round it, 238 by 158
 /// apart where its edge is rounded, so that its edge, rounded inside them,
-/// makes it 144 by 96, the size a new lawn is to be (see
-/// `brickloft_core::grass::USUAL_SIZE`); 144 by 96 where it is square.
+/// makes it 216 by 144, the size a new lawn is to be ([`LAWN_START`] times
+/// `brickloft_core::grass::USUAL_SIZE`'s); 216 by 144 where it is square.
 /// One given a reach, as MCP may give one, is the strip or the outline it
 /// describes, made an area by its dots
 /// (`brickloft_core::spec::landscape_area`).
+/// How many times the lawn of `brickloft_core::grass::USUAL_SIZE` a new
+/// landscape is each way: 144 by 96 was the start until 2026-11-22, when
+/// the user asked for "a bigger starting lawn". Area Size grows it from
+/// there (see [`scale_area`]).
+pub const LAWN_START: f64 = 1.5;
+
 pub(crate) fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
@@ -156,13 +162,40 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
         } else {
             // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20. By less where the edge is less rounded, and not at all where it is square, as MCP's lawn starts: a square edge runs through the dots.)
             let spread = 1.0 + (LAWN_SPREAD - 1.0) * (spec.grass.curvy as f64 / ROUNDED_FROM).clamp(0.0, 1.0);
-            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread).round());
+            // (and half as large again each way as it was, the user, 2026-11-22: "a bigger starting lawn")
+            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread * LAWN_START).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread * LAWN_START).round());
             spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
             (spec.closed, spec.protrude) = (true, true);
         }
     }
     spec.stretch = DVec3::ONE;
     brickloft_core::spec::landscape_area(spec);
+}
+
+/// Move a landscape's dots and the touches of its brush out from their
+/// middle, or in, by its Area Size over `was` (see
+/// `brickloft_core::grass::Grass::area`), each touch's range with them, so
+/// that the whole landscape is that much larger or smaller and keeps its
+/// shape; heights are left alone. Not rounded to the cells: a slider
+/// dragged moves them a little at every frame, and rounding each time
+/// would drift them off the shape. Shared by the panel
+/// ([`State::change_landscape`]) and MCP's `add_form` and `update_form`.
+pub fn scale_area(spec: &mut Spec, was: i32) {
+    let now = spec.grass.area;
+    if now == was || was <= 0 || spec.points.is_empty() {
+        return;
+    }
+    let by = now as f64 / was as f64;
+    let (lo, hi) = spec.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let middle = 0.5 * (lo + hi);
+    let out = |p: DVec3| DVec3::new(middle.x + (p.x - middle.x) * by, middle.y + (p.y - middle.y) * by, p.z);
+    for p in &mut spec.points {
+        *p = out(*p);
+    }
+    for (at, pull) in &mut spec.pulls {
+        *at = out(*at);
+        pull.x *= by;
+    }
 }
 
 /// The least time between two waves of forms built behind the window
@@ -764,6 +797,7 @@ impl State {
         let (was, place) = (self.spec.grass, self.place);
         self.spec.grass = grass;
         self.landscape_followed(&was, &grass, false);
+        scale_area(&mut self.spec, was.area);
         // (a style that put the lawn on the studs takes the plants Randomize set with it, now, while where it stood is known: see `follow_ground`)
         if self.place != place {
             self.follow_ground(place);

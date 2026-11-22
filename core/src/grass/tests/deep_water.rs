@@ -51,7 +51,6 @@ fn surface(g: &Ground) -> std::collections::BTreeMap<[i32; 2], i32> {
 /// the water as the ground was dug, which was nowhere 16 deep.
 #[test]
 fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
-    let _plates_off = unplated();
     let mut rivers_seen = 0;
     for seed in 1..=3u64 {
         let dug = deep_landscape(seed, 0, 0, 100);
@@ -82,7 +81,6 @@ fn water_stands_as_deep_as_river_depth_and_pond_depth_say_and_is_held_in() {
 /// under the water, and its setting set to that (`Grass::clamped`).
 #[test]
 fn max_depth_holds_the_water_and_the_setting_says_so() {
-    let _plates_off = unplated();
     let lawn = with(deep_landscape(1, 30, 30, 100), |g| g.depth = 20);
     let held = lawn.grass.clamped();
     // (and the two cells the soil's top is over the ground, see `SOIL_OVER`)

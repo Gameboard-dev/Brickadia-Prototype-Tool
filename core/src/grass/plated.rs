@@ -192,25 +192,6 @@ const MOST_CRAG: i32 = 6 * PLATE;
 
 /// The ways a ramp runs down: +x, -x, +y, -y. A ramp running down way `w`
 /// is raised on the side its own number names in [`raised`].
-/// Whether the ground is laid in plates: always, but in the tests of the
-/// ground as it is worked out under them (`tests::unplated`), which hold
-/// its water, ponds and heights to the cell as they were written, before
-/// the plates round them to whole plates (2026-11-22, when the ground
-/// became plates alone). Those tests read the ground the plates are laid
-/// on; the plates' own are `plated_lawns` and `plated_with_water`.
-#[cfg(not(test))]
-pub(super) fn plating() -> bool {
-    true
-}
-#[cfg(test)]
-pub(super) fn plating() -> bool {
-    !UNPLATED.with(std::cell::Cell::get)
-}
-#[cfg(test)]
-thread_local! {
-    pub(super) static UNPLATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 const WAYS: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /// The plates' own tables beside the ground's:

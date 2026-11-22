@@ -84,10 +84,6 @@ pub(super) struct Rule<'a> {
     pub(super) stems: &'a HashMap<[i32; 2], Vec<(i32, i32)>>,
     /// how much of the level grass has tufts of blades, 0 to 1 ([`Grass::coverage`])
     pub(super) coverage: f64,
-    /// whether the ground is laid in plates, as it always is but in some
-    /// tests ([`plated::plating`], asked once on the thread the build began
-    /// on: the tiles are laid on others)
-    pub(super) plated: bool,
 }
 
 /// One tuft of blades, or the reed that stands in its place.
@@ -355,10 +351,8 @@ impl Rule<'_> {
                         // (Grass laid cell by cell has no blades: its top plate's
                         // two cells are green, as a plate's are, in the green of
                         // the plates at its level, so the margin's grass meets
-                        // the plates beside it. With no plates, as in the tests of
-                        // the ground under them, `plated::plating`, there are none
-                        // to meet, and it is the skin of soil it was.)
-                        0 if g.skin_of(c) == TRUNK && self.plated => {
+                        // the plates beside it.)
+                        0 if g.skin_of(c) == TRUNK => {
                             let cap = (top - crate::studded::PLATE).max(under);
                             if cap > under {
                                 solid.push((CellBrick { special: Special::NONE, mask: CUBE, min: [x, y, under], ext: [1, 1, cap - under] }, TRUNK));

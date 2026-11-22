@@ -128,11 +128,18 @@ fn a_lawn_held_by_its_bricks_keeps_its_plants_spread_over_all_of_it() {
         let n = [(hi[0] - lo[0] + side - 1) / side, (hi[1] - lo[1] + side - 1) / side];
         let square = |x: i32, y: i32| ((y - lo[1]) / side * n[0] + (x - lo[0]) / side) as usize;
         let (mut room, mut plants) = (vec![0usize; (n[0] * n[1]) as usize], vec![0usize; (n[0] * n[1]) as usize]);
+        // (the bands of equal width, five along and three across, cell by cell: made of the squares of 100, the last band across was the last row alone, a third as wide as the others where the lawn is 467 cells across; seed 4's, 67 cells of the edge's slope, held three drifts of flowers or none by chance)
+        const BANDS: [(usize, bool); 2] = [(5, true), (3, false)];
+        let band = |x: i32, y: i32, bands: usize, along: bool| if along { (x - lo[0]) as usize * bands / (hi[0] - lo[0]) as usize } else { (y - lo[1]) as usize * bands / (hi[1] - lo[1]) as usize };
+        let mut band_room = [vec![0usize; 5], vec![0usize; 3]];
         for y in lo[1]..hi[1] {
             for x in lo[0]..hi[0] {
                 // (ground a plant may stand on: covered, dry, no cliff, not by a stream and not steep, as `land::found` asks)
                 if ground.at(x, y).is_some_and(|place| place.covered && place.water.is_none() && place.cliff == 0 && !place.stream) && ground.slope(x, y).is_some_and(|slope| slope.length() <= 0.45) {
                     room[square(x, y)] += 1;
+                    for (k, (bands, along)) in BANDS.iter().enumerate() {
+                        band_room[k][band(x, y, *bands, *along)] += 1;
+                    }
                 }
             }
         }
@@ -142,13 +149,13 @@ fn a_lawn_held_by_its_bricks_keeps_its_plants_spread_over_all_of_it() {
         let full: Vec<usize> = (0..room.len()).filter(|c| room[*c] >= 2000).collect();
         squares += full.len();
         bare += full.iter().filter(|c| plants[**c] == 0).count();
-        for (bands, along) in [(5, true), (3, false)] {
+        for (k, (bands, along)) in BANDS.into_iter().enumerate() {
             let mut shares = vec![(0.0, 0.0); bands];
-            for c in 0..room.len() {
-                let (i, j) = (c as i32 % n[0], c as i32 / n[0]);
-                let b = if along { i * bands as i32 / n[0] } else { j * bands as i32 / n[1] } as usize;
-                shares[b].0 += room[c] as f64 / room.iter().sum::<usize>() as f64;
-                shares[b].1 += plants[c] as f64 / p.plants.len() as f64;
+            for b in 0..bands {
+                shares[b].0 = band_room[k][b] as f64 / band_room[k].iter().sum::<usize>() as f64;
+            }
+            for plant in &p.plants {
+                shares[band(plant.cell[0], plant.cell[1], bands, along)].1 += 1.0 / p.plants.len() as f64;
             }
             for (b, (ground, kept)) in shares.iter().enumerate() {
                 assert!(kept / ground >= 0.5, "seed {seed}: band {b} of {bands} {} has {kept:.3} of the plants for {ground:.3} of the ground", if along { "along" } else { "across" });

@@ -14,11 +14,9 @@ fn facing_kept(g: &Grass) -> i32 {
 
 /// [`Grass::river`] held: rivers a stud wide at the least
 /// ([`PLATE_RIVER`]), so that their beds are whole plates, and why is said
-/// where a narrower one was asked (`State::river_note`). (With no plates,
-/// as in the tests of the ground under them, `plated::plating`, there is
-/// no bed of plates to fit, and it is held to its range alone.)
+/// where a narrower one was asked (`State::river_note`).
 fn river_kept(g: &Grass) -> i32 {
-    g.river.clamp(if plated::plating() { PLATE_RIVER } else { RIVER.0 }, RIVER.1)
+    g.river.clamp(PLATE_RIVER, RIVER.1)
 }
 
 /// [`Grass::shore`] held: whole studs (five cells) to the nearest, so that
@@ -26,7 +24,7 @@ fn river_kept(g: &Grass) -> i32 {
 /// asked (`State::shore_note`).
 fn shore_kept(g: &Grass) -> i32 {
     let shore = g.shore.clamp(SHORE.0, SHORE.1);
-    if plated::plating() { (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD } else { shore }
+    (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD
 }
 
 /// A River or Pond depth held: no deeper than **Max depth** less how far
@@ -52,6 +50,13 @@ fn pond_depth_kept(g: &Grass) -> i32 {
 
 /// The most hanging points a floating island's underside may have ([`Grass::tips`]).
 const MOST_TIPS: i32 = 12;
+
+/// The least and most of [`Grass::area`]: a quarter of the size the dots
+/// were laid out at to four times it, each way. At four times the lawn a
+/// new landscape starts at is some 860 by 570, near the 1000 by 800 that
+/// the timings are taken on (docs/performance.md); a quarter, 54 by 36, a
+/// small garden.
+pub const AREA: (i32, i32) = (25, 400);
 
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
@@ -295,6 +300,20 @@ settings! {
             label: "Points",
             help: "How many hanging points the floating island's underside has, 1 to 12; 0 lets the seed choose one to three. More points are narrower, to fit side by side.",
             mcp: "how many hanging points a floating island's underside has, 0 for one to three by the seed",
+        }
+        /// The landscape's size, as a percentage of the size it was laid out
+        /// at: changed, the editor moves its dots and the touches of its
+        /// brush out from, or in towards, their middle by as much, and widens
+        /// or narrows each touch's range with them, so that the whole
+        /// landscape grows or shrinks at once and keeps its shape (heights
+        /// are left as they are). The user, 2026-11-22: "one slider for the
+        /// whole landscape's size", in place of dragging each dot. Nothing
+        /// is built from it: the dots and touches it moved are the
+        /// landscape, and it is kept to say how far they were moved.
+        area: whole(AREA.0, AREA.1) = 100 => {
+            label: "Area Size", unit: "%",
+            help: "The whole landscape's size, as a share of the size it was laid out at: its dots and the touches of its brush move out from their middle, or in, with their ranges, so that it grows or shrinks and keeps its shape. Heights stay as they are.",
+            mcp: "the whole landscape's size, as a percentage of the size it was laid out at: a change moves its points and its pulls out from their middle (or in) by as much and scales each pull's range with them, keeping its shape and leaving heights alone. add_form takes the points given as 100",
         }
     }
 }

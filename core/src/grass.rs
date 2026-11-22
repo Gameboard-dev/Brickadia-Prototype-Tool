@@ -253,7 +253,7 @@ use underside::underside;
 mod water;
 use blades::*;
 pub use water::*;
-pub use settings::{Grass, GrassTable};
+pub use settings::{Grass, GrassTable, AREA};
 
 /// How many cells a tile of ground is along each side.
 ///
@@ -628,8 +628,6 @@ struct Site {
     wobble: u64,
     depth: Option<u64>,
     seed: u32,
-    /// whether it is laid in plates, as it always is but in some tests (see `plated::plating`)
-    plated: bool,
     /// how wide the sand is round the water ([`Grass::shore`])
     shore: i32,
     /// how deep the water of its rivers and of its ponds stands ([`Grass::river_depth`], [`Grass::pond_depth`])
@@ -639,7 +637,7 @@ struct Site {
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, plated: plated::plating(), depths: [grass.river_depth, grass.pond_depth] }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth] }
     }
 }
 
@@ -1306,7 +1304,7 @@ impl Ground {
         made.watered = waters.is_some();
         made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
         // (a plated ground's foot on a whole plate, the plate under it: its columns of plates go down to it)
-        if made.foot != i32::MIN && plated::plating() {
+        if made.foot != i32::MIN {
             made.foot = made.foot.div_euclid(crate::studded::PLATE) * crate::studded::PLATE;
         }
         // The water as deep as its River depth and Pond depth say, over the
@@ -1334,29 +1332,27 @@ impl Ground {
             let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
             redone = if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] { [[x, y], [x + 1, y + 1]] } else { [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]] };
         }
-        if plated::plating() {
-            plated::lay_out(&mut made, seed);
-            // (and the cells whose surface or column the plates changed,
-            // which a ramp or a block may carry well past the cells a touch
-            // reached: the reeds are asked again over these, see
-            // `Model::laid`)
-            match snapped {
-                Some((was, base)) if was.len() == made.top.len() && base.len() == made.top.len() => {
-                    // (the cells whose water, flags or skin the blocks give otherwise than they did)
-                    let now = |c: usize| ([made.level[c], made.over[c]], [made.flags[c] & !REED, made.skin[c]]);
-                    let gave: HashMap<u32, ([i32; 2], [u8; 2])> = plated_gave.iter().map(|(c, a, b)| (*c, (*a, *b))).collect();
-                    let gives: std::collections::HashSet<u32> = made.plated.undo.iter().map(|s| s.c).collect();
-                    let other: std::collections::HashSet<usize> = gives.iter().filter(|c| gave.get(*c) != Some(&now(**c as usize))).chain(gave.keys().filter(|c| !gives.contains(*c) && gave[*c] != now(**c as usize))).map(|c| *c as usize).collect();
-                    for c in (0..was.len()).filter(|c| was[*c] != made.top[*c] || base[*c] != made.plated.base[*c] || other.contains(c)) {
-                        let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
-                        if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] {
-                            redone = [[x, y], [x + 1, y + 1]];
-                        }
-                        redone = [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]];
+        plated::lay_out(&mut made, seed);
+        // (and the cells whose surface or column the plates changed,
+        // which a ramp or a block may carry well past the cells a touch
+        // reached: the reeds are asked again over these, see
+        // `Model::laid`)
+        match snapped {
+            Some((was, base)) if was.len() == made.top.len() && base.len() == made.top.len() => {
+                // (the cells whose water, flags or skin the blocks give otherwise than they did)
+                let now = |c: usize| ([made.level[c], made.over[c]], [made.flags[c] & !REED, made.skin[c]]);
+                let gave: HashMap<u32, ([i32; 2], [u8; 2])> = plated_gave.iter().map(|(c, a, b)| (*c, (*a, *b))).collect();
+                let gives: std::collections::HashSet<u32> = made.plated.undo.iter().map(|s| s.c).collect();
+                let other: std::collections::HashSet<usize> = gives.iter().filter(|c| gave.get(*c) != Some(&now(**c as usize))).chain(gave.keys().filter(|c| !gives.contains(*c) && gave[*c] != now(**c as usize))).map(|c| *c as usize).collect();
+                for c in (0..was.len()).filter(|c| was[*c] != made.top[*c] || base[*c] != made.plated.base[*c] || other.contains(c)) {
+                    let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
+                    if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] {
+                        redone = [[x, y], [x + 1, y + 1]];
                     }
+                    redone = [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]];
                 }
-                _ => redone = [lo, [lo[0] + n[0] as i32, lo[1] + n[1] as i32]],
             }
+            _ => redone = [lo, [lo[0] + n[0] as i32, lo[1] + n[1] as i32]],
         }
         (made, redone)
     }
@@ -1663,7 +1659,7 @@ impl Model {
         }
         // (the rule but for its ground and reeds, which are not yet known: its numbers are)
         let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new(), grown: 0.0, dug: 0.0, plated: plated::Plated::default() };
-        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, plated: plated::plating() }.bits();
+        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage }.bits();
         // The very lawn that was built last, as when a lawn built while
         // the mouse was down is built again on letting go, or its parts
         // are asked for to write the game's file: it is that lawn.
@@ -1682,7 +1678,7 @@ impl Model {
         // tufts' order, since each gives way to those before it. They are
         // few: on a lawn 600 cells by 480, asking every tuft was 2.7 ms,
         // and settling the reeds is the work of the reeds there are.
-        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, plated: plated::plating() };
+        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage };
         let candidates = match lawn.tufts.take().filter(|(was, _)| *was == sown) {
             Some((_, mut were)) => {
                 // (the cells worked out again and those within reach of them, whose water may have come or gone: see `Ground::by_water`)
@@ -1706,7 +1702,7 @@ impl Model {
         if let Some(made) = ground.made.as_mut() {
             made.reeded = marked;
         }
-        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, coverage, plated: plated::plating() };
+        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, coverage };
         // the tiles: those of the world's own grid of them that the lawn reaches
         let (lo, hi) = ground.cells();
         let (first, last) = ([lo[0].div_euclid(TILE), lo[1].div_euclid(TILE)], [(hi[0] - 1).div_euclid(TILE), (hi[1] - 1).div_euclid(TILE)]);

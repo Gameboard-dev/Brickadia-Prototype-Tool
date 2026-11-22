@@ -20,6 +20,11 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     if let Some(note) = state.studs_note() {
         note_line(ui, note, T.coverage.help);
     }
+    // (the user, 2026-11-22: one slider for the whole landscape's size, in place of dragging each dot: it moves the dots and the touches out from their middle, see `state::scale_area`)
+    let mut grass = state.spec.grass;
+    if slider(ui, &mut grass.area, &T.area).changed() {
+        state.change_landscape(grass);
+    }
     // (No list of the ground's colour sets: the Climate list sets them,
     // further down, with the plants, as the user asked, 2026-11-20. The
     // colours are still changed by hand in the palette.)
