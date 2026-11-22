@@ -132,7 +132,7 @@ Some work still holds the window with no bar:
 | **Arch** | two feet, and a height; a conic arch has a control point between its feet instead of a height | Kind: round, pointed, triangular, elliptical, catenary, conic. A conic arch's **Weight of the middle dot** sets how hard the control pulls: under 1 rounder, 1 a parabola, over 1 nearer a triangle. |
 | **Circle** | a centre, and a radius | **Facing**: which axis it faces (Z is lying flat). Stretch within its plane makes an ellipse. |
 | **Spline** | any number, passed through or pulled towards | **Curve**: through its points, with **Closed loop** to join its end to its start; or a Bézier curve pulled towards them, with a weight per point for how hard it pulls, and no closed loop. Through its points, a drag that leaves a span longer than 24 microbricks along the curve adds dots on the curve along that span when you let go, evenly, so that none is longer; the curve moves by under a microbrick, and a spline has at most 64 dots. One undo takes back the drag and its new dots. |
-| **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis for an ellipsoid; keep the whole, a dome, or a segment between two heights. |
+| **Sphere** | a centre, and a radius | Solid or a hollow shell; stretch along each axis; keep the whole, a dome, or a segment between two heights. **Elongate** says what a stretch longer than round makes (see [A rotunda and a vault](#a-rotunda-and-a-vault)). |
 | **Revolve** | a profile, spun about the upright through its first point | Solid, or a shell along the profile. |
 | **Pyramid** | the middle of its base | Half its base, stretch along x and y, height; solid or a hollow tent. |
 | **Cube** | its middle, and a dot on each of its six sides | A size along each of x, y and z, in whole microbricks; solid or hollow (see [The cube](#the-cube)). |
@@ -230,6 +230,21 @@ piers, and takes no plinth, impost or column.
 **Fill the area the curve encloses** on an arch on legs fills down to
 the floor between them: a wall with the arch's shape cut along its top.
 Glazed, it is an arched window (see [Glass](#glass)).
+
+### A rotunda and a vault
+
+A sphere stretched longer than round is drawn out as its **Elongate**
+list says. **Stretch**, the usual, scales it into an ellipsoid, as a
+sphere always was. **Vault** keeps it round, as wide as it is across its
+narrower way, and puts a straight part in its middle for the rest: a dome
+dragged up taller than it is wide stands on upright walls, a rotunda or a
+conservatory; one stretched longer one way is a long vault with domed
+ends; both at once, a tall, long greenhouse. The straight parts are whole
+microbricks long, the round part's own middle section pushed straight
+along, so the walls and the vault are as smooth as the dome. A sphere
+round or only squashed is the same either way, and a line under the list
+says what Vault makes of it. With **Glass** these are greenhouses (see
+[Glass](#glass)); without, the same shapes in brick.
 
 ## Shaping a form
 
@@ -867,6 +882,8 @@ section 7.14.
 | a sphere, a dome or a segment | a geodesic dome, its windows of 3, 5, 6 or 8 corners: triangles, pentagons, hexagons with twelve pentagons among them (the usual), or octagons with a small square where four meet. A dome or a segment has a rail round its flat rim. |
 | an arch | a greenhouse: ribs that follow the arch's curve, one at each end and more between, and purlins along its depth, one at each foot and more between |
 | a cube | a hollow glass box, whether **Solid** is ticked or not. Each of its six faces is a window grid of its own, with a frame round its edge, bars across it and panes set into the wall, and the inside is empty. **Solid floor** makes the bottom face frame to stand on. A box too thin to hold two walls with a gap between them is one window through its shortest length. |
+| a sphere vaulted | a glass rotunda or vault: the dome's windows on its round part; its upright walls barred as a greenhouse's walls are, posts evenly round (a multiple of four, so one stands at each side), rails up them the panes' height apart, and a rail round the foot and where the dome begins; a long vault's barrel ribbed across, the panes' width apart, with purlins along it evenly round its arch. **Pane height** is shown for a vaulted sphere for its rails and purlins. |
+| a circle lying flat deeper than 3 | a round greenhouse, once a filled circle with Glass facing Z is more than 1.5 times as deep as a circle starts (2): upright glass walls round the circle, its **Depth** tall, its wall the **Thickness** centred on the circle's line, posts evenly round and rails up them, standing open on a rail on the ground; under a **Roof**: **Dome** (the usual), the glass rotunda's dome as tall as the radius; **Cone**, as tall, its posts carried up to the top as rafters with rings round it; or **Flat**, a lid within the walls' height, rafters and rings again. At 3 or less it is the round window, and so is a circle facing X or Y at any depth: standing up, it is a window in a wall. Thickness 4 or more stands the frame proud of the panes. |
 | a circle | a round window: a rim, a boss at the middle, rings between, and spokes from the boss outwards, after a round window the user built. A ring takes no glass: Glass on an unfilled circle ticks **Fill**, and unticking Fill on a glazed circle ticks it again, each with a line saying why (take the glass off first for a ring). |
 | a spline lying flat in one plane | its band a greenhouse along the spline, as an arch's is, or a curved glass wall where it stands upright; filled, a window of its outline: a rim, with posts and rails across the opening, at least 3 deep with its pane at the middle. A spline whose points do not lie in one plane, or a round tube, cannot be glazed: its glass is taken off, its Texture set to none, and the panel says why. |
 | an arch on legs | a greenhouse with upright walls: the piers are the arch's band run on down, glazed as it is, so the purlins run on down them as the walls' rails, with a sill of frame on the ground, and the ribs become the walls' posts. On columns, the columns, plinths and imposts are frame, and only the roof is glass: a column cannot hold a pane. |

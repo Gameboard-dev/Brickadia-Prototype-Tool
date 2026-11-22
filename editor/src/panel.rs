@@ -10,6 +10,7 @@ mod landscape;
 mod maze;
 mod pillar;
 mod plant;
+mod rotunda;
 mod texture;
 #[cfg(not(target_arch = "wasm32"))]
 mod world;
@@ -850,6 +851,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     helped(ui, help("segment_from"), |ui| ui.add(Slider::new(&mut state.segment.0, -largest..=largest).step_by(0.5).text("from height")));
                     helped(ui, help("segment_to"), |ui| ui.add(Slider::new(&mut state.segment.1, -largest..=largest).step_by(0.5).text("to height")));
                 }
+                // (stretched past round: an ellipsoid, or a vault with straight walls; see `brickloft_core::rotunda`)
+                rotunda::elongate(ui, s);
             }
             // (a pyramid's and a circle's sizes follow; a revolve is its profile's dots, and a form laid out has its own controls above)
             Menu::Revolve | Menu::Pyramid | Menu::Plant | Menu::Landscape | Menu::Furniture | Menu::Maze | Menu::Pillar | Menu::Imported | Menu::Bricks => {}
@@ -934,6 +937,11 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
             helped(ui, help("depth"), |ui| ui.add(Slider::new(&mut s.depth, least..=(largest as i32).max(least)).logarithmic(true).text("Depth")));
             if round_window && s.depth < least {
                 told(ui.label(format!("A round window is at least {least} deep.")), help("glass_window_depth"));
+            }
+            // (deeper, filled, a round window is a round greenhouse, with a roof to choose: see `brickloft_core::rotunda::round_house`)
+            if round_window {
+                let as_built = brickloft_core::spec::Spec { form: brickloft_core::spec::Form::Circle, ..s.clone() };
+                rotunda::roof(ui, s, &as_built);
             }
         }
         // (a lawn's added points, the only ones there are, are touches of a brush, each with a range of its own: see `landscape`)

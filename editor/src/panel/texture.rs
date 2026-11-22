@@ -192,9 +192,9 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // A stained form of any other kind is laid by its pieces and its
         // lead, below, and these would change nothing there.
         if !stained || ball {
-            // (a dome's panes are as tall as they are wide, so it has the width alone)
+            // (a dome's panes are as tall as they are wide, so it has the width alone; a vaulted one's straight walls and barrel have rails and purlins the height apart: see `brickloft_core::glass::rotunda`)
             slider(ui, &mut glass.width, &G.width);
-            if !ball {
+            if !ball || brickloft_core::rotunda::Plan::of_sphere(&now).straight != brickloft_core::DVec3::ZERO {
                 slider(ui, &mut glass.height, &G.height);
             }
             slider(ui, &mut glass.post, &G.post);

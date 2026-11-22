@@ -324,13 +324,17 @@ pub enum Field {
         normal: DVec3,
         half_depth: f64,
     },
-    /// An ellipsoid, optionally hollow, optionally cut to `lo <= z <= hi`.
+    /// An ellipsoid, optionally hollow, optionally cut to `lo <= z <= hi`;
+    /// its halves pulled `straight` apart along each axis to each side of
+    /// its middle, the gap filled by its middle section (a vaulted sphere,
+    /// see `rotunda::Plan`), or not at all where `straight` is nothing.
     Ellipsoid {
         center: DVec3,
         radii: DVec3,
         shell: Option<f64>,
         lo: f64,
         hi: f64,
+        straight: DVec3,
     },
     /// a region of the (distance from a vertical axis, height) plane, spun about the axis
     Revolve { axis: DVec2, region: Region },
@@ -382,8 +386,11 @@ impl Field {
                 shell,
                 lo,
                 hi,
+                straight,
             } => {
                 let q = p - *center;
+                // (measured from the nearest place of the straight core: the same place where there is none)
+                let q = q - q.clamp(-*straight, *straight);
                 // exact for a sphere, a close estimate near any ellipsoid's surface
                 let k = (q / *radii).length();
                 let mut g = (k - 1.0) * radii.min_element();
@@ -564,6 +571,7 @@ mod tests {
             shell: Some(2.0),
             lo: 0.0,
             hi: f64::MAX,
+            straight: DVec3::ZERO,
         };
         assert!(dome.eval(DVec3::new(0.0, 0.0, 9.0)) < 0.0); // in the shell
         assert!(dome.eval(DVec3::new(0.0, 0.0, 5.0)) > 0.0); // in the hollow

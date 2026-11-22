@@ -417,6 +417,7 @@ mod tests {
     use crate::maze::Maze;
     use crate::pattern::Mosaic;
     use crate::pillar::Pillar;
+    use crate::rotunda::Rotunda;
 
     /// Every setting of every table can be told apart and explained: a
     /// name of its own (its save word), help where it has a control, and
@@ -424,7 +425,7 @@ mod tests {
     /// here, not in front of a player (docs/plan/extending.md).
     #[test]
     fn every_setting_of_a_table_has_a_name_of_its_own_help_and_mcp_text() {
-        for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS] {
+        for fields in [Grass::FIELDS, Maze::FIELDS, Pillar::FIELDS, Mosaic::FIELDS, Glass::FIELDS, Rotunda::FIELDS] {
             let mut names: Vec<&str> = fields.iter().map(|f| f.name).collect();
             names.sort();
             names.dedup();

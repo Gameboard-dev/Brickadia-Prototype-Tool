@@ -1,5 +1,5 @@
 //! The comma settings of a save (`tree`, `bloom`, `pot`, `grass`, `furniture`, `maze`,
-//! `mosaic`, `stones`, `glass`, `import`, `pillar`, `legs`), each listed once.
+//! `mosaic`, `stones`, `glass`, `import`, `pillar`, `legs`, `rotunda`), each listed once.
 //!
 //! A comma setting is a list of values by place: `tree = oak,7,80` is an
 //! oak, the seventh of them, 80% full. Its writer and its reader were
@@ -36,6 +36,7 @@ use crate::mesh::form::{FITTERS, UPS};
 use crate::mesh::{Import, Up};
 use crate::pattern::{Mosaic, Stones};
 use crate::pillar::{Pillar, ORDERS};
+use crate::rotunda::Rotunda;
 use crate::spec::Legs;
 use crate::tree::{Bloom, Pot, Tree, FLOWERS};
 
@@ -346,6 +347,24 @@ impl Setting for Pillar {
         self.visit(v)
     }
     fn finish(self, _: usize) -> Result<Pillar, ReadError> {
+        Ok(self.clamped())
+    }
+}
+
+/// How a sphere is drawn out and a round greenhouse's roof: its values are
+/// its table's, in the table's order (see `crate::rotunda::settings`).
+/// Each a word, so the first chooses nothing: `rotunda = vault` is a
+/// vaulted sphere and the usual roof.
+impl Setting for Rotunda {
+    const KEY: &'static str = "rotunda";
+    const LEAST: usize = 1;
+    fn start(_: &str, _: usize) -> Result<Rotunda, ReadError> {
+        Ok(Rotunda::default())
+    }
+    fn values(&mut self, v: &mut impl Values) -> Result<(), ReadError> {
+        self.visit(v)
+    }
+    fn finish(self, _: usize) -> Result<Rotunda, ReadError> {
         Ok(self.clamped())
     }
 }

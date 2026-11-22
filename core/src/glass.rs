@@ -85,6 +85,8 @@ mod settings;
 pub use settings::{Glass, GlassTable};
 mod forms;
 pub use forms::*;
+mod rotunda;
+use rotunda::*;
 
 /// How a glazed form's frame is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -400,6 +402,7 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
         (Form::Arch(_) | Form::Spline | Form::Bezier, Solid::Flat { region: region @ (Region::Stroke(stroke) | Region::Legs { band: stroke, .. }), axis, min, max, w0, depth }) => arch(spec, glass, region, stroke, *axis, flat(min, max, w0, depth)),
         (Form::Arch(_), Solid::Flat { region: Region::Both(stroke, fill), axis, min, max, w0, depth }) => window(spec, glass, stroke, fill, *axis, flat(min, max, w0, depth), face, crate::spec::window_opening(spec)),
         (Form::Spline | Form::Bezier, Solid::Flat { region: Region::Fill(fill), axis, min, max, w0, depth }) => outline(spec, glass, fill, *axis, flat(min, max, w0, depth), face),
+        (Form::Circle, Solid::Flat { min, max, w0, depth, .. }) if crate::rotunda::round_house(spec) => round_house(spec, glass, flat(min, max, w0, depth), threads),
         (Form::Circle, Solid::Flat { region, axis, min, max, w0, depth }) => circle(spec, glass, region, *axis, flat(min, max, w0, depth), face),
         (Form::Cube, _) if spec.pulls.is_empty() => cube(spec, glass),
         _ => None,
@@ -453,6 +456,8 @@ fn across(spec: &Spec, solid: Option<&Solid>) -> Option<i32> {
                 Some(opening[(through + 1) % 3].min(opening[(through + 2) % 3]))
             }
         }
+        // (a round greenhouse has no flat face: its walls and roof are a dome's)
+        Form::Circle if crate::rotunda::round_house(spec) => None,
         Form::Circle | Form::Arch(_) | Form::Spline | Form::Bezier if spec.fill && !spec.tube && !spec.hedged() => {
             let made;
             let solid = match solid {

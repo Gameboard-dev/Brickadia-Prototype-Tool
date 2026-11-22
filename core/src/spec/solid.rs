@@ -263,7 +263,9 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
         Form::Bezier => curve(spec, rational_bezier(need()?, &spec.weights)?, false, None),
         Form::Sphere => {
             let center = need()?[0];
-            let radii = spec.stretch.max(DVec3::splat(0.05)) * spec.radius;
+            // (its round part and how far it is pulled apart: an ellipsoid, or vaulted; see `rotunda::Plan`)
+            let plan = crate::rotunda::Plan::of_sphere(spec);
+            let radii = plan.round;
             let (lo, hi) = spec
                 .cut
                 .map_or((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi)| {
@@ -275,8 +277,9 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
                 shell: (!spec.fill).then_some(spec.thick),
                 lo,
                 hi,
+                straight: plan.straight,
             };
-            let (mut min, mut max) = (center - radii, center + radii);
+            let (mut min, mut max) = (center - plan.reach(), center + plan.reach());
             min.z = min.z.max(lo);
             max.z = max.z.min(hi);
             let (solid, path) = volume(field.clone(), min, max, Vec::new(), spec.most_cells)?;
@@ -290,6 +293,7 @@ pub(super) fn solid(spec: &Spec, threads: Threads) -> Result<(Solid, Vec<DVec3>)
                 lo,
                 hi,
                 max_ext: spec.max_ext,
+                straight: plan.straight.to_array().map(|v| v as i32),
             };
             Ok((
                 Solid::Round {

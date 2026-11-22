@@ -159,6 +159,10 @@ fn written(spec: &Spec, named: bool) -> String {
     if spec.form == Form::Pillar {
         line("pillar", comma(&spec.pillar, named));
     }
+    // (how a sphere is drawn out and a round greenhouse's roof: written only for a sphere or a circle, and only off their defaults, so that a save of any other form, and of every sphere and circle made before them, is the text it was)
+    if matches!(spec.form, Form::Sphere | Form::Circle) && spec.rotunda != crate::rotunda::Rotunda::default() {
+        line("rotunda", comma(&spec.rotunda, named));
+    }
     // (a Bricks form's bricks, on one line: written only for one, as glass is)
     if spec.form == Form::Bricks {
         line("bricks", crate::bricks::text(&spec.bricks));
@@ -292,6 +296,7 @@ pub fn parse_spec(text: &str) -> Result<Spec, ReadError> {
             "furniture" => spec.furniture = fields::read(value, line)?,
             "maze" => spec.maze = fields::read(value, line)?,
             "pillar" => spec.pillar = fields::read(value, line)?,
+            "rotunda" => spec.rotunda = fields::read(value, line)?,
             "legs" => spec.legs = if value == "none" { None } else { Some(fields::read(value, line)?) },
             // (the mesh itself is found by whoever holds the files, by this name: see `mesh::Import`)
             "import" => spec.import = fields::read(value, line)?,
@@ -413,6 +418,7 @@ mosaic = {values}
                 maze: crate::maze::Maze { kind: crate::maze::Kind::Grid, rings: 11, divisions: 9, grow: 3, seed: 9876543210987654321, entrance: 200, floor: 2, solution: true, hedge: true, path: false },
                 import: crate::mesh::Import { name: "0123456789abcdef.glb".into(), mesh: None, up: crate::mesh::Up::X, fitter: crate::mesh::Fitter::Blocks, loose: 9, colours: 21, smooth: 14 },
                 pillar: crate::pillar::Pillar::default(),
+                rotunda: crate::rotunda::Rotunda::default(),
                 legs: Some(crate::spec::Legs { ground: -3.5, impost: true, plinth: 4, column: Some(crate::pillar::Order::Ionic) }),
                 bricks: Default::default(),
                 // (not saved: a setting of the computer, not of the form; see the test below)
@@ -420,6 +426,9 @@ mosaic = {values}
             },
             // a pillar, every setting off its default
             Spec { form: Form::Pillar, points: vec![at(0.5, 0.5, 0.0)], radius: 12.0, rise: Some(200.0), pillar: crate::pillar::Pillar { order: crate::pillar::Order::Corinthian, square: true, fluted: false, base: true, composite: true, pedestal: true, entablature: true, shafts: 8, count: 4, spacing: 1.75 }, ..Spec::default() },
+            // a sphere vaulted and a circle with a cone for a roof, the rotunda's settings off their defaults
+            Spec { form: Form::Sphere, points: vec![at(0.5, 0.5, 0.5)], stretch: glam::DVec3::new(2.0, 1.0, 1.5), cut: Some((0.0, f64::INFINITY)), rotunda: crate::rotunda::Rotunda { elongate: crate::rotunda::Elongate::Vault, roof: crate::rotunda::Roof::Flat }, ..Spec::default() },
+            Spec { form: Form::Circle, points: vec![at(0.5, 0.5, 0.5)], fill: true, depth: 9, glass: Some(crate::glass::Glass::DEFAULT), rotunda: crate::rotunda::Rotunda { roof: crate::rotunda::Roof::Cone, ..crate::rotunda::Rotunda::default() }, ..Spec::default() },
             // a Bricks form, its bricks on one line
             Spec { form: Form::Bricks, points: vec![at(0.5, 0.5, 0.5)], bricks: std::sync::Arc::new(vec![crate::bricks::Brick::new(1, [2, -3, 0], [10, 20, 30, 128]), crate::bricks::Brick { orientation: 3, ..crate::bricks::Brick::new(9, [0, 0, 4], [255; 4]) }]), ..Spec::default() },
             Spec { form: Form::Imported, points: vec![at(0.5, 0.5, 20.0)], radius: 20.0, fill: true, import: crate::mesh::Import { name: "fedcba9876543210.ply".into(), mesh: None, up: crate::mesh::Up::Z, fitter: crate::mesh::Fitter::Smoothed, loose: 0, colours: 0, smooth: 0 }, ..Spec::default() },
@@ -624,8 +633,9 @@ stones = 6.5,1.5,0.25,99
             bricks: Default::default(),
             // (and no limit of cells, which is the computer's: see `Spec::most_cells`)
             most_cells: crate::spec::USUAL_MOST_CELLS,
-            // (nor a pillar's settings, but for a pillar, nor legs)
+            // (nor a pillar's settings, but for a pillar, nor legs, nor a rotunda's but for a sphere or a circle off its default)
             pillar: crate::pillar::Pillar::default(),
+            rotunda: crate::rotunda::Rotunda::default(),
             legs: None,
         };
         assert_eq!(parse_spec(text).unwrap(), spec);
