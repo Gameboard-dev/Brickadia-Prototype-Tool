@@ -205,9 +205,16 @@ halve the corners (50 to 55% of the corners of the planted landscape's
 bricks are on faces shown) for hundreds of calls more (1,524 sets of faces
 shown among its bricks, 99% of them in 585).
 
+Bricks are written to a staging buffer given anew and copied on the card,
+not into the buffers drawn from, where the driver waited for the frame
+before; and a tile that outgrows its range is put after the rest with an
+eighth to spare, so that a lawn under the brush is rarely put together
+again.
+
 Measured (docs/performance.md, "OpenGL's draw calls"): on that landscape,
-103 calls still and 245 flying, frames 18 to 19 ms where they were 193 and
-260, and the plants all given the card as they are built. What is left is
+174 calls still and 268 flying, frames 19.6 and 18.9 ms where they were
+193 and 260, and the plants all given the card as they are built; a touch
+of the brush on the lawn 300 by 240 as quick as before. What is left is
 the card's own work on corners: the same frame at a quarter of the pixels
 is as long, and Vulkan drawing every brick from its look's mesh as OpenGL
 does (`BRICKLOFT_VULKAN_MESH=0`) takes 30.6 ms; Vulkan's 7 ms comes from

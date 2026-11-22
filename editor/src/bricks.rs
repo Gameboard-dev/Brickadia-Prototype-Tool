@@ -35,8 +35,8 @@
 //! of its own, its program and lights set up again. Here each shape has a
 //! vertex array made once, the attributes at fixed places in every pass's
 //! program, and a draw is the shape's tiles in the view joined into runs of
-//! its buffer, a call a run: 103 calls still and 245 flying on that
-//! landscape, 18 to 19 ms a frame.
+//! its buffer, a call a run: 174 calls still and 268 flying on that
+//! landscape, 19 to 20 ms a frame, every plant on the card as it is built.
 //!
 //! Each shape is drawn by index, each corner once, and each brick carries
 //! which of its faces can be seen (see `faces`): the vertex shader leaves

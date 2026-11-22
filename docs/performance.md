@@ -2831,6 +2831,63 @@ Frames from the call to the last join (the finished picture):
 finished as soon (14.8 s) but draws at 178 ms a frame still and 244
 flying ([Where it stands](#where-it-stands-2026-11-22)).
 
+#### OpenGL's draw calls (gldraw45)
+
+measure44 found OpenGL drawing the planted landscape at 165 to 320 ms a
+frame: each plant a form, each form a set of its own, each set drawn a call
+a shape a tile through three-d, which sets every attribute again for each
+call (docs/plan/rendering.md, "OpenGL's draw calls"). Now the other forms
+are one set, every brick of a shape in one buffer, and a call draws a run
+of tiles. 2026-11-22, release, hidden, 1920 by 1080, OpenGL, the machine to
+itself (quiet.py before each run: load 5 to 24%), brickloft-notes/gldraw45
+`run.py LABEL EXE gl fill W H` and `calls.py`; before is 4c69c7a, after
+the staging commit. Frame interval median / slowest 1%, work = max(processor,
+card):
+
+| | 2000 by 400 before | after | 1000 by 800 before | after |
+|---|---|---|---|---|
+| still: interval | 193 / 291 ms | **19.6 / 47.6** | 213 / 330 ms | **20.6 / 49.1** |
+| still: work, card | 199, 190 ms | 19.7, 19.7 | 213, 212 ms | 20.6, 20.6 |
+| flying: interval | 260 / 382 ms | **18.9 / 23.8** | 293 / 424 ms | **19.3 / 21.3** |
+| draw calls still / flying (median) | 7,165 / 9,850 | 174 / 268 | 7,553 / 10,364 | 186 / 303 |
+| frames over 100 ms, whole run | 120 of 421 | 2 of 1,392 | 125 of 412 | 2 of 1,362 |
+| window thread: median / 1% / slowest | 8.2 / 66 / 197 | 6.4 / 19 / 182 | 8.7 / 62 / 205 | 6.7 / 18 / 173 |
+| window thread flying (median) | 42.5 ms | 6.8 ms | 45.9 ms | 7.2 ms |
+| bricks on the card at the end | 3.7 of 4.1 million | all | 3.7 of 4.1 million | all |
+| peak memory: working set / private | 2.7 / 3.6 GB | 2.4 / 3.3 GB | 2.6 / 3.4 GB | 2.3 / 3.2 GB |
+
+(Of the two slow frames, one is the landscape's own build by `add_form`,
+before the Randomize; the other, 136 and 178 ms, came while the plants
+arrived, 8 and 18 ms of it the window thread's own time; not traced.)
+Before, the card had not been given every plant when the run ended; in
+the pictures' runs it took 227 s, after 22 (Vulkan 10). Pictures from four
+cameras (brickloft-notes/gldraw45 `pic45.py`, `cmp45.py`): before and after
+the same but for the panel's port number and 0 to 12 pixels of the view
+(depth ties between forms that overlap, drawn in another order); OpenGL
+against Vulkan 1.7 to 4.2% of pixels over 32 levels apart (measure44's lawn:
+5.9%).
+
+What is left is the card's work on corners, about 19 ms: at a quarter of
+the pixels (960 by 540) the frame is as long, and reading each brick's form
+from the table costs nothing measurable (19.0 ms either way). Vulkan drawing
+every brick from its look's mesh, as OpenGL does (`BRICKLOFT_VULKAN_MESH=0`),
+takes 30.6 ms; its 6.9 comes from mesh shaders, which emit only the faces
+shown. Half the corners of this scene's bricks are on faces shown (50% of
+the landscape's, 55% of the plants'), so meshes of only the shown faces
+would at most halve OpenGL's 19 ms, for a call for each set of faces shown
+(1,524 sets, 99% of the bricks in 585).
+
+The lawn 300 by 240 under the brush, OpenGL, two runs each (faces31
+`split.py`): from the last build to the screen 42.8 and 42.9 ms before,
+40.0 and 40.1 after; a touch 80 to 86 before, 67 to 72 after; giving a
+touch's tiles to the card 4.3 to 4.8 ms a frame before, 5.2 to 5.3 after
+(written straight into the shared buffers it was 7.1 to 7.8, the slowest
+tenth 15: the driver waited on the card; now each write is staged and
+copied on the card, and a tile that outgrows its range is given an eighth
+to spare). Its pictures, touched and built whole, are the same to the
+pixel in the view as before gldraw45, and OpenGL against Vulkan 5.894% as
+measure44 found.
+
 ## Where it stands (2026-11-22)
 
 268b3ef, release, hidden, 1920 by 1080, paced at 60 a second, the machine
@@ -2848,7 +2905,7 @@ long on the clock; the window thread's figure is its own processor time
 | | Vulkan | | 0.86 s | 3.8 / 6.1 | 4.4 / 7.5 | 0 | 1.2 / 2.1 / 17 | 117 / 227 MB |
 | Smooth union, sphere r 150 in an oak 3 times its size | OpenGL | 156,984 | join 0.79 s, moved 0.63 s | 5.8 / 12.2 | 5.8 / 8.4 | 2 (MCP) | 3.1 / 5.4 / 1,676 (MCP) | 513 / 742 MB |
 | | Vulkan | | join 0.70 s, moved 0.60 s | 5.0 / 8.0 | 4.9 / 6.7 | 2 (MCP) | 1.1 / 3.3 / 1,695 (MCP) | 486 / 692 MB |
-| Landscape 2000 by 400, Mediterranean, Randomize at 100% flora | OpenGL | 4,714,240 | answered 1.8 s, finished 11.8 s | **165 / 246** | **241 / 320** | **115 of 411** | 8.1 / 60 / 181 | 2.6 / 3.5 GB |
+| Landscape 2000 by 400, Mediterranean, Randomize at 100% flora | OpenGL | 4,714,240 | answered 1.8 s, finished 11.8 s | **165 / 246** (gldraw45: 19.7 / 47) | **241 / 320** (gldraw45: 18.7 / 20) | **115 of 411** (gldraw45: 2 of 1,392) | 8.1 / 60 / 181 | 2.6 / 3.5 GB |
 | | Vulkan | | answered 1.9 s, finished 11.9 s | 6.9 / 22.6 | 6.9 / 9.3 | 2 | 5.0 / 26 / 178 | 2.2 / 2.8 GB |
 | Lawn 300 by 240 under the brush | OpenGL | 246,674 | touch 69 to 74 ms | 4.7 to 7.2 / 6.4 to 11.1 | 5.5 to 7.7 / 10.4 to 12.0 | 0 to 1 | 1.5 / 15 / 170 | 266 to 333 MB |
 | | Vulkan | | touch 68 to 80 ms | 1.6 to 3.4 / 4.1 to 6.5 | 3.6 to 3.7 / 6.5 to 8.1 | 0 to 1 | 1.3 / 19 / 23 (brushing) | 223 to 270 MB |
@@ -2871,7 +2928,8 @@ long on the clock; the window thread's figure is its own processor time
   a draw a shape a tile, twice with the shadows. OpenGL had still not given
   the card all the plants 18 s after they were built (2.4 of 2.9 million),
   its slow frames giving it fewer tiles each. Same on the 1000 by 800 lawn
-  (178 / 244 ms). See [Still slow](#still-slow).
+  (178 / 244 ms). gldraw45 draws it in 19 to 21 ms: [OpenGL's draw
+  calls](#opengls-draw-calls-gldraw45).
 - **Memory**: the large landscape peaks at 2.2 GB on Vulkan and 2.6 GB on
   OpenGL (working set), 2.8 and 3.5 GB private; everything else under
   0.75 GB.
@@ -2902,11 +2960,11 @@ long on the clock; the window thread's figure is its own processor time
 
 ## Still slow
 
-A large landscape with its plants draws at 4 to 6 frames a second on
-OpenGL, against 60 on Vulkan ([Where it
-stands](#where-it-stands-2026-11-22)): its 13,000 and more draw calls cost
-the card about 20 µs each there. Fewer calls (the plants' tiles drawn
-together, or several tiles in one call) would close it; not yet tried.
+A large landscape with its plants draws at about 50 frames a second on
+OpenGL (19 to 21 ms a frame), against 60 on Vulkan, which needs 7 ms
+([OpenGL's draw calls](#opengls-draw-calls-gldraw45)). The calls are down
+to a few hundred; what is left is the card's work on the corners of faces
+not shown, which Vulkan's mesh shaders leave out.
 
 Thin hollow spheres that fall back to the cell-by-cell fitter take about a
 quarter of a second at radius 50 on one thread, and 55 ms on sixteen. They
