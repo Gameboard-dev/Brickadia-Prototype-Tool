@@ -174,13 +174,30 @@ The timing tests hold a build's processor time to a bound and not its
 time on the clock: `par::meter` (test builds only: core's own, and the
 editor's by core's `meter` feature, which only its dev-dependency
 switches on) adds up the
-processor time of every thread a build shares its work out to
-(`GetThreadTimes` on Windows, `/proc/thread-self/schedstat` on Linux,
-the clock elsewhere). A machine busy with other tests or another build
-leaves it as it was, so they pass under load, and each bound is about
-two and a half times what it measured alone, so a build ten times
-slower fails. Windows counts it in ticks of 15.6 ms, so a test of
-short work times many goes of it together.
+processor time of every thread a build shares its work out to. A thread
+waiting for a core is not counted, and neither is which thread did a
+piece of the work, so a machine busy with other tests or another build
+leaves the figure as it was and the tests pass under load. Each bound is
+about two and a half times what it measured alone, so a build ten times
+slower fails.
+
+Each thread's time is asked of the system:
+
+- Windows on x86-64: the thread's cycles (`par::thread_cycles`,
+  `QueryThreadCycleTime`), counted in the processor's time-stamp
+  counter, and turned into time at the counter's rate
+  (`par::cycles_a_nanosecond`, measured once a run against the clock).
+  They are exact to the thread's switching, so a test may time work of
+  a fraction of a millisecond. The frame times' `thread_ms` is the same
+  count.
+- Windows elsewhere: `GetThreadTimes`, which counts in ticks of 15.6
+  ms, so a test of short work there times many goes of it together.
+- Linux: `/proc/thread-self/schedstat`; elsewhere, the clock.
+
+What the meter cannot leave out is a busy machine's effect on the work
+itself (a core shared with a second thread, the cache and memory all the
+cores share), so a test that must be tight takes the least of a few runs
+(`meter::least`).
 
 ## Measure it
 

@@ -28,7 +28,7 @@ are in [extending.md](extending.md).
 | `pattern.rs`, `pattern/` | the Texture patterns: `settings.rs` the Mosaic's table; `stones.rs` stepping stones; `drawn.rs` the patterns drawn by rule (bricks, cobblestone, planks); `figured.rs` the medallions and the rug |
 | `mesh.rs`, `mesh/` | imported meshes |
 | `bricks.rs`, `studded.rs`, `plates.rs`, `special.rs` | game bricks placed one by one, studded bricks, composed plates, poles and round bricks |
-| `par.rs`, `progress.rs` | work over threads, progress and cancelling; `par::meter`, the processor time of every thread a build uses, for the timing tests |
+| `par.rs`, `progress.rs` | work over threads, progress and cancelling; `par::meter`, the processor time of every thread a build uses, for the timing tests; `par::thread_cycles`, a thread's own processor time in counter units, which the meter and the frame times both read |
 | `volume.rs`, `volume/` | a solid sampled into sparse chunks of 16 cells and rebuilt only where it changes (`Volume`), and the strokes that add to it or cut it (`Stroke`, `stroked`, `ground`): for the caves |
 
 ## editor

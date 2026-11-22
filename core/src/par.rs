@@ -217,6 +217,96 @@ impl Threads {
     }
 }
 
+/// The processor time the calling thread has used, in the units of the
+/// processor's time-stamp counter, where the system tells it (Windows on
+/// x86-64); `None` elsewhere. [`cycles_a_nanosecond`] turns it into time.
+///
+/// `QueryThreadCycleTime` adds up the counter's advance over each stretch
+/// the thread runs, read as it is switched in and out, so it is exact to
+/// the switch and does not grow while the thread waits for a core. The
+/// other way, `GetThreadTimes`, moves in whole ticks of the system's
+/// clock, 15.6 ms, each given to whichever thread is running when it
+/// falls: right on average over seconds, but a piece of work of a few
+/// milliseconds reads as none or as several ticks. Both the frame times
+/// (`thread_ms`, editor/src/timing.rs) and [`meter`] count by this one.
+/// The counter runs at a fixed rate whatever the cores' own clocks do (an
+/// invariant counter, which Windows' own clock is built on), and the
+/// count is in its units: a thread spinning 2 s on a quiet machine
+/// counted 97 to 99 hundredths of the counter's advance over the spin,
+/// the rest being the core lent to other work (scratch probe, 2026-11-22),
+/// where the core's own cycles, at up to 4.5 GHz against the counter's
+/// 3.4 (a Ryzen 7 5800X3D), would have counted a third more.
+/// <https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime>
+pub fn thread_cycles() -> Option<u64> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentThread() -> *mut std::ffi::c_void;
+            fn QueryThreadCycleTime(thread: *mut std::ffi::c_void, cycles: *mut u64) -> i32;
+        }
+        let mut cycles = 0u64;
+        // SAFETY: the pseudo-handle of the calling thread, always valid, and a pointer to a u64 that lives across the call
+        let ok = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
+        (ok != 0).then_some(cycles)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        None
+    }
+}
+
+/// The time-stamp counter's counts a nanosecond, which turn
+/// [`thread_cycles`] into time; `None` where those are not told.
+///
+/// The system does not say the rate, so it is measured, once a run, from
+/// the counter and the clock (`Instant`, which on Windows is the
+/// performance counter) 20 ms apart. Measured once and kept, the same rate
+/// turns both ends of a piece of work into time, so a difference of two
+/// readings is the counts between them at that rate. A rate measured anew
+/// at each reading would move a little each time, and over a thread that
+/// had run for seconds a move of a ten-thousandth is milliseconds. Each
+/// end is read as the counter, the clock, and the counter again, kept only
+/// when the two counter readings are close (a few microseconds): a thread
+/// switched out between them would put the counter and the clock apart.
+/// So the rate is right to a few parts in ten thousand, which is that of
+/// whatever is measured with it. The 20 ms are spent once, on the first
+/// thread that asks, asleep, before anything that asks is measured.
+/// <https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps>
+pub fn cycles_a_nanosecond() -> Option<f64> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use std::sync::OnceLock;
+        use std::time::{Duration, Instant};
+        static RATE: OnceLock<Option<f64>> = OnceLock::new();
+        *RATE.get_or_init(|| {
+            thread_cycles()?;
+            // SAFETY: reading the time-stamp counter has no preconditions on x86-64
+            let counter = || unsafe { std::arch::x86_64::_rdtsc() };
+            let read = || {
+                let mut last = (0, Instant::now());
+                for _ in 0..1000 {
+                    let (before, clock, after) = (counter(), Instant::now(), counter());
+                    last = (before / 2 + after / 2, clock);
+                    if after.wrapping_sub(before) < 20_000 {
+                        break;
+                    }
+                }
+                last
+            };
+            let (from, from_clock) = read();
+            std::thread::sleep(Duration::from_millis(20));
+            let (to, to_clock) = read();
+            let nanos = to_clock.duration_since(from_clock).as_nanos() as f64;
+            (to > from && nanos > 0.0).then(|| (to - from) as f64 / nanos)
+        })
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        None
+    }
+}
+
 /// A test's measure of the processor time a build takes, on every thread
 /// it shares work out to: what a timing test holds to its bound.
 ///
@@ -232,17 +322,28 @@ impl Threads {
 /// time, at its end, to the meter of the thread that started it (a
 /// thread-local, passed on as `progress::current` is), and the caller
 /// adds its own. A thread's processor time is asked of the system:
-/// - Windows: `GetThreadTimes`, from kernel32, which the program links
-///   already. It counts in whole ticks of the system clock, 15.6 ms, each
-///   given to the thread running when it falls: right on average, so a
-///   test measures some hundreds of milliseconds, repeating short work.
+/// - Windows on x86-64: [`thread_cycles`], the time-stamp counter's
+///   advance while the thread ran, turned into time by
+///   [`cycles_a_nanosecond`]. It is exact to the switch, so a press of a
+///   fraction of a millisecond reads as that.
+/// - Windows elsewhere (and on x86-64 if the counter cannot be read):
+///   `GetThreadTimes`, from kernel32, which the program links already.
+///   It counts in whole ticks of the system clock, 15.6 ms, each given to
+///   the thread running when it falls: right on average, so a test there
+///   needs some hundreds of milliseconds of work to read it to a tenth.
 ///   <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getthreadtimes>
-///   (`QueryThreadCycleTime` is finer but counts cycles, at a rate
-///   measured at 1.2 to 1.8 a nanosecond on one busy machine.)
+///   It read 453 ms of a 2 s spin that the counter put at 320 ms, with a
+///   build on every core (scratch probe, 2026-11-22).
 /// - Linux: the first number of `/proc/thread-self/schedstat`, the
 ///   nanoseconds the thread has run.
 ///   <https://docs.kernel.org/scheduler/sched-stats.html>
 /// - Elsewhere, the time on the clock of the caller's thread alone.
+///
+/// What it cannot leave out is a busy machine's effect on the work
+/// itself: a core shared with another thread of the same core
+/// (hyper-threading), and the cache and memory all the cores share, make
+/// the same work take more of the thread's time. `least` of a few runs
+/// is the run that lost least to them.
 ///
 /// The editor's tests have it by the `meter` feature, which nothing but
 /// their build switches on.
@@ -263,8 +364,12 @@ pub mod meter {
     }
 
     /// This thread's processor time so far, in nanoseconds; `None` where
-    /// the system cannot say.
+    /// the system cannot say. (The whole of a meter's readings come one
+    /// way: a counter that can be read once can be read every time.)
     pub fn thread_time() -> Option<u64> {
+        if let (Some(cycles), Some(rate)) = (super::thread_cycles(), super::cycles_a_nanosecond()) {
+            return Some((cycles as f64 / rate) as u64);
+        }
         #[cfg(windows)]
         {
             #[repr(C)]
@@ -364,8 +469,12 @@ mod tests {
                 std::hint::spin_loop();
             }
         };
+        // (counted in the time-stamp counter's units, the readings are exact to a thread's switching; in the
+        // system clock's ticks of 15.6 ms, a thread is counted up to a tick over or under, see `meter`)
+        let precise = thread_cycles().is_some();
         let ((), slept) = meter::processor_time(|| std::thread::sleep(std::time::Duration::from_millis(300)));
-        assert!(slept.as_millis() < 40, "a sleep of 300 ms measured {slept:?}");
+        let most = if precise { 1 } else { 40 };
+        assert!(slept.as_millis() < most, "a sleep of 300 ms measured {slept:?}");
         // four pieces of 150 ms on four threads (the caller's one of them), one of them shared out again over two
         let ((), four) = meter::processor_time(|| {
             Threads::forced(4).map(4, 1, |i| {
@@ -376,8 +485,9 @@ mod tests {
                 }
             });
         });
-        // (750 ms in all; each thread stops at its first tick of the clock past 150 ms, so up to 16 ms over each)
-        assert!((700..900).contains(&four.as_millis()), "750 ms of work on five threads measured {four:?}");
+        // (750 ms in all, and the starting of four threads; in ticks, each thread stops at its first tick past 150 ms, so up to 16 ms over each)
+        let near = if precise { 749..760 } else { 700..900 };
+        assert!(near.contains(&four.as_millis()), "750 ms of work on five threads measured {four:?}");
     }
 
     #[test]

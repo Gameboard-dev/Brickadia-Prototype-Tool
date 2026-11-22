@@ -110,7 +110,7 @@ impl State {
     /// Put in place the bricks a build behind the window has sent, if they
     /// are still wanted. Returns whether they were.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn take_behind(&mut self, behind: Behind, result: Result<Built, BuildError>, now_ms: impl Fn() -> f64) -> bool {
+    pub(super) fn take_behind(&mut self, behind: Behind, result: Result<(Built, Option<Reach>), BuildError>, now_ms: impl Fn() -> f64) -> bool {
         let now = fitted(self.most_cells, &self.full_spec());
         // Not for another form than it was begun for; nor where
         // the form has since been built here for what it now is.
@@ -120,10 +120,11 @@ impl State {
             return false;
         }
         match result {
-            Ok(built) => {
+            Ok((built, reach)) => {
                 self.bounds = bounds_of(&built);
                 self.built = Arc::new(built);
                 self.problem = None;
+                self.reach_noted(&behind.of, reach);
                 self.join_where_touching([0; 3], false);
             }
             Err(e) => self.fail(e),
@@ -136,8 +137,8 @@ impl State {
     }
 
     /// Note how far a landscape just built grew and how deep it is dug
-    /// (see [`State::reach`]): the lawn it was built from is the one kept,
-    /// so asking costs nothing. (Not for a build that failed: its lawn was
+    /// (see [`State::reach`]), if the thread that built it has not
+    /// ([`State::reach_noted`]). (Not for a build that failed: its lawn was
     /// never made, and asking would make it.)
     pub(super) fn note_reach(&mut self) {
         // Once for each build. `note_shown` is called at every frame in
@@ -149,12 +150,16 @@ impl State {
             return;
         }
         self.reach_from = Some((self.built_from.clone(), self.problem.is_none()));
-        self.reach = self.built_from.as_ref().filter(|spec| spec.form == Form::Landscape && self.problem.is_none()).and_then(|spec| {
-            // (and of the ground the build kept, where it is: a lawn too large to keep whole keeps its ground alone, and
-            // was laid out again whole to be asked, 150 to 200 ms of the window's thread at every touch of the Blades lawn 1000 by 800)
-            let g = brickloft_core::spec::kept_lawn_ground(spec).or_else(|| brickloft_core::spec::lawn(spec).map(|lawn| lawn.ground.clone()))?;
-            Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, &g)).collect()))
-        });
+        self.reach = self.built_from.as_ref().filter(|_| self.problem.is_none()).and_then(reach_of);
+    }
+
+    /// Take `reach` as the reach of the build of `of` about to be put in
+    /// place without a problem: worked out by [`reach_of`] on the thread
+    /// that built it, so that [`State::note_reach`] asks nothing of the
+    /// lawn on the window's thread.
+    pub(super) fn reach_noted(&mut self, of: &Spec, reach: Option<Reach>) {
+        self.reach_from = Some((Some(of.clone()), true));
+        self.reach = reach;
     }
 
     /// Note the form being edited as its bricks show it, if they are of
@@ -560,4 +565,31 @@ impl State {
             self.scene += 1;
         }
     }
+}
+
+/// How far a landscape grew and how deep it is dug, and where each of its
+/// points' edge is (see [`State::reach`]); `None` for any other form.
+pub(super) type Reach = (f64, f64, Vec<DVec3>);
+
+/// The [`Reach`] of the landscape built from `spec`, asked of the ground
+/// its build kept (`brickloft_core::grass::kept`), which costs nothing,
+/// or else of its lawn laid out again, a whole build of it.
+///
+/// Asked on the thread that built it, as soon as it is built (by
+/// `build_elsewhere` and Randomize's `compose`), and not on the window's
+/// thread when the build is put in place. The store keeps four lawns for
+/// the whole program, and a lawn is taken out of it while a thread builds
+/// on it, so by the time the window took a build in, another build could
+/// have pushed it out or have it out. The window's thread then laid the
+/// lawn out again: a landscape 180 by 120 came in a frame of 25 to 60 ms
+/// of its thread, where it is 0.1 to 0.3 (meter52, 2026-11-22, with the
+/// editor's other tests building lawns beside it).
+pub(super) fn reach_of(spec: &Spec) -> Option<Reach> {
+    if spec.form != Form::Landscape {
+        return None;
+    }
+    // (and of the ground the build kept, where it is: a lawn too large to keep whole keeps its ground alone, and
+    // was laid out again whole to be asked, 150 to 200 ms of the window's thread at every touch of the Blades lawn 1000 by 800)
+    let g = brickloft_core::spec::kept_lawn_ground(spec).or_else(|| brickloft_core::spec::lawn(spec).map(|lawn| lawn.ground.clone()))?;
+    Some((g.grown(), g.dug(), (0..spec.points.len()).map(|i| edge_from(&spec.points, i, &g)).collect()))
 }

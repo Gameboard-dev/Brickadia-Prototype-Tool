@@ -140,7 +140,7 @@ struct Line {
     build: Option<f64>,
     join: Option<f64>,
     touch: Option<f64>,
-    /// the window thread's processor cycles when the frame began, and in the frame (see [`thread_cycles`])
+    /// the window thread's processor cycles when the frame began, and in the frame (see `par::thread_cycles`)
     cycles_at: u64,
     cycles: u64,
 }
@@ -154,43 +154,22 @@ pub struct Timing {
     /// a touch made and not yet on the screen: the start of the frame it was made in
     touched: Option<f64>,
     frames: u64,
-    /// the processor's cycle counter and the clock when timing began, for the cycles a millisecond (see [`thread_cycles`])
-    tsc_from: (u64, f64),
 }
 
-/// The processor cycles the calling thread has used, and the processor's
-/// cycle counter now, where the system tells them (Windows on x86-64;
-/// zeros elsewhere, and the column is left empty).
+/// The processor cycles the calling thread has used; 0 where the system
+/// does not tell them (anywhere but Windows on x86-64), and the column is
+/// left empty.
 ///
 /// The stages of a frame are laps of the clock, which a busy machine
 /// lengthens: with other programs on every core the window's thread
 /// waits its turn inside a stage, and the lap counts the wait. The cycles
 /// the thread itself used do not grow with the wait, so a frame's
-/// `thread_ms` says what its own work cost whatever else was running (as
-/// `brickloft_core::par::meter` does for a build). `QueryThreadCycleTime`
-/// counts in the units of the processor's time-stamp counter, which runs
-/// at a fixed rate; that rate is found from the counter and the clock
-/// over the run. `GetThreadTimes` was the other way, and moves in steps
-/// of the system's tick, 15.6 ms, too coarse for a frame.
-/// <https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime>
-pub(crate) fn thread_cycles() -> (u64, u64) {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetCurrentThread() -> *mut std::ffi::c_void;
-            fn QueryThreadCycleTime(thread: *mut std::ffi::c_void, cycles: *mut u64) -> i32;
-        }
-        let mut cycles = 0u64;
-        // SAFETY: the pseudo-handle of the calling thread, always valid, and a pointer to a u64 that lives across the call
-        let ok = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
-        // SAFETY: reading the time-stamp counter has no preconditions on x86-64
-        let tsc = unsafe { std::arch::x86_64::_rdtsc() };
-        if ok != 0 {
-            return (cycles, tsc);
-        }
-    }
-    (0, 0)
+/// `thread_ms` says what its own work cost whatever else was running.
+/// They are core's `par::thread_cycles`, the one count the timing tests'
+/// meter (`par::meter`) reads too, turned into time at its rate
+/// (`par::cycles_a_nanosecond`).
+fn thread_cycles() -> u64 {
+    brickloft_core::par::thread_cycles().unwrap_or(0)
 }
 
 impl Timing {
@@ -214,14 +193,16 @@ impl Timing {
         use std::io::Write;
         let stages = NAMES.map(|name| format!("cpu_{name}")).join(",");
         let _ = writeln!(out, "frame,start_ms,since_last_ms,{stages},cpu_total,gpu_shadow,gpu_scene,gpu_egui,gpu_total,own_bricks,other_instances,drawn_instances,drawn_triangles,draw_calls,rebuilt,build_ms,join_ms,touch_ms,called,thread_ms");
-        Some(Timing { out, line: Line::default(), lap_at: crate::now_ms(), open: None, waiting: VecDeque::new(), touched: None, frames: 0, tsc_from: (thread_cycles().1, crate::now_ms()) })
+        // (the counter's rate measured now, 20 ms asleep once, and not in the first frame it is needed in)
+        brickloft_core::par::cycles_a_nanosecond();
+        Some(Timing { out, line: Line::default(), lap_at: crate::now_ms(), open: None, waiting: VecDeque::new(), touched: None, frames: 0 })
     }
 
     /// A frame begins.
     pub fn begin(&mut self) {
         let now = crate::now_ms();
         let since_last = if self.frames == 0 { 0.0 } else { now - self.line.start };
-        self.line = Line { number: self.frames, start: now, since_last, cycles_at: thread_cycles().0, ..Line::default() };
+        self.line = Line { number: self.frames, start: now, since_last, cycles_at: thread_cycles(), ..Line::default() };
         self.frames += 1;
         self.lap_at = now;
     }
@@ -304,7 +285,7 @@ impl Timing {
     /// earlier frames whose queries have come back are written.
     pub fn end(&mut self, clock: &mut dyn CardClock) {
         self.lap(Stage::Other);
-        self.line.cycles = thread_cycles().0.saturating_sub(self.line.cycles_at);
+        self.line.cycles = thread_cycles().saturating_sub(self.line.cycles_at);
         self.card_end(clock);
         if let Ok(mut noted) = NOTED.lock() {
             for (what, ms) in noted.drain(..) {
@@ -339,10 +320,10 @@ impl Timing {
         let ms = |v: f64| format!("{v:.3}");
         let maybe = |v: Option<f64>| v.map_or(String::new(), ms);
         let cpu: Vec<String> = line.cpu.iter().map(|v| ms(*v)).collect();
-        // (the counter's rate over the run so far: cycles a millisecond)
-        let (tsc, now) = (thread_cycles().1, crate::now_ms());
-        let rate = tsc.saturating_sub(self.tsc_from.0) as f64 / (now - self.tsc_from.1);
-        let thread = if line.cycles > 0 && rate > 0.0 { ms(line.cycles as f64 / rate) } else { String::new() };
+        let thread = match brickloft_core::par::cycles_a_nanosecond() {
+            Some(rate) if line.cycles > 0 => ms(line.cycles as f64 / rate / 1e6),
+            _ => String::new(),
+        };
         let _ = writeln!(
             self.out,
             "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
