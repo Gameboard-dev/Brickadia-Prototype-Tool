@@ -46,6 +46,7 @@
 //! until the tile is given again in whole when nothing waits ([`Bricks::tidy`]).
 
 use crate::tiles::{Drawn, Key};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use three_d::*;
@@ -53,19 +54,6 @@ use three_d::*;
 /// The vertex shader, in its own file so that it is edited, highlighted
 /// and checked as GLSL (as the fragment shader is: see `material`).
 const VERTEX: &str = include_str!("shaders/brick.vert");
-
-/// One brick shape: its corners, its triangles as three corners each, and
-/// the bricks of that shape in each tile.
-struct Shape {
-    positions: VertexBuffer<Vec3>,
-    rim: VertexBuffer<f32>,
-    /// the stud mark on each vertex's face, if any (see `mesh::ShapeMesh::decal`)
-    decal: VertexBuffer<Vec3>,
-    /// which side of the unit box each corner's face lies in, numbered as the visible-face bits are, or [`NO_SIDE`]
-    side: VertexBuffer<f32>,
-    triangles: ElementBuffer<u32>,
-    tiles: BTreeMap<Key, Batch>,
-}
 
 /// The side of a corner whose face lies in no side of its box (a slope, a
 /// curve, a part's face inside its piece): never left out.
@@ -189,18 +177,275 @@ fn side_of(p: [f32; 3], normal: [f32; 3]) -> f32 {
     if normal[a].abs() > 0.999 && at { (2 * a + out as usize) as f32 } else { NO_SIDE }
 }
 
-/// The bricks of one shape in one tile, as the card has them.
+/// Where brick.vert reads each attribute (its `layout(location = ..)`), so
+/// that a shape's vertex array is made once and serves every pass's
+/// program: the scene's, the shadows' and a click's. three-d asks each
+/// program where its attributes are and sets them all again for every draw
+/// call, which is what made a call cost what it did (see the module's doc).
+const POSITION: u32 = 0;
+const RIM: u32 = 1;
+const DECAL: u32 = 2;
+const SIDE: u32 = 3;
+const AT: u32 = 4;
+const SIZE: u32 = 5;
+const COLOUR: u32 = 6;
+const BITS: u32 = 7;
+const FORM: u32 = 8;
+
+/// A corner of a shape as the card reads it (see [`indexed`]).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Corner {
+    position: [f32; 3],
+    rim: f32,
+    decal: [f32; 3],
+    side: f32,
+}
+
+/// A brick as the card reads it: its lowest corner and its size on its
+/// form's lattice, its colour as light, and its form, whose place
+/// brick.vert reads from the table of forms (see [`Bricks::prepare`]). Its
+/// visible-face bits are in a buffer of their own, so that new bits alone
+/// are a byte a brick.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Instance {
+    at: [f32; 3],
+    size: [f32; 3],
+    colour: [f32; 3],
+    form: u32,
+}
+
+/// Plain numbers as the bytes the card is given.
+fn bytes<T: Copy>(data: &[T]) -> &[u8] {
+    // SAFETY: T is `Corner`, `Instance`, u32 or u8 here: `repr(C)` structs of 4-byte numbers, so no padding, every byte initialised
+    unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, std::mem::size_of_val(data)) }
+}
+
+/// A buffer on the card of `size` bytes, its contents to be written.
+unsafe fn buffer(gl: &Context, size: usize) -> context::Buffer {
+    let buffer = gl.create_buffer().expect("the card gave no buffer for the bricks");
+    gl.bind_buffer(context::ARRAY_BUFFER, Some(buffer));
+    gl.buffer_data_size(context::ARRAY_BUFFER, size as i32, context::DYNAMIC_DRAW);
+    gl.bind_buffer(context::ARRAY_BUFFER, None);
+    buffer
+}
+
+/// Bricks between two runs drawn as one call where the corners of the
+/// bricks between them, drawn to no pixel (another tile's, outside the
+/// view, or [`GONE`]), are no more than this: a corner the vertex shader
+/// throws away is a few nanoseconds of the card's time, a draw call a few
+/// microseconds of the processor's and the card's.
+const JOIN_CORNERS: u64 = 1 << 14;
+
+/// The least room a shape's buffers are made with, in bricks.
+const LEAST_ROOM: u32 = 256;
+
+/// One brick shape: its corners and triangles, and every brick of that
+/// shape the set has, every tile's and every form's, in one pair of
+/// buffers, each tile a range of them.
+struct Shape {
+    corners: context::Buffer,
+    triangles: context::Buffer,
+    /// how many indices its triangles are, and how many corners it has (what a brick costs the vertex shader)
+    indices: i32,
+    corner_count: u32,
+    /// reads the corners, the triangles and the bricks: made once, its bricks' attributes pointed again for each run drawn
+    vao: context::VertexArray,
+    instances: context::Buffer,
+    bits: context::Buffer,
+    /// bricks the buffers have room for, and how far into them bricks have been put
+    capacity: u32,
+    end: u32,
+    /// bricks in the tiles (those up to `end` that are not are drawn not at all: [`GONE`])
+    live: u32,
+    tiles: BTreeMap<(usize, Key), Batch>,
+    /// the tiles by where they start, with their boxes in the world, as drawn (made again by [`Bricks::prepare`])
+    order: Vec<(u32, u32, AxisAlignedBoundingBox)>,
+    /// whether `order` is out of date
+    changed: bool,
+    /// the brick its bricks' attributes are pointed at (u32::MAX when not known)
+    pointed: Cell<u32>,
+}
+
+/// The bricks of one shape in one tile: their range in the shape's buffers.
 struct Batch {
-    at: InstanceBuffer<Vec3>,
-    size: InstanceBuffer<Vec3>,
-    colour: InstanceBuffer<Vec3>,
-    /// each one's faces shown (brick.vert's `brick_bits`), apart from the rest so that new bits alone are a byte a brick
-    bits: InstanceBuffer<u8>,
+    start: u32,
+    count: u32,
+    /// the bricks the range has room for: a tile given fewer bricks than it had keeps its range, the rest drawn not at all
+    room: u32,
     /// each one's brick, as its number in the tile's bricks times 64 plus the sides of it inside its brick (always drawn), for new bits alone
     from: Vec<u32>,
-    /// the box round them, before the set is moved to where the form stands
+    /// the box round them, on the form's lattice
     low: Vec3,
     high: Vec3,
+}
+
+impl Shape {
+    fn new(gl: &Context, look: u16) -> Shape {
+        let mesh = crate::mesh::look_mesh(look);
+        let (positions, rim, decal, side, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
+        let corners: Vec<Corner> = (0..positions.len()).map(|n| Corner { position: positions[n].into(), rim: rim[n], decal: decal[n].into(), side: side[n] }).collect();
+        unsafe {
+            let vao = gl.create_vertex_array().expect("the card gave no vertex array for the bricks");
+            gl.bind_vertex_array(Some(vao));
+            let corner_buffer = gl.create_buffer().expect("the card gave no buffer for a shape");
+            gl.bind_buffer(context::ARRAY_BUFFER, Some(corner_buffer));
+            gl.buffer_data_u8_slice(context::ARRAY_BUFFER, bytes(&corners), context::STATIC_DRAW);
+            let stride = std::mem::size_of::<Corner>() as i32;
+            for (location, size, offset) in [(POSITION, 3, 0), (RIM, 1, 12), (DECAL, 3, 16), (SIDE, 1, 28)] {
+                gl.enable_vertex_attrib_array(location);
+                gl.vertex_attrib_pointer_f32(location, size, context::FLOAT, false, stride, offset);
+            }
+            for location in [AT, SIZE, COLOUR, BITS, FORM] {
+                gl.enable_vertex_attrib_array(location);
+                gl.vertex_attrib_divisor(location, 1);
+            }
+            // (the triangles' buffer bound with the vertex array bound, which keeps it)
+            let triangle_buffer = gl.create_buffer().expect("the card gave no buffer for a shape");
+            gl.bind_buffer(context::ELEMENT_ARRAY_BUFFER, Some(triangle_buffer));
+            gl.buffer_data_u8_slice(context::ELEMENT_ARRAY_BUFFER, bytes(&triangles), context::STATIC_DRAW);
+            gl.bind_vertex_array(None);
+            gl.bind_buffer(context::ARRAY_BUFFER, None);
+            gl.bind_buffer(context::ELEMENT_ARRAY_BUFFER, None);
+            let (instances, bits) = (buffer(gl, LEAST_ROOM as usize * std::mem::size_of::<Instance>()), buffer(gl, LEAST_ROOM as usize));
+            Shape { corners: corner_buffer, triangles: triangle_buffer, indices: triangles.len() as i32, corner_count: corners.len() as u32, vao, instances, bits, capacity: LEAST_ROOM, end: 0, live: 0, tiles: BTreeMap::new(), order: Vec::new(), changed: true, pointed: Cell::new(u32::MAX) }
+        }
+    }
+
+    /// Point the bricks' attributes at the buffers from brick `first` on,
+    /// in the shape's vertex array, which is bound. WebGL 2 has no first
+    /// instance to draw from (OpenGL has it from 4.2), so a run that starts
+    /// further in is drawn from attributes that start there.
+    unsafe fn point(&self, gl: &Context, first: u32) {
+        if self.pointed.replace(first) == first {
+            return;
+        }
+        let stride = std::mem::size_of::<Instance>() as i32;
+        let at = first as i32 * stride;
+        gl.bind_buffer(context::ARRAY_BUFFER, Some(self.instances));
+        gl.vertex_attrib_pointer_f32(AT, 3, context::FLOAT, false, stride, at);
+        gl.vertex_attrib_pointer_f32(SIZE, 3, context::FLOAT, false, stride, at + 12);
+        gl.vertex_attrib_pointer_f32(COLOUR, 3, context::FLOAT, false, stride, at + 24);
+        gl.vertex_attrib_pointer_i32(FORM, 1, context::UNSIGNED_INT, stride, at + 36);
+        gl.bind_buffer(context::ARRAY_BUFFER, Some(self.bits));
+        gl.vertex_attrib_pointer_i32(BITS, 1, context::UNSIGNED_BYTE, 1, first as i32);
+        gl.bind_buffer(context::ARRAY_BUFFER, None);
+    }
+
+    /// Write bricks, or bits alone, from brick `start` on.
+    unsafe fn write(&self, gl: &Context, start: u32, instances: &[Instance], bits: &[u8]) {
+        if !instances.is_empty() {
+            gl.bind_buffer(context::ARRAY_BUFFER, Some(self.instances));
+            gl.buffer_sub_data_u8_slice(context::ARRAY_BUFFER, (start as usize * std::mem::size_of::<Instance>()) as i32, bytes(instances));
+        }
+        if !bits.is_empty() {
+            gl.bind_buffer(context::ARRAY_BUFFER, Some(self.bits));
+            gl.buffer_sub_data_u8_slice(context::ARRAY_BUFFER, start as i32, bits);
+        }
+        gl.bind_buffer(context::ARRAY_BUFFER, None);
+    }
+
+    /// Draw `count` bricks from `start` on not at all: a range no tile has now.
+    unsafe fn gone(&self, gl: &Context, start: u32, count: u32) {
+        if count > 0 {
+            self.write(gl, start, &[], &vec![GONE; count as usize]);
+        }
+    }
+
+    /// Put the tile `key`'s bricks of this shape in the buffers, where it
+    /// had them if they fit, or else after the rest.
+    unsafe fn put(&mut self, gl: &Context, key: (usize, Key), instances: &[Instance], bits: &[u8], from: Vec<u32>, low: Vec3, high: Vec3) {
+        let n = instances.len() as u32;
+        let (start, room) = match self.tiles.remove(&key) {
+            Some(old) if old.room >= n => {
+                self.gone(gl, old.start + n, old.count.saturating_sub(n));
+                self.live -= old.count;
+                (old.start, old.room)
+            }
+            old => {
+                if let Some(old) = old {
+                    self.gone(gl, old.start, old.count);
+                    self.live -= old.count;
+                }
+                if self.end + n > self.capacity {
+                    self.compact(gl, n);
+                }
+                self.end += n;
+                (self.end - n, n)
+            }
+        };
+        self.write(gl, start, instances, bits);
+        self.live += n;
+        self.tiles.insert(key, Batch { start, count: n, room, from, low, high });
+        self.changed = true;
+    }
+
+    /// Take the tile `key`'s bricks of this shape away.
+    unsafe fn take(&mut self, gl: &Context, key: &(usize, Key)) {
+        if let Some(old) = self.tiles.remove(key) {
+            self.gone(gl, old.start, old.count);
+            self.live -= old.count;
+            self.changed = true;
+        }
+        // (when more of the buffers is drawn to no pixel than is drawn, the bricks are put together again)
+        if self.end - self.live > self.live.max(LEAST_ROOM) {
+            self.compact(gl, 0);
+        }
+    }
+
+    /// Move every tile's bricks to new buffers, one after another with
+    /// nothing between, with room for `more` after them and as many again
+    /// as half of them, so that the buffers grow by half each time. Copied
+    /// on the card, so nothing is held here but the ranges.
+    unsafe fn compact(&mut self, gl: &Context, more: u32) {
+        let capacity = (self.live + more + self.live / 2).max(LEAST_ROOM);
+        let mut moves: Vec<(u32, u32, u32)> = Vec::new();
+        let mut batches: Vec<&mut Batch> = self.tiles.values_mut().collect();
+        batches.sort_unstable_by_key(|batch| batch.start);
+        let mut to = 0;
+        for batch in batches {
+            // (ranges next to each other, as most are, copied together)
+            match moves.last_mut() {
+                Some((from, at, count)) if *from + *count == batch.start && *at + *count == to => *count += batch.count,
+                _ => moves.push((batch.start, to, batch.count)),
+            }
+            (batch.start, batch.room) = (to, batch.count);
+            to += batch.count;
+        }
+        let (instances, bits) = (buffer(gl, capacity as usize * std::mem::size_of::<Instance>()), buffer(gl, capacity as usize));
+        for (old, new, size) in [(self.instances, instances, std::mem::size_of::<Instance>()), (self.bits, bits, 1)] {
+            gl.bind_buffer(context::COPY_READ_BUFFER, Some(old));
+            gl.bind_buffer(context::COPY_WRITE_BUFFER, Some(new));
+            for &(from, at, count) in moves.iter().filter(|m| m.2 > 0) {
+                gl.copy_buffer_sub_data(context::COPY_READ_BUFFER, context::COPY_WRITE_BUFFER, (from as usize * size) as i32, (at as usize * size) as i32, (count as usize * size) as i32);
+            }
+            gl.delete_buffer(old);
+        }
+        gl.bind_buffer(context::COPY_READ_BUFFER, None);
+        gl.bind_buffer(context::COPY_WRITE_BUFFER, None);
+        (self.instances, self.bits, self.capacity, self.end) = (instances, bits, capacity, to);
+        self.pointed.set(u32::MAX);
+        self.changed = true;
+    }
+
+    unsafe fn delete(&self, gl: &Context) {
+        gl.delete_vertex_array(self.vao);
+        for buffer in [self.corners, self.triangles, self.instances, self.bits] {
+            gl.delete_buffer(buffer);
+        }
+    }
+}
+
+/// Take away the shapes that have no bricks left, and their buffers.
+fn drop_empty(shapes: &mut BTreeMap<u16, Shape>, gl: &Context) {
+    shapes.retain(|_, shape| {
+        let empty = shape.tiles.is_empty();
+        if empty {
+            unsafe { shape.delete(gl) };
+        }
+        !empty
+    });
 }
 
 /// A tile's bricks as last given in whole, so that new bits for the same
@@ -215,7 +460,8 @@ struct Held {
 }
 
 /// A brick's faces shown with this bit set: the brick is drawn not at all.
-/// It was given, and its bits have since come to none (see [`Held`]).
+/// It was given, and its bits have since come to none (see [`Held`]); or
+/// it is in a range of a shape's buffers that no tile has now.
 pub const GONE: u8 = 0b1000_0000;
 
 /// Each box a tile's bricks are drawn as, with the faces of it that can
@@ -257,22 +503,43 @@ fn parts_of(bricks: &[Drawn], bits: &[u8], mut each: impl FnMut(u16, [f32; 3], [
     }
 }
 
+/// Texels a form takes in the table of forms (its matrix's four columns,
+/// then the camera on its lattice), and forms in a row of the table: a row
+/// 1,024 texels wide, which every card can have (WebGL 2 promises 2,048).
+const FORM_TEXELS: usize = 8;
+const FORMS_A_ROW: usize = 128;
+
+/// The bricks of one form or of many, each set of them standing where its
+/// form does (the form being edited is a `Bricks` of its own, the other
+/// forms together another: see `render::gl`). Every brick of a shape is in
+/// one pair of buffers, whatever its tile or its form, and drawn with as
+/// few calls as its tiles in the view allow (see the module's doc).
 pub struct Bricks {
     context: Context,
     /// by look number: a corner mask, or a pole's, a round or an octagonal brick's look (see `brickloft_core::special::look`)
     shapes: BTreeMap<u16, Shape>,
-    transformation: Mat4,
+    /// where each form stands and how its grid is turned, by its set number (the renderer's: 0 the edited form, then the others)
+    places: Vec<Mat4>,
+    /// the table of forms brick.vert reads each brick's form's place from, and the camera on its lattice (see [`Bricks::prepare`])
+    forms: Option<Texture2D>,
+    /// whether `forms` is to be written again, and whether the tiles' boxes in the world are
+    forms_stale: bool,
+    moved: bool,
+    /// the box round every brick, in the world
+    aabb: AxisAlignedBoundingBox,
     /// what each of the 256 values of a colour's red, green or blue is as light, which is what the shader works in
     linear: [f32; 256],
     /// instances, triangles and draw calls drawn since [`Bricks::take_drawn`] last asked, for `timing`
     /// (three additions a draw call, whether timing is on or not)
-    drawn: std::cell::Cell<[u64; 3]>,
+    drawn: Cell<[u64; 3]>,
     /// the camera, in the world, near which hidden faces are drawn (see `given::NEAR`)
     eye: Vec3,
-    /// each tile's bricks as last given in whole
-    held: BTreeMap<Key, Held>,
+    /// each tile's bricks as last given in whole, by set and tile
+    held: BTreeMap<(usize, Key), Held>,
     /// the tiles given new bits alone in which a brick is drawn not at all (see [`Bricks::tidy`])
-    loose: BTreeSet<Key>,
+    loose: BTreeSet<(usize, Key)>,
+    /// a vertex array of no use to anything, bound when a draw ends (see `draw`)
+    spare: context::VertexArray,
 }
 
 /// The six sides' bits of a brick's visible-face bits (the seventh is `given::BURIED`).
@@ -285,30 +552,56 @@ impl Bricks {
         for (value, light) in linear.iter_mut().enumerate() {
             *light = Srgba::new_opaque(value as u8, 0, 0).to_linear_srgb().x;
         }
-        Bricks { context: context.clone(), shapes: BTreeMap::new(), transformation: Mat4::identity(), linear, drawn: Default::default(), eye: vec3(f32::MAX, f32::MAX, f32::MAX), held: BTreeMap::new(), loose: BTreeSet::new() }
+        let spare = unsafe { context.create_vertex_array().expect("the card gave no vertex array") };
+        Bricks { context: context.clone(), shapes: BTreeMap::new(), places: Vec::new(), forms: None, forms_stale: true, moved: true, aabb: AxisAlignedBoundingBox::EMPTY, linear, drawn: Default::default(), eye: vec3(f32::MAX, f32::MAX, f32::MAX), held: BTreeMap::new(), loose: BTreeSet::new(), spare }
     }
 
     /// Where the camera is: a brick's hidden faces near it are drawn (see `given::NEAR`).
     pub fn set_eye(&mut self, eye: Vec3) {
-        self.eye = eye;
+        if eye != self.eye {
+            (self.eye, self.forms_stale) = (eye, true);
+        }
     }
 
-    /// Where the form stands, and how its grid is turned: every brick is moved by this.
-    pub fn set_transformation(&mut self, transformation: Mat4) {
-        self.transformation = transformation;
+    /// Where the form of set `set` stands, and how its grid is turned: every brick of it is moved by this.
+    pub fn set_transformation(&mut self, set: usize, transformation: Mat4) {
+        if self.places.len() <= set {
+            self.places.resize(set + 1, Mat4::identity());
+        }
+        if self.places[set] != transformation {
+            self.places[set] = transformation;
+            (self.forms_stale, self.moved) = (true, true);
+        }
     }
 
-    /// Give the card the bricks of the tile `key` as they now are, with
-    /// each brick's visible-face bits (see `faces`, worked out on a thread
-    /// of their own by `shown`), in place of what it had for that tile;
-    /// none takes the tile away. The same bricks as last given (the same
-    /// allocation) with no brick shown that was left out are given only
-    /// their bits.
-    pub fn set_tile(&mut self, key: Key, bricks: &Arc<Vec<Drawn>>, bits: &[u8]) {
+    /// Keep the sets before `sets` and take the rest away (the forms taken away).
+    pub fn keep_sets(&mut self, sets: usize) {
+        let gone: Vec<(usize, Key)> = self.shapes.values().flat_map(|shape| shape.tiles.keys()).filter(|key| key.0 >= sets).copied().collect();
+        for key in gone {
+            for shape in self.shapes.values_mut() {
+                unsafe { shape.take(&self.context, &key) };
+            }
+        }
+        self.held.retain(|key, _| key.0 < sets);
+        self.loose.retain(|key| key.0 < sets);
+        self.places.truncate(sets);
+        drop_empty(&mut self.shapes, &self.context);
+    }
+
+    /// Give the card the bricks of the tile `key` of set `set` as they now
+    /// are, with each brick's visible-face bits (see `faces`, worked out on
+    /// a thread of their own by `shown`), in place of what it had for that
+    /// tile; none takes the tile away. The same bricks as last given (the
+    /// same allocation) with no brick shown that was left out are given
+    /// only their bits.
+    pub fn set_tile(&mut self, set: usize, key: Key, bricks: &Arc<Vec<Drawn>>, bits: &[u8]) {
+        let key = (set, key);
+        let gl = &self.context;
         if let Some(held) = self.held.get_mut(&key).filter(|held| Arc::ptr_eq(&held.bricks, bricks) && bits.len() == bricks.len()) {
             if bits.iter().enumerate().all(|(n, &b)| b == 0 || held.kept[n / 64] >> (n % 64) & 1 == 1) {
                 let mut gone = false;
-                for batch in self.shapes.values_mut().filter_map(|shape| shape.tiles.get_mut(&key)) {
+                for shape in self.shapes.values() {
+                    let Some(batch) = shape.tiles.get(&key) else { continue };
                     let shown: Vec<u8> = batch
                         .from
                         .iter()
@@ -320,7 +613,7 @@ impl Bricks {
                             b => from as u8 & ALL_SIDES | b & ALL_SIDES,
                         })
                         .collect();
-                    batch.bits.fill(&shown);
+                    unsafe { shape.write(gl, batch.start, &[], &shown) };
                 }
                 held.loose = gone.then(|| bits.to_vec());
                 if gone {
@@ -345,50 +638,32 @@ impl Bricks {
         // bricks are in is read from a table of the look numbers there can
         // be (the 256 masks, and the round and octagonal bricks' after
         // them), and not looked up in a map for every brick.
-        type Sorted = (u16, Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<u8>, Vec<u32>);
+        type Sorted = (u16, Vec<Instance>, Vec<u8>, Vec<u32>);
         let mut sorted: Vec<Sorted> = Vec::new();
         let mut list_of = vec![usize::MAX; brickloft_core::special::look_count()];
+        let form = set as u32;
         parts_of(bricks, bits, |look, at, size, [r, g, blue], shown, from| {
             let look = look as usize;
             if list_of[look] == usize::MAX {
                 list_of[look] = sorted.len();
-                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()));
+                sorted.push((look as u16, Vec::new(), Vec::new(), Vec::new()));
             }
-            let (_, ats, sizes, colour, bits, froms) = &mut sorted[list_of[look]];
-            ats.push(vec3(at[0], at[1], at[2]));
-            sizes.push(vec3(size[0], size[1], size[2]));
-            colour.push(vec3(self.linear[r as usize], self.linear[g as usize], self.linear[blue as usize]));
+            let (_, instances, bits, froms) = &mut sorted[list_of[look]];
+            instances.push(Instance { at, size, colour: [self.linear[r as usize], self.linear[g as usize], self.linear[blue as usize]], form });
             bits.push(shown);
             froms.push(from);
         });
         // (a shape the tile had bricks of and has none of now)
         for (_, shape) in self.shapes.iter_mut().filter(|(look, _)| list_of[**look as usize] == usize::MAX) {
-            shape.tiles.remove(&key);
+            unsafe { shape.take(gl, &key) };
         }
-        for (look, at, size, colour, bits, from) in sorted {
-            let context = &self.context;
-            let shape = self.shapes.entry(look).or_insert_with(|| {
-                let mesh = crate::mesh::look_mesh(look);
-                let (positions, rim, decal, side, triangles) = (look < 256).then(|| corners(&mesh)).flatten().unwrap_or_else(|| indexed(&mesh));
-                Shape { positions: VertexBuffer::new_with_data(context, &positions), rim: VertexBuffer::new_with_data(context, &rim), decal: VertexBuffer::new_with_data(context, &decal), side: VertexBuffer::new_with_data(context, &side), triangles: ElementBuffer::new_with_data(context, &triangles), tiles: BTreeMap::new() }
-            });
-            let low = at.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, p| vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z)));
-            let high = at.iter().zip(&size).fold(vec3(f32::MIN, f32::MIN, f32::MIN), |high, (p, s)| vec3(high.x.max(p.x + s.x), high.y.max(p.y + s.y), high.z.max(p.z + s.z)));
-            match shape.tiles.get_mut(&key) {
-                // (a buffer the card has already is filled again, which makes none)
-                Some(batch) => {
-                    batch.at.fill(&at);
-                    batch.size.fill(&size);
-                    batch.colour.fill(&colour);
-                    batch.bits.fill(&bits);
-                    (batch.from, batch.low, batch.high) = (from, low, high);
-                }
-                None => {
-                    shape.tiles.insert(key, Batch { at: InstanceBuffer::new_with_data(context, &at), size: InstanceBuffer::new_with_data(context, &size), colour: InstanceBuffer::new_with_data(context, &colour), bits: InstanceBuffer::new_with_data(context, &bits), from, low, high });
-                }
-            }
+        for (look, instances, bits, from) in sorted {
+            let shape = self.shapes.entry(look).or_insert_with(|| Shape::new(gl, look));
+            let low = instances.iter().fold(vec3(f32::MAX, f32::MAX, f32::MAX), |low, b| vec3(low.x.min(b.at[0]), low.y.min(b.at[1]), low.z.min(b.at[2])));
+            let high = instances.iter().fold(vec3(f32::MIN, f32::MIN, f32::MIN), |high, b| vec3(high.x.max(b.at[0] + b.size[0]), high.y.max(b.at[1] + b.size[1]), high.z.max(b.at[2] + b.size[2])));
+            unsafe { shape.put(gl, key, &instances, &bits, from, low, high) };
         }
-        self.shapes.retain(|_, shape| !shape.tiles.is_empty());
+        drop_empty(&mut self.shapes, gl);
     }
 
     /// Give one tile again in whole whose bricks drawn not at all ([`GONE`])
@@ -399,23 +674,76 @@ impl Bricks {
         let Some(key) = self.loose.pop_first() else { return false };
         let Some((bricks, bits)) = self.held.get_mut(&key).and_then(|held| Some((held.bricks.clone(), held.loose.take()?))) else { return true };
         self.held.remove(&key);
-        self.set_tile(key, &bricks, &bits);
+        self.set_tile(key.0, key.1, &bricks, &bits);
         true
+    }
+
+    /// Make ready to draw: the table of forms written again if a form has
+    /// moved or the camera has, and the tiles' boxes in the world, by
+    /// which each draw leaves out the tiles outside its view, worked out
+    /// again for the shapes whose tiles have changed. Called by the
+    /// renderer before each pass that draws the bricks (`draw` cannot: it
+    /// is given the set to read, not to change).
+    pub fn prepare(&mut self) {
+        if self.forms_stale {
+            self.forms_stale = false;
+            let rows = self.places.len().div_ceil(FORMS_A_ROW).max(1);
+            let width = FORMS_A_ROW * FORM_TEXELS;
+            let mut table = vec![[0.0f32; 4]; width * rows];
+            for (form, place) in self.places.iter().enumerate() {
+                let at = form / FORMS_A_ROW * width + form % FORMS_A_ROW * FORM_TEXELS;
+                for (column, texel) in [place.x, place.y, place.z, place.w].into_iter().zip(&mut table[at..at + 4]) {
+                    *texel = column.into();
+                }
+                // (the camera on the lattice, the same in every pass: the shadows' too, where faces inside a solid change nothing, the solid's surface being nearer the sun)
+                let eye = place.invert().unwrap_or(Mat4::identity()) * self.eye.extend(1.0);
+                table[at + 4] = [eye.x / eye.w, eye.y / eye.w, eye.z / eye.w, crate::given::NEAR];
+            }
+            match &self.forms {
+                Some(forms) if forms.height() == rows as u32 => forms.fill(&table),
+                _ => {
+                    let forms = Texture2D::new_empty::<[f32; 4]>(&self.context, width as u32, rows as u32, Interpolation::Nearest, Interpolation::Nearest, None, Wrapping::ClampToEdge, Wrapping::ClampToEdge);
+                    forms.fill(&table);
+                    self.forms = Some(forms);
+                }
+            }
+        }
+        if self.moved || self.shapes.values().any(|shape| shape.changed) {
+            let places = &self.places;
+            let mut all = AxisAlignedBoundingBox::EMPTY;
+            for shape in self.shapes.values_mut() {
+                if self.moved || shape.changed {
+                    shape.order = shape.tiles.iter().map(|(&(set, _), batch)| (batch.start, batch.count, AxisAlignedBoundingBox::new_with_positions(&[batch.low, batch.high]).transformed(places.get(set).copied().unwrap_or(Mat4::identity())))).collect();
+                    shape.order.sort_unstable_by_key(|tile| tile.0);
+                    shape.changed = false;
+                }
+                for (_, _, world) in &shape.order {
+                    all.expand_with_aabb(*world);
+                }
+            }
+            (self.aabb, self.moved) = (all, false);
+        }
     }
 
     /// How many bricks the card has.
     pub fn count(&self) -> u32 {
-        self.shapes.values().flat_map(|shape| shape.tiles.values()).map(|batch| batch.at.instance_count()).sum()
+        self.shapes.values().map(|shape| shape.live).sum()
     }
 
     /// The instances, triangles and draw calls drawn since this was last asked (see `timing`).
     pub fn take_drawn(&self) -> [u64; 3] {
         self.drawn.take()
     }
+}
 
-    /// How many calls it takes to draw them: one for each shape in each tile.
-    pub fn calls(&self) -> usize {
-        self.shapes.values().map(|shape| shape.tiles.len()).sum()
+impl Drop for Bricks {
+    fn drop(&mut self) {
+        unsafe {
+            for shape in self.shapes.values() {
+                shape.delete(&self.context);
+            }
+            self.context.delete_vertex_array(self.spare);
+        }
     }
 }
 
@@ -429,46 +757,53 @@ impl<'a> IntoIterator for &'a Bricks {
 }
 
 impl Geometry for Bricks {
+    /// Each shape with as few calls as the tiles in the view allow: its
+    /// tiles' ranges in the view, in the order they are in its buffers,
+    /// joined into runs where few bricks lie between (see [`JOIN_CORNERS`]),
+    /// a call a run. Seen whole, a shape is one call however many tiles
+    /// and forms it has. The program is three-d's, with its uniforms set;
+    /// the attributes are the shape's vertex array's, set once, and not
+    /// three-d's, which sets every one of them again for every call.
     fn draw(&self, viewer: &dyn Viewer, program: &Program, render_states: RenderStates) {
+        let Some(forms) = &self.forms else { return };
         program.use_uniform("viewProjection", viewer.projection() * viewer.view());
-        program.use_uniform("modelMatrix", self.transformation);
-        // (the camera on the lattice, the same in every pass: the shadows' too, where faces inside a solid change nothing, the solid's surface being nearer the sun)
-        let eye = self.transformation.invert().unwrap_or(Mat4::identity()) * self.eye.extend(1.0);
-        program.use_uniform("nearEye", vec4(eye.x / eye.w, eye.y / eye.w, eye.z / eye.w, crate::given::NEAR));
+        program.use_texture("forms", forms);
         // Only the tiles the camera can see. three-d leaves out a whole
-        // object outside the view (`RenderTarget::render`), but the form
-        // being edited is one object as large as all its tiles, so a lawn
-        // seen close up drew every tile of it, behind the camera too. Each
-        // tile's box is tested here against the same frustum three-d uses.
+        // object outside the view (`RenderTarget::render`), but a set is
+        // one object as large as all its tiles, so a lawn seen close up
+        // drew every tile of it, behind the camera too. Each tile's box is
+        // tested here against the same frustum three-d uses.
         let frustum = Frustum::new(viewer.projection() * viewer.view());
-        for shape in self.shapes.values() {
-            for batch in shape.tiles.values() {
-                if !frustum.contains(AxisAlignedBoundingBox::new_with_positions(&[batch.low, batch.high]).transformed(self.transformation)) {
+        let gl = &self.context;
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let [mut instances, mut triangles, mut calls] = self.drawn.get();
+        program.draw_with(render_states, viewer.viewport(), || unsafe {
+            for shape in self.shapes.values() {
+                runs.clear();
+                for &(start, count, world) in &shape.order {
+                    if count == 0 || !frustum.contains(world) {
+                        continue;
+                    }
+                    match runs.last_mut() {
+                        Some((_, end)) if u64::from(start - *end) * u64::from(shape.corner_count) <= JOIN_CORNERS => *end = start + count,
+                        _ => runs.push((start, start + count)),
+                    }
+                }
+                if runs.is_empty() {
                     continue;
                 }
-                // (The shape's own attributes again for each tile, and not once for the shape: a draw call ends by
-                // switching every attribute off, so the second tile of a shape was drawn from no corners at all.)
-                program.use_vertex_attribute("position", &shape.positions);
-                program.use_vertex_attribute("side", &shape.side);
-                // (a pass that draws no lines, the shadows' or a click's, has no use for the rim or the colour, and its program has neither)
-                if program.requires_attribute("rim") {
-                    program.use_vertex_attribute("rim", &shape.rim);
+                gl.bind_vertex_array(Some(shape.vao));
+                for &(start, end) in &runs {
+                    shape.point(gl, start);
+                    gl.draw_elements_instanced(context::TRIANGLES, shape.indices, context::UNSIGNED_INT, 0, (end - start) as i32);
+                    let n = u64::from(end - start);
+                    (instances, triangles, calls) = (instances + n, triangles + n * (shape.indices / 3) as u64, calls + 1);
                 }
-                if program.requires_attribute("decal") {
-                    program.use_vertex_attribute("decal", &shape.decal);
-                }
-                program.use_instance_attribute("brick_at", &batch.at);
-                program.use_instance_attribute("brick_size", &batch.size);
-                // (every pass: the bits say which faces to leave out, in the shadows' and a click's as well)
-                program.use_instance_attribute("brick_bits", &batch.bits);
-                if program.requires_attribute("brick_colour") {
-                    program.use_instance_attribute("brick_colour", &batch.colour);
-                }
-                program.draw_elements_instanced(render_states, viewer.viewport(), &shape.triangles, batch.at.instance_count());
-                let ([instances, triangles, calls], n) = (self.drawn.get(), batch.at.instance_count() as u64);
-                self.drawn.set([instances + n, triangles + n * (shape.triangles.count() / 3) as u64, calls + 1]);
             }
-        }
+            // (three-d switches the program's attributes off in the vertex array bound when this returns: one that nothing draws from)
+            gl.bind_vertex_array(Some(self.spare));
+        });
+        self.drawn.set([instances, triangles, calls]);
     }
 
     fn vertex_shader_source(&self) -> String {
@@ -481,11 +816,7 @@ impl Geometry for Bricks {
     }
 
     fn aabb(&self) -> AxisAlignedBoundingBox {
-        let mut all = AxisAlignedBoundingBox::EMPTY;
-        for batch in self.shapes.values().flat_map(|shape| shape.tiles.values()) {
-            all.expand(&[batch.low, batch.high]);
-        }
-        all.transformed(self.transformation)
+        self.aabb
     }
 
     fn render_with_material(&self, material: &dyn Material, viewer: &dyn Viewer, lights: &[&dyn Light]) {

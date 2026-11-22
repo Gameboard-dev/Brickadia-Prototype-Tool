@@ -145,8 +145,16 @@ pub struct Gl {
     ambient: AmbientLight,
     sun: DirectionalLight,
     fill: DirectionalLight,
-    /// the solid bricks, a set a form: the edited form's first, then the others'
-    sets: Vec<Gm<bricks::Bricks, material::BrickMaterial>>,
+    /// the solid bricks of the form being edited (set 0)
+    own: Gm<bricks::Bricks, material::BrickMaterial>,
+    /// the solid bricks of the other forms (sets 1 on), together: a form's bricks drawn in the same
+    /// calls as every other form's, its place read by brick.vert from a table (see `bricks`). A set
+    /// a form, each one object, was a program and the lights set up again for each form, and a
+    /// draw call for each shape of each: 13,630 calls a frame on a planted landscape 2,000 by 400
+    /// (docs/performance.md, "OpenGL's draw calls")
+    rest: Gm<bricks::Bricks, material::BrickMaterial>,
+    /// how many other forms there are (the sets after the edited form's)
+    others: usize,
     /// the bricks seen through, an object a layer (see `through`)
     seen: Vec<Gm<crate::through::Through, crate::through::Glass>>,
     /// the pictures they are summed into, and laid over the rest from (see `through`)
@@ -236,7 +244,8 @@ impl Gl {
         // so a camera lowered through it looks straight up into the form
         // instead of at the floor's underside.
         ground.material.render_states.cull = Cull::Back;
-        let sets = vec![Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default())];
+        let own = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
+        let rest = Gm::new(bricks::Bricks::new(&context), material::BrickMaterial::default());
         let clock = Clock { context: context.clone(), queries: Vec::new(), free: Vec::new() };
         Gl {
             #[cfg(not(target_arch = "wasm32"))]
@@ -246,7 +255,9 @@ impl Gl {
             ambient,
             sun,
             fill,
-            sets,
+            own,
+            rest,
+            others: 0,
             seen,
             layers,
             carried: None,
@@ -280,26 +291,28 @@ impl Renderer for Gl {
     }
 
     fn sets(&mut self, others: usize) {
-        self.sets.truncate(others + 1);
-        while self.sets.len() < others + 1 {
-            self.sets.push(Gm::new(bricks::Bricks::new(&self.context), material::BrickMaterial::default()));
+        if others < self.others {
+            self.rest.geometry.keep_sets(others + 1);
         }
+        self.others = others;
     }
 
     fn set_tile(&mut self, set: usize, key: Key, bricks: &[Drawn]) {
-        self.sets[set].geometry.set_tile(key, &std::sync::Arc::new(bricks.to_vec()), &vec![crate::faces::ALL; bricks.len()]);
+        self.set_tile_shown(set, key, &std::sync::Arc::new(bricks.to_vec()), &vec![crate::faces::ALL; bricks.len()]);
     }
 
     fn set_tile_shown(&mut self, set: usize, key: Key, bricks: &std::sync::Arc<Vec<Drawn>>, bits: &[u8]) {
-        self.sets[set].geometry.set_tile(key, bricks, bits);
+        let into = if set == 0 { &mut self.own } else { &mut self.rest };
+        into.geometry.set_tile(set, key, bricks, bits);
     }
 
     fn tidy(&mut self) -> bool {
-        self.sets.iter_mut().any(|set| set.geometry.tidy())
+        self.own.geometry.tidy() || self.rest.geometry.tidy()
     }
 
     fn set_grid(&mut self, set: usize, at: Mat4) {
-        self.sets[set].geometry.set_transformation(at);
+        let of = if set == 0 { &mut self.own } else { &mut self.rest };
+        of.geometry.set_transformation(set, at);
         if set == 0 {
             for layer in Layer::ALL.into_iter().filter(|layer| layer.own()) {
                 self.seen[layer as usize].geometry.set_transformation(at);
@@ -342,7 +355,9 @@ impl Renderer for Gl {
     }
 
     fn cast_shadows(&mut self) -> Result<(), String> {
-        let casters: Vec<&dyn Geometry> = self.sets.iter().filter(|set| set.geometry.count() > 0).map(|set| &set.geometry as &dyn Geometry).collect();
+        self.own.geometry.prepare();
+        self.rest.geometry.prepare();
+        let casters: Vec<&dyn Geometry> = [&self.rest, &self.own].into_iter().filter(|set| set.geometry.count() > 0).map(|set| &set.geometry as &dyn Geometry).collect();
         self.sun.generate_shadow_map(2048, casters).map_err(|e| e.to_string())
     }
 
@@ -355,18 +370,21 @@ impl Renderer for Gl {
                 // the sets that have bricks, in the order they are given to `pick`: the solid ones, the others' and then the
                 // edited form's, then the ghosts (a form that is taken away is taken hold of by its glass, whichever of it or
                 // the bricks round its hole is nearer), then those seen through by their alpha; each with the form of its
-                // bricks (a solid set's all its form's, a mesh's listed by instance)
+                // bricks (a solid set's given by the hit's instance, which brick.vert makes the brick's form; a mesh's listed
+                // by instance)
                 enum Owner<'a> {
-                    Form(usize),
+                    Its,
                     Each(&'a [usize]),
                 }
-                let solid = (1..self.sets.len()).chain([0]).filter(|n| self.sets[*n].geometry.count() > 0).map(|n| (&self.sets[n].geometry as &dyn Geometry, Owner::Form(n)));
+                self.own.geometry.prepare();
+                self.rest.geometry.prepare();
+                let solid = [&self.rest, &self.own].into_iter().filter(|set| set.geometry.count() > 0).map(|set| (&set.geometry as &dyn Geometry, Owner::Its));
                 let layers = [Layer::Ghosts].into_iter().filter(|_| ghosts).chain([Layer::Clear, Layer::ClearOwn]);
                 let seen = layers.map(|layer| &self.seen[layer as usize].geometry).filter(|through| through.count() > 0).map(|through| (through as &dyn Geometry, Owner::Each(&through.owners)));
                 let drawn: Vec<(&dyn Geometry, Owner)> = solid.chain(seen).collect();
                 let hit = pick(&self.context, camera, pixel, drawn.iter().map(|(m, _)| *m), Cull::Back).ok().flatten()?;
                 let form = match drawn.get(hit.geometry_id as usize)?.1 {
-                    Owner::Form(form) => form,
+                    Owner::Its => hit.instance_id as usize,
                     Owner::Each(owners) => *owners.get(hit.instance_id as usize)?,
                 };
                 Some(Hit::Brick { form, at: hit.position })
@@ -377,23 +395,24 @@ impl Renderer for Gl {
     fn draw_scene(&mut self, camera: &Camera, scene: &Scene) {
         self.viewport = camera.viewport();
         // (what a click's pick and the shadows drew is not the scene's, and is not counted with it)
-        for set in &mut self.sets {
+        for set in [&mut self.own, &mut self.rest] {
             set.geometry.take_drawn();
             set.geometry.set_eye(camera.position());
+            set.geometry.prepare();
         }
         let lights: [&dyn Light; 3] = [&self.ambient, &self.sun, &self.fill];
         // (the solid bricks, the floor and the brick carried, into whatever target is written)
-        let (ground, sets, carried) = (&self.ground, &self.sets, self.carried.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && scene.carried));
+        let (ground, own, rest, carried) = (&self.ground, &self.own, &self.rest, self.carried.as_ref().filter(|m| m.1.geometry.instance_count() > 0 && scene.carried));
         let solids = || {
             ground.render(camera, &lights);
-            for set in sets[1..].iter().filter(|set| set.geometry.count() > 0) {
-                set.render(camera, &lights);
+            if rest.geometry.count() > 0 {
+                rest.render(camera, &lights);
             }
             if let Some((_, mesh)) = carried {
                 mesh.render(camera, &lights);
             }
-            if sets[0].geometry.count() > 0 {
-                sets[0].render(camera, &lights);
+            if own.geometry.count() > 0 {
+                own.render(camera, &lights);
             }
             Ok::<(), RendererError>(())
         };
@@ -476,12 +495,12 @@ impl Renderer for Gl {
 
     fn counts(&mut self) -> Counts {
         let mut drawn = [0; 3];
-        for set in &self.sets {
+        for set in [&self.own, &self.rest] {
             let [instances, triangles, calls] = set.geometry.take_drawn();
             drawn = [drawn[0] + instances, drawn[1] + triangles, drawn[2] + calls];
         }
-        let others = self.sets[1..].iter().map(|set| set.geometry.count() as u64).chain(self.seen[..Layer::Ghosts as usize].iter().map(|m| m.geometry.count() as u64)).sum();
-        Counts { own: self.sets[0].geometry.count() as u64, others, drawn }
+        let others = std::iter::once(self.rest.geometry.count() as u64).chain(self.seen[..Layer::Ghosts as usize].iter().map(|m| m.geometry.count() as u64)).sum();
+        Counts { own: self.own.geometry.count() as u64, others, drawn }
     }
 }
 

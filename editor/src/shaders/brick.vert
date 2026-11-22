@@ -1,5 +1,6 @@
-// A brick of the form being edited: one corner of the unit shape, put
-// where the brick is and stretched to its size (see bricks.rs).
+// A brick: one corner of the unit shape, put where the brick is and
+// stretched to its size, on its form's lattice, then where the form stands
+// (see bricks.rs).
 //
 // A brick is a box on the lattice, so where it is and how large are six
 // numbers, given once a brick, and the corner's place is one multiply and
@@ -9,42 +10,47 @@
 //
 // The names of what goes out (pos, uvs, col, instance_id) are the ones
 // three-d's fragment shaders read: the shadow pass reads pos, and a click
-// on the view reads pos and instance_id (its mesh.vert writes the same).
+// on the view reads pos and instance_id, which here is the brick's form.
+//
+// Each attribute where bricks.rs puts it (`layout`), so that one vertex
+// array a shape serves the programs of every pass.
 
 uniform mat4 viewProjection;
-// where the form stands, and how its grid is turned
-uniform mat4 modelMatrix;
-// the camera on the form's lattice (xyz), and how near it in cells a
-// brick's hidden faces are drawn (w; see given.rs, NEAR). Not named eye:
-// three-d's fragment shaders have a uniform of that name, of another type.
-uniform vec4 nearEye;
+// The table of forms: for form f, eight texels from texel (f % 128) * 8 of
+// row f / 128: where the form stands and how its grid is turned (a
+// matrix, its four columns), then the camera on the form's lattice (xyz)
+// and how near it in cells a brick's hidden faces are drawn (w; see
+// given.rs, NEAR). A texture, not uniforms: the other forms are drawn
+// together, hundreds of them in one call (bricks.rs, Bricks::prepare).
+uniform highp sampler2D forms;
 
 // a corner of the shape, each coordinate from 0 to 1 across its box
-in vec3 position;
+layout(location = 0) in vec3 position;
 // how near the rim of its face the corner is: 0 on it, 1 at the middle; or
 // for a corner of a face drawn from its own corners alone, whose rim
 // brick.frag works out from where across the face it is (in decal.y, z),
 // -1 for a parallelogram and -2 for a triangle (see bricks.rs, `corners`)
-in float rim;
+layout(location = 1) in float rim;
 // the stud mark of its face: which (0 none, 1 top, 2 underside) and where
 // across the end, in studs; or for a studded brick (30 + k its top, 40 + k
 // its underside, k the axis its top faces along, 50 a ramp's slope) where
 // across the box the corner is along the axes after k (see mesh.rs,
 // ShapeMesh::decal)
-in vec3 decal;
+layout(location = 2) in vec3 decal;
 // which side of the unit box the corner's face lies in, numbered as the
 // visible-face bits are (0 the low end of x, 1 its high end, then y, then
 // z), or 6 for a face in none (a slope, a curve)
-in float side;
+layout(location = 3) in float side;
 // the brick: its lowest corner, its size, and its colour (linear); and
 // which of its box's six sides can be seen, a bit each (see faces.rs, and
 // docs/plan/rendering.md, "Visible-face bits"), with bit 7 set for a brick
 // drawn not at all (bricks.rs, GONE), in a buffer of their own so that new
-// bits are given alone
-in vec3 brick_at;
-in vec3 brick_size;
-in vec3 brick_colour;
-in uint brick_bits;
+// bits are given alone; and its form, its row in the table of forms
+layout(location = 4) in vec3 brick_at;
+layout(location = 5) in vec3 brick_size;
+layout(location = 6) in vec3 brick_colour;
+layout(location = 7) in uint brick_bits;
+layout(location = 8) in uint brick_form;
 
 out vec3 pos;
 out vec2 uvs;
@@ -53,6 +59,10 @@ flat out int instance_id;
 
 void main()
 {
+    int form = int(brick_form);
+    ivec2 row = ivec2(form % 128 * 8, form / 128);
+    mat4 modelMatrix = mat4(texelFetch(forms, row, 0), texelFetch(forms, row + ivec2(1, 0), 0), texelFetch(forms, row + ivec2(2, 0), 0), texelFetch(forms, row + ivec2(3, 0), 0));
+    vec4 nearEye = texelFetch(forms, row + ivec2(4, 0), 0);
     vec4 world = modelMatrix * vec4(brick_at + position * brick_size, 1.0);
     gl_Position = viewProjection * world;
     // A face another brick covers: every corner of it put at one point
@@ -98,5 +108,5 @@ void main()
         uvs = vec2((rim < -1.5 ? -3.0 : -1.0) - decal.y, decal.z);
         col = vec4(brick_colour.rgb, 0.0);
     }
-    instance_id = gl_InstanceID;
+    instance_id = form;
 }
