@@ -432,6 +432,8 @@ pub struct Planted {
     pub extras: bool,
     /// ivy or vines on a share of the trees that carry them and are big enough ([`crate::tree::Tree::ivy`])
     pub ivy: bool,
+    /// how far its ivy has grown or how long its vines are, by its age, where it has them ([`crate::tree::Tree::growth`]); the setting's start where it has none
+    pub growth: i32,
 }
 
 /// Which plants a landscape grows: each climate its own kinds, and only
@@ -1005,7 +1007,7 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
         let (count, bend) = (about(numbers, count, wide, limits.count), about(numbers, bend, 25, limits.bend));
         let girth = if crate::tree::Tree::has_trunk(kind) { numbers.between(90.0, 112.0).round() as i32 } else { 100 };
         let extras = numbers.next() < extras_share(kind, None, climate);
-        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false }
+        Planted { kind, cell, top, height, spread, seed, fullness, count, bend, trunk, lift: 0, girth, extras, ivy: false, growth: crate::tree::GROWTH.2 }
     };
     // which kind of a list grows at a place: the kind of its grove (the same over squares `side` across) three times in four, and any the fourth
     let grove = |p: DVec2, side: f64, list: &[Kind], pick: f64| {
@@ -1109,6 +1111,12 @@ fn found(ground: &Ground, seed: u64, density: Density, climate: Climate, trees_c
     let mut climbing = Numbers::new(seed, 0x1717_C11B);
     for ((tree, _), age) in trees.iter_mut().zip(&ages) {
         tree.ivy = climbing.next() < ivy_share(tree.kind, *age) && crate::tree::climber_fits(&host(tree), tree.height).is_ok();
+    }
+    // and how far it has grown, by the tree's age (see `ivy_growth`): from numbers of their own again, so which trees have it is as it was
+    let mut growing = Numbers::new(seed, 0x6120_7711);
+    for ((tree, _), age) in trees.iter_mut().zip(&ages).filter(|((tree, _), _)| tree.ivy) {
+        let (least, most) = ivy_growth(tree.kind, *age);
+        tree.growth = growing.between(least as f64, most as f64).round() as i32;
     }
     // (the bushes and flowers go by the trees found, kept or not: their room is the lawn's)
     let count = trees_cut.map_or(trees.len(), |(_, found)| found);

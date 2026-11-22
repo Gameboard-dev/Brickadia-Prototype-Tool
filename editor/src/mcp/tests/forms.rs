@@ -460,9 +460,9 @@ fn phase_8s_plants_go_there_and_back_over_mcp() {
     let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     let cases = [
         (json!({ "form": "tree", "tree": "aloe,4", "trunk": 70, "rise": 40, "radius": 18 }), "trunk", "70", Tree { seed: 4, trunk: 70, ..Tree::of(Kind::Aloe) }),
-        (json!({ "form": "tree", "tree": "porcini,2,30,8", "rise": 6, "radius": 3 }), "tree", "porcini,2,30,8,60,0,100,0,0,0,1,80,0", Tree { seed: 2, fullness: 30, count: 8, ..Tree::of(Kind::Porcini) }),
+        (json!({ "form": "tree", "tree": "porcini,2,30,8", "rise": 6, "radius": 3 }), "tree", "porcini,2,30,8,60,0,100,0,0,0,1,80,0,50", Tree { seed: 2, fullness: 30, count: 8, ..Tree::of(Kind::Porcini) }),
         (json!({ "form": "tree", "tree": "vine,3", "vine": "post", "rise": 40, "radius": 15 }), "vine", "post", Tree { seed: 3, climb: Climb::Post, ..Tree::of(Kind::Vine) }),
-        (json!({ "form": "tree", "tree": "saguaro", "rise": 60, "radius": 15 }), "tree", "saguaro,1,50,3,10,0,100,0,0,0,1,80,0", Tree::of(Kind::Saguaro)),
+        (json!({ "form": "tree", "tree": "saguaro", "rise": 60, "radius": 15 }), "tree", "saguaro,1,50,3,10,0,100,0,0,0,1,80,0,50", Tree::of(Kind::Saguaro)),
     ];
     for (settings, key, told, tree) in cases {
         let added = said(apply(&mut state, "add_form", &json!({ "settings": settings }), || 0.0).unwrap());
@@ -499,18 +499,18 @@ fn a_tree_is_added_by_its_kind_alone_at_its_usual_size_and_in_its_own_colours() 
     // in the palm's colours, as the pattern has them, and told so
     assert_eq!((state.paint.mode, state.paint.colours.as_slice()), (Mode::Pattern, crate::paint::palette("palm").as_slice()));
     assert_eq!(added["forms"][0]["colour"]["mode"], "pattern");
-    assert_eq!(added["forms"][0]["settings"]["tree"], "palm,3,60,20,45,0,100,0,0,0,1,80,0");
+    assert_eq!(added["forms"][0]["settings"]["tree"], "palm,3,60,20,45,0,100,0,0,0,1,80,0,50");
     // every brick is painted the colour of its part: trunk and leaves both
     let painted = state.painted();
     let of = |n: usize| painted.iter().filter(|b| b.2 == 0 && b.1 == Some(crate::paint::palette("palm")[n])).count();
     assert!(of(0) > 100 && of(1) > 1000, "{} of trunk, {} of leaves", of(0), of(1));
     // a size and a list of settings are taken as given, and a form changed into a tree comes in the tree's colours
     let small = said(apply(&mut state, "update_form", &json!({ "index": 1, "settings": { "form": "tree", "tree": ["oak", 7, 80, 3, 20, 0], "radius": 20, "rise": 36, "points": [[0.5, 0.5, 0.5]] } }), || 0.0).unwrap());
-    assert_eq!(small["forms"][1]["settings"]["tree"], "oak,7,80,3,20,0,100,0,0,0,1,80,0");
+    assert_eq!(small["forms"][1]["settings"]["tree"], "oak,7,80,3,20,0,100,0,0,0,1,80,0,50");
     assert_eq!(small["forms"][1]["colour"]["mode"], "pattern");
     assert_eq!(small["forms"][1]["box_in_grid"]["size"][2].as_f64().map(|v| v <= 37.0 && v > 28.0), Some(true), "{}", small["forms"][1]["box_in_grid"]);
     // what is not a tree is refused, and what is out of range is brought within it
-    for bad in [json!("baobab"), json!("oak,minus one"), json!("oak,1,2,3,4,5,6,7,8,9,10,11,12,13"), json!(""), json!("pine\nradius = 900")] {
+    for bad in [json!("baobab"), json!("oak,minus one"), json!("oak,1,2,3,4,5,6,7,8,9,10,11,12,13,14"), json!(""), json!("pine\nradius = 900")] {
         assert!(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": bad } }), || 0.0).is_err(), "{bad} was accepted");
     }
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "tree": "pine,1,5000,-3,999,7", "radius": 12, "rise": 30 } }), || 0.0).unwrap();

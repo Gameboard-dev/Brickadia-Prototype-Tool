@@ -373,6 +373,11 @@ pub(super) fn tree(ui: &mut Ui, state: &mut State, largest: f64) {
     let height = s.rise.unwrap_or(Tree::usual_size(kind).0);
     if let Ok(climber) = brickloft_core::tree::climber_fits(&s.tree, height) {
         helped(ui, for_kind(T.ivy.help, kind), |ui| ui.checkbox(&mut s.tree.ivy, climber.title()));
+        // (and with it ticked, how far the ivy has grown or how long the vines are, named for each: the user, 2026-11-22, "a slider that determines its length (vines) of extent of growth (ivy)")
+        if s.tree.ivy {
+            let (least, most, _) = brickloft_core::tree::GROWTH;
+            helped(ui, for_kind(T.growth.help, kind), |ui| ui.add(Slider::new(&mut s.tree.growth, least..=most).suffix("%").text(climber.growth_label())));
+        }
     }
     if let Some(note) = &ivy_note {
         note_line(ui, note, for_kind(T.ivy.help, kind));

@@ -109,6 +109,14 @@ settings! {
             help: "oak, beech, birch, scotspine: Ivy climbing the trunk and on up the main limbs, in leafy patches against the bark. Shown on a tree 40 tall or more whose trunk is 4 cells across or more at its foot.\nkapok: Vines (lianas) climbing the trunk, running out along the main limbs with leaves in the light, and hanging from under them. Shown on a kapok 70 tall or more.",
             mcp: "ivy up the trunk and main limbs of an oak, beech, birch or Scots pine 40 tall or more with a trunk 4 cells across or more, or vines (lianas) climbing a kapok 70 tall or more and hanging from its limbs; on any other kind, or a tree too small, it is unticked and `get_workspace` says why under `ivy_set_because`",
         }
+        /// How far a tree's ivy has grown, or how long a kapok's vines are:
+        /// [`GROWTH`]'s least to its most, starting at the look the box had
+        /// before this setting (see `climber`). Its slider is named for each
+        /// kind and shown only with the box ticked.
+        growth: whole(GROWTH.0, GROWTH.1) = GROWTH.2 => {
+            help: "oak, beech, birch, scotspine: How far the ivy has grown: at 0 a few short strands at the foot of the trunk, at 50 up the trunk and on along some of the main limbs, and at 100 the whole trunk and every main limb, thicker with leaves.\nkapok: How long the vines are: how far they run out along the main limbs, from a short way to nearly their ends, and how far their stems hang from them, from a short way down to near the ground.",
+            mcp: "with `ivy` ticked, how far the ivy has grown (0 a few strands at the foot of the trunk, 100 the whole trunk and every main limb, thicker) or how long a kapok's vines are (how far they run along its limbs and hang from them, at 100 to near the ground)",
+        }
     }
 
     also {

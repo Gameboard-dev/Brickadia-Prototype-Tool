@@ -64,7 +64,7 @@ pub use vine::{Climb, CLIMBS};
 mod jungle;
 pub use jungle::{LIANA_WALL, ORCHID_LEAST};
 mod climber;
-pub use climber::{climber_fits, settle, Climber, Unfit, LEAST_CLIMBED_TRUNK};
+pub use climber::{climber_fits, settle, Climber, Unfit, GROWTH, LEAST_CLIMBED_TRUNK};
 #[cfg(test)]
 mod tests_climber;
 #[cfg(test)]
