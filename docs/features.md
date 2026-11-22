@@ -1552,8 +1552,9 @@ brush:
   landscape, which says which landscape it is of. A change of the
   landscape's settings that moves ground its plants stand on (**Floating
   island** on or off, **Sloped edge**, its steepness, **Curviness**,
-  **Roughness**, the seed, **Style**) plants it again on the new ground
-  from the same seed once you let go of the control, as a new climate
+  **Roughness**, the seed, **Style**), or a stroke of the brush or a
+  touch's dot dragged that does, plants it again on the new ground
+  from the same seed once you let go of the control or the mouse, as a new climate
   does: the plants Randomize set that you have not changed are replaced,
   the rest stay, and one Ctrl + Z takes back the change and the planting.
   A change that moves no ground under a plant, such as **Protrusion**,
