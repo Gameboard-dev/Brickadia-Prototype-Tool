@@ -108,14 +108,22 @@ pub const RATES: [(&str, u32); 3] = [("10 a second", 10), ("20 a second", 5), ("
 /// spaced; ten a second shows a turning camera in jerks.
 pub const USUAL_RATE: usize = 1;
 
-/// The longest a recording may be, in milliseconds, and the largest its
-/// file may be, in bytes. At either it stops by itself and says so. A
-/// recording left running by mistake would otherwise fill the disk. Sixty
-/// seconds of a camera that never rests came to 41 MB at half size, so the
-/// usual recording ends by time; at full size it ends by size, after about
-/// 40 seconds.
-pub const LONGEST_MS: f64 = 60_000.0;
-pub const LARGEST: u64 = 64 << 20;
+/// The longest a recording may be, in minutes: the bounds of the panel's
+/// **Longest recording** slider, and where it starts. The player's choice
+/// is kept on this computer as [`LONGEST_KEPT_AS`] (see `settings`). At
+/// its longest, or at its largest ([`LARGEST_A_MINUTE`]), a recording
+/// stops by itself and says so; one left running by mistake would
+/// otherwise fill the disk.
+pub const LONGEST_MINUTES: [f64; 2] = [0.5, 10.0];
+pub const USUAL_LONGEST_MINUTES: f64 = 1.0;
+pub const LONGEST_KEPT_AS: &str = "longest_recording";
+/// The largest a recording's file may be for each minute it may last, in
+/// bytes: scaled with the longest, so that a longer recording is not
+/// stopped by size at the minute it always was. Sixty seconds of a camera
+/// that never rests came to 41 MB at half size, so the usual recording
+/// ends by time; at full size it ends by size, after about 40 seconds of
+/// each minute.
+pub const LARGEST_A_MINUTE: u64 = 64 << 20;
 
 /// How many pictures may wait for the second thread. Each is the whole
 /// window at four bytes a pixel (8 MB for a window of 1920 by 1080), so the
@@ -123,9 +131,9 @@ pub const LARGEST: u64 = 64 << 20;
 /// and two of the smaller pictures made from them.
 pub const QUEUE: usize = 2;
 
-/// The bounds of a recording: [`LONGEST_MS`] and [`LARGEST`], or smaller
-/// ones for a test.
-#[derive(Clone, Copy, Debug)]
+/// The bounds of a recording: its longest in milliseconds and its largest
+/// in bytes ([`Limits::of_minutes`]), or smaller ones for a test.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
     pub ms: f64,
     pub bytes: u64,
@@ -133,7 +141,27 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { ms: LONGEST_MS, bytes: LARGEST }
+        Limits::of_minutes(USUAL_LONGEST_MINUTES)
+    }
+}
+
+impl Limits {
+    /// The bounds of a recording that may last `minutes`, held to
+    /// [`LONGEST_MINUTES`]: that long, and [`LARGEST_A_MINUTE`] for each minute.
+    pub fn of_minutes(minutes: f64) -> Limits {
+        let minutes = if minutes.is_finite() { minutes.clamp(LONGEST_MINUTES[0], LONGEST_MINUTES[1]) } else { USUAL_LONGEST_MINUTES };
+        Limits { ms: minutes * 60_000.0, bytes: (LARGEST_A_MINUTE as f64 * minutes) as u64 }
+    }
+
+    /// Where a recording stops by itself, in words: "1 minute or 64.0 MB".
+    pub fn said(&self) -> String {
+        format!("{} or {}", self.time_said(), size_said(self.bytes))
+    }
+
+    /// Its longest, in words: "30 seconds", "1 minute", "2.5 minutes".
+    pub fn time_said(&self) -> String {
+        let seconds = self.ms / 1000.0;
+        if seconds < 60.0 { format!("{seconds:.0} seconds") } else if seconds == 60.0 { "1 minute".into() } else { format!("{} minutes", seconds / 60.0) }
     }
 }
 
@@ -933,6 +961,8 @@ struct Running {
     read_ms: (f64, f64),
     /// why it was stopped, if not by being asked
     because: Option<&'static str>,
+    /// the bounds it began with (the slider may move while it runs over MCP)
+    limits: Limits,
 }
 
 /// Something to tell the player: in passing, or to be read and closed.
@@ -957,15 +987,23 @@ pub struct Controls {
     /// which of [`SIZES`] and of [`RATES`] the next recording has
     pub size: usize,
     pub rate: usize,
+    /// the **Longest recording**, in minutes: set with [`Controls::set_longest`], which bounds `limits` by it
+    longest: f64,
     limits: Limits,
     running: Option<Running>,
     /// what the last recording cost, for whoever asks (see `mcp`)
     pub cost: String,
+    /// Whether a saved recording is also put on the clipboard, as a file
+    /// (`send::file_on_clipboard`), to paste into a message as Explorer's
+    /// Copy would. Off unless the program turns it on (`lib.rs`, for a
+    /// window that is not hidden): a test, or an agent's hidden editor,
+    /// must not take over the clipboard of the person at the desk.
+    pub clipboard: bool,
 }
 
 impl Default for Controls {
     fn default() -> Controls {
-        Controls { size: USUAL_SIZE, rate: USUAL_RATE, limits: Limits::default(), running: None, cost: String::new() }
+        Controls { size: USUAL_SIZE, rate: USUAL_RATE, longest: USUAL_LONGEST_MINUTES, limits: Limits::default(), running: None, cost: String::new(), clipboard: false }
     }
 }
 
@@ -1009,6 +1047,23 @@ impl Controls {
         controls
     }
 
+    /// The **Longest recording**, in minutes.
+    pub fn longest(&self) -> f64 {
+        self.longest
+    }
+
+    /// Set the **Longest recording** to `minutes`, held to [`LONGEST_MINUTES`],
+    /// and the largest file with it. A recording under way keeps the bounds it began with.
+    pub fn set_longest(&mut self, minutes: f64) {
+        self.limits = Limits::of_minutes(minutes);
+        self.longest = self.limits.ms / 60_000.0;
+    }
+
+    /// Where the next recording stops by itself.
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
     pub fn recording(&self) -> bool {
         self.running.as_ref().is_some_and(|running| running.pictures.is_some())
     }
@@ -1047,7 +1102,7 @@ impl Controls {
         let shared = Arc::new(Shared::default());
         let (theirs, limits) = (shared.clone(), self.limits);
         let worker = std::thread::spawn(move || work(Film::new(out, by, every), taken, &theirs, limits));
-        self.running = Some(Running { pictures: Some(pictures), worker, shared, path, panel, pace: Pace::new(every as f64 * 10.0, now_ms), began_ms: now_ms, window: None, given: 0, skipped: 0, read_ms: (0.0, 0.0), because: None });
+        self.running = Some(Running { pictures: Some(pictures), worker, shared, path, panel, pace: Pace::new(every as f64 * 10.0, now_ms), began_ms: now_ms, window: None, given: 0, skipped: 0, read_ms: (0.0, 0.0), because: None, limits });
     }
 
     /// Whether a picture is to be taken in the frame drawn at `now_ms`:
@@ -1136,7 +1191,7 @@ impl Controls {
     /// and returns what there is to say of one that is over.
     pub fn poll(&mut self, now_ms: f64) -> Option<Said> {
         let running = self.running.as_ref()?;
-        if running.pictures.is_some() && now_ms - running.began_ms >= self.limits.ms {
+        if running.pictures.is_some() && now_ms - running.began_ms >= running.limits.ms {
             self.stop(now_ms);
         }
         self.running.as_ref().is_some_and(|running| running.worker.is_finished()).then(|| self.wait(now_ms)).flatten()
@@ -1148,7 +1203,7 @@ impl Controls {
     /// second: `poll` is for the frame loop, which does not wait.
     pub fn wait(&mut self, now_ms: f64) -> Option<Said> {
         self.stop(now_ms);
-        let Running { worker, path, given, skipped, read_ms, because, .. } = self.running.take()?;
+        let Running { worker, path, given, skipped, read_ms, because, limits, .. } = self.running.take()?;
         let Ok(done) = worker.join() else { return Some(Said::Failed(format!("The recording stopped: its thread failed. What was written is in {}", path.display()))) };
         let (pictures, seconds) = (done.totals.pictures, done.totals.hundredths as f64 / 100.0);
         self.cost = format!(
@@ -1167,11 +1222,17 @@ impl Controls {
                 _ => Said::Done("Nothing was recorded: the window was not drawn while the recording ran".into()),
             });
         }
-        let saved = format!("saved to {} ({seconds:.1} seconds, {pictures} pictures, {})", path.display(), size_said(done.totals.bytes));
+        // (and put on the clipboard as a file, as Explorer's Copy does, to paste into a message: a picture on the clipboard would be the first frame alone)
+        let copied = match self.clipboard.then(|| crate::send::file_on_clipboard(&path)) {
+            None => String::new(),
+            Some(Ok(())) => " and copied to the clipboard as a file".into(),
+            Some(Err(e)) => format!(" (it could not be put on the clipboard: {e})"),
+        };
+        let saved = format!("saved to {} ({seconds:.1} seconds, {pictures} pictures, {}){copied}", path.display(), size_said(done.totals.bytes));
         Some(match (done.ended, because) {
             (Ended::Failed(why), _) => Said::Failed(format!("The recording stopped: {why}. What had been recorded was {saved}.")),
-            (Ended::Time, _) => Said::Done(format!("Recording stopped at {:.0} seconds, the longest it may be, and {saved}", self.limits.ms / 1000.0)),
-            (Ended::Size, _) => Said::Done(format!("Recording stopped at {}, the largest it may be, and {saved}", size_said(self.limits.bytes))),
+            (Ended::Time, _) => Said::Done(format!("Recording stopped at {}, the longest it may be, and {saved}", limits.time_said())),
+            (Ended::Size, _) => Said::Done(format!("Recording stopped at {}, the largest it may be, and {saved}", size_said(limits.bytes))),
             (Ended::Asked, Some(because)) => Said::Done(format!("Recording stopped because {because}, and {saved}")),
             (Ended::Asked, None) => Said::Done(format!("Recording {saved}")),
         })
@@ -1922,6 +1983,65 @@ mod tests {
         let path = PathBuf::from(said.strip_prefix("Recording to ").unwrap());
         assert_eq!(controls.wait(1500.0), Some(Said::Done("Nothing was recorded: the window was not drawn while the recording ran".into())));
         assert!(!path.exists());
+        // a recording under way keeps the bounds it began with, whatever the slider is moved to
+        controls.start_in(&folder, true, 2000.0).unwrap();
+        controls.give(32, 32, || busy(0), 2000.0);
+        controls.set_longest(10.0);
+        let mut said = controls.poll(2310.0);
+        while said.is_none() {
+            std::thread::yield_now();
+            said = controls.poll(2320.0);
+        }
+        assert!(matches!(&said, Some(Said::Done(said)) if said.starts_with("Recording stopped at 0 seconds")), "{said:?}");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// **Longest recording** (the user, 2026-11-20: "maximum length in
+    /// minutes configurable with a slider"): held to half a minute to ten,
+    /// with the largest file scaled with it and said.
+    #[test]
+    fn the_longest_recording_is_held_to_its_range_and_the_largest_file_grows_with_it() {
+        let mut controls = Controls::default();
+        assert_eq!((controls.longest(), controls.limits()), (1.0, Limits { ms: 60_000.0, bytes: 64 << 20 }));
+        assert_eq!(controls.limits().said(), "1 minute or 64.0 MB");
+        controls.set_longest(5.0);
+        assert_eq!((controls.longest(), controls.limits()), (5.0, Limits { ms: 300_000.0, bytes: 320 << 20 }));
+        assert_eq!(controls.limits().said(), "5 minutes or 320.0 MB");
+        controls.set_longest(2.5);
+        assert_eq!(controls.limits().said(), "2.5 minutes or 160.0 MB");
+        controls.set_longest(0.1);
+        assert_eq!((controls.longest(), controls.limits().said()), (0.5, "30 seconds or 32.0 MB".to_string()));
+        controls.set_longest(60.0);
+        assert_eq!(controls.longest(), 10.0);
+        controls.set_longest(f64::NAN);
+        assert_eq!(controls.longest(), USUAL_LONGEST_MINUTES);
+    }
+
+    /// A saved recording is put on the clipboard as a file, and what is
+    /// said of it says so (the user, 2026-11-20: "when I finish recording
+    /// a GIF ... clipboard automatically?"). (The clipboard is kept and
+    /// put back: see `send`'s tests.)
+    #[cfg(windows)]
+    #[test]
+    fn a_saved_recording_is_copied_to_the_clipboard_as_a_file() {
+        use clipboard_win::{formats, Getter};
+        let _kept = crate::send::tests::Kept::take();
+        let folder = std::env::temp_dir().join(format!("brickloft-gif-test-c-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut controls = Controls::default();
+        controls.clipboard = true;
+        let said = controls.start_in(&folder, true, 0.0).unwrap();
+        let path = PathBuf::from(said.strip_prefix("Recording to ").unwrap());
+        controls.give(32, 32, || busy(0), 0.0);
+        controls.give(32, 32, || busy(1), 50.0);
+        let Some(Said::Done(said)) = controls.wait(500.0) else { panic!("nothing was said of the recording") };
+        assert!(said.starts_with("Recording saved to") && said.ends_with("and copied to the clipboard as a file"), "{said}");
+        let mut files: Vec<String> = Vec::new();
+        {
+            let _open = clipboard_win::Clipboard::new_attempts(10).unwrap();
+            formats::FileList.read_clipboard(&mut files).expect("no file list is on the clipboard");
+        }
+        assert_eq!(files, [path.display().to_string()]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

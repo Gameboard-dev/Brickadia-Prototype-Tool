@@ -2404,14 +2404,20 @@ The file is saved beside the screenshots, in `Pictures/brickloft`, as
 The time is universal time (UTC), so it differs from your clock by your
 time zone's offset; its purpose is to sort recordings in the order they
 were made. When the recording stops, a notice says where the file is, how
-long it plays, how many pictures it holds and how large it is.
+long it plays, how many pictures it holds and how large it is. The saved
+file is also put on the clipboard as a file, as Explorer's Copy does, and
+the notice says so: paste it into a message or a folder and it keeps its
+animation (a picture on the clipboard would be its first frame alone).
+This is on Windows only; an editor run hidden, as agents and tests run it,
+leaves the clipboard alone.
 
-Two settings beside the button apply to the next recording:
+Three settings under the button apply to the next recording:
 
 | Setting | Choices | What it changes |
 |---|---|---|
 | Size | Full size, Half size, A third | Each pixel of the recording is the average of a square of 1, 4 or 9 of the window's pixels. Half size, the usual one, has a quarter of the pixels of full size and under half the file. |
 | Rate | 10, 20 or 25 a second | How often a picture is taken. 20, the usual one, is every third frame of a display that shows 60. |
+| Longest recording | 0.5 to 10 minutes, by halves | Where a recording stops by itself; 1, the usual one. The largest its file may grow is scaled with it, 64 MB a minute, and the line under the slider says both. Kept on this computer. |
 
 Pictures are taken by the clock and not by counting frames, and each is
 shown for the time that passed before the next. A slow frame therefore
@@ -2433,8 +2439,10 @@ ones are far from, such as a form of a new colour, the colours are chosen
 again from that picture on. A pixel that did not change is never written
 again, so nothing that stands still can flicker.
 
-A recording stops by itself, and says so, when it has run for 60 seconds or
-its file has reached 64 MB. It also stops if the window changes size,
+A recording stops by itself, and says so, when it has run for its
+**Longest recording** or its file has reached 64 MB for each of those
+minutes (at full size, a camera that never rests reaches that after about
+40 seconds of each minute). It also stops if the window changes size,
 because a GIF has one size throughout. A minimised window is not drawn, so
 the recording holds its last picture until the window is back. Closing the
 editor while it records finishes the file first.

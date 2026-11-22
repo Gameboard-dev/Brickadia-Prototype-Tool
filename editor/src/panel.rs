@@ -421,6 +421,30 @@ fn most_cells(ui: &mut Ui, state: &mut State) {
     }
 }
 
+/// "Longest recording", under Record GIF: the longest a recording may be,
+/// in minutes, and under it how large its file may grow, which is scaled
+/// with it (`gif::Limits::of_minutes`; the user, 2026-11-20: "maximum
+/// length in minutes configurable with a slider"). Kept on this computer
+/// as "Most cells in one form" is; a recording under way keeps its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn longest_recording(ui: &mut Ui, state: &mut State) {
+    let [low, high] = crate::gif::LONGEST_MINUTES;
+    let mut minutes = state.gif.longest();
+    let response = ui.add_enabled_ui(!state.gif.recording(), |ui| helped(ui, help("longest_recording"), |ui| {
+        ui.label("Longest recording");
+        ui.add(egui::Slider::new(&mut minutes, low..=high).step_by(0.5).suffix(" min"))
+    })).inner;
+    if minutes != state.gif.longest() {
+        state.gif.set_longest(minutes);
+    }
+    ui.label(egui::RichText::new(format!("Stops by itself at {}.", state.gif.limits().said())).weak());
+    if (response.changed() && !response.dragged()) || response.drag_stopped() {
+        if let Err(e) = crate::settings::remember(crate::gif::LONGEST_KEPT_AS, &state.gif.longest().to_string()) {
+            eprintln!("brickloft editor: \"Longest recording\" holds until the program closes but was not kept for next time: {e}. Check that the folder can be written to.");
+        }
+    }
+}
+
 /// "Most plant bricks", under "Most cells in one form": the most bricks a
 /// landscape's plants may be, which the user may set to anything (the
 /// user, 2026-11-22: "Can you let the user set any arbitrary value for the
@@ -1095,6 +1119,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     told(rate, help("gif_rate"));
                 });
             });
+            #[cfg(not(target_arch = "wasm32"))]
+            longest_recording(ui, state);
             // (a world is the same bricks as the prefab, for builds too large for the game to paste: see `world`)
             let can = state.problem.is_none() && !state.built.bricks.is_empty();
             ui.horizontal(|ui| {

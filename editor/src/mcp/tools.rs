@@ -386,7 +386,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let (size, rate) = (chosen("size", &["full", "half", "third"])?, chosen("rate", &["10", "20", "25"])?);
             (state.gif.size, state.gif.rate) = (size.unwrap_or(state.gif.size), rate.unwrap_or(state.gif.rate));
             let panel = arguments.get("panel").and_then(Value::as_bool).unwrap_or(true);
-            return state.gif.start(panel, now_ms()).map(|said| format!("{said}. It records until stop_gif, or stops by itself at {:.0} seconds or {} MB.", crate::gif::LONGEST_MS / 1000.0, crate::gif::LARGEST >> 20));
+            let limits = state.gif.limits();
+            return state.gif.start(panel, now_ms()).map(|said| format!("{said}. It records until stop_gif, or stops by itself at {} (the panel's Longest recording).", limits.said()));
         }
         "stop_gif" => {
             if !state.gif.recording() {

@@ -224,7 +224,7 @@
     {
       "name": "start_gif",
       "title": "Start recording a GIF",
-      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at 60 seconds or 64 MB. One recording at a time.",
+      "description": "Start recording the editor's window as an animated GIF, to show a change being made or a flight of the camera. The file is written to the editor's pictures folder (Pictures/brickloft in the player's home folder) under a name with the date and time, and the answer says where. Pictures are taken at a fixed rate by the clock; while nothing in the window changes none is written, and the last one is held. Recording goes on until stop_gif, or stops by itself at the panel's Longest recording (1 minute unless the player changed it) or 64 MB a minute of it; the answer says which. One recording at a time.",
       "inputSchema": {
         "type": "object",
         "properties": {

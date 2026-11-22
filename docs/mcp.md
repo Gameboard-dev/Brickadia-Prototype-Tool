@@ -940,8 +940,11 @@ pictures a second). The file goes to `Pictures/brickloft` under a name
 with the date and time, and nowhere else: neither tool takes a path. The
 recording is not sent to Claude. `stop_gif` returns where the file is, how
 long it plays, how many pictures it holds, its size, and how long each
-picture took the editor. A recording left running stops by itself at 60
-seconds or 64 MB.
+picture took the editor. A recording left running stops by itself at the panel's
+**Longest recording** (1 minute unless changed) or 64 MB for each of its
+minutes; `start_gif` says which. In an editor with a window the saved file
+is also put on the clipboard as a file; a hidden editor leaves the
+clipboard alone.
 
 ## Coordinates
 

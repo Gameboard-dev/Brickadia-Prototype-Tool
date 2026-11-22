@@ -300,6 +300,11 @@ pub fn run_form(launch: launch::Launch) {
     {
         (state.most_plant_bricks, state.plant_bricks_own) = memory::at_start(launch.most_plant_bricks, kept.get(state::PLANT_BRICKS_KEPT_AS), memory::installed(), card_memory);
         state.plant_bricks_by_launch = launch.most_plant_bricks.is_some();
+        // (and the Longest recording as kept; a saved GIF goes on the clipboard too, except from a hidden editor, which an agent or a test runs beside the person at the desk)
+        if let Some(minutes) = kept.get(gif::LONGEST_KEPT_AS).and_then(|n| n.parse::<f64>().ok()) {
+            state.gif.set_longest(minutes);
+        }
+        state.gif.clipboard = !launch.hidden;
     }
     // the leg of a flight the camera is on: where it set out from and
     // which way it was looking, and how long ago in seconds
