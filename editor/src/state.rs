@@ -754,6 +754,11 @@ pub struct State {
     /// `brickloft_core::grass::settings`). Shown under Shore width while it
     /// is still that width in a plated style.
     pub shore_note: Option<(i32, String)>,
+    /// Why a landscape's River depth or Pond depth is not what was asked,
+    /// with the two it was set to: no deeper than Max depth less where the
+    /// water stands (see `brickloft_core::grass::settings`). Shown under
+    /// them while they are still those depths.
+    pub water_depth_note: Option<([i32; 2], String)>,
     /// which touch of the brush the panel's sliders are changing, if any: the one last made or dragged
     pub touched: Option<usize>,
     /// what the last best-fit search did
@@ -1226,6 +1231,7 @@ impl State {
             most_plant_bricks: (brickloft_core::grass::land::MOST_PLANTED_BRICKS, "the fixed ceiling a browser page has".into()),
             river_note: None,
             shore_note: None,
+            water_depth_note: None,
             touched: None,
             best_note: String::new(),
             search: None,

@@ -56,6 +56,8 @@ fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
         state.preset();
         state.refresh(|| 0.0);
         state.set_climate(climate);
+        // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+        state.spec.grass.depth = 16;
         state.randomize_lawn(3, 100).unwrap();
         let season = crate::paint::grass_set_of(climate);
         let trees: Vec<&Item> = state.others.iter().filter(|o| o.spec.form == Form::Tree && o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Tree).collect();
@@ -283,6 +285,8 @@ fn a_landscapes_dots_are_its_edge_and_its_grown_ground_takes_the_brush() {
     assert!(state.refresh(|| 0.0));
     assert!((0..4).all(|i| state.grown_out(i) == DVec3::ZERO));
     // dug 12 in its middle: grown, and each dot that far out from its corner, outwards, on the edge
+    // (its water as dug: the touches here make its ground, and a hollow with water in it is set to Pond depth, its bed under a new touch on the bank held to the bank under the water, see `brickloft_core::grass::water::deepened`)
+    (state.spec.grass.river_depth, state.spec.grass.pond_depth) = (0, 0);
     state.spec.pulls.push((middle, DVec3::new(30.0, 0.0, -12.0)));
     assert!(state.refresh(|| 0.0));
     let grown = brickloft_core::spec::lawn(&fitted(state.most_cells, &state.full_spec())).unwrap().ground.grown();
@@ -422,6 +426,8 @@ fn the_landscapes_leaves_tick_is_every_plant_it_sets() {
 fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window() {
     use brickloft_core::tree::Kind;
     let mut state = a_lawn();
+    // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+    state.spec.grass.depth = 16;
     state.record();
     let (flat, before) = (state.built.bricks.len(), state.forms());
     // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; the window's
@@ -922,6 +928,8 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
         let (mut state, k) = (1..=24).find_map(|seed| {
             let mut state = a_lawn();
             state.spec.grass.island = !island;
+            // (Max depth 16, which holds the depth Randomize picks for its water to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::land::depths`)
+            state.spec.grass.depth = 16;
             state.refresh(|| 0.0);
             state.record();
             state.randomize_lawn(seed, 60).unwrap();
@@ -986,4 +994,44 @@ fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
     state.spec.grass.protrude += 40;
     state.settle_ground(true);
     assert!(state.forms()[1..] == before[1..] && state.owed() == 0);
+}
+
+/// The user, 2026-11-22: "There is still no pond/river depth slider".
+/// Randomize picks how deep its rivers and ponds are, and sets the
+/// sliders to it; moved, deeper than Max depth lets the water stand, a
+/// depth is set to what is built and a line says why; and moved, the
+/// plants Randomize set stand on the ground as it then is, followed once
+/// the slider is let go (`settle_ground`). (Deeper water moves only the
+/// beds under it, where no plant stands, and the foot of the edge, and on
+/// seeds 1 to 3 left no plant off the ground: `follow_ground` had nothing
+/// to do, and this holds that none is left off if it has.)
+#[test]
+fn river_and_pond_depth_are_picked_by_randomize_held_by_max_depth_and_the_plants_follow() {
+    for seed in 1..=3 {
+        let mut state = a_lawn();
+        state.refresh(|| 0.0);
+        state.record();
+        state.randomize_lawn(seed, 60).unwrap();
+        state.build_owed_now();
+        state.record();
+        state.settle_ground(true);
+        let g = state.spec.grass;
+        let picks = brickloft_core::grass::land::WATER_PICKS;
+        assert!((picks[0].0..=picks[0].1).contains(&g.river_depth) && (picks[1].0..=picks[1].1).contains(&g.pond_depth), "seed {seed}: {} and {}", g.river_depth, g.pond_depth);
+        // held: 40 asked under a Max depth of 24, the water 3 under the lawn
+        let mut grass = state.spec.grass;
+        (grass.depth, grass.river_depth, grass.pond_depth) = (24, 40, 40);
+        state.change_landscape(grass);
+        let room = 24 - state.spec.grass.water - 2;
+        assert_eq!([state.spec.grass.river_depth, state.spec.grass.pond_depth], [room, room]);
+        assert!(state.water_depth_note().is_some_and(|note| note.contains("40 was asked")), "{:?}", state.water_depth_note());
+        // and with room, 40 deep: the plants follow the ground once let go
+        let mut grass = state.spec.grass;
+        (grass.depth, grass.river_depth, grass.pond_depth) = (80, 40, 40);
+        state.change_landscape(grass);
+        assert!(state.water_depth_note().is_none());
+        state.settle_ground(true);
+        state.refresh(|| 0.0);
+        assert!(off_the_ground(&state, &[]).is_empty(), "seed {seed}: plants off the ground at {:?}", off_the_ground(&state, &[]));
+    }
 }

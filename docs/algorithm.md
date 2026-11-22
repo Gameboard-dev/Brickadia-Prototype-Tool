@@ -3630,6 +3630,41 @@ only the cells a touch reaches; so the cells the pass changes are noted
 with what they were, and put back before the next build, which runs the
 pass afresh on the whole table.
 
+##### How deep the water stands
+
+**River depth** $`R`$ and **Pond depth** $`P`$ set the beds of the water
+once it stands where it does, after the spill (`water::deepened`): the
+surface, and so the shore, does not move. Each cell of water that stands
+level (not a fall's) has $`d`$, its distance from the shore, a two-pass
+chamfer distance (Borgefors 1986, steps of 1 and 1.4), 1 beside dry
+ground. Its depth is
+
+```math
+\min\left(D,\; 1 + (d - 1)\,\frac{D - 1}{b - 1}\right)
+```
+
+rounded, with $`D, b`$ being $`R, 3`$ for a river's water and $`P, 6`$
+for a pond's: a cell deep at the shore and the depth three or six cells
+in. A stream's water (from a raised pond) is a river's; of the rest,
+water too narrow to hold a disc $`7r + 4`$ across ($`r`$ the River width,
+1 at 100%) is a river's and the rest a pond's: the water's
+[opening](https://en.wikipedia.org/wiki/Opening_(morphology)) by that
+disc, the cells within its radius of a cell at least that far from the
+shore. 0 for either leaves that water as dug. A bed is no deeper than
+the cell over the landscape's foot nor than **Max depth**, and the foot
+comes down to the deepest a bed may be set to: ground dug under the
+lawn's water counts $`\max(R, P)`$ under the water and the soil's 1.6
+over its bed (`deepest`). Each depth is held to **Max depth** less the
+water's depth and 2 (`Grass::clamped`). What a build set is put back
+before the next is made from it, and the cells whose bed is other than
+the last build's are laid again, which may be past a touch's reach.
+
+A raised pond's cell beside dry soil lower than its water is made its
+rim (`water::rimmed`): the flood's grid is 2.4 cells, and by a cliff
+within a step of a pond's edge a cell was given the pond's water with
+nothing holding it. A ledge of rock comes no lower than the cell over
+the foot.
+
 ##### A landscape from a seed
 
 <img src="images/plant-landscape.png" width="640" alt="A lawn 180 by 120 made a landscape: a table of rock with a pond on it and a waterfall down its side, a river, birches, a cherry in blossom, a willow, bushes and flowers">
@@ -3649,7 +3684,7 @@ order:
 |---|---|
 | A tilt | one push beyond the high edge, 1.2 times the patch's length in range and $`0.05u`$ high (3 to 8) |
 | The fall | a table with a sharp edge, $`0.2u`$ in range (11 to 40) and 0.7 of that high; a hollow on it by its rim; a hollow $`0.17u`$ in range in the low ground under that rim |
-| A river | hollows $`9r`$ in range every $`5r`$ cells along a winding line from the lower pond to the low edge, $`r`$ being **River width** (1 at 100%) |
+| A river | a level bed laid last, by touches that flatten with a sharp edge, $`1 + 3.5r`$ in range (no wider than the room about its head) every half that along a winding line from the lower pond over the low edge, $`r`$ being **River width** (1 at 100%): at its head a sill whose soil is at the lawn's water, which keeps the pond apart at its level; then a bed 3.5 under the water; and from half a reach inside the outline, on down a sloped edge's bank until it is under the water, a sill a cell higher, the lip its water drains over (see *A pond open to the edge*) |
 | A ridge | two or three hills on the high side, $`0.14u`$ to $`0.22u`$ in range and 0.3 to 0.5 of that high |
 | Ponds | one for every 9,000 cells and one more, from 2 to 6: after the fall's two, by turns a hill with a hollow in its top and a hollow in the low ground. **Pond size** $`q`$ (1 at 100%) widens the fall's lower pond and the low hollows by $`q`$, and a hill's hollow by $`q`$ up to 1.6, dug deeper by as much as its rim then stands lower on the hill, $`(1 - \cos(\pi f))/2`$ of the hill's height for a hollow $`f`$ of its range across; all are as deep below the lawn as before |
 | Mounds | one for every 6,000 cells, from 1 to 7 |

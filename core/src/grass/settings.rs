@@ -26,6 +26,27 @@ fn shore_kept(g: &Grass) -> i32 {
     if g.style.plated() { (shore + crate::studded::STUD / 2) / crate::studded::STUD * crate::studded::STUD } else { shore }
 }
 
+/// A River or Pond depth held: no deeper than **Max depth** less how far
+/// below the lawn the water stands, which is as deep as the ground under
+/// the lawn's own water may be dug, and less the two cells the soil's top
+/// is over the ground ([`SOIL_OVER`], rounded); why is said where it was
+/// asked (`State::water_depth_note`). 0, as dug, is kept.
+fn water_depth_kept(g: &Grass, depth: i32) -> i32 {
+    let depth = depth.clamp(0, WATER_DEPTH.2);
+    let room = g.depth.clamp(DEPTH.0, DEPTH.1) - g.water.clamp(0, MOST_WATER) - SOIL_OVER.round() as i32;
+    if depth == 0 || g.water <= 0 { depth } else { depth.min(room.max(1)) }
+}
+
+/// [`Grass::river_depth`] held: see [`water_depth_kept`].
+fn river_depth_kept(g: &Grass) -> i32 {
+    water_depth_kept(g, g.river_depth)
+}
+
+/// [`Grass::pond_depth`] held: see [`water_depth_kept`].
+fn pond_depth_kept(g: &Grass) -> i32 {
+    water_depth_kept(g, g.pond_depth)
+}
+
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
     /// what Randomize last made of it. Its blades' length is the form's
@@ -231,6 +252,23 @@ settings! {
             label: "Shore width",
             help: "How wide the sand is round ponds and streams, in microbricks from the water. A steep bank ends it sooner: the sand rises only gently from the water. Under Studded plates it is whole studs, five microbricks each: another width is set to the nearest, and a line says why.",
             mcp: "how wide the sand is round ponds and streams, in cells from the water; it rises gently from the water, so a steep bank ends it sooner. Under a plated style it is whole studs (multiples of 5) to the nearest: another width given is set to that, and get_workspace's `shore_set_because` says what was asked and why",
+        }
+        /// How deep the water of its rivers and streams is, in cells, 0 for
+        /// as the ground was dug: [`WATER_DEPTH`]. The user, 2026-11-22: "There
+        /// is still no pond/river depth slider"; a player is 25 cells tall,
+        /// and the water stood one to two cells deep in a stream. See
+        /// `water::deepened`.
+        river_depth: whole(0, WATER_DEPTH.2) = 0, new WATER_DEPTH.0, clamp river_depth_kept => {
+            label: "River depth",
+            help: "How deep rivers and streams are in their middles, in microbricks: a player is 25 tall. Their banks under the water are as steep as that depth needs. 0 leaves them as the ground was dug. Randomize picks one when it makes the river. No deeper than Max depth less where the water stands and two more: a deeper one is set to that, and a line says why.",
+            mcp: "how deep rivers and streams are in their middles, in cells (a player is 25 tall), with banks under the water as steep as that needs; 0 leaves the water as deep as the ground was dug. Narrow water is a river's, and a stream's from a raised pond. randomize_lawn picks one. No deeper than `depth` less `water` and 2 (the soil's top over the ground): a deeper one given is set to that, and get_workspace's `water_depth_held_because` says what was asked and why",
+        }
+        /// How deep the water of its ponds is, in cells, 0 for as the ground
+        /// was dug: [`WATER_DEPTH`]. See [`Grass::river_depth`].
+        pond_depth: whole(0, WATER_DEPTH.2) = 0, new WATER_DEPTH.1, clamp pond_depth_kept => {
+            label: "Pond depth",
+            help: "How deep ponds are in their middles, in microbricks: a player is 25 tall. A pond too small for that depth is as deep as its banks reach. 0 leaves them as the ground was dug. Randomize picks one when it makes the ponds. No deeper than Max depth less where the water stands and two more: a deeper one is set to that, and a line says why.",
+            mcp: "how deep ponds are in their middles, in cells (a player is 25 tall), with banks under the water steep enough to reach it six cells from the shore (a pond too small is as deep as that reaches); 0 leaves the water as deep as the ground was dug. randomize_lawn picks one. No deeper than `depth` less `water` and 2: a deeper one given is set to that, and get_workspace's `water_depth_held_because` says what was asked and why",
         }
     }
 }

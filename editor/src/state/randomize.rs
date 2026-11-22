@@ -71,6 +71,8 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i
     // (`full` is `spec` with the panel's choices: what is set on one is set on both, see `State::full_spec`)
     for s in [&mut spec, &mut full] {
         (s.grass.raised, s.grass.cliffs, s.grass.water) = (set.grass.raised, set.grass.cliffs, set.grass.water);
+        // (and how deep its rivers and ponds are, which Randomize picks as it picks where they are: the user, 2026-11-22, "There is also no 'depth' slider of rivers spawning in with randomize, and the water depth (compared to player size) is always really shallow")
+        [s.grass.river_depth, s.grass.pond_depth] = land::depths(&set.grass, seed);
         s.pulls = landscape.pulls.clone();
     }
     let ground = spec.clone();

@@ -204,6 +204,41 @@ fn reeds_stand_only_by_water_when_the_water_stands_just_below_the_lawn() {
     }
 }
 
+/// The user, 2026-11-22 (again): "if 'Water stands this far below it' is
+/// set to a small number (2 or under) it spawns pond reeds everywhere".
+/// Fixed on 2026-11-20 for a lawn built whole
+/// (`reeds_stand_only_by_water_when_the_water_stands_just_below_the_lawn`);
+/// looked for again in what the editor builds: a landscape from Randomize,
+/// in Blades and in Plates, a floating island, its water set to 1 and 2
+/// from the 3 it had, laid from what was kept of it as the editor lays it
+/// (the tiles of the water before kept where nothing changed them), and
+/// with River depth and Pond depth. Every reed stands within `BY_WATER`
+/// cells of water and the reach of a stand's blades, and the lawn laid
+/// from what was kept is the lawn laid whole. None was found far from
+/// water: the bug is not there now.
+#[test]
+fn reeds_stand_only_by_water_on_a_landscape_whose_water_is_set_just_below_it() {
+    const REACH: i32 = 9;
+    for (style, island) in [(style::Style::Blades, false), (style::Style::Plates, false), (style::Style::Blades, true)] {
+        let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.reeds, g.style, g.island, g.river_depth, g.pond_depth) = (5, style, island, 10, 16)));
+        let spec = Spec { pulls: land::compose(&lawn, 1, None).unwrap().pulls, ..lawn }.snapped();
+        let mut kept = kept::Lawn::default();
+        laid_from(&mut kept, &spec, Threads::available());
+        for water in [2, 1] {
+            let spec = with(spec.clone(), |g| g.water = water);
+            let (model, whole) = (laid_from(&mut kept, &spec, Threads::available()), fresh_of(&spec, Threads::available()));
+            assert!(model.bricks == whole.bricks && model.shades == whole.shades, "{style:?}, island {island}, water {water}: laid from what was kept, not the lawn laid whole");
+            let g = &model.ground;
+            let (lo, hi) = g.cells();
+            let wet: Vec<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.flags[g.index(x, y).unwrap()] & WET != 0).collect();
+            let reeds: Vec<[i32; 2]> = model.bricks.iter().zip(&model.shades).filter(|(_, s)| matches!(**s, REED_LEAF | REED_FOOT)).map(|(b, _)| [b.min[0], b.min[1]]).collect();
+            assert!(wet.len() > 500 && reeds.len() > 100, "{style:?}, water {water}: {} cells of water, {} bricks of reeds", wet.len(), reeds.len());
+            let far = reeds.iter().filter(|r| !wet.iter().any(|w| (w.0 - r[0]).abs().max((w.1 - r[1]).abs()) <= BY_WATER + REACH)).count();
+            assert_eq!(far, 0, "{style:?}, island {island}, water {water}: {far} of {} bricks of reeds far from water", reeds.len());
+        }
+    }
+}
+
 /// A lawn with a hill that has a hollow on it, and a hollow in the flat beside the hill.
 fn two_hollows() -> Spec {
     let lawn = with(along(&[(-60.0, -40.0), (60.0, -40.0), (60.0, 40.0), (-60.0, 40.0)], 4.0, true), |g| g.reeds = 3);
@@ -1292,11 +1327,20 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
             let g = crate::spec::lawn_ground(&spec).unwrap();
             held_in(&g).unwrap_or_else(|why| panic!("{long} by {wide}, seed {seed}: {why}"));
             let (lo, hi) = g.cells();
-            for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some()) {
+            // (but a river open to the edge, which falls down the bank to the foot, see `spill`)
+            for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some() && !by_a_fall(&g, x, y)) {
                 assert!(far_and_raw(&spec, x, y).0 >= 0.0, "{long} by {wide}, seed {seed}: water at {x}, {y} outside the outline");
             }
         }
     }
+}
+
+/// Whether the cell `x`, `y` is by the fall of water that drains over the
+/// landscape's edge (see `spill`): running water, which a river open to
+/// the edge has down the bank, within a few cells of it, where its landing
+/// pool and its channel to the lip are.
+fn by_a_fall(g: &Ground, x: i32, y: i32) -> bool {
+    (-4..=4).any(|dy| (-4..=4).any(|dx| g.at(x + dx, y + dy).is_some_and(|p| p.stream && p.water.is_some() && p.falls_from.is_some())))
 }
 
 /// The user, 2026-11-19: "When landscape is pushed down, the lowest point
@@ -1344,8 +1388,9 @@ fn the_lowest_brick_of_a_landscape_is_the_foot_of_its_edge() {
             // where the edge slopes, the skirt past the outline: no water on it, and no steeper than the slope
             if edge {
                 let slope = spec.grass.slope as f64 / 100.0;
+                // (but the fall of a river that runs off the edge, which lands there, see `spill`)
                 for &(x, y) in &outline {
-                    assert!(ground.at(x, y).unwrap().water.is_none(), "{name}: water at the foot of the skirt at {x}, {y}");
+                    assert!(ground.at(x, y).unwrap().water.is_none() || by_a_fall(&ground, x, y), "{name}: water at the foot of the skirt at {x}, {y}");
                 }
                 // (and the slope grown past the outline, as far as its foot is deep: no steeper than set where nothing is dug on it, which `the_edge_of_a_landscape_slopes_down_to_the_floor` holds the bank to; ground dug on it is as steep as it was dug)
                 let skirt = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| covered(x, y) && far_and_raw(&spec, x, y).0 < 0.0).count();
@@ -1456,17 +1501,19 @@ fn river_width_and_pond_size_make_wider_rivers_and_larger_ponds() {
     let stream = |river: i32| wet_and_streams(&with(two_hollows(), |g| (g.raised, g.river) = (true, river))).1;
     let (narrow, usual, wide) = (stream(RIVER.0), stream(100), stream(250));
     assert!(narrow < usual && usual * 3 / 2 < wide, "stream cells: {narrow} at 50%, {usual} at 100%, {wide} at 250%");
-    // Randomize: more water at the larger settings, on every seed, and still a fall
+    // Randomize: a wider river and more water in larger ponds, on every seed, and still a fall
     for seed in 1..=4u64 {
         let made = |river: i32, pond: i32| {
             let lawn = land::settings(&with(plain(180.0, 120.0), |g| (g.river, g.pond) = (river, pond)));
             let made = land::compose(&lawn, seed, None).unwrap();
             assert!(made.fall.is_some(), "seed {seed}, river {river}, pond {pond}: no fall");
-            wet_and_streams(&Spec { pulls: made.pulls, ..lawn }).0
+            // (the river's bed is laid by touches that flatten with a sharp edge, the only such touches: how wide it is, is how far they reach, the sill at the edge a little further)
+            let river_reach = made.pulls.iter().filter(|(_, by)| by.y == crate::spec::SHARP + crate::spec::FLATTENS).map(|(_, by)| by.x).fold(f64::MAX, f64::min);
+            (wet_and_streams(&Spec { pulls: made.pulls, ..lawn }).0, river_reach)
         };
-        let (small, rivers, ponds, both) = (made(50, 50), made(250, 100), made(100, 250), made(250, 250));
-        let usual = made(100, 100);
-        assert!(small < usual && usual < rivers && usual < ponds && ponds.max(rivers) < both && 2 * both > 3 * usual, "seed {seed}: wet cells {small} small, {usual} usual, {rivers} wide rivers, {ponds} large ponds, {both} both");
+        let ((small, narrow), (usual, _), (_, wide), (ponds, _), (both, _)) = (made(50, 50), made(100, 100), made(250, 100), made(100, 250), made(250, 250));
+        // (a wider river is not always more water in all: the ponds keep clear of it, and one may find no room left; so its bed, and the ponds' water)
+        assert!(narrow < f64::MAX && wide > 2.0 * narrow && small < usual.max(ponds) && usual < ponds && ponds < both, "seed {seed}: the river's bed reaching {narrow} at 50% and {wide} at 250%; wet cells {small} small, {usual} usual, {ponds} large ponds, {both} both");
     }
     // a line that stops before them, as MCP may send one, has each at the table's default
     let read = crate::report::parse_spec("form = landscape\npoints = 0.5,0.5,0.5\ngrass = 1,70,30,3,0,0,1,0,1,50,0,-1,1,50").unwrap();
@@ -1932,14 +1979,15 @@ fn plants_print(plants: &[land::Planted]) -> u64 {
 /// and ivy. Every plant moved: the numbers are drawn in another order.
 #[test]
 fn the_other_climates_plant_what_they_did_before_the_jungle() {
+    // (pinned again on 2026-11-22, when Randomize's river came to run to the edge and fall over it, a level bed narrower than the hollows it was: seed 1's plantings and seed 3's desert and Mediterranean ones changed with the ground, seed 2's are as they were)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xfea57f8c9565f883),
-        (land::Climate::Autumn, 1, 0xfea57f8c9565f883),
-        (land::Climate::Desert, 1, 0x68635cfcd6da206e),
-        (land::Climate::Dry, 1, 0xfea57f8c9565f883),
-        (land::Climate::Meadow, 1, 0xfea57f8c9565f883),
-        (land::Climate::Mediterranean, 1, 0xa009206780b21f0),
-        (land::Climate::Winter, 1, 0xfea57f8c9565f883),
+        (land::Climate::Temperate, 1, 0x922c3f80be6a1c0b),
+        (land::Climate::Autumn, 1, 0x603766445f7dc80e),
+        (land::Climate::Desert, 1, 0xc821588e80213fc8),
+        (land::Climate::Dry, 1, 0x922c3f80be6a1c0b),
+        (land::Climate::Meadow, 1, 0x922c3f80be6a1c0b),
+        (land::Climate::Mediterranean, 1, 0xe3565a6c5f5cd2b),
+        (land::Climate::Winter, 1, 0x922c3f80be6a1c0b),
         (land::Climate::Temperate, 2, 0x3631165658eb2f59),
         (land::Climate::Autumn, 2, 0x3631165658eb2f59),
         (land::Climate::Desert, 2, 0x81ce0c3a1cf8840),
@@ -1949,10 +1997,10 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
         (land::Climate::Winter, 2, 0x3631165658eb2f59),
         (land::Climate::Temperate, 3, 0xe433e681626ef605),
         (land::Climate::Autumn, 3, 0x11071b0aaabcd71a),
-        (land::Climate::Desert, 3, 0x92865eeec60c1bfd),
+        (land::Climate::Desert, 3, 0xd2cef84cc70aabeb),
         (land::Climate::Dry, 3, 0xe433e681626ef605),
         (land::Climate::Meadow, 3, 0xe433e681626ef605),
-        (land::Climate::Mediterranean, 3, 0x7db01fa8bd4f894b),
+        (land::Climate::Mediterranean, 3, 0xecf56f825d271a2c),
         (land::Climate::Winter, 3, 0xe433e681626ef605),
     ];
     let mut got = Vec::new();
@@ -2332,3 +2380,6 @@ mod large;
 
 /// A large lawn's planting: its bounds grow with it and are shared among the groups.
 mod planting;
+
+// River depth and Pond depth
+mod deep_water;

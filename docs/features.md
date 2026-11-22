@@ -1570,12 +1570,31 @@ brush:
   of water five microbricks (a stud) across, so that its bed is whole
   plates: a narrower width asked for is set to 150%, and a line under the
   slider says what was asked and why. River width widens the streams that run from raised ponds at once,
-  and Randomize's river (its hollows wider and further apart, so they
-  still join into one water) at the next press. Pond size enlarges the
+  and Randomize's river (its level bed wider) at the next press.
+  Randomize's river runs from the waterfall's lower pond, past a sill
+  that keeps the pond at its level, to the edge of the landscape and
+  over it, where it falls down the bank to the foot (or down a wall, or
+  off a floating island); a lawn whose pond is by the edge has none. Pond size enlarges the
   ponds Randomize digs: the waterfall's lower pond, the tarns on their
   hills and the meres in the low ground, each wider and as deep as
   before. The pond on the waterfall's table stays as it was, so that the
   fall still has its lip. A new lawn starts at 150% each.
+- **River depth** and **Pond depth**, 0 to 40 microbricks, are how deep
+  rivers and streams, and ponds, are in their middles (a player is 25
+  tall). A new lawn starts at 10 and 16; Randomize picks its own each
+  press, a river 8 to 14 deep and a pond 12 to 22, and sets the sliders
+  to them. Only the ground under the water moves: the surface and the
+  shore stay where they were, a cell beside the shore is a cell deep, and
+  the bank under the water goes down steeply to the depth, three cells in
+  for a river and six for a pond (a pond too small for that is as deep as
+  its banks reach). Narrow water is a river's: Randomize's river and the
+  streams from raised ponds. 0 leaves the water as deep as the ground was
+  dug. Neither is deeper than Max depth less where the water stands and
+  two more (the soil over the ground): a deeper one is set to that, and a
+  line under the sliders says what was asked and why. The landscape's
+  edge comes down to the deepest bed, and the plants Randomize set stand
+  again on the ground once the slider is let go. Under Studded plates the
+  beds and banks are whole plates at any depth.
 - **Shore width**, 0 to 20 microbricks, 4 for a new lawn, is how far the
   sand reaches from ponds and streams. The sand rises gently from the
   water, about a third of a microbrick for each microbrick across, so a

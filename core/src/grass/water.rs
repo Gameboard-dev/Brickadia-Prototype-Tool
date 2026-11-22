@@ -47,6 +47,18 @@ pub fn stream_wide(grass: &Grass) -> f64 {
     STREAM_WIDE * grass.clamped().river as f64 / 100.0
 }
 
+/// How wide water must be to be a pond's and not a river's (see
+/// [`deepened`]), in cells: the widest Randomize's river is at this River
+/// width, and four cells more. Its bed is level out to within two cells of
+/// the reach of the touches that lay it, which is a cell and 3.5 for each
+/// 100% (`land::RIVER_REACH`), and its water a cell or two wider than the
+/// bed: 7 cells for each 100% and a cell or two, 10 at 150% (seeds 1 to 6
+/// of a lawn 180 by 120). A pond is rounder and wider than that, and a
+/// stream from a raised pond narrower.
+pub(super) fn narrow_water(grass: &Grass) -> f64 {
+    7.0 * grass.river.max(RIVER.0) as f64 / 100.0 + 4.0
+}
+
 /// How much a stream's water drops from one place to the next before the
 /// drop is a fall: bare rock about it, and white water where a run of
 /// such drops lands if they are [`LANDS`] in all.
@@ -444,6 +456,184 @@ pub(super) struct Spilled {
     pub(super) over: i32,
     pub(super) flags: u8,
     pub(super) skin: u8,
+}
+
+/// A raised pond's water held in at its edge: a cell of a pond's water
+/// (not a stream's, which runs) beside dry soil lower than the water is
+/// made the pond's rim, its soil brought up to the water's top. The flood
+/// that finds a raised pond's level is on a grid 2.4 cells apart
+/// ([`Waters`]), and where a cliff stands within a step of the pond's
+/// edge, a cell between them was given the pond's water with the foot of
+/// the cliff beside it, water standing in the air (a lawn 80 by 60 from
+/// Randomize, seed 3, under the table's fall). Made dry, its neighbours'
+/// water would stand beside it in turn, and the pond drain away cell by
+/// cell; a rim a cell wide holds it, as the ground the flood saw did.
+/// Returns what it changed, as [`spill`] does.
+pub(super) fn rimmed(made: &mut Ground) -> Vec<Spilled> {
+    let n = made.n;
+    let mut changed = Vec::new();
+    for c in 0..n[0] * n[1] {
+        if made.flags[c] & (WET | STREAM | COVERED) != (WET | COVERED) || made.over[c] != made.level[c] {
+            continue;
+        }
+        let (i, j) = ((c % n[0]) as i64, (c / n[0]) as i64);
+        let leaks = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|(di, dj)| {
+            let (i, j) = (i + di, j + dj);
+            if i < 0 || j < 0 || i >= n[0] as i64 || j >= n[1] as i64 {
+                return false;
+            }
+            let m = j as usize * n[0] + i as usize;
+            made.flags[m] & (WET | COVERED) == COVERED && made.top[m] < made.level[c]
+        });
+        if leaks {
+            changed.push(Spilled { c: c as u32, top: made.top[c], level: made.level[c], over: made.over[c], flags: made.flags[c], skin: made.skin[c] });
+            made.top[c] = made.level[c];
+            made.flags[c] &= !(WET | POOL);
+        }
+    }
+    changed
+}
+
+/// What a new lawn's River depth and Pond depth start at, and the most
+/// either may be, in cells ([`Grass::river_depth`], [`Grass::pond_depth`]).
+/// A player is 25 cells tall: a river 10 deep is to its waist and a pond
+/// 16 to its chest, where Randomize dug water one to nine cells deep and a
+/// stream's was one or two (the user, 2026-11-22: "the water depth
+/// (compared to player size) is always really shallow"). 40 is the most
+/// water may stand under the lawn ([`MOST_WATER`]), and half again a
+/// player's height. Randomize picks its own within [`land::WATER_PICKS`].
+pub const WATER_DEPTH: (i32, i32, i32) = (10, 16, 40);
+
+/// Puts back the beds a ground's last build set (`list`, see
+/// [`deepened`]), before the next is made from it; and says what each was
+/// set to, to find the cells whose bed is other this time.
+pub(super) fn undeepened(ground: &mut Ground, list: &[Deepened]) -> Vec<(u32, i32)> {
+    let mut were = Vec::with_capacity(list.len());
+    for d in list.iter().rev() {
+        let c = d.c as usize;
+        // (a plated ground's own tops are in `raw`: its `top` is its plates')
+        were.push((d.c, ground.plated.raw.get(c).copied().unwrap_or(ground.top[c])));
+        (ground.top[c], ground.high[c]) = (d.top, d.high);
+        if !ground.hang.is_empty() {
+            ground.hang[c] = d.hang;
+        }
+        if let Some(raw) = ground.plated.raw.get_mut(c) {
+            *raw = d.top;
+        }
+    }
+    were
+}
+
+/// What [`deepened`] changed of one cell, as it was before: put back before
+/// the next build, as [`Spilled`] is, so that a ground made from one kept is
+/// the ground made whole.
+#[derive(Clone, Copy)]
+pub(super) struct Deepened {
+    pub(super) c: u32,
+    pub(super) top: i32,
+    pub(super) high: f64,
+    pub(super) hang: i32,
+}
+
+/// How many cells in from its shore a pond's bed reaches the Pond depth,
+/// and a river's the River depth. A stream is five cells of water across
+/// at the least a plated style builds (`PLATE_RIVER`), three cells from its
+/// shore to its middle, so a river reaches its depth there; a pond's bank
+/// goes down over twice that, a bowl with a level floor where a river is a
+/// channel. Steeper than the ground was dug where the depth is more than
+/// the bank's width, which is what holds a pond 30 deep in a hollow 20
+/// across: a bank no steeper than the brush's bowl (at most a cell down for
+/// a cell across, near its rim) would reach 30 cells down only 30 cells
+/// from the shore.
+pub(super) const BANK: [f64; 2] = [3.0, 6.0];
+
+/// The water of a lawn set as deep as its River depth and Pond depth say
+/// (`depths`, 0 for one left as the ground was dug), by moving the bed of
+/// every cell of water that stands level (not falling: a fall's cells reach
+/// up to the level they fall from) up or down. The water's surface, and so
+/// its shore, is where it was: only the bed moves. Run after [`spill`],
+/// over the water as it finally stands.
+///
+/// How deep a cell is goes by how far it is from the shore (a [chamfer
+/// distance](https://en.wikipedia.org/wiki/Distance_transform), 1 for a
+/// cell of water beside dry ground or none): a cell beside the shore a
+/// cell deep, and deeper by an equal step a cell further in until the
+/// depth is reached [`BANK`] cells in. Not by how deep the ground was dug
+/// there: a hollow dug as a shallow bowl is a deep pond all the same,
+/// which is what a depth asked for means, and a slider at 3 makes the
+/// deepest pond 3 deep.
+///
+/// Which water is a river's and which a pond's: a stream's (the cells
+/// marked [`STREAM`]) is a river's; of the rest, water too narrow to hold
+/// a disc `narrow` cells across is a river's, and the rest a pond's (a
+/// [morphological opening](https://en.wikipedia.org/wiki/Opening_(morphology))
+/// of the water by that disc). So Randomize's river, a chain of hollows at
+/// the lawn's level that runs out of a pond, is a river's from where it
+/// leaves the pond, and the pond's middle is not.
+///
+/// `least` is the lowest a bed's top may be (on the cell over the
+/// landscape's foot, and no deeper than Max depth); a floating island's
+/// rock reaches at least four cells under the bed, as the rows lay it.
+pub(super) fn deepened(made: &mut Ground, floor: i32, depths: [i32; 2], narrow: f64, least: i32) -> Vec<Deepened> {
+    let mut changed = Vec::new();
+    if depths == [0, 0] {
+        return changed;
+    }
+    let n = made.n;
+    let cells = n[0] * n[1];
+    let level = |made: &Ground, c: usize| made.flags[c] & (WET | COVERED) == (WET | COVERED) && made.over[c] == made.level[c];
+    let wet: Vec<bool> = (0..cells).map(|c| level(made, c)).collect();
+    if !wet.iter().any(|w| *w) {
+        return changed;
+    }
+    // How far each cell of water is from the shore: a chamfer distance of
+    // two passes, a step along a row or column 1 and one along a diagonal
+    // 1.4 (Borgefors 1986), from 0 at every cell that is not water and
+    // past the table's edge.
+    // (`past`, what the cells past the table's edge are)
+    let distance = |sources: &dyn Fn(usize) -> bool, past: f32| {
+        let mut d: Vec<f32> = (0..cells).map(|c| if sources(c) { 0.0 } else { f32::INFINITY }).collect();
+        let at = |d: &[f32], i: i64, j: i64| if i < 0 || j < 0 || i >= n[0] as i64 || j >= n[1] as i64 { past } else { d[j as usize * n[0] + i as usize] };
+        for pass in 0..2 {
+            for jj in 0..n[1] as i64 {
+                for ii in 0..n[0] as i64 {
+                    let (i, j, s) = if pass == 0 { (ii, jj, -1) } else { (n[0] as i64 - 1 - ii, n[1] as i64 - 1 - jj, 1) };
+                    let c = j as usize * n[0] + i as usize;
+                    if d[c] == 0.0 {
+                        continue;
+                    }
+                    let best = (at(&d, i + s, j) + 1.0).min(at(&d, i, j + s) + 1.0).min(at(&d, i + s, j + s) + 1.4).min(at(&d, i - s, j + s) + 1.4);
+                    d[c] = d[c].min(best);
+                }
+            }
+        }
+        d
+    };
+    let shore = distance(&|c| !wet[c], 0.0);
+    // the pond's water: within the disc's reach of a cell at least that far from the shore
+    let half = (narrow / 2.0) as f32;
+    let core = distance(&|c| wet[c] && shore[c] >= half, f32::INFINITY);
+    for c in (0..cells).filter(|c| wet[*c]) {
+        let pond = made.flags[c] & STREAM == 0 && core[c] < half;
+        let (depth, bank) = if pond { (depths[1], BANK[1]) } else { (depths[0], BANK[0]) };
+        if depth == 0 {
+            continue;
+        }
+        // (a cell deep at the shore, `depth` at `bank` cells in, and as deep from there)
+        let deep = (1.0 + (shore[c] as f64 - 1.0) * (depth as f64 - 1.0) / (bank - 1.0)).min(depth as f64).round() as i32;
+        let top = (made.level[c] - deep.max(1)).max(least);
+        if top == made.top[c] {
+            continue;
+        }
+        let hang = made.hang.get(c).copied().unwrap_or(i32::MAX);
+        changed.push(Deepened { c: c as u32, top: made.top[c], high: made.high[c], hang });
+        made.top[c] = top;
+        made.high[c] = (top - floor) as f64 - SOIL_OVER;
+        if hang != i32::MAX {
+            made.hang[c] = hang.min((top - 4).div_euclid(2) * 2);
+        }
+    }
+    changed
 }
 
 /// How far a fall off a floating island's edge drops into the air before

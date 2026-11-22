@@ -15,6 +15,8 @@ pub struct Followed {
     pub river_note: Option<(i32, String)>,
     /// The Shore width built, and why it is not what was asked.
     pub shore_note: Option<(i32, String)>,
+    /// The River depth and Pond depth built, and why one is not what was asked.
+    pub water_depth_note: Option<([i32; 2], String)>,
     /// Whether the Leaves tick changed, so the plants Randomize set follow it ([`State::soften`]).
     pub soft: bool,
 }
@@ -32,6 +34,9 @@ pub struct Followed {
 ///   plates, the minimum river width may be increased");
 /// - a Shore width that is not whole studs in a plated style: set to the
 ///   nearest that is, and why said, as the River width's;
+/// - a River depth or Pond depth deeper than Max depth less where the
+///   water stands lets it be: set to that, and why said, as the River
+///   width's (a change of Max depth or of the water may set them so);
 /// - another style: the form onto the world's studs ([`on_studs`]);
 /// - the Leaves tick: told, for the caller to change the plants it set.
 pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
@@ -49,6 +54,13 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
     followed.river_note = (grass.style.plated() && asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river, grass.style.title())));
     grass.shore = grass.clamped().shore;
     followed.shore_note = (grass.style.plated() && asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: under {} the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore, grass.style.title())));
+    let held = grass.clamped();
+    [grass.river_depth, grass.pond_depth] = [held.river_depth, held.pond_depth];
+    let built = [grass.river_depth, grass.pond_depth];
+    followed.water_depth_note = (built != [asked.river_depth, asked.pond_depth]).then(|| {
+        let said: Vec<String> = [("River", asked.river_depth, built[0]), ("Pond", asked.pond_depth, built[1])].into_iter().filter(|(_, asked, built)| asked != built).map(|(which, asked, built)| format!("{which} depth {asked} was asked; {built} is built")).collect();
+        (built, format!("{}: the ground may be dug {} below the level (Max depth), and the water stands {} below it, so it is no deeper than {}. Raise Max depth for deeper water.", said.join(", "), grass.depth, grass.water, grass.depth - grass.water))
+    });
     if grass.style != was.style {
         *place = studs_of(grass, *place);
     }
@@ -794,6 +806,9 @@ impl State {
         if followed.shore_note.is_some() {
             self.shore_note = followed.shore_note.clone();
         }
+        if followed.water_depth_note.is_some() {
+            self.water_depth_note = followed.water_depth_note.clone();
+        }
     }
 
     /// Make the form a lawn as it starts out: its settings and its usual
@@ -838,6 +853,13 @@ impl State {
     pub fn river_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
         self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
+    /// Why the River depth or Pond depth is not what was asked, while they
+    /// are still the depths they were set to (see [`follow_landscape`]).
+    pub fn water_depth_note(&self) -> Option<&str> {
+        let grass = &self.spec.grass;
+        self.water_depth_note.as_ref().filter(|(at, _)| *at == [grass.river_depth, grass.pond_depth] && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
     /// Why the Shore width is not what was asked, while it is still the

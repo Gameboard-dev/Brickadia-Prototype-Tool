@@ -127,6 +127,21 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
     }
     let g = &mut state.spec.grass;
     slider(ui, &mut g.pond, &T.pond);
+    // (the user, 2026-11-22: "There is still no pond/river depth slider". No deeper than Max depth less where the water stands: a deeper one asked for is set to that, and why is said under them. Moved, the ground under the water moves, and the plants Randomize set follow it once the slider is let go, see `State::settle_ground`)
+    // (and a Max depth or a water level changed above that holds them: they are set to what is built, and why is said, as when they are moved)
+    let mut grass = state.spec.grass;
+    let held = grass.clamped();
+    if [held.river_depth, held.pond_depth] != [grass.river_depth, grass.pond_depth] {
+        state.change_landscape(grass);
+        grass = state.spec.grass;
+    }
+    let river = slider(ui, &mut grass.river_depth, &T.river_depth).changed();
+    if slider(ui, &mut grass.pond_depth, &T.pond_depth).changed() || river {
+        state.change_landscape(grass);
+    }
+    if let Some(note) = state.water_depth_note().map(str::to_string) {
+        note_line(ui, note, T.pond_depth.help);
+    }
     // (the user, 2026-11-20: wider shores. A plated style's is whole studs: another width asked for is set to the nearest, and why is said under the slider)
     let mut grass = state.spec.grass;
     if slider(ui, &mut grass.shore, &T.shore).changed() {
