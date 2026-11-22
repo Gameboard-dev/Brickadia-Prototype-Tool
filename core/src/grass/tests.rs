@@ -1239,7 +1239,10 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
             // (the ponds of the ground as it is worked out, under the plates: a block of the plates is a stream's where most of its water is, and a small
             // raised pond, half of it the stream's mouth, may be laid as blocks of a stream's water at its level, 2026-11-22; and the plates hold water at
             // each, on the plate under it, or at it where its water is laid cell by cell)
-            let levels: std::collections::BTreeSet<i32> = worked_out(&ground).into_iter().filter(|(_, _, flags)| flags & STREAM == 0).filter_map(|(_, level, flags)| (flags & WET != 0).then_some(level)).collect();
+            // (and a pond is more than the three cells of water a stream holds at the foot of a step, as the upper pond of a lawn 80 by 60 is, five on seed 7: such a step down beside the river was taken for a pond under the rest, 2026-11-23, and plates lay it as the stream's)
+            let mut at_level: std::collections::BTreeMap<i32, usize> = std::collections::BTreeMap::new();
+            worked_out(&ground).into_iter().filter(|(_, _, flags)| flags & STREAM == 0 && flags & WET != 0).for_each(|(_, level, _)| *at_level.entry(level).or_default() += 1);
+            let levels: std::collections::BTreeSet<i32> = at_level.into_iter().filter(|(_, cells)| *cells > 3).map(|(level, _)| level).collect();
             assert!(levels.len() >= 2 && levels.iter().next_back().unwrap() - levels.iter().next().unwrap() >= land::TALL, "{name}, seed {seed}: ponds at {levels:?}");
             for level in [*levels.iter().next().unwrap(), *levels.iter().next_back().unwrap()] {
                 assert!(places.iter().any(|p| p.falls_from.is_none() && (p.water == Some(plate_under(level)) || p.water == Some(level))), "{name}, seed {seed}: no water in the plates at the pond's level {level}");
@@ -1264,9 +1267,10 @@ fn a_landscape_from_a_seed_has_a_waterfall_ponds_at_several_heights_and_is_the_s
     let tiny = land::compose(&plain(12.0, 12.0), 1, None).unwrap();
     assert!(tiny.fall.is_none() && !tiny.pulls.is_empty(), "{tiny:?}");
     // (A patch 20 across, 28 with its reach to each side, is the least that has one where the ground keeps its height to the outline.
-    // Where it slopes down there at one in two, it is a patch 36 across: at 32 one seed in six has a fall, and at 28 none, since the table must stand a bank's width in from the outline, see `land::laid_out`.)
+    // Where it slopes down there at one in two, it is a patch 40 across: at 32 one seed in six has a fall, and at 28 none, since the table must stand a bank's width in from the outline, see `land::laid_out`.
+    // It was 36 until each press drew the ponds' size about Pond size, by two thirds to half again (`land::drawn`, 2026-11-22): seeds 1 and 6 draw theirs near half again as large, and at 36 their lower pond took the room the fall needed.)
     assert!((1..=6).all(|seed| land::compose(&with(plain(20.0, 20.0), |g| g.edge = false), seed, None).unwrap().fall.is_some()));
-    assert!((1..=6).all(|seed| land::compose(&plain(36.0, 36.0), seed, None).unwrap().fall.is_some()));
+    assert!((1..=6).all(|seed| land::compose(&plain(40.0, 40.0), seed, None).unwrap().fall.is_some()));
 }
 
 /// Given the way the view looks, the fall is composed facing it: uphill
@@ -1476,8 +1480,11 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
             let g = crate::spec::lawn_ground(&spec).unwrap();
             held_in(&g).unwrap_or_else(|why| panic!("{long} by {wide}, seed {seed}: {why}"));
             let (lo, hi) = g.cells();
-            // (but a river open to the edge, which falls down the bank to the foot, see `spill`)
-            for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some() && !by_a_fall(&g, x, y)) {
+            // (but a river open to the edge, which falls down the bank to the foot, see `spill`: and the water running to its fall over the sill its touches
+            // level through the bank, which is the river's way out and stands nowhere: the sill reaches out until the bank is under the water, ten cells
+            // and more on a wide river, where the fall begins, 2026-11-23)
+            let running = to_a_fall(&g);
+            for (x, y) in (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y).unwrap().water.is_some() && !by_a_fall(&g, x, y) && !running.contains(&(x, y))) {
                 // (or within a stud of it, in a block of water that reaches past it, held in by the plates beside it as `held_in` says: a block of the plates
                 // is water where more than half of its cells are, and all of its cells are, 2026-11-22)
                 let far = far_and_raw(&spec, x, y).0;
@@ -1485,6 +1492,27 @@ fn no_water_stands_on_the_bank_at_a_landscapes_edge() {
             }
         }
     }
+}
+
+/// The cells of a stream's water that runs to a fall (see `spill`): those
+/// joined side by side through a stream's water to a cell its water falls
+/// from, by steps from the falls. A stream's water as it was worked out,
+/// before the plates, as well: a block of the plates with less than half
+/// its cells wet is dry, and cut the way of a channel three cells wide.
+fn to_a_fall(g: &Ground) -> std::collections::HashSet<(i32, i32)> {
+    let (lo, hi) = g.cells();
+    let worked = worked_out(g);
+    let running = |x: i32, y: i32| g.at(x, y).is_some_and(|p| p.stream && p.water.is_some()) || g.index(x, y).is_some_and(|c| worked[c].2 & (WET | STREAM) == WET | STREAM);
+    let mut seen: std::collections::HashSet<(i32, i32)> = (lo[1]..hi[1]).flat_map(|y| (lo[0]..hi[0]).map(move |x| (x, y))).filter(|&(x, y)| running(x, y) && g.at(x, y).unwrap().falls_from.is_some()).collect();
+    let mut todo: Vec<(i32, i32)> = seen.iter().copied().collect();
+    while let Some((x, y)) = todo.pop() {
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if running(x + dx, y + dy) && seen.insert((x + dx, y + dy)) {
+                todo.push((x + dx, y + dy));
+            }
+        }
+    }
+    seen
 }
 
 /// Whether the cell `x`, `y` is by the fall of water that drains over the

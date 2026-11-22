@@ -832,6 +832,9 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
     let mut basin_of = vec![u32::MAX; cells];
     // (which basin's sill each cell is on, by number, as `basin_of`: see the lip below)
     let mut sill_of = vec![u32::MAX; cells];
+    // (for the way down across level ground, below: which search reached each cell, and from where; made when first wanted)
+    let mut level_way: Option<(Vec<u32>, Vec<u32>)> = None;
+    let mut searches = 0u32;
     for start in 0..cells {
         if !under(start) || basin_of[start] != u32::MAX {
             continue;
@@ -871,7 +874,9 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         // (at the spill height within a twentieth of a cell, the same soil top: the touches that level a sill ease into one another, and left its cells a hundred-thousandth of a cell apart, which stopped the search at the first)
         // (and of the water that drains, under the lawn's own level, straight to the edge and in no basin: so the search keeps to the sill, and not to dry ground that happens to be at its height)
         // (On a sheer edge, a wall's or an island's, on through that ground a cell and a half under the spill height as well, to the outline, where nothing is beyond and the water falls off at once. A pool by the edge spilled over its own rim a little over the river's sill below it, and the way down from there ran along the edge, to stand in a pool and fall nowhere; seed 2. Not on a sloped edge, whose bank is ground under the spill height to its foot, down which the fall runs from the lip, below.)
-        let at_spill = |made: &Ground, c: usize| !in_basin(c) && drained[c] && !under(c) && covered(made, c) && made.high[c] < spill_at + 0.05 && made.high[c] > spill_at - if sheer { 1.5 } else { 0.05 };
+        // (On a sloped edge, at the spill height to a millionth, as the lip was: within a twentieth there, the lip was found on a level shelf over the bank a hair over the ground beside it, whose way down went nowhere, and its channel stood outside the outline.)
+        let flat = if sheer { 0.05 } else { 1e-6 };
+        let at_spill = |made: &Ground, c: usize| !in_basin(c) && drained[c] && !under(c) && covered(made, c) && made.high[c] < spill_at + flat && made.high[c] > spill_at - if sheer { 1.5 } else { flat };
         let at_outline = |made: &Ground, c: usize| sheer && around4(c).flatten().any(|m| !covered(made, m));
         let mut sill: Vec<usize> = Vec::new();
         for m in basin.iter().flat_map(|c| around4(*c).flatten()) {
@@ -884,7 +889,7 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
         let mut k = 0;
         while k < sill.len() {
             let c = sill[k];
-            if lip.is_none() && (made.high[c] - spill_at).abs() < 0.05 && outward(c) {
+            if lip.is_none() && (made.high[c] - spill_at).abs() < flat && outward(c) {
                 lip = Some(c);
             }
             if at_edge.is_none() && at_outline(made, c) {
@@ -992,9 +997,9 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
                 rim_of[m] = spill_at;
             }
         }
-        // (and over the rest of the sill, the same, so that a river's water runs over the whole of its sill to the edge as wide as it is, and not in a channel three cells wide across dry ground)
+        // (and over the rest of the sill, the same, on a sheer edge, so that a river's water runs over the whole of its sill to the edge as wide as it is and falls off it, and not in a channel three cells wide across dry ground; not on a sloped edge, where the sill reaches out over the bank until the bank is under the water, and its water was a sheet standing outside the outline)
         let mut over_sill = vec![lip];
-        {
+        if sheer {
             for &m in &sill {
                 if made.flags[m] & WET != 0 || !level_with(made, m) {
                     continue;
@@ -1016,13 +1021,41 @@ pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool],
             // (into the air past the island's lowest rock, ending in spray)
             None => lowest.min(surface) - fall,
         };
-        let off = |made: &Ground, c: usize| bottom < made.top[c] && around4(c).flatten().any(|m| !covered(made, m));
+        let off = |made: &Ground, c: usize| (sheer || c == lip) && bottom < made.top[c] && around4(c).flatten().any(|m| !covered(made, m));
         let mut at = lip;
         let mut from = surface;
         let mut path = Vec::new();
         while !off(made, at) {
             let next = around4(at).flatten().filter(|m| covered(made, *m) && fill[*m] < spill_at - 1e-6 && made.high[*m] < made.high[at]).min_by(|a, b| made.high[*a].total_cmp(&made.high[*b]));
-            let Some(next) = next else { break };
+            // (Where nothing beside it is lower, on across the level ground there to the nearest of it beside lower ground, by steps side by side, and down from there: on the level shelf a river's sill makes through a sloped edge's bank, until the bank is under its water, the way down stopped at the first cell, and its water stood outside the outline with no fall; 80 by 60, seed 3. A shelf is a few hundred cells; past 4,096 it is no shelf, and the way stops.)
+            let Some(next) = next else {
+                let (seen, back) = level_way.get_or_insert_with(|| (vec![0; cells], vec![0; cells]));
+                searches += 1;
+                let level = made.high[at];
+                let (mut queue, mut reached, mut found) = (std::collections::VecDeque::from([at]), 1, None);
+                seen[at] = searches;
+                while let Some(c) = queue.pop_front() {
+                    if around4(c).flatten().any(|m| covered(made, m) && fill[m] < spill_at - 1e-6 && made.high[m] < level - 0.05) {
+                        found = Some(c);
+                        break;
+                    }
+                    for m in around4(c).flatten() {
+                        if seen[m] != searches && reached < 4096 && covered(made, m) && fill[m] < spill_at - 1e-6 && (made.high[m] - level).abs() <= 0.05 {
+                            (seen[m], back[m]) = (searches, c as u32);
+                            queue.push_back(m);
+                            reached += 1;
+                        }
+                    }
+                }
+                let Some(found) = found.filter(|found| *found != at) else { break };
+                let mut across = vec![found];
+                while back[*across.last().unwrap()] as usize != at {
+                    across.push(back[*across.last().unwrap()] as usize);
+                }
+                path.extend(across.into_iter().rev());
+                at = found;
+                continue;
+            };
             path.push(next);
             at = next;
             if path.len() > 4 * (n[0] + n[1]) {
