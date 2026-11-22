@@ -707,14 +707,17 @@ pub(super) fn shore_rise(shore: i32) -> f64 {
 /// lawn's own water; `drained`, the cells whose water drains to the edge;
 /// `foot`, the landscape's foot as a cell's floor (`None` for an island);
 /// `shore`, how wide the beach is round a new level ([`Grass::shore`]).
+/// `deep`, the deeper of River depth and Pond depth, which the beds are dug
+/// to after this (see [`deepened`]).
 /// Returns what it changed (see [`Made::spilled`]).
-pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32) -> Vec<Spilled> {
+pub(super) fn spill(made: &mut Ground, floor: i32, still: i32, drained: &[bool], foot: Option<i32>, shore: i32, deep: i32) -> Vec<Spilled> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let n = made.n;
     let cells = n[0] * n[1];
     let mut changed: Vec<Spilled> = Vec::new();
     // (the floor of a floating island's lowest rock, which its falls drop past: see `ISLAND_FALL`)
-    let lowest = made.hang.iter().copied().filter(|h| *h != i32::MAX).min().unwrap_or(i32::MAX);
+    // (and under the beds that River depth and Pond depth dig after this, `deepened`, which take the rock under them down with them: the lowest that can be, under the lawn's own water that deep, a plate under its bed)
+    let lowest = made.hang.iter().copied().filter(|h| *h != i32::MAX).min().unwrap_or(i32::MAX).min(if made.hang.is_empty() { i32::MAX } else { still - deep.max(1) - 6 });
     if !drained.iter().any(|d| *d) {
         return changed;
     }

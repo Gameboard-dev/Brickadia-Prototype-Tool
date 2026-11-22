@@ -1296,7 +1296,7 @@ impl Ground {
                 }
             }
         }
-        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore) };
+        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore, grass.river_depth.max(grass.pond_depth)) };
         // (and a raised pond's water held in where the flood's grid let it stand by a cliff's foot, see `rimmed`; put back with the spill's changes)
         if lay.levels >= 2 && waters.is_some() {
             spilled.extend(rimmed(&mut made));

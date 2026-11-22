@@ -347,7 +347,10 @@ impl Rule<'_> {
                     // rock bed's, may otherwise go a cell or so past.
                     let outline = g.foot != i32::MIN && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| g.index(x + dx, y + dy).is_none_or(|n| g.flags[n] & COVERED == 0));
                     let under = if outline { g.foot.min(top - 1) } else { (top - SKIN).min(lowest - 1).max(g.foot) };
+                    // (none under a fall off a floating island, which is in the air: its spray stood on a slab of rock two cells deep, hanging there)
+                    let in_air = g.hang.get(c).is_some_and(|hang| *hang == i32::MAX);
                     match g.at(x, y).map_or(0, |place| place.cliff) {
+                        _ if in_air => {}
                         // (Grass laid cell by cell has no blades: its top plate's
                         // two cells are green, as a plate's are, in the green of
                         // the plates at its level, so the margin's grass meets
