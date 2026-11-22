@@ -527,21 +527,11 @@ pub fn copy(bricks: &[Painted], forms: &[Placed]) -> String {
     let size = format!("{} bricks, {} bytes", bricks.len(), bytes.len());
     // (a copy cancelled while the file was written stops here, and leaves the clipboard as it was: see `State::chore`)
     brickloft_core::progress::check();
-    match place_on_clipboard(&path) {
+    // (as a reference to the file, the way a file manager's Copy puts one, which the game's paste then reads)
+    match crate::send::file_on_clipboard(&path) {
         Ok(()) => format!("Copied {} to the clipboard as a file ({size}).", path.display()),
         Err(e) => format!("Saved {} ({size}), but could not put it on the clipboard: {e}", path.display()),
     }
-}
-
-/// Put a file on the clipboard the way a file manager's Copy does: as a
-/// reference to the file, which a paste then reads.
-#[cfg(windows)]
-fn place_on_clipboard(path: &std::path::Path) -> Result<(), String> {
-    use clipboard_win::{formats, Clipboard, Setter};
-    let name = path.to_str().ok_or("its path is not text the clipboard can hold")?;
-    // opening can fail while another program holds the clipboard: try a few times
-    let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
-    formats::FileList.write_clipboard(&[name]).map_err(|e| e.to_string())
 }
 
 /// The forms in a .brz file's bytes, to add to the workspace.
@@ -630,11 +620,6 @@ pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
 #[cfg(not(windows))]
 pub fn file_on_clipboard() -> Option<std::path::PathBuf> {
     None
-}
-
-#[cfg(not(windows))]
-fn place_on_clipboard(_: &std::path::Path) -> Result<(), String> {
-    Err("copying a file to the clipboard is only done on Windows so far".into())
 }
 
 #[cfg(test)]
