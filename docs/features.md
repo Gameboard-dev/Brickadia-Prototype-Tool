@@ -409,14 +409,25 @@ elsewhere is pasted as a Bricks form, its bricks to be edited one by one
 A short notice at the top of the view confirms a copy or paste and fades.
 A failure shows a message that has to be closed (Enter or Escape will do).
 
+**Very dense builds.** The game keeps a grid's bricks in chunks, cubes of
+2048 units, and reads no more than 1,000,000 bricks in one chunk (its
+setting `br.Msgpack.Default.MaxContainerSize`). Over that, it refuses the
+whole prefab or world with "While reading field BrickTypeIndices: While
+reading array length: mpack_error_too_big". So where a chunk would hold
+more, the prefab or world puts the bricks over the limit on grids of their
+own, frozen, at the same place and turn as the grid they came from: each
+brick stands where it would have, and nothing in the game moves. A chunk
+is cut into even pieces in layers from the bottom up, so each extra grid
+is one block of the build. Builds under the limit, nearly all, are written
+as before. (A world of 6.5 million bricks of the user's had 1.7 million in
+one chunk, and the game would not open it.)
+
 ### Saving as a world
 
 **Save as World**, beside **Copy to Clipboard**, saves the same bricks as
 a Brickadia world (a `.brdb` file) in the game's worlds folder,
 `%LOCALAPPDATA%\Brickadia\Saved\Worlds`, where the game lists it with your
-other worlds. Builds with a very large number of bricks close together can
-fail to load into the game as a prefab; a world is opened, not pasted.
-The world holds what a copy would: the form being edited and any marked
+other worlds. The world holds what a copy would: the form being edited and any marked
 `+`, forms on a grid at an angle on a grid of their own, and the forms'
 settings in its description, as a prefab carries them. It is not in the
 browser page, which writes no files.

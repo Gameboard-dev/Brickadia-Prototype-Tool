@@ -5,11 +5,14 @@
 //! very many bricks close together failed to load into the game as a
 //! prefab (the user, 2026-11-22: "Builds with a very large number of
 //! bricks close together fail to import into Brickadia as prefabs"). A
-//! world is opened, not pasted.
+//! world is opened, not pasted. (The cause, found later, was the same for
+//! both: more bricks in one chunk than the game reads. `brz::prefab` now
+//! keeps every chunk under that limit, for worlds and prefabs alike; see
+//! `brz::MOST_IN_A_CHUNK`.)
 //!
-//! The bricks are the prefab's, from `brz::prefab`, grids at an angle and
-//! the forms' description included; only the bundle's marks differ (see
-//! [`world_of`]). A world is an SQLite database, written by the `brdb`
+//! The bricks are the prefab's, from `brz::prefab`, grids at an angle,
+//! the extra grids of a chunk too full, and the forms' description
+//! included; only the bundle's marks differ (see [`world_of`]). A world is an SQLite database, written by the `brdb`
 //! crate's `brdb` feature (see editor/Cargo.toml). Desktop only: a web page
 //! writes no files.
 //!
