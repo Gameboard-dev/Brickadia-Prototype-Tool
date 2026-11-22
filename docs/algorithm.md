@@ -2758,6 +2758,40 @@ limbs that run out, leafy where they reach the light; and stems hanging
 from under the limbs to a quarter to three fifths of the tree's height,
 straight with leaves at their ends, or in loops between two places.
 
+With the box ticked, a slider sets how far the ivy has grown (**Ivy
+growth**) or how long the vines are (**Vine length**), the tree's
+`growth`, 0 to 100. Ivy takes years to climb a tree, a few strands at the
+foot of a young one and a coat over the trunk and the lower limbs of an
+old one, and a liana's runs and hanging stems lengthen as it grows. At
+50, where it starts, the tree is what the box grew before the slider,
+brick for brick (pinned in `core/tests/pinned.rs`). The ivy of 50 is
+grown at every value, from the same numbers in the same order, so moving
+the slider changes how much of it there is and not which ivy it is.
+Under 50 it is laid only up to a height that falls from over the highest
+it can reach (the fork, or three quarters along a main limb) to a tenth
+of that at 0: some of the same strands, a few at the foot of the trunk.
+Over 50 it grows on after, from the numbers that follow: each strand
+that stopped short climbs on towards the fork, half as many strands
+again climb between them, the runs along the limbs run on to three
+quarters of a limb, and the limbs not climbed are taken, every one at
+100. The patches grown on are closer together and more often, and a
+little flatter, since a coat of patches as thick as lone ones buries its
+own leaves. Two things keep growing on clean: no ivy within the trunk's
+girth (and up to two cells more) where a limb leaves it, nor on the first
+stretch of a limb rising from an oak's fork, where the crotches between
+all the limbs would fill; and a run stops where its limb goes into the
+crown, whose leaves would take the cells round the limb and leave the
+ivy among them touching no wood. Vines are grown the same way: under 50
+the runs are laid part of the way (three tenths at 0) and the stems hang
+shorter (a quarter as far at 0); over 50 the runs run on to nearly the
+limbs' ends and the stems hang further, to 2 cells over the ground at
+100. Away from 50 a hanging stem is thicker, its radius 0.6 at 50 rising
+to 0.9 at 0 and at 100: one as thin as 50's lost cells to the fit where
+it ran between them and was cut in two (and a liana thickens as it
+grows). A test
+holds the ivy's cells and the vines' stems to rising from 0 to 50 to 100,
+every cell still climbing the wood (`tree::tests_climber`).
+
 They are one solid with the tree and fitted with it at the closest fit,
 so their outline is as exact as the leaves', and no brick of them shares
 a cell with one of the tree. Their colours are four numbers past a tree's
@@ -3741,7 +3775,11 @@ first to drop their leaves. Never a pine's star or anything else that is
 no part of a wild plant. Ivy is on over half the oaks big enough for it,
 two beeches in five, a third of the Scots pines, and vines on half the
 kapoks, a fifth more of each on a veteran (see
-[Ivy and vines](#ivy-and-vines)). They are drawn before the lianas,
+[Ivy and vines](#ivy-and-vines)); how far each one's ivy has grown goes
+by its age, 10 to 40 on a sapling, 15 to 55 on a young tree, 30 to 80 on
+a mature one and 55 to 100 on a veteran, and how long a kapok's vines
+are 30 to 85, never to the ground through the undergrowth
+(`land::ivy_growth`). They are drawn before the lianas,
 orchids and brackets, which keep off a tree that has them, from numbers
 of their own. Bushes are a third to a half and flowers a sixth
 to a quarter of a middling tree's height. **Trees**, **Bushes**,

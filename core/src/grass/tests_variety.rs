@@ -50,6 +50,9 @@ fn every_planted_plant_is_within_its_kinds_limits() {
                 if p.ivy {
                     let tree = Tree { seed: p.seed, girth: p.girth, ivy: true, ..Tree::of(p.kind) };
                     assert!(climber_fits(&tree, p.height).is_ok(), "{what}: ivy on a tree that cannot carry it");
+                    within(p.growth, limits.growth, &what, "ivy growth");
+                } else {
+                    assert_eq!(p.growth, crate::tree::GROWTH.2, "{what}: no ivy, and its growth not the start's");
                 }
             }
         }
@@ -114,3 +117,26 @@ fn nothing_else_grows_on_a_tree_with_ivy() {
     assert!(clad >= 2, "{clad} trees with ivy or vines over eight landscapes");
 }
 
+/// The user, 2026-11-22: a slider for how far ivy has grown and how long
+/// vines are. Randomize sets it for each tree it gives ivy or vines,
+/// within realistic limits by its age (`land::ivy_growth`): never 0, the
+/// barest start, and vines never 100, which hang to the ground through the
+/// undergrowth; and not all alike. (Each is held to its kind's limits in
+/// `every_planted_plant_is_within_its_kinds_limits`.)
+#[test]
+fn randomize_sets_how_far_each_trees_ivy_has_grown() {
+    let mut grown: Vec<(Kind, i32)> = Vec::new();
+    for seed in 1..=4u64 {
+        for (_, plants) in climates(seed, 100).into_iter().filter(|(c, _)| matches!(c, land::Climate::Temperate | land::Climate::Tropical)) {
+            grown.extend(plants.iter().filter(|p| p.ivy).map(|p| (p.kind, p.growth)));
+        }
+    }
+    println!("{grown:?}");
+    for (kind, growth) in &grown {
+        let (least, most) = land::limits(*kind).growth;
+        assert!(least > crate::tree::GROWTH.0 && (*kind != Kind::Kapok || most < crate::tree::GROWTH.1), "{kind:?}: {least} to {most}");
+        assert!((least..=most).contains(growth), "{kind:?}: {growth}");
+    }
+    let values: Vec<f64> = grown.iter().map(|(_, g)| *g as f64).collect();
+    assert!(values.len() >= 4 && deviation(&values) >= 8.0, "{grown:?}");
+}

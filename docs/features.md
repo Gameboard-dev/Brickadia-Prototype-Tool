@@ -1117,7 +1117,13 @@ willow's curtains would hide ivy, a cherry is a garden tree kept clear,
 a spruce's and a cypress's foliage reach the ground, and ivy does not
 grow where palms and cacti do. A tree with ivy ticked that is then made
 too small has it taken off, and a line under the settings says why until
-its kind, height or trunk changes again. See
+its kind, height or trunk changes again. With the box ticked, **Ivy
+growth** sets how far the ivy has grown, from a few strands at the foot
+of the trunk at 0 to the whole trunk and every main limb, thicker, at
+100; on a kapok, **Vine length** sets how far the vines run along the
+limbs and how far they hang, to near the ground at 100. Both start at
+50, the look the box had before, and moving them grows or cuts back the
+same ivy or vines. Randomize sets them by each tree's age. See
 [Ivy and vines](algorithm.md#ivy-and-vines).
 
 A flower's **Spread** is half the width of its head, cup or bloom, and a

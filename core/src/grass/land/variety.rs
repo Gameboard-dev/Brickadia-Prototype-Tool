@@ -106,6 +106,8 @@ pub struct Limits {
     pub fullness: (i32, i32),
     pub count: (i32, i32),
     pub bend: (i32, i32),
+    /// how far its ivy has grown or how long its vines are, where it has them (see [`ivy_growth`])
+    pub growth: (i32, i32),
 }
 
 /// A kind's [`Limits`].
@@ -119,6 +121,8 @@ pub struct Limits {
 /// Bend 30 under its start and 45 over, which a palm's lean on a slope or
 /// over water takes. Width for its height 0.75 to 1.32 of its kind's
 /// proportions. A trunk 70 to 150% of the usual, for the kinds with one.
+/// Ivy growth 10 to 100 and Vine length 30 to 85 (see [`ivy_growth`]), and
+/// the setting's start for a kind with neither.
 pub fn limits(kind: Kind) -> Limits {
     let plant = kind.plant();
     let (fullness, count, bend) = plant.start;
@@ -141,6 +145,11 @@ pub fn limits(kind: Kind) -> Limits {
         fullness: if full { (85, 100) } else { ((fullness - 35).max(0), (fullness + 25).min(100)) },
         count: ((count - wide).max(plant.count.0), (count + wide).min(plant.count.1)),
         bend: ((bend - 30).max(0), (bend + 45).min(100)),
+        growth: match plant.climber {
+            Some(crate::tree::Climber::Ivy) => (IVY_GROWTH[0].0, IVY_GROWTH[3].1),
+            Some(crate::tree::Climber::Vines) => (VINE_GROWTH[0].0, VINE_GROWTH[3].1),
+            None => (crate::tree::GROWTH.2, crate::tree::GROWTH.2),
+        },
     }
 }
 
@@ -187,6 +196,30 @@ pub(super) fn ivy_share(kind: Kind, age: Age) -> f64 {
         _ => 0.0,
     };
     share + if age == Age::Veteran { 0.2 } else { 0.0 }
+}
+
+/// How far a landscape's tree's ivy has grown, for a sapling, a young, a
+/// mature and a veteran tree: the least and the most of its Ivy growth.
+/// Ivy takes years to climb: a young tree's is a few strands low on the
+/// trunk, a mature one's reaches its limbs, and an old oak is clad (see
+/// `tree::climber`). Never 0, which is ivy just started.
+const IVY_GROWTH: [(i32, i32); 4] = [(10, 40), (15, 55), (30, 80), (55, 100)];
+
+/// The same for a kapok's vines, Vine length. Every kapok of a landscape
+/// is 100 cells tall or more, and lianas reach its canopy from the start,
+/// so the youngest's are already half grown; none hang to the ground at
+/// 100, where they would run into the undergrowth under the tree.
+const VINE_GROWTH: [(i32, i32); 4] = [(30, 60), (30, 65), (35, 80), (50, 85)];
+
+/// How far the ivy of a tree of `kind` and `age` that has it has grown, or
+/// how long its vines are: the least and the most (see [`IVY_GROWTH`] and
+/// [`VINE_GROWTH`]), within its kind's [`limits`].
+pub(super) fn ivy_growth(kind: Kind, age: Age) -> (i32, i32) {
+    let table = match kind.plant().climber {
+        Some(crate::tree::Climber::Vines) => &VINE_GROWTH,
+        _ => &IVY_GROWTH,
+    };
+    table[age as usize]
 }
 
 /// A landscape's tree made the age it is (see [`Age`]), where it stands:

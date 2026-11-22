@@ -429,6 +429,15 @@ fn the_ivy_box_is_offered_only_where_ivy_would_grow_and_says_why_it_went() {
     oak.spec.rise = Some(60.0);
     let said = panel_text(&mut oak);
     assert!(!said.contains("Ivy is left off") && boxes(&said) == (true, false), "{said}");
+    // its slider, how far the ivy has grown or how long the vines are (the user, 2026-11-22), only with the box ticked
+    assert!(!said.contains("Ivy growth") && !said.contains("Vine length"), "{said}");
+    oak.spec.tree.ivy = true;
+    let said = panel_text(&mut oak);
+    assert!(said.contains("Ivy growth") && !said.contains("Vine length"), "{said}");
+    let mut kapok = plant(Kind::Kapok, 90.0);
+    kapok.spec.tree.ivy = true;
+    let said = panel_text(&mut kapok);
+    assert!(said.contains("Vine length") && !said.contains("Ivy growth"), "{said}");
 }
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -143,3 +143,39 @@ fn a_tree_with_its_box_unticked_is_grown_as_it_was() {
     }
 }
 
+/// The Growth slider (the user, 2026-11-22: "For vines and for ivy, there
+/// should be a slider that determines its length (vines) of extent of
+/// growth (ivy)"): at its least, its start and its most, the ivy covers
+/// more cells each time, and the vines' stems are longer, every cell still
+/// climbing the wood, none floating, buried or sharing a cell. Ivy at the
+/// least stays low on the trunk, and at the most reaches higher than at the
+/// start; vines at the most hang lower than at the start.
+#[test]
+fn growth_grows_ivy_further_and_vines_longer() {
+    let (least, most, start) = GROWTH;
+    for (kind, height, seed) in [(Kind::Oak, 70.0, 7), (Kind::Beech, 90.0, 3), (Kind::ScotsPine, 60.0, 2), (Kind::Kapok, 110.0, 1), (Kind::Kapok, 180.0, 2)] {
+        let mut was: Option<(usize, usize, i32, i32)> = None;
+        for growth in [least, start, most] {
+            let what = format!("{kind:?} seed {seed} at {growth}");
+            let built = build(&spec_of(Tree { growth, ..with_ivy(kind, seed) }, height)).unwrap();
+            let n = climbs(&built, &what);
+            let cells = cells_of(&built);
+            let climber: Vec<[i32; 3]> = cells.iter().filter(|(_, s)| is_climber(**s)).map(|(c, _)| *c).collect();
+            let stems = cells.values().filter(|s| **s == IVY_STEM).count();
+            let high = climber.iter().map(|c| c[2]).max().unwrap();
+            // (the lowest cell of it away from the trunk: what hangs from a limb, where the stems up the trunk are not)
+            let hung = climber.iter().filter(|c| c[0] * c[0] + c[1] * c[1] > 15 * 15).map(|c| c[2]).min().unwrap_or(i32::MAX);
+            println!("{what}: {n} cells, {stems} of stem, up to {high}, hanging to {hung}");
+            if let Some((n0, stems0, high0, hung0)) = was {
+                assert!(n > n0, "{what}: {n} cells, {n0} before");
+                if kind == Kind::Kapok {
+                    assert!(stems > stems0 && hung <= hung0, "{what}: {stems} cells of stem hanging to {hung}, {stems0} to {hung0} before");
+                } else {
+                    assert!(high >= high0, "{what}: up to {high}, {high0} before");
+                }
+            }
+            was = Some((n, stems, high, hung));
+        }
+    }
+}
+
