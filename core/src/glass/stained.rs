@@ -91,19 +91,25 @@ pub enum Subject {
     /// (2026-11-23: "I liked the original stained glass design with the
     /// rose flower. Can we keep it in addition to the new one?").
     Rose,
+    /// Pictorial: a picture generated from a prompt by the local generator
+    /// (see [`super::pictorial`]), turned into glass by the converter.
+    Generated,
+    /// Pictorial: a picture from an image file, turned into glass by the
+    /// same converter.
+    Image,
 }
 
 /// The save words of the subjects, in the panel's order: Any first, then
 /// each family's alphabetical, the abstract before the pictorial.
-pub const SUBJECTS: [(Subject, &str); 6] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose"), (Subject::Floral, "floral")];
+pub const SUBJECTS: [(Subject, &str); 8] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose"), (Subject::Floral, "floral"), (Subject::Generated, "generated"), (Subject::Image, "image")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
 pub const PICTURES: [Subject; 4] = [Subject::Cathedral, Subject::Floral, Subject::Grisaille, Subject::Rose];
 
 /// The two families of subjects. Abstract: drawn by rule from the seed,
 /// tracery, ornament and pieces (Cathedral, Grisaille, Geometric, Rose).
-/// Pictorial: pictures of things, to come from an image (Floral until
-/// generated pictures replace it). Not a setting of its own: a subject
+/// Pictorial: pictures of things, drawn from a picture (Generated, from a
+/// prompt; Image, from a file) and Floral until they replace it. Not a setting of its own: a subject
 /// is of one family, so the family is read from it and cannot disagree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -115,11 +121,16 @@ pub enum Family {
 pub const FAMILIES: [(Family, &str); 2] = [(Family::Abstract, "Abstract"), (Family::Pictorial, "Pictorial")];
 
 impl Subject {
+    /// Whether the subject is drawn from a picture (see [`super::pictorial`]).
+    pub fn from_picture(self) -> bool {
+        matches!(self, Subject::Generated | Subject::Image)
+    }
+
     /// Which family the subject is of (Any is abstract: it chooses among
     /// the abstract subjects).
     pub fn family(self) -> Family {
         match self {
-            Subject::Floral => Family::Pictorial,
+            Subject::Floral | Subject::Generated | Subject::Image => Family::Pictorial,
             Subject::Any | Subject::Cathedral | Subject::Geometric | Subject::Grisaille | Subject::Rose => Family::Abstract,
         }
     }
@@ -130,7 +141,7 @@ impl Family {
     pub fn first(self) -> Subject {
         match self {
             Family::Abstract => Subject::Any,
-            Family::Pictorial => Subject::Floral,
+            Family::Pictorial => Subject::Generated,
         }
     }
 }
@@ -372,7 +383,7 @@ impl Canvas {
     }
 
     /// The box of the cells inside, low corner and high (exclusive).
-    fn bounds(&self) -> Option<([usize; 2], [usize; 2])> {
+    pub(super) fn bounds(&self) -> Option<([usize; 2], [usize; 2])> {
         let mut b: Option<([usize; 2], [usize; 2])> = None;
         for (i, _) in self.inside.iter().enumerate().filter(|(_, v)| **v) {
             let (x, y) = (i % self.w, i / self.w);

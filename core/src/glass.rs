@@ -425,7 +425,56 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
 fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
     let glass = spec.glass.filter(Glass::stained)?;
     let across = across(spec, Some(solid));
-    Some((subject_for(glass, across), across.unwrap_or(0)))
+    Some((subject_of(spec, glass, across), across.unwrap_or(0)))
+}
+
+/// [`subject_for`], with a subject drawn from a picture (Generated or
+/// Image) drawn only where the form has one it can draw from and the
+/// face is [`pictorial::LEAST`] across: until then it is coloured pieces,
+/// which the panel says (no setting is changed: the picture is still to
+/// come, and [`settle`] says when the face is too small).
+fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
+    if glass.subject.from_picture() {
+        let room = across.is_some_and(|a| a >= pictorial::LEAST);
+        return if room && spec.picture.drawable().is_some() { glass.subject } else { Subject::Geometric };
+    }
+    subject_for(glass, across)
+}
+
+/// The box of a stained form's flat face, in cells across and up, as a
+/// picture is laid on it (see [`pictorial::view`]); `None` where it has no
+/// flat face. A round window's and an arched window's are the box of
+/// their outline less the cell of room `spec::planar` leaves on each side;
+/// a box's, its face with the most room (one window: the face across its
+/// shortest length), inside its walls.
+pub fn face_box(spec: &Spec) -> Option<[i32; 2]> {
+    match spec.form {
+        Form::Cube => {
+            let spec = spec.snapped();
+            let middle = *spec.points.first()?;
+            let len = crate::spec::cube_sides(&spec, middle).map(|(lo, hi)| (hi - lo) as i32);
+            let room = has_room(&spec, len);
+            let opening = if room { len.map(|l| l - 2 * box_wall(&spec)) } else { len };
+            let through = if room { (0..3).max_by_key(|&k| opening[(k + 1) % 3].min(opening[(k + 2) % 3]))? } else { (0..3).rev().min_by_key(|&k| len[k]).unwrap_or(2) };
+            let (a, b) = crate::spec::plane_axes(through);
+            Some([opening[a], opening[b]])
+        }
+        Form::Circle if crate::rotunda::round_house(spec) => None,
+        Form::Circle | Form::Arch(_) | Form::Spline | Form::Bezier if spec.fill && !spec.tube && !spec.hedged() => match crate::spec::solid_of(&spec.snapped()).ok()? {
+            Solid::Flat { region: Region::Fill(_) | Region::Both(..), min, max, .. } => Some([max[0] - min[0] - 2, max[1] - min[1] - 2]),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How a stained form's picture lies on its face (see
+/// [`pictorial::view`]), for the panel and MCP to say what it needs:
+/// `None` for a form not drawn from a picture or with none yet.
+pub fn picture_view(spec: &Spec) -> Option<pictorial::View> {
+    let glass = spec.glass.filter(|g| g.stained() && g.subject.from_picture())?;
+    let _ = glass;
+    Some(pictorial::view(spec.picture.drawable()?, face_box(spec)?))
 }
 
 /// The subject a stained form is drawn in, from what is asked and how many
@@ -536,7 +585,7 @@ pub fn stained_start(spec: &Spec, glass: Glass) -> Glass {
 /// stained.
 pub fn subject_used(spec: &Spec) -> Option<Subject> {
     let glass = spec.glass.filter(|g| g.stained() && glazed(spec))?.clamped();
-    Some(subject_for(glass, across(spec, None)))
+    Some(subject_of(spec, glass, across(spec, None)))
 }
 
 /// The outline a glazed form's picture is drawn on, for its rose.
@@ -663,12 +712,18 @@ fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
         notes.push("Diagonal stripes are for a flat window: on a curve they would cross every ramp of its gentle slopes. This band is striped along its curve: Direction is set to Along.".to_string());
         return;
     }
-    if !glass.stained() || !stained::PICTURES.contains(&glass.subject) {
+    if !glass.stained() || !(stained::PICTURES.contains(&glass.subject) || glass.subject.from_picture()) {
         return;
     }
     let asked = SUBJECTS.iter().find(|s| s.0 == glass.subject).map_or("", |s| s.1);
+    // (a generated picture or one from a file: from 20 each way, said in the three parts the user asked of a note, 2026-11-23)
+    let least = if glass.subject.from_picture() { pictorial::LEAST } else { PICTURE_FROM };
     let note = match across(spec, None) {
-        Some(a) if a >= PICTURE_FROM => return,
+        Some(a) if a >= least => return,
+        Some(a) if glass.subject.from_picture() => {
+            let (what, name) = if glass.subject == Subject::Generated { ("A generated picture", "Generated") } else { ("A picture from a file", "From image") };
+            format!("{what} needs the window at least {least} microbricks across each way, and this one is {a} at its narrowest: too small for a picture to read, so it is built as coloured pieces and Subject is set to Geometric. Make the window at least {least} across, then set Subject to {name} again.")
+        }
         Some(a) => format!("A {asked} picture needs a face at least {PICTURE_FROM} microbricks across, and this one is {a}, so its glass is coloured pieces: Subject is set to Geometric."),
         None => {
             let why = match spec.form {
@@ -1110,12 +1165,14 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 }
 
 pub mod cathedral;
+pub mod convert;
 pub mod cut;
 pub mod front;
 pub mod tracery;
 mod flower;
 pub mod grisaille;
 pub mod palette;
+pub mod pictorial;
 pub mod rose;
 pub mod stained;
 mod tiling;

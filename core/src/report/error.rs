@@ -79,6 +79,8 @@ pub enum ReadError {
     /// A Bricks form's `bricks` line that cannot be read: `why` says which
     /// brick and what is wrong with it (see `crate::bricks::read`).
     Bricks { line: usize, why: String },
+    /// A stained form's picture that cannot be read (see `glass::pictorial::line`).
+    Picture { line: usize },
 }
 
 impl ReadError {
@@ -97,7 +99,8 @@ impl ReadError {
             | ReadError::OutOfRange { line, .. }
             | ReadError::NotOneOf { line, .. }
             | ReadError::Mesh { line, .. }
-            | ReadError::Bricks { line, .. } => Some(*line),
+            | ReadError::Bricks { line, .. }
+            | ReadError::Picture { line } => Some(*line),
             ReadError::TooMany { .. } => None,
         }
     }
@@ -141,6 +144,7 @@ impl fmt::Display for ReadError {
         match self {
             ReadError::NotKeyValue { text, .. } => write!(f, "expected `key = value`, not `{text}`"),
             ReadError::Bricks { why, .. } => write!(f, "bricks: {why}"),
+            ReadError::Picture { .. } => write!(f, "picture: not a picture as a save writes one (made or file, a seed, four sizes and the image in base64)"),
             ReadError::UnknownKey { key, .. } => write!(f, "unknown key `{key}`: no form has such a setting"),
             // (a save is the one text that carries a removed setting unasked, so the reader says where it came from)
             ReadError::Removed { removed: at, .. } => write!(f, "{}. It was saved by an earlier version of Brickloft, which this one does not open", removed(REMOVED[*at].0).unwrap_or_default()),

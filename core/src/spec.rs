@@ -182,6 +182,11 @@ pub struct Spec {
     /// frame (see [`crate::glass`]). `None` for none. Other forms take no
     /// notice of it, and it takes the place of `mosaic` and `stones`.
     pub glass: Option<crate::glass::Glass>,
+    /// What a stained form's Generated or Image subject is drawn from: its
+    /// prompt, the seed of the next picture, and the picture itself, kept
+    /// with the form and saved with it (see [`crate::glass::pictorial`]).
+    /// Other forms and subjects take no notice of it.
+    pub picture: crate::glass::pictorial::Pictorial,
     /// Whether the form is joined to the other forms on its grid, and how
     /// far the fillet where they meet reaches along each of them, in cells:
     /// `Some(0.0)` is a plain union with a sharp crease, `None` a form that
@@ -277,6 +282,7 @@ impl Default for Spec {
             stones: None,
             mosaic: None,
             glass: None,
+            picture: Default::default(),
             blend: None,
             carve: false,
             hedge: false,

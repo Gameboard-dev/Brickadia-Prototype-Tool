@@ -222,6 +222,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     Subject::Geometric => "Geometric",
                     Subject::Grisaille => "Grisaille",
                     Subject::Rose => "Rose (the original flower)",
+                    Subject::Generated => "Generated (from a prompt)",
+                    Subject::Image => "From image",
                 };
                 // Two families, clearly apart (the user, 2026-11-23): the
                 // family is read from the subject, and choosing another

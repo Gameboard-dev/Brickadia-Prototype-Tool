@@ -17,6 +17,10 @@ pub mod floor;
 pub mod gif;
 pub mod given;
 pub mod icon;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod image_file;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod generator;
 pub mod import;
 pub mod jobs;
 pub mod launch;

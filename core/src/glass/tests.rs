@@ -538,8 +538,8 @@ fn glass_is_saved_and_read_back() {
         let direction = DIRECTIONS.iter().find(|w| w.0 == glass.direction).unwrap().1;
         let period = PERIODS.iter().find(|w| w.0 == glass.period).unwrap().1;
         let window = WINDOWS.iter().find(|w| w.0 == glass.window).unwrap().1;
-        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{period},{window}
-", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed)), "{text}");
+        assert!(text.contains(&format!("glass = {},{},{},{},{},{frame},{},{kind},{subject},{},{},{},{},{},{pattern},{direction},{period},{window},{}
+", glass.width, glass.height, glass.post, glass.rail, glass.corners, glass.floor as u8, glass.piece, glass.lead, glass.colours, glass.border, glass.seed, glass.simplify)), "{text}");
         assert_eq!(parse_spec(&text).unwrap().glass, Some(glass));
     }
     // a form with none says nothing of it, so its save is as it was before glass
