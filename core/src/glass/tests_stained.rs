@@ -563,3 +563,35 @@ fn a_cathedral_arch_has_lancets_under_its_rose() {
     assert!(mullions(cathedral::Window::Lancets) >= 3, "{}", mullions(cathedral::Window::Lancets));
     assert_eq!(mullions(cathedral::Window::Rose), 0);
 }
+
+/// A cathedral window's bricks seen straight on are as dark (lead and
+/// stone) as the drawing they are laid from, within 0.04, and both are
+/// mostly glass, under 0.4 inside the rim: the first round's windows
+/// measured 0.4 to 0.56 in both, the drawing's stone the heavy part, and
+/// the user saw a window dominated by black stone and lead.
+#[test]
+fn a_cathedral_windows_bricks_are_as_dark_as_its_sketch() {
+    for seed in [1, 2] {
+        for r in [30.0, 50.0] {
+            let spec = Spec { glass: Some(Glass { seed, ..round_window(r, Subject::Cathedral).glass.unwrap() }), ..round_window(r, Subject::Cathedral) };
+            let picture = face_picture(&spec).expect("a stained face");
+            let view = front::Front::of(&build_with(&spec, false, crate::par::Threads::ONE).unwrap(), 1, 4);
+            let (centre, within) = ([0.5, r + 0.5], r - 2.0);
+            let bricks = view.dark_share(FRAME, Some((centre, within)));
+            // (the drawing's lead's layer at the same points, its low corner the bricks')
+            let (mut seen, mut dark) = (0usize, 0usize);
+            for y in 0..4 * picture.h {
+                for x in 0..4 * picture.w {
+                    let p = [(x as f64 + 0.5) / 4.0, (y as f64 + 0.5) / 4.0];
+                    if (p[0] + view.low[0] as f64 - centre[0]).hypot(p[1] + view.low[1] as f64 - centre[1]) < within {
+                        let d = picture.dark(p[0], p[1]).unwrap();
+                        seen += 1;
+                        dark += (d < 0.0) as usize;
+                    }
+                }
+            }
+            let sketch = dark as f64 / seen as f64;
+            assert!((bricks - sketch).abs() <= 0.04 && sketch < 0.4, "seed {seed} radius {r}: bricks {bricks:.3}, sketch {sketch:.3}");
+        }
+    }
+}
