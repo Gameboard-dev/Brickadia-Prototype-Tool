@@ -361,6 +361,12 @@ pub struct Canvas {
     /// so that the panel's note of them (`glass::detail_note`) is what is
     /// built.
     pub size: i32,
+    /// How many orders the tracery steps back in towards the glass, one
+    /// for each slice standing proud of it (see `forms::orders`): a
+    /// Cathedral's stone is half a cell wider each side for each order
+    /// past the first, so that each slice out holds half a cell less of
+    /// it each side.
+    pub orders: u32,
 }
 
 impl Canvas {
@@ -845,7 +851,7 @@ mod tests {
     fn disc(r: usize) -> Canvas {
         let w = 2 * r;
         let inside = (0..w * w).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r as f64, (i / w) as f64 + 0.5 - r as f64); x * x + y * y < (r * r) as f64 }).collect();
-        Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4 }
+        Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 + 4, orders: 1 }
     }
 
     /// Lead round every piece: no two cells of glass side by side are of
@@ -932,7 +938,7 @@ mod tests {
         let (w, h) = (40usize, 110usize);
         let (r, spring) = (w as f64 / 2.0, (h - w / 2) as f64);
         let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
-        let canvas = Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 };
+        let canvas = Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4, orders: 1 };
         let place = Place::of(&canvas).unwrap();
         for border in [0, 2, 4] {
             let drawn = floral(&canvas, &place, &super::super::Glass { kind: Kind::Stained, border, ..super::super::Glass::DEFAULT });

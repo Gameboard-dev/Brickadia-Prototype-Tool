@@ -102,7 +102,7 @@ pub(super) fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     let keys: Vec<Option<u64>> = (0..w * h).map(|i| inside[i].then(|| stained::stripe(DVec2::new((i % w) as f64 + 0.5 - w as f64 / 2.0, (i / w) as f64 + 0.5 - edge as f64), direction, pitch, seed) as u64)).collect();
                     stained::Picture::of(w, h, &keys, |k| stained::stripe_colour(seed, k as i64, glass.colours))
                 }
-                None => stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening }, &glass, seed),
+                None => stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening, orders: 1 }, &glass, seed),
             };
             let lead = picture.lead(glass.lead);
             Some((picture, lead))
@@ -515,20 +515,40 @@ pub(super) fn windowed(spec: &Spec, axis: usize, flat: Flat, wall: &impl Fn(DVec
     let from = (depth - thick) / 2;
     let faces = faces(spec);
     let (x0, y0) = (flat.min[0] as f64, flat.min[1] as f64);
+    // (the lead's layer in each order of slices out from the glass: the `k`th slice out holds what lies more than
+    // `(k - 1) / 2` cells inside the stone and lead, so a bar of stone as wide as its orders (half a cell more
+    // each side for each) steps back half a cell each side at each slice out from the glass, laid as ramps where
+    // the step is half a cell, and a line of lead, a cell wide, is in the first alone; see `orders`)
+    let n = orders(flat.depth) as usize;
     let decide = |i: usize, cell: &Cell| {
-        let layer = ridge.filter(|r| r.face[i]).map(|r| (cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0, p.y - y0).unwrap_or(1.0)), r.glass[i]));
+        let layer = ridge.filter(|r| r.face[i]).map(|r| ((1..=n).map(|k| cell.fitted(&|p: DVec3| r.picture.dark(p.x - x0, p.y - y0).map_or(1.0, |d| d + 0.5 * (k - 1) as f64))).collect::<Vec<_>>(), r.glass[i]));
         (roles[i], cell.against(wall, faces), layer)
     };
     // (in a slice that stands proud of the glass, a cell that is not frame is empty)
     pushed(axis, flat, spec.most_cells, decide, |(role, choice, layer), w| {
         let glass_slice = (from..from + thick).contains(&(w as i32));
+        // (how many slices out from the glass this one is, 1 the nearest)
+        let out = if (w as i32) < from { from - w as i32 } else { w as i32 - from - thick + 1 };
         match layer {
             Some((_, part)) if glass_slice => choice.map(|c| (c, *part)),
-            Some((lead, _)) => lead.map(|c| (c, FRAME)),
+            Some((lead, _)) => lead[(out.max(1) as usize).min(n) - 1].map(|c| (c, FRAME)),
             None if glass_slice || *role == FRAME => choice.map(|c| (c, *role)),
             None => None,
         }
     })
+}
+
+/// How many orders a window of `depth` slices has its tracery in: one
+/// for each slice that stands proud of its glass on each side (the user,
+/// 2026-11-23: "increasing thickness, for a stained glass window should
+/// lead to a 'stepped' tracing", as the Protruded section of a tube is
+/// flat bands each standing proud of the next). The glass is the middle
+/// slice (two where the depth is even); a window 3 deep, the usual, has
+/// one order and builds as before.
+pub(crate) fn orders(depth: i32) -> u32 {
+    let depth = depth.max(1);
+    let thick = if depth % 2 == 1 { 1 } else { 2.min(depth) };
+    ((depth - thick) / 2).max(1) as u32
 }
 
 /// A stained picture's lead as a layer of its own (see [`windowed`]):
@@ -606,7 +626,7 @@ pub(super) fn stained_roles(glass: Glass, flat: Flat, (subject, size): (Subject,
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     let picture = if stained::PICTURES.contains(&subject) {
-        stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size }, &glass, glass.seed)
+        stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size, orders: orders(flat.depth) }, &glass, glass.seed)
     } else if let Some(direction) = stripes {
         // (from the middle of the box across, and from its bottom, inside the cell of room `spec::planar` leaves)
         let origin = DVec2::new((flat.min[0] + flat.max[0]) as f64 / 2.0, (flat.min[1] + 1) as f64);

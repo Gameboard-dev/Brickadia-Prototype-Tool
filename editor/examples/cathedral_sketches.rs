@@ -229,10 +229,11 @@ fn main() {
     if let Some(r) = args.get(2).and_then(|p| reference(p)) {
         tiles.push(r);
     }
-    let renders = args.get(3).map(String::as_str);
+    let renders = args.get(3).map(String::as_str).filter(|r| *r != "-");
     for seed in [1u64, 2, 3, 4, 5, 6] {
         let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
         save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);
+        beside(dir, renders, &format!("seed-{seed}-r40"), &drawn);
         println!("seed {seed}: design {:?}", brickloft_core::glass::cathedral::Design::of(seed));
         tiles.push(drawn);
     }
@@ -259,15 +260,39 @@ fn main() {
             }
         }
     }
-    // (a rose over lancets on a tall pointed arch, inside its frame: 30 cells either side of the middle, 6 to 150 up)
-    let keep = |x: f64, y: f64| (x - 0.5).abs() < 30.0 && (6.0..150.0).contains(&y);
-    let (drawn, built, a, b) = compare(&arched(5, 36.0), TILE, &keep);
-    println!("seed 5 arch: dark share sketch {a:.3}, bricks {b:.3}");
-    let (sw, out) = pair(&drawn, &built);
-    save(&format!("{dir}/pair-seed-5-arch.png"), sw, TILE, &out);
-    beside(dir, renders, "seed-5-arch", &drawn);
-    tiles.push(drawn);
-    tiles.push(built);
+    // (one seed small and large)
+    for r in [16usize, 90] {
+        let (drawn, _, _, _) = compare(&round(1, r as f64), TILE, &|_, _| true);
+        if r == 16 {
+            beside(dir, renders, "seed-1-r16", &drawn);
+        }
+        tiles.push(drawn);
+    }
+    // (the arch's tracery beside the reference of recursive tracery, if given: two sizes, each inside its frame,
+    // 6 cells up to its top; the larger named as before)
+    if let Some(r) = args.get(4).and_then(|p| reference(p)) {
+        tiles.push(r);
+    }
+    for (half, name) in [(24.0, "seed-5-arch-small"), (36.0, "seed-5-arch"), (60.0, "seed-5-arch-large")] {
+        let keep = |x: f64, y: f64| (x - 0.5).abs() < half - 6.0 && (6.0..4.4 * half).contains(&y);
+        let (drawn, built, a, b) = compare(&arched(5, half), TILE, &keep);
+        println!("{name}: dark share sketch {a:.3}, bricks {b:.3}");
+        let (sw, out) = pair(&drawn, &built);
+        save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+        beside(dir, renders, name, &drawn);
+        tiles.push(drawn);
+        if half == 36.0 {
+            tiles.push(built);
+        }
+    }
+    // (thick windows, 7 deep: the tracery in three orders, its stone a cell wider each side for each past the first)
+    for (spec, name) in [(Spec { depth: 7, ..round(1, 40.0) }, "seed-1-r40-thick"), (Spec { depth: 7, ..arched(5, 36.0) }, "seed-5-arch-thick")] {
+        let (drawn, built, _, _) = compare(&spec, TILE, &|_, _| true);
+        let (sw, out) = pair(&drawn, &built);
+        save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+        beside(dir, renders, name, &drawn);
+        tiles.push(drawn);
+    }
     // (three tiles to a row, a gutter of 8 between)
     let (cols, gutter) = (3, 8);
     let rows = tiles.len().div_ceil(cols);
