@@ -35,7 +35,8 @@ pub fn picture_colours(spec: &Spec) -> Option<Vec<crate::paint::Rgba>> {
     let source = spec.picture.drawable()?;
     let lead = crate::paint::palette("stained glass").first().copied().unwrap_or(crate::paint::opaque([52, 52, 56]));
     let mut colours = vec![lead];
-    colours.extend(source.palette(glass.simplify).into_iter().map(|c| [c[0], c[1], c[2], crate::paint::STAINED_ALPHA]));
+    // (the window's size as the core draws it, so that the colours are the very palette its pieces are numbered in)
+    colours.extend(source.palette(glass.simplify, brickloft_core::glass::picture_across(spec)).into_iter().map(|c| [c[0], c[1], c[2], crate::paint::STAINED_ALPHA]));
     colours.truncate(crate::paint::MOST_COLOURS);
     Some(colours)
 }

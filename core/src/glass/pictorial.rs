@@ -22,6 +22,7 @@
 //!    computer's loopback (the editor's `generator` module).
 
 use super::convert::{self, Image, Map, Options, Tables};
+use super::crop::{self, Shape};
 use super::stained::{Canvas, Picture};
 use crate::par::Threads;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -99,12 +100,13 @@ pub struct Source {
     pub span: [i32; 2],
     pub made_from: Option<(String, u32)>,
     tables: OnceLock<Tables>,
+    shape: OnceLock<Shape>,
     palettes: Mutex<Vec<(usize, Vec<[u8; 3]>)>>,
 }
 
 impl Source {
     pub fn new(png: Vec<u8>, image: Image, design: [i32; 2], span: [i32; 2], made_from: Option<(String, u32)>) -> Source {
-        Source { png, image, design, span, made_from, tables: OnceLock::new(), palettes: Mutex::new(Vec::new()) }
+        Source { png, image, design, span, made_from, tables: OnceLock::new(), shape: OnceLock::new(), palettes: Mutex::new(Vec::new()) }
     }
 
     /// The same picture with its pixels (read from its PNG by the editor).
@@ -121,10 +123,17 @@ impl Source {
         self.tables.get_or_init(|| Tables::of(&self.image))
     }
 
-    /// The picture's glass colours at `simplify` (see [`colours`]), worked
-    /// out once and kept.
-    pub fn palette(&self, simplify: i32) -> Vec<[u8; 3]> {
-        let count = colours(simplify);
+    /// The picture's glass (see [`crop::shape`]): all of it for a picture
+    /// of flat glass, the window's own outline for a photograph cropped to
+    /// it (a round rose, a round-headed arch).
+    fn shape(&self) -> &Shape {
+        self.shape.get_or_init(|| crop::shape(&self.image))
+    }
+
+    /// The picture's glass colours at `simplify` for a window `across`
+    /// cells at its narrowest (see [`colours`]), worked out once and kept.
+    pub fn palette(&self, simplify: i32, across: i32) -> Vec<[u8; 3]> {
+        let count = colours(simplify, across);
         let mut kept = self.palettes.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, p)) = kept.iter().find(|(n, _)| *n == count) {
             return p.clone();
@@ -141,6 +150,18 @@ impl Source {
         let aspect = w as f64 / h.max(1) as f64;
         let (dw, dh) = (design[0].max(1) as f64, design[1].max(1) as f64);
         if dw / dh > aspect { [dw.round() as i32, (dw / aspect).round() as i32] } else { [(dh * aspect).round() as i32, dh.round() as i32] }
+    }
+
+    /// The span a picture of `w` by `h` pixels has for a window of
+    /// `design` cells, fitting in it: as large as it can be inside the
+    /// window's box, in the picture's proportions, so that none of it is
+    /// cut off (a picture from a file; the coordinator, 2026-11-23: "fit
+    /// the picture to the window keeping its proportions ... never squeeze
+    /// or chop the subject"). The rest of the window is its margin.
+    pub fn fitting(w: usize, h: usize, design: [i32; 2]) -> [i32; 2] {
+        let aspect = w as f64 / h.max(1) as f64;
+        let (dw, dh) = (design[0].max(1) as f64, design[1].max(1) as f64);
+        if dw / dh > aspect { [((dh * aspect).round() as i32).max(1), dh.round() as i32] } else { [dw.round() as i32, ((dw / aspect).round() as i32).max(1)] }
     }
 }
 
@@ -173,10 +194,19 @@ impl Pictorial {
     }
 }
 
-/// How many glass colours a picture is drawn in at `simplify` (0 to 10):
-/// 24, fewer by two a step, 4 at the most simple.
-pub fn colours(simplify: i32) -> usize {
-    (24 - 2 * simplify.clamp(0, 10)).max(4) as usize
+/// How many glass colours a picture is drawn in at `simplify` (0 to 10)
+/// on a window `across` cells at its narrowest: at 100 across, 24, fewer
+/// by two a step, 4 at the most simple; more on a larger window and fewer
+/// on a smaller, as the square root of its size (from half as many to 1.6
+/// times), at most 31 (the editor's 32 colours less the lead). A larger
+/// window has room for the finer gradients of a picture, its pieces more
+/// cells, and a small one only for its main colours (the user, 2026-11-23:
+/// "more detail ... as it becomes larger in size"); Simplify is the bias on
+/// top of what the size allows.
+pub fn colours(simplify: i32, across: i32) -> usize {
+    let base = (24 - 2 * simplify.clamp(0, 10)) as f64;
+    let size = (across.max(1) as f64 / 100.0).sqrt().clamp(0.5, 1.6);
+    ((base * size).round() as usize).clamp(4, 31)
 }
 
 /// How a picture is converted at `simplify` and a lead `lead` cells wide:
@@ -233,24 +263,88 @@ pub fn view(source: &Source, face: [i32; 2]) -> View {
 /// Where the canvas's cells fall on `source`'s image: the canvas's box of
 /// inside cells is `face`, centred on the picture's middle, at the view's
 /// scale.
+///
+/// A picture from a file fits inside the window's own outline and not
+/// only its box ([`fit`]): a rectangle in a pointed arch is made smaller
+/// until its top corners are inside the arch, a round rose fills a round
+/// window, and the window's cells past the picture are its margin.
+///
+/// Public for the sheet that draws the picture's lines over the bricks
+/// (`editor/examples/pictorial_sheet.rs`), so that it uses the very place
+/// the window was drawn from.
+pub fn place(source: &Source, canvas: &Canvas) -> Option<Map> {
+    map(source, canvas).map(|(m, _)| m)
+}
+
+/// Where the canvas's cells fall on `source`'s image, and its view (see
+/// [`place`]).
 fn map(source: &Source, canvas: &Canvas) -> Option<(Map, View)> {
     let (lo, hi) = canvas.bounds()?;
     let face = [(hi[0] - lo[0]) as i32, (hi[1] - lo[1]) as i32];
     let v = view(source, face);
     let (iw, ih) = (source.image.w as f64, source.image.h as f64);
-    let scale = [iw / (source.span[0] as f64 * v.scale), ih / (source.span[1] as f64 * v.scale)];
     let centre = [(lo[0] + hi[0]) as f64 / 2.0, (lo[1] + hi[1]) as f64 / 2.0];
+    let size = [source.span[0] as f64 * v.scale, source.span[1] as f64 * v.scale];
+    let k = if source.made_from.is_none() { fit(source.shape(), canvas, centre, size) } else { 1.0 };
+    let scale = [iw / (size[0] * k), ih / (size[1] * k)];
     Some((Map { origin: [iw / 2.0 - centre[0] * scale[0], ih / 2.0 + centre[1] * scale[1]], scale }, v))
+}
+
+/// How much smaller than `size` (cells) a picture whose glass is `shape`,
+/// centred at `centre`, is drawn so that its glass lies inside `canvas`:
+/// 1 where it does already, down to a half. The glass's outline is tried
+/// at its blocks' corners, and a flat picture's (all glass) at a rounded
+/// square (|x|^4 + |y|^4 = 1) inside its rectangle, so that a square
+/// picture in a round window gives up only the tips of its corners and
+/// not a third of the window to the margin. A sample within half a cell
+/// of a cell inside counts as inside: the outline's cells are whole.
+fn fit(shape: &Shape, canvas: &Canvas, centre: [f64; 2], size: [f64; 2]) -> f64 {
+    let points: Vec<[f64; 2]> = if shape.whole() {
+        (0..128).map(|k| { let a = k as f64 * std::f64::consts::TAU / 128.0; let (c, s) = (a.cos(), a.sin()); [c.signum() * c.abs().sqrt(), s.signum() * s.abs().sqrt()] }).collect()
+    } else {
+        let edge = |i: i64, j: i64| i < 0 || j < 0 || i >= shape.bw as i64 || j >= shape.bh as i64 || !shape.inside[i as usize + shape.bw * j as usize];
+        let mut points = Vec::new();
+        for k in (0..shape.bw * shape.bh).filter(|&k| shape.inside[k]) {
+            let (i, j) = ((k % shape.bw) as i64, (k / shape.bw) as i64);
+            if edge(i - 1, j) || edge(i + 1, j) || edge(i, j - 1) || edge(i, j + 1) {
+                for (di, dj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    // (from -1 to 1 across the picture, up positive)
+                    points.push([2.0 * (i + di) as f64 / shape.bw as f64 - 1.0, 1.0 - 2.0 * (j + dj) as f64 / shape.bh as f64]);
+                }
+            }
+        }
+        points
+    };
+    let inside = |x: f64, y: f64| {
+        let near = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && (x as usize) < canvas.w && (y as usize) < canvas.h && canvas.inside[x as usize + canvas.w * y as usize];
+        near(x, y) || [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.5), (0.0, 0.5)].iter().any(|(dx, dy)| near(x + dx, y + dy))
+    };
+    let fits = |k: f64| points.iter().all(|p| inside(centre[0] + p[0] * size[0] * k / 2.0, centre[1] + p[1] * size[1] * k / 2.0));
+    if fits(1.0) {
+        return 1.0;
+    }
+    // (the largest that fits, by halving the step: the outline is no worse than a fortieth off)
+    let (mut lo, mut hi) = (0.5, 1.0);
+    for _ in 0..6 {
+        let mid = (lo + hi) / 2.0;
+        if fits(mid) { lo = mid } else { hi = mid }
+    }
+    lo
 }
 
 /// The stained picture of `source` on `canvas`, as `glass` says (its lead,
 /// and how simple: see [`options`] and [`colours`]). The colours are 1 and
 /// on, the picture's palette ([`Source::palette`]) in order, which the
 /// editor gives the form.
-pub fn paint(source: &Source, canvas: &Canvas, glass: &super::Glass) -> Picture {
+pub fn paint(source: &Source, across: i32, canvas: &Canvas, glass: &super::Glass) -> Picture {
     let Some((map, _)) = map(source, canvas) else { return Picture::of(canvas.w, canvas.h, &vec![None; canvas.w * canvas.h], |_| 0) };
-    let palette = source.palette(glass.simplify);
-    convert::convert(source.tables(), map, canvas, &palette, options(glass.simplify, glass.lead), Threads::available())
+    let palette = source.palette(glass.simplify, across);
+    // (the window's cells past the picture's glass are its margin: past the image, and for a photograph cropped to a
+    // window, past the window's outline in it)
+    let (iw, ih) = (source.image.w as f64, source.image.h as f64);
+    let shape = source.shape();
+    let holds = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && x < iw && y < ih && shape.holds(x, y);
+    convert::convert(source.tables(), map, canvas, &palette, options(glass.simplify, glass.lead), Some(&holds), Threads::available())
 }
 
 /// The base64 of `bytes` (RFC 4648, with padding), for the save's line.

@@ -17,16 +17,20 @@
 //! 2. **Lead as dark ridges.** A half cell a third or more dark is lead;
 //!    a dark patch thicker than [`THICK`] half cells is not a line but a
 //!    dark field (the night between two windows, a painted shadow) and is
-//!    stone. Where two patches of glass of different colours meet with no
-//!    dark line between them, the boundary is lead too, as a glazier
-//!    would lead it.
-//! 3. **Thinned to centrelines** (Zhang and Suen's thinning), short spurs
-//!    pruned.
-//! 4. **Same slope.** Each centreline is traced from junction to junction,
-//!    simplified (Douglas and Peucker), and each straight run turned to the
-//!    nearest slope a brick has ([`SLOPES`]: level, upright, 1:1, 1:2,
-//!    1:3, 1:4), so that it is laid as one stretched ramp and not a
-//!    staircase. Runs of one slope side by side are one run.
+//!    dark glass, its own colour: no lead is laid where the picture has no
+//!    line. Where two patches of glass of sharply different colours meet
+//!    with no dark line between them ([`HARD`]), the boundary is lead too,
+//!    as a glazier would lead it; where they shade into each other, not.
+//! 3. **Only lines are lead.** The dark is thinned to centrelines (Zhang
+//!    and Suen's thinning); spurs, scraps shorter than the least piece's
+//!    side and a half, and the lead round pockets smaller than the least
+//!    piece are taken away, and gaps at free ends closed (the coordinator's
+//!    verdict on round 1: the lead was black specks and broken fragments).
+//! 4. **Smooth curves.** Each centreline is traced from junction to
+//!    junction, simplified (Douglas and Peucker) and its corners cut
+//!    (Chaikin's), so that it is a smooth curve; the window lays the lead
+//!    by sampling it (`forms::windowed`), as ramps and wedges along the
+//!    curve, stretched along a run, and not a staircase of pixels.
 //! 5. **Shapes.** The glass between the leads is pieces: each patch of one
 //!    palette colour, specks under the Simplify setting's least joined to
 //!    the neighbour nearest in colour, then each piece's mean colour
@@ -132,10 +136,6 @@ const DARK_SHARE: f32 = 0.33;
 /// any lead.
 const THICK: u32 = 3;
 
-/// The slopes a straight run of lead is turned to (as across and up):
-/// level, upright, 1:1, and 1:2, 1:3 and 1:4 each way, the slopes of the
-/// game's ramps stretched along their run.
-pub const SLOPES: [(f64, f64); 16] = [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0), (2.0, 1.0), (2.0, -1.0), (1.0, 2.0), (1.0, -2.0), (3.0, 1.0), (3.0, -1.0), (1.0, 3.0), (1.0, -3.0), (4.0, 1.0), (4.0, -1.0), (1.0, 4.0), (1.0, -4.0)];
 
 /// Summed tables of an image: of each colour over the glass (pixels not
 /// lead), and of the lead's pixels, so that any box of pixels is read in
@@ -147,6 +147,9 @@ pub struct Tables {
     colour: [Vec<u32>; 3],
     /// pixels that are lead
     dark: Vec<u32>,
+    /// red, green and blue summed over the pixels that are lead, so that a
+    /// dark field (a black night, a deep shadow) has its own colour
+    lead: [Vec<u32>; 3],
 }
 
 /// One half cell of a window read from its image: how much of it is lead,
@@ -155,6 +158,8 @@ pub struct Tables {
 struct Sample {
     dark: f32,
     lab: Option<[f32; 3]>,
+    /// the mean colour of every pixel, lead too
+    all: [f32; 3],
 }
 
 impl Tables {
@@ -174,26 +179,26 @@ impl Tables {
         let stride = w + 1;
         let mut colour = [vec![0u32; stride * (h + 1)], vec![0u32; stride * (h + 1)], vec![0u32; stride * (h + 1)]];
         let mut dark = vec![0u32; stride * (h + 1)];
+        let mut lead_colour = [vec![0u32; stride * (h + 1)], vec![0u32; stride * (h + 1)], vec![0u32; stride * (h + 1)]];
         for y in 0..h {
-            let mut row = [0u32; 4];
+            let mut row = [0u32; 7];
             for x in 0..w {
                 let p = image.at(x, y);
                 let is_dark = mask[x + w * y];
-                if is_dark {
-                    row[3] += 1;
-                } else {
-                    for c in 0..3 {
-                        row[c] += p[c] as u32;
-                    }
+                let at = if is_dark { 4 } else { 0 }; // (the glass's colour in 0 to 2, the lead's in 4 to 6)
+                row[3] += is_dark as u32;
+                for c in 0..3 {
+                    row[at + c] += p[c] as u32;
                 }
                 let i = (x + 1) + stride * (y + 1);
                 for c in 0..3 {
                     colour[c][i] = colour[c][i - stride] + row[c];
+                    lead_colour[c][i] = lead_colour[c][i - stride] + row[4 + c];
                 }
                 dark[i] = dark[i - stride] + row[3];
             }
         }
-        Tables { w, h, colour, dark }
+        Tables { w, h, colour, dark, lead: lead_colour }
     }
 
     /// The sum of `t` over pixels `x0..x1`, `y0..y1`.
@@ -220,7 +225,8 @@ impl Tables {
             let mean = |c: usize| self.sum(&self.colour[c], x0, y0, x1, y1) as f32 / glass as f32;
             oklab([mean(0), mean(1), mean(2)])
         });
-        Sample { dark: dark as f32 / all as f32, lab }
+        let whole = |c: usize| (self.sum(&self.colour[c], x0, y0, x1, y1) + self.sum(&self.lead[c], x0, y0, x1, y1)) as f32 / all as f32;
+        Sample { dark: dark as f32 / all as f32, lab, all: oklab([whole(0), whole(1), whole(2)]) }
     }
 }
 
@@ -363,14 +369,15 @@ pub struct Options {
 /// region holds two large patches of clearly different colour (a line of
 /// lead the image shows too faintly to find) is it cut between them, with
 /// lead, as a glazier would.
-pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], options: Options, threads: Threads) -> Picture {
+pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], options: Options, picture: Option<&(dyn Fn(f64, f64) -> bool + Sync)>, threads: Threads) -> Picture {
     let (w, h) = (canvas.w, canvas.h);
     let (gw, gh) = (2 * w, 2 * h);
     let n = gw * gh;
     let lab_palette: Vec<[f32; 3]> = palette.iter().map(|c| oklab([c[0] as f32, c[1] as f32, c[2] as f32])).collect();
     let inside_sample = |i: usize, j: usize| canvas.inside[i / 2 + w * (j / 2)];
+    let pixel = |i: usize, j: usize| [map.origin[0] + (i as f64 + 0.5) / 2.0 * map.scale[0], map.origin[1] - (j as f64 + 0.5) / 2.0 * map.scale[1]];
     // 1. the half cells read from the image
-    let samples: Vec<Option<Sample>> = threads
+    let mut samples: Vec<Option<Sample>> = threads
         .map(gh, 64, |j| {
             (0..gw)
                 .map(|i| {
@@ -385,10 +392,21 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
         .into_iter()
         .flatten()
         .collect();
-    // 2. lead, and dark fields (stone) where the dark is thick
+    // (the margin: the window's half cells past the picture, plain glass the colour of the picture's edge, led off
+    // from it, until the generator extends the picture; see `pictorial`)
+    let margin: Vec<bool> = (0..n).map(|k| samples[k].is_some() && picture.is_some_and(|holds| { let p = pixel(k % gw, k / gw); !holds(p[0], p[1]) })).collect();
+    let edge: Vec<bool> = (0..n).map(|k| { let (i, j) = (k % gw, k / gw); [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)].iter().any(|&(x, y)| x < gw && y < gh && samples[x + gw * y].is_some() && margin[x + gw * y] != margin[k]) }).collect();
+    if margin.iter().any(|m| *m) {
+        let ring: Vec<[f32; 3]> = (0..n).filter(|&k| !margin[k] && edge[k]).filter_map(|k| samples[k].and_then(|s| s.lab)).collect();
+        let mean = if ring.is_empty() { [0.7, 0.0, 0.0] } else { let f = ring.len() as f32; [0, 1, 2].map(|c| ring.iter().map(|l| l[c]).sum::<f32>() / f) };
+        for k in (0..n).filter(|&k| margin[k]) {
+            samples[k] = Some(Sample { dark: 0.0, lab: Some(mean), all: mean });
+        }
+    }
+    // 2. lead, and dark fields where the dark is thick: dark glass, not lead (no lead where the picture has no line)
     let dark: Vec<bool> = samples.iter().map(|s| s.is_some_and(|s| s.dark >= DARK_SHARE || s.lab.is_none())).collect();
     let depth = chamfer(gw, gh, &dark);
-    let mut stone = vec![false; n];
+    let mut field = vec![false; n];
     for k in (0..n).filter(|&k| depth[k] >= THICK) {
         // (the whole of a thick patch's core, and the half cells round it within its depth)
         let (i, j) = ((k % gw) as i64, (k / gw) as i64);
@@ -397,38 +415,54 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
             for di in -r..=r {
                 let (x, y) = (i + di, j + dj);
                 if x >= 0 && y >= 0 && x < gw as i64 && y < gh as i64 && dark[(x + gw as i64 * y) as usize] {
-                    stone[(x + gw as i64 * y) as usize] = true;
+                    field[(x + gw as i64 * y) as usize] = true;
                 }
             }
         }
     }
-    // 3. the image's lead: thinned to its middle, spurs pruned, gaps closed, traced and turned to the bricks' slopes
-    let mut line: Vec<bool> = (0..n).map(|k| dark[k] && !stone[k]).collect();
+    // 3. the image's lead, kept only where it is a line: thinned to its middle; spurs, scraps and the lead round
+    // pockets too small to be a piece taken away; gaps closed; then traced and smoothed to curves
+    let least = (4.0 * options.least).round().max(1.0) as usize;
+    let present: Vec<bool> = samples.iter().map(|s| s.is_some()).collect();
+    let mut line: Vec<bool> = (0..n).map(|k| (dark[k] && !field[k]) || (margin[k] && edge[k])).collect();
+    // (a pocket of glass too small to be a piece is filled before thinning, so that its lead thins to one line
+    // through it and the piece is one with its neighbours, and a fleck of light in a line of lead is no hole in it)
+    fill_pockets(gw, gh, &mut line, &present, least);
     thin(gw, gh, &mut line);
-    prune(gw, gh, &mut line, 3);
-    drop_scraps(gw, gh, &mut line, 6);
-    close_gaps(gw, gh, &mut line, 5);
-    let mut segments: Vec<([f64; 2], [f64; 2])> = trace(gw, gh, &line).into_iter().flat_map(|chain| snap(&simplify(&chain, options.tolerance))).collect();
-    // 4. the regions between the lead: the half cells the straightened lead does not pass through, side to side
-    let mut wall = stone.clone();
+    for _ in 0..2 {
+        prune(gw, gh, &mut line, least / 4 + 2);
+        drop_scraps(gw, gh, &mut line, least / 2);
+        close_gaps(gw, gh, &mut line, least / 4 + 2);
+        if !fill_pockets(gw, gh, &mut line, &present, least / 2) {
+            break;
+        }
+        thin(gw, gh, &mut line);
+    }
+    prune(gw, gh, &mut line, least / 4 + 2);
+    drop_scraps(gw, gh, &mut line, least / 2);
+    let mut segments: Vec<([f64; 2], [f64; 2])> = trace(gw, gh, &line).into_iter().flat_map(|chain| pairs(&smooth(&chain, options.tolerance))).collect();
+    // 4. the regions between the lead: the half cells the lead does not pass through, side to side
+    let mut wall = vec![false; n];
     for (a, b) in &segments {
         cover(gw, gh, *a, *b, &mut wall);
     }
     let open: Vec<Option<u32>> = (0..n).map(|k| (samples[k].is_some() && !wall[k]).then_some(0)).collect();
     let region = patches(gw, gh, &open);
     // 5. each region's colour patches, small ones joined to the patch beside them nearest in colour (in the same
-    // region: two regions never touch side to side); a patch kept apart only where it is large
-    let quantised: Vec<Option<u32>> = (0..n).map(|k| region[k].and(samples[k]).and_then(|s| s.lab).map(|lab| nearest(&lab_palette, lab) as u32)).collect();
-    let keyed: Vec<Option<u32>> = (0..n).map(|k| Some(region[k]? * lab_palette.len() as u32 + quantised[k].unwrap_or(0))).collect();
+    // region: two regions never touch side to side); a patch kept apart only where it is large. A half cell of lead
+    // the lead does not cover, or of a dark field, is its colour, lead and all.
+    let colour_of = |k: usize| samples[k].map(|s| if field[k] { s.all } else { s.lab.unwrap_or(s.all) });
+    let quantised: Vec<Option<u32>> = (0..n).map(|k| region[k].and(colour_of(k)).map(|lab| nearest(&lab_palette, lab) as u32)).collect();
+    let keyed: Vec<Option<u32>> = (0..n).map(|k| Some(region[k]? * lab_palette.len() as u32 + quantised[k]?)).collect();
     let mut piece = patches(gw, gh, &keyed);
-    let mut means = region_means(&piece, &samples, &dark, gw);
-    let least = (4.0 * options.least).round().max(1.0) as u32;
-    join_specks(gw, gh, &mut piece, &mut means, least * SPLIT);
+    let mut means = region_means(&piece, &samples, &dark, &field);
+    join_specks(gw, gh, &mut piece, &mut means, least as u32 * SPLIT);
+    join_soft(gw, gh, &mut piece, &mut means, &region);
     // (each piece the palette colour most of its glass is: the mean of a piece of mottled glass, blue, green and violet
     // painted together, is a grey that none of it is, where the colour most of it is reads as the piece)
     let mut votes = vec![0u32; means.len() * lab_palette.len()];
     for k in 0..n {
-        if let (Some(p), Some(q)) = (piece[k], quantised[k].filter(|_| !dark[k])) {
+        if let (Some(p), Some(q)) = (piece[k], quantised[k].filter(|_| !dark[k] || field[k])) {
             votes[p as usize * lab_palette.len() + q as usize] += 1;
         }
     }
@@ -441,7 +475,9 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
             }
         })
         .collect();
-    // 6. lead between two pieces of one region that differ in colour
+    // 6. lead between two pieces of one region whose colours differ sharply, as a glazier would lead them; where they
+    // shade into each other (a soft change, which the picture shows with no line) the pieces meet with no lead
+    let mean_of = |p: u32| { let m = means[p as usize]; [(m.0 / m.3.max(1.0)) as f32, (m.1 / m.3.max(1.0)) as f32, (m.2 / m.3.max(1.0)) as f32] };
     let mut split = vec![false; n];
     for j in 0..gh {
         for i in 0..gw {
@@ -449,7 +485,7 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
             for (x, y) in [(i + 1, j), (i, j + 1)] {
                 if x < gw && y < gh {
                     if let Some(b) = piece[x + gw * y] {
-                        if b != a && piece_colour[a as usize] != piece_colour[b as usize] {
+                        if b != a && piece_colour[a as usize] != piece_colour[b as usize] && distance(mean_of(a), mean_of(b)) >= HARD * HARD {
                             split[x + gw * y] = true;
                         }
                     }
@@ -458,7 +494,8 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
         }
     }
     thin(gw, gh, &mut split);
-    segments.extend(trace(gw, gh, &split).into_iter().flat_map(|chain| snap(&simplify(&chain, options.tolerance))));
+    drop_scraps(gw, gh, &mut split, least / 2);
+    segments.extend(trace(gw, gh, &split).into_iter().flat_map(|chain| pairs(&smooth(&chain, options.tolerance))));
     // 7. each cell's piece: the piece most of its four half cells are in; a cell all lead takes the nearest
     let mut key: Vec<Option<u64>> = vec![None; w * h];
     for y in 0..h {
@@ -468,30 +505,135 @@ pub fn convert(tables: &Tables, map: Map, canvas: &Canvas, palette: &[[u8; 3]], 
                 continue;
             }
             let mut votes: Vec<(u32, u32)> = Vec::with_capacity(4);
-            let mut stones = 0;
             for (i, j) in [(2 * x, 2 * y), (2 * x + 1, 2 * y), (2 * x, 2 * y + 1), (2 * x + 1, 2 * y + 1)] {
-                let k = i + gw * j;
-                stones += stone[k] as u32;
-                if let Some(r) = piece[k] {
+                if let Some(r) = piece[i + gw * j] {
                     match votes.iter_mut().find(|v| v.0 == r) {
                         Some(v) => v.1 += 1,
                         None => votes.push((r, 1)),
                     }
                 }
             }
-            if stones >= 2 {
-                key[c] = Some(u64::MAX - 1);
-            } else if let Some(best) = votes.iter().max_by_key(|v| (v.1, std::cmp::Reverse(v.0))) {
+            if let Some(best) = votes.iter().max_by_key(|v| (v.1, std::cmp::Reverse(v.0))) {
                 key[c] = Some(best.0 as u64);
             }
         }
     }
     // (a cell all lead takes the piece of the nearest cell of glass, laid under the lead as a glazier lays it)
     spread(w, h, &mut key, &canvas.inside);
-    let mut picture = Picture::of(w, h, &key, |k| if k == u64::MAX - 1 { 0 } else { piece_colour.get(k as usize).copied().unwrap_or(0) });
+    let mut picture = Picture::of(w, h, &key, |k| piece_colour.get(k as usize).copied().unwrap_or(0));
     // 8. the lead's layer: how far each half-cell lattice point is outside the lead (negative inside)
-    picture.ridge = Some(ridge(w, h, &segments, &stone, options.lead, threads));
+    picture.ridge = Some(ridge(w, h, &segments, options.lead, threads));
     picture
+}
+
+/// How far apart (in Oklab) the colours of two pieces side by side must be
+/// for lead to be laid between them where the picture shows none: a clear
+/// change of hue or of light (red to green is 0.3, a white to a pale grey
+/// 0.12), and not the steps of a shading painted across the glass (0.05
+/// to 0.08 between neighbouring colours of the palette).
+const HARD: f32 = 0.11;
+
+/// Join each two pieces side by side in one region (no lead between them)
+/// whose mean colours are nearer than [`HARD`]: a shading painted across a
+/// piece, which the picture shows with no line, is one piece of glass and
+/// not a patchwork of the palette's steps.
+fn join_soft(gw: usize, gh: usize, piece: &mut [Option<u32>], means: &mut [(f64, f64, f64, f64)], region: &[Option<u32>]) {
+    let mut parent: Vec<u32> = (0..means.len() as u32).collect();
+    fn root(parent: &mut [u32], mut r: u32) -> u32 {
+        while parent[r as usize] != r {
+            parent[r as usize] = parent[parent[r as usize] as usize];
+            r = parent[r as usize];
+        }
+        r
+    }
+    let colour = |m: (f64, f64, f64, f64)| [(m.0 / m.3.max(1.0)) as f32, (m.1 / m.3.max(1.0)) as f32, (m.2 / m.3.max(1.0)) as f32];
+    for j in 0..gh {
+        for i in 0..gw {
+            let k = i + gw * j;
+            let Some(a) = piece[k] else { continue };
+            for m in [(i + 1 < gw).then(|| k + 1), (j + 1 < gh).then(|| k + gw)].into_iter().flatten() {
+                let Some(b) = piece[m] else { continue };
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                if ra != rb && region[k] == region[m] && distance(colour(means[ra as usize]), colour(means[rb as usize])) < HARD * HARD {
+                    let (keep, gone) = if means[ra as usize].3 >= means[rb as usize].3 { (ra, rb) } else { (rb, ra) };
+                    parent[gone as usize] = keep;
+                    let g = means[gone as usize];
+                    let kept = &mut means[keep as usize];
+                    *kept = (kept.0 + g.0, kept.1 + g.1, kept.2 + g.2, kept.3 + g.3);
+                }
+            }
+        }
+    }
+    for p in piece.iter_mut() {
+        if let Some(r) = *p {
+            *p = Some(root(&mut parent, r));
+        }
+    }
+}
+
+/// Fill each pocket of glass (half cells of `present` not in `set`,
+/// joined side to side) of fewer than `least` half cells: a piece smaller
+/// than the least piece is no piece of glass. Filled, the lead round it
+/// thins to one line through it. Says whether any was filled.
+fn fill_pockets(gw: usize, gh: usize, set: &mut [bool], present: &[bool], least: usize) -> bool {
+    let open: Vec<Option<u32>> = (0..gw * gh).map(|k| (present[k] && !set[k]).then_some(0)).collect();
+    let region = patches(gw, gh, &open);
+    let count = region.iter().flatten().map(|r| *r as usize + 1).max().unwrap_or(0);
+    let mut size = vec![0usize; count];
+    for r in region.iter().flatten() {
+        size[*r as usize] += 1;
+    }
+    let mut changed = false;
+    for k in 0..gw * gh {
+        if region[k].is_some_and(|r| size[r as usize] < least) {
+            set[k] = true;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// A traced chain as a smooth curve: simplified (Douglas and Peucker) to
+/// the runs within `tolerance` of it, then its corners cut three times
+/// (Chaikin's, which tends to the quadratic B-spline through the runs'
+/// middles), its two ends kept where they are so that it still meets the
+/// lines it met. A curve of lead is then laid by sampling it as ramps and
+/// wedges along its curve, and not a staircase of the pixels it was
+/// traced from (the user, 2026-11-23: "too edgy, too sharp, the smooth
+/// lines become slightly more jagged").
+fn smooth(chain: &[[f64; 2]], tolerance: f64) -> Vec<[f64; 2]> {
+    let mut points = simplify(chain, tolerance);
+    for _ in 0..3 {
+        if points.len() < 3 {
+            break;
+        }
+        let mut cut = Vec::with_capacity(2 * points.len());
+        cut.push(points[0]);
+        for (k, pair) in points.windows(2).enumerate() {
+            let (a, b) = (pair[0], pair[1]);
+            let q = [0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]];
+            let r = [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]];
+            if k > 0 {
+                cut.push(q);
+            }
+            if k + 2 < points.len() {
+                cut.push(r);
+            }
+        }
+        cut.push(points[points.len() - 1]);
+        points = cut;
+    }
+    points
+}
+
+/// A chain of points as the segments between them (a lone point as a
+/// segment of no length: a dot of lead).
+fn pairs(points: &[[f64; 2]]) -> Vec<([f64; 2], [f64; 2])> {
+    match points.len() {
+        0 => Vec::new(),
+        1 => vec![(points[0], points[0])],
+        _ => points.windows(2).map(|p| (p[0], p[1])).collect(),
+    }
 }
 
 /// How many times the least piece a patch of one colour must be to be
@@ -673,13 +815,13 @@ fn patches(gw: usize, gh: usize, colour: &[Option<u32>]) -> Vec<Option<u32>> {
 }
 
 /// Each region's summed Oklab colour and its count of half cells.
-fn region_means(region: &[Option<u32>], samples: &[Option<Sample>], dark: &[bool], gw: usize) -> Vec<(f64, f64, f64, f64)> {
+fn region_means(region: &[Option<u32>], samples: &[Option<Sample>], dark: &[bool], field: &[bool]) -> Vec<(f64, f64, f64, f64)> {
     let count = region.iter().flatten().map(|r| *r as usize + 1).max().unwrap_or(0);
     let mut means = vec![(0.0, 0.0, 0.0, 0.0); count];
-    let _ = gw;
     for (k, r) in region.iter().enumerate() {
-        let (Some(r), Some(Some(lab))) = (r, samples[k].map(|s| s.lab)) else { continue };
-        if dark[k] {
+        // (a dark field's colour is its pixels', lead and all; lead elsewhere is left out of its piece's colour)
+        let (Some(r), Some(Some(lab))) = (r, samples[k].map(|s| if field[k] { Some(s.all) } else { s.lab })) else { continue };
+        if dark[k] && !field[k] {
             continue;
         }
         let m = &mut means[*r as usize];
@@ -933,83 +1075,6 @@ fn to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     ((p[0] - a[0] - t * dx).powi(2) + (p[1] - a[1] - t * dy).powi(2)).sqrt()
 }
 
-/// Which of [`SLOPES`] a run from `a` to `b` is nearest, as a direction of
-/// length one.
-fn slope_of(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let len = (dx * dx + dy * dy).sqrt().max(1e-9);
-    let (ux, uy) = (dx / len, dy / len);
-    let best = SLOPES.iter().map(|(sx, sy)| { let l = (sx * sx + sy * sy).sqrt(); [sx / l, sy / l] }).max_by(|p, q| (p[0] * ux + p[1] * uy).abs().total_cmp(&(q[0] * ux + q[1] * uy).abs())).unwrap_or([1.0, 0.0]);
-    best
-}
-
-/// A simplified chain's runs turned to the bricks' slopes, as segments:
-/// runs side by side of one slope made one; each run a line of its slope
-/// through its middle; a corner where two runs' lines meet (or, where they
-/// would meet far off, the chain's own corner, joined to each); the chain's
-/// two ends kept where they were, joined to its first and last line by a
-/// short piece, so that a line still meets the lines it met.
-fn snap(points: &[[f64; 2]]) -> Vec<([f64; 2], [f64; 2])> {
-    if points.len() < 2 {
-        return Vec::new();
-    }
-    if points.len() == 2 && points[0] == points[1] {
-        return vec![(points[0], points[1])];
-    }
-    // runs of one slope side by side, made one
-    let mut runs: Vec<([f64; 2], [f64; 2], [f64; 2])> = Vec::new();
-    for pair in points.windows(2) {
-        let s = slope_of(pair[0], pair[1]);
-        match runs.last_mut() {
-            Some(last) if last.2 == s => last.1 = pair[1],
-            _ => runs.push((pair[0], pair[1], s)),
-        }
-    }
-    // each run's line: through its middle, along its slope
-    let lines: Vec<([f64; 2], [f64; 2])> = runs.iter().map(|(a, b, s)| ([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], *s)).collect();
-    let project = |p: [f64; 2], (m, s): ([f64; 2], [f64; 2])| {
-        let t = (p[0] - m[0]) * s[0] + (p[1] - m[1]) * s[1];
-        [m[0] + t * s[0], m[1] + t * s[1]]
-    };
-    let mut out = Vec::new();
-    let first = project(runs[0].0, lines[0]);
-    if (first[0] - runs[0].0[0]).hypot(first[1] - runs[0].0[1]) > 0.05 {
-        out.push((runs[0].0, first));
-    }
-    let mut at = first;
-    for k in 0..runs.len() {
-        let end = if k + 1 < runs.len() {
-            let (m1, s1) = lines[k];
-            let (m2, s2) = lines[k + 1];
-            let cross = s1[0] * s2[1] - s1[1] * s2[0];
-            let corner = runs[k].1;
-            let meet = (cross.abs() > 1e-9).then(|| { let t = ((m2[0] - m1[0]) * s2[1] - (m2[1] - m1[1]) * s2[0]) / cross; [m1[0] + t * s1[0], m1[1] + t * s1[1]] });
-            match meet.filter(|p| (p[0] - corner[0]).hypot(p[1] - corner[1]) < 1.5) {
-                Some(p) => p,
-                None => {
-                    // (lines that meet far off: each to the chain's corner)
-                    let here = project(corner, lines[k]);
-                    out.push((at, here));
-                    out.push((here, corner));
-                    let next = project(corner, lines[k + 1]);
-                    out.push((corner, next));
-                    at = next;
-                    continue;
-                }
-            }
-        } else {
-            project(runs[k].1, lines[k])
-        };
-        out.push((at, end));
-        at = end;
-    }
-    let last = runs[runs.len() - 1].1;
-    if (at[0] - last[0]).hypot(at[1] - last[1]) > 0.05 {
-        out.push((at, last));
-    }
-    out
-}
-
 /// Give each inside cell with no piece the piece of the nearest cell with
 /// one, side to side.
 fn spread(w: usize, h: usize, key: &mut [Option<u64>], inside: &[bool]) {
@@ -1030,11 +1095,10 @@ fn spread(w: usize, h: usize, key: &mut [Option<u64>], inside: &[bool]) {
 
 /// The lead's own layer of a `w` by `h` picture (see [`Picture::ridge`]):
 /// at each point of the half-cell lattice, its distance from the nearest
-/// segment less half the lead's width, and inside a dark field (`stone`,
-/// by half cell) at most -0.5. Segments are kept in buckets of 4 cells so
+/// segment less half the lead's width. Segments are kept in buckets of 4 cells so
 /// that each point looks at those near it alone; past `REACH` cells from
 /// any the value is the same, which is all the layer's fitting reads.
-fn ridge(w: usize, h: usize, segments: &[([f64; 2], [f64; 2])], stone: &[bool], lead: f64, threads: Threads) -> Vec<f32> {
+fn ridge(w: usize, h: usize, segments: &[([f64; 2], [f64; 2])], lead: f64, threads: Threads) -> Vec<f32> {
     const BUCKET: f64 = 4.0;
     let reach = lead / 2.0 + 2.0;
     let (bw, bh) = ((w as f64 / BUCKET).ceil() as usize + 1, (h as f64 / BUCKET).ceil() as usize + 1);
@@ -1049,7 +1113,6 @@ fn ridge(w: usize, h: usize, segments: &[([f64; 2], [f64; 2])], stone: &[bool], 
         }
     }
     let (fw, fh) = (2 * w + 1, 2 * h + 1);
-    let gw = 2 * w;
     threads
         .map(fh, 32, |j| {
             (0..fw)
@@ -1057,14 +1120,7 @@ fn ridge(w: usize, h: usize, segments: &[([f64; 2], [f64; 2])], stone: &[bool], 
                     let p = [i as f64 / 2.0, j as f64 / 2.0];
                     let bucket = &buckets[((p[0] / BUCKET) as usize).min(bw - 1) + bw * ((p[1] / BUCKET) as usize).min(bh - 1)];
                     let near = bucket.iter().map(|&k| to_segment(p, segments[k as usize].0, segments[k as usize].1)).fold(reach, f64::min);
-                    let mut v = near - lead / 2.0;
-                    // (a lattice point between four half cells of a dark field is inside it)
-                    let around = [(i.wrapping_sub(1), j.wrapping_sub(1)), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j), (i, j)];
-                    let dark = around.iter().filter(|(x, y)| *x < gw && *y < 2 * h && stone[x + gw * y]).count();
-                    if dark >= 3 {
-                        v = v.min(-0.5);
-                    }
-                    v as f32
+                    (near - lead / 2.0) as f32
                 })
                 .collect::<Vec<f32>>()
         })
@@ -1107,7 +1163,7 @@ mod tests {
         let tables = Tables::of(&img);
         // a window of 40 cells over the image, 4 pixels a cell
         let c = canvas(40, 40);
-        let picture = convert(&tables, Map { origin: [0.0, 160.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, Threads::ONE);
+        let picture = convert(&tables, Map { origin: [0.0, 160.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, None, Threads::ONE);
         assert_eq!(picture.colour.len(), 4, "pieces: {:?}", picture.colour);
         // each quarter's middle is its own colour
         let lab: Vec<[f32; 3]> = palette.iter().map(|c| oklab([c[0] as f32, c[1] as f32, c[2] as f32])).collect();
@@ -1121,11 +1177,11 @@ mod tests {
         assert!(picture.dark(10.0, 10.0).unwrap() > 0.0 && picture.dark(30.0, 30.0).unwrap() > 0.0);
     }
 
-    /// A lead line at a slope of 1:2 is laid along that slope exactly: the
-    /// layer's zero line is straight, at one cell across for each two up,
-    /// and not a staircase; a line a little off it is turned to it.
+    /// A straight line of lead at 1:2.1 is laid straight along its own
+    /// slope, a smooth line and not a staircase of the pixels it was traced
+    /// from.
     #[test]
-    fn a_line_of_lead_near_one_to_two_is_turned_to_one_to_two() {
+    fn a_straight_line_of_lead_is_laid_straight_along_its_slope() {
         // (a line through the middle at 1 across for 2.1 up, on two colours)
         let img = image(200, 200, |x, y| {
             let (fx, fy) = (x as f64 - 100.0, 100.0 - y as f64);
@@ -1135,11 +1191,39 @@ mod tests {
         let palette = palette(&img, 2);
         let tables = Tables::of(&img);
         let c = canvas(50, 50);
-        let picture = convert(&tables, Map { origin: [0.0, 200.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, Threads::ONE);
-        // the layer's deepest point along each row of the middle third: one cell across for each two up
-        let deepest = |y: f64| (0..=100).map(|i| i as f64 / 2.0).min_by(|a, b| picture.dark(*a, y).unwrap().total_cmp(&picture.dark(*b, y).unwrap())).unwrap();
+        let picture = convert(&tables, Map { origin: [0.0, 200.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, None, Threads::ONE);
+        // the layer's deepest point along each row of the middle third: on one straight line, of the picture's slope
+        let deepest = |y: f64| (0..=400).map(|i| i as f64 / 8.0).min_by(|a, b| picture.dark(*a, y).unwrap().total_cmp(&picture.dark(*b, y).unwrap())).unwrap();
         let (a, b) = (deepest(16.0), deepest(34.0));
-        assert!(((b - a) / 18.0 - 0.5).abs() < 0.03, "slope {} across a cell up", (b - a) / 18.0);
+        assert!(((b - a) / 18.0 - 1.0 / 2.1).abs() < 0.03, "slope {} across a cell up", (b - a) / 18.0);
+        let off = (17..34).map(|y| (deepest(y as f64) - (a + (b - a) * (y as f64 - 16.0) / 18.0)).abs()).fold(0.0, f64::max);
+        // (the layer is kept on a lattice of half cells, so its deepest point in a row is found to within a quarter
+        // cell either way of the line; a staircase of the pixels traced would stray a cell and more)
+        assert!(off < 0.55, "the line strays {off} cells from straight");
+    }
+
+    /// Dark specks and short dashes scattered over a pane (its mottle, a
+    /// painted stroke) are not lead, and a dark field too thick to be a
+    /// line is dark glass, not lead: the pane and the field are each one
+    /// piece of glass, with no lead in either.
+    #[test]
+    fn specks_and_dashes_are_not_lead_and_a_dark_field_is_dark_glass() {
+        let img = image(200, 200, |x, y| {
+            let field = (x as i64 - 140).pow(2) + (y as i64 - 140).pow(2) < 35 * 35;
+            let dash = (x % 37) < 9 && (y % 41) < 2 && x < 100;
+            let speck = (x * 7 + y * 13) % 89 < 2;
+            if field { [12, 14, 30] } else if dash || speck { [6, 6, 6] } else { [60, 120, 210] }
+        });
+        let palette = palette(&img, 4);
+        let tables = Tables::of(&img);
+        let c = canvas(50, 50);
+        let picture = convert(&tables, Map { origin: [0.0, 200.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, None, Threads::ONE);
+        // no lead in the pane's dashes, nor in the middle of the field
+        for (x, y) in [(5.0, 45.0), (12.0, 40.0), (20.0, 30.0), (35.0, 15.0)] {
+            assert!(picture.dark(x, y).unwrap() > 0.0, "lead at {x}, {y}");
+        }
+        let field = picture.colour_at(35, 15).unwrap();
+        assert!(field != 0 && field != picture.colour_at(5, 45).unwrap(), "the field is {field}");
     }
 
     /// Small patches of noise in a pane are joined to it: a pane with
@@ -1150,7 +1234,7 @@ mod tests {
         let palette = palette(&img, 2);
         let tables = Tables::of(&img);
         let c = canvas(30, 30);
-        let picture = convert(&tables, Map { origin: [0.0, 120.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, Threads::ONE);
+        let picture = convert(&tables, Map { origin: [0.0, 120.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, None, Threads::ONE);
         assert_eq!(picture.colour.len(), 1, "pieces {:?}", picture.colour);
     }
 
@@ -1163,9 +1247,56 @@ mod tests {
         assert_eq!(palette, super::palette(&img, 8));
         let tables = Tables::of(&img);
         let c = canvas(60, 40);
-        let one = convert(&tables, Map { origin: [0.0, 100.0], scale: [2.5, 2.5] }, &c, &palette, OPTIONS, Threads::ONE);
-        let many = convert(&tables, Map { origin: [0.0, 100.0], scale: [2.5, 2.5] }, &c, &palette, OPTIONS, Threads::forced(4));
+        let one = convert(&tables, Map { origin: [0.0, 100.0], scale: [2.5, 2.5] }, &c, &palette, OPTIONS, None, Threads::ONE);
+        let many = convert(&tables, Map { origin: [0.0, 100.0], scale: [2.5, 2.5] }, &c, &palette, OPTIONS, None, Threads::forced(4));
         assert_eq!((one.piece, one.colour, one.ridge), (many.piece, many.colour, many.ridge));
+    }
+
+    /// Shapes come back with their outlines: a circle, a teardrop, a
+    /// rounded star and a flower head on its stem, each yellow glass led
+    /// round in black on blue, are each one piece whose cells are the
+    /// shape's, all but a few and those within a cell and a half of its
+    /// true outline (the user, 2026-11-23: "careful tracing is needed").
+    #[test]
+    fn shapes_come_back_as_one_piece_each_with_their_outlines() {
+        type Shape = fn(f64, f64) -> bool;
+        let shapes: [(&str, Shape); 4] = [
+            ("circle", |x, y| x * x + y * y < 15.0 * 15.0),
+            ("teardrop", |x, y| x * x + (y + 4.0) * (y + 4.0) < 12.0 * 12.0 || (y > -4.0 && y < 20.0 && x.abs() < 12.0 * (1.0 - (y + 4.0) / 24.0))),
+            ("star", |x, y| { let (r, a) = (x.hypot(y), y.atan2(x)); r < 17.0 * (0.72 + 0.28 * (5.0 * a).cos()) }),
+            ("flower on a stem", |x, y| x * x + (y - 9.0) * (y - 9.0) < 10.0 * 10.0 || (x.abs() < 2.0 && y > -24.0 && y < 2.0)),
+        ];
+        for (name, shape) in shapes {
+            // (60 cells, 4 pixels a cell; the shape about the middle, in cells, up positive)
+            let at = |px: f64, py: f64| shape(px / 4.0 - 30.0, (240.0 - py) / 4.0 - 30.0);
+            let img = image(240, 240, |x, y| {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let inside = at(px, py);
+                let edge = (0..8).any(|k| { let a = k as f64 * std::f64::consts::FRAC_PI_4; at(px + 3.0 * a.cos(), py + 3.0 * a.sin()) != inside });
+                if edge && inside { [8, 8, 8] } else if inside { [240, 200, 40] } else { [40, 80, 200] }
+            });
+            let palette = palette(&img, 3);
+            let tables = Tables::of(&img);
+            let c = canvas(60, 60);
+            let picture = convert(&tables, Map { origin: [0.0, 240.0], scale: [4.0, 4.0] }, &c, &palette, OPTIONS, None, Threads::ONE);
+            let want = |x: usize, y: usize| shape(x as f64 + 0.5 - 30.0, y as f64 + 0.5 - 30.0);
+            let piece = picture.piece[30 + 60 * 32];
+            let (mut both, mut either, mut far) = (0, 0, 0);
+            for y in 0..60 {
+                for x in 0..60 {
+                    let (got, wanted) = (picture.piece[x + 60 * y] == piece, want(x, y));
+                    both += (got && wanted) as usize;
+                    either += (got || wanted) as usize;
+                    // (a cell given wrongly is within a cell and a half of the outline)
+                    if got != wanted {
+                        let near = (0..16).any(|k| { let a = k as f64 * std::f64::consts::PI / 8.0; [0.5, 1.0, 1.5].iter().any(|r| shape(x as f64 + 0.5 - 30.0 + r * a.cos(), y as f64 + 0.5 - 30.0 + r * a.sin()) != wanted) });
+                        far += (!near) as usize;
+                    }
+                }
+            }
+            let iou = both as f64 / either as f64;
+            assert!(iou >= 0.85 && far == 0, "{name}: IoU {iou:.2}, {far} cells wrong far from the outline");
+        }
     }
 
     /// Oklab and back gives the colour it was given.

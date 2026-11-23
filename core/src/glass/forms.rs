@@ -104,7 +104,7 @@ pub(super) fn cube(spec: &Spec, glass: Glass) -> Option<Laid> {
                     stained::Picture::of(w, h, &keys, |k| stained::stripe_colour(seed, k as i64, glass.colours))
                 }
                 None => match source {
-                    Some(source) => super::pictorial::paint(source, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening }, &glass),
+                    Some(source) => super::pictorial::paint(source, super::picture_across(spec), &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening }, &glass),
                     None => stained::paint(subject, &stained::Canvas { w, h, inside, outline: stained::Outline::Square, size: opening }, &glass, seed),
                 },
             };
@@ -457,7 +457,7 @@ pub(super) fn window(spec: &Spec, glass: Glass, stroke: &Stroke, fill: &Fill, ax
             let framed = |p: DVec3| stroke.eval(p) <= 0.0 || p.y < bottom + rail;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
+            stained_roles(glass, spec.picture.drawable().map(|s| (s, super::picture_across(spec))), flat, subject, stripes_of(spec), stained::Outline::Arched, |p| fill.eval(DVec2::new(p.x, p.y)) < 0.0 && !framed(p), key, |k| glass.piece_colour(mirrored(k)))
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref())
@@ -604,14 +604,14 @@ pub fn face_picture(spec: &Spec) -> Option<stained::Picture> {
 /// lead apart, counted from the middle of the outline's box across and from
 /// its bottom up (see [`stained::stripe`]), each its colour of the seed's
 /// order, and `key` and `colour` are not asked.
-pub(super) fn stained_roles(glass: Glass, source: Option<&super::pictorial::Source>, flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> (Vec<u8>, Option<Ridge>) {
+pub(super) fn stained_roles(glass: Glass, source: Option<(&super::pictorial::Source, i32)>, flat: Flat, (subject, size): (Subject, i32), stripes: Option<Direction>, outline: stained::Outline, face: impl Fn(DVec3) -> bool, key: impl Fn(DVec3) -> u64, colour: impl Fn(u64) -> u8) -> (Vec<u8>, Option<Ridge>) {
     let nu = (flat.max[0] - flat.min[0]).max(0) as usize;
     let nv = (flat.max[1] - flat.min[1]).max(0) as usize;
     let middle = |i: usize| DVec3::new((flat.min[0] + (i % nu) as i32) as f64 + 0.5, (flat.min[1] + (i / nu) as i32) as f64 + 0.5, 0.0);
     let inside: Vec<bool> = (0..nu * nv).map(|i| face(middle(i))).collect();
     let from_picture = source.filter(|_| subject.from_picture());
-    let picture = if let Some(source) = from_picture {
-        super::pictorial::paint(source, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size }, &glass)
+    let picture = if let Some((source, across)) = from_picture {
+        super::pictorial::paint(source, across, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size }, &glass)
     } else if stained::PICTURES.contains(&subject) {
         stained::paint(subject, &stained::Canvas { w: nu, h: nv, inside: inside.clone(), outline, size }, &glass, glass.seed)
     } else if let Some(direction) = stripes {
@@ -779,7 +779,7 @@ pub(super) fn circle(spec: &Spec, glass: Glass, region: &Region, axis: usize, fl
             let first = stained::mix(glass.seed, 0x705e);
             // (in a period's colours, each ring's two drawn in its shares; Mixed as before the periods)
             let colour = |k: u64| if glass.period == Period::Mixed { 1 + ((first + ((k >> 32) << 1 | (k & 1))) % glass.colours as u64) as u8 } else { glass.piece_colour((k >> 32) << 1 | (k & 1)) };
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
+            stained_roles(glass, spec.picture.drawable().map(|s| (s, super::picture_across(spec))), flat, subject, stripes_of(spec), stained::Outline::Round, |p| region.eval(DVec2::new(p.x, p.y)) < 0.0 && !rimmed(p), key, colour)
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref())
@@ -819,7 +819,7 @@ pub(super) fn outline(spec: &Spec, glass: Glass, fill: &Fill, axis: usize, flat:
             let rim = glass.lead.max(CURVED_FRAME) as f64;
             let pitch = (glass.piece + glass.lead) as f64;
             let key = |p: DVec3| quarry(p, middle, bottom, pitch);
-            stained_roles(glass, spec.picture.drawable(), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| glass.piece_colour(mirrored(k)))
+            stained_roles(glass, spec.picture.drawable().map(|s| (s, super::picture_across(spec))), flat, subject, stripes_of(spec), stained::Outline::Free, |p| fill.eval(DVec2::new(p.x, p.y)) < -rim, key, |k| glass.piece_colour(mirrored(k)))
         }
     };
     windowed(spec, axis, flat, &wall, &roles.0, roles.1.as_ref())

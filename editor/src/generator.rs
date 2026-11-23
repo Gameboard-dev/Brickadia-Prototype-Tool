@@ -37,6 +37,16 @@ const MOST_PICTURE: usize = 32 << 20;
 /// The longest side of a picture asked for, in pixels: the model's own
 /// size (Z-Image-Turbo is trained at 1024), rounded to 16 as it needs.
 pub const SIDE: u32 = 1024;
+
+/// The fewest pixels along a generated picture's longer side: half the
+/// model's size, below which it draws poorly.
+pub const LEAST_SIDE: u32 = 512;
+
+/// Pixels a cell of a window asks of a generated picture: 6, so that a
+/// window of 120 cells (its span about 170 with the margin) asks for the
+/// model's full size, and the converter, reading half cells, has three
+/// pixels each.
+pub const PER_CELL: f64 = 6.0;
 /// How often a running job is asked how far it has got.
 const POLL: Duration = Duration::from_millis(500);
 /// Where the install guide is, for the panel's link (the player's click;
@@ -119,10 +129,14 @@ pub struct Ask {
 
 impl Ask {
     /// The picture's size in pixels: the span's proportions, the longer side
-    /// [`SIDE`], each side a multiple of 16 and at least 256.
+    /// [`PER_CELL`] pixels a cell of the span, from [`LEAST_SIDE`] to
+    /// [`SIDE`], each side a multiple of 16 and at least 256. A larger
+    /// window asks for a larger, more detailed picture (the user,
+    /// 2026-11-23); a small one is made quicker and simpler.
     pub fn pixels(&self) -> [u32; 2] {
         let (w, h) = (self.span[0].max(1) as f64, self.span[1].max(1) as f64);
-        let k = SIDE as f64 / w.max(h);
+        let side = (w.max(h) * PER_CELL).clamp(LEAST_SIDE as f64, SIDE as f64);
+        let k = side / w.max(h);
         let round = |v: f64| ((v / 16.0).round() as u32 * 16).clamp(256, 2048);
         [round(w * k), round(h * k)]
     }
@@ -365,7 +379,10 @@ mod tests {
 
     #[test]
     fn a_picture_is_asked_for_at_the_windows_proportions_in_sixteens() {
-        let ask = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], from: None };
+        // (a small window asks for a small picture, a large one for the model's full size)
+        let small = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], from: None };
+        assert_eq!(small.pixels(), [336, 512]);
+        let ask = Ask { design: [100, 150], span: [140, 210], ..small };
         assert_eq!(ask.pixels(), [688, 1024]);
         let body = ask.body();
         assert!(body["prompt"].as_str().unwrap().contains("a peacock"));

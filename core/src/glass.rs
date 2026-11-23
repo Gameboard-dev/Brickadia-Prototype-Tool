@@ -441,6 +441,15 @@ fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
     subject_for(glass, across)
 }
 
+/// How many cells a window drawn from a picture is across at its
+/// narrowest, as its picture's colours are counted by (see
+/// [`pictorial::colours`]): the core drawing the window and the editor
+/// listing its colours each ask this of the form, so that the colours are
+/// the very palette its pieces are numbered in.
+pub fn picture_across(spec: &Spec) -> i32 {
+    face_box(spec).map_or(0, |f| f[0].min(f[1]))
+}
+
 /// The box of a stained form's flat face, in cells across and up, as a
 /// picture is laid on it (see [`pictorial::view`]); `None` where it has no
 /// flat face. A round window's and an arched window's are the box of
@@ -1260,6 +1269,7 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 
 pub mod cathedral;
 pub mod convert;
+pub mod crop;
 pub mod cut;
 pub mod front;
 pub mod tracery;
