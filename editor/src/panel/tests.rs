@@ -503,3 +503,54 @@ fn save_as_world_is_beside_copy_with_its_name_and_file() {
     // (no note: under a test the worlds go to a folder of the temporary folder, which is no fallback)
     assert!(!said.contains("worlds are saved in"), "{said}");
 }
+
+/// How wide the panel is once `state` has been drawn for a few frames, in
+/// points, on a screen far wider than any panel should be.
+#[allow(deprecated)]
+fn panel_width(context: &egui::Context, state: &mut State) -> f32 {
+    let mut wide = 0.0;
+    for _ in 0..12 {
+        state.refresh(|| 0.0);
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(3000.0, 2000.0))), ..Default::default() };
+        let _ = context.run(input, |context| {
+            wide = egui::SidePanel::left("panel").show(context, |ui| show(ui, state)).response.rect.width();
+        });
+    }
+    wide
+}
+
+/// The user, 2026-11-23: "When I select 'Pictoral' in that editor the
+/// side pane on the left grows and fills the screen, extending
+/// horizontally." The prompt's box took every point left on its line,
+/// and the "?" after it then reached past the panel, which grew to hold
+/// it, giving the box more to take the next frame, and so on to the
+/// screen's edge. The panel keeps its width with each pictorial subject,
+/// with a picture and without, and with the notes under them.
+#[test]
+fn the_panel_keeps_its_width_with_a_pictorial_subject() {
+    use brickloft_core::glass::pictorial::Source;
+    use brickloft_core::glass::pixels::Image;
+    use brickloft_core::glass::{Glass, Kind, Subject};
+    let context = egui::Context::default();
+    let mut state = State::new();
+    state.form = Menu::Circle;
+    state.preset();
+    (state.spec.radius, state.spec.depth, state.spec.fill) = (16.0, 3, true);
+    state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
+    let abstract_wide = panel_width(&context, &mut state);
+    // (the generator not running, so that its long sentence shows)
+    state.generation.link = Some(crate::generator::Link::Absent);
+    for subject in [Subject::Generated, Subject::Image, Subject::Floral] {
+        state.spec.glass = Some(Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT });
+        let wide = panel_width(&context, &mut state);
+        assert!(wide <= abstract_wide + 1.0, "{subject:?}: the panel grew from {abstract_wide} to {wide} points");
+    }
+    // (a picture far too fine for the window, so that it is refused and the note says what to set)
+    let fine: Vec<u8> = (0..320 * 320).flat_map(|i| if (i % 320 / 3 + i / 320 / 3) % 2 == 0 { [250, 240, 230] } else { [20, 30, 120] }).collect();
+    for subject in [Subject::Image, Subject::Generated] {
+        state.spec.glass = Some(Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT });
+        state.spec.picture.source = Some(std::sync::Arc::new(Source::new(Vec::new(), Image { w: 320, h: 320, rgb: fine.clone() }, [33, 33], [33, 33], Some(("a peacock".into(), 1)).filter(|_| subject == Subject::Generated))));
+        let wide = panel_width(&context, &mut state);
+        assert!(wide <= abstract_wide + 1.0, "{subject:?} with a picture: the panel grew from {abstract_wide} to {wide} points");
+    }
+}

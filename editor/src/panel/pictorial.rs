@@ -11,6 +11,10 @@ use brickloft_core::glass::Subject;
 /// Glass's settings table, for Detail's label, range and help.
 const G: &brickloft_core::glass::GlassTable = &brickloft_core::glass::Glass::TABLE;
 
+/// How wide the prompt's box is, in points: with its label and "?" a
+/// little under the panel's own width, so that the line never widens it.
+const PROMPT_WIDE: f32 = 190.0;
+
 pub(super) fn pictorial(ui: &mut Ui, state: &mut State) {
     let Some(subject) = state.pictorial_subject() else { return };
     if subject == Subject::Generated {
@@ -48,10 +52,14 @@ fn generated(ui: &mut Ui, state: &mut State) {
         let running = state.generation.job.is_some();
         let picture = &mut state.spec.picture;
         let mut prompt = picture.prompt.clone();
+        // (a set width, as the panel's other text boxes have: a box as wide as the line's room left none for the
+        // "?" after it, which then reached past the panel; the panel grew to hold it, the box took the new room the
+        // next frame, and the panel grew to the screen's edge, the user's "the side pane on the left grows and
+        // fills the screen", 2026-11-23)
         helped(ui, help("glass_prompt"), |ui| {
             ui.horizontal(|ui| {
                 ui.label("Prompt");
-                ui.add_enabled(!running, egui::TextEdit::singleline(&mut prompt).char_limit(pictorial::MOST_PROMPT).hint_text("a peacock with its tail spread").desired_width(f32::INFINITY))
+                ui.add_enabled(!running, egui::TextEdit::singleline(&mut prompt).char_limit(pictorial::MOST_PROMPT).hint_text("a peacock with its tail spread").desired_width(PROMPT_WIDE))
             })
             .inner
         });
