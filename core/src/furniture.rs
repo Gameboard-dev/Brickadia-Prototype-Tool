@@ -410,7 +410,9 @@ fn mask_of(keep: impl Fn(u8, u8, u8) -> bool) -> u8 {
 
 /// `total` cells shared among `n` parts as evenly as whole cells allow.
 /// Where they cannot be equal, the parts that are a cell larger are the
-/// first ones if `first`, and otherwise those nearest the middle.
+/// first ones if `first`, and otherwise those nearest the middle, in
+/// pairs either side of it: the same from each side but where an even
+/// number of parts have an odd number of cells over, which cannot be.
 ///
 /// The first are the lowest openings of a bookcase, which is where its
 /// tall books go. The middle is for its bays: a wider bay at one end only
@@ -421,6 +423,12 @@ fn shared(total: i32, n: i32, first: bool) -> Vec<i32> {
     let mut order: Vec<i32> = (0..n).collect();
     if !first {
         order.sort_by_key(|i| ((2 * i - (n - 1)).abs(), *i));
+        // (the rest go in pairs, one each side of the middle, so an odd number's middle part takes a
+        // cell only when an odd number are over: taking it for an even number split the last pair,
+        // and the parts were not the same from each side, which they can be)
+        if n % 2 == 1 && over % 2 == 0 {
+            order.remove(0);
+        }
     }
     let mut parts = vec![each; n as usize];
     for i in order.into_iter().take(over as usize) {
@@ -1043,6 +1051,12 @@ pub struct Model {
     /// `bricks`: a lamp's bulb, each flame of a chandelier. No more than
     /// [`MOST_LIGHTS`] of them.
     pub lamps: Vec<usize>,
+    /// Which bricks are hanging cloth, by their place in `bricks`: a
+    /// four-poster's curtains, valance and tassels, a half tester's cloth
+    /// and the curtain behind the head. The game is told a player walks
+    /// through them (`editor/src/brz.rs`); the bed's own blanket, sheet
+    /// and pillows are of the same colours and are not among them.
+    pub drapes: Vec<usize>,
     lo: [i32; 3],
     hi: [i32; 3],
     index: OnceLock<Index>,
@@ -1070,12 +1084,13 @@ impl Model {
         let mut lay = Lay { bricks: Vec::new(), shades: Vec::new(), longest: longest.max(1) };
         let mut count = Count::default();
         let mut lamps = Vec::new();
+        let mut drapes = Vec::new();
         let mut grown = (0.0, 0.0, 0.0);
         if f.kind == Kind::Bookcase {
             count = bookcase(f, lo, hi, &mut lay)?;
         } else {
             let f = f.clamped();
-            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
+            let mut room = parts::Room { lay: &mut lay, lo, hi, set: Set::for_piece(&f), f, lamps: Vec::new(), drapes: Vec::new(), grown: (0.0, 0.0, 0.0), refused: None };
             match f.kind {
                 Kind::Cupboard | Kind::Drawers => storage::cupboard(&mut room, f.kind),
                 Kind::Dining | Kind::Coffee | Kind::Side | Kind::Desk => tables::table(&mut room, f.kind),
@@ -1102,10 +1117,11 @@ impl Model {
             grown = room.grown;
             lamps = room.lamps;
             lamps.truncate(MOST_LIGHTS);
+            drapes = room.drapes;
         }
         // (a fitted plant's volume is its shape's, as any fitted form's is, and the rest is its bricks')
         let volume = lay.bricks.iter().map(CellBrick::volume).sum::<f64>() - grown.2 + grown.0;
-        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, lo, hi, index: OnceLock::new() })
+        Ok(Model { bricks: lay.bricks, shades: lay.shades, volume, error: grown.1, count, lamps, drapes, lo, hi, index: OnceLock::new() })
     }
 
     /// The box it fills: its low corner and its high one.

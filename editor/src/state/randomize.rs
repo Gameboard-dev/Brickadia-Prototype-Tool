@@ -72,6 +72,11 @@ pub(super) fn compose(mut spec: Spec, mut full: Spec, (paint, place): (Paint, [i
     // (`full` is `spec` with the panel's choices: what is set on one is set on both, see `State::full_spec`)
     for s in [&mut spec, &mut full] {
         (s.grass.raised, s.grass.cliffs, s.grass.water) = (set.grass.raised, set.grass.cliffs, set.grass.water);
+        // (How deep its rivers and ponds are is River depth's and Pond depth's, which act at once and which Randomize leaves as they are: the
+        // user, 2026-11-22, "Pond depth is not purely a Randomization specific setting ... It does still determine the depth of ponds/rivers on
+        // randomized landscapes"; land53 had each press pick its own and set the sliders to it. How much grass is Randomize's own to set,
+        // about its Grass setting: see `land::cover`.)
+        s.grass.coverage = land::cover(&set.grass, seed);
         s.pulls = landscape.pulls.clone();
     }
     let ground = spec.clone();

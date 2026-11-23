@@ -56,6 +56,8 @@ fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
         state.preset();
         state.refresh(|| 0.0);
         state.set_climate(climate);
+        // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
+        state.spec.grass.depth = 16;
         state.randomize_lawn(3, 100).unwrap();
         let season = crate::paint::grass_set_of(climate);
         let trees: Vec<&Item> = state.others.iter().filter(|o| o.spec.form == Form::Tree && o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Tree).collect();
@@ -75,8 +77,10 @@ fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
             }
         }
         // and its trees of their own heights, widths and trunks, not their kind's alone
+        // (the width as a share of the height to a thousandth: a cypress is a column, 8 to 12 hundredths as wide as it is tall, and Mediterranean's
+        // fourteen cypresses on seed 3 were five widths in hundredths though each its own, 2026-11-23)
         let distinct = |f: &dyn Fn(&Item) -> i64| trees.iter().map(|t| f(t)).collect::<std::collections::BTreeSet<i64>>().len();
-        assert!(trees.len() >= 4 && distinct(&|t| t.spec.rise.unwrap() as i64) * 2 >= trees.len() && distinct(&|t| t.spec.tree.girth as i64) * 2 >= trees.len() && distinct(&|t| (100.0 * t.spec.radius / t.spec.rise.unwrap()) as i64) * 2 >= trees.len(), "{climate:?}: {} trees too much alike", trees.len());
+        assert!(trees.len() >= 4 && distinct(&|t| t.spec.rise.unwrap() as i64) * 2 >= trees.len() && distinct(&|t| t.spec.tree.girth as i64) * 2 >= trees.len() && distinct(&|t| (1000.0 * t.spec.radius / t.spec.rise.unwrap()) as i64) * 2 >= trees.len(), "{climate:?}: {} trees too much alike", trees.len());
     }
     assert!(ivy >= 1, "no ivy or vines on any landscape");
 }
@@ -147,19 +151,20 @@ fn one_climate_list_sets_the_ground_and_the_plants() {
     assert_eq!((read[0].0.grass.climate, read[0].0.grass.frozen, &read[0].1.colours), (Climate::Temperate, saved.grass.frozen, &winter.colours));
 }
 
-/// A new landscape is about 144 by 96 (the user, 2026-11-20: "slightly
-/// wider"). Its rounded edge runs inside the four dots it starts with,
+/// A new landscape is about 216 by 144 (144 by 96, the user, 2026-11-20:
+/// "slightly wider"; half as large again each way since 2026-11-22,
+/// "a bigger starting lawn", `LAWN_START`). Its rounded edge runs inside the four dots it starts with,
 /// so with the dots 144 by 96 apart it was 131 by 87; the dots are
 /// spread so that what is built is the size.
 #[test]
-fn a_new_landscape_is_about_144_by_96() {
+fn a_new_landscape_is_about_216_by_144() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
     state.refresh(|| 0.0);
     let (lo, hi) = state.bounds.expect("a lawn with no bricks");
     let size = [hi[0] - lo[0], hi[1] - lo[1]];
-    assert!((size[0] - 144).abs() <= 2 && (size[1] - 96).abs() <= 2, "{size:?}");
+    assert!((size[0] - 216).abs() <= 2 && (size[1] - 144).abs() <= 2, "{size:?}");
 }
 
 /// The mouse dragged straight up or down from where the grass was
@@ -216,6 +221,8 @@ fn a_touch_dragged_down_lowers_the_ground_and_dragged_up_raises_it() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
+    // (no tufts: the highest brick is then the ground's own. With a tuft at every place, the flat lawn's tufts stood as high as the plates of a hill raised 7 over 14 cells, whose top is ramps, which take no tufts)
+    state.spec.grass.coverage = 0;
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     let (lowest, highest) = state.bounds.unwrap();
     let ground = |state: &State| brickloft_core::spec::grass_ground(&state.spec.snapped(), DVec3::new(11.0, 4.0, 0.5));
@@ -283,6 +290,8 @@ fn a_landscapes_dots_are_its_edge_and_its_grown_ground_takes_the_brush() {
     assert!(state.refresh(|| 0.0));
     assert!((0..4).all(|i| state.grown_out(i) == DVec3::ZERO));
     // dug 12 in its middle: grown, and each dot that far out from its corner, outwards, on the edge
+    // (its water as dug: the touches here make its ground, and a hollow with water in it is set to Pond depth, its bed under a new touch on the bank held to the bank under the water, see `brickloft_core::grass::water::deepened`)
+    (state.spec.grass.river_depth, state.spec.grass.pond_depth) = (0, 0);
     state.spec.pulls.push((middle, DVec3::new(30.0, 0.0, -12.0)));
     assert!(state.refresh(|| 0.0));
     let grown = brickloft_core::spec::lawn(&fitted(state.most_cells, &state.full_spec())).unwrap().ground.grown();
@@ -349,21 +358,21 @@ fn a_new_lawn_holds_a_usual_hill_in_its_middle_and_a_waterfall() {
     state.preset();
     assert!(state.refresh(|| 0.0) && state.problem.is_none());
     let (lo, hi) = state.bounds.unwrap();
-    // (Its dots 158 by 106 apart, a tenth past the 144 by 96 it is to be
-    // (the user, 2026-11-20). Rounded, as a new lawn starts since
-    // 2026-11-19, the edge comes in from them, most at the corners and
-    // 4 at the middles of its sides, see `brickloft_core::spec::rounded`:
-    // about 144 by 96. Square, it is 158 by 106 from its outline to its
-    // outline, which runs through the middles of cells: one cell more
-    // each way of bricks.)
-    assert!((140..=148).contains(&(hi[0] - lo[0])) && (92..=100).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
+    // (Its dots 238 by 158 apart, a tenth past the 216 by 144 it is to be
+    // (the user, 2026-11-20; half as large again each way since
+    // 2026-11-22, `LAWN_START`). Rounded, as a new lawn starts since
+    // 2026-11-19, the edge comes in from them, most at the corners, see
+    // `brickloft_core::spec::rounded`: about 216 by 144. Made square after it was laid out, it is
+    // 238 by 158, its dots, from its outline to its outline, which runs through the
+    // middles of cells: one cell more each way of bricks.)
+    assert!((210..=224).contains(&(hi[0] - lo[0])) && (138..=150).contains(&(hi[1] - lo[1])) && state.spec.grass.edge && state.spec.grass.slope == USUAL_SLOPE, "a new lawn from {lo:?} to {hi:?}");
     let mut square = State::new();
     square.form = Menu::Landscape;
     square.preset();
     square.spec.grass.curvy = 0;
     assert!(square.refresh(|| 0.0) && square.problem.is_none());
     let (lo, hi) = square.bounds.unwrap();
-    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (159, 107), "a new lawn made square from {lo:?} to {hi:?}");
+    assert_eq!((hi[0] - lo[0], hi[1] - lo[1]), (239, 159), "a new lawn made square from {lo:?} to {hi:?}");
     // a hill 20 high and 24 in range brushed in its middle is the hill the touch makes, every cell of it, with the slope at the edge on
     let middle = state.spec.points.iter().fold(DVec3::ZERO, |a, p| a + *p) / state.spec.points.len() as f64;
     // (smooth, to be compared with the touch's own height: a new lawn starts rough, see `brickloft_core::grass::roughened`)
@@ -422,6 +431,8 @@ fn the_landscapes_leaves_tick_is_every_plant_it_sets() {
 fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_window() {
     use brickloft_core::tree::Kind;
     let mut state = a_lawn();
+    // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
+    state.spec.grass.depth = 16;
     state.record();
     let (flat, before) = (state.built.bricks.len(), state.forms());
     // (pressed as the panel presses it: composed behind the window, and made the landscape once it is done, see `randomize`; what the
@@ -511,8 +522,11 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
         assert!(put < frame, "with nothing of its lawn kept, the landscape took {put:?} of the processor to put in place, more than a frame ({frame:?})");
     }
     // (a troop of fungi is a few dozen bricks, any other plant more)
+    // (and so is a small flower, a few bricks a head: a daisy of one head, its stem and leaves is 26, and Randomize gives a daisy one to thirteen, see `land::planting`'s `own`;
+    // a flower under 20 cells tall, or a sunflower under 32, is built small, see `tree::small::is_small`)
     let fungus = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Fungi;
-    assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else { 50 } && o.bounds.is_some()));
+    let small = |o: &Item| o.spec.tree.kind.plant().category == brickloft_core::tree::Category::Flower && o.spec.rise.unwrap() < if o.spec.tree.kind == brickloft_core::tree::Kind::Sunflower { 32.0 } else { 20.0 };
+    assert!(state.others.iter().all(|o| !o.owed && o.built.bricks.len() > if fungus(o) { 0 } else if small(o) { 12 * o.spec.tree.count.max(1) as usize } else { 50 } && o.bounds.is_some()), "{:?}", state.others.iter().map(|o| (o.spec.tree.kind, o.spec.tree.count, o.built.bricks.len())).collect::<Vec<_>>());
     let ground = brickloft_core::spec::lawn_ground(&Spec { grid: LEVEL, grid_at: [0.0; 3], on_grid: 0, blend: None, ..state.full_spec() }).unwrap();
     for other in &state.others {
         let (x, y, z) = ((other.place[0] - state.place[0]) / 2, (other.place[1] - state.place[1]) / 2, (other.place[2] - state.place[2]) / 2);
@@ -535,8 +549,8 @@ fn randomize_makes_a_lawn_a_landscape_in_one_step_with_plants_built_behind_the_w
     // one step: Ctrl + Z puts back the flat lawn with no plants, and Ctrl + Y the landscape, with the bricks its plants had
     state.record();
     assert!(state.undo() && state.forms() == before && state.others.is_empty());
-    // (a fungus as above: a bracket on a trunk is a few dozen bricks, as it was when it was built behind the window)
-    assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > if fungus(o) { 0 } else { 50 }), "made again, {} plants are waiting to be built over", state.owed());
+    // (a fungus and a small flower as above: a bracket on a trunk is a few dozen bricks, as it was when it was built behind the window)
+    assert!(state.redo() && state.others.len() == made.plants.len() && state.owed() == 0 && state.others.iter().all(|o| o.built.bricks.len() > if fungus(o) { 0 } else if small(o) { 12 * o.spec.tree.count.max(1) as usize } else { 50 }), "made again, {} plants are waiting to be built over", state.owed());
     // The same seed is the same landscape, though the view has turned since: the fall faces the way it did for the first press
     let facing = state.spec.grass.facing;
     assert!(facing >= 0 && facing % 5 == 0, "a fall facing {facing}");
@@ -619,7 +633,12 @@ fn colouring_a_tile_at_a_time_is_colouring_the_whole() {
     lawn.form = Menu::Landscape;
     lawn.preset();
     lawn.spec.radius = 120.0;
-    lawn.spec.points = vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)];
+    // (a tuft at every place, so that the lawn is many tiles of bricks: see `a_lawn`)
+    lawn.spec.grass.coverage = 100;
+    // (twice as long as the lawn of blades this was written on: plates join into a fifth as many bricks as blades did, and that lawn was 92,000 bricks, under six tiles' worth)
+    lawn.spec.points = vec![DVec3::new(-199.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(200.5, 0.5, 0.5)];
+    // (a pond dug from the start, so that the touch dug below the water later is no deeper than it: a pond as deep as Pond depth takes the whole edge down with it, 22 cells, and every tile with it)
+    lawn.spec.pulls.push((DVec3::new(150.5, 50.5, 0.5), DVec3::new(20.0, 0.0, -8.0)));
     let touch = |at: [f64; 2], amount: f64| move |state: &mut State| state.spec.pulls.push((DVec3::new(at[0], at[1], 0.5), DVec3::new(20.0, 0.0, amount)));
     let again = check(&mut lawn, &[&|_| {}, &touch([-150.5, 40.5], 7.0), &touch([90.5, -60.5], -5.0), &|state: &mut State| state.paint.colours[0] = [9, 9, 9, 255], &touch([-60.5, -30.5], 6.0)]);
     assert!(lawn.paint.mode == crate::paint::Mode::Pattern && lawn.built.bricks.len() > 6 * crate::tiles::EACH, "{} bricks", lawn.built.bricks.len());
@@ -644,7 +663,8 @@ fn a_frame_with_nothing_new_lays_no_large_lawn_out_again() {
     let mut state = State::new();
     state.form = Menu::Landscape;
     state.preset();
-    // (a lawn of this size as the panel starts one is some 1.5 million bricks, over what is kept whole)
+    // (a lawn of this size as the panel starts one is some 1.5 million bricks, over what is kept whole; with a tuft at every place, as these were written on blades)
+    state.spec.grass.coverage = 100;
     let (w, h) = (1400.0, 1100.0);
     state.spec.points = vec![DVec3::new(-w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, -h / 2.0 + 0.5, 0.5), DVec3::new(w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5), DVec3::new(-w / 2.0 + 0.5, h / 2.0 + 0.5, 0.5)];
     state.refresh(|| 0.0);
@@ -770,7 +790,9 @@ fn a_wide_island_randomizes_and_one_over_the_most_cells_says_so() {
     state.form = Menu::Landscape;
     state.preset();
     let middle = state.spec.points.iter().sum::<DVec3>() / state.spec.points.len() as f64;
-    state.spec.points = state.spec.points.iter().map(|p| middle + (*p - middle) * DVec3::new(8.0, 8.0, 1.0)).collect();
+    // (eight times the lawn that started 144 by 96: the start is half as large again each way since 2026-11-22, `LAWN_START`)
+    let wide = 8.0 / crate::state::LAWN_START;
+    state.spec.points = state.spec.points.iter().map(|p| middle + (*p - middle) * DVec3::new(wide, wide, 1.0)).collect();
     state.spec.grass.island = true;
     assert!(state.refresh(|| 0.0) && state.problem.is_none(), "{:?}", state.problem);
     assert_eq!(state.most_cells, brickloft_core::spec::USUAL_MOST_CELLS);
@@ -926,6 +948,8 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
         let (mut state, k) = (1..=24).find_map(|seed| {
             let mut state = a_lawn();
             state.spec.grass.island = !island;
+            // (Max depth 16, which holds a new lawn's Pond depth of 16 to 11: deeper, the landscape's edge comes down to a deeper bed and its bank grows out further, which moves the plants this was written for; see `brickloft_core::grass::Grass::pond_depth`)
+            state.spec.grass.depth = 16;
             state.refresh(|| 0.0);
             state.record();
             state.randomize_lawn(seed, 60).unwrap();
@@ -936,7 +960,9 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
             assert!(off_the_ground(&state, &[]).is_empty());
             // a plant Randomize set that the change will leave off the ground, changed by hand; and an oak added by hand
             let turned = brickloft_core::spec::lawn_ground(&fitted(state.most_cells, &Spec { grass: brickloft_core::grass::Grass { island, ..state.spec.grass }, ..state.full_spec() })).unwrap();
-            let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && at[2] == 2 * (p.top - 1)) })?;
+            // (turned on, a plant on the slope the island takes away, which is what (b) is about: no ground under it at all. A plant whose ground the
+            // island moved within its outline, by a cell where Randomize's river leaves over the edge, stands on the island's own ground and is not it)
+            let k = state.others.iter().position(|o| { let at = [0, 1, 2].map(|k| o.place[k] - state.place[k]); !turned.at(at[0] / 2, at[1] / 2).is_some_and(|p| p.covered && (island || at[2] == 2 * (p.top - 1))) })?;
             Some((state, k))
         }).expect("no seed of 24 sets a plant where the change moves the ground");
         state.others[k].spec.radius += 2.0;
@@ -964,9 +990,9 @@ fn a_floating_island_turned_on_or_off_plants_again_and_clear_plants_takes_them_a
         state.refresh(|| 0.0);
         // (b) Clear plants takes every plant Randomize set, the changed one off the lawn's bricks among them, and leaves the oak
         if island {
-            let (lo, hi) = state.bounds.unwrap();
-            let at = [0, 1].map(|k| changed[k] - state.place[k]);
-            assert!((0..2).any(|k| at[k] < 2 * lo[k] || at[k] > 2 * hi[k]), "the changed plant stands within the island's bricks, and says nothing of them");
+            // (off every brick of the island, which its box may not be: the slope it stood on may be in a bay of the island's curvy outline)
+            let at = [0, 1].map(|k| (changed[k] - state.place[k]).div_euclid(2));
+            assert!(!state.built.bricks.iter().any(|b| (0..2).all(|k| (b.min[k]..b.min[k] + b.ext[k]).contains(&at[k]))), "the changed plant stands on the island's bricks, and says nothing of them");
         }
         let left = state.randomized_plants();
         assert!(left > 0 && made > 0);
@@ -990,6 +1016,48 @@ fn a_change_that_moves_no_ground_under_the_plants_plants_nothing_again() {
     state.spec.grass.protrude += 40;
     state.settle_ground(true);
     assert!(state.forms()[1..] == before[1..] && state.owed() == 0);
+}
+
+/// The user, 2026-11-22: "There is still no pond/river depth slider".
+/// And (the user, 2026-11-22): "Pond depth is updated immediately when
+/// the slider is adjusted. It does still determine the depth of
+/// ponds/rivers on randomized landscapes." Randomize digs its rivers and
+/// ponds as deep as the sliders say and leaves them as they were; moved, deeper than Max depth lets the water stand, a
+/// depth is set to what is built and a line says why; and moved, the
+/// plants Randomize set stand on the ground as it then is, followed once
+/// the slider is let go (`settle_ground`). (Deeper water moves only the
+/// beds under it, where no plant stands, and the foot of the edge, and on
+/// seeds 1 to 3 left no plant off the ground: `follow_ground` had nothing
+/// to do, and this holds that none is left off if it has.)
+#[test]
+fn river_and_pond_depth_are_kept_by_randomize_held_by_max_depth_and_the_plants_follow() {
+    for seed in 1..=3 {
+        let mut state = a_lawn();
+        (state.spec.grass.river_depth, state.spec.grass.pond_depth) = (13, 19);
+        state.refresh(|| 0.0);
+        state.record();
+        state.randomize_lawn(seed, 60).unwrap();
+        state.build_owed_now();
+        state.record();
+        state.settle_ground(true);
+        let g = state.spec.grass;
+        assert_eq!([g.river_depth, g.pond_depth], [13, 19], "seed {seed}: Randomize changed the depths");
+        // held: 40 asked under a Max depth of 24, the water 3 under the lawn
+        let mut grass = state.spec.grass;
+        (grass.depth, grass.river_depth, grass.pond_depth) = (24, 40, 40);
+        state.change_landscape(grass);
+        let room = 24 - state.spec.grass.water - 2;
+        assert_eq!([state.spec.grass.river_depth, state.spec.grass.pond_depth], [room, room]);
+        assert!(state.water_depth_note().is_some_and(|note| note.contains("40 was asked")), "{:?}", state.water_depth_note());
+        // and with room, 40 deep: the plants follow the ground once let go
+        let mut grass = state.spec.grass;
+        (grass.depth, grass.river_depth, grass.pond_depth) = (80, 40, 40);
+        state.change_landscape(grass);
+        assert!(state.water_depth_note().is_none());
+        state.settle_ground(true);
+        state.refresh(|| 0.0);
+        assert!(off_the_ground(&state, &[]).is_empty(), "seed {seed}: plants off the ground at {:?}", off_the_ground(&state, &[]));
+    }
 }
 
 /// A stroke of the brush that leaves a plant Randomize set off the ground
@@ -1023,4 +1091,61 @@ fn a_stroke_of_the_brush_that_moves_ground_under_a_plant_plants_again() {
     assert!(state.owed() > 0 && off_the_ground(&state, &[]).is_empty(), "plants off the ground at {:?}", off_the_ground(&state, &[]));
     state.record();
     assert!(state.undo() && state.forms() == before);
+}
+
+/// The Foliage Brush (the user, 2026-11-21: paint foliage onto a
+/// landscape). With it on, Alt + drag paints: Grass a stroke of touches of
+/// tufts at its Intensity (nothing else of the ground changes, see
+/// `brickloft_core::grass` tests of strokes of grass), Remove a stroke at
+/// none; Tree the Climate's trees as the brush comes within its range of
+/// them, on the ground and marked as Randomize's so that they follow it;
+/// Remove takes those it reaches away. A stroke is one step to undo.
+#[test]
+fn the_foliage_brush_paints_tufts_and_plants_where_it_goes_and_clears_them() {
+    use crate::state::{Foliage, FoliageKind};
+    let mut state = State::new();
+    state.form = Menu::Landscape;
+    state.preset();
+    state.refresh(|| 0.0);
+    state.record();
+    let lawn = state.place;
+    // (a press over the lawn at x, and the brush dragged on to each of `to`, looking straight down)
+    let stroke = |state: &mut State, from: f64, to: &[f64]| {
+        let handle = state.add_pull(state.standing() + DVec3::new(from, 0.0, 0.0)).expect("the brush took no hold");
+        for x in to {
+            state.drag(handle, state.standing() + DVec3::new(*x, 0.0, 80.0), DVec3::new(0.0, 0.0, -1.0), DVec3::new(0.0, 0.0, -1.0));
+        }
+        state.held_touch = None;
+        // (noted once the drag is let go of, as the window notes the workspace each frame no drag is under way)
+        state.record();
+    };
+    state.brush.range = 12.0;
+    state.foliage = Foliage { on: true, kind: FoliageKind::Grass, intensity: 80, remove: false };
+    let ground = state.spec.pulls.len();
+    stroke(&mut state, -30.0, &[-20.0, -10.0, 0.0, 10.0]);
+    let tufts: Vec<DVec3> = state.spec.pulls[ground..].iter().map(|(_, by)| *by).collect();
+    assert!(tufts.len() >= 5 && tufts.iter().all(|by| *by == DVec3::new(12.0, brickloft_core::spec::TUFTS, 80.0)), "{tufts:?}");
+    state.foliage.remove = true;
+    let more = state.spec.pulls.len();
+    stroke(&mut state, -30.0, &[-20.0]);
+    assert!(state.spec.pulls.len() > more && state.spec.pulls[more..].iter().all(|(_, by)| by.y == brickloft_core::spec::TUFTS && by.z == 0.0), "removing grass paints tufts at none");
+    // trees, of the climate's, along the stroke
+    state.foliage = Foliage { on: true, kind: FoliageKind::Tree, intensity: 100, remove: false };
+    let (pulls, before) = (state.spec.pulls.clone(), state.others.len());
+    stroke(&mut state, -40.0, &[-20.0, 0.0, 20.0, 40.0]);
+    assert_eq!(state.spec.pulls, pulls, "a stroke of plants touches the ground");
+    let trees: Vec<&Item> = state.others[before..].iter().collect();
+    assert!(!trees.is_empty() && trees.iter().all(|t| t.spec.form == Form::Tree && t.spec.tree.kind.plant().category == brickloft_core::tree::Category::Tree && State::marked_from(&t.spec, t.place, lawn)), "{} trees", trees.len());
+    for t in &trees {
+        let at = DVec3::new((t.place[0] - lawn[0]) as f64 / 2.0, (t.place[1] - lawn[1]) as f64 / 2.0, 0.0);
+        assert!(at.y.abs() <= 12.0 + 1e-9 && (-52.0..=52.0).contains(&at.x), "a tree at {at} off the stroke");
+    }
+    let with_trees = state.others.len();
+    // and taken away where Remove goes, and nowhere else
+    state.foliage.remove = true;
+    stroke(&mut state, -40.0, &[-20.0, 0.0]);
+    let left = state.others.len();
+    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > 0.0 - 12.0), "{with_trees} trees, {left} after Remove");
+    // each stroke one step to undo: the last first
+    assert!(state.undo() && state.others.len() == with_trees, "Remove's stroke is one step");
 }

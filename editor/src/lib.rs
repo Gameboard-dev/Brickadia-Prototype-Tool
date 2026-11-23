@@ -1208,7 +1208,7 @@ pub fn run_form(launch: launch::Launch) {
                 let colour = match handle {
                     Handle::Move | Handle::Slide(_) | Handle::Spin(_) | Handle::Bricks => [250, 250, 250],
                     Handle::Point(_) => [255, 220, 60],
-                    Handle::Pull(_) => [255, 140, 40],
+                    Handle::Pull(_) | Handle::Foliage => [255, 140, 40],
                     Handle::Radius | Handle::Rise | Handle::Side(_) | Handle::Face(_) => [70, 230, 240],
                 };
                 shown.push((Mat4::from_translation(v(*at)) * Mat4::from_scale(size), colour));

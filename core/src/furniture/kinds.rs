@@ -194,8 +194,10 @@ impl Set {
                 }
             }
             Kind::Bed => {
-                if f.choice > 0 {
-                    set.back = [Back::Panel, Back::Slats, Back::Ladder][pick(f.choice).min(2)];
+                // (the design asked for or the seed's: see `bed::chosen`; a classic bed's headboard is the first three)
+                let design = super::bed::chosen(f);
+                if (1..=3).contains(&design) {
+                    set.back = [Back::Panel, Back::Slats, Back::Ladder][pick(design)];
                 }
             }
             // (a plant in a pot reads its settings itself: see `pots` and `trellis`)
@@ -286,13 +288,13 @@ pub fn settings(kind: Kind) -> &'static [Setting] {
         Kind::Lamp | Kind::Sconce => const { &[SHADES, SHINE] },
         // (the plain brass chandelier was removed by the user on 2026-11-18: the smallest of these four is today's small chandelier)
         Kind::Chandelier => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Georgian", "Maria Theresa", "Basket", "Gasolier"]), number("Arms", MOST_COUNT), SHINE] },
-        Kind::FourPoster => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Elizabethan", "Full tester", "Half tester", "Canopy"]), choice(Field::Second, "Posts", &[BY_SEED, "Turned", "Reeded", "Plain"]), tick(Field::Extra, "Curtains")] },
+        Kind::FourPoster => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Elizabethan", "Full tester", "Half tester", "Canopy", "Modern"]), choice(Field::Second, "Posts", &[BY_SEED, "Turned", "Reeded", "Plain"]), tick(Field::Extra, "Curtains")] },
         Kind::Tiffany => const { &[choice(Field::Choice, "Shade", &[BY_SEED, "Cone", "Dome", "Irregular"]), choice(Field::Second, "Glass", &[BY_SEED, "Geometric", "Dragonfly", "Wisteria"]), SHINE] },
         Kind::Staircase => const { &[choice(Field::Choice, "Shape", &[BY_SEED, "Straight", "Dog-leg", "L-shaped", "Spiral"]), number("Riser", 6), tick(Field::Extra, "Balusters and a hand rail")] },
         // (plants in pots are the Plant form's, with settings of their own: see `tree::Pot`)
         Kind::Potted | Kind::Basket | Kind::WindowBox | Kind::Trellis => const { &[] },
         Kind::Painting => const { &[choice(Field::Choice, "Subject", &["The seed picks", "A sunset", "A landscape", "An abstract"]), tick(Field::Extra, "A mount inside the frame")] },
         Kind::Portrait => const { &[choice(Field::Choice, "Wears", &["The seed picks", "Nothing", "Glasses", "A hat", "A beard"]), tick(Field::Extra, "A mount inside the frame")] },
-        Kind::Bed => const { &[choice(Field::Choice, "Headboard", &[BY_SEED, "Panel", "Slats", "Rails"]), choice(Field::Second, "Pillows", &["As its width has it", "One", "Two"]), tick(Field::Extra, "A footboard")] },
+        Kind::Bed => const { &[choice(Field::Choice, "Design", &[BY_SEED, "Panel", "Slats", "Rails", "Platform", "Upholstered", "Sleigh", "Metal frame"]), choice(Field::Second, "Pillows", &["As its width has it", "One", "Two"]), tick(Field::Extra, "A footboard")] },
     }
 }

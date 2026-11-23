@@ -209,9 +209,11 @@ fn a_wider_four_poster_has_more_pillows_and_a_longer_one_more_curtains() {
     assert!(four_poster::panels(48).len() == 4 && four_poster::panels(96).len() == 8);
     // pillows by the width of a bed's head: one to a pillow's width and a cell, and the plain bed's usual two
     assert_eq!([10, 24, 26, 40, 56, 100].map(bed::pillows), [1, 1, 2, 3, 4, 7]);
-    let plain = made(&Furniture::of(Kind::Bed), [30, 52, 24]);
+    // (a classic bed asked for: the seed picks among all seven designs since 2026-11-23, and seed 1's is not a classic one)
+    let classic = Furniture { choice: 1, ..Furniture::of(Kind::Bed) };
+    let plain = made(&classic, [30, 52, 24]);
     assert_eq!(pillows(&plain, 24), 2);
-    assert_eq!(pillows(&made(&Furniture::of(Kind::Bed), [60, 52, 24]), 24), 4);
+    assert_eq!(pillows(&made(&classic, [60, 52, 24]), 24), 4);
 }
 
 #[test]

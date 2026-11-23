@@ -15,6 +15,8 @@ pub struct Followed {
     pub river_note: Option<(i32, String)>,
     /// The Shore width built, and why it is not what was asked.
     pub shore_note: Option<(i32, String)>,
+    /// The River depth and Pond depth built, and why one is not what was asked.
+    pub water_depth_note: Option<([i32; 2], String)>,
     /// Whether the Leaves tick changed, so the plants Randomize set follow it ([`State::soften`]).
     pub soft: bool,
 }
@@ -25,16 +27,18 @@ pub struct Followed {
 ///   `colours_set` (colours given with the change, or chosen by the form's
 ///   start), and its pond frozen in Winter and thawed out of it (the
 ///   setting, not the colours, is what the game is told);
-/// - a River width under what a plated style builds, `asked` being the
+/// - a River width under what the plates build, `asked` being the
 ///   settings as asked, before they were held: set to that, and why said (the user's rule: a
 ///   setting that falls back says what was built and why, and its control
 ///   is set to it; the user, 2026-11-20: "To make shores and beds have
 ///   plates, the minimum river width may be increased");
-/// - a Shore width that is not whole studs in a plated style: set to the
+/// - a Shore width that is not whole studs: set to the
 ///   nearest that is, and why said, as the River width's;
-/// - another style: the form onto the world's studs ([`on_studs`]);
+/// - a River depth or Pond depth deeper than Max depth less where the
+///   water stands lets it be: set to that, and why said, as the River
+///   width's (a change of Max depth or of the water may set them so);
 /// - the Leaves tick: told, for the caller to change the plants it set.
-pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, place: &mut [i32; 3], colours_set: bool) -> Followed {
+pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_core::grass::Grass, grass: &mut brickloft_core::grass::Grass, paint: &mut Paint, colours_set: bool) -> Followed {
     use brickloft_core::grass::land::Climate;
     let mut followed = Followed::default();
     if grass.climate != was.climate {
@@ -46,19 +50,23 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
     }
     grass.river = grass.river.max(grass.clamped().river);
     let least = brickloft_core::grass::PLATE_RIVER;
-    followed.river_note = (grass.style.plated() && asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of {}: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river, grass.style.title())));
+    followed.river_note = (asked.river < least).then(|| (grass.river, format!("{}% was asked; {least}% is built, the narrowest river of studded plates: a stream's water is then a stud (five cells) across, so that its bed is whole plates.", asked.river)));
     grass.shore = grass.clamped().shore;
-    followed.shore_note = (grass.style.plated() && asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: under {} the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore, grass.style.title())));
-    if grass.style != was.style {
-        *place = studs_of(grass, *place);
-    }
+    followed.shore_note = (asked.shore != grass.shore).then(|| (grass.shore, format!("{} was asked; {} is built: the sand is whole studs, five microbricks each, to the nearest, so that it is whole plates.", asked.shore, grass.shore)));
+    let held = grass.clamped();
+    [grass.river_depth, grass.pond_depth] = [held.river_depth, held.pond_depth];
+    let built = [grass.river_depth, grass.pond_depth];
+    followed.water_depth_note = (built != [asked.river_depth, asked.pond_depth]).then(|| {
+        let said: Vec<String> = [("River", asked.river_depth, built[0]), ("Pond", asked.pond_depth, built[1])].into_iter().filter(|(_, asked, built)| asked != built).map(|(which, asked, built)| format!("{which} depth {asked} was asked; {built} is built")).collect();
+        (built, format!("{}: the ground may be dug {} below the level (Max depth), and the water stands {} below it, so it is no deeper than {}. Raise Max depth for deeper water.", said.join(", "), grass.depth, grass.water, grass.depth - grass.water))
+    });
     followed.soft = grass.soft != was.soft;
     followed
 }
 
-/// Where a form standing at `place` (in units) stands once a landscape of
-/// studded plates is on the world's stud grid: its own cells' stud grid
-/// (cell multiples of 5, see `brickloft_core::grass::style`) at whole
+/// Where a form standing at `place` (in units) stands once a landscape,
+/// of studded plates, is on the world's stud grid: its own cells' stud grid
+/// (cell multiples of 5, see `brickloft_core::grass::plated`) at whole
 /// studs from the world's origin, 10 units, and its plates at whole plates
 /// up, 4, each to the nearest. Any other form where it was.
 ///
@@ -68,14 +76,6 @@ pub fn follow_landscape(was: &brickloft_core::grass::Grass, asked: &brickloft_co
 /// stands would lay other blocks, and so other ramps, each time it moved.
 pub fn on_studs(spec: &Spec, place: [i32; 3]) -> [i32; 3] {
     if spec.form != Form::Landscape {
-        return place;
-    }
-    studs_of(&spec.grass, place)
-}
-
-/// [`on_studs`] for a landscape of the settings `grass`.
-fn studs_of(grass: &brickloft_core::grass::Grass, place: [i32; 3]) -> [i32; 3] {
-    if !grass.style.plated() {
         return place;
     }
     let step = [2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::STUD, 2 * brickloft_core::studded::PLATE];
@@ -139,13 +139,19 @@ pub(super) const LAWN_SPREAD: f64 = 1.1;
 pub(super) const ROUNDED_FROM: f64 = 30.0;
 
 /// A landscape is the area inside its dots (the user, 2026-11-19: never a
-/// strip along a line): given one point, four dots round it, 158 by 106
+/// strip along a line): given one point, four dots round it, 238 by 158
 /// apart where its edge is rounded, so that its edge, rounded inside them,
-/// makes it 144 by 96, the size a new lawn is to be (see
-/// `brickloft_core::grass::USUAL_SIZE`); 144 by 96 where it is square.
+/// makes it 216 by 144, the size a new lawn is to be ([`LAWN_START`] times
+/// `brickloft_core::grass::USUAL_SIZE`'s); 216 by 144 where it is square.
 /// One given a reach, as MCP may give one, is the strip or the outline it
 /// describes, made an area by its dots
 /// (`brickloft_core::spec::landscape_area`).
+/// How many times the lawn of `brickloft_core::grass::USUAL_SIZE` a new
+/// landscape is each way: 144 by 96 was the start until 2026-11-22, when
+/// the user asked for "a bigger starting lawn". Area Size grows it from
+/// there (see [`scale_area`]).
+pub const LAWN_START: f64 = 1.5;
+
 pub(crate) fn lay_lawn(spec: &mut Spec) {
     if spec.points.len() < 2 {
         let at = spec.points.first().copied().unwrap_or(cell(0.0, 0.0, 0.0));
@@ -156,13 +162,40 @@ pub(crate) fn lay_lawn(spec: &mut Spec) {
         } else {
             // (spread a tenth past the size it is to be, 144 by 96: the edge is rounded inside the four dots, and with them that far apart it was 131 by 87, a tenth short each way; the user asked for it "slightly wider", 2026-11-20. By less where the edge is less rounded, and not at all where it is square, as MCP's lawn starts: a square edge runs through the dots.)
             let spread = 1.0 + (LAWN_SPREAD - 1.0) * (spec.grass.curvy as f64 / ROUNDED_FROM).clamp(0.0, 1.0);
-            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread).round());
+            // (and half as large again each way as it was, the user, 2026-11-22: "a bigger starting lawn")
+            let (wide, deep) = (((brickloft_core::grass::USUAL_LINE + brickloft_core::grass::USUAL_SIZE.1) * spread * LAWN_START).round(), (brickloft_core::grass::USUAL_SIZE.1 * spread * LAWN_START).round());
             spec.points = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| at + DVec3::new(x * wide, y * deep, 0.0)).collect();
             (spec.closed, spec.protrude) = (true, true);
         }
     }
     spec.stretch = DVec3::ONE;
     brickloft_core::spec::landscape_area(spec);
+}
+
+/// Move a landscape's dots and the touches of its brush out from their
+/// middle, or in, by its Area Size over `was` (see
+/// `brickloft_core::grass::Grass::area`), each touch's range with them, so
+/// that the whole landscape is that much larger or smaller and keeps its
+/// shape; heights are left alone. Not rounded to the cells: a slider
+/// dragged moves them a little at every frame, and rounding each time
+/// would drift them off the shape. Shared by the panel
+/// ([`State::change_landscape`]) and MCP's `add_form` and `update_form`.
+pub fn scale_area(spec: &mut Spec, was: i32) {
+    let now = spec.grass.area;
+    if now == was || was <= 0 || spec.points.is_empty() {
+        return;
+    }
+    let by = now as f64 / was as f64;
+    let (lo, hi) = spec.points.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let middle = 0.5 * (lo + hi);
+    let out = |p: DVec3| DVec3::new(middle.x + (p.x - middle.x) * by, middle.y + (p.y - middle.y) * by, p.z);
+    for p in &mut spec.points {
+        *p = out(*p);
+    }
+    for (at, pull) in &mut spec.pulls {
+        *at = out(*at);
+        pull.x *= by;
+    }
 }
 
 /// The least time between two waves of forms built behind the window
@@ -377,10 +410,10 @@ pub(super) fn season_sets(kind: brickloft_core::tree::Kind, season: usize) -> &'
 /// settings, marked as made ([`State::mark_of`]), its colours, where it
 /// stands from the lawn's place, in units, and what Randomize says of it.
 pub(super) struct Sown {
-    spec: Spec,
-    paint: Paint,
-    from_lawn: [i32; 3],
-    kind: brickloft_core::tree::Kind,
+    pub(super) spec: Spec,
+    pub(super) paint: Paint,
+    pub(super) from_lawn: [i32; 3],
+    pub(super) kind: brickloft_core::tree::Kind,
     height: f64,
     spread: f64,
 }
@@ -764,6 +797,7 @@ impl State {
         let (was, place) = (self.spec.grass, self.place);
         self.spec.grass = grass;
         self.landscape_followed(&was, &grass, false);
+        scale_area(&mut self.spec, was.area);
         // (a style that put the lawn on the studs takes the plants Randomize set with it, now, while where it stood is known: see `follow_ground`)
         if self.place != place {
             self.follow_ground(place);
@@ -779,7 +813,7 @@ impl State {
         if self.form != Menu::Landscape {
             return;
         }
-        let followed = follow_landscape(was, asked, &mut self.spec.grass, &mut self.paint, &mut self.place, colours_set);
+        let followed = follow_landscape(was, asked, &mut self.spec.grass, &mut self.paint, colours_set);
         self.keep_notes(was, &followed);
         if followed.soft {
             self.soften_plants();
@@ -798,6 +832,9 @@ impl State {
         }
         if followed.shore_note.is_some() {
             self.shore_note = followed.shore_note.clone();
+        }
+        if followed.water_depth_note.is_some() {
+            self.water_depth_note = followed.water_depth_note.clone();
         }
     }
 
@@ -850,20 +887,27 @@ impl State {
     /// width it was set to (see [`follow_landscape`]).
     pub fn river_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
-        self.river_note.as_ref().filter(|(at, _)| *at == grass.river && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+        self.river_note.as_ref().filter(|(at, _)| *at == grass.river && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+    }
+
+    /// Why the River depth or Pond depth is not what was asked, while they
+    /// are still the depths they were set to (see [`follow_landscape`]).
+    pub fn water_depth_note(&self) -> Option<&str> {
+        let grass = &self.spec.grass;
+        self.water_depth_note.as_ref().filter(|(at, _)| *at == [grass.river_depth, grass.pond_depth] && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
     /// Why the Shore width is not what was asked, while it is still the
     /// width it was set to (see [`follow_landscape`]).
     pub fn shore_note(&self) -> Option<&str> {
         let grass = &self.spec.grass;
-        self.shore_note.as_ref().filter(|(at, _)| *at == grass.shore && grass.style.plated() && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
+        self.shore_note.as_ref().filter(|(at, _)| *at == grass.shore && self.form == Menu::Landscape).map(|(_, note)| note.as_str())
     }
 
-    /// Why a landscape of studded plates is off the world's stud grid, if
-    /// it is: one placed before it was plated, standing a few units off.
-    /// Said beside Style (the user's rule, 2026-11-19: a setting that is
-    /// not as asked says so), and a move puts it right.
+    /// Why a landscape, of studded plates, is off the world's stud grid, if
+    /// it is: one put a few units off by hand in a save. Said at the top
+    /// of its panel (the user's rule, 2026-11-19: a setting that is not as
+    /// asked says so), and a move puts it right.
     pub fn studs_note(&self) -> Option<String> {
         let at = self.on_studs(self.place);
         (at != self.place).then(|| format!("Its plates are on its own grid, {} off the world's studs (each stud 10 units across, each plate 4 up), so they do not line up with studded bricks laid beside it. Move it a little and it goes onto the studs.", describe_off(self.place, at)))
@@ -899,7 +943,14 @@ impl State {
     /// Returns its handle, or `None` if the form is not grass (see
     /// [`State::can_pull`]) or has as many touches as it may.
     pub fn add_pull(&mut self, at: DVec3) -> Option<Handle> {
-        if !self.can_pull() || self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
+        if !self.can_pull() {
+            return None;
+        }
+        // (the Foliage Brush paints instead, see `foliage`)
+        if self.foliage.on {
+            return self.foliage_press(at);
+        }
+        if self.spec.pulls.len() >= brickloft_core::spec::MOST_TOUCHES {
             return None;
         }
         // (where it was clicked, as it is in the form's own grid: on the ground, under the click)

@@ -430,7 +430,8 @@ mod tests {
         use brickloft_core::DVec3;
         let pulls = touches.iter().map(|(x, y)| (DVec3::new(*x, *y, 0.5), DVec3::new(20.0, 0.0, 7.0))).collect();
         // (dry: a pond's level is found from the whole of the ground)
-        let spec = Spec { form: Form::Landscape, points: vec![DVec3::new(-99.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(100.5, 0.5, 0.5)], radius: 120.0, rise: Some(5.0), grass: Grass { water: 0, ..Grass::default() }, pulls, ..Spec::default() };
+        // (twice as long as the lawn of blades this was written on: plates join into a fifth as many bricks as blades did, even with a tuft at every place, and that lawn was 121,000 bricks in four tiles, too few for a touch to reach fewer than all of them)
+        let spec = Spec { form: Form::Landscape, points: vec![DVec3::new(-199.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5), DVec3::new(200.5, 0.5, 0.5)], radius: 120.0, rise: Some(5.0), grass: Grass { water: 0, coverage: 100, ..Grass::default() }, pulls, ..Spec::default() };
         let built = build(&spec).unwrap();
         built.bricks.iter().zip(&built.shades).map(|(b, shade)| (*b, [*shade, 100, 50], [false; 3])).collect()
     }

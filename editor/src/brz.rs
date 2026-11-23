@@ -187,7 +187,7 @@ fn pieces(bricks: Vec<Brick>, shift: i32, most: usize) -> Vec<Vec<Brick>> {
 enum Stuff {
     /// stops everything, as a brick does
     Solid,
-    /// a blade of grass: a player walks through it
+    /// a blade of grass, or a four-poster's curtains: a player walks through it
     Blade,
     /// the water of a pond
     Water,
@@ -365,8 +365,22 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
     // (which bricks carry a light: the model's, where the build put them; the
     // join made each built brick a union of whole such bricks, so a lamp is
     // the light whose box holds one, wherever the join moved it in the list)
-    let lamps: Vec<brickloft_core::shapes::CellBrick> = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).map(|model| model.lamps.iter().map(|n| brickloft_core::spec::placed(&lone, &model.bricks[*n])).collect()).unwrap_or_default();
+    let model = Model::new(&snapped.furniture, brickloft_core::spec::cube_sides(&snapped, *middle), snapped.max_ext).ok();
+    let lamps: Vec<brickloft_core::shapes::CellBrick> = model.as_ref().map(|model| model.lamps.iter().map(|n| brickloft_core::spec::placed(&lone, &model.bricks[*n])).collect()).unwrap_or_default();
     let holds = |b: &brickloft_core::shapes::CellBrick, lamp: &brickloft_core::shapes::CellBrick| (0..3).all(|k| b.min[k] <= lamp.min[k] && lamp.min[k] + lamp.ext[k] <= b.min[k] + b.ext[k]);
+    // (A four-poster's hanging cloth, found as its lamps are. It is of the
+    // colours of the bed's blanket, sheet and pillows, so the join may have
+    // made one brick of a curtain and the blanket beside it; such a brick
+    // stays solid, so that nothing of the bed is walked through. Only the
+    // bricks of the bed in those colours are kept to check against, a few
+    // dozen, not every brick of the piece.)
+    let (drapes, cloth): (Vec<(u8, brickloft_core::shapes::CellBrick)>, Vec<(u8, brickloft_core::shapes::CellBrick)>) = model.as_ref().filter(|model| !model.drapes.is_empty()).map(|model| {
+        let hung: std::collections::HashSet<usize> = model.drapes.iter().copied().collect();
+        let shades: std::collections::HashSet<u8> = model.drapes.iter().map(|n| model.shades[*n]).collect();
+        let of = |n: usize| (model.shades[n], brickloft_core::spec::placed(&lone, &model.bricks[n]));
+        (model.drapes.iter().map(|n| of(*n)).collect(), (0..model.bricks.len()).filter(|n| !hung.contains(n) && shades.contains(&model.shades[*n])).map(of).collect())
+    }).unwrap_or_default();
+    let hung = |b: &brickloft_core::shapes::CellBrick, shade: u8| drapes.iter().any(|(s, d)| *s == shade && holds(b, d)) && !cloth.iter().any(|(s, c)| *s == shade && holds(b, c));
     let shine = spec.furniture.shine;
     let mut made: std::collections::HashMap<(u8, [i32; 3], [i32; 3]), Stuff> = std::collections::HashMap::new();
     for (brick, shade) in built.bricks.iter().zip(&built.shades) {
@@ -382,6 +396,8 @@ fn furniture_stuff(spec: &brickloft_core::spec::Spec) -> Box<dyn Fn(&brickloft_c
             GLASS => Stuff::Ice,
             LIGHT if shine && lamps.iter().any(|lamp| holds(brick, lamp)) => Stuff::Lamp,
             LIGHT => Stuff::Glow,
+            // (a four-poster's curtains and valance: walked through, of plastic in their own colour, as a blade is)
+            cloth if hung(brick, cloth) => Stuff::Blade,
             _ => continue,
         };
         made.insert((brick.mask, brick.min, brick.ext), stuff);
@@ -1048,6 +1064,68 @@ mod tests {
         // a fixed brick asked for at a size the game has none of is refused, not written wrong
         let wrong = (CellBrick { mask: brickloft_core::shapes::CUBE, special: Special::new(Piece::Round, brickloft_core::shapes::UPRIGHT), min: [0; 3], ext: [6, 6, 2] }, None, 0, [0; 3]);
         assert!(prefab(&[wrong], &[]).err().unwrap().contains("no round brick of the game is [6, 6, 2]"));
+    }
+
+    /// A four-poster's hanging cloth (the user, 2026-11-23: "make the
+    /// curtains of the bed furniture item have collision = off"): in each
+    /// design, every brick of the curtains, the valance, its tassels and the
+    /// half tester's cloth is written with collision off and in plastic,
+    /// and every other brick (the blanket, the sheet, the pillows, the
+    /// posts, the tester, the frame) stops a player. Which bricks are cloth
+    /// is found without the model's list: those of the two cloth colours
+    /// with no cell where the bed's own cloth is, the cloth colours' cells
+    /// in the lower half of the same piece without curtains (its valance is
+    /// higher, and its curtains not there). Unticked, a full tester's
+    /// valance is still cloth and still walked through, and its bed is
+    /// solid; a four-poster too small for curtains or a valance is solid
+    /// all through, but for a half tester's cloth overhead.
+    #[test]
+    fn a_four_posters_curtains_are_walked_through_and_its_bed_is_not() {
+        use brickloft_core::furniture::{Furniture, Kind as Piece, ACCENT, FABRIC};
+        use brickloft_core::spec::{build, Form, Spec};
+        use brickloft_core::DVec3;
+        use std::collections::HashSet;
+        let written = |furniture: Furniture, [w, d, h]: [f64; 3]| {
+            let spec = Spec { form: Form::Furniture, points: vec![DVec3::new(0.5, 0.5, h / 2.0)], radius: d / 2.0, stretch: DVec3::new(w / d, 1.0, h / d), furniture, ..Spec::default() };
+            let built = build(&spec).unwrap();
+            let bricks: Vec<Painted> = built.bricks.iter().map(|c| (*c, None, 0, [0; 3])).collect();
+            let world = prefab(&bricks, &[(spec, Paint::default(), [0; 3])]).unwrap();
+            (world, built.bricks, built.shades)
+        };
+        let cells = |b: &CellBrick| -> Vec<[i32; 3]> { (0..b.ext[2]).flat_map(|z| (0..b.ext[1]).flat_map(move |y| (0..b.ext[0]).map(move |x| [b.min[0] + x, b.min[1] + y, b.min[2] + z]))).collect() };
+        let usual = Furniture::usual_size(Piece::FourPoster);
+        let small = [10.0, 30.0, 18.0];
+        for choice in 1..=5 {
+            let curtained = Furniture { choice, extra: true, ..Furniture::of(Piece::FourPoster) };
+            let bare = Furniture { extra: false, ..curtained };
+            for size in [usual, small] {
+                let (_, plain, plain_shades) = written(bare, size);
+                let floor = plain.iter().map(|b| b.min[2]).min().unwrap();
+                let bed_cloth: HashSet<[i32; 3]> = plain.iter().zip(&plain_shades).filter(|(_, s)| matches!(**s, FABRIC | ACCENT)).flat_map(|(b, _)| cells(b)).filter(|p| p[2] < floor + size[2] as i32 / 2).collect();
+                for furniture in [curtained, bare] {
+                    let (world, bricks, shades) = written(furniture, size);
+                    let (mut hung, mut bed) = (0, 0);
+                    for ((brick, cell), shade) in world.bricks.iter().zip(&bricks).zip(&shades) {
+                        let at = format!("design {choice} at {size:?}, curtains {}: colour {shade} at {:?}", furniture.extra, cell.min);
+                        assert_eq!(brick.material, brdb::assets::materials::PLASTIC, "{at}");
+                        let cloth = matches!(*shade, FABRIC | ACCENT) && cells(cell).iter().all(|p| !bed_cloth.contains(p));
+                        assert_eq!((brick.collision.player, brick.collision.weapon, brick.collision.physics), (!cloth, !cloth, !cloth), "{at}");
+                        if cloth {
+                            hung += 1;
+                        } else if matches!(*shade, FABRIC | ACCENT) {
+                            bed += 1;
+                        }
+                    }
+                    // (curtains on a bed large enough for them; a valance on any but the Elizabethan as large; and on a small one only a half tester's cloth overhead)
+                    let (least, most) = match (size == small, furniture.extra, choice) {
+                        (false, true, _) => (20, usize::MAX),
+                        (false, false, 1 | 5) | (true, _, 1 | 2 | 4 | 5) => (0, 0),
+                        _ => (1, usize::MAX),
+                    };
+                    assert!((least..=most).contains(&hung) && bed >= 3, "design {choice} at {size:?}, curtains {}: {hung} bricks of hanging cloth, {bed} of the bed's", furniture.extra);
+                }
+            }
+        }
     }
 
     /// The jungle's plants (2026-11-20): with their leaves walked

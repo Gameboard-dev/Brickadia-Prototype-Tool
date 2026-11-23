@@ -1,4 +1,4 @@
-//! The Studded plates style of a landscape's ground (see [`super::style`]):
+//! A landscape's ground of studded plates, which every landscape is:
 //! the user, 2026-11-20, "plate-based styles, using plates for the terrain
 //! rather than microbricks (plants remain microbricks). Ramps can be
 //! microbricks but they must be matched to the plate size (5x5)", and of
@@ -194,7 +194,7 @@ const MOST_CRAG: i32 = 6 * PLATE;
 /// is raised on the side its own number names in [`raised`].
 const WAYS: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/// The plate style's own tables beside the ground's, all empty in Blades:
+/// The plates' own tables beside the ground's:
 /// for each cell what its block is ([`MARGIN`] to [`WATER`]) and the top of
 /// its block's column of plates (under any ramp or wedge on it; the cell's
 /// own `top` for a margin cell); the ground's tops as they were before
@@ -819,6 +819,20 @@ pub(super) fn lay_out(g: &mut Ground, seed: u32) {
             (g.level[c], g.over[c], g.flags[c], g.skin[c]) = (level, over, flags, skin);
         }
     }
+    // The foot a plate under the column of every block with nothing laid
+    // over it, so that each has a plate in it (see `Rule::block_under`,
+    // which stops at the foot). The foot is worked out from the ground
+    // before the plates (`deepest`), and a block of water's bed is a plate
+    // under its surface at least: in a shallow pond that takes the bed
+    // down past the soil the ground had under it, onto the foot, and its
+    // water stood on nothing (2026-11-22, a pond dug 6 deep with the water
+    // 3 down). (A ramp is solid from its column's foot, and a block it
+    // lands on has its apron over it: the foot is left at Max depth there.)
+    if g.foot != i32::MIN {
+        if let Some(lowest) = (0..cells).filter(|c| kind[*c] & KIND != MARGIN && kind[*c] & PIECE == 0).map(|c| base[c]).min() {
+            g.foot = g.foot.min(lowest - PLATE);
+        }
+    }
     g.plated = Plated { kind, base, raw, undo, pieces };
     g.top = top;
 }
@@ -913,7 +927,8 @@ impl Rule<'_> {
         let (mut lowest, mut outline) = (own - PLATE, false);
         let ring = (0..STUD).flat_map(|i| [[at[0] + i, at[1] - 1], [at[0] + i, at[1] + STUD], [at[0] - 1, at[1] + i], [at[0] + STUD, at[1] + i]]);
         for [x, y] in ring {
-            match g.index(x, y).filter(|n| g.flags[*n] & COVERED != 0) {
+            // (a fall off a floating island beside it is in the air, and no column: the blocks along the edge where a river goes over hung down to its spray)
+            match g.index(x, y).filter(|n| g.flags[*n] & COVERED != 0 && g.hang.get(*n).is_none_or(|hang| *hang != i32::MAX)) {
                 Some(n) => lowest = lowest.min(if p.kind[n] != MARGIN { p.base[n] } else { g.top[n] }),
                 None => outline = true,
             }

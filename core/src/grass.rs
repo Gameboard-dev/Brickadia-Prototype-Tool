@@ -114,8 +114,10 @@ pub const MOST_SLOPE: i32 = 1000;
 /// so it changes no landscape from Randomize, and holds the growth of a new
 /// lawn at the usual one in two to 48 cells a side. 80 is as deep as a
 /// landscape 160 across can stand over its foot at one in one; 4, a cell
-/// under the usual water, a lawn with puddles and no ponds.
-pub const DEPTH: (i32, i32, i32) = (4, 80, 24);
+/// under the usual water, a lawn with puddles and no ponds. 160 since
+/// 2026-11-22, room for water 80 deep ([`water::WATER_DEPTH`]) and hills
+/// twice as high under the bank.
+pub const DEPTH: (i32, i32, i32) = (4, 160, 24);
 
 /// How curvy a new landscape's edge is ([`Grass::curvy`], 0 to 100). Up to
 /// 30 the corners round off, until at 30 the edge is the smooth curve the
@@ -147,14 +149,37 @@ pub const USUAL_ROUGH: i32 = 40;
 /// whose hollows overlap into one water twice as wide as before. Under 50
 /// a stream is a cell of water, and a pond on a small lawn is a puddle;
 /// over 300 the ponds of a lawn 180 by 120 run into one another and the
-/// fall's lower pond takes the low side of the lawn.
-pub const RIVER: (i32, i32, i32) = (50, 300, 150);
+/// fall's lower pond takes the low side of the lawn. The user, 2026-11-22:
+/// river widths up to 2.3 times that most, 690, and ponds 4 times, 1200
+/// ([`POND`]), with the base growing with the landscape's size
+/// ([`grown_by`]): such a river is for a landscape of many hundreds.
+pub const RIVER: (i32, i32, i32) = (50, 690, 150);
+
+/// The least and most of [`Grass::pond`], and what a lawn starts at: see
+/// [`RIVER`]. A share of a pond's area, so 1200 reaches twice as far as 300.
+pub const POND: (i32, i32, i32) = (50, 1200, 150);
+
+/// The size of a landscape, the square root of its area in cells, at which
+/// Randomize's widths are what River width and Pond size say: the lawn a
+/// new landscape starts at, 216 by 144 (`state::LAWN_START` in the editor).
+pub const SIZE_BASE: f64 = 176.0;
+
+/// How many times wider Randomize's river and ponds are, and its edge's
+/// wobble, on a landscape of `cells` cells than on the one a new landscape
+/// starts at: as many times as it is larger across, and never less (the
+/// user, 2026-11-22: "river and pond width as % of the landscape's size",
+/// and Curviness stronger on bigger landscapes). Never less, so that the
+/// least stream stays whole plates on a small lawn.
+pub fn grown_by(cells: f64) -> f64 {
+    (cells.max(0.0).sqrt() / SIZE_BASE).max(1.0)
+}
 
 /// The least and most of [`Grass::shore`], and what it starts at, in cells
 /// from the water: four was the beach every pond had before it was a
 /// setting, and twenty, four studs, is wider than a lawn's usual pond is
-/// across.
-pub const SHORE: (i32, i32, i32) = (0, 20, 4);
+/// across. Up to 45, 2.3 times that and whole studs, since 2026-11-22
+/// (the user: shores as wide as the widest rivers want).
+pub const SHORE: (i32, i32, i32) = (0, 45, 5);
 
 /// The least River width in a plated style (the user, 2026-11-20: "To make
 /// shores and beds have plates, the minimum river width may be
@@ -244,12 +269,16 @@ mod kept;
 pub mod land;
 mod plated;
 mod settings;
-pub mod style;
+
 mod blades;
+pub use blades::USUAL_COVERAGE;
+use blades::{TUFT_GAP, TUFT_LEAN};
+mod underside;
+use underside::underside;
 mod water;
 use blades::*;
 pub use water::*;
-pub use settings::{Grass, GrassTable};
+pub use settings::{Grass, GrassTable, AREA, FALL};
 
 /// How many cells a tile of ground is along each side.
 ///
@@ -406,88 +435,6 @@ pub(crate) fn roughened(h: f64, p: DVec2, rough: f64, seed: u32) -> f64 {
     h + rough * relief * (terraced - h + size * lumps)
 }
 
-/// How far under a floating island's level its underside hangs at each
-/// cell of a table `n` cells each way, the first at `first` from the foot,
-/// whose distances inside the outline are `far`: `protrude` times the
-/// island's narrower width at its deepest. The user, 2026-11-19: "a large
-/// rocky bottom of interlocking spheres, ridges, etc., with the protrusion
-/// adjustable".
-///
-/// The underside is the deepest of several shapes at each place, each
-/// from the seed:
-///
-/// - a bowl under the whole island, going down from the outline with the
-///   distance inside it ($`0.45\,D\,t^{0.7}`$ for $`t`$ the distance as a
-///   share of the greatest), so the rim is a lip and the middle hangs;
-/// - lumps, half-spheres flattened or drawn out into ridges two or three
-///   times as long as they are wide, a quarter to a half of the width
-///   across and a third to two thirds of the depth $`D`$ down, set
-///   anywhere a fifth of the way in or more;
-/// - one to three tips, narrow and as deep as $`D`$ or nearly, set half
-///   way in or more: the craggy point, or several hanging points;
-///
-/// and on that a little noise of two sizes, 5 and 11 cells across, so the
-/// faces are craggy and not smooth bowls. Each shape is the depth of a
-/// half-ellipsoid, $`d\sqrt{1 - r^2}`$, so where two overlap the deeper
-/// shows: spheres that interlock.
-///
-/// Worked out once for an outline and kept, as its distances are, and laid
-/// as rock in level beds whose pieces join across the cells into slabs
-/// (see `Rule::tile`): the volume fitted in bricks as large as its beds
-/// allow, and not a brick for each cell of it.
-fn underside(far: &[f32], n: [usize; 2], first: DVec2, protrude: f64, seed: u32) -> Vec<f32> {
-    let at = |c: usize| first + DVec2::new((c % n[0]) as f64, (c / n[0]) as f64);
-    let covered: Vec<usize> = (0..far.len()).filter(|c| far[*c].is_sign_positive()).collect();
-    if covered.is_empty() {
-        return vec![0.0; far.len()];
-    }
-    let most = covered.iter().map(|c| far[*c] as f64).fold(1.0, f64::max);
-    let (lo, hi) = covered.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), c| (lo.min(at(*c)), hi.max(at(*c))));
-    let width = (hi - lo).min_element().max(4.0);
-    let deep = protrude * width;
-    // (numbers in turn from the seed: each from its own place in the run)
-    let mut k = 0;
-    let mut next = || {
-        k += 1;
-        hash(k, 7, 71, seed)
-    };
-    // a covered cell at least `share` of the greatest distance in, of a few thrown
-    let inner = |share: f64, next: &mut dyn FnMut() -> f64| (0..24).map(|_| covered[(next() * covered.len() as f64) as usize % covered.len()]).find(|c| far[*c] as f64 >= share * most).map(at);
-    // each shape: its middle, how far across it reaches, how deep, which way it is drawn out and by how much
-    let mut shapes: Vec<(DVec2, f64, f64, DVec2, f64)> = Vec::new();
-    let tips = 1 + (next() * 3.0) as usize;
-    for _ in 0..tips {
-        if let Some(c) = inner(0.5, &mut next) {
-            shapes.push((c, width * (0.1 + 0.08 * next()), deep * (0.8 + 0.2 * next()), DVec2::from_angle(TAU * next()), 1.0 + 0.4 * next()));
-        }
-    }
-    let lumps = 4 + ((hi - lo).x * (hi - lo).y / 2500.0).min(8.0) as usize;
-    for _ in 0..lumps {
-        if let Some(c) = inner(0.2, &mut next) {
-            let ridge = next() < 0.4;
-            shapes.push((c, width * (0.12 + 0.12 * next()), deep * (0.33 + 0.33 * next()), DVec2::from_angle(TAU * next()), if ridge { 2.0 + next() } else { 1.0 + 0.3 * next() }));
-        }
-    }
-    (0..far.len())
-        .map(|c| {
-            if !far[c].is_sign_positive() {
-                return 0.0;
-            }
-            let p = at(c);
-            let t = (far[c] as f64 / most).clamp(0.0, 1.0);
-            let bowl = 0.45 * deep * t.powf(0.7);
-            let lumpy = shapes.iter().map(|&(middle, reach, down, way, long)| {
-                let q = p - middle;
-                let r2 = (q.dot(way) / (reach * long)).powi(2) + (q.perp_dot(way) / reach).powi(2);
-                if r2 < 1.0 { down * (1.0 - r2).sqrt() } else { 0.0 }
-            }).fold(0.0, f64::max);
-            let crag = (2.5 * (noise(p, 5.0, 60, seed) - 0.5) + 4.0 * (noise(p, 11.0, 61, seed) - 0.5)) * (deep / 20.0).min(1.0);
-            // (at least two cells of rock all round: a lip under the soil at the outline)
-            (bowl.max(lumpy) + crag).max(2.0 + 2.0 * t) as f32
-        })
-        .collect()
-}
-
 /// The height `h` of the ground at a place `far` inside a landscape's
 /// outline, held under the slope at its edge: no further from the floor
 /// than `slope * far`, eased into the ground it meets.
@@ -558,8 +505,19 @@ fn edged(h: f64, far: f64, slope: f64) -> f64 {
 /// `grown` is how far outside the outline the landscape reaches, the bank
 /// round it (see [`banked`]): its cells count as well, since they are
 /// ground the brush may dig like any other.
-fn deepest(was: &[f64], far: &[f32], grown: f64) -> f64 {
-    was.iter().zip(far).filter(|(_, far)| if grown > 0.0 { **far as f64 >= -grown - 0.5 } else { far.is_sign_positive() }).fold(0.0f64, |deep, (h, _)| deep.max(-h)).ceil()
+///
+/// `sunk` is the level of the lawn's own water and how deep the deeper of
+/// its River depth and Pond depth sets it (see `water::deepened`), if it
+/// sets any: ground under that level is a bed, which may be set deeper
+/// than it was dug, and the foot goes down to the deepest it may be set.
+/// (A raised pond's bed is over the lawn's water, and is held to the foot.)
+fn deepest(was: &[f64], far: &[f32], grown: f64, sunk: Option<(f64, f64)>) -> f64 {
+    let bed = |h: f64| match sunk {
+        // (a bed `depth` under the water is the top of the soil, which is over the ground's height by `SOIL_OVER`)
+        Some((level, depth)) if h + 1.0 < level => (-h).max(depth - level + SOIL_OVER),
+        _ => -h,
+    };
+    was.iter().zip(far).filter(|(_, far)| if grown > 0.0 { **far as f64 >= -grown - 0.5 } else { far.is_sign_positive() }).fold(0.0f64, |deep, (h, _)| deep.max(bed(*h))).ceil()
 }
 
 /// The height `h` of the ground at a place `far` inside the outline of a
@@ -689,22 +647,24 @@ struct Site {
     edge: Option<u64>,
     rough: u64,
     stream: u64,
-    island: Option<u64>,
+    island: Option<[u64; 3]>,
     curve: Vec<[u64; 3]>,
     curvy: u64,
     wobble: u64,
     depth: Option<u64>,
     seed: u32,
-    /// how the ground is dressed: a plated ground's tops are its plates' (see [`plated`])
-    style: style::Style,
     /// how wide the sand is round the water ([`Grass::shore`])
     shore: i32,
+    /// how deep the water of its rivers and of its ponds stands ([`Grass::river_depth`], [`Grass::pond_depth`])
+    depths: [i32; 2],
+    /// how far a fall off a floating island drops past its rock ([`Grass::fall`])
+    fall: i32,
 }
 
 impl Site {
     fn of(base: DVec3, spread: f64, lay: &Lay, seed: u32, grass: &Grass) -> Site {
         let bits = |v: DVec3| v.to_array().map(f64::to_bits);
-        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(f64::to_bits), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, style: grass.style, shore: grass.shore }
+        Site { base: bits(base), spread: (if lay.closed && spread <= 0.5 { 0.0 } else { spread.max(0.0) }).to_bits(), run: lay.run.iter().map(|p| bits(*p)).collect(), closed: lay.closed, water: lay.water.map(f64::to_bits), levels: lay.levels, cliffs: lay.cliffs, edge: lay.edge.map(f64::to_bits), rough: lay.rough.to_bits(), stream: lay.stream.to_bits(), island: lay.island.map(|i| i.map(f64::to_bits)), curve: lay.curve.iter().map(|p| bits(*p)).collect(), curvy: lay.curvy.to_bits(), wobble: lay.wobble.to_bits(), depth: lay.depth.map(f64::to_bits), seed, shore: grass.shore, depths: [grass.river_depth, grass.pond_depth], fall: grass.fall }
     }
 }
 
@@ -739,11 +699,14 @@ struct Made {
     /// the cells a touch reaches, so that a pond no longer open to the edge
     /// is not left with the water of one that was.
     spilled: Vec<Spilled>,
+    /// The cells [`deepened`] set the beds of, with what they were before
+    /// it: put back before the next build, as `spilled` is.
+    deepened: Vec<Deepened>,
 }
 
 /// Whether two touches are the very same: every number of them, bit for bit.
 fn same_touch(a: &Sculpt, b: &Sculpt) -> bool {
-    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp);
+    let bits = |t: &Sculpt| (t.at.to_array().map(f64::to_bits), t.range.to_bits(), t.amount.to_bits(), t.flatten, t.sharp, t.tufts);
     bits(a) == bits(b)
 }
 
@@ -930,6 +893,7 @@ impl Ground {
         // cells they changed, as they were: the reeds over the cells that
         // are not the same this time are asked again, see below)
         let mut plated_gave: Vec<(u32, [i32; 2], [u8; 2])> = Vec::new();
+        let mut deepened_were: Vec<(u32, i32)> = Vec::new();
         let (mut kept_tables, mut was_made) = match kept {
             Some(mut ground) => {
                 let was_made = *ground.made.take().unwrap();
@@ -939,6 +903,8 @@ impl Ground {
                     plated_gave.push((s.c, [ground.level[c], ground.over[c]], [ground.flags[c] & !REED, ground.skin[c]]));
                     (ground.level[c], ground.over[c], ground.flags[c], ground.skin[c]) = (s.level, s.over, s.flags, s.skin);
                 }
+                // (the beds the last build set to the water's depth, as they were before: see `deepened`, which ran after the spill)
+                deepened_were = undeepened(&mut ground, &was_made.deepened);
                 // (the cells the last build's spill changed, as they were before it: see `spill`)
                 for s in was_made.spilled.iter().rev() {
                     let c = s.c as usize;
@@ -1003,10 +969,12 @@ impl Ground {
         let deep = if lay.island.is_some() {
             0.0
         } else {
-            let mut deep = deepest(&rough, &far_core, 0.0);
+            // (and the beds the water's depth sets, see `deepened`)
+            let sunk = lay.water.zip(Some(grass.river_depth.max(grass.pond_depth) as f64).filter(|d| *d > 0.0)).map(|(level, depth)| (level, depth.min(most + level - SOIL_OVER.round())));
+            let mut deep = deepest(&rough, &far_core, 0.0, sunk);
             if let Some(slope) = edge {
                 for _ in 0..8 {
-                    let again = deepest(&rough, &far_core, (deep + KNEE) / slope);
+                    let again = deepest(&rough, &far_core, (deep + KNEE) / slope, sunk);
                     if again <= deep {
                         break;
                     }
@@ -1030,7 +998,7 @@ impl Ground {
         let under: Vec<f32> = match lay.island {
             None => Vec::new(),
             Some(_) if under_kept.len() == core_cells => under_kept,
-            Some(protrude) => underside(&far_core, core_n, core_first, protrude, seed),
+            Some([protrude, separation, tips]) => underside(&far_core, core_n, core_first, [protrude, separation, tips], seed),
         };
         let floor = stand.z as i32;
         // Where the edge slopes, it slopes on down past the outline to
@@ -1313,6 +1281,7 @@ impl Ground {
         // thins from three quarters of the steepness at which soil is bare.
         if lay.cliffs > 0 && from[0] < to[0] && from[1] < to[1] {
             let (soil, rock) = STEEP[(lay.cliffs as usize).min(STEEP.len()) - 1];
+            let ledge_floor = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 + 1 };
             let rows: Vec<Vec<(u8, u8, i32)>> = threads.map(to[1] - from[1], 64, |row| {
                 let j = from[1] + row;
                 (from[0]..to[0])
@@ -1336,7 +1305,8 @@ impl Ground {
                             // height the water was found by.
                             let dry = made.skin_of(c) == TRUNK && made.flags[c] & (WET | ROCKY) == 0;
                             let lift = (LEDGES as f64 * wander(x, y, 32, seed)) as i32;
-                            (2, 255, if dry { (top + lift).div_euclid(LEDGES) * LEDGES - lift } else { top })
+                            // (and no lower than the cell over the foot: a ledge brought down past it was a brick under the lowest the lawn rests on, where a hollow drained by the edge has its water stand again over it, see `spill`)
+                            (2, 255, if dry { ((top + lift).div_euclid(LEDGES) * LEDGES - lift).max(ledge_floor) } else { top })
                         } else if steep >= soil {
                             // (the odd tuft on a cliff of soil: about one place in fourteen keeps its grass)
                             (1, 237, top)
@@ -1353,45 +1323,64 @@ impl Ground {
                 }
             }
         }
-        let spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), grass.shore) };
+        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), lay.island.is_some() || lay.edge.is_none(), grass.shore, grass.river_depth.max(grass.pond_depth), grass.fall, stream_wide) };
+        // (and a raised pond's water held in where the flood's grid let it stand by a cliff's foot, see `rimmed`; put back with the spill's changes)
+        if lay.levels >= 2 && waters.is_some() {
+            spilled.extend(rimmed(&mut made));
+        }
         made.watered = waters.is_some();
         made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
         // (a plated ground's foot on a whole plate, the plate under it: its columns of plates go down to it)
-        if grass.style.plated() && made.foot != i32::MIN {
+        if made.foot != i32::MIN {
             made.foot = made.foot.div_euclid(crate::studded::PLATE) * crate::studded::PLATE;
         }
+        // The water as deep as its River depth and Pond depth say, over the
+        // water as it finally stands (see `deepened`): no deeper than Max
+        // depth holds the ground, and on the cell over the foot at the
+        // deepest. And the cells whose bed is other than the last build's,
+        // which may be past those worked out: a touch that moves a shore
+        // moves the bank under the water a few cells in from it.
+        let held_at = if most.is_finite() { floor - most.ceil() as i32 + SOIL_OVER.round() as i32 } else { i32::MIN };
+        let least = if made.foot == i32::MIN { held_at } else { held_at.max(made.foot + 1) };
+        let narrow = narrow_water(grass, made.flags.iter().filter(|f| **f & COVERED != 0).count() as f64);
+        let deepened = deepened(&mut made, floor, [grass.river_depth, grass.pond_depth], narrow, least);
+        let mut beds_were: HashMap<u32, i32> = deepened_were.into_iter().collect();
+        let mut beds_moved: Vec<usize> = deepened.iter().filter_map(|d| (beds_were.remove(&d.c).unwrap_or(d.top) != made.top[d.c as usize]).then_some(d.c as usize)).collect();
+        beds_moved.extend(beds_were.into_iter().filter(|(c, top)| *top != made.top[*c as usize]).map(|(c, _)| c as usize));
         made.grown = grown as f32;
         // (and how deep the touches dig, before Max depth holds the ground up: the touches' own heights, which nothing has held, over the same cells)
-        made.dug = if lay.depth.is_some() { deepest(&was, &far_core, grown) } else { deep } as f32;
-        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring: room, under, waters, deep, reeded: Vec::new(), spilled }));
+        made.dug = if lay.depth.is_some() { deepest(&was, &far_core, grown, None) } else { deep } as f32;
+        made.made = Some(Box::new(Made { site, touches: lay.mounds.clone(), was, rough, far: far_core, far_ring, ring: room, under, waters, deep, reeded: Vec::new(), spilled, deepened }));
         let mut redone = [[lo[0] + from[0] as i32, lo[1] + from[1] as i32], [lo[0] + to[0] as i32, lo[1] + to[1] as i32]];
         // (and the cells whose sand the shore changed outside them, see above)
         if let Some([a, b]) = shore_changed {
             redone = if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] { [[lo[0] + a[0] as i32, lo[1] + a[1] as i32], [lo[0] + b[0] as i32, lo[1] + b[1] as i32]] } else { [[redone[0][0].min(lo[0] + a[0] as i32), redone[0][1].min(lo[1] + a[1] as i32)], [redone[1][0].max(lo[0] + b[0] as i32), redone[1][1].max(lo[1] + b[1] as i32)]] };
         }
-        if grass.style.plated() {
-            plated::lay_out(&mut made, seed);
-            // (and the cells whose surface or column the plates changed,
-            // which a ramp or a block may carry well past the cells a touch
-            // reached: the reeds are asked again over these, see
-            // `Model::laid`)
-            match snapped {
-                Some((was, base)) if was.len() == made.top.len() && base.len() == made.top.len() => {
-                    // (the cells whose water, flags or skin the blocks give otherwise than they did)
-                    let now = |c: usize| ([made.level[c], made.over[c]], [made.flags[c] & !REED, made.skin[c]]);
-                    let gave: HashMap<u32, ([i32; 2], [u8; 2])> = plated_gave.iter().map(|(c, a, b)| (*c, (*a, *b))).collect();
-                    let gives: std::collections::HashSet<u32> = made.plated.undo.iter().map(|s| s.c).collect();
-                    let other: std::collections::HashSet<usize> = gives.iter().filter(|c| gave.get(*c) != Some(&now(**c as usize))).chain(gave.keys().filter(|c| !gives.contains(*c) && gave[*c] != now(**c as usize))).map(|c| *c as usize).collect();
-                    for c in (0..was.len()).filter(|c| was[*c] != made.top[*c] || base[*c] != made.plated.base[*c] || other.contains(c)) {
-                        let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
-                        if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] {
-                            redone = [[x, y], [x + 1, y + 1]];
-                        }
-                        redone = [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]];
+        for c in beds_moved {
+            let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
+            redone = if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] { [[x, y], [x + 1, y + 1]] } else { [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]] };
+        }
+        plated::lay_out(&mut made, seed);
+        // (and the cells whose surface or column the plates changed,
+        // which a ramp or a block may carry well past the cells a touch
+        // reached: the reeds are asked again over these, see
+        // `Model::laid`)
+        match snapped {
+            Some((was, base)) if was.len() == made.top.len() && base.len() == made.top.len() => {
+                // (the cells whose water, flags or skin the blocks give otherwise than they did)
+                let now = |c: usize| ([made.level[c], made.over[c]], [made.flags[c] & !REED, made.skin[c]]);
+                let gave: HashMap<u32, ([i32; 2], [u8; 2])> = plated_gave.iter().map(|(c, a, b)| (*c, (*a, *b))).collect();
+                let gives: std::collections::HashSet<u32> = made.plated.undo.iter().map(|s| s.c).collect();
+                let other: std::collections::HashSet<usize> = gives.iter().filter(|c| gave.get(*c) != Some(&now(**c as usize))).chain(gave.keys().filter(|c| !gives.contains(*c) && gave[*c] != now(**c as usize))).map(|c| *c as usize).collect();
+                for c in (0..was.len()).filter(|c| was[*c] != made.top[*c] || base[*c] != made.plated.base[*c] || other.contains(c)) {
+                    let (x, y) = (lo[0] + (c % n[0]) as i32, lo[1] + (c / n[0]) as i32);
+                    if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] {
+                        redone = [[x, y], [x + 1, y + 1]];
                     }
+                    redone = [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]];
                 }
-                _ => redone = [lo, [lo[0] + n[0] as i32, lo[1] + n[1] as i32]],
             }
+            _ => redone = [lo, [lo[0] + n[0] as i32, lo[1] + n[1] as i32]],
         }
         (made, redone)
     }
@@ -1690,7 +1679,10 @@ impl Model {
         let seed = seed_of(&grass);
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
-        let (gap, lean, downwind) = (3.4 - 1.9 * grass.thick as f64 / 100.0, grass.lean as f64 / 100.0, DVec3::new(wind.cos(), wind.sin(), 0.0));
+        // (the Foliage Brush's strokes of grass, among the touches but moving no ground: see `tree::Sculpt::tufts`)
+        // (where they are on the ground's own cells, which are the world's, as a tuft's cell is: a touch is kept from the lawn's foot, and a stroke on a lawn whose foot was not at nothing painted the tufts that far off)
+        let painted: Vec<Sculpt> = lay.mounds.iter().filter(|touch| touch.tufts).map(|touch| Sculpt { at: touch.at + DVec3::new(base.x, base.y, 0.0), ..*touch }).collect();
+        let (gap, lean, downwind, coverage) = (TUFT_GAP, TUFT_LEAN, DVec3::new(wind.cos(), wind.sin(), 0.0), grass.coverage as f64 / 100.0);
         let site = Site::of(base, spread, lay, seed, &grass);
         if lawn.site.as_ref() != Some(&site) {
             *lawn = kept::Lawn::default();
@@ -1698,7 +1690,7 @@ impl Model {
         }
         // (the rule but for its ground and reeds, which are not yet known: its numbers are)
         let blank = Ground { made: None, stand: DVec3::ZERO, lo: [0; 2], n: [0; 2], high: Vec::new(), top: Vec::new(), level: Vec::new(), over: Vec::new(), skin: Vec::new(), flags: Vec::new(), stone: Vec::new(), face: Vec::new(), bare: Vec::new(), watered: false, foot: i32::MIN, hang: Vec::new(), grown: 0.0, dug: 0.0, plated: plated::Plated::default() };
-        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, style: grass.style }.bits();
+        let sown = Rule { ground: &blank, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, painted: &painted }.bits();
         // The very lawn that was built last, as when a lawn built while
         // the mouse was down is built again on letting go, or its parts
         // are asked for to write the game's file: it is that lawn.
@@ -1717,7 +1709,7 @@ impl Model {
         // tufts' order, since each gives way to those before it. They are
         // few: on a lawn 600 cells by 480, asking every tuft was 2.7 ms,
         // and settling the reeds is the work of the reeds there are.
-        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, style: grass.style };
+        let bare = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &none, coverage, painted: &painted };
         let candidates = match lawn.tufts.take().filter(|(was, _)| *was == sown) {
             Some((_, mut were)) => {
                 // (the cells worked out again and those within reach of them, whose water may have come or gone: see `Ground::by_water`)
@@ -1741,7 +1733,7 @@ impl Model {
         if let Some(made) = ground.made.as_mut() {
             made.reeded = marked;
         }
-        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, style: grass.style };
+        let rule = Rule { ground: &ground, seed, height, gap, lean, downwind, reeds: lay.reeds, longest, stems: &stems, coverage, painted: &painted };
         // the tiles: those of the world's own grid of them that the lawn reaches
         let (lo, hi) = ground.cells();
         let (first, last) = ([lo[0].div_euclid(TILE), lo[1].div_euclid(TILE)], [(hi[0] - 1).div_euclid(TILE), (hi[1] - 1).div_euclid(TILE)]);
@@ -1779,9 +1771,21 @@ impl Model {
                 })
             })
         };
+        // (A tile's rule is its numbers and the Foliage Brush's strokes of grass that reach the cells it is laid from, which move no ground: kept on the
+        // rule's numbers alone, a tile a stroke reached was kept as it was, and the stroke painted nothing until the whole lawn was laid again.)
+        let sown_at = |tile: [i32; 2]| {
+            let (from, to) = around(tile);
+            painted.iter().fold(sown, |mut bits, stroke| {
+                let nearest = DVec2::new(stroke.at.x.clamp(from[0] as f64, to[0] as f64), stroke.at.y.clamp(from[1] as f64, to[1] as f64));
+                if nearest.distance(stroke.at.truncate()) < stroke.range {
+                    bits[0] = bits[0].rotate_left(5) ^ stroke.at.x.to_bits() ^ stroke.at.y.to_bits().rotate_left(17) ^ stroke.range.to_bits().rotate_left(31) ^ stroke.amount.to_bits().rotate_left(43);
+                }
+                bits
+            })
+        };
         let fresh = threads.map(count, 100, |n| {
             let tile = place(n);
-            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown && kept.stems == *stems_over(tile)) && same_ground(around(tile))
+            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown_at(tile) && kept.stems == *stems_over(tile)) && same_ground(around(tile))
         });
         let stale: Vec<usize> = (0..count).filter(|n| !fresh[*n]).collect();
         let laid = threads.map(stale.len(), 2, |k| {
@@ -1794,7 +1798,7 @@ impl Model {
             let (bricks, shades): (Vec<CellBrick>, Vec<u8>) = solid.into_iter().unzip();
             let sums = Sums::of(&bricks);
             let piece = ground.cut([tile[0] * TILE, tile[1] * TILE], [(tile[0] + 1) * TILE, (tile[1] + 1) * TILE]);
-            (kept::Tile { rule: sown, stems: stems_over(tile).clone(), bricks, shades, water, sums }, piece)
+            (kept::Tile { rule: sown_at(tile), stems: stems_over(tile).clone(), bricks, shades, water, sums }, piece)
         });
         lawn.laid = stale.len();
         for (n, (tile, piece)) in stale.iter().zip(laid) {
