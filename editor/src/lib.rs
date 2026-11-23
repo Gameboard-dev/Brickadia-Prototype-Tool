@@ -848,6 +848,9 @@ pub fn run_form(launch: launch::Launch) {
         // (and a join put together behind the window is drawn once it has come: see `State::pieces`)
         #[cfg(not(target_arch = "wasm32"))]
         let rebuilt = state.poll_join() || rebuilt;
+        // (and a picture the generator has finished is given to its window: see `State::poll_generation`)
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = state.poll_generation() || rebuilt;
         // (a build that failed is said over the view, once its change has settled: see `State::settle_failure`)
         state.settle_failure();
         lap!(Build);

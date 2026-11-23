@@ -288,7 +288,8 @@ pub(super) fn workspace(state: &State) -> Value {
     // put in after.
     let one = |index: usize| {
         let ((spec, paint, place), built) = (&forms[index], built[index]);
-        let settings: Map<String, Value> = spec_text(spec).lines().filter_map(|line| line.split_once(" = ").or_else(|| line.split_once(" ="))).map(|(k, v)| (k.to_string(), Value::String(v.trim().to_string()))).collect();
+        // (a picture's line is its PNG in base64, hundreds of kilobytes: told by its sizes, and in full in `glass_picture`)
+        let settings: Map<String, Value> = spec_text(spec).lines().filter_map(|line| line.split_once(" = ").or_else(|| line.split_once(" ="))).map(|(k, v)| (k.to_string(), Value::String(if k == "picture" { v.split_whitespace().take(6).collect::<Vec<_>>().join(" ") + " (picture)" } else { v.trim().to_string() }))).collect();
         let mut told = json!({
             "index": index,
             "being_edited": index == 0,
@@ -336,6 +337,8 @@ pub(super) fn workspace(state: &State) -> Value {
     for (name, note) in State::NOTES {
         listed[0][name] = json!(note(state));
     }
+    // (a stained window drawn from a picture: its prompt, its picture, what it needs and the generator's job)
+    listed[0]["glass_picture"] = json!(state.picture_summary());
     // (a setting of this computer and not of any form: see `State::most_cells`)
     let mut told = json!({ "forms": listed, "most_cells_in_one_form": state.most_cells, "most_plant_bricks": state.most_plant_bricks.0 });
     let left = building.iter().filter(|b| **b).count();
@@ -575,6 +578,8 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let was = spec.clone();
             *spec = changed(spec, settings)?;
             stained_start(Some(&was), spec, settings);
+            // (a window drawn from a picture given another Simplify takes the picture's colours at it, as the panel's slider does)
+            let resimplified = spec.glass.map(|g| g.simplify) != was.glass.map(|g| g.simplify) && arguments.get("colour").is_none();
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
@@ -587,6 +592,9 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let colours_set = own.is_some();
             if let Some(own) = own {
                 *paint = own;
+            }
+            if let Some(colours) = crate::state::picture_colours(spec).filter(|_| resimplified) {
+                (paint.mode, paint.colours) = (crate::paint::Mode::Pattern, colours);
             }
             if let Some(to) = arguments.get("place") {
                 // (a place given is on the studs if the form is a plated landscape, as a move in the panel puts it)
@@ -716,6 +724,42 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let said = crate::world::told(&saved, &folder);
             state.toast = Some((said, None));
             return Ok(json!({ "saved": saved.path.display().to_string(), "bricks": saved.bricks, "bytes": saved.bytes, "outside_the_games_folder": folder.fallback }).to_string());
+        }
+        // A stained window drawn from a picture: a picture generated from a
+        // prompt on this computer, or read from a file (see
+        // `state::pictorial`). Each acts on the form being edited.
+        #[cfg(not(target_arch = "wasm32"))]
+        "generate_glass_picture" => {
+            if arguments.get("cancel").and_then(Value::as_bool).unwrap_or(false) {
+                return if state.cancel_generation() { Ok(format!("The picture being made is cancelled. {}", workspace(state))) } else { Err("no picture is being made".into()) };
+            }
+            if let Some(prompt) = arguments.get("prompt") {
+                let prompt = prompt.as_str().ok_or("prompt is text")?;
+                if prompt.chars().count() > brickloft_core::glass::pictorial::MOST_PROMPT || prompt.chars().any(char::is_control) {
+                    return Err(format!("prompt is one line of at most {} characters", brickloft_core::glass::pictorial::MOST_PROMPT));
+                }
+                state.spec.picture.prompt = prompt.to_string();
+            }
+            if let Some(seed) = arguments.get("seed") {
+                state.spec.picture.seed = seed.as_u64().filter(|s| *s <= u32::MAX as u64).ok_or("seed is a whole number from 0 to 4294967295")? as u32;
+            }
+            if let Some(glass) = state.spec.glass.as_mut().filter(|g| g.stained()) {
+                glass.subject = brickloft_core::glass::Subject::Generated;
+            }
+            state.check_generator();
+            state.toast = Some(("Claude: generate a picture".into(), None));
+            state.generate(crate::generator::Purpose::New)?;
+            return Ok(format!("Started: the generator is drawing the picture, which takes from seconds to a minute; get_workspace's glass_picture tells how far it has got, and the window takes the picture when it is done. {}", workspace(state)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "open_glass_image" => {
+            let path = arguments.get("path").and_then(Value::as_str).ok_or("path is a PNG or JPG file's full path")?;
+            let path = std::path::Path::new(path);
+            if !path.extension().is_some_and(|e| crate::image_file::TAKEN.iter().any(|t| e.eq_ignore_ascii_case(t))) {
+                return Err("path is a .png, .jpg or .jpeg file".into());
+            }
+            let said = state.open_picture(path)?;
+            return Ok(format!("{said}. {}", workspace(state)));
         }
         "cancel_job" => {
             let word = arguments.get("job").and_then(Value::as_str).unwrap_or("");

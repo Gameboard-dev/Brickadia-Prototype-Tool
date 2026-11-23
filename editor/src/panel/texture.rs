@@ -270,7 +270,9 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             // 2026-11-19): random, or in stripes. Shown as what is built;
             // chosen while Any is asked, it makes the subject Geometric, as
             // otherwise the choice would change nothing.
-            if subject_used == Some(Subject::Geometric) {
+            // (a window drawn from a picture has its own controls, below, and is coloured pieces only until it has one)
+            let from_picture = glass.subject.from_picture();
+            if subject_used == Some(Subject::Geometric) && !from_picture {
                 let named = |pattern: Pattern| if pattern == Pattern::Striped { "Striped" } else { "Random" };
                 let mut pattern = pattern_used;
                 helped(ui, G.pattern.help, |ui| {
@@ -323,7 +325,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
             // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
             // stripes (which take every colour evenly) or a grisaille (in
             // grisaille's own).
-            let random = subject_used == Some(Subject::Geometric) && pattern_used == Pattern::Random;
+            let random = subject_used == Some(Subject::Geometric) && pattern_used == Pattern::Random && !from_picture;
             if random || matches!(subject_used, Some(Subject::Floral | Subject::Cathedral)) {
                 use brickloft_core::glass::{Period, PERIODS};
                 let named = |period: Period| match period {
@@ -343,11 +345,14 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 });
             }
             if !ball {
-                slider(ui, &mut glass.piece, &G.piece);
+                // (a picture's pieces are its own, cut by its lead: no Piece size)
+                if !from_picture {
+                    slider(ui, &mut glass.piece, &G.piece);
+                }
                 slider(ui, &mut glass.lead, &G.lead);
             }
             // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone, and for them only where the period is Mixed or they are striped; the border for a picture alone)
-            if !picture {
+            if !picture && !from_picture {
                 if !random || glass.period == brickloft_core::glass::Period::Mixed {
                     slider(ui, &mut glass.colours, &G.colours);
                 }
@@ -355,7 +360,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                 // (a cathedral rose has no border: its roundels are its rim)
                 slider(ui, &mut glass.border, &G.border);
             }
-            if seed_row(ui, &mut glass.seed, G.seed.help) {
+            if !from_picture && seed_row(ui, &mut glass.seed, G.seed.help) {
                 another = Some(glass.seed);
             }
         }
@@ -468,5 +473,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         let sets = if choice == glassy && kind_now == Some(brickloft_core::glass::Kind::Stained) { crate::paint::palettes("stained glass") } else { sets(choice) };
         state.paint.colours = sets[seed as usize % sets.len()].clone();
     }
+    // (a window drawn from a picture: its prompt, Generate and its file; see `pictorial`)
+    pictorial(ui, state);
     });
 }

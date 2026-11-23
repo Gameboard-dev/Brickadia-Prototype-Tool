@@ -34,6 +34,10 @@ mod menu;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod owed;
 mod painting;
+mod pictorial;
+pub use pictorial::picture_colours;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pictorial::Generation;
 pub use painting::*;
 pub use menu::*;
 pub use arch::*;
@@ -652,6 +656,10 @@ pub struct State {
     /// recording the window as a GIF: its settings, and the recording under way (see `gif`)
     #[cfg(not(target_arch = "wasm32"))]
     pub gif: crate::gif::Controls,
+    /// the picture generator's job and what it has said, for stained glass
+    /// drawn from a prompt (see `pictorial`)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub generation: Generation,
     /// how the form being edited is coloured
     pub paint: Paint,
     /// the workspace's other forms; the one being edited is the fields above
@@ -1244,6 +1252,8 @@ impl State {
             toast: None,
             #[cfg(not(target_arch = "wasm32"))]
             gif: crate::gif::Controls::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            generation: Generation::default(),
             paint: Paint::default(),
             others: Vec::new(),
             scene: 0,

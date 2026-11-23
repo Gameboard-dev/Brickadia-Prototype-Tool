@@ -95,7 +95,12 @@ impl State {
                 Err(why) => self.alert = Some(("Cannot paste", why)),
             },
             "glb" | "obj" | "ply" => self.drop_mesh(path),
-            _ => self.alert = Some(("Cannot open the file", format!("{} is not a prefab (.brz) or a mesh (.glb, .obj or .ply)", path.display()))),
+            // (a picture, for a stained-glass window drawn from one: see `State::open_picture`)
+            "png" | "jpg" | "jpeg" => match self.open_picture(path) {
+                Ok(said) => self.toast = Some((said, None)),
+                Err(why) => self.alert = Some(("Cannot use the picture", why)),
+            },
+            _ => self.alert = Some(("Cannot open the file", format!("{} is not a prefab (.brz), a mesh (.glb, .obj or .ply) or a picture for stained glass (.png or .jpg)", path.display()))),
         }
     }
 
