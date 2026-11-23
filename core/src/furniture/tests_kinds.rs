@@ -58,7 +58,14 @@ fn touch(a: &CellBrick, b: &CellBrick) -> bool {
 #[test]
 fn no_two_bricks_of_any_piece_share_room_and_none_leaves_its_box() {
     for (f, size) in pieces() {
-        let model = made(&f, size);
+        fits(&f, size);
+    }
+}
+
+/// That no two bricks of `f` at `size` share room and none leaves its box.
+fn fits(f: &Furniture, size: [i32; 3]) {
+    {
+        let model = made(f, size);
         assert!(!model.bricks.is_empty() && model.bricks.len() == model.shades.len(), "{f:?} at {size:?}");
         let mut order: Vec<usize> = (0..model.bricks.len()).collect();
         order.sort_by_key(|i| model.bricks[*i].min[0]);
@@ -77,7 +84,14 @@ fn no_two_bricks_of_any_piece_share_room_and_none_leaves_its_box() {
 #[test]
 fn nothing_floats_every_part_is_joined_to_what_the_piece_stands_on_or_hangs_from() {
     for (f, size) in pieces() {
-        let model = made(&f, size);
+        held(&f, size);
+    }
+}
+
+/// That every brick of `f` at `size` is joined face to face to what it stands on or hangs from.
+fn held(f: &Furniture, size: [i32; 3]) {
+    {
+        let model = made(f, size);
         // what holds it: the floor, or for a chandelier the ceiling, and for a sconce the wall behind it
         let held = |b: &CellBrick| match f.kind {
             Kind::Chandelier | Kind::Basket => high(b)[2] == size[2],
@@ -508,4 +522,56 @@ fn a_bench_has_a_cushion_for_each_width_of_its_seat_with_seams_between() {
     assert_eq!(seating::cushions(32, 32), vec![(0, 32)]);
     assert_eq!(seating::cushions(66, 32), vec![(0, 32), (33, 32)]);
     assert_eq!(seating::cushions(70, 32), vec![(2, 32), (35, 32)]);
+}
+
+/// The modern beds (the user, 2026-11-23: "add more variations to the
+/// bed i.e., more modern variations"): the platform, upholstered, sleigh
+/// and metal-frame beds and the modern four-poster, with and without its
+/// curtains. Each, at four sizes and from three seeds, fits its box with
+/// no two bricks sharing room, stands joined to the floor, and is its own
+/// mirror image from side to side (but for pillows and curtains); at the usual size each is unlike every
+/// other design, the classic ones included; and each keeps its mattress,
+/// blanket and pillows. The seed never picks one.
+#[test]
+fn each_modern_bed_fits_its_box_stands_is_symmetric_and_is_its_own() {
+    let modern: Vec<Furniture> = (4..=7).map(|choice| Furniture { choice, ..Furniture::of(Kind::Bed) }).chain([true, false].map(|extra| Furniture { choice: 5, extra, ..Furniture::of(Kind::FourPoster) })).collect();
+    // what a piece is: the cells of each colour (a brick's box, whatever its shape)
+    let cells = |model: &Model| -> HashSet<([i32; 3], u8)> {
+        model.bricks.iter().zip(&model.shades).flat_map(|(b, s)| (0..b.ext[2]).flat_map(move |z| (0..b.ext[1]).flat_map(move |y| (0..b.ext[0]).map(move |x| ([b.min[0] + x, b.min[1] + y, b.min[2] + z], *s))))).collect()
+    };
+    for f in &modern {
+        for (n, size) in sizes(f.kind).into_iter().enumerate() {
+            for seed in [1, 2, 3 + n as u64] {
+                let f = Furniture { seed, ..*f };
+                fits(&f, size);
+                held(&f, size);
+                let own = cells(&made(&f, size));
+                for shade in [LINEN, FABRIC, ACCENT] {
+                    assert!(own.iter().any(|(_, s)| *s == shade), "{f:?} at {size:?}: no bricks of colour {shade}");
+                }
+                // (but for the pillows, the accent colour: two share a width that may be odd, one a cell wider, as on the classic bed;
+                // and but for a four-poster's curtains, whose panels share a side's width so, as every design's do;
+                // nor a four-poster of an odd width, whose classic bed lays its headboard's slats from one side, as it always has)
+                if f.kind == Kind::FourPoster && (f.extra || size[0] % 2 == 1) {
+                    continue;
+                }
+                let plain: HashSet<([i32; 3], u8)> = own.iter().filter(|(_, s)| *s != ACCENT).copied().collect();
+                let mirrored: HashSet<([i32; 3], u8)> = plain.iter().map(|(p, s)| ([size[0] - 1 - p[0], p[1], p[2]], *s)).collect();
+                assert!(plain == mirrored, "{f:?} at {size:?}: not its own mirror image, {} cells differ, such as {:?}", plain.symmetric_difference(&mirrored).count(), plain.difference(&mirrored).take(6).collect::<Vec<_>>());
+            }
+        }
+    }
+    // at the usual size, unlike every other design of its kind
+    let usual = |f: &Furniture| cells(&made(f, Furniture::usual_size(f.kind).map(|v| v as i32)));
+    let all: Vec<Furniture> = (1..=7).map(|choice| Furniture { choice, ..Furniture::of(Kind::Bed) }).chain((1..=5).map(|choice| Furniture { choice, extra: false, ..Furniture::of(Kind::FourPoster) })).collect();
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert!(a.kind != b.kind || usual(a) != usual(b), "{a:?} and {b:?} are the same bed");
+        }
+    }
+    // the seed picks only the classic designs, as it did before these came
+    for seed in 0..200 {
+        assert_eq!(bed::design(&Furniture { seed, ..Furniture::of(Kind::Bed) }), bed::Design::Classic);
+        assert!(four_poster::design(&Furniture { seed, ..Furniture::of(Kind::FourPoster) }) != four_poster::Design::Modern);
+    }
 }

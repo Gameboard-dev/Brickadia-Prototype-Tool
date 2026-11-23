@@ -9,7 +9,7 @@
 //! plain bed made from it too tall. Inside its posts it is the plain bed
 //! (`bed::bed`): frame, mattress, pillows and blanket.
 //!
-//! The four designs:
+//! The five designs:
 //!
 //! - **Elizabethan:** a solid wooden tester with a frieze and coffers
 //!   underneath, a panelled headboard to the tester whose upper row is
@@ -21,6 +21,9 @@
 //!   posts, the headboard rising to it; no foot posts.
 //! - **Canopy:** rails one cell across, two arched rails over the top, and
 //!   cloth swagged between the posts.
+//! - **Modern:** thin square posts, one cell or two, a plain frame of rails
+//!   one cell square and no valance; the bed under it has no footboard.
+//!   Chosen only: the seed picks among the four above.
 //!
 //! Its parts other than the bed are drawn as cells (`cells`), kept out of
 //! the bed's own box. Curtains hang in the planes of the posts, outside
@@ -39,6 +42,9 @@ pub(super) enum Design {
     FullTester,
     HalfTester,
     Canopy,
+    /// thin square posts and a plain frame of rails, with no valance (the
+    /// user, 2026-11-23: more modern variations); chosen, never the seed's
+    Modern,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,6 +55,10 @@ pub(super) enum Posts {
 }
 
 pub(super) fn design(f: &super::Furniture) -> Design {
+    // (the seed picks among the first four, as before the modern one came, so that a saved bed is built as it was)
+    if f.choice == 5 {
+        return Design::Modern;
+    }
     [Design::Elizabethan, Design::FullTester, Design::HalfTester, Design::Canopy][picked(f.choice, 4, f.seed, 0xBED4_9057_E125_0A11)]
 }
 
@@ -158,7 +168,8 @@ pub(super) fn four_poster(r: &mut Room) {
     let curtains = r.f.extra;
     // (under 12 wide or 20 tall: square posts and a frame of rails, with no turning, curtains or cornice to show)
     let small = w < 12 || h < 20 || d < 16;
-    let s = if small { 1 } else { share(w, 1.0 / 12.0, 1, 8) };
+    // (a modern bed's posts are thin at any width: one cell, two from 24 wide)
+    let s = if small { 1 } else if design == Design::Modern { 1 + (w >= 24) as i32 } else { share(w, 1.0 / 12.0, 1, 8) };
     let foot = if design == Design::Elizabethan && !small { 2 * s } else { s };
     let tester = if design == Design::Elizabethan { (h / 20).max(2) } else { 1 + (s >= 3) as i32 };
     // a canopy's arched rails rise above its square ones by a sixth of the width
@@ -171,7 +182,7 @@ pub(super) fn four_poster(r: &mut Room) {
     let (keep_lo, keep_hi, keep_f) = (r.lo, r.hi, r.f);
     (r.lo, r.hi) = (bed_lo, bed_hi);
     // (the plain bed's footboard but for the Elizabethan's free foot posts; its pillows as its width has them)
-    r.f.extra = design != Design::Elizabethan;
+    r.f.extra = !matches!(design, Design::Elizabethan | Design::Modern);
     r.f.second = 0;
     super::bed::bed(r);
     (r.lo, r.hi, r.f) = (keep_lo, keep_hi, keep_f);
@@ -182,7 +193,7 @@ pub(super) fn four_poster(r: &mut Room) {
     let plain = profile(Posts::Plain, 1.0);
     let turned = profile(if small { Posts::Plain } else { kind }, block);
     let bulb = cup_and_cover(block);
-    let head_plain = matches!(design, Design::FullTester | Design::Canopy) || small;
+    let head_plain = matches!(design, Design::FullTester | Design::Canopy | Design::Modern) || small;
     for x in [lo[0], hi[0] - s] {
         post(&mut c, x, hi[1] - s, s, (lo[2], under), if head_plain { &plain } else { &turned }, s);
         match design {
@@ -192,6 +203,7 @@ pub(super) fn four_poster(r: &mut Room) {
                 let at = if x == lo[0] { lo[0] + s / 2 } else { hi[0] - s - s / 2 };
                 post(&mut c, at, lo[1] + s / 2, s, (lo[2], under), &bulb, 2 * s);
             }
+            Design::Modern => post(&mut c, x, lo[1], s, (lo[2], under), &plain, s),
             _ => post(&mut c, x, lo[1], s, (lo[2], under), &turned, s),
         }
     }
@@ -225,6 +237,7 @@ pub(super) fn four_poster(r: &mut Room) {
             }
         }
         Design::FullTester => rails(&mut c, lo[1], top, rail, WOOD),
+        Design::Modern => rails(&mut c, lo[1], top, 1, WOOD),
         Design::HalfTester => {
             // a frame over the head third, its middle cloth
             let front = hi[1] - (d / 3).max(s + 2);
@@ -256,7 +269,7 @@ pub(super) fn four_poster(r: &mut Room) {
     // longer bed has more swags and not longer ones (the user, 2026-11-19).
     // (It was one swag for every 24 cells, and a plain band under 24 cells
     // of bay, which stretched with the bed.)
-    if !small && design != Design::Elizabethan {
+    if !small && !matches!(design, Design::Elizabethan | Design::Modern) {
         let deep = (h / 10).max(2);
         let front = if design == Design::HalfTester { hi[1] - (d / 3).max(s + 2) } else { lo[1] };
         let hem = |c: &mut Cells, at: [i32; 2], along: usize, long: i32| {
@@ -285,7 +298,7 @@ pub(super) fn four_poster(r: &mut Room) {
             hem(&mut c, [lo[0], hi[1] - 1], 0, w);
         }
     }
-    let hem_z = if !small && design != Design::Elizabethan { under - (h / 10).max(2) } else { under };
+    let hem_z = if !small && !matches!(design, Design::Elizabethan | Design::Modern) { under - (h / 10).max(2) } else { under };
     // The headboard rising above the bed: the Elizabethan's panelled to the tester, the half tester's to its canopy.
     let (hx0, hx1) = (lo[0] + s, hi[0] - s);
     match design {
@@ -343,7 +356,14 @@ pub(super) fn four_poster(r: &mut Room) {
             hang(&mut c, (1, lo[1]), x0, x1 - x0, hem_z);
         }
     }
+    // The cloth hung here (curtains, valance, tassels, a half tester's
+    // cloth, the curtain behind the head) is walked through in the game
+    // (the user, 2026-11-23). It is every brick of the two cloth colours
+    // laid from these cells: the bed's blanket, sheet and pillows, of the
+    // same colours, were laid before them by `bed::bed` and stay solid.
+    let start = r.lay.bricks.len();
     c.lay(r);
+    r.drapes.extend((start..r.lay.bricks.len()).filter(|n| matches!(r.lay.shades[*n], FABRIC | ACCENT)));
 }
 
 /// How wide a curtain panel is, about, in cells: half a metre at furniture
