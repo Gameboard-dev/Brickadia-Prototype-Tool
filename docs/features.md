@@ -414,6 +414,10 @@ arch runs straight along it, and leaves its feet where they are. The arch
 is then fitted as smoothly as any other. An arch from one of the reports
 this was written for went from 199 bricks to 31.
 
+**Level feet** sets an arch's two feet at one height, the mean of their
+two, each where it is across, so the span is unchanged; one step to undo.
+It is greyed, saying why, when the feet are level already.
+
 The rings stand at the middle of everything on the grid being edited. The
 arrows stand at the middle of the forms they move: the form being edited and
 any on its grid picked with it (Shift + click).

@@ -141,6 +141,25 @@ fn an_arch_at_an_angle_is_lined_up_on_a_grid_of_its_own_where_it_stands() {
     assert!(!state.line_up(), "an arch already lined up was turned again");
 }
 
+/// Level feet sets an arch's feet at the mean of their heights, each
+/// where it is across, and one undo puts them back.
+#[test]
+fn level_feet_sets_an_arches_feet_at_one_height_and_undoes_in_one_step() {
+    let mut state = State::new(); // an arch across x
+    let (from, to) = (cell(0.0, 0.0, 0.0), cell(10.0, 0.0, 4.0));
+    state.spec.points = vec![from, to];
+    state.refresh(|| 0.0);
+    assert!(state.uneven_feet());
+    state.record();
+    assert!(state.level_feet());
+    let (a, b) = (state.spec.points[0], state.spec.points[1]);
+    assert!(a.z == b.z && a.z == (from.z + to.z) / 2.0, "{a:?} {b:?}");
+    assert!((a.x, a.y, b.x, b.y) == (from.x, from.y, to.x, to.y), "the span moved: {a:?} {b:?}");
+    assert!(!state.level_feet(), "feet level already were moved");
+    assert!(state.undo());
+    assert_eq!(state.spec.points, vec![from, to]);
+}
+
 #[test]
 fn a_pasted_form_joins_the_grid_being_worked_on() {
     let mut state = State::new();

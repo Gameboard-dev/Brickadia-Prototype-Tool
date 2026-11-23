@@ -326,6 +326,8 @@ pub struct Asked {
     pub report: Option<crate::send::Report>,
     /// turn the grid of an arch standing at an angle to it, to line the arch up
     pub line_up: bool,
+    /// set an arch's two feet at one height (see `State::level_feet`)
+    pub level_feet: bool,
     /// delete every saved report
     pub clear_reports: bool,
     /// save a picture of the window
@@ -756,6 +758,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                     ui.colored_label(NOTE_COLOUR, help("arch_askew"));
                     asked.line_up = helped(ui, help("line_up"), |ui| ui.button("Turn its grid to line it up")).clicked();
                 }
+                // (greyed where the feet are level already, saying so)
+                asked.level_feet = helped(ui, help("level_feet"), |ui| ui.add_enabled(a.z != b.z, egui::Button::new("Level feet")).on_disabled_hover_text(help("level_feet_level"))).clicked();
                 let mut to = state.arch;
                 helped(ui, help("arch_kind"), |ui| {
                     ComboBox::from_label("Arch").selected_text(ARCHES[state.arch].0).show_ui(ui, |ui| {

@@ -786,6 +786,10 @@ pub fn run_form(launch: launch::Launch) {
             state.record();
             state.line_up();
         }
+        if asked.level_feet {
+            state.record();
+            state.level_feet();
+        }
         if asked.best {
             state.snap_best(None);
         }

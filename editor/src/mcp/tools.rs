@@ -684,6 +684,17 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
                 return Err("an arch that has been given quarter turns cannot be lined up; set `turned` back to 16 first".into());
             }
         }
+        "level_arch_feet" => {
+            let at = index(&forms)?;
+            if at > 0 {
+                state.activate(at - 1);
+            }
+            if !state.uneven_feet() {
+                return Err("that form is not an arch with its feet at different heights: they are level already, or it is not an arch".into());
+            }
+            state.record();
+            state.level_feet();
+        }
         "remove_form" => {
             let at = index(&forms)?;
             if forms.len() == 1 {

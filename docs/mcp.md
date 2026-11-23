@@ -129,6 +129,7 @@ options and what a hidden editor cannot do.
 | `move_pull_point` | A landscape only: changes what one touch of the brush does. |
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `clear_plants` | A landscape only: takes away every plant randomize_lawn set on it, those changed since among them, and keeps plants added by hand. One step to undo. |
+| `level_arch_feet` | Sets an arch's two feet at one height, the mean of their two, each where it is across, so the span is unchanged. One step to undo. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 | `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |

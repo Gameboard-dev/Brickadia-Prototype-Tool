@@ -108,6 +108,30 @@ impl State {
         self.form == Menu::Arch && p.len() >= 2 && p[0].x != p[p.len() - 1].x && p[0].y != p[p.len() - 1].y
     }
 
+    /// Whether the arch being edited has its two feet at different heights.
+    pub fn uneven_feet(&self) -> bool {
+        matches!(self.spec.form, brickloft_core::spec::Form::Arch(_)) && self.spec.points.len() >= 2 && self.spec.points[0].z != self.spec.points[self.spec.points.len() - 1].z
+    }
+
+    /// Set the arch's two feet at one height, the mean of their two (on
+    /// the half microbrick the dots stand on), each where it is across, so
+    /// that the span is unchanged (the user, 2026-11-24: "Could we add a
+    /// button to level the feet, in the same arch controls"). A Conic's
+    /// middle dot stays where it is. Returns whether it was done: not
+    /// where the feet are level already.
+    pub fn level_feet(&mut self) -> bool {
+        if !self.uneven_feet() {
+            return false;
+        }
+        let last = self.spec.points.len() - 1;
+        let z = snap((self.spec.points[0].z + self.spec.points[last].z) / 2.0);
+        self.spec.points[0].z = z;
+        self.spec.points[last].z = z;
+        self.built_from = None;
+        self.scene += 1;
+        true
+    }
+
     /// Turn the grid of an arch that is [`State::askew`] so that the arch
     /// runs along the grid's x, where it stands: its first foot stays where
     /// it is in the world, the other as near as half a microbrick allows,
