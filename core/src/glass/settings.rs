@@ -186,8 +186,8 @@ settings! {
         /// with the converter (2026-11-23: "a Simplify setting").
         simplify: whole(0, 10) = 4 => {
             label: "Simplify",
-            help: "How simple a generated or file picture is made in glass, 0 to 10: at 0 it keeps 24 colours and pieces down to 2 microbricks; each step two colours fewer and the smallest piece a microbrick larger, down to 4 colours. The form's colours are set to the picture's own.",
-            mcp: "read for a `generated` or `image` subject: how simple the picture is made, 0 (24 colours, pieces down to 2 cells) to 10 (4 colours, pieces down to 12 cells); the form's colours are set to the picture's own",
+            help: "How simple a generated or file picture is made in glass, 0 to 10: at 0 a window 100 microbricks across keeps 24 colours and pieces down to 2 microbricks; each step two colours fewer and the smallest piece a microbrick larger, down to 4 colours. The colours also grow with the window: a larger window keeps more of the picture's colours and a smaller one fewer (from half as many to 1.6 times, at most 31). The form's colours are set to the picture's own.",
+            mcp: "read for a `generated` or `image` subject: how simple the picture is made, 0 (24 colours at 100 cells across, pieces down to 2 cells) to 10 (4 colours, pieces down to 12 cells); the colours grow with the window's size (half as many to 1.6 times, at most 31); the form's colours are set to the picture's own",
         }
     }
 }

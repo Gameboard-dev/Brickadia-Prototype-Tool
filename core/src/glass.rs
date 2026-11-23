@@ -1270,6 +1270,7 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 pub mod cathedral;
 pub mod convert;
 pub mod crop;
+mod lines;
 pub mod cut;
 pub mod front;
 pub mod tracery;

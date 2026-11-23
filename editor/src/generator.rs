@@ -49,11 +49,10 @@ pub const LEAST_SIDE: u32 = 512;
 pub const PER_CELL: f64 = 6.0;
 /// How often a running job is asked how far it has got.
 const POLL: Duration = Duration::from_millis(500);
-/// Where the install guide is, for the panel's link (the player's click;
-/// the editor fetches nothing from it).
-pub const GUIDE: &str = "https://github.com/Gameboard-dev/brickloft/blob/main/docs/generator.md";
-/// The command that starts the service, in a WSL terminal.
-pub const START: &str = "~/brickloft-generator/start.sh";
+/// What a player can do while no generator is installed: there is none
+/// yet (it will be a Rust service in a later round), and a window takes a
+/// picture from a file meanwhile.
+pub const MEANWHILE: &str = "No picture generator is installed yet: it will come as a Rust service in a later version. Meanwhile, give the window a picture by dropping or pasting a PNG or JPG file on it.";
 
 /// The file the service's token is kept in on this computer: written by
 /// the service's start script (it is the computer's, not the form's, so it
@@ -91,10 +90,10 @@ impl Link {
         let place = token_file().map(|p| p.display().to_string()).unwrap_or_else(|_| "the editor's folder".into());
         match self {
             Link::Unchecked => "The generator has not been asked for yet.".into(),
-            Link::Absent => format!("No generator is running on this computer, so no picture can be generated: the window stays as it is. Start it in a WSL terminal with {START} (installing it first as docs/generator.md says), then press Check again."),
-            Link::NeedsToken => format!("The generator refused this editor: its token is not in {place}. Start the generator again with {START}, which writes it there, then press Check again."),
-            Link::Stranger => format!("Something other than the generator is answering on port {PORT}, so no picture can be generated. Close the program using that port, start the generator with {START}, then press Check again."),
-            Link::NotReady => "The generator is running but its model is not downloaded, so it cannot draw. Run ~/brickloft-generator/install.sh --models in WSL (docs/generator.md), then press Check again.".into(),
+            Link::Absent => format!("No generator is running on this computer, so no picture can be generated: the window stays as it is. {MEANWHILE}"),
+            Link::NeedsToken => format!("A generator refused this editor: its token is not in {place}, so no picture can be generated. {MEANWHILE}"),
+            Link::Stranger => format!("Something other than the generator is answering on port {PORT}, so no picture can be generated. {MEANWHILE}"),
+            Link::NotReady => format!("A generator is running but its model is not downloaded, so it cannot draw. {MEANWHILE}"),
             Link::Ready(Some(gpu)) => format!("The generator is ready, on {gpu}."),
             Link::Ready(None) => "The generator is ready.".into(),
         }
@@ -285,7 +284,7 @@ pub fn health() -> Link {
 pub fn failure(code: &str) -> String {
     match code {
         "busy" => "The generator is busy with another picture. Wait for it to finish, then press Generate again.".into(),
-        "models_missing" => "The generator's model is not downloaded. Run ~/brickloft-generator/install.sh --models in WSL, then press Generate again.".into(),
+        "models_missing" => format!("The generator's model is not downloaded, so it cannot draw. {MEANWHILE}"),
         "not_enough_memory" => "The graphics card has too little free memory for the picture. Close the game or other programs using the card, then press Generate again.".into(),
         "prompt_empty" => "Type what the window should show, then press Generate.".into(),
         "prompt_too_long" => format!("The prompt is too long: make it under {} characters.", brickloft_core::glass::pictorial::MOST_PROMPT),

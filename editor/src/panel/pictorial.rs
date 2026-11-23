@@ -97,10 +97,8 @@ fn generated(ui: &mut Ui, state: &mut State) {
             });
         }
         if let Some(link) = state.generation.link.as_ref().filter(|l| !matches!(l, Link::Ready(_))) {
+            // (no link to an install guide: there is no generator to install yet, and the sentence says what to do meanwhile)
             note_line(ui, link.sentence(), help("glass_generator_check"));
-            if *link == Link::Absent {
-                ui.hyperlink_to("How to install the generator", crate::generator::GUIDE);
-            }
         }
         if let Some(said) = &state.generation.said {
             note_line(ui, said.as_str(), help("glass_generate"));

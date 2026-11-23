@@ -19,7 +19,7 @@
 //! The pictures are only read, never written anywhere.
 
 use brickloft_core::curves::ArchType;
-use brickloft_core::glass::convert::{lead_pixels, Image};
+use brickloft_core::glass::convert::{lead_pixels, oklab, Image};
 use brickloft_core::glass::front;
 use brickloft_core::glass::stained::{Canvas, Outline, Subject, OUTSIDE};
 use brickloft_core::glass::{face_box, face_picture, Glass, Kind};
@@ -29,6 +29,14 @@ use brickloft_core::DVec3;
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::Arc;
+
+/// The saturated colour the sheet measures (Oklab chroma), and its hue family
+/// (eight of 45 degrees), as `convert::hue_family` has them; written out
+/// here so that the sheet measures windows made by earlier rounds alike.
+const SATURATED: f32 = 0.08;
+fn hue_family(lab: [f32; 3], least: f32) -> Option<u8> {
+    (lab[1].hypot(lab[2]) >= least).then(|| ((lab[2].atan2(lab[1]).to_degrees() + 360.0 + 22.5) % 360.0 / 45.0) as u8 % 8)
+}
 
 /// Pixels along a side of a tile.
 const TILE: usize = 520;
@@ -153,12 +161,15 @@ fn main() {
     let out = args.first().expect("an output folder").clone();
     let mut across = 100.0;
     let mut simplify = 4;
+    // (each zoom: the middle across and down as shares of the bricks seen, and how many cells across it shows)
+    let mut zooms: Vec<Vec<f64>> = Vec::new();
     let mut pictures = Vec::new();
     let mut k = 1;
     while k < args.len() {
         match args[k].as_str() {
             "--across" => { across = args[k + 1].parse().unwrap(); k += 1; }
             "--simplify" => { simplify = args[k + 1].parse().unwrap(); k += 1; }
+            "--zoom" => { zooms.push(args[k + 1].split(',').map(|v| v.parse::<f64>().unwrap()).collect::<Vec<f64>>()); k += 1; }
             path => pictures.push(path.to_string()),
         }
         k += 1;
@@ -214,6 +225,25 @@ fn main() {
             }
             tile
         };
+        let mut zoom_tiles: Vec<Vec<[u8; 3]>> = Vec::new();
+        // (each zoom of the bricks at the 16 points a cell they are seen at, each point two pixels)
+        for (z, spec) in zooms.iter().enumerate() {
+            let side = (spec[2] * view.per as f64) as usize;
+            let (x0, y0) = ((spec[0] * view.w as f64) as i64 - side as i64 / 2, ((1.0 - spec[1]) * view.h as f64) as i64 - side as i64 / 2);
+            let mut zoomed = vec![WALL; 4 * side * side];
+            for py in 0..2 * side {
+                for px in 0..2 * side {
+                    let (x, y) = (x0 + (px / 2) as i64, y0 + (side - 1 - py / 2) as i64);
+                    if x >= 0 && y >= 0 && (x as usize) < view.w && (y as usize) < view.h {
+                        if let Some(c) = view.shade[x as usize + view.w * y as usize] {
+                            zoomed[px + 2 * side * py] = colour(c);
+                        }
+                    }
+                }
+            }
+            save(&format!("{out}/zoom{z}-{name}.png"), 2 * side, 2 * side, &zoomed);
+            zoom_tiles.push(zoomed);
+        }
         let bricks = bricks_at(1.0);
         let close = bricks_at(ZOOM);
         // the picture's own lines (its lead, see `convert::lead_pixels`) drawn over the bricks, and how well its shapes
@@ -226,6 +256,45 @@ fn main() {
         let lines = lead_pixels(&source.image);
         let pixel_of = |cx: f64, cy: f64| { let (u, v) = (map.origin[0] + cx * map.scale[0], map.origin[1] - cy * map.scale[1]); (u >= 0.0 && v >= 0.0 && (u as usize) < iw && (v as usize) < ih).then(|| u as usize + iw * v as usize) };
         let (vw, vh) = (view.w as f64 / view.per as f64, view.h as f64 / view.per as f64);
+        // (each zoom's picture: what the same cells show of the picture, beside the bricks)
+        for (z, spec) in zooms.iter().enumerate() {
+            let side = (spec[2] * view.per as f64) as usize;
+            let (x0, y0) = ((spec[0] * view.w as f64) as i64 - side as i64 / 2, ((1.0 - spec[1]) * view.h as f64) as i64 - side as i64 / 2);
+            let mut seen = vec![WALL; 4 * side * side];
+            for py in 0..2 * side {
+                for px in 0..2 * side {
+                    let (x, y) = ((x0 as f64 + px as f64 / 2.0) / view.per as f64, (y0 as f64 + (2 * side - py) as f64 / 2.0) / view.per as f64);
+                    if let Some(k) = pixel_of(x - (vw - picture.w as f64) / 2.0, y - (vh - picture.h as f64) / 2.0) {
+                        seen[px + 2 * side * py] = source.image.at(k % iw, k / iw);
+                    }
+                }
+            }
+            save(&format!("{out}/source{z}-{name}.png"), 2 * side, 2 * side, &seen);
+            // (the lead as traced, its smooth band over the cells' glass, before it is laid in bricks)
+            let mut ideal = vec![WALL; 4 * side * side];
+            for py in 0..2 * side {
+                for px in 0..2 * side {
+                    let (x, y) = ((x0 as f64 + px as f64 / 2.0) / view.per as f64 - (vw - picture.w as f64) / 2.0, (y0 as f64 + (2 * side - py) as f64 / 2.0) / view.per as f64 - (vh - picture.h as f64) / 2.0);
+                    if x >= 0.0 && y >= 0.0 && (x as usize) < picture.w && (y as usize) < picture.h {
+                        if picture.dark(x, y).is_some_and(|d| d <= 0.0) {
+                            ideal[px + 2 * side * py] = LEAD;
+                        } else if let Some(c) = picture.colour_at(x as usize, y as usize) {
+                            ideal[px + 2 * side * py] = colour(c);
+                        }
+                    }
+                }
+            }
+            // (the picture, the tracing and the bricks side by side)
+            let wide = 6 * side + 16;
+            let mut both = vec![[255u8; 3]; wide * 2 * side];
+            for y in 0..2 * side {
+                let row = 2 * side * y..2 * side * (y + 1);
+                both[wide * y..wide * y + 2 * side].copy_from_slice(&seen[row.clone()]);
+                both[wide * y + 2 * side + 8..wide * y + 4 * side + 8].copy_from_slice(&ideal[row.clone()]);
+                both[wide * y + 4 * side + 16..wide * (y + 1)].copy_from_slice(&zoom_tiles[z][row]);
+            }
+            save(&format!("{out}/both{z}-{name}.png"), wide, 2 * side, &both);
+        }
         let mut drawn = bricks.clone();
         for py in 0..TILE {
             for px in 0..TILE {
@@ -294,18 +363,71 @@ fn main() {
             }
         }
         let iou = iou / weight.max(1.0);
+        // [traced] (the same against the tracing, before any brick: each sample's piece, so that what the tracing loses
+        // and what the laying in bricks loses are told apart)
+        let traced_iou = {
+            let t = brickloft_core::glass::pictorial::traced(&source, brickloft_core::glass::picture_across(&spec), &canvas, &spec.glass.unwrap()).unwrap();
+            let s = t.sub as f64;
+            let mut meets: std::collections::HashMap<(u32, u32), usize> = Default::default();
+            let (mut of_region, mut of_piece) = (vec![0usize; count as usize], std::collections::HashMap::<u32, usize>::new());
+            for k in 0..t.gw * t.gh {
+                let Some(p) = t.piece[k] else { continue };
+                *of_piece.entry(p).or_default() += 1;
+                if let Some(r) = pixel_of(((k % t.gw) as f64 + 0.5) / s, ((k / t.gw) as f64 + 0.5) / s).map(|k| region[k]).filter(|r| *r != u32::MAX) {
+                    of_region[r as usize] += 1;
+                    *meets.entry((r, p)).or_default() += 1;
+                }
+            }
+            let mut best = vec![(0usize, 0u32); count as usize];
+            for ((r, p), n) in &meets {
+                if *n > best[*r as usize].0 {
+                    best[*r as usize] = (*n, *p);
+                }
+            }
+            let (mut iou, mut weight) = (0.0, 0.0);
+            let cells_main = main as f64 * s * s;
+            for r in 0..count as usize {
+                if of_region[r] as f64 >= cells_main {
+                    let (both, p) = best[r];
+                    iou += both as f64 / (of_region[r] + of_piece.get(&p).copied().unwrap_or(0) - both) as f64 * of_region[r] as f64;
+                    weight += of_region[r] as f64;
+                }
+            }
+            iou / weight.max(1.0)
+        };
+        let iou_note = format!("traced at IoU {traced_iou:.2}, ");
+        // [/traced]
+        // (saturated colour kept: of the cells whose place in the picture is saturated glass, the share whose glass in
+        // the window is of the same hue family; cells under the lead at their middle are not counted)
+        let (mut saturated, mut kept) = (0usize, 0usize);
+        for cy in 0..picture.h {
+            for cx in 0..picture.w {
+                let Some(k) = pixel_of(cx as f64 + 0.5, cy as f64 + 0.5) else { continue };
+                let (Some(c), Some(d)) = (picture.colour_at(cx, cy).filter(|c| *c != 0), picture.dark(cx as f64 + 0.5, cy as f64 + 0.5)) else { continue };
+                if lines[k] || d <= 0.0 || !source.shape().holds((k % iw) as f64 + 0.5, (k / iw) as f64 + 0.5) {
+                    continue;
+                }
+                let p = source.image.at(k % iw, k / iw);
+                if let Some(f) = hue_family(oklab([p[0] as f32, p[1] as f32, p[2] as f32]), SATURATED) {
+                    saturated += 1;
+                    let g = palette[c as usize - 1];
+                    kept += (hue_family(oklab([g[0] as f32, g[1] as f32, g[2] as f32]), 0.04) == Some(f)) as usize;
+                }
+            }
+        }
+        let survival = kept as f64 / saturated.max(1) as f64;
         let cell = scale * view.per as f64;
         let (pieces, bits, specks, lead) = measure(&bricks, TILE, 0, cell);
-        println!("{name}: face {design:?}, picture {} by {}, {pieces} pieces ({} in the picture), {bits} bits of lead, {specks} specks, lead {:.0}% of the window ({:.0}% of the picture's glass), {shapes} main shapes at IoU {iou:.2}, {} colours, {:.1} ms to convert, {} bricks", glass.w, glass.h, picture.colour.len(), 100.0 * lead, 100.0 * source_lead, palette.len(), took.as_secs_f64() * 1000.0, built.bricks.len());
+        println!("{name}: face {design:?}, picture {} by {}, {pieces} pieces ({} in the picture), {bits} bits of lead, {specks} specks, lead {:.0}% of the window ({:.0}% of the picture's glass), {shapes} main shapes at IoU {iou:.2} ({iou_note}bricks), saturated colour kept {:.0}% of {saturated} cells, {} colours, {:.1} ms to convert, {} bricks", glass.w, glass.h, picture.colour.len(), 100.0 * lead, 100.0 * source_lead, 100.0 * survival, palette.len(), took.as_secs_f64() * 1000.0, built.bricks.len());
         // the picture, the glass found in it outlined
         let (mut shown_tile, [sx, sy, ss]) = tile_of(&shown);
         let small = shown.shrunk(brickloft_core::glass::pictorial::KEPT);
-        // (the blocks found to be glass tinted red at their edge)
-        let found = brickloft_core::glass::crop::found(&small);
+        // (the glass's outline fitted, in cyan)
+        let found = brickloft_core::glass::crop::shape(&small);
         for py in 0..TILE {
             for px in 0..TILE {
                 let (x, y) = ((px as f64 + 0.5 - sx) / ss * small.w as f64 / shown.w as f64, (py as f64 + 0.5 - sy) / ss * small.h as f64 / shown.h as f64);
-                let d = found.block as f64 / 3.0;
+                let d = 2.0 * small.w as f64 / shown.w as f64 / ss;
                 if x >= 0.0 && y >= 0.0 && x < small.w as f64 && y < small.h as f64 && found.holds(x, y) && [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d)].iter().any(|(dx, dy)| !found.holds(x + dx, y + dy)) {
                     shown_tile[px + TILE * py] = [40, 220, 255];
                 }

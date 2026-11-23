@@ -101,12 +101,13 @@ pub struct Source {
     pub made_from: Option<(String, u32)>,
     tables: OnceLock<Tables>,
     shape: OnceLock<Shape>,
+    detail: OnceLock<Vec<[f64; 3]>>,
     palettes: Mutex<Vec<(usize, Vec<[u8; 3]>)>>,
 }
 
 impl Source {
     pub fn new(png: Vec<u8>, image: Image, design: [i32; 2], span: [i32; 2], made_from: Option<(String, u32)>) -> Source {
-        Source { png, image, design, span, made_from, tables: OnceLock::new(), shape: OnceLock::new(), palettes: Mutex::new(Vec::new()) }
+        Source { png, image, design, span, made_from, tables: OnceLock::new(), shape: OnceLock::new(), detail: OnceLock::new(), palettes: Mutex::new(Vec::new()) }
     }
 
     /// The same picture with its pixels (read from its PNG by the editor).
@@ -126,8 +127,31 @@ impl Source {
     /// The picture's glass (see [`crop::shape`]): all of it for a picture
     /// of flat glass, the window's own outline for a photograph cropped to
     /// it (a round rose, a round-headed arch).
-    fn shape(&self) -> &Shape {
+    pub fn shape(&self) -> &Shape {
         self.shape.get_or_init(|| crop::shape(&self.image))
+    }
+
+    /// How much each part of the picture's glass holds, for [`fit`] to
+    /// crop where it holds least: at the middle of each of its blocks (see
+    /// [`crop::blocks`]) in pixels, and a weight, a quarter for a plain
+    /// block and more as its lightness varies and its colour is strong
+    /// (lead, painting, colour), a mean of 1 over the glass.
+    fn detail(&self) -> &[[f64; 3]] {
+        self.detail.get_or_init(|| {
+            let b = crop::blocks(&self.image);
+            let shape = self.shape();
+            let mut points: Vec<[f64; 3]> = (0..b.bw * b.bh)
+                .filter_map(|k| {
+                    let (x, y) = (((k % b.bw) as f64 + 0.5) * b.block as f64, ((k / b.bw) as f64 + 0.5) * b.block as f64);
+                    shape.holds(x, y).then(|| [x, y, (b.spread[k] + b.chroma[k]) as f64])
+                })
+                .collect();
+            let mean = points.iter().map(|p| p[2]).sum::<f64>() / points.len().max(1) as f64;
+            for p in &mut points {
+                p[2] = 0.25 + 0.75 * p[2] / mean.max(1e-9);
+            }
+            points
+        })
     }
 
     /// The picture's glass colours at `simplify` for a window `across`
@@ -285,51 +309,77 @@ fn map(source: &Source, canvas: &Canvas) -> Option<(Map, View)> {
     let (iw, ih) = (source.image.w as f64, source.image.h as f64);
     let centre = [(lo[0] + hi[0]) as f64 / 2.0, (lo[1] + hi[1]) as f64 / 2.0];
     let size = [source.span[0] as f64 * v.scale, source.span[1] as f64 * v.scale];
-    let k = if source.made_from.is_none() { fit(source.shape(), canvas, centre, size) } else { 1.0 };
+    let (k, shift) = if source.made_from.is_none() { fit(source, canvas, centre, size) } else { (1.0, [0.0, 0.0]) };
     let scale = [iw / (size[0] * k), ih / (size[1] * k)];
-    Some((Map { origin: [iw / 2.0 - centre[0] * scale[0], ih / 2.0 + centre[1] * scale[1]], scale }, v))
+    let at = [centre[0] + shift[0], centre[1] + shift[1]];
+    Some((Map { origin: [iw / 2.0 - at[0] * scale[0], ih / 2.0 + at[1] * scale[1]], scale }, v))
 }
 
-/// How much smaller than `size` (cells) a picture whose glass is `shape`,
-/// centred at `centre`, is drawn so that its glass lies inside `canvas`:
-/// 1 where it does already, down to a half. The glass's outline is tried
-/// at its blocks' corners, and a flat picture's (all glass) at a rounded
-/// square (|x|^4 + |y|^4 = 1) inside its rectangle, so that a square
-/// picture in a round window gives up only the tips of its corners and
-/// not a third of the window to the margin. A sample within half a cell
-/// of a cell inside counts as inside: the outline's cells are whole.
-fn fit(shape: &Shape, canvas: &Canvas, centre: [f64; 2], size: [f64; 2]) -> f64 {
-    let points: Vec<[f64; 2]> = if shape.whole() {
-        (0..128).map(|k| { let a = k as f64 * std::f64::consts::TAU / 128.0; let (c, s) = (a.cos(), a.sin()); [c.signum() * c.abs().sqrt(), s.signum() * s.abs().sqrt()] }).collect()
-    } else {
-        let edge = |i: i64, j: i64| i < 0 || j < 0 || i >= shape.bw as i64 || j >= shape.bh as i64 || !shape.inside[i as usize + shape.bw * j as usize];
-        let mut points = Vec::new();
-        for k in (0..shape.bw * shape.bh).filter(|&k| shape.inside[k]) {
-            let (i, j) = ((k % shape.bw) as i64, (k / shape.bw) as i64);
-            if edge(i - 1, j) || edge(i + 1, j) || edge(i, j - 1) || edge(i, j + 1) {
-                for (di, dj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    // (from -1 to 1 across the picture, up positive)
-                    points.push([2.0 * (i + di) as f64 / shape.bw as f64 - 1.0, 1.0 - 2.0 * (j + dj) as f64 / shape.bh as f64]);
-                }
+/// How much a cell of margin costs against a cell of the picture's glass
+/// cropped away (of mean detail, see [`Source::detail`]): two, so that the
+/// picture covers the window and is cropped rather than shrunk into a
+/// margin, and a margin is left only where the two outlines differ so much
+/// that covering it would crop twice as much of the picture.
+const MARGIN_COST: f64 = 2.0;
+
+/// How a picture from a file lies on `canvas`: how many times `size`
+/// (cells, the picture fitted in the window's box) it is drawn, and how far
+/// its middle is moved from `centre` (cells), so that its glass (see
+/// [`crop::shape`]) fills the window (the user, 2026-11-23, on round 2: the
+/// picture "sits small in the window with a big empty beige margin"; "fit
+/// the glass panel's shape to the window's shape (cover, cropping the least
+/// meaningful edge)").
+///
+/// The cost of a placing is the window's cells that fall past the glass,
+/// the margin, at [`MARGIN_COST`] each, and the glass that falls past the
+/// window, weighted by its detail, so that a plain border is cropped before
+/// the subject. The size is tried from half to three times on a geometric
+/// ladder, then the middle moved by up to a fifth of the picture each way
+/// (only for a gain: a picture alike all round stays centred), then the
+/// size again. A window the same shape as the glass is filled at 1 with
+/// neither: a round rose in a round window.
+fn fit(source: &Source, canvas: &Canvas, centre: [f64; 2], size: [f64; 2]) -> (f64, [f64; 2]) {
+    let shape = source.shape();
+    let detail = source.detail();
+    let (iw, ih) = (source.image.w as f64, source.image.h as f64);
+    let block = crop::blocks_of(source.image.w, source.image.h) as f64;
+    // (the window's cells, every `stride` each way, and the area each stands for)
+    let stride = (canvas.w.min(canvas.h) / 60).max(1);
+    let cells: Vec<[f64; 2]> = (0..canvas.h).step_by(stride).flat_map(|y| (0..canvas.w).step_by(stride).map(move |x| (x, y))).filter(|&(x, y)| canvas.inside[x + canvas.w * y]).map(|(x, y)| [x as f64 + 0.5, y as f64 + 0.5]).collect();
+    let inside = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && (x as usize) < canvas.w && (y as usize) < canvas.h && canvas.inside[x as usize + canvas.w * y as usize];
+    let cost = |k: f64, s: [f64; 2]| -> f64 {
+        let (sx, sy) = (size[0] * k / iw, size[1] * k / ih); // cells a pixel
+        let margin = cells.iter().filter(|c| !shape.holds(iw / 2.0 + (c[0] - centre[0] - s[0]) / sx, ih / 2.0 - (c[1] - centre[1] - s[1]) / sy)).count() as f64 * (stride * stride) as f64;
+        let cropped: f64 = detail.iter().filter(|p| !inside(centre[0] + s[0] + (p[0] - iw / 2.0) * sx, centre[1] + s[1] - (p[1] - ih / 2.0) * sy)).map(|p| p[2]).sum::<f64>() * block * block * sx * sy;
+        MARGIN_COST * margin + cropped
+    };
+    let ladder = |lo: f64, hi: f64, n: usize| (0..=n).map(move |i| lo * (hi / lo).powf(i as f64 / n as f64));
+    let mut best = (cost(1.0, [0.0, 0.0]), 1.0, [0.0, 0.0]);
+    for k in ladder(0.5, 3.0, 48) {
+        let c = cost(k, [0.0, 0.0]);
+        if c < best.0 {
+            best = (c, k, [0.0, 0.0]);
+        }
+    }
+    let k = best.1;
+    for j in -5..=5 {
+        for i in -5..=5 {
+            let s = [i as f64 * 0.04 * size[0] * k, j as f64 * 0.04 * size[1] * k];
+            let c = cost(k, s);
+            // (a move must gain a hundredth of the cost, so that a picture alike all round is not moved for nothing)
+            if c < best.0 - 0.01 * best.0.abs() - 1e-9 {
+                best = (c, k, s);
             }
         }
-        points
-    };
-    let inside = |x: f64, y: f64| {
-        let near = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && (x as usize) < canvas.w && (y as usize) < canvas.h && canvas.inside[x as usize + canvas.w * y as usize];
-        near(x, y) || [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.5), (0.0, 0.5)].iter().any(|(dx, dy)| near(x + dx, y + dy))
-    };
-    let fits = |k: f64| points.iter().all(|p| inside(centre[0] + p[0] * size[0] * k / 2.0, centre[1] + p[1] * size[1] * k / 2.0));
-    if fits(1.0) {
-        return 1.0;
     }
-    // (the largest that fits, by halving the step: the outline is no worse than a fortieth off)
-    let (mut lo, mut hi) = (0.5, 1.0);
-    for _ in 0..6 {
-        let mid = (lo + hi) / 2.0;
-        if fits(mid) { lo = mid } else { hi = mid }
+    let s = best.2;
+    for k in ladder(0.94 * k, k / 0.94, 12) {
+        let c = cost(k, s);
+        if c < best.0 {
+            best = (c, k, s);
+        }
     }
-    lo
+    (best.1, best.2)
 }
 
 /// The stained picture of `source` on `canvas`, as `glass` says (its lead,
@@ -345,6 +395,17 @@ pub fn paint(source: &Source, across: i32, canvas: &Canvas, glass: &super::Glass
     let shape = source.shape();
     let holds = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && x < iw && y < ih && shape.holds(x, y);
     convert::convert(source.tables(), map, canvas, &palette, options(glass.simplify, glass.lead), Some(&holds), Threads::available())
+}
+
+/// The tracing [`paint`] lays its bricks from (see [`convert::traced`]),
+/// for the sheet that measures the tracing apart from the bricks.
+pub fn traced(source: &Source, across: i32, canvas: &Canvas, glass: &super::Glass) -> Option<convert::Traced> {
+    let (map, _) = map(source, canvas)?;
+    let palette = source.palette(glass.simplify, across);
+    let (iw, ih) = (source.image.w as f64, source.image.h as f64);
+    let shape = source.shape();
+    let holds = |x: f64, y: f64| x >= 0.0 && y >= 0.0 && x < iw && y < ih && shape.holds(x, y);
+    Some(convert::traced(source.tables(), map, canvas, &palette, options(glass.simplify, glass.lead), Some(&holds), Threads::available()).1)
 }
 
 /// The base64 of `bytes` (RFC 4648, with padding), for the save's line.
