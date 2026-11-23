@@ -40,6 +40,52 @@ impl State {
         crate::floor::legs_ground(&forms, self.floor_gap)
     }
 
+    /// How high the arch's springing stands above the ground its legs
+    /// reach, in microbricks: the panel's Pillar height. Measured at the
+    /// lower foot, whose band springs from the bottom of its dot's cell
+    /// (see `brickloft_core::spec::legs`, `stance`). `None` but for an
+    /// arch with Pillars to the ground ticked.
+    ///
+    /// Worked out from where the arch stands each time it is asked, and
+    /// not kept: kept, it would be a second record of the arch's height,
+    /// out of step after every drag of the arch or move of the floor.
+    pub fn arch_pillar_height(&self) -> Option<f64> {
+        if self.form != Menu::Arch || self.spec.points.len() < 2 {
+            return None;
+        }
+        let s = self.full_spec();
+        let ground = s.legs?.ground;
+        let p = &s.points;
+        Some(p[0].z.min(p[p.len() - 1].z) - 0.5 - ground)
+    }
+
+    /// Raise or lower the arch so that its springing stands `height`
+    /// microbricks above the ground (the user, 2026-11-23: "a value you
+    /// can change for the 'height' of an arch to increase the extent of
+    /// the pillars reaching down to the ground"). The whole arch moves, as
+    /// a drag of it does, so that its shape, its span and its dots stay as
+    /// they are with each other; feet at different heights keep their
+    /// difference, the lower set at `height`. By where the arch stands and
+    /// not its dots, so that the legs, which reach the floor whatever the
+    /// arch's height, grow or shrink to fill. Returns whether it moved.
+    pub fn set_arch_pillar_height(&mut self, height: f64) -> bool {
+        let Some(now) = self.arch_pillar_height() else { return false };
+        // (in units, half a microbrick each, as `place` is kept)
+        let by = ((height.max(0.0) - now) * 2.0).round() as i32;
+        if by == 0 {
+            return false;
+        }
+        // (a form of a group takes the rest of its group with it, as a drag of it does: see `state::group`)
+        let stood = self.stood(Handle::Move);
+        let limit = (self.handle_limit() * 2.0) as i32;
+        self.place[2] = (self.place[2] + by).clamp(-limit, limit);
+        if let Some(stood) = stood {
+            self.carry(stood, true);
+        }
+        self.scene += 1;
+        true
+    }
+
     /// Bring the legs of each arch among the others down to the floor as
     /// it now is, and have any whose ground has moved built again (see
     /// [`State::build_owed`]): the floor moves when a form under it is

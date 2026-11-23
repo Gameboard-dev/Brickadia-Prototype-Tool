@@ -160,6 +160,62 @@ fn level_feet_sets_an_arches_feet_at_one_height_and_undoes_in_one_step() {
     assert_eq!(state.spec.points, vec![from, to]);
 }
 
+/// Pillar height (the user, 2026-11-23: "a value you can change for the
+/// 'height' of an arch to increase the extent of the pillars reaching
+/// down to the ground"): it reads back a drag of the whole arch, and set,
+/// it moves the arch so that its feet stand that high above the ground,
+/// its pillars filling down to the ground, the arch above its springing
+/// as it was, in one step to undo.
+#[test]
+fn pillar_height_reads_a_drag_and_set_lifts_the_arch_on_longer_pillars() {
+    let mut state = State::new(); // an arch across x
+    state.spec.points = vec![cell(-10.0, 0.0, 20.0), cell(10.0, 0.0, 20.0)];
+    (state.spec.thick, state.spec.depth) = (4.0, 4);
+    state.refresh(|| 0.0);
+    assert_eq!(state.arch_pillar_height(), None, "an arch without legs has a pillar height");
+    state.spec.legs = Some(brickloft_core::spec::Legs::default());
+    state.refresh(|| 0.0);
+    // (alone, its legs reach the world's 0; its band springs from the bottom of its feet's cells, 20)
+    assert_eq!(state.arch_pillar_height(), Some(20.0));
+    // in the world: the lowest brick, the top, and the cells at and above the springing, as they stand on the form's own cells
+    let lowest = |s: &State| s.built.bricks.iter().map(|b| b.min[2]).min().unwrap() + s.place[2] / 2;
+    let highest = |s: &State| s.built.bricks.iter().map(|b| b.min[2] + b.ext[2]).max().unwrap() + s.place[2] / 2;
+    let above = |s: &State, spring: i32| {
+        let mut cells: Vec<[i32; 3]> = s.built.bricks.iter().flat_map(|b| (0..b.ext[0]).flat_map(move |x| (0..b.ext[1]).flat_map(move |y| (0..b.ext[2]).map(move |z| [b.min[0] + x, b.min[1] + y, b.min[2] + z])))).filter(|c| c[2] >= spring).collect();
+        cells.sort();
+        cells
+    };
+    let (points, top, arch) = (state.spec.points.clone(), highest(&state), above(&state, 20));
+    assert_eq!(lowest(&state), 0);
+
+    // dragged up 4 by the arch itself: read back
+    let at = state.spec.points[0] + DVec3::new(2.0, 0.0, 5.0);
+    state.grab = Some(at);
+    state.lock = Lock::Axis(1);
+    let eye = DVec3::new(0.0, -80.0, at.z);
+    state.drag(Handle::Move, eye, (at + DVec3::Z * 4.0 - eye).normalize(), DVec3::Y);
+    assert_eq!(state.place, [0, 0, 8]);
+    assert_eq!(state.arch_pillar_height(), Some(24.0));
+    state.lock = Lock::Free;
+    state.record();
+
+    // set to 35: the arch 11 higher, its dots and its shape above the springing as they were, its pillars down to the ground
+    assert!(state.set_arch_pillar_height(35.0));
+    state.refresh(|| 0.0);
+    assert_eq!((state.place, state.arch_pillar_height()), ([0, 0, 30], Some(35.0)));
+    assert_eq!(state.spec.points, points, "the arch's dots moved on it");
+    assert_eq!((lowest(&state), highest(&state)), (0, top + 15), "the pillars do not reach the ground, or the arch is not 15 higher than it was at 20");
+    assert_eq!(above(&state, 20), arch, "the arch above its springing changed");
+    // (the pillars fill from the ground to the springing: the cell under each foot's band, at the ground and just under the springing, is filled)
+    let filled = |s: &State, x: i32, z: i32| s.built.bricks.iter().any(|b| (b.min[0]..b.min[0] + b.ext[0]).contains(&x) && (b.min[2]..b.min[2] + b.ext[2]).contains(&z));
+    assert!([-10, 10].iter().all(|&x| filled(&state, x, -15) && filled(&state, x, 19)), "a pillar does not fill down to the ground");
+    assert!(!state.set_arch_pillar_height(35.0), "set to the height it has, it moved");
+
+    // one step to undo, back to where the drag left it
+    assert!(state.undo());
+    assert_eq!((state.place, state.arch_pillar_height()), ([0, 0, 8], Some(24.0)));
+}
+
 #[test]
 fn a_pasted_form_joins_the_grid_being_worked_on() {
     let mut state = State::new();

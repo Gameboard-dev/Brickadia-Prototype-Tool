@@ -17,7 +17,12 @@ use super::*;
 /// 2026-11-20). Where columns are not offered, a line says why in the
 /// Column list's place (`no_columns`): the list went without a word on a
 /// filled arch, and the user thought it lost.
-pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, no_columns: Option<&'static str>, fallback: Option<&str>) {
+///
+/// Under the tick, the Pillar height: `height` is the arch's now (see
+/// `State::arch_pillar_height`), slid from 0 to `largest` as other sizes are,
+/// and a new one asked for goes in `asked`, for `lib.rs` to move the arch
+/// by (it is where the arch stands, which `s` does not hold).
+pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused: Option<&'static str>, no_columns: Option<&'static str>, fallback: Option<&str>, (height, largest, asked): (Option<f64>, f64, &mut Option<f64>)) {
     use brickloft_core::pillar::{Order, ORDERS};
     use brickloft_core::spec::{Legs, MOST_PLINTH};
     let mut on = s.legs.is_some();
@@ -36,7 +41,15 @@ pub(super) fn arch_legs(ui: &mut Ui, s: &mut brickloft_core::spec::Spec, refused
     // Dragging a foot's dot moves that foot alone, so the arch tilts and its
     // legs are refused; the user lost time this way (2026-11-18), so say
     // under the tick how to lift the whole arch.
-    ui.label(egui::RichText::new("Move up by selecting the arch itself, not the control points, to reveal pillars").small().weak());
+    ui.label(egui::RichText::new("Raise it with Pillar height, or drag the arch itself, not its dots").small().weak());
+    // (none the frame the tick is ticked: the height was asked of the arch before it had legs)
+    if let Some(now) = height {
+        let mut to = now;
+        // (beyond the slider's end a typed height is kept, as other sizes are: the arch is held to where a drag may take it, `State::handle_limit`)
+        if helped(ui, help("arch_pillar_height"), |ui| ui.add(Slider::new(&mut to, 0.0..=largest.max(1.0)).logarithmic(true).step_by(1.0).clamping(egui::SliderClamping::Never).text("Pillar height"))).changed() {
+            *asked = Some(to);
+        }
+    }
     if hedge {
         if let Some(why) = no_columns {
             told(ui.label(why), help("arch_column"));

@@ -184,8 +184,14 @@ becomes a disc, and a round-tube ring a disc with a rounded rim.
 ### An arch on legs
 
 **Pillars to the ground** stands an arch on a pier under each foot. The
-piers always reach the floor the view draws, so they have no length to
-set: raise the arch and they grow. The floor they reach is the one under
+piers always reach the floor the view draws: raise the arch and they grow.
+**Pillar height**, under the tick, is how high the arch's feet stand above
+that floor, in microbricks, from 0 to the panel's **Sliders go up to**. A
+new height moves the whole arch up or down, its shape, its span and its
+dots unchanged with each other, and the piers fill the space below; one
+step to undo. It reads the arch's height afresh after a drag of the arch,
+so the two stay in step. Where the feet differ it is the lower foot's
+height, and the feet keep their difference. The floor they reach is the one under
 the other forms (the lowest brick of any other form, a landscape's
 being the foot of its edge, less **Floor below form**), or the world's 0 where there is
 no other form. An arch whose feet are at different heights leans, and so

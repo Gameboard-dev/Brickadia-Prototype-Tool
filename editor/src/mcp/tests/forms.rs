@@ -198,6 +198,33 @@ fn a_pillar_and_an_arch_on_legs_go_over_mcp_and_back() {
     assert_eq!(state.spec.legs, None);
 }
 
+/// An arch's Pillar height over MCP: told by get_workspace, set by
+/// set_pillar_height, which moves the arch and not its points, one step
+/// to undo; refused for a form without legs and for a height that is no
+/// height.
+#[test]
+fn an_arches_pillar_height_goes_over_mcp_and_back() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let arch = json!({ "settings": { "form": "arch round", "points": [[-19.5, 0.5, 30.5], [20.5, 0.5, 30.5]], "thick": 4, "depth": 4, "legs": "0,0,0,none" }, "place": [0, 200, 0] });
+    let added = said(apply(&mut state, "add_form", &arch, || 0.0).unwrap());
+    assert!(added["forms"][1]["pillar_height"].is_null(), "a form not being edited is told a pillar height");
+    // (alone, so that its legs reach the world's 0)
+    let alone = said(apply(&mut state, "remove_form", &json!({ "index": 1 }), || 0.0).unwrap());
+    assert_eq!(alone["forms"][0]["pillar_height"], 30.0);
+    let set = said(apply(&mut state, "set_pillar_height", &json!({ "index": 0, "height": 42 }), || 0.0).unwrap());
+    assert_eq!((set["forms"][0]["pillar_height"].as_f64(), set["forms"][0]["place"][2].as_f64()), (Some(42.0), Some(12.0)));
+    assert_eq!(state.spec.points, [DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)]);
+    assert_eq!(said(apply(&mut state, "get_workspace", &json!({}), || 0.0).unwrap())["forms"][0]["pillar_height"], 42.0);
+    assert!(state.undo());
+    assert_eq!(state.arch_pillar_height(), Some(30.0));
+    for bad in [json!({ "index": 0, "height": -1 }), json!({ "index": 0, "height": "tall" }), json!({ "index": 0 })] {
+        assert!(apply(&mut state, "set_pillar_height", &bad, || 0.0).unwrap_err().contains("microbricks"), "{bad} was accepted");
+    }
+    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "legs": "none" } }), || 0.0).unwrap();
+    assert!(apply(&mut state, "set_pillar_height", &json!({ "index": 0, "height": 10 }), || 0.0).unwrap_err().contains("legs"));
+}
+
 #[test]
 fn a_maze_is_added_and_changed_and_a_hostile_one_refused() {
     use brickloft_core::maze::{Kind, Maze, USUAL_HEIGHT, USUAL_SIZE};

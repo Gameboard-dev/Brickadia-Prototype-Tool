@@ -112,7 +112,7 @@ options and what a hidden editor cannot do.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, why it was built in bricks larger than a microbrick (`size_set_because`), and why a plant's ivy was unticked where it could not be grown (`ivy_set_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. |
+| `get_workspace` | Lists every form: its settings, colour, grid angle, position, the box its bricks fill, its brick count (with how many are poles, round or octagonal bricks, `round_bricks`) and its discrepancy; for the landscape being edited, its edge (`landscape_edge`) why its ground is not as deep as dug (`depth_held_because`), and what a bound on its plants' bricks left out of its last randomize_lawn (`plants_held_because`); for the form being edited, how high an arch on legs stands above their floor (`pillar_height`), why it was built in bricks larger than a microbrick (`size_set_because`), and why a plant's ivy was unticked where it could not be grown (`ivy_set_because`); a plant still being built behind the window is `still_building`, with no bricks yet, and `forms_still_building` counts them. It waits for none of them. Beside the forms, `most_cells_in_one_form` is the panel's setting of that name, the most cells a form may span at its brick size. A form over it at single microbricks is built in larger bricks, and refused as too large only where even the coarsest size it may be built in is over. And `most_plant_bricks` is the panel's **Most plant bricks**, the most bricks `randomize_lawn` gives a landscape's plants; it is set in the panel only, as `most_cells_in_one_form` is. |
 | `add_form` | Adds a form of a given kind with given settings, colour and position. The camera turns to face it. |
 | `update_form` | Changes one form's settings, colour or position. Only what is given changes, but for the colours that come with a change of form or texture (below). With `wait: false` the form being edited is built behind the window (see [Long work](#long-work)). |
 | `remove_form` | Takes a form out of the workspace. |
@@ -130,6 +130,7 @@ options and what a hidden editor cannot do.
 | `remove_pull_point` | A landscape only: takes one touch off, so the ground is as the other touches leave it. |
 | `clear_plants` | A landscape only: takes away every plant randomize_lawn set on it, those changed since among them, and keeps plants added by hand. One step to undo. |
 | `level_arch_feet` | Sets an arch's two feet at one height, the mean of their two, each where it is across, so the span is unchanged. One step to undo. |
+| `set_pillar_height` | Raises or lowers an arch with legs so that its feet stand a given height above the floor its pillars reach, the pillars filling the space between. The whole arch moves, its points unchanged; feet at different heights keep their difference, the lower one set. One step to undo. |
 | `line_up_arch` | Gives an arch that stands at an angle to its grid a grid of its own, turned to line it up, so that it is fitted smoothly. Its feet stay where they are. |
 | `list_meshes` | Lists the mesh files in the editor's imports folder by name and size. These are the only files an `imported` form can be built from. |
 | `list_brick_assets` | Lists every brick a Bricks form can hold, with its size rule. |
@@ -705,7 +706,9 @@ column is set the same way.
 `legs` stands an arch on a pier under each foot, as `[ground, impost,
 plinth, column]`; `none` takes them away. The piers reach the floor the
 editor draws, under the other forms or at 0, whatever `ground` is given:
-the editor sets it, and `get_workspace` tells it back. `impost` 1 is a
+the editor sets it, and `get_workspace` tells it back. To stand the arch higher on longer piers, or lower,
+`set_pillar_height` moves it so that its feet are that high above the floor,
+which `get_workspace` gives as `pillar_height`. `impost` 1 is a
 ledge where the arch springs; `plinth` is how tall a block under each
 pier is, 0 for none; `column` is `none` for a plain pier, part of the
 arch's own outline that its pattern and glass run down, or an order of
