@@ -328,6 +328,8 @@ pub struct Asked {
     pub line_up: bool,
     /// set an arch's two feet at one height (see `State::level_feet`)
     pub level_feet: bool,
+    /// raise or lower an arch on legs to this Pillar height (see `State::set_arch_pillar_height`)
+    pub pillar_height: Option<f64>,
     /// delete every saved report
     pub clear_reports: bool,
     /// save a picture of the window
@@ -748,6 +750,8 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
         // (and whether it may stand on columns: a filled arch of brick may not, a window may; see `brickloft_core::spec::no_columns`)
         let no_columns = (state.form == Menu::Arch).then(|| brickloft_core::spec::no_columns(&state.full_spec())).flatten();
         let fallback = state.fallback_note().map(str::to_string);
+        // (where the arch stands, which its spec does not hold: set in `lib.rs`, see `State::set_arch_pillar_height`)
+        let pillar_height = state.arch_pillar_height();
         let s = &mut state.spec;
         let is_curve = state.form.curve();
         match state.form {
@@ -784,7 +788,7 @@ pub fn show(ui: &mut Ui, state: &mut State) -> Asked {
                         s.rise = None;
                     }
                 }
-                arch_legs(ui, s, legs_refused, no_columns, fallback.as_deref());
+                arch_legs(ui, s, legs_refused, no_columns, fallback.as_deref(), (pillar_height, largest, &mut asked.pillar_height));
             }
             Menu::Arch => {
                 if s.points.len() == 3 {
