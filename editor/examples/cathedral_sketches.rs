@@ -230,6 +230,21 @@ fn main() {
         tiles.push(r);
     }
     let renders = args.get(3).map(String::as_str).filter(|r| *r != "-");
+    // (the arch's tracery on a round, an elliptical and a pointed head at two sizes each, and nothing else, given
+    // `arches` after the second reference)
+    if args.get(5).map(String::as_str) == Some("arches") {
+        for (kind, word, rise) in [(ArchType::Round, "round", 1.0), (ArchType::Elliptical, "elliptical", 1.25), (ArchType::Pointed, "pointed", 1.6)] {
+            for half in [30.0, 50.0] {
+                let spec = Spec { form: Form::Arch(kind), rise: Some(rise * half), ..arched(5, half) };
+                let (drawn, built, _, _) = compare(&spec, TILE, &|_, _| true);
+                let name = format!("arch-{word}-{half}");
+                let (sw, out) = pair(&drawn, &built);
+                save(&format!("{dir}/pair-{name}.png"), sw, TILE, &out);
+                beside(dir, renders, &name, &drawn);
+            }
+        }
+        return;
+    }
     for seed in [1u64, 2, 3, 4, 5, 6] {
         let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
         save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);

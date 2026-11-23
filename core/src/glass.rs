@@ -603,7 +603,26 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
 /// [`cathedral::plan`]), so that what is said is what is built.
 fn cathedral_left_out_at(spec: &Spec, s: i32) -> Vec<&'static str> {
     let Some(glass) = spec.glass.map(|g| g.clamped()) else { return Vec::new() };
-    cathedral::plan(&cathedral::Design::of(glass.seed), cathedral::reach(outline_of(spec), s, glass.lead), cathedral::stone(glass.lead)).missing
+    // (a tall arch's rose is in its tracery's first roundel, not as wide as the arch; a thick window's stone is
+    // half a cell wider each side for each order past the first: as `cathedral::draw` has them)
+    let radius = match arch_head(spec) {
+        Some(rise) if glass.window == cathedral::Window::Lancets => cathedral::arch_rose(s as f64 / 2.0, rise * s as f64 / 2.0),
+        _ => cathedral::reach(outline_of(spec), s, glass.lead),
+    };
+    let stone = cathedral::stone(glass.lead) + (forms::orders(spec.depth) - 1) as f64;
+    cathedral::plan(&cathedral::Design::of(glass.seed), radius, stone).missing
+}
+
+/// A filled arch tall enough for a Cathedral's tracery, more than 2.2
+/// half widths from its feet to its top as `cathedral::draw` asks: its
+/// head's rise in half widths (a round head's 1).
+fn arch_head(spec: &Spec) -> Option<f64> {
+    let Form::Arch(kind) = spec.form else { return None };
+    let legs = spec.legs?;
+    let (a, b) = (spec.points.first()?, spec.points.last()?);
+    let half = ((b.x - a.x).abs() / 2.0).max(1.0);
+    let rise = if kind == crate::curves::ArchType::Round { half } else { spec.rise.unwrap_or(half) };
+    ((a.z.min(b.z) - legs.ground + rise) / half > 2.2).then_some(rise / half)
 }
 
 /// What a cathedral rose leaves out at its window's size, and the size

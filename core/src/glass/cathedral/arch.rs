@@ -30,26 +30,68 @@ impl Arch {
         DVec2::new(u + k, p.y - self.y).length().max(DVec2::new(u - k, p.y - self.y).length()) - self.r
     }
 
-    /// The arch's two halves, each a like arch half as wide on the same
-    /// springing, touching at its middle (geometric tracery: Havemann and
-    /// Fellner, "Generative parametric design of Gothic window tracery",
-    /// 2004).
-    fn halves(&self) -> [Arch; 2] {
-        let w = self.w / 2.0;
-        [Arch { x: self.x - w, w, y: self.y, r: self.r / 2.0 }, Arch { x: self.x + w, w, y: self.y, r: self.r / 2.0 }]
+    /// The arch's two halves, each a like arch half as wide, touching at
+    /// its middle (geometric tracery: Havemann and Fellner, "Generative
+    /// parametric design of Gothic window tracery", 2004), springing
+    /// [`Arch::drop`] below it so that the roundel over them has room.
+    pub(super) fn halves(&self) -> [Arch; 2] {
+        let (w, y) = (self.w / 2.0, self.y - self.drop());
+        [Arch { x: self.x - w, w, y, r: self.r / 2.0 }, Arch { x: self.x + w, w, y, r: self.r / 2.0 }]
+    }
+
+    /// How far below the arch's springing its halves spring: as far as
+    /// lets the roundel over them be [`ROUNDEL`] of the half width (the
+    /// user, 2026-11-24: "The arches tops are too high. They eat away at
+    /// the rose and cause it to shrink in size. They need to push down
+    /// giving the rose more space at the top"), none where it is that
+    /// large already. On the halves' own springing a round head's roundel
+    /// was a third of the half width, a pointed one's (rise 1.6) under a
+    /// half. With the roundel's radius `rho` set, its middle is `c` up
+    /// from `|c - a| = R - rho`, and the halves' arcs, of radius `R / 2`
+    /// struck from `R / 2` along the springing, `d` lower from
+    /// `|(R / 2, c + d)| = R / 2 + rho`.
+    pub(super) fn drop(&self) -> f64 {
+        let (big, small, a) = (self.r, self.r / 2.0, self.r - self.w);
+        let rho = ROUNDEL * self.w;
+        let c = ((big - rho).powi(2) - a * a).max(0.0).sqrt();
+        (((small + rho).powi(2) - small * small).sqrt() - c).max(0.0)
     }
 
     /// The roundel over the two halves: touching both their heads outside
     /// and the arch's inside, its middle on the arch's middle line. Its
     /// height above the springing and its radius, from the two tangencies
     /// `|c - a| = R - rho` and `|c - b| = R / 2 + rho` with `a` and `b`
-    /// the arcs' centres.
-    fn roundel(&self) -> (f64, f64) {
-        let (big, small) = (self.r, self.r / 2.0);
-        let a = big - self.w;
-        let rho = (big * big - small * small - a * a + small * small) / (2.0 * (big + small));
-        (((big - rho).powi(2) - a * a).max(0.0).sqrt(), rho)
+    /// the arcs' centres (`b` [`Arch::drop`] below the springing): the
+    /// height where the second holds of the radius the first gives, found
+    /// by halving, the gap growing with the height.
+    pub(super) fn roundel(&self) -> (f64, f64) {
+        let (big, small, a, d) = (self.r, self.r / 2.0, self.r - self.w, self.drop());
+        let gap = |c: f64| (small * small + (c + d).powi(2)).sqrt() - small - (big - (a * a + c * c).sqrt());
+        let (mut lo, mut hi) = (0.0, 2.0 * big);
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if gap(mid) < 0.0 { lo = mid } else { hi = mid }
+        }
+        (lo, big - (a * a + lo * lo).sqrt())
     }
+}
+
+/// The least share of an arch's half width the roundel over its two
+/// halves has (see [`Arch::drop`]): 0.6, so that on a round head the
+/// rose's roundel fills the head, touching its crown, and its middle is
+/// 0.4 of the half width above the springing, where it was a third of
+/// the half width; a pointed head of rise 1.6 had 0.48. A pointed head as tall as an equilateral one
+/// or taller has its roundel this large with its halves on its own
+/// springing, and they drop less or not at all.
+pub const ROUNDEL: f64 = 0.6;
+
+/// The radius of the rose in the tracery of a tall arched window (see
+/// [`super::Window::Lancets`]) of half width `w` whose head rises `rise`
+/// above its springing, in cells: its first roundel's, the plan the rose
+/// is drawn from, so that the detail note says what is built.
+pub fn arch_rose(w: f64, rise: f64) -> f64 {
+    let rise = rise.max(w);
+    Arch { x: 0.0, w, y: 0.0, r: (w * w + rise * rise) / (2.0 * w) }.roundel().1
 }
 
 /// A light's interior that a picture may fill: the user (2026-11-23)
@@ -122,8 +164,10 @@ impl Tracery {
         let n = 1u32 << self.depth;
         let w = self.main.w / f64::from(n);
         let b = if self.depth == 0 { 0.0 } else { bar(self.depth - 1, self.stone) };
+        // (every lancet springs where the halves of the last split do)
+        let spring = (0..self.depth).fold(self.main, |arch, _| arch.halves()[0]).y;
         (0..n).map(|i| {
-            let arch = Arch { x: centre + self.main.x - self.main.w + w * (2 * i + 1) as f64, w, y: self.main.y + bottom, r: self.main.r / f64::from(n) };
+            let arch = Arch { x: centre + self.main.x - self.main.w + w * (2 * i + 1) as f64, w, y: spring + bottom, r: self.main.r / f64::from(n) };
             Slot { index: i, arch, border: b / 2.0 + border(w - b / 2.0), sill: bottom + self.stone / 2.0 }
         }).collect()
     }
@@ -165,9 +209,13 @@ impl Tracery {
             if spandrel >= 0.0 {
                 return Hit::stone(spandrel);
             }
-            let (top, low) = (c.atan2(arch.r - arch.w), (-c).atan2(arch.r / 2.0));
+            // (above the roundel's tangency with the arch is the top; under it and nearer the middle than its
+            // tangency with a half, the spandrel between the halves; the rest, down the arch's side to the
+            // halves' springing, beside it)
+            let top = c.atan2(arch.r - arch.w);
+            let toward = DVec2::new(arch.r / 2.0, -(c + arch.drop()));
             let a = e.y.atan2(e.x.abs());
-            let region = if a > top { 0 } else if a < low { 2 } else { 1 };
+            let region = if a > top { 0 } else if e.y < 0.0 && e.x.abs() < rho * toward.x / toward.length() { 2 } else { 1 };
             let beside = if region == 1 { 1 + (e.x > 0.0) as u32 } else { 0 };
             let side = if level == 0 && region != 1 { 0 } else { side };
             return Hit { open: spandrel, lead: f64::INFINITY, code: code(role::SPANDREL, ring, region, false), piece: key(ring, role::SPANDREL, 4 * region + beside, node, side) };

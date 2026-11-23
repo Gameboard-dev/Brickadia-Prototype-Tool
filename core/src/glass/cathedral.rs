@@ -58,7 +58,7 @@ pub use super::tracery::Head;
 
 mod arch;
 use arch::{arch_of, Tracery};
-pub use arch::{slots, Arch, Slot};
+pub use arch::{arch_rose, slots, Arch, Slot, ROUNDEL};
 
 /// What a filled arch's cathedral window is, below its rose: the user
 /// (2026-11-22) wanted cathedral windows as types on the filled Arch, and
@@ -1256,6 +1256,31 @@ pub(super) fn stone_slivers(picture: &mut super::stained::Picture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The roundel holding a tall arched window's rose is at least
+    /// [`ROUNDEL`] of the arch's half width (three tenths of its width) on
+    /// a round head, an elliptical one (rise 1.25 half widths), a pointed
+    /// one (1.6), an equilateral one and a lancet's (2.5), at two sizes,
+    /// and touches the arch and both halves (the user, 2026-11-24: "The
+    /// arches tops are too high. They eat away at the rose"; on the halves'
+    /// own springing a round head's was a third of the half width). 0.6
+    /// fills a round head to its crown with the halves' heads below.
+    #[test]
+    fn an_arch_windows_rose_is_three_tenths_of_its_width_or_more() {
+        for w in [30.0, 50.0] {
+            for rise in [1.0, 1.25, 1.6, 3f64.sqrt(), 2.5] {
+                let arch = Arch { x: 0.0, w, y: 0.0, r: (w * w + (rise * w).powi(2)) / (2.0 * w) };
+                let rho = arch_rose(w, rise * w);
+                assert!(rho >= ROUNDEL * w - 1e-6, "rise {rise}, half width {w}: the rose's roundel is {rho:.2}");
+                // (touching: the arch's arc from inside, the right half's left arc from outside)
+                let (c, _) = arch.roundel();
+                let half = arch.halves()[1];
+                let k = arch.r - arch.w;
+                assert!((DVec2::new(k, c).length() - (arch.r - rho)).abs() < 1e-6, "rise {rise}: not touching the arch");
+                assert!((DVec2::new(half.r, c - half.y).length() - (half.r + rho)).abs() < 1e-6, "rise {rise}: not touching the halves");
+            }
+        }
+    }
 
     /// Any two of the first seeds' designs differ in at least two of the
     /// eight structural choices, block by block.
