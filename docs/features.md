@@ -1858,7 +1858,9 @@ user merged them into this one.)
   there are, 1 to 12 (0 lets the seed choose one to three). **Fall
   length** is how far a waterfall off the island's edge falls past its
   lowest rock before it is spray, 4 to 125 microbricks (25 to begin
-  with).
+  with). Randomize's river runs over its sill to the outline as wide as
+  it is and falls off there; a walled landscape's falls down its wall to
+  the foot, and a sloped one's runs across its sill and down the bank.
 - **Tufts.** A tuft stands only on a level plate of grass, never on a
   ramp, sand or rock. **Blade length** and **Blades can be walked
   through** are shown only while Grass coverage is over 0.

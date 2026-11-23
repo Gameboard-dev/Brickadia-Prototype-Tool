@@ -1680,7 +1680,8 @@ impl Model {
         let wind = TAU * hash(0, 0, 1, seed);
         let none = HashMap::new();
         // (the Foliage Brush's strokes of grass, among the touches but moving no ground: see `tree::Sculpt::tufts`)
-        let painted: Vec<Sculpt> = lay.mounds.iter().filter(|touch| touch.tufts).copied().collect();
+        // (where they are on the ground's own cells, which are the world's, as a tuft's cell is: a touch is kept from the lawn's foot, and a stroke on a lawn whose foot was not at nothing painted the tufts that far off)
+        let painted: Vec<Sculpt> = lay.mounds.iter().filter(|touch| touch.tufts).map(|touch| Sculpt { at: touch.at + DVec3::new(base.x, base.y, 0.0), ..*touch }).collect();
         let (gap, lean, downwind, coverage) = (TUFT_GAP, TUFT_LEAN, DVec3::new(wind.cos(), wind.sin(), 0.0), grass.coverage as f64 / 100.0);
         let site = Site::of(base, spread, lay, seed, &grass);
         if lawn.site.as_ref() != Some(&site) {
@@ -1770,9 +1771,21 @@ impl Model {
                 })
             })
         };
+        // (A tile's rule is its numbers and the Foliage Brush's strokes of grass that reach the cells it is laid from, which move no ground: kept on the
+        // rule's numbers alone, a tile a stroke reached was kept as it was, and the stroke painted nothing until the whole lawn was laid again.)
+        let sown_at = |tile: [i32; 2]| {
+            let (from, to) = around(tile);
+            painted.iter().fold(sown, |mut bits, stroke| {
+                let nearest = DVec2::new(stroke.at.x.clamp(from[0] as f64, to[0] as f64), stroke.at.y.clamp(from[1] as f64, to[1] as f64));
+                if nearest.distance(stroke.at.truncate()) < stroke.range {
+                    bits[0] = bits[0].rotate_left(5) ^ stroke.at.x.to_bits() ^ stroke.at.y.to_bits().rotate_left(17) ^ stroke.range.to_bits().rotate_left(31) ^ stroke.amount.to_bits().rotate_left(43);
+                }
+                bits
+            })
+        };
         let fresh = threads.map(count, 100, |n| {
             let tile = place(n);
-            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown && kept.stems == *stems_over(tile)) && same_ground(around(tile))
+            kept_tiles.get(&tile).is_some_and(|kept| kept.rule == sown_at(tile) && kept.stems == *stems_over(tile)) && same_ground(around(tile))
         });
         let stale: Vec<usize> = (0..count).filter(|n| !fresh[*n]).collect();
         let laid = threads.map(stale.len(), 2, |k| {
@@ -1785,7 +1798,7 @@ impl Model {
             let (bricks, shades): (Vec<CellBrick>, Vec<u8>) = solid.into_iter().unzip();
             let sums = Sums::of(&bricks);
             let piece = ground.cut([tile[0] * TILE, tile[1] * TILE], [(tile[0] + 1) * TILE, (tile[1] + 1) * TILE]);
-            (kept::Tile { rule: sown, stems: stems_over(tile).clone(), bricks, shades, water, sums }, piece)
+            (kept::Tile { rule: sown_at(tile), stems: stems_over(tile).clone(), bricks, shades, water, sums }, piece)
         });
         lawn.laid = stale.len();
         for (n, (tile, piece)) in stale.iter().zip(laid) {

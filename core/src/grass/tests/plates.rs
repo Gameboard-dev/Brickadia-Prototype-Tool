@@ -268,3 +268,35 @@ fn under_plates_a_river_is_a_stud_wide_at_the_least() {
     }
     assert!(streams > 100, "{streams} cells of streams");
 }
+
+/// The Foliage Brush's Grass (the user, 2026-11-22: "so there can be lush
+/// and bare patches"): a stroke (`spec::TUFTS`) sets the tufts' coverage
+/// within its range, more tufts than the Grass coverage round it at 100
+/// and none at 0, and moves no ground; and, being a touch, it lays again
+/// only the tiles it reaches.
+#[test]
+fn a_stroke_of_grass_thickens_or_thins_the_tufts_where_it_reaches_and_lays_only_its_tiles() {
+    let spec = with(sized(300.0, 240.0, 0), |g| (g.coverage, g.reeds) = (40, 0)).snapped();
+    let at = DVec3::new(-60.5, 30.5, spec.points[0].z);
+    let stroke = |amount: f64| Spec { pulls: vec![(at, DVec3::new(24.0, crate::spec::TUFTS, amount))], ..spec.clone() }.snapped();
+    // (the tufts' microbricks, green and not the studded plates, whose middles are within the stroke's full reach, four fifths of its range)
+    let tufts = |spec: &Spec| {
+        let built = build(spec).unwrap();
+        built.bricks.iter().zip(&built.shades).filter(|(b, s)| matches!(**s, LEAF | LEAF_DARK | LEAF_LIGHT) && b.special.piece() != Some(crate::special::Piece::Studded)).filter(|(b, _)| DVec2::new(b.min[0] as f64 + b.ext[0] as f64 / 2.0 - at.x, b.min[1] as f64 + b.ext[1] as f64 / 2.0 - at.y).length() < 19.0).count()
+    };
+    // (less the green microbricks that are no tufts, the lawn's at Grass coverage 0)
+    let none = tufts(&with(spec.clone(), |g| g.coverage = 0));
+    let (usual, lush, bare) = (tufts(&spec) - none, tufts(&stroke(100.0)) - none, tufts(&stroke(0.0)) - none);
+    // (all but the odd blade of a tuft just past its reach, leaning in)
+    assert!(lush > usual * 3 / 2 && bare * 50 < usual && usual > 50, "tufts under the stroke: {usual} at Grass coverage 40, {lush} painted 100, {bare} painted 0");
+    // no ground moved
+    for p in [at, at + DVec3::new(10.0, 0.0, 0.0), at + DVec3::new(0.0, -20.0, 0.0)] {
+        assert_eq!(crate::spec::grass_ground(&spec, p), crate::spec::grass_ground(&stroke(100.0), p));
+    }
+    // a stroke lays the tiles it reaches, and no others
+    let mut lawn = kept::Lawn::default();
+    laid_from(&mut lawn, &spec, Threads::available());
+    let all = lawn.laid;
+    laid_from(&mut lawn, &stroke(100.0), Threads::available());
+    assert!((1..=16).contains(&lawn.laid) && lawn.laid < all, "a stroke laid {} of {all} tiles", lawn.laid);
+}
