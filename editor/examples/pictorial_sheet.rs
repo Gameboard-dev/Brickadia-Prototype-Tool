@@ -190,7 +190,9 @@ fn main() {
         let picture = face_picture(&spec).expect("a picture");
         let took = started.elapsed();
         let built = build_with(&spec, false, Threads::available()).unwrap();
-        let view = front::Front::of(&built, 1, 4);
+        let view = front::Front::of(&built, 1, 16);
+        let sloped = built.bricks.iter().filter(|b| b.mask != 0xff || !b.special.is_none()).count();
+        println!("{} bricks, {sloped} of them sloped (wedges, ramps, corners)", built.bricks.len());
         let colour = |c: u8| if c == 0 { LEAD } else { palette[c as usize - 1] };
         // the bricks seen from the front, in a tile, and the middle of them larger
         let scale = TILE as f64 / view.w.max(view.h) as f64;
