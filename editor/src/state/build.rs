@@ -335,7 +335,7 @@ impl State {
     /// `panel::note_line`. One list, so that a note added is told to Claude
     /// as it is shown to the player, where each was added to `workspace` by
     /// hand and two (the studs' and the colours') never were.
-    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 11] = [
+    pub const NOTES: [(&'static str, fn(&State) -> Option<String>); 12] = [
         ("order_set_because", |s| s.fallback_note().map(str::to_string)),
         ("glass_set_because", |s| s.glass_note().map(str::to_string)),
         ("depth_held_because", State::depth_note),
