@@ -11,10 +11,13 @@
 //!    reliably. Just refine the generator prompt."), so a picture should be
 //!    the glass alone, seen flat from in front, which the generator is
 //!    asked for ([`full_prompt`]).
-//! 2. A picture too fine for the window is not built ([`least_across`]):
-//!    "The converter should simply notify the user that the canvas is too
-//!    small and refuse to do it because it wouldn't be a faithful
-//!    reconstruction" (the user, 2026-11-23). `glass::settle` says so.
+//! 2. A picture too fine for the window is built all the same, coarser,
+//!    and a note says from what size it keeps all its shapes
+//!    ([`least_across`], `glass::picture_notice`): "Why not let lower
+//!    microbricks across load the picture regardless and just load it at
+//!    reduced resolution" (the user, 2026-11-23, replacing the refusal
+//!    asked for earlier that day). The size is found behind the window
+//!    ([`least_behind`]) and never holds up a build.
 //! 3. A window reshaped far from its picture's proportions, or shrunk well
 //!    below the size it was made for, asks the generator for a picture
 //!    extended or made simpler ([`Need`]).
@@ -147,11 +150,14 @@ pub struct Source {
     /// across found for each shape (see [`least_across`])
     likeness: Mutex<Vec<([i32; 2], f64)>>,
     least: Mutex<Vec<(i64, i32)>>,
+    /// the proportions whose least size is being found behind the window
+    /// (see [`least_behind`])
+    finding: Mutex<Vec<i64>>,
 }
 
 impl Source {
     pub fn new(png: Vec<u8>, image: Image, design: [i32; 2], span: [i32; 2], made_from: Option<(String, u32)>) -> Source {
-        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()) }
+        Source { png, image, design, span, made_from, light: OnceLock::new(), likeness: Mutex::new(Vec::new()), least: Mutex::new(Vec::new()), finding: Mutex::new(Vec::new()) }
     }
 
     /// The same picture with its pixels (read from its PNG by the editor).
@@ -364,11 +370,11 @@ pub const FAITHFUL: f64 = 0.45;
 /// at a time, and so is the size found, in a third of the time where there
 /// are cores for them.
 pub fn least_across(source: &Source, face: [i32; 2], threads: Threads) -> i32 {
-    let (fw, fh) = (face[0].max(1) as f64, face[1].max(1) as f64);
-    let key = (fh / fw * 1000.0).round() as i64;
-    if let Some(&(_, a)) = source.least.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
+    if let Some(a) = least_known(source, face) {
         return a;
     }
+    let (fw, fh) = (face[0].max(1) as f64, face[1].max(1) as f64);
+    let key = proportion(face);
     let sized = |a: i32| if fw <= fh { [a, (a as f64 * fh / fw).round() as i32] } else { [(a as f64 * fw / fh).round() as i32, a] };
     let narrow = fw.min(fh);
     // (where a cell is a pixel: the picture's pixels across the face's narrower side)
@@ -404,6 +410,46 @@ pub fn least_across(source: &Source, face: [i32; 2], threads: Threads) -> i32 {
     }
     source.least.lock().unwrap_or_else(|e| e.into_inner()).push((key, high));
     high
+}
+
+/// A face's proportions, as [`least_across`] keeps its sizes by.
+fn proportion(face: [i32; 2]) -> i64 {
+    (face[1].max(1) as f64 / face[0].max(1) as f64 * 1000.0).round() as i64
+}
+
+/// [`least_across`] for `face`'s proportions, if it has been found.
+pub fn least_known(source: &Source, face: [i32; 2]) -> Option<i32> {
+    let key = proportion(face);
+    source.least.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|&(_, a)| a)
+}
+
+/// [`least_across`] for `face`'s proportions if it has been found, and
+/// otherwise `None`, with it found on a thread of its own, once: so that
+/// the size check never holds up a build or the window (the user,
+/// 2026-11-23: a window smaller than that is built all the same, coarser,
+/// and a note says so once the size is known). The browser page has no
+/// threads, and finds it there and then.
+pub fn least_behind(source: &Arc<Source>, face: [i32; 2]) -> Option<i32> {
+    if let Some(a) = least_known(source, face) {
+        return Some(a);
+    }
+    if cfg!(target_arch = "wasm32") {
+        return Some(least_across(source, face, Threads::ONE));
+    }
+    let key = proportion(face);
+    {
+        let mut finding = source.finding.lock().unwrap_or_else(|e| e.into_inner());
+        if finding.contains(&key) {
+            return None;
+        }
+        finding.push(key);
+    }
+    let source = source.clone();
+    std::thread::spawn(move || {
+        least_across(&source, face, Threads::available());
+        source.finding.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != key);
+    });
+    None
 }
 
 /// How many steps of [`least_across`]'s halving are measured at once: 7
@@ -595,14 +641,18 @@ mod tests {
         assert!(wedges(&cube) >= 10, "a glass box: {} wedges", wedges(&cube));
     }
 
-    /// A picture too fine for its window is not built: under the least size
-    /// across its likeness asks for, the window is coloured pieces and the
-    /// note says the issue, what it means and what to set; at that size it
-    /// is drawn. A picture of large flat shapes needs a smaller window than
-    /// one of fine stripes.
+    /// A picture too fine for its window is built all the same, coarser
+    /// (the user, 2026-11-23: "Why not let lower microbricks across load
+    /// the picture regardless and just load it at reduced resolution"):
+    /// under the least size across its likeness asks for, the window is
+    /// drawn from the picture, its Subject kept, and the notice says the
+    /// issue, what it means and what to set for the full picture, once the
+    /// size has been found behind the window; at that size there is none.
+    /// A picture of large flat shapes needs a smaller window than one of
+    /// fine stripes.
     #[test]
-    fn a_window_too_small_for_its_picture_is_refused_with_a_note_saying_what_to_set() {
-        use super::super::{settle, subject_used, Subject};
+    fn a_window_too_small_for_its_picture_is_built_coarser_with_a_notice_saying_what_to_set() {
+        use super::super::{picture_needs, picture_notice, settle, subject_used, Subject};
         let fine: Vec<u8> = (0..320 * 320).flat_map(|i| if (i % 320 / 3 + i / 320 / 3) % 2 == 0 { [250, 240, 230] } else { [20, 30, 120] }).collect();
         let source = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: fine.clone() }, [40, 40], [40, 40], None);
         let bold = Source::new(Vec::new(), Image { w: 320, h: 320, rgb: quarters(320, 8) }, [40, 40], [40, 40], None);
@@ -613,14 +663,27 @@ mod tests {
         assert!(need_bold < need_fine, "bold shapes need {need_bold}, fine stripes {need_fine}");
         assert!(likeness(&source, [need_fine, need_fine]) >= FAITHFUL && likeness(&source, [need_fine - 1, need_fine - 1]) < FAITHFUL);
         let mut small = window(30.0, Subject::Image, Some((320, fine.clone())), 16);
-        let note = settle(&mut small).expect("a note");
-        assert!(note.contains(&format!("needs the window {need_fine} or more across")) && note.contains("Set Radius to") && note.contains("then set Subject to From image again"), "{note}");
-        assert_eq!(small.glass.unwrap().subject, Subject::Geometric);
-        // (the radius the note gives is large enough)
+        assert_eq!(settle(&mut small), None);
+        assert_eq!((small.glass.unwrap().subject, subject_used(&small)), (Subject::Image, Some(Subject::Image)));
+        // (the size is found behind the window: until it is, no notice and nothing held up)
+        let mut needs = picture_needs(&small);
+        for _ in 0..2000 {
+            if needs.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            needs = picture_needs(&small);
+        }
+        assert_eq!(needs, Some(need_fine));
+        let note = picture_notice(&small).expect("a notice");
+        assert!(note.starts_with("This window is 61 across; the picture keeps all its shapes from ") && note.contains("so finer shapes and lines merge") && note.contains("Set Radius to") && note.ends_with("for the full picture."), "{note}");
+        // (the window is drawn from its picture: each brick of glass its own colour)
+        assert!(crate::spec::build(&small).unwrap().tints.iter().flatten().count() > 0);
+        // (the radius the notice gives is large enough)
         let r: f64 = note.split("Set Radius to ").nth(1).and_then(|r| r.split(" or more").next()).and_then(|r| r.parse().ok()).unwrap();
-        let mut grown = window(r, Subject::Image, Some((320, fine)), 16);
-        assert_eq!(settle(&mut grown), None);
-        assert_eq!(subject_used(&grown), Some(Subject::Image));
+        let grown = window(r, Subject::Image, Some((320, fine)), 16);
+        let _ = least_across(grown.picture.source.as_ref().unwrap(), super::super::face_box(&grown).unwrap(), Threads::ONE);
+        assert_eq!(picture_notice(&grown), None);
     }
 
     #[test]

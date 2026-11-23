@@ -434,29 +434,45 @@ fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
 }
 
 /// [`subject_for`], with a subject drawn from a picture (Generated or
-/// Image) drawn only where the form has one it can draw from and the
-/// face is large enough to keep it faithfully ([`picture_needs`]): until
-/// then it is coloured pieces, which the panel says (no setting is
-/// changed: the picture is still to come, and [`settle`] says when the
-/// face is too small).
+/// Image) drawn wherever the form has a flat face and a picture to draw
+/// it from, at any size: a face smaller than the picture keeps all its
+/// shapes at ([`picture_needs`]) is drawn coarser, and [`picture_notice`]
+/// says so (the user, 2026-11-23: "Why not let lower microbricks across
+/// load the picture regardless and just load it at reduced resolution").
+/// Without a picture it is coloured pieces, which the panel says (no
+/// setting is changed: the picture is still to come).
 fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
     if glass.subject.from_picture() {
-        let room = across.is_some_and(|a| a >= pictorial::LEAST && picture_needs(spec).is_none_or(|need| a >= need));
-        return if room && spec.picture.drawable().is_some() { glass.subject } else { Subject::Geometric };
+        return if across.is_some() && spec.picture.drawable().is_some() { glass.subject } else { Subject::Geometric };
     }
     subject_for(glass, across)
 }
 
-/// The least size across a stained form's face must be for its picture
-/// to be built faithfully (see [`pictorial::least_across`]), at the face's
-/// own proportions; `None` where it has no picture or no flat face.
-///
-/// It is asked where a form is settled and its subject chosen, which no
-/// build's [`Threads`] reach; it is found on all the cores, once a picture
-/// and proportion (it is kept), and is the same size on any number.
+/// The least size across a stained form's face keeps all of its picture's
+/// shapes at (see [`pictorial::least_across`]), at the face's own
+/// proportions, where it is known; `None` where it has no picture or no
+/// flat face, or while it is being found on a thread of its own
+/// ([`pictorial::least_behind`]), so that asking never holds up a build.
 pub fn picture_needs(spec: &Spec) -> Option<i32> {
-    let source = spec.picture.drawable()?;
-    Some(pictorial::least_across(source, face_box(spec)?, Threads::available()))
+    pictorial::least_behind(spec.picture.source.as_ref().filter(|s| s.drawable())?, face_box(spec)?)
+}
+
+/// What a stained window drawn from a picture smaller than the picture
+/// keeps all its shapes at says, in the three parts the user asked of a
+/// note (2026-11-19 and 2026-11-23): the issue, what it means, and the
+/// control and value that give the full picture. `None` where the window
+/// is that large, has no picture, or the size is still being found (see
+/// [`picture_needs`]). Nothing is set: the window is drawn from its
+/// picture all the same, coarser.
+pub fn picture_notice(spec: &Spec) -> Option<String> {
+    spec.glass.filter(|g| g.stained() && g.subject.from_picture())?;
+    let across = across(spec, None)?;
+    let need = picture_needs(spec)?;
+    if across >= need {
+        return None;
+    }
+    let set = grown_to(spec, need, |x| x >= need).unwrap_or_else(|| "Make the window larger".to_string());
+    Some(format!("This window is {across} across; the picture keeps all its shapes from {need} across, so finer shapes and lines merge. {set} for the full picture."))
 }
 
 /// The outline of a stained form's flat face, as the generator is asked to
@@ -838,20 +854,19 @@ fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
         return;
     }
     let asked = SUBJECTS.iter().find(|s| s.0 == glass.subject).map_or("", |s| s.1);
-    // (a generated picture or one from a file: from the size its likeness asks, measured on the picture (see
-    // `pictorial::least_across`), or 20 each way before it has one; said in the three parts the user asked of a
-    // note, 2026-11-23: the issue, what it means, and the control and value to set)
-    let least = if glass.subject.from_picture() { picture_needs(spec).unwrap_or(0).max(pictorial::LEAST) } else { PICTURE_FROM };
+    // (a generated picture or one from a file is drawn at any size once it has a picture, coarser on a window
+    // smaller than the picture keeps all its shapes at, which `picture_notice` says and nothing is set for (the
+    // user, 2026-11-23); before it has one, 20 each way for one to be generated; said in the three parts the user
+    // asked of a note: the issue, what it means, and the control and value to set)
+    let has_picture = glass.subject.from_picture() && spec.picture.drawable().is_some();
+    let least = if glass.subject.from_picture() { pictorial::LEAST } else { PICTURE_FROM };
     let note = match across(spec, None) {
+        Some(_) if has_picture => return,
         Some(a) if a >= least => return,
         Some(a) if glass.subject.from_picture() => {
             let name = if glass.subject == Subject::Generated { "Generated" } else { "From image" };
             let set = grown_to(spec, least, |x| x >= least).unwrap_or_else(|| "Make the window larger".to_string());
-            if spec.picture.drawable().is_some() {
-                format!("This picture needs the window {least} or more across to keep its shapes; it is {a}. Smaller, its cells are too coarse to show the picture faithfully, so the window is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
-            } else {
-                format!("A picture needs the window {least} or more across; it is {a}, too small for any picture to read, so it is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
-            }
+            format!("A picture needs the window {least} or more across; it is {a}, too small for any picture to read, so it is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
         }
         Some(a) => format!("A {asked} picture needs a face at least {PICTURE_FROM} microbricks across, and this one is {a}, so its glass is coloured pieces: Subject is set to Geometric."),
         None => {

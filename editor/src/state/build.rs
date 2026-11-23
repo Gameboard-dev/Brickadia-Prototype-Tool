@@ -200,6 +200,11 @@ impl State {
         if let Some(opening) = &self.opening {
             jobs.push(Job { name: format!("Opening {}", opening.file), began_ms: opening.began_ms, progress: opening.progress.clone(), cancel: Some(Cancel::Mesh) });
         }
+        // (a picture file for stained glass being read, a second or so for a large photograph: see `State::drop_picture`)
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(picturing) = &self.picturing {
+            jobs.push(Job { name: format!("Reading {}", picturing.file), began_ms: picturing.began_ms, progress: picturing.progress.clone(), cancel: None });
+        }
         #[cfg(not(target_arch = "wasm32"))]
         for chore in &self.chores {
             jobs.push(Job { name: chore.name.clone(), began_ms: chore.began_ms, progress: chore.progress.clone(), cancel: Some(chore.cancel) });

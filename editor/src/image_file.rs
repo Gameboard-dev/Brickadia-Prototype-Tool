@@ -109,7 +109,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
 /// 2026-11-23: "Ignore the crop. I don't think it can be done reliably"):
 /// it is taken as the glass alone, and covers the window from its middle.
 pub fn source(bytes: &[u8], design: [i32; 2], span: Option<[i32; 2]>, made_from: Option<(String, u32)>) -> Result<Source, String> {
-    let image = decode(bytes)?.shrunk(KEPT);
+    let image = decode(bytes)?.shrunk(KEPT, brickloft_core::par::Threads::available());
     let png = encode_png(&image)?;
     let span = span.unwrap_or_else(|| Source::covering(image.w, image.h, design));
     Ok(Source::new(png, image, design, span, made_from))

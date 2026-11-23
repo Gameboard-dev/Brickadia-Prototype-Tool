@@ -41,6 +41,7 @@
 //! the eye tells apart side by side.
 
 use super::stained::Canvas;
+use crate::par::Threads;
 use std::sync::OnceLock;
 
 /// An image, `w` by `h` pixels, rows from the top, red, green and blue.
@@ -66,21 +67,32 @@ impl Image {
     /// The image shrunk to at most `most` pixels along its longer side,
     /// each new pixel the mean of the old ones it covers, in linear light
     /// (see [`area_mean`]); a smaller image is kept as it is.
-    pub fn shrunk(&self, most: usize) -> Image {
+    ///
+    /// Shared out over `threads` by rows, each new pixel worked out alone,
+    /// so it is the same on any number: a photograph of 3000 by 3000 took
+    /// 180 ms on one thread, the window held still the while.
+    pub fn shrunk(&self, most: usize, threads: Threads) -> Image {
         let long = self.w.max(self.h);
         if long <= most || self.w == 0 || self.h == 0 {
             return self.clone();
         }
         let (w, h) = (((self.w * most) as f64 / long as f64).round().max(1.0) as usize, ((self.h * most) as f64 / long as f64).round().max(1.0) as usize);
-        let lin = self.linear();
+        // (a pixel in linear light is a lookup, about a nanosecond: 200,000 to a thread at the least)
+        let lin: Vec<[f32; 3]> = threads.map_ranges(self.w * self.h, 200_000, |r| self.rgb[3 * r.start..3 * r.end].chunks_exact(3).map(|p| [linear(p[0]), linear(p[1]), linear(p[2])]).collect::<Vec<_>>()).concat();
         let (sx, sy) = (self.w as f64 / w as f64, self.h as f64 / h as f64);
-        let mut rgb = Vec::with_capacity(3 * w * h);
-        for y in 0..h {
-            for x in 0..w {
-                let c = area_mean(&lin, self.w, self.h, [x as f64 * sx, y as f64 * sy], [(x + 1) as f64 * sx, (y + 1) as f64 * sy]);
-                rgb.extend(c.map(encode));
-            }
-        }
+        // (a row of new pixels, each the mean of a few dozen old ones: about a tenth of a millisecond)
+        let rgb = threads
+            .map_ranges(h, 8, |rows| {
+                let mut rgb = Vec::with_capacity(3 * w * rows.len());
+                for y in rows {
+                    for x in 0..w {
+                        let c = area_mean(&lin, self.w, self.h, [x as f64 * sx, y as f64 * sy], [(x + 1) as f64 * sx, (y + 1) as f64 * sy]);
+                        rgb.extend(c.map(encode));
+                    }
+                }
+                rgb
+            })
+            .concat();
         Image { w, h, rgb }
     }
 }

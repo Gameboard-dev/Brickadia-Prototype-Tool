@@ -626,3 +626,38 @@ fn a_brick_of_a_colour_less_than_opaque_is_drawn_seen_through_at_its_step_of_gla
     let steps: std::collections::HashSet<u8> = all.iter().filter_map(|(_, seen)| seen.map(|c| c[3])).collect();
     assert!(steps.len() >= 3 && steps.iter().all(|a| (25..=225).contains(a)), "{steps:?}");
 }
+
+/// The user, 2026-11-23, dropping a photograph of 3000 by 3000 pixels on
+/// a window: "the loading bar disappeared for a long moment before it
+/// did". A picture file is read behind the window, as a job with its bar
+/// from the drop until the picture is the window's, its size check made
+/// with it, and the window is not held still meanwhile.
+#[test]
+fn a_dropped_picture_is_read_behind_the_window_as_a_job() {
+    use brickloft_core::glass::pixels::Image;
+    use brickloft_core::glass::{Glass, Kind, Subject};
+    let mut state = State::new();
+    state.form = Menu::Circle;
+    state.preset();
+    (state.spec.radius, state.spec.depth, state.spec.fill) = (30.0, 3, true);
+    state.spec.glass = Some(Glass { kind: Kind::Stained, ..Glass::DEFAULT });
+    state.refresh(|| 0.0);
+    // (a picture larger than is kept, so that it takes a moment to read)
+    let image = Image { w: 1200, h: 1200, rgb: (0..1200 * 1200).flat_map(|i| [(i % 1200 / 5) as u8, (i / 1200 / 5) as u8, 90]).collect() };
+    let path = std::env::temp_dir().join(format!("brickloft-dropped-{}.png", std::process::id()));
+    std::fs::write(&path, crate::image_file::encode_png(&image).unwrap()).unwrap();
+    state.patience_ms = 0.0;
+    state.take_file(&path);
+    let reading = state.jobs().iter().any(|j| j.name.starts_with("Reading brickloft-dropped"));
+    for _ in 0..4000 {
+        if state.poll_picturing() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_file(&path);
+    assert!(reading, "no job while the picture was read");
+    assert!(state.jobs().iter().all(|j| !j.name.starts_with("Reading")) && state.alert.is_none(), "{:?}", state.alert);
+    let source = state.spec.picture.drawable().expect("the picture is the window's");
+    assert_eq!((source.image.w, state.spec.glass.unwrap().subject), (brickloft_core::glass::pictorial::KEPT, Subject::Image));
+}

@@ -910,6 +910,9 @@ pub struct State {
     /// a mesh file being read behind the window (see [`State::drop_mesh`])
     #[cfg(not(target_arch = "wasm32"))]
     opening: Option<Opening>,
+    /// a picture file being read behind the window (see [`State::drop_picture`])
+    #[cfg(not(target_arch = "wasm32"))]
+    picturing: Option<pictorial::Picturing>,
     /// a report or a copy being written behind the window (see [`State::chore`])
     #[cfg(not(target_arch = "wasm32"))]
     chores: Vec<Chore>,
@@ -1336,6 +1339,8 @@ impl State {
             shown: None,
             #[cfg(not(target_arch = "wasm32"))]
             opening: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            picturing: None,
             #[cfg(not(target_arch = "wasm32"))]
             chores: Vec::new(),
             spare: Vec::new(),

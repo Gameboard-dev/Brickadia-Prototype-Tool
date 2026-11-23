@@ -15,8 +15,8 @@
 //! Each window's likeness to its picture is the structural similarity of
 //! the bricks seen from the front, four points a cell, against the picture
 //! at those points (`pixels::ssim`, the mean of red, green and blue). A
-//! window refused as too small has no likeness: it is coloured pieces,
-//! with no picture on it to compare.
+//! window smaller than its picture keeps all its shapes at is built
+//! coarser, and its note is written beside it.
 //!
 //! `--bricks FILE` writes each window's bricks as a number a line, to show
 //! that two versions of the converter lay the same bricks, and prints how
@@ -174,12 +174,16 @@ fn window(tall: f64, across: f64, detail: i32) -> Spec {
     }
 }
 
-/// A window of `spec` given the picture `bytes`: the window, settled (a
-/// picture too fine for it refused, with its note), and the picture.
+/// A window of `spec` given the picture `bytes`: the window, settled; the
+/// note said of it, if any (a window smaller than its picture keeps all
+/// its shapes at is built coarser and says so, once the size is found,
+/// which here is waited for); and the picture.
 fn with_picture(mut spec: Spec, bytes: &[u8]) -> (Spec, Option<String>, Arc<Source>) {
     let source = Arc::new(brickloft_editor::image_file::source(bytes, face_box(&spec).unwrap(), None, None).unwrap());
     spec.picture.source = Some(source.clone());
-    let note = settle(&mut spec);
+    let settled = settle(&mut spec);
+    pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
+    let note = settled.or_else(|| brickloft_core::glass::picture_notice(&spec));
     (spec, note, source)
 }
 
@@ -311,7 +315,7 @@ fn ladder(out: &str, pictures: &[String]) {
     let mut sheet = Canvas::new(SIZES.len() * (CELL_TILE + 8) + 300, pictures.len() * (CELL_TILE + LINE + 8));
     for (row, path) in pictures.iter().enumerate() {
         let bytes = std::fs::read(path).unwrap();
-        let image = brickloft_editor::image_file::decode(&bytes).unwrap().shrunk(pictorial::KEPT);
+        let image = brickloft_editor::image_file::decode(&bytes).unwrap().shrunk(pictorial::KEPT, Threads::available());
         let tall = image.h as f64 / image.w as f64;
         let face = if tall > 1.25 { [100, (100.0 * tall).round() as i32] } else { [100, 100] };
         let source = Source::new(Vec::new(), image, face, face, None);
@@ -391,7 +395,7 @@ fn bricks(file: &str, pictures: &[String]) {
                 let measured = build_with(&spec, true, Threads::available()).unwrap();
                 let slow = started.elapsed().as_secs_f64() * 1000.0;
                 assert_eq!(fingerprint(&built), fingerprint(&measured));
-                let _ = writeln!(out, "{} {across} detail {detail}: needs {needs}, {} bricks, {:016x}{}", name_of(path), built.bricks.len(), fingerprint(&built), if note.is_some() { " refused" } else { "" });
+                let _ = writeln!(out, "{} {across} detail {detail}: needs {needs}, {} bricks, {:016x}{}", name_of(path), built.bricks.len(), fingerprint(&built), if note.is_some() { " coarser" } else { "" });
                 let _ = write!(times, " d{detail} {fast:.0}/{slow:.0}");
             }
             println!("{} at {across}: size check {check:.0} ms; builds (ms, unmeasured/measured){times}", name_of(path));
@@ -413,7 +417,7 @@ fn load(path: &str) {
     let image = brickloft_editor::image_file::decode(&bytes).unwrap();
     let decoded = ms(t);
     let t = std::time::Instant::now();
-    let kept = image.shrunk(pictorial::KEPT);
+    let kept = image.shrunk(pictorial::KEPT, Threads::available());
     let shrunk = ms(t);
     let t = std::time::Instant::now();
     let _ = brickloft_editor::image_file::encode_png(&kept).unwrap();
@@ -437,7 +441,7 @@ fn load(path: &str) {
         let taken = ms(t);
         let t = std::time::Instant::now();
         let built = build(&spec);
-        println!("  at {across}: the picture taken and its size checked in {taken:.0} ms (needs {} across{}), built in {:.0} ms, {} bricks", pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available()), if note.is_some() { ", refused" } else { "" }, ms(t), built.bricks.len());
+        println!("  at {across}: the picture taken and its size checked in {taken:.0} ms (needs {} across{}), built in {:.0} ms, {} bricks", pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available()), if note.is_some() { ", coarser" } else { "" }, ms(t), built.bricks.len());
     }
 }
 
@@ -470,32 +474,24 @@ fn main() {
         let y0 = row * row_h;
         let name = name_of(path);
         sheet.label(&name, 4, y0 + TILE + 4);
-        // (the picture's tile: the picture as the first window built from it covers it; a refused window has no
-        // glass to place the picture on, and where both are refused it is the whole picture)
-        let mut picture_tile = None;
+        // (the picture's tile: the picture as the window at 100 covers it)
         for (k, across) in [100, 200].into_iter().enumerate() {
             let (spec, note, source) = with_picture(window(tall, across as f64, Glass::DEFAULT.detail), &bytes);
             let started = std::time::Instant::now();
             let built = build(&spec);
             let took = started.elapsed().as_secs_f64() * 1000.0;
             let needs = pictorial::least_across(&source, face_box(&spec).unwrap(), Threads::available());
-            let x =(k + 1) * (TILE + gap);
-            let line = if note.is_some() {
-                let (view, _, _) = seen(&built, 4);
-                sheet.put(&fitted(&view, TILE, TILE), x, y0);
-                format!("refused (coloured pieces): needs {needs} across")
-            } else {
-                let (line, view, truth) = measured(&built, &source);
-                picture_tile.get_or_insert(truth);
-                sheet.put(&fitted(&view, TILE, TILE), x, y0);
-                format!("{line}; needs {needs} across")
-            };
+            let x = (k + 1) * (TILE + gap);
+            let (line, view, truth) = measured(&built, &source);
+            if k == 0 {
+                sheet.put(&fitted(&truth, TILE, TILE), 0, y0);
+            }
+            sheet.put(&fitted(&view, TILE, TILE), x, y0);
+            let line = format!("{line}; all shapes from {needs} across{}", if note.is_some() { ", so coarser" } else { "" });
             sheet.label(&format!("{across} across: {line}"), x, y0 + TILE + 4);
-            let said = note.map(|n| format!(" REFUSED: {n}")).unwrap_or_default();
+            let said = note.map(|n| format!(" NOTE: {n}")).unwrap_or_default();
             let _ = writeln!(metrics, "{name} at {across}: face {:?}, {line}, built in {took:.0} ms{said}", face_box(&spec).unwrap());
         }
-        let picture_tile = picture_tile.unwrap_or_else(|| whole(&image));
-        sheet.put(&fitted(&picture_tile, TILE, TILE), 0, y0);
     }
     // (the first picture at Detail 20, 12 and 4, at 200 across)
     let first = std::fs::read(&pictures[0]).unwrap();
@@ -514,7 +510,7 @@ fn main() {
         let _ = writeln!(metrics, "{} at 200, detail {detail}: {line}", name_of(&pictures[0]));
     }
     // (a window too small for its picture: the most detailed picture at 40 across, the picture whole, its
-    // coloured pieces, and the note)
+    // coarser glass, and the note)
     let y0 = (pictures.len() + 1) * row_h;
     let small_path = pictures.iter().max_by_key(|p| { let b = std::fs::read(p).unwrap(); let (s, _, src) = with_picture(window(1.0, 100.0, 16), &b); pictorial::least_across(&src, face_box(&s).unwrap(), Threads::available()) }).unwrap();
     let bytes = std::fs::read(small_path).unwrap();
@@ -529,7 +525,7 @@ fn main() {
         sheet.write(l, 2 * (TILE + gap), y0 + j * LINE);
     }
     sheet.label(&format!("{} at 40 across", name_of(small_path)), 4, y0 + TILE + 4);
-    sheet.label("refused: built as coloured pieces", TILE + gap, y0 + TILE + 4);
+    sheet.label("built coarser, with its note", TILE + gap, y0 + TILE + 4);
     let _ = writeln!(metrics, "{} at 40: {note}", name_of(small_path));
     // (a curved edge close up, at 200 across: the picture, the window cut on the slant, the same window in cubes
     // alone, 40 cells of it, each cell CLOSE_PER pixels)

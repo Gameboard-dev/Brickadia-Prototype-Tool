@@ -1064,9 +1064,9 @@ The subjects are of two families. **Abstract** subjects are drawn by
 rule: **Cathedral**, a great rose window's tracery; **Grisaille**, white
 quarries with ornament leaded over them; **Geometric**, coloured pieces,
 random or striped; and **Rose**, the original rose flower (see below).
-**Pictorial** subjects are pictures of things: for now **Floral**, a rose
+**Pictorial** subjects are pictures of things: **Generated** and **From image**, drawn from a picture (see below), and **Floral**, a rose
 of compartments (in a tall window at the head over a stem and leaves),
-which generated pictures are to replace. A picture's parts are coloured
+A Floral picture's parts are coloured
 in the **Period**'s shares and cut into pieces as real glass is: pieces
 about the **Piece size**, twice as long as wide, lying along the drawing,
 with lead along every edge between two pieces, so that every change of
@@ -1137,7 +1137,7 @@ shape. It is in its own colours, so the panel shows no Period for it.
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
 | **Family** | **Abstract** (drawn by rule) or **Pictorial** (pictures of things); choosing one starts its Subject at its first. Shown with the Subject. |
-| **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Floral**. Shown only on a form with a flat face for a picture. |
+| **Subject** | Abstract: **Any** (the usual: Cathedral or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Cathedral**, **Geometric** (coloured pieces), **Grisaille** or **Rose** (the original rose flower). Pictorial: **Generated (from prompt)**, **From image** or **Floral**. Shown only on a form with a flat face for a picture. |
 | **Window type** | for Cathedral on a filled arch: **Rose over lancets** (the usual) or **Rose alone** |
 | **Period** | for Cathedral, Floral and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
@@ -1177,6 +1177,52 @@ was built and why: a face under 24 microbricks across, or a form with no
 flat face for a picture (a dome, a band, a ring). The line stays until
 the form's size or the Subject changes. MCP tells the same as
 `glass_set_because`, and the subject drawn as `glass_subject_used`.
+
+#### Pictures from a prompt or a file
+
+Two Pictorial subjects draw the window from a picture: **Generated (from
+prompt)**, a picture the generator on this computer draws from what you
+type (see [generator.md](generator.md)), and **From image**, a PNG or JPG
+file dropped or pasted on the window. Either picture is saved with the
+form, so a saved window opens without the generator. A round window, an
+arched window, a spline's filled outline and each face of a glass box
+take a picture.
+
+The picture becomes glass cell by cell. It covers the window from its
+middle, keeping its proportions, and each microbrick of the face takes the
+mean colour of the part of the picture it covers, so every brick of glass
+has a colour of its own, as many colours as the picture has. Nothing is
+cut out of the picture: use a picture of the glass alone, flat and seen
+from in front, or the wall round a photographed window is built as glass
+too. Neighbouring cells of near colours are joined into larger bricks of
+one colour, and where an edge of the picture runs at a slope, a run of
+cells along it is cut on the slant as two ramps, one colour each side,
+instead of a staircase of cubes. How the cells, pieces and ramps are made
+is in [algorithm.md](algorithm.md), section 7.14, "A window drawn from a
+picture".
+
+| Setting | What it does |
+|---|---|
+| **Detail** | 0 to 20, 16 at first: how finely the picture's colours are kept. At 20 every microbrick keeps its own colour; each step down joins neighbouring cells whose colours are a little further apart into one piece of their mean colour. Lower Detail gives fewer, larger bricks. |
+| **Prompt**, **Preset**, **Seed**, **Generate** | for Generated: what the picture shows, a list of ready prompts, which of the generator's pictures, and the button that asks for one, with a bar while it is drawn |
+
+A large window keeps more of a picture than a small one, since each cell
+covers less of it. A picture with fine lines needs a larger window than a
+bold one to keep all its shapes, and the editor measures from what size
+across it does (in a second or less, behind the window, once a picture
+and a shape of window). A smaller window is still built from the picture,
+at its own coarser resolution, and a line under the controls says so in
+three parts: "This window is 41 across; the picture keeps all its shapes
+from 107 across, so finer shapes and lines merge. Set Radius to 53 or more
+for the full picture." MCP gives the same as `glass_picture`'s
+`keeps_all_shapes_from` and `coarser_because`.
+
+A dropped picture is read behind the window, with a bar named "Reading"
+and the file's name, and then the window is built with its own bar: a
+photograph of 3000 by 3000 pixels takes about a second to read, decode and
+measure, and the window does not freeze meanwhile. A picture is kept at
+640 pixels along its longer side, enough for three pixels a microbrick on
+a window 200 across.
 
 ## Plants
 

@@ -27,6 +27,10 @@ pub(super) fn pictorial(ui: &mut Ui, state: &mut State) {
         #[cfg(target_arch = "wasm32")]
         ui.label("The browser page cannot read a picture file: use the desktop editor.");
     }
+    // (a window smaller than its picture keeps all its shapes at: built coarser, and said, once the size is known)
+    if let Some(notice) = brickloft_core::glass::picture_notice(&state.full_spec()) {
+        note_line(ui, notice, help("glass_picture_file"));
+    }
     if state.spec.picture.drawable().is_some() {
         if let Some(glass) = state.spec.glass.as_mut() {
             // (the window is built again as it moves, as every glass slider's is: the form's spec changed)

@@ -44,6 +44,41 @@ pub fn picture_colours(spec: &Spec) -> Option<Vec<crate::paint::Rgba>> {
     Some(vec![lead, [r, g, b, crate::paint::STAINED_ALPHA]])
 }
 
+/// A picture file being read behind the window (see
+/// [`State::drop_picture`]): its name, the answer to come, and its bar.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Picturing {
+    pub file: String,
+    answer: std::sync::mpsc::Receiver<Result<Source, String>>,
+    pub progress: Arc<Progress>,
+    pub began_ms: f64,
+}
+
+/// A path's file name, for what is said of it.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().to_string())
+}
+
+/// A picture file at `path` (named `name`) read for a window whose face is
+/// `face`: read, decoded, shrunk to what is kept (`pictorial::KEPT`) and
+/// kept as a PNG, then its least size across for that face found, which
+/// is kept with it. The reading is three fifths of the bar.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_picture(path: &std::path::Path, name: &str, face: [i32; 2]) -> Result<Source, String> {
+    use brickloft_core::progress::{part, Stage};
+    let source = part(0.0, 0.6, Stage::Reading, || {
+        let size = std::fs::metadata(path).map_err(|e| format!("{name} cannot be read: {e}"))?.len();
+        if size > crate::image_file::MOST_FILE {
+            return Err(format!("{name} is {size} bytes, more than a picture is read at"));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("{name} cannot be read: {e}"))?;
+        crate::image_file::source(&bytes, face, None, None).map_err(|why| format!("{name} cannot be used: {why}"))
+    })?;
+    part(0.6, 1.0, Stage::Measuring, || pictorial::least_across(&source, face, brickloft_core::par::Threads::available()));
+    Ok(source)
+}
+
 /// How long a window must keep a size that needs a new picture before the
 /// generator is asked for one: a drag of its dots passes through many.
 #[cfg(not(target_arch = "wasm32"))]
@@ -76,32 +111,91 @@ impl State {
         }
     }
 
-    /// A picture file for the form being edited, from its bytes, which may
-    /// be anyone's. A stained window with a flat face takes it as its
-    /// picture (Subject set to From image); any other form says why not.
+    /// The face of the form being edited that a picture named `name` would
+    /// cover: a stained window with a flat face takes a picture; any other
+    /// form says why not.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn take_picture(&mut self, bytes: &[u8], name: &str) -> Result<String, String> {
+    fn picture_face(&self, name: &str) -> Result<[i32; 2], String> {
         let full = self.full_spec();
         let stained = full.glass.is_some_and(|g| g.stained()) && brickloft_core::glass::takes_pictures(&full);
         if !stained {
             return Err(format!("{name} is a picture, which goes in a stained-glass window: choose a filled circle, arch or box, set its Texture to Glass, Kind to Stained Glass, and drop the picture on it again."));
         }
-        let Some(face) = brickloft_core::glass::face_box(&full) else { return Err("this form has no flat face for a picture".into()) };
-        let source = crate::image_file::source(bytes, face, None, None).map_err(|why| format!("{name} cannot be used: {why}"))?;
+        brickloft_core::glass::face_box(&full).ok_or_else(|| "this form has no flat face for a picture".into())
+    }
+
+    /// A picture file read from `path` (named over MCP), waited for.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_picture(&mut self, path: &std::path::Path) -> Result<String, String> {
+        let name = file_name(path);
+        let face = self.picture_face(&name)?;
+        let source = read_picture(path, &name, face)?;
         self.give_picture(source, Subject::Image);
         Ok(format!("{name} is the window's picture"))
     }
 
-    /// A picture file read from `path` (dropped, pasted or named over MCP).
+    /// A picture file dropped or pasted on the window: read behind the
+    /// window, as a job with its bar, and made the picture of the form
+    /// being edited once it has been ([`State::poll_picturing`]). A small
+    /// file is waited for as long as [`State::patience_ms`] says, so that it
+    /// shows in the frame it was dropped in.
+    ///
+    /// Read in the frame, a photograph of 3000 by 3000 pixels held the
+    /// window still for over a second with nothing shown (the user,
+    /// 2026-11-23: "the loading bar disappeared for a long moment before it
+    /// did"): 340 ms to decode, 180 to shrink to what is kept, 110 to keep
+    /// it as a PNG, and the size check (`pictorial::least_across`). All of
+    /// it is done here, the size check for the window's face too, so that
+    /// the build that follows finds it kept.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_picture(&mut self, path: &std::path::Path) -> Result<String, String> {
-        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().to_string());
-        let size = std::fs::metadata(path).map_err(|e| format!("{name} cannot be read: {e}"))?.len();
-        if size > crate::image_file::MOST_FILE {
-            return Err(format!("{name} is {size} bytes, more than a picture is read at"));
+    pub fn drop_picture(&mut self, path: &std::path::Path) {
+        let name = file_name(path);
+        let face = match self.picture_face(&name) {
+            Ok(face) => face,
+            Err(why) => return self.alert = Some(("Cannot use the picture", why)),
+        };
+        let (answer_to, answer) = std::sync::mpsc::channel();
+        let progress = Progress::new();
+        progress.set_stage(brickloft_core::progress::Stage::Reading);
+        let (theirs, at, named) = (progress.clone(), path.to_path_buf(), name.clone());
+        std::thread::spawn(move || {
+            if let Ok(read) = brickloft_core::progress::run(&theirs, || read_picture(&at, &named, face)) {
+                let _ = answer_to.send(read);
+            }
+        });
+        let picturing = Picturing { file: name, answer, progress, began_ms: crate::now_ms() };
+        match picturing.answer.recv_timeout(std::time::Duration::from_secs_f64(self.patience_ms.max(0.0) / 1000.0)) {
+            Ok(read) => self.take_read_picture(read, &picturing.file),
+            Err(_) => self.picturing = Some(picturing),
         }
-        let bytes = std::fs::read(path).map_err(|e| format!("{name} cannot be read: {e}"))?;
-        self.take_picture(&bytes, &name)
+    }
+
+    /// Make a picture file read behind the window the picture of the form
+    /// being edited, once it has been. Returns whether it was. Called once
+    /// a frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_picturing(&mut self) -> bool {
+        let Some(picturing) = self.picturing.take() else { return false };
+        match picturing.answer.try_recv() {
+            Ok(read) => self.take_read_picture(read, &picturing.file),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.picturing = Some(picturing);
+                return false;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.alert = Some(("Cannot use the picture", format!("{} could not be read", picturing.file))),
+        }
+        true
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_read_picture(&mut self, read: Result<Source, String>, name: &str) {
+        match read {
+            Ok(source) => {
+                self.give_picture(source, Subject::Image);
+                self.toast = Some((format!("{name} is the window's picture"), None));
+            }
+            Err(why) => self.alert = Some(("Cannot use the picture", why)),
+        }
     }
 
     /// Ask the generator for a picture for the form being edited: a new
@@ -284,6 +378,8 @@ impl State {
             "seed": picture.seed,
             "picture": source.map(|s| serde_json::json!({ "pixels": [s.image.w, s.image.h], "made_for": s.design, "span": s.span, "made_from": s.made_from.as_ref().map(|(p, seed)| serde_json::json!({ "prompt": p, "seed": seed })) })),
             "needs": need,
+            "keeps_all_shapes_from": brickloft_core::glass::picture_needs(&self.full_spec()),
+            "coarser_because": brickloft_core::glass::picture_notice(&self.full_spec()),
             "generation": generation,
         }))
     }
