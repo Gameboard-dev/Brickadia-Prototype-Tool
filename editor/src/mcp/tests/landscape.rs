@@ -150,8 +150,8 @@ fn the_landscapes_mcp_text_comes_from_its_table() {
     let text = add["description"].as_str().unwrap();
     assert!(!text.contains('@'), "a placeholder was left in the tools' text");
     let grass = text.split("\n- grass: ").nth(1).unwrap().split("\n- pot:").next().unwrap();
-    let names: Vec<&str> = Grass::FIELDS.iter().map(|f| f.name).collect();
-    assert!(grass.contains(&format!("`{}`", names.join(","))), "{grass}");
+    let names = brickloft_core::settings::names(Grass::FIELDS);
+    assert!(grass.contains(&format!("`{names}`")), "{grass}");
     let mut from = 0;
     for f in Grass::FIELDS {
         let at = grass[from..].find(f.mcp).unwrap_or_else(|| panic!("{} is not told, or not in its place", f.name));

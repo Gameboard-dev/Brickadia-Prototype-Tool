@@ -1141,11 +1141,12 @@ fn the_foliage_brush_paints_tufts_and_plants_where_it_goes_and_clears_them() {
         assert!(at.y.abs() <= 12.0 + 1e-9 && (-52.0..=52.0).contains(&at.x), "a tree at {at} off the stroke");
     }
     let with_trees = state.others.len();
-    // and taken away where Remove goes, and nowhere else
+    // and taken away where Remove goes, and nowhere else: from the stroke's start to the first tree (larger trees since Tree height, 2026-11-23, and fewer along a short stroke)
+    let first = trees.iter().map(|t| (t.place[0] - lawn[0]) as f64 / 2.0).fold(f64::MAX, f64::min);
     state.foliage.remove = true;
-    stroke(&mut state, -40.0, &[-20.0, 0.0]);
+    stroke(&mut state, -40.0, &[first]);
     let left = state.others.len();
-    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > 0.0 - 12.0), "{with_trees} trees, {left} after Remove");
+    assert!(left < with_trees && state.others[before..].iter().all(|t| (t.place[0] - lawn[0]) as f64 / 2.0 > first), "{with_trees} trees, {left} after Remove");
     // each stroke one step to undo: the last first
     assert!(state.undo() && state.others.len() == with_trees, "Remove's stroke is one step");
 }
