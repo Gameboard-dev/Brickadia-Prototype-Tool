@@ -393,6 +393,7 @@ pub const OUTSIDE: u32 = u32::MAX;
 /// drawn by rule, coloured pieces, and later a picture from a file or a
 /// prompt are each made into one, and the form takes its lead and its
 /// colours from it alone.
+#[derive(Clone)]
 pub struct Picture {
     pub w: usize,
     pub h: usize,
@@ -406,6 +407,12 @@ pub struct Picture {
     /// a slope and not a staircase (the user, 2026-11-23). `None` for a
     /// picture of cells alone, whose lead is [`Picture::lead`]'s.
     pub ridge: Option<Vec<f32>>,
+    /// With a lead's own layer, the colour of the glass nearest each cell
+    /// of stone (0 for none): the layer draws a line of stone narrower
+    /// than its cells at a slant, and a cell it leaves partly open shows
+    /// that glass there, the glass laid under the line as a glazier lays
+    /// it under the lead. Empty for a picture without a layer.
+    pub behind: Vec<u8>,
 }
 
 impl Picture {
@@ -436,7 +443,7 @@ impl Picture {
                 }
             }
         }
-        Picture { w, h, piece, colour, ridge: None }
+        Picture { w, h, piece, colour, ridge: None, behind: Vec::new() }
     }
 
     /// How far the place `(x, y)` (in cells from the picture's low
@@ -575,6 +582,9 @@ pub struct Drawn {
     /// the lead's own layer, for a picture drawn from distances (see
     /// [`Picture::ridge`])
     pub ridge: Option<Vec<f32>>,
+    /// with it, each cell of stone's nearest glass's group ([`OUTSIDE`]
+    /// for none; see [`Picture::behind`])
+    pub behind: Vec<u32>,
 }
 
 impl Drawn {
@@ -582,7 +592,7 @@ impl Drawn {
     /// `groups` groups.
     pub fn new(w: usize, h: usize, groups: usize) -> Drawn {
         let cell = super::cut::Cell { part: OUTSIDE, at: DVec2::ZERO, along: DVec2::ZERO, copy: 0, canon: false };
-        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups], ridge: None }
+        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups], ridge: None, behind: vec![OUTSIDE; w * h] }
     }
 }
 
@@ -762,6 +772,9 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
     let mut picture = Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] });
     picture.ridge = drawn.ridge.take();
+    if picture.ridge.is_some() {
+        picture.behind = drawn.behind.iter().map(|&g| if g == OUTSIDE || g == STONE { 0 } else { colours[g as usize] }).collect();
+    }
     if subject == Subject::Cathedral {
         super::cathedral::stone_slivers(&mut picture);
     }

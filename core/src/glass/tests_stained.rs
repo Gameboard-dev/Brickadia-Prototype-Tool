@@ -421,7 +421,8 @@ fn cathedral(canvas: &Canvas, seed: u64) -> Picture {
 /// stone, colour, the pieces paired one to one, and the lead's own layer
 /// to the last bit (the cells of `Picture::lead` lie on the low side of
 /// each edge by rule, and are hidden behind that layer); and a rose whose rings are all whole quarters
-/// round is the same turned a quarter, stone for stone.
+/// round is the same turned a quarter, stone for stone but for one cell
+/// in a hundred.
 #[test]
 fn a_cathedral_window_is_exactly_symmetric() {
     for seed in 1..=8 {
@@ -450,7 +451,9 @@ fn a_cathedral_window_is_exactly_symmetric() {
             let picture = cathedral(&disc(40), seed);
             let stone = |x: usize, y: usize| picture.colour_at(x, y) == Some(0);
             let turned = (0..80 * 80).filter(|i| stone(i % 80, i / 80) != stone(i / 80, 79 - i % 80)).count();
-            assert!(turned * 1000 <= 80 * 80, "seed {seed}: {turned} cells of stone not turned a quarter");
+            // (within 1 per cent: a line of stone a cell wide along the grid has its edges through cells' middles,
+            // which a place and the place a quarter turn from it may round either way)
+            assert!(turned * 100 <= 80 * 80, "seed {seed}: {turned} cells of stone not turned a quarter");
         }
     }
 }

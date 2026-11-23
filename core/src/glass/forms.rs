@@ -561,21 +561,32 @@ impl Ridge {
                 if let Some(c) = own {
                     return c;
                 }
-                // (stone: the glass round it where all of it is one colour, else stone, so that no colour meets
-                // another where the layer in front leaves the edge between them open)
-                let mut round = (-1..=1isize).flat_map(|dy| (-1..=1isize).map(move |dx| (dx, dy))).filter_map(|(dx, dy)| {
-                    let (nx, ny) = (x as isize + dx, y as isize + dy);
-                    (nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h).then(|| glass_at(nx as usize, ny as usize)).flatten()
-                });
-                let first = round.next();
-                match first {
-                    Some(c) if round.all(|o| o == c) => c,
+                // (stone: the glass nearest it, laid under the line, which shows where the layer in front leaves
+                // part of the cell open: see `stained::Picture::behind`; else stone)
+                match picture.behind.get(i) {
+                    Some(&c) if c != 0 => c,
                     _ => FRAME,
                 }
             })
             .collect();
         Ridge { picture, face, glass }
     }
+}
+
+thread_local! {
+    /// The picture a build on this thread drew its stained face from,
+    /// kept while [`face_picture`] asks for it (`Some(None)` until drawn).
+    static FACE: std::cell::RefCell<Option<Option<stained::Picture>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The stained picture `spec`'s face is drawn from, as its build draws
+/// it, or `None` where it has none: for the sketches beside a window's
+/// bricks (`editor/examples/cathedral_sketches.rs`), so that a sketch is of
+/// the very canvas the bricks are laid on and not one made to look like it.
+pub fn face_picture(spec: &Spec) -> Option<stained::Picture> {
+    FACE.with(|f| *f.borrow_mut() = Some(None));
+    let _ = crate::spec::build_with(spec, false, crate::par::Threads::ONE);
+    FACE.with(|f| f.borrow_mut().take().flatten())
 }
 
 /// The parts of a stained flat window's outline cells (see
@@ -606,6 +617,7 @@ pub(super) fn stained_roles(glass: Glass, flat: Flat, (subject, size): (Subject,
         let keys: Vec<Option<u64>> = (0..nu * nv).map(|i| inside[i].then(|| key(middle(i)))).collect();
         stained::Picture::of(nu, nv, &keys, colour)
     };
+    FACE.with(|f| if let Some(kept) = f.borrow_mut().as_mut() { *kept = Some(picture.clone()) });
     let lead = picture.lead(glass.lead);
     let roles = (0..nu * nv).map(|i| if lead[i] { FRAME } else { picture.colour_at(i % nu, i / nu).unwrap_or(FRAME) }).collect();
     // (a picture with a lead's own layer, the Cathedral's, comes with it, for `windowed` to lay)

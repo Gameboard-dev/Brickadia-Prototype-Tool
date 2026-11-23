@@ -17,8 +17,8 @@
 use brickloft_core::curves::ArchType;
 use brickloft_core::glass::cathedral::Window;
 use brickloft_core::glass::front;
-use brickloft_core::glass::stained::{paint, Canvas, Outline, Picture, Subject};
-use brickloft_core::glass::{Glass, Kind, Period};
+use brickloft_core::glass::stained::{Picture, Subject};
+use brickloft_core::glass::{face_picture, Glass, Kind, Period};
 use brickloft_core::par::Threads;
 use brickloft_core::spec::{build_with, Form, Legs, Spec};
 use brickloft_core::DVec3;
@@ -31,52 +31,21 @@ const TILE: usize = 480;
 const LEAD: [u8; 3] = [36, 34, 38];
 const WALL: [u8; 3] = [150, 142, 128];
 
-/// The face of a round window of radius `r` as the editor builds one
-/// about a cell's middle: `2r + 1` cells across, inside its rim of 2 (see
-/// `glass::forms::circle`), so that the sketch is the picture the bricks
-/// are laid from.
-fn disc(r: usize) -> Canvas {
-    let w = 2 * r + 1;
-    let c = r as f64 + 0.5;
-    let inside = (0..w * w).map(|i| ((i % w) as f64 + 0.5 - c).hypot((i / w) as f64 + 0.5 - c) < r as f64 - 2.0).collect();
-    Canvas { w, h: w, inside, outline: Outline::Round, size: w as i32 }
-}
-
-/// A pointed-arched window `w` across and `h` tall, its head struck from
-/// its springing.
-fn arch(w: usize, h: usize) -> Canvas {
-    let r = w as f64 / 2.0;
-    let spring = h as f64 - r;
-    let inside = (0..w * h).map(|i| { let (x, y) = ((i % w) as f64 + 0.5 - r, (i / w) as f64 + 0.5); y < spring || x * x + (y - spring).powi(2) < r * r }).collect();
-    Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 }
-}
-
-/// The picture of `seed` on `canvas`, drawn `side` pixels tall, as rows
-/// of RGB from the top.
-fn sketch(seed: u64, canvas: &Canvas, side: usize) -> (Vec<[u8; 3]>, Picture) {
-    let glass = self::glass(seed, Window::Lancets);
-    let picture = paint(Subject::Cathedral, canvas, &glass, seed);
+/// A sketch of `picture` (a window's face, as `glass::face_picture`
+/// gives it) drawn `side` pixels tall, as rows of RGB from the top: its
+/// glass, and its lead and stone from the lead's own layer; where the
+/// window's bricks (`view`) have a brick off the face, its frame, in the
+/// lead's colour. The picture's low corner is the bricks' (`view.low`).
+fn sketch(picture: &Picture, side: usize, view: &front::Front) -> Vec<[u8; 3]> {
     let colours = brickloft_editor::paint::palette("stained glass");
-    let lead = picture.lead(glass.lead);
+    let lead = picture.lead(1);
     let (w, h) = (picture.w, picture.h);
-    // (a cell of lead or stone takes its nearest glass's colour, which the lead's layer then covers where it reaches)
+    // (a cell of stone shows the glass laid under it, as the window's glass slice does: see `Picture::behind`)
     let glass_at = |x: usize, y: usize| -> Option<u8> {
-        for reach in 0..=3isize {
-            for dy in -reach..=reach {
-                for dx in -reach..=reach {
-                    let (nx, ny) = (x as isize + dx, y as isize + dy);
-                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
-                        let i = nx as usize + w * ny as usize;
-                        if !lead[i] {
-                            if let Some(c) = picture.colour_at(nx as usize, ny as usize).filter(|c| *c != 0) {
-                                return Some(c);
-                            }
-                        }
-                    }
-                }
-            }
+        match picture.colour_at(x, y)? {
+            0 => picture.behind.get(x + w * y).copied().filter(|c| *c != 0),
+            c => Some(c),
         }
-        None
     };
     let scale = side as f64 / w.max(h) as f64;
     let ox = (side as f64 - w as f64 * scale) / 2.0;
@@ -89,13 +58,17 @@ fn sketch(seed: u64, canvas: &Canvas, side: usize) -> (Vec<[u8; 3]>, Picture) {
             }
             let (cx, cy) = ((x as usize).min(w - 1), (y as usize).min(h - 1));
             if picture.colour_at(cx, cy).is_none() {
+                let (vx, vy) = ((x * view.per as f64) as usize, (y * view.per as f64) as usize);
+                if vx < view.w && vy < view.h && view.shade[vx + view.w * vy].is_some() {
+                    out[px + side * py] = LEAD;
+                }
                 continue;
             }
             let dark = picture.dark(x, y).map_or(lead[cx + w * cy], |d| d < 0.0);
             out[px + side * py] = if dark { LEAD } else { glass_at(cx, cy).map_or(LEAD, |c| { let k = colours[c as usize]; [k[0], k[1], k[2]] }) };
         }
     }
-    (out, picture)
+    out
 }
 
 fn save(path: &str, w: usize, h: usize, pixels: &[[u8; 3]]) {
@@ -133,19 +106,35 @@ fn reference(path: &str) -> Option<Vec<[u8; 3]>> {
 }
 
 /// The dark share (lead and stone) of a sketch: of the points `per` to a
-/// cell across its face within `within` of `centre` (cells), how many the
-/// lead's layer covers, as [`front::Front::dark_share`] counts the bricks.
-fn sketch_dark(picture: &Picture, per: usize, centre: [f64; 2], within: f64) -> f64 {
+/// cell across its face for which `keep` holds (in the picture's cells),
+/// how many the lead's layer covers, as [`front_dark`] counts the bricks.
+fn sketch_dark(picture: &Picture, per: usize, keep: impl Fn(f64, f64) -> bool) -> f64 {
     let (mut seen, mut dark) = (0usize, 0usize);
     for y in 0..picture.h * per {
         for x in 0..picture.w * per {
             let p = [(x as f64 + 0.5) / per as f64, (y as f64 + 0.5) / per as f64];
-            if (p[0] - centre[0]).hypot(p[1] - centre[1]) > within {
+            if !keep(p[0], p[1]) {
                 continue;
             }
             if let Some(d) = picture.dark(p[0], p[1]) {
                 seen += 1;
                 dark += (d < 0.0) as usize;
+            }
+        }
+    }
+    dark as f64 / seen.max(1) as f64
+}
+
+/// The dark share of the bricks seen from the front, of the points for
+/// which `keep` holds (in the form's cells across and up).
+fn front_dark(view: &front::Front, keep: impl Fn(f64, f64) -> bool) -> f64 {
+    let (mut seen, mut dark) = (0usize, 0usize);
+    for y in 0..view.h {
+        for x in 0..view.w {
+            let p = [view.low[0] as f64 + (x as f64 + 0.5) / view.per as f64, view.low[1] as f64 + (y as f64 + 0.5) / view.per as f64];
+            if let Some(c) = view.shade[x + view.w * y].filter(|_| keep(p[0], p[1])) {
+                seen += 1;
+                dark += (c == 0) as usize;
             }
         }
     }
@@ -191,6 +180,28 @@ fn pair(a: &[[u8; 3]], b: &[[u8; 3]]) -> (usize, Vec<[u8; 3]>) {
     (sw, out)
 }
 
+/// A round window of radius `r`, as the editor's panel makes one.
+fn round(seed: u64, r: f64) -> Spec {
+    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, r + 0.5)], radius: r, depth: 3, fill: true, plane: 1, glass: Some(glass(seed, Window::Lancets)), ..Spec::default() }
+}
+
+/// A tall filled pointed arch `half` cells from its middle to each leg,
+/// springing at `3 half` and rising `1.6 half`: a rose over lancets.
+fn arched(seed: u64, half: f64) -> Spec {
+    let spring = 3.0 * half + 0.5;
+    Spec { form: Form::Arch(ArchType::Pointed), points: vec![DVec3::new(-half - 0.5, 0.5, spring), DVec3::new(half + 0.5, 0.5, spring)], rise: Some(1.6 * half), thick: 4.0, depth: 3, fill: true, legs: Some(Legs { ground: 0.0, ..Legs::default() }), glass: Some(glass(seed, Window::Lancets)), ..Spec::default() }
+}
+
+/// The sketch of `spec` and its bricks, each a tile `side` pixels tall,
+/// and their dark shares over the places `keep` holds for (in the form's
+/// cells across and up).
+fn compare(spec: &Spec, side: usize, keep: &dyn Fn(f64, f64) -> bool) -> (Vec<[u8; 3]>, Vec<[u8; 3]>, f64, f64) {
+    let picture = face_picture(spec).expect("a stained face");
+    let (built, view) = bricks(spec, side);
+    let (lx, ly) = (view.low[0] as f64, view.low[1] as f64);
+    (sketch(&picture, side, &view), built, sketch_dark(&picture, 4, |x, y| keep(x + lx, y + ly)), front_dark(&view, keep))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = args.get(1).expect("an output folder");
@@ -199,41 +210,41 @@ fn main() {
         tiles.push(r);
     }
     for seed in [1u64, 2, 3, 4, 5, 6] {
-        let (pixels, picture) = sketch(seed, &disc(40), TILE);
-        save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &pixels);
-        println!("seed {seed} radius 40: {} pieces, design {:?}", picture.colour.len(), brickloft_core::glass::cathedral::Design::of(seed));
-        tiles.push(pixels);
+        let (drawn, _, _, _) = compare(&round(seed, 40.0), TILE, &|_, _| true);
+        save(&format!("{dir}/seed-{seed}-r40.png"), TILE, TILE, &drawn);
+        println!("seed {seed}: design {:?}", brickloft_core::glass::cathedral::Design::of(seed));
+        tiles.push(drawn);
     }
     // (the sketch beside the bricks the editor builds, and their dark shares, inside the rim)
     for seed in [1u64, 2] {
         for r in [30usize, 50, 90] {
-            let (drawn, picture) = sketch(seed, &disc(r), TILE);
-            let spec = Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, r as f64 + 0.5)], radius: r as f64, depth: 3, fill: true, plane: 1, glass: Some(glass(seed, Window::Lancets)), ..Spec::default() };
-            let (built, view) = bricks(&spec, TILE);
             let within = r as f64 - 2.0;
-            let (a, b) = (sketch_dark(&picture, 4, [r as f64 + 0.5, r as f64 + 0.5], within), view.dark_share(0, Some(([0.5, r as f64 + 0.5], within))));
+            let keep = |x: f64, y: f64| (x - 0.5).hypot(y - r as f64 - 0.5) < within;
+            let (drawn, built, a, b) = compare(&round(seed, r as f64), TILE, &keep);
             println!("seed {seed} radius {r}: dark share sketch {a:.3}, bricks {b:.3}");
             let (sw, out) = pair(&drawn, &built);
             save(&format!("{dir}/pair-seed-{seed}-r{r}.png"), sw, TILE, &out);
+            // (the upper right quarter of each, twice as large, to see the shapes cell by cell)
+            if r == 30 {
+                let quarter = |big: &[[u8; 3]]| (0..TILE * TILE).map(|i| big[TILE + i % TILE + 2 * TILE * (i / TILE)]).collect::<Vec<_>>();
+                let (a, b, _, _) = compare(&round(seed, r as f64), 2 * TILE, &keep);
+                let (sw, out) = pair(&quarter(&a), &quarter(&b));
+                save(&format!("{dir}/zoom-seed-{seed}-r{r}.png"), sw, TILE, &out);
+            }
             if r == 50 {
                 tiles.push(drawn);
                 tiles.push(built);
             }
         }
     }
-    // (a rose over lancets on a tall pointed arch, the sketch on a canvas of its shape and the bricks)
-    {
-        let half = 36.0;
-        let (drawn, picture) = sketch(5, &arch(73, 190), TILE);
-        let spec = Spec { form: Form::Arch(ArchType::Pointed), points: vec![DVec3::new(-half - 0.5, 0.5, 3.0 * half + 0.5), DVec3::new(half + 0.5, 0.5, 3.0 * half + 0.5)], rise: Some(1.6 * half), thick: 4.0, depth: 3, fill: true, legs: Some(Legs { ground: 0.0, ..Legs::default() }), glass: Some(glass(5, Window::Lancets)), ..Spec::default() };
-        let (built, view) = bricks(&spec, TILE);
-        let (a, b) = (sketch_dark(&picture, 4, [36.5, 95.0], 1e9), view.dark_share(0, None));
-        println!("seed 5 arch: dark share sketch {a:.3}, bricks {b:.3}");
-        let (sw, out) = pair(&drawn, &built);
-        save(&format!("{dir}/pair-seed-5-arch.png"), sw, TILE, &out);
-        tiles.push(drawn);
-        tiles.push(built);
-    }
+    // (a rose over lancets on a tall pointed arch, inside its frame: 30 cells either side of the middle, 6 to 150 up)
+    let keep = |x: f64, y: f64| (x - 0.5).abs() < 30.0 && (6.0..150.0).contains(&y);
+    let (drawn, built, a, b) = compare(&arched(5, 36.0), TILE, &keep);
+    println!("seed 5 arch: dark share sketch {a:.3}, bricks {b:.3}");
+    let (sw, out) = pair(&drawn, &built);
+    save(&format!("{dir}/pair-seed-5-arch.png"), sw, TILE, &out);
+    tiles.push(drawn);
+    tiles.push(built);
     // (three tiles to a row, a gutter of 8 between)
     let (cols, gutter) = (3, 8);
     let rows = tiles.len().div_ceil(cols);

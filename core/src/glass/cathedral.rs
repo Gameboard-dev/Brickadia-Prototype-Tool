@@ -65,9 +65,16 @@ pub enum Window {
 /// The save words of the window types.
 pub const WINDOWS: [(Window, &str); 2] = [(Window::Lancets, "lancets"), (Window::Rose, "rose")];
 
-/// The least glass across an opening or a piece, in cells: with a cell of
-/// lead either side, a piece of 3 is the least that reads as a piece.
-pub const LEAST_OPENING: f64 = 3.0;
+/// The least glass across an opening or a piece, in cells: 4, where 3
+/// (the first round's) was the least that reads as a piece in a drawing
+/// but came out of the bricks as a blot, its outline a cell's step or a
+/// wedge each side (the user's render of 2026-11-23).
+pub const LEAST_OPENING: f64 = 4.0;
+/// The least glass across a figure set into an opening (a foil's lobe, a
+/// roundel between two openings, a jewel in a roundel, a medallion in a
+/// light): 6, so that its round outline is a curve in the bricks and not
+/// a cross of cells, as a circle of 3 to 5 cells across is.
+pub const LEAST_FIGURE: f64 = 6.0;
 /// The least depth of a ring of lights, in cells: a head and a little
 /// shaft below it.
 pub const LEAST_TIER: f64 = 7.0;
@@ -283,7 +290,7 @@ impl Plan {
                 Kind::Lights(_) | Kind::Petals => 1,
                 Kind::Roundels(k) => foils(k),
             };
-            let spandrels = [ring.outer_roundel, ring.inner_roundel].iter().filter(|r| r.1 >= LEAST_OPENING / 2.0).count() as u32 * foils(ring.spandrel_foil);
+            let spandrels = [ring.outer_roundel, ring.inner_roundel].iter().filter(|r| shows(r.1)).count() as u32 * foils(ring.spandrel_foil);
             n += ring.count * (each + spandrels);
         }
         n
@@ -294,6 +301,12 @@ impl Plan {
 /// [`LEAST_OPENING`].
 fn reads(glass: f64) -> bool {
     glass >= LEAST_OPENING / 2.0
+}
+
+/// Whether a figure of glass radius `glass` shows as its shape: half of
+/// [`LEAST_FIGURE`].
+fn shows(glass: f64) -> bool {
+    glass >= LEAST_FIGURE / 2.0
 }
 
 /// How far a folded place `q` is outside the glass of a light (or a
@@ -389,7 +402,7 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
             }
         };
         let fits = match ring.kind {
-            Kind::Roundels(_) => reads(ring.glass) && ring.inner > 0.45 * edge,
+            Kind::Roundels(_) => shows(ring.glass) && ring.inner > 0.45 * edge,
             Kind::Lights(head) => light_width(ring.inner, ring.outer, ring.count, s, head).1 >= LEAST_OPENING / 2.0 && ring.inner > 0.45 * edge,
             Kind::Petals => false,
         };
@@ -406,7 +419,7 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
     if let Some(mut ring) = rim {
         // (foils in the roundels where their lobes are 3 across)
         if let Kind::Roundels(k) = ring.kind {
-            if k > 0 && !reads(lobe(ring.glass, k)) {
+            if k > 0 && !shows(lobe(ring.glass, k)) {
                 ring.kind = Kind::Roundels(0);
                 missing.push("the foils in the rim's roundels");
             }
@@ -419,8 +432,8 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
         }
         if ring.spandrel == Spandrel::Roundel {
             (ring.outer_roundel, ring.inner_roundel) = spandrel_roundels(&ring, s);
-            ring.spandrel_foil = if design.foil > 0 && reads(lobe(ring.outer_roundel.1, 3)) { 3 } else { 0 };
-            if !reads(ring.outer_roundel.1) {
+            ring.spandrel_foil = if design.foil > 0 && shows(lobe(ring.outer_roundel.1, 3)) { 3 } else { 0 };
+            if !shows(ring.outer_roundel.1) {
                 missing.push("the roundels between the rim's roundels");
             } else if design.foil > 0 && ring.spandrel_foil == 0 {
                 missing.push("trefoils between the rim's roundels");
@@ -436,7 +449,7 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
     let gm = centre - s / 2.0;
     let k = medallion_lobes(design.spokes);
     let medallion = match design.medallion {
-        Medallion::Foiled => [k, 4].into_iter().find(|&k| reads(lobe(gm, k))).map(|k| (Medallion::Foiled, k)),
+        Medallion::Foiled => [k, 4].into_iter().find(|&k| shows(lobe(gm, k))).map(|k| (Medallion::Foiled, k)),
         Medallion::Rosette => {
             let (boss, mid) = (0.4 * gm, 0.7 * gm);
             (reads(mid * (PI / k as f64).sin() - s / 2.0) && gm - boss - s >= LEAST_OPENING).then_some((Medallion::Rosette, k))
@@ -473,7 +486,7 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
             }
         };
         let fits = ring.inner - centre >= LEAST_TIER + s && ring.outer - ring.inner >= LEAST_TIER && match ring.kind {
-            Kind::Roundels(_) => reads(ring.glass),
+            Kind::Roundels(_) => shows(ring.glass),
             Kind::Lights(head) => light_width(ring.inner, ring.outer, ring.count, s, head).1 >= LEAST_OPENING / 2.0,
             Kind::Petals => true,
         };
@@ -517,13 +530,13 @@ pub fn plan(design: &Design, radius: f64, stone: f64) -> Plan {
         }
         if matches!(ring.spandrel, Spandrel::Roundel | Spandrel::Foiled) {
             (ring.outer_roundel, ring.inner_roundel) = spandrel_roundels(ring, s);
-            if !reads(ring.outer_roundel.1) {
+            if !shows(ring.outer_roundel.1) {
                 ring.spandrel = Spandrel::Glass;
                 if !missing.contains(&"roundels between the lights' heads") {
                     missing.push("roundels between the lights' heads");
                 }
             } else if ring.spandrel == Spandrel::Foiled {
-                ring.spandrel_foil = if reads(lobe(ring.outer_roundel.1, 3)) { 3 } else { 0 };
+                ring.spandrel_foil = if shows(lobe(ring.outer_roundel.1, 3)) { 3 } else { 0 };
                 if ring.spandrel_foil == 0 && !missing.contains(&"trefoils between the lights' heads") {
                     missing.push("trefoils between the lights' heads");
                 }
@@ -542,14 +555,15 @@ pub fn full_from(design: &Design, stone: f64) -> i32 {
     (8..2000).find(|&r| plan(design, r as f64, stone).missing.is_empty()).unwrap_or(2000)
 }
 
-/// How wide the tracery's stone is, in cells: a lead and a half, so that
-/// a band of it is whole at every angle (two cells' middles at 45
-/// degrees are 1.41 apart) and it reads as heavier than the lead it
-/// holds, yet stays near the lead's own weight, as a real rose's tracery
-/// does seen from below; a stone of 2 made the rose more stone than glass
-/// at the sizes a window is built.
+/// How wide the tracery's stone is, in cells: a lead's width, so that the
+/// tracery is drawn as lines and the glass leads the window, as it does
+/// in the reference seen from below. A stone of a lead and a half (the
+/// first round's) made a window of 80 cells across about half stone and
+/// lead, its sketch and its bricks alike (measured with `glass::front`,
+/// 2026-11-23); the lead's own layer lays a line of one cell exactly
+/// where it runs along the grid, and in ramps where it slants.
 pub fn stone(lead: i32) -> f64 {
-    lead as f64 + 0.5
+    lead as f64
 }
 
 /// What a cell of the drawing is: how far it is outside the glass (stone
@@ -583,7 +597,8 @@ mod role {
     pub const FIELD: u32 = 10;
     pub const LANCET: u32 = 11;
     pub const MEDAL: u32 = 12;
-    pub const COUNT: usize = 13;
+    pub const CUSP: u32 = 13;
+    pub const COUNT: usize = 14;
 }
 
 /// The colour families the parts prefer, by role, a scheme to a design:
@@ -591,9 +606,9 @@ mod role {
 /// heads and gold centres; ruby lights in blue; blue and violet with
 /// green). The period's shares have the last word (`colour_groups`).
 const SCHEMES: [[Option<usize>; role::COUNT]; 3] = [
-    [None, Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(REDS), Some(BLUES), Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS)],
-    [None, Some(REDS), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(YELLOWS)],
-    [None, Some(YELLOWS), Some(BLUES), Some(PURPLES), Some(BLUES), Some(REDS), Some(GREENS), Some(PURPLES), Some(REDS), Some(YELLOWS), Some(BLUES), Some(BLUES), Some(REDS)],
+    [None, Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(REDS), Some(BLUES), Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(PURPLES)],
+    [None, Some(REDS), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(YELLOWS), Some(BLUES)],
+    [None, Some(YELLOWS), Some(BLUES), Some(PURPLES), Some(BLUES), Some(REDS), Some(GREENS), Some(PURPLES), Some(REDS), Some(YELLOWS), Some(BLUES), Some(BLUES), Some(REDS), Some(BLUES)],
 ];
 
 /// A colour group's code: its role, its ring, which of its parts (`sub`,
@@ -636,17 +651,26 @@ fn roundel_hit(local: DVec2, g: f64, k: u32, turn: f64, ri: usize, roles: (u32, 
         let open = local.length() - g;
         // (a jewel at the middle of a plain roundel where both it and the ring round it are 3 across)
         let jewel = g * 0.45;
-        if reads(jewel - 0.5) && g - jewel >= LEAST_OPENING + 0.5 {
+        if shows(jewel - 0.5) && g - jewel >= LEAST_OPENING + 0.5 {
             let inside = local.length() < jewel;
             let role = if inside { roles.0 } else { roles.1 };
             return Hit { open, lead: (local.length() - jewel).abs(), code: code(role, ri, 0, odd), piece: key(ri, roles.0, base + inside as u32, copy, 0) };
         }
         return Hit { open, lead: f64::INFINITY, code: code(roles.0, ri, 0, odd), piece: key(ri, roles.0, base, copy, 0) };
     }
-    let (open, lead, sub) = foil(local, g, k, turn);
+    let (foiled, lead, sub) = foil(local, g, k, turn);
+    let open = local.length() - g;
+    // (a cusp, between two lobes inside the roundel: glass of its own, the foil's outline a lead round it, where
+    // stone there made each roundel a blot of dark at the sizes a window is built; cusp `j` lies between lobes
+    // `j` and `j + 1`, and its mirror image is cusp `k - 1 - j`)
+    if foiled >= 0.0 {
+        let j = (((local.y.atan2(local.x) - turn).rem_euclid(TAU) / (TAU / k as f64)).floor() as u32).min(k - 1);
+        let cusp = if right { j } else { k - 1 - j };
+        return Hit { open, lead: foiled, code: code(role::CUSP, ri, 2, odd), piece: key(ri, role::CUSP, base + cusp, copy, 0) };
+    }
     // (a lobe off the copy's middle line is the mirror image of its partner)
     let lobe = if sub == 0 { 0 } else { let i = sub - 1; 1 + if right { i } else { (k - i) % k } };
-    Hit { open, lead, code: if sub == 0 { code(roles.0, ri, 0, odd) } else { code(roles.1, ri, 1, odd) }, piece: key(ri, roles.1, base + lobe, copy, 0) }
+    Hit { open, lead: lead.min(-foiled), code: if sub == 0 { code(roles.0, ri, 0, odd) } else { code(roles.1, ri, 1, odd) }, piece: key(ri, roles.1, base + lobe, copy, 0) }
 }
 
 /// What a place `d` cells from the rose's middle is (see [`Hit`]).
@@ -685,7 +709,7 @@ fn rose_hit(plan: &Plan, d: DVec2, piece: f64) -> Hit {
                 let side = if head == Head::Twin {
                     let (_, roundel, c, g) = super::tracery::twin(q, sp, w, s);
                     if roundel < 0.0 {
-                        let k = if reads(lobe(g, 4)) { 4 } else if reads(lobe(g, 3)) { 3 } else { 0 };
+                        let k = if shows(lobe(g, 4)) { 4 } else if shows(lobe(g, 3)) { 3 } else { 0 };
                         return roundel_hit(q - c, g, k, 0.0, ri, (role::OCULUS, role::HEAD), 0, f.copy, f.right, odd);
                     }
                     f.right as u32
@@ -708,7 +732,7 @@ fn rose_hit(plan: &Plan, d: DVec2, piece: f64) -> Hit {
                 if side == 0 {
                     let at = foot + 0.55 * (top - foot);
                     let m = 0.7 * half(at);
-                    if reads(m - 1.0) && top - foot >= 3.0 * m {
+                    if shows(m - 1.0) && top - foot >= 3.0 * m {
                         let e = (q - DVec2::new(at, 0.0)).length();
                         if e < m {
                             return Hit { open, lead: m - e, code: code(role::MEDAL, ri, 0, odd), piece: key(ri, role::MEDAL, 0, f.copy, 0) };
@@ -742,7 +766,7 @@ fn rose_hit(plan: &Plan, d: DVec2, piece: f64) -> Hit {
     let mut near = open.max(0.0);
     let mut ground = (s - open).max(band);
     if matches!(ring.spandrel, Spandrel::Roundel | Spandrel::Foiled) {
-        for (n, (t, g)) in [ring.outer_roundel, ring.inner_roundel].into_iter().enumerate().filter(|(_, (_, g))| reads(*g)) {
+        for (n, (t, g)) in [ring.outer_roundel, ring.inner_roundel].into_iter().enumerate().filter(|(_, (_, g))| shows(*g)) {
             let local = q - edge * t;
             near = near.min(local.length() - g);
             ground = ground.max(s - (local.length() - g));
@@ -840,8 +864,9 @@ fn lancet_hit(x: f64, y: f64, half: f64, count: u32, s: f64, top: f64, piece: f6
         return Hit { open: -1.0, lead: f64::INFINITY, code: code(role::FIELD, 14, 0, false), piece: key(14, role::FIELD, 0, 0, 0) };
     }
     let pitch = 2.0 * half / count as f64;
-    let k = (((x + half) / pitch).floor().max(0.0) as u32).min(count - 1);
-    let u = (x + half - (k as f64 + 0.5) * pitch).abs();
+    // (from the place's mirror image on the right, so that a place and its mirror image are found alike to the last bit)
+    let k = (((x.abs() + half) / pitch).floor().max(0.0) as u32).min(count - 1);
+    let u = (x.abs() + half - (k as f64 + 0.5) * pitch).abs();
     let hw = pitch / 2.0 - s / 2.0;
     let spring = top - s / 2.0 - 3f64.sqrt() * hw;
     let head = if y > spring { DVec2::new(u + hw, y - spring).length() - 2.0 * hw } else { f64::NEG_INFINITY };
@@ -886,7 +911,9 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
     let lancets = tall && glass.window == Window::Lancets;
     // (the rose's middle and the room it has, in the picture's units: at the head of a tall window, else at the middle)
     let (cy, room) = if tall { (place.tall - 1.0, 0.92) } else { (place.tall / 2.0, (place.tall / 2.0).min(1.0) * if canvas.outline == Outline::Round { 1.0 } else { 0.96 }) };
-    let radius = nominal.min(room * place.half).max(8.0);
+    // (a round window's rim is the rose's outer circle of stone, so the rose reaches it with its glass: a circle of
+    // its own inside the rim was a second band of dark round the window)
+    let radius = nominal.min(room * place.half).max(8.0) + if canvas.outline == Outline::Round { s } else { 0.0 };
     // (planned at the size the window is said to be, drawn in the room it has: the two differ by a cell or two)
     let first = plan(&design, nominal, s);
     let k = radius / first.radius;
@@ -913,20 +940,39 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
     };
     let mut drawn = Drawn::new(w, h, 0);
     let mut codes: Vec<u32> = Vec::new();
+    let mut group_of = |code: u32| match codes.iter().position(|c| *c == code) {
+        Some(g) => g as u32,
+        None => {
+            codes.push(code);
+            codes.len() as u32 - 1
+        }
+    };
     for i in (0..w * h).filter(|&i| canvas.inside[i]) {
-        let found = hit(DVec2::new((i % w) as f64 + 0.5, (i / w) as f64 + 0.5));
+        let at = DVec2::new((i % w) as f64 + 0.5, (i / w) as f64 + 0.5);
+        let found = hit(at);
         if found.open >= 0.0 {
             drawn.group[i] = STONE;
+            // (a cell of a line of stone: the glass nearest its middle, a little way past the stone's edge straight
+            // away from it, which shows where the lead's layer leaves part of the cell open; either side's
+            // where the middle is midway, as on the mirror line, whose two sides are of one colour group)
+            if found.open < s {
+                let e = 1e-3;
+                let open = |d: DVec2| hit(at + d).open;
+                let (x, y) = (DVec2::new(e, 0.0), DVec2::new(0.0, e));
+                let mut g = DVec2::new(open(x) - open(-x), open(y) - open(-y)) / (2.0 * e);
+                if g.length() < 0.5 {
+                    g = DVec2::new(open(x) - found.open, open(y) - found.open) / e;
+                }
+                if g.length() > 0.5 {
+                    let near = hit(at - g.normalize() * (found.open + 0.25));
+                    if near.open < 0.0 {
+                        drawn.behind[i] = group_of(near.code);
+                    }
+                }
+            }
             continue;
         }
-        let g = match codes.iter().position(|c| *c == found.code) {
-            Some(g) => g,
-            None => {
-                codes.push(found.code);
-                codes.len() - 1
-            }
-        };
-        drawn.group[i] = g as u32;
+        drawn.group[i] = group_of(found.code);
         drawn.piece[i] = found.piece;
     }
     // the groups: each a symmetry orbit, preferring its role's family, apart from those across a stone or a lead from it
@@ -958,13 +1004,27 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
             }
         }
     }
-    // the lead's own layer: how far each place is outside the stone and the lead, on a lattice of half cells;
-    // a lead of 1 is a cell wide in it (the brief: lead is 1 cell); the glass's own step where two pieces meet
-    // strays up to 0.71 of a cell from the line at 45 degrees, so a corner of a cell of 0.2 may show past it
-    // there (wider, 1.3, covered it all, but made a window of 80 cells more than half stone and lead)
+    // the lead's own layer: how far each place is outside the stone and the lead, on a lattice of half cells.
+    // Each line of it, lead or stone, is a cell wide along the axis nearer its normal and not across it, a
+    // band |n.p - c| < w max(|nx|, |ny|) / 2: so every cell it crosses is cut by one of its edges and not
+    // both, and is laid as one wedge or ramp with the glass beside it (a band a cell wide across at 45
+    // degrees is 1.41 along each axis, cut both sides in most cells, and was laid as a staircase of cubes
+    // and gaps); and two cells side by side with their middles either side of it have the middle of the
+    // edge between them inside it, so the lead still covers every change of colour.
     let half_lead = glass.lead as f64 / 2.0;
     let (fw, fh) = (2 * w + 1, 2 * h + 1);
     let mut ridge = vec![0f32; fw * fh];
+    // (how much narrower a line is across than along the axis nearer its normal: the normal's largest part, from
+    // the slopes of `f` each way, a side's slope where the other crosses a kink; a whole number of 256ths, so that
+    // a place and its mirror image, whose slopes may differ in the last bit, agree)
+    const EPS: f64 = 1e-3;
+    let axial = |f: &dyn Fn(&Hit) -> f64, at: DVec2, here: &Hit| -> f64 {
+        let v = f(here);
+        let slope = |d: DVec2| { let (a, b) = (f(&hit(at + d)), f(&hit(at - d))); (a - v).abs().max((v - b).abs()) / EPS };
+        let (gx, gy) = (slope(DVec2::new(EPS, 0.0)), slope(DVec2::new(0.0, EPS)));
+        let n = gx.hypot(gy);
+        if !n.is_finite() || !(0.5..=1.5).contains(&n) { 1.0 } else { (gx.max(gy) / n * 256.0).round() / 256.0 }
+    };
     for j in 0..fh {
         for i in 0..fw {
             let at = DVec2::new(i as f64 / 2.0, j as f64 / 2.0);
@@ -975,7 +1035,14 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
                 -1.0
             } else {
                 let found = hit(at);
-                if found.open >= 0.0 { -found.open as f32 } else { (-found.open).min(found.lead - half_lead) as f32 }
+                // (the stone's edges drawn in by as much as its lines are narrower along the axis than across)
+                let shrink = if found.open.abs() < s { s / 2.0 * (1.0 - axial(&|h: &Hit| h.open, at, &found)) } else { 0.0 };
+                if found.open >= 0.0 {
+                    (shrink - found.open) as f32
+                } else {
+                    let lead = if found.lead - half_lead < -found.open + shrink { found.lead - half_lead * axial(&|h: &Hit| h.lead, at, &found) } else { f64::INFINITY };
+                    (-found.open + shrink).min(lead) as f32
+                }
             };
         }
     }
@@ -1048,12 +1115,13 @@ mod tests {
     fn a_rose_gains_detail_as_it_grows() {
         for seed in 0..32 {
             let design = Design::of(seed);
-            let openings = |r: i32| plan(&design, r as f64, 1.5).openings();
+            let openings = |r: i32| plan(&design, r as f64, stone(1)).openings();
             for radius in 10..120 {
                 assert!(openings(2 * radius) >= openings(radius), "seed {seed}: {} at {} after {} at {radius}", openings(2 * radius), 2 * radius, openings(radius));
             }
-            let full = full_from(&design, 1.5);
-            assert!(full < 240, "seed {seed}: full only from {full}: {:?}", plan(&design, 239.0, 1.5).missing);
+            // (a figure 6 across, a trefoil's lobe in a roundel between two heads among them, needs a large rose)
+            let full = full_from(&design, stone(1));
+            assert!(full < 400, "seed {seed}: full only from {full}: {:?}", plan(&design, 399.0, stone(1)).missing);
             assert!(openings(200) >= 3 * openings(14), "seed {seed}");
         }
     }
