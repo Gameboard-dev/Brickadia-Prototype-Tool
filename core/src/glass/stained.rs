@@ -398,6 +398,14 @@ pub struct Picture {
     pub h: usize,
     pub piece: Vec<u32>,
     pub colour: Vec<u8>,
+    /// The lead's own layer, where the picture is drawn from distances
+    /// (the Cathedral's tracery): how far each place is outside the stone
+    /// and the lead (negative inside), on a lattice of half cells,
+    /// `2w + 1` by `2h + 1`, read by [`Picture::dark`]. A window lays it in
+    /// front of the glass as ramps and wedges, so that a curve of lead is
+    /// a slope and not a staircase (the user, 2026-11-23). `None` for a
+    /// picture of cells alone, whose lead is [`Picture::lead`]'s.
+    pub ridge: Option<Vec<f32>>,
 }
 
 impl Picture {
@@ -428,7 +436,21 @@ impl Picture {
                 }
             }
         }
-        Picture { w, h, piece, colour }
+        Picture { w, h, piece, colour, ridge: None }
+    }
+
+    /// How far the place `(x, y)` (in cells from the picture's low
+    /// corner) is outside the lead's own layer, negative inside: the
+    /// [`Picture::ridge`] between its four nearest lattice points; `None`
+    /// for a picture without one.
+    pub fn dark(&self, x: f64, y: f64) -> Option<f64> {
+        let ridge = self.ridge.as_ref()?;
+        let (fw, fh) = (2 * self.w + 1, 2 * self.h + 1);
+        let (u, v) = ((2.0 * x).clamp(0.0, (fw - 1) as f64), (2.0 * y).clamp(0.0, (fh - 1) as f64));
+        let (i, j) = ((u as usize).min(fw - 2), (v as usize).min(fh - 2));
+        let (a, b) = (u - i as f64, v - j as f64);
+        let at = |i: usize, j: usize| ridge[i + fw * j] as f64;
+        Some((at(i, j) * (1.0 - a) + at(i + 1, j) * a) * (1.0 - b) + (at(i, j + 1) * (1.0 - a) + at(i + 1, j + 1) * a) * b)
     }
 
     /// The colour of the cell `(x, y)`, `None` outside the face.
@@ -550,6 +572,9 @@ pub struct Drawn {
     pub cells: Vec<super::cut::Cell>,
     pub piece: Vec<u64>,
     pub groups: Vec<super::palette::Group>,
+    /// the lead's own layer, for a picture drawn from distances (see
+    /// [`Picture::ridge`])
+    pub ridge: Option<Vec<f32>>,
 }
 
 impl Drawn {
@@ -557,7 +582,7 @@ impl Drawn {
     /// `groups` groups.
     pub fn new(w: usize, h: usize, groups: usize) -> Drawn {
         let cell = super::cut::Cell { part: OUTSIDE, at: DVec2::ZERO, along: DVec2::ZERO, copy: 0, canon: false };
-        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups] }
+        Drawn { group: vec![OUTSIDE; w * h], cells: vec![cell; w * h], piece: vec![u64::MAX; w * h], groups: vec![super::palette::Group::default(); groups], ridge: None }
     }
 }
 
@@ -685,10 +710,13 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
     let Some(place) = Place::of(canvas) else { return Picture::of(w, h, &vec![None; w * h], |_| 0) };
     let mut drawn = match subject {
         Subject::Grisaille => super::grisaille::draw(canvas, &place, glass.piece, glass.lead),
-        Subject::Cathedral => super::cathedral::draw(canvas, &place, glass.lead, glass.window),
+        Subject::Cathedral => super::cathedral::draw(canvas, &place, glass),
         _ => floral(canvas, &place, glass),
     };
-    despeck(w, h, &mut drawn);
+    // (a cathedral's slivers are made stone after it is cut, by its own rule: see `cathedral::stone_slivers`)
+    if subject != Subject::Cathedral {
+        despeck(w, h, &mut drawn);
+    }
     // the border: its own pieces, whatever the picture under it, in two colours in turn and a third at a box's corners
     // (none round a cathedral rose: its rim of roundels is its border, as a real rose has no band of glass round it)
     let border = if subject == Subject::Cathedral { 0 } else { glass.border };
@@ -727,9 +755,17 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
             g => (g as u64) << 52 | (cut_keys[i] & LOW),
         })
         .collect();
-    cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
+    // (a cathedral's pieces are drawn whole by its tracery, none under 3 across, and joining one to its neighbour by the raster would break its symmetry)
+    if subject != Subject::Cathedral {
+        cut::join_slivers(w, h, &mut key, &drawn.group, (wide * wide / 3.0) as usize);
+    }
     let keys: Vec<Option<u64>> = key.iter().map(|k| (*k != u64::MAX).then_some(*k)).collect();
-    Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] })
+    let mut picture = Picture::of(w, h, &keys, |k| if k >> 52 == 0xfff { 0 } else { colours[(k >> 52) as usize] });
+    picture.ridge = drawn.ridge.take();
+    if subject == Subject::Cathedral {
+        super::cathedral::stone_slivers(&mut picture);
+    }
+    picture
 }
 
 /// Join every patch of one colour group of fewer than three cells, where

@@ -108,7 +108,8 @@ fn pieces_are_of_a_glaziers_size_and_longer_than_wide() {
             ((t / 2.0 + root) / (t / 2.0 - root).max(0.25)).sqrt()
         }).collect();
         let mean = elongation.iter().sum::<f64>() / elongation.len() as f64;
-        assert!(mean >= 1.4, "{name}: pieces are {mean:.2} times as long as wide on the average");
+        // (a cathedral's pieces are its tracery's openings, roundels and foils among them, round by design)
+        assert!(mean >= 1.4 || name.contains("cathedral"), "{name}: pieces are {mean:.2} times as long as wide on the average");
     }
 }
 
@@ -411,45 +412,132 @@ fn the_floral_roses_are_unchanged_by_the_rose() {
     assert!(pins.next().is_none());
 }
 
-/// A cathedral rose has its tracery's stone where the layout puts it: the
-/// inner outline's circle all the way round, a stone roundel round each
-/// clover, and the medallion's ring; it is its own mirror image, stone for
-/// stone; and a small window says what it leaves out and from what size
-/// it has it all, which a large one does not need to.
+/// A cathedral picture of `seed` on `canvas`, in the 13th century's colours.
+fn cathedral(canvas: &Canvas, seed: u64) -> Picture {
+    paint(Subject::Cathedral, canvas, &Glass { seed, ..stained_glass(Period::Thirteenth) }, seed)
+}
+
+/// A cathedral window is exactly its own mirror image, cell for cell:
+/// stone, colour, the pieces paired one to one, and the lead's own layer
+/// to the last bit (the cells of `Picture::lead` lie on the low side of
+/// each edge by rule, and are hidden behind that layer); and a rose whose rings are all whole quarters
+/// round is the same turned a quarter, stone for stone.
 #[test]
-fn a_cathedral_rose_has_its_tracery() {
-    let canvas = disc(80);
-    let glass = stained_glass(Period::Thirteenth);
-    let picture = paint(Subject::Cathedral, &canvas, &glass, 3);
-    let (w, h) = (picture.w, picture.h);
-    let stone = |x: usize, y: usize| picture.piece[x + w * y] != OUTSIDE && picture.colour[picture.piece[x + w * y] as usize] == 0;
-    let lay = cathedral::layout(cathedral::reach(Outline::Round, canvas.size, 1), stained::stone(1));
-    let k = 80.0 / lay.radius.max(80.0);
-    // (stone round each circle of the layout, sampled every degree)
-    for (name, radius) in [("inner outline", lay.outline * k), ("medallion", lay.centre * k)] {
-        let on = (0..360).filter(|d| {
-            let a = (*d as f64).to_radians();
-            let (x, y) = ((80.0 + radius * a.sin()) as usize, (80.0 + radius * a.cos()) as usize);
-            stone(x, y) || stone(x + 1, y) || stone(x, y + 1) || stone(x.saturating_sub(1), y) || stone(x, y.saturating_sub(1))
-        });
-        assert!(on.count() >= 350, "{name} at {radius}: {lay:?}");
+fn a_cathedral_window_is_exactly_symmetric() {
+    for seed in 1..=8 {
+        for (name, canvas) in [("disc", disc(40)), ("arch", lancet(60, 150))] {
+            let picture = cathedral(&canvas, seed);
+            let (w, h) = (picture.w, picture.h);
+            let mut pair: HashMap<u32, u32> = HashMap::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let (i, m) = (x + w * y, w - 1 - x + w * y);
+                    assert_eq!(picture.colour_at(x, y), picture.colour_at(w - 1 - x, y), "seed {seed} {name} at {x},{y}");
+                    if picture.piece[i] != OUTSIDE {
+                        assert_eq!(*pair.entry(picture.piece[i]).or_insert(picture.piece[m]), picture.piece[m], "seed {seed} {name}: a piece mirrored into two");
+                    }
+                }
+            }
+            let ridge = picture.ridge.as_ref().expect("a cathedral has a lead's own layer");
+            let fw = 2 * w + 1;
+            for (k, v) in ridge.iter().enumerate() {
+                assert_eq!(*v, ridge[fw - 1 - k % fw + fw * (k / fw)], "seed {seed} {name}: the lead's layer at {k}");
+            }
+        }
+        let design = cathedral::Design::of(seed);
+        let plan = cathedral::plan(&design, cathedral::reach(Outline::Round, 84, 1), cathedral::stone(1));
+        if plan.rings.iter().all(|r| r.count % 4 == 0) && plan.medallion.is_none_or(|m| m.1 % 4 == 0) {
+            let picture = cathedral(&disc(40), seed);
+            let stone = |x: usize, y: usize| picture.colour_at(x, y) == Some(0);
+            let turned = (0..80 * 80).filter(|i| stone(i % 80, i / 80) != stone(i / 80, 79 - i % 80)).count();
+            assert!(turned * 1000 <= 80 * 80, "seed {seed}: {turned} cells of stone not turned a quarter");
+        }
     }
-    assert!(lay.clovers > 0 && lay.foils == 4 && lay.tiers.len() == 2, "{lay:?}");
-    let (mut same, mut all) = (0, 0);
-    for y in 0..h {
-        for x in 0..w {
-            if picture.piece[x + w * y] != OUTSIDE {
-                all += 1;
-                same += (stone(x, y) == stone(w - 1 - x, y)) as usize;
+}
+
+/// Every piece of a cathedral window is at least 3 cells of glass, at
+/// every size, and a larger window has more pieces (the user: "detail
+/// growing with size").
+#[test]
+fn a_cathedral_window_has_no_piece_under_three_cells_and_more_as_it_grows() {
+    for seed in 1..=12 {
+        let mut was = 0;
+        for r in [16, 28, 40, 60, 80] {
+            let picture = cathedral(&disc(r), seed);
+            let lead = picture.lead(1);
+            let mut glass = vec![0usize; picture.colour.len()];
+            for (i, p) in picture.piece.iter().enumerate() {
+                if *p != OUTSIDE && !lead[i] {
+                    glass[*p as usize] += 1;
+                }
+            }
+            let least = glass.iter().zip(&picture.colour).filter(|(_, c)| **c != 0).map(|(n, _)| *n).min().unwrap();
+            if least < 3 {
+                let small: Vec<usize> = glass.iter().enumerate().filter(|(p, n)| **n < 3 && picture.colour[*p] != 0).map(|(p, _)| p).collect();
+                let at: Vec<(usize, usize)> = (0..picture.piece.len()).filter(|i| small.contains(&(picture.piece[*i] as usize))).map(|i| (i % picture.w, i / picture.w)).take(12).collect();
+                panic!("seed {seed} radius {r}: a piece of {least} cells, at {at:?}");
+            }
+            assert!(picture.colour.len() > was, "seed {seed} radius {r}: {} pieces after {was}", picture.colour.len());
+            was = picture.colour.len();
+        }
+    }
+}
+
+/// Under the lead's own layer every change of colour of the glass is
+/// covered: where two cells of glass side by side differ, the layer in
+/// front is lead at the middle of the edge between them.
+#[test]
+fn a_cathedral_windows_lead_layer_covers_every_change_of_colour() {
+    for seed in 1..=8 {
+        let picture = cathedral(&disc(40), seed);
+        let (w, h) = (picture.w, picture.h);
+        let inside: Vec<bool> = (0..w * h).map(|i| picture.piece[i] != OUTSIDE).collect();
+        let ridge = forms::Ridge::of(cathedral(&disc(40), seed), inside);
+        for y in 0..h {
+            for x in 0..w {
+                for (dx, dy) in [(1, 0), (0, 1)] {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < w && ny < h {
+                        let (a, b) = (ridge.glass[x + w * y], ridge.glass[nx + w * ny]);
+                        if a != b && a != FRAME && b != FRAME {
+                            let d = picture.dark(x as f64 + 0.5 + dx as f64 / 2.0, y as f64 + 0.5 + dy as f64 / 2.0).unwrap();
+                            assert!(d < 0.0, "seed {seed}: colours {a} and {b} meet at {x},{y} ({dx},{dy}) without lead ({d}); picture {:?} {:?}", picture.colour_at(x, y), picture.colour_at(nx, ny));
+                        }
+                    }
+                }
             }
         }
     }
-    assert!(same * 1000 >= all * 990, "stone mirrored at {same} of {all}");
-    let small = round_window(14.0, Subject::Cathedral);
-    let note = detail_note(&small).expect("a small cathedral rose says what it leaves out");
-    assert!(note.contains("has them all from") && note.contains("clover"), "{note}");
-    let full = (cathedral::full_from(2.0) + 4) as f64;
-    assert_eq!(detail_note(&round_window(full, Subject::Cathedral)), None);
+}
+
+/// A cathedral round window's lead is laid in ramps and wedges in front
+/// of its glass, some stretched along a run of one slope, as well as
+/// cubes; a Floral window's lead is cubes alone, as before, and its
+/// only sloped bricks are its rim's.
+#[test]
+fn a_cathedral_windows_lead_is_laid_in_ramps() {
+    let sloped = |subject: Subject| {
+        let built = build_with(&round_window(30.0, subject), true, crate::par::Threads::ONE).unwrap();
+        let lead: Vec<_> = built.bricks.iter().zip(&built.shades).filter(|(b, s)| **s == FRAME && b.mask != crate::shapes::CUBE).map(|(b, _)| *b).collect();
+        (lead.len(), lead.iter().filter(|b| b.ext[0].max(b.ext[2]) > 1).count())
+    };
+    // (both have the sloped outline of a round window's rim; the cathedral's lead adds its own)
+    let ((ramps, stretched), (rim, rim_stretched)) = (sloped(Subject::Cathedral), sloped(Subject::Floral));
+    assert!(ramps > rim + 100 && stretched > rim_stretched + 10, "{ramps} sloped bricks of lead, {stretched} stretched, against the rim's {rim} and {rim_stretched}");
+}
+
+/// A small cathedral rose says what it leaves out and from what size it
+/// has it all; a large one needs no note.
+#[test]
+fn a_small_cathedral_rose_says_what_it_leaves_out() {
+    for seed in 1..=6 {
+        let small = Spec { glass: Some(Glass { seed, ..round_window(14.0, Subject::Cathedral).glass.unwrap() }), ..round_window(14.0, Subject::Cathedral) };
+        let note = detail_note(&small).expect("a small cathedral rose says what it leaves out");
+        assert!(note.contains("has them all from"), "{note}");
+        let full = cathedral::full_from(&cathedral::Design::of(seed), cathedral::stone(1)) as f64 + 4.0;
+        let large = Spec { glass: Some(Glass { seed, ..round_window(full, Subject::Cathedral).glass.unwrap() }), ..round_window(full, Subject::Cathedral) };
+        assert_eq!(detail_note(&large), None, "seed {seed} at radius {full}");
+    }
 }
 
 /// On a tall filled arch a cathedral window is its rose over lancets, a
