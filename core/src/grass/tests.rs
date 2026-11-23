@@ -2051,28 +2051,30 @@ fn the_other_climates_plant_what_they_did_before_the_jungle() {
     // ground moved, and with it every planting on it)
     // (and on 2026-11-23 (land68), when the water running out of a pond to the edge came to be as wide as a stream and its fall down a bank
     // as wide: seeds 1 and 2, whose water ran down the bank, plant round the wider water; seed 3's falls off a sheer stretch and is the same)
+    // (and on 2026-11-23 (land83), when water no pond or river inside fed stopped standing on the bank, the Trees, Bushes, Flowers and Fungi
+    // sliders became each its share of what 100 plants, and every tree's height came to be between Tree height's least and most)
     let were: [(land::Climate, u64, u64); 21] = [
-        (land::Climate::Temperate, 1, 0xdc2d569b7308b9fb),
-        (land::Climate::Autumn, 1, 0xdc2d569b7308b9fb),
-        (land::Climate::Desert, 1, 0xc697a000911637ce),
-        (land::Climate::Dry, 1, 0xdc2d569b7308b9fb),
-        (land::Climate::Meadow, 1, 0xdc2d569b7308b9fb),
-        (land::Climate::Mediterranean, 1, 0x47aa504f25fa5ad),
-        (land::Climate::Winter, 1, 0xdc2d569b7308b9fb),
-        (land::Climate::Temperate, 2, 0x9eaae27f832ee099),
-        (land::Climate::Autumn, 2, 0x9eaae27f832ee099),
-        (land::Climate::Desert, 2, 0x237429e4bf18ae50),
-        (land::Climate::Dry, 2, 0x9eaae27f832ee099),
-        (land::Climate::Meadow, 2, 0x9eaae27f832ee099),
-        (land::Climate::Mediterranean, 2, 0xef4983a04cb5d2be),
-        (land::Climate::Winter, 2, 0x9eaae27f832ee099),
-        (land::Climate::Temperate, 3, 0xe1f0dad05799696f),
-        (land::Climate::Autumn, 3, 0xe1f0dad05799696f),
-        (land::Climate::Desert, 3, 0xeba2b4a83a5e5fb2),
-        (land::Climate::Dry, 3, 0xe1f0dad05799696f),
-        (land::Climate::Meadow, 3, 0xe1f0dad05799696f),
-        (land::Climate::Mediterranean, 3, 0xcd2d667c24dcb0cf),
-        (land::Climate::Winter, 3, 0xe1f0dad05799696f),
+        (land::Climate::Temperate, 1, 0xc9d7d84ae4fb68c5),
+        (land::Climate::Autumn, 1, 0xc9d7d84ae4fb68c5),
+        (land::Climate::Desert, 1, 0xf7163cb9cace739d),
+        (land::Climate::Dry, 1, 0xc9d7d84ae4fb68c5),
+        (land::Climate::Meadow, 1, 0xc9d7d84ae4fb68c5),
+        (land::Climate::Mediterranean, 1, 0xf077c1ea87ff765),
+        (land::Climate::Winter, 1, 0xc9d7d84ae4fb68c5),
+        (land::Climate::Temperate, 2, 0x5f76a7318a0262bd),
+        (land::Climate::Autumn, 2, 0x864fbe9825e30002),
+        (land::Climate::Desert, 2, 0xd7c1bdd3e1aa6cf5),
+        (land::Climate::Dry, 2, 0x5f76a7318a0262bd),
+        (land::Climate::Meadow, 2, 0x5f76a7318a0262bd),
+        (land::Climate::Mediterranean, 2, 0x56a62041363d60e),
+        (land::Climate::Winter, 2, 0x5f76a7318a0262bd),
+        (land::Climate::Temperate, 3, 0x763441e5aab92b3a),
+        (land::Climate::Autumn, 3, 0x763441e5aab92b3a),
+        (land::Climate::Desert, 3, 0x4ee425ddb0c6d441),
+        (land::Climate::Dry, 3, 0x763441e5aab92b3a),
+        (land::Climate::Meadow, 3, 0x763441e5aab92b3a),
+        (land::Climate::Mediterranean, 3, 0x4692cfbe667e0dd9),
+        (land::Climate::Winter, 3, 0x763441e5aab92b3a),
     ];
     let mut got = Vec::new();
     for seed in 1..=3u64 {
@@ -2123,7 +2125,7 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
                 assert!(p.height >= least && p.height <= most, "seed {seed}: {:?} {} tall", p.kind, p.height);
             }
             if p.kind == Kapok {
-                assert!((100.0..=190.0).contains(&p.height) && under.iter().all(|u| u.height < p.height), "seed {seed}: a kapok {} tall", p.height);
+                assert!((land::Ranges::default().tree[0] as f64..=land::Ranges::default().tree[1] as f64).contains(&p.height) && under.iter().all(|u| u.height < p.height), "seed {seed}: a kapok {} tall", p.height);
             }
             // (under a canopy tree's crown, low enough for it: the lianas and orchids are on the trees, and are not standing under them)
             if p.lift == 0 && !matches!(p.kind, Kapok | Palm | DatePalm | Liana) {
@@ -2142,7 +2144,9 @@ fn a_jungle_grows_in_layers_at_real_sizes_with_its_climbers_on_trunks() {
         for climber in plants.iter().filter(|p| matches!(p.kind, Orchid | Liana)) {
             if climber.kind == Orchid { orchids += 1 } else { lianas += 1 }
             let model = grown(climber);
-            let host = canopy.iter().min_by(|a, b| (at(a) - at(climber)).length().total_cmp(&(at(b) - at(climber)).length())).unwrap();
+            // (its host the tree whose trunk passes nearest it at its height: a palm leaning 40 degrees has its trunk 30 cells from its foot 40 up, nearer another's foot)
+            let off_trunk = |t: &&&land::Planted| { let trunk = &grown(t).limbs[0]; let z = (t.top - 1 + climber.lift) as f64 + 0.5; trunk.path.iter().min_by(|a, b| (a.z - z).abs().total_cmp(&(b.z - z).abs())).map_or(f64::MAX, |p| (p.truncate() - at(climber)).length()) };
+            let host = canopy.iter().min_by(|a, b| off_trunk(a).total_cmp(&off_trunk(b))).unwrap();
             // (beside its host's trunk where the trunk is at its height: a palm leans, a bend 63 palm 103 tall some 19 cells at 44 up, past the 0.12 of its height this once allowed for a lean)
             let trunk = &grown(host).limbs[0];
             let z = (host.top - 1 + climber.lift) as f64 + 0.5;
@@ -2348,3 +2352,5 @@ mod deep_water;
 mod plates;
 // A floating island's Separation and Points (see `underside`)
 mod hanging;
+// Water at a landscape's edge only where a river or a pond reaches it (see `water::spill`)
+mod edge_water;

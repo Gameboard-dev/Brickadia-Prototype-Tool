@@ -3900,7 +3900,14 @@ of their own. Bushes are a third to a half and flowers a sixth
 to a quarter of a middling tree's height. **Trees**, **Bushes**,
 **Flowers** and **Fungi** each set how thickly their group grows: at 100,
 a tree tried for every 1,400 cells, about as many bushes, half as many
-again flowers and two troops under each tree that has any. A lawn saved
+again flowers and two troops under each tree that has any; below, the
+group found as at 100 and the slider's share of it kept, evenly over the
+lawn (`land::thin`), so that 20 is a fifth of 100 (found as many as the
+slider asked, the room ran out at the top of the range and 20 planted half
+of 100). A tree's height is between **Tree height**'s Min and Max by its
+age, the Max held to 0.56 of `u` on a small lawn; its trunk, a palm's lean,
+ivy's growth and vines' length are between their own Min and Max
+(`land::Ranges`). A lawn saved
 with one **Foliage density** gives it to all four. There are never more
 than 80 plants (18 trees, 20 bushes, 28 flowers and 14 fungi at most),
 nor more than 260,000 bricks as reckoned from each kind's usual count,

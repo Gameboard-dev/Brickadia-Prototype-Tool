@@ -6,7 +6,7 @@
 //! ivy, and what a tree is made by its age and where it stands. Drawn by
 //! [`super::planting`]; moved out of `land.rs` by concern.
 
-use super::{jungle_heights, Climate, Numbers, Planted};
+use super::{between, jungle_heights, Climate, Numbers, Planted, Ranges};
 use crate::tree::Kind;
 
 /// How old a landscape's tree is: what its height, its width against its
@@ -123,17 +123,23 @@ pub struct Limits {
 /// proportions. A trunk 70 to 150% of the usual, for the kinds with one.
 /// Ivy growth 10 to 100 and Vine length 30 to 85 (see [`ivy_growth`]), and
 /// the setting's start for a kind with neither.
-pub fn limits(kind: Kind) -> Limits {
+///
+/// Where the landscape's [`Ranges`] say, those: every tree's height (each
+/// kind had its own, an oak 34 to 130 and a kapok 100 to 190, until the
+/// user asked for one least and most for all, 2026-11-23), the trunks, the
+/// palms' lean and the ivy and vines.
+pub fn limits(kind: Kind, ranges: &Ranges) -> Limits {
     let plant = kind.plant();
     let (fullness, count, bend) = plant.start;
     let wide = ((plant.count.1 - plant.count.0) / 3).max(1);
     let tall = plant.size.0;
+    let trees = (ranges.tree[0] as f64, ranges.tree[1] as f64);
     let height = match kind {
-        Kind::Kapok => (100.0, 190.0),
-        Kind::Yucca => (9.0, 60.0),
-        Kind::Saguaro | Kind::Candelabra => (LEAST_TREE, 110.0),
+        Kind::Kapok | Kind::Saguaro | Kind::Candelabra => trees,
+        // (a yucca is a bush as well as a Joshua tree, whose height goes by the patch: see `found`)
+        Kind::Yucca => (9.0f64.min(trees.0), 60.0f64.max(trees.1)),
         Kind::Liana => (30.0, 190.0),
-        _ if plant.category == crate::tree::Category::Tree => jungle_heights(kind).unwrap_or((LEAST_TREE, 130.0)),
+        _ if plant.category == crate::tree::Category::Tree => jungle_heights(kind).unwrap_or(trees),
         _ if plant.category == crate::tree::Category::Fungi => (crate::tree::Tree::least_height(kind), (tall * 1.4).ceil()),
         _ => jungle_heights(kind).unwrap_or((9.0, tall.max(9.0))),
     };
@@ -141,13 +147,13 @@ pub fn limits(kind: Kind) -> Limits {
     Limits {
         height,
         aspect: (0.75, 1.32),
-        girth: if crate::tree::Tree::has_trunk(kind) { (70, 150) } else { (100, 100) },
+        girth: if crate::tree::Tree::has_trunk(kind) { (ranges.trunk[0], ranges.trunk[1]) } else { (100, 100) },
         fullness: if full { (85, 100) } else { ((fullness - 35).max(0), (fullness + 25).min(100)) },
         count: ((count - wide).max(plant.count.0), (count + wide).min(plant.count.1)),
-        bend: ((bend - 30).max(0), (bend + 45).min(100)),
+        bend: if matches!(kind, Kind::Palm | Kind::DatePalm) { (ranges.lean[0], ranges.lean[1]) } else { ((bend - 30).max(0), (bend + 45).min(100)) },
         growth: match plant.climber {
-            Some(crate::tree::Climber::Ivy) => (IVY_GROWTH[0].0, IVY_GROWTH[3].1),
-            Some(crate::tree::Climber::Vines) => (VINE_GROWTH[0].0, VINE_GROWTH[3].1),
+            Some(crate::tree::Climber::Ivy) => (ranges.ivy[0], ranges.ivy[1]),
+            Some(crate::tree::Climber::Vines) => (ranges.vines[0], ranges.vines[1]),
             None => (crate::tree::GROWTH.2, crate::tree::GROWTH.2),
         },
     }
@@ -214,12 +220,15 @@ const VINE_GROWTH: [(i32, i32); 4] = [(30, 60), (30, 65), (35, 80), (50, 85)];
 /// How far the ivy of a tree of `kind` and `age` that has it has grown, or
 /// how long its vines are: the least and the most (see [`IVY_GROWTH`] and
 /// [`VINE_GROWTH`]), within its kind's [`limits`].
-pub(super) fn ivy_growth(kind: Kind, age: Age) -> (i32, i32) {
-    let table = match kind.plant().climber {
-        Some(crate::tree::Climber::Vines) => &VINE_GROWTH,
-        _ => &IVY_GROWTH,
+pub(super) fn ivy_growth(kind: Kind, age: Age, ranges: &Ranges) -> (i32, i32) {
+    // (the table's own from its least to its most, laid over the landscape's Ivy growth or Vine length, which start as the table does)
+    let (table, range) = match kind.plant().climber {
+        Some(crate::tree::Climber::Vines) => (&VINE_GROWTH, ranges.vines),
+        _ => (&IVY_GROWTH, ranges.ivy),
     };
-    table[age as usize]
+    let (low, high) = (table[0].0 as f64, table[3].1 as f64);
+    let on = |v: i32| between(range, (v as f64 - low) / (high - low)).round() as i32;
+    (on(table[age as usize].0), on(table[age as usize].1))
 }
 
 /// A landscape's tree made the age it is (see [`Age`]), where it stands:
@@ -228,18 +237,30 @@ pub(super) fn ivy_growth(kind: Kind, age: Age) -> (i32, i32) {
 /// is, and a palm leaning on a `slope` and over water (`wet`), as palms
 /// lean out to the light; and its extras by its age. Each held to its
 /// kind's [`limits`]. Its ivy is drawn last, once what else grows on the
-/// trees is known (see [`found`]).
-pub(super) fn grown_up(numbers: &mut Numbers, plant: &mut Planted, age: Age, crowded: usize, slope: f64, wet: bool, climate: Climate) {
-    let limits = limits(plant.kind);
+/// trees is known (see [`found`]). Its trunk and a palm's lean are within
+/// the landscape's `ranges`: an age's trunk laid over Trunk width from a
+/// sapling's least to a veteran's most, and a palm's lean over Palm lean
+/// by the share of it that its slope and water add.
+pub(super) fn grown_up(numbers: &mut Numbers, plant: &mut Planted, age: Age, crowded: usize, slope: f64, wet: bool, climate: Climate, ranges: &Ranges) {
+    let limits = limits(plant.kind, ranges);
     if crate::tree::Tree::has_trunk(plant.kind) {
         let (least, most) = age.girth();
-        plant.girth = (numbers.between(least as f64, most as f64).round() as i32).clamp(limits.girth.0, limits.girth.1);
+        plant.girth = girth_in(numbers.between(least as f64, most as f64), ranges);
     }
     plant.fullness = (plant.fullness - 6 * crowded.min(2) as i32).clamp(limits.fullness.0, limits.fullness.1);
     let lean = match plant.kind {
-        Kind::Palm | Kind::DatePalm => slope * 60.0 + if wet { 15.0 } else { 0.0 },
+        // (as it was over the 75 points of Bend a palm had, 15 to 90, over the points of Palm lean)
+        Kind::Palm | Kind::DatePalm => (slope * 60.0 + if wet { 15.0 } else { 0.0 }) * (limits.bend.1 - limits.bend.0) as f64 / 75.0,
         _ => (match age { Age::Sapling => -10.0, Age::Young => -4.0, Age::Mature => 0.0, Age::Veteran => 12.0 }) + slope * 25.0,
     };
     plant.bend = (plant.bend + lean.round() as i32).clamp(limits.bend.0, limits.bend.1);
     plant.extras = numbers.next() < extras_share(plant.kind, Some(age), climate);
+}
+
+/// A trunk drawn as Trunk width from a sapling's least to a veteran's most
+/// (see [`Age::girth`]), laid over the landscape's own Trunk width range,
+/// which starts as that does.
+pub(super) fn girth_in(drawn: f64, ranges: &Ranges) -> i32 {
+    let (low, high) = (crate::grass::GIRTH.0 as f64, crate::grass::GIRTH.1 as f64);
+    between(ranges.trunk, (drawn - low) / (high - low)).round() as i32
 }

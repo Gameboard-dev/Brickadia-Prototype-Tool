@@ -31,7 +31,7 @@ fn every_planted_plant_is_within_its_kinds_limits() {
     for seed in 1..=3u64 {
         for (climate, plants) in climates(seed, 100) {
             for p in &plants {
-                let limits = land::limits(p.kind);
+                let limits = land::limits(p.kind, &land::Ranges::default());
                 let what = format!("{climate:?}, seed {seed}: {p:?}");
                 within(p.height, limits.height, &what, "height");
                 within(p.girth, limits.girth, &what, "trunk");
@@ -133,7 +133,7 @@ fn randomize_sets_how_far_each_trees_ivy_has_grown() {
     }
     println!("{grown:?}");
     for (kind, growth) in &grown {
-        let (least, most) = land::limits(*kind).growth;
+        let (least, most) = land::limits(*kind, &land::Ranges::default()).growth;
         assert!(least > crate::tree::GROWTH.0 && (*kind != Kind::Kapok || most < crate::tree::GROWTH.1), "{kind:?}: {least} to {most}");
         assert!((least..=most).contains(growth), "{kind:?}: {growth}");
     }
@@ -164,4 +164,92 @@ fn a_landscapes_bananas_grow_in_clumps_of_one_to_four_stems() {
     let shares: Vec<i32> = (0..10_000u64).map(|seed| land::clump(seed.wrapping_mul(2_654_435_761) % (1 << 32))).collect();
     let share = |n: i32| shares.iter().filter(|s| **s == n).count() as f64 / shares.len() as f64;
     assert!((share(1) - 0.2).abs() < 0.03 && (share(2) - 0.35).abs() < 0.03 && (share(3) - 0.3).abs() < 0.03 && (share(4) - 0.15).abs() < 0.03, "{:?}", (1..=4).map(share).collect::<Vec<_>>());
+}
+
+
+/// A Randomized lawn `long` by `wide` of seed `seed`, its ground.
+fn ground_of(long: f64, wide: f64, seed: u64) -> super::Ground {
+    let lawn = land::settings(&super::tests::plain(long, wide));
+    let spec = crate::spec::Spec { pulls: land::compose(&lawn, seed, None).unwrap().pulls, ..lawn }.snapped();
+    crate::spec::lawn_ground(&spec).unwrap()
+}
+
+/// The user, 2026-11-23: "Decreasing the 'Trees' slider in Randomization
+/// settings for Landscape doesn't reduce the number of trees planted. It
+/// remains high even at lower levels like 20%." Each group's slider is its
+/// share of what 100 plants: at 50 and 20, half and a fifth of the trees,
+/// bushes, flowers and fungi of 100, a plant or a tenth either way, over
+/// three seeds, four climates and two sizes of lawn, the other sliders at
+/// 100. Before, the room ran out at the top of the range: 216 by 144 had 10,
+/// 7 and 5 trees at 100, 50 and 20 on seed 1, and 9 to 12 kapoks and
+/// understorey at all three.
+#[test]
+fn each_plant_slider_plants_its_share_of_what_100_plants() {
+    use land::Climate::*;
+    let mut bad = Vec::new();
+    for (long, wide) in [(216.0, 144.0), (400.0, 300.0)] {
+        for seed in 1..=3u64 {
+            let ground = ground_of(long, wide, seed);
+            for climate in [Temperate, Mediterranean, Desert, Tropical] {
+                let at = |set: fn(&mut land::Density, i32), d: i32| {
+                    let mut density = land::Density::all(100);
+                    set(&mut density, d);
+                    land::planted(&ground, seed, density, climate, f64::INFINITY).kept
+                };
+                let sliders: [(&str, fn(&mut land::Density, i32), &[usize]); 4] = [("trees", |s, d| s.trees = d, &[0, 1]), ("bushes", |s, d| s.bushes = d, &[3]), ("flowers", |s, d| s.flowers = d, &[4, 5]), ("fungi", |s, d| s.fungi = d, &[6])];
+                for (name, set, groups) in sliders {
+                    let full = at(set, 100);
+                    for d in [50, 20] {
+                        let now = at(set, d);
+                        for &g in groups {
+                            let (n, of) = (now[g] as f64, full[g] as f64);
+                            let wanted = of * d as f64 / 100.0;
+                            if of > 0.0 && (n - wanted).abs() > (0.1 * of).max(1.0) {
+                                bad.push(format!("{long} by {wide}, seed {seed}, {climate:?}, {name} at {d}: {n} {} of {of} at 100", land::GROUPS[g]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The user, 2026-11-23: "The trees which do spawn are exactly the same
+/// size, and there is no minimum or maximum tree height slider". On a lawn
+/// 400 by 300 every tree was 0.17 to 0.56 of the patch's size, 59 to 194,
+/// held to 130: most of them 130. Now Tree height's least is the least
+/// sapling and its most, on a lawn large enough, the largest veteran: the
+/// heights spread over the range, none outside it, few at its top; a
+/// smaller lawn's in scale with it, its tallest shorter; and a range set
+/// narrower holds them.
+#[test]
+fn trees_spread_over_the_tree_height_range() {
+    use land::Climate::*;
+    let tree = |p: &&land::Planted| p.kind.plant().category == Category::Tree && p.lift == 0 && land::jungle_heights(p.kind).is_none();
+    for climate in [Temperate, Mediterranean, Tropical] {
+        let (mut large, mut small) = (Vec::new(), Vec::new());
+        for seed in 1..=3u64 {
+            for (heights, long, wide) in [(&mut large, 400.0, 300.0), (&mut small, 180.0, 120.0)] {
+                let plants = land::planted(&ground_of(long, wide, seed), seed, land::Density::all(100), climate, f64::INFINITY).plants;
+                heights.extend(plants.iter().filter(tree).map(|p| p.height));
+            }
+        }
+        let (least, most) = (crate::grass::TREE_HEIGHT.2 as f64, crate::grass::TREE_HEIGHT.3 as f64);
+        let at_top = large.iter().filter(|h| **h >= most - 1.0).count() as f64 / large.len() as f64;
+        let span = |h: &[f64]| (h.iter().cloned().fold(f64::MAX, f64::min), h.iter().cloned().fold(0.0, f64::max));
+        let (low, high) = span(&large);
+        println!("{climate:?}: 400 by 300, {} trees {low} to {high}, {:.0}% at {most}; 180 by 120, {:?}", large.len(), at_top * 100.0, span(&small));
+        assert!(large.iter().chain(&small).all(|h| (least..=most).contains(h)), "{climate:?}: a tree outside {least} to {most}");
+        assert!(high - low >= 0.6 * (most - least), "{climate:?}: 400 by 300, its trees {low} to {high}");
+        assert!(at_top < 0.25, "{climate:?}: {:.0}% of the trees of 400 by 300 at {most}", at_top * 100.0);
+    }
+    // a range set narrower holds every tree, and a lower least gives small oaks and beeches
+    let ranges = land::Ranges { tree: [50, 80], ..land::Ranges::default() };
+    let plants = land::planted(&ground_of(400.0, 300.0, 1), 1, land::Density { ranges, ..land::Density::all(100) }, Temperate, f64::INFINITY).plants;
+    assert!(plants.iter().filter(tree).all(|p| (50.0..=80.0).contains(&p.height)), "{:?}", plants.iter().filter(tree).map(|p| p.height).collect::<Vec<_>>());
+    let low = land::Ranges { tree: [20, 130], ..land::Ranges::default() };
+    let small_oaks = (1..=3u64).flat_map(|seed| land::planted(&ground_of(400.0, 300.0, seed), seed, land::Density { ranges: low, ..land::Density::all(100) }, Temperate, f64::INFINITY).plants).filter(|p| matches!(p.kind, Kind::Oak | Kind::Beech) && p.height < 60.0).count();
+    assert!(small_oaks > 0, "no oak or beech under 60");
 }

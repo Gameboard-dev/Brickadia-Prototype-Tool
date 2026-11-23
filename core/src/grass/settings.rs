@@ -63,6 +63,26 @@ pub const AREA: (i32, i32) = (25, 400);
 /// player's height (25) at the start, so the fall clearly passes the rock.
 pub const FALL: (i32, i32, i32) = (4, 125, 25);
 
+/// The least and most of [`Grass::tree_height`] either end may be, and
+/// where they start: 34, the least a landscape's tree was (a sapling of a
+/// pine, a birch or a palm is still one, see `land::variety`), and 130, the
+/// most a broadleaf tree was, five times a player.
+pub const TREE_HEIGHT: (i32, i32, i32, i32) = (20, 250, 34, 130);
+
+/// The least and most of [`Grass::trunk`], as Trunk width, where they
+/// start too: a sapling's least to a veteran's most (see `land::Age::girth`).
+pub const GIRTH: (i32, i32) = (70, 150);
+
+/// Where [`Grass::lean`] starts: a palm a little off upright to one leaning
+/// as far as a palm grown out over a beach.
+pub const LEAN: (i32, i32) = (40, 100);
+
+/// Where [`Grass::ivy`] and [`Grass::vines`] start: the ivy of a sapling's
+/// least to a veteran's most, and the vines the same, which never hang to
+/// the ground (see `land::variety`).
+pub const IVY: (i32, i32) = (10, 100);
+pub const VINES: (i32, i32) = (30, 85);
+
 settings! {
     /// A Landscape form's own settings: the lawn, its water, its ground and
     /// what Randomize last made of it. Its blades' length is the form's
@@ -348,6 +368,50 @@ settings! {
             label: "Hill size", unit: "%",
             help: "How large the hills Randomize raises are: their height, width and length together, each hill different about it. Over 100% some are tables with cliffs, and the waterfall's table is higher. Used on the next press.",
             mcp: "how large the hills randomize_lawn raises are, as a percentage: height, width and length together, each varying about it; over 100 some are tables with cliffs and the fall's table is higher",
+        }
+        /// Randomize: the least and the most tall its trees are, in cells,
+        /// whatever their kind (see `land::Ranges`). The user, 2026-11-22:
+        /// "Let the user configure the minimum height globally using a
+        /// slider", in place of each kind's own least (an oak 60, a beech
+        /// 85), and 2026-11-23: "The trees which do spawn are exactly the
+        /// same size, and there is no minimum or maximum tree height". The
+        /// most is held to the landscape's size, so that a small lawn's
+        /// trees are in scale with it; each tree is between them by its age.
+        tree_height: range(TREE_HEIGHT.0, TREE_HEIGHT.1) = [TREE_HEIGHT.2, TREE_HEIGHT.3] => {
+            label: "Tree height",
+            help: "The least and the most tall Randomize's trees are, in microbricks, whatever their kind: a player is 25 tall. Each tree is between them by its age, saplings near the least and old trees near the most. A small landscape's trees stop short of the most, in scale with it. A kapok stands in the top third, over the palms and the understorey. Used on the next press.",
+            mcp: "the least and the most tall randomize_lawn's trees are, in cells, whatever their kind (a player is 25 tall): each tree is between them by its age, a small landscape's stopping short of the most, in scale with it, and a kapok in the top third. The least is no more than the most: two given the other way round are taken as the range between them",
+        }
+        /// Randomize: the least and the most of its trees' trunk widths, as
+        /// Trunk width (100 is what is usual for a tree's kind and height),
+        /// each by its age: a sapling's slender, a veteran's thick.
+        trunk: range(GIRTH.0, GIRTH.1) = [GIRTH.0, GIRTH.1] => {
+            label: "Trunk width", unit: "%",
+            help: "The least and the most of the trunks of Randomize's trees, as a share of what is usual for a tree's kind and height. Young trees are near the least and old ones near the most. Used on the next press.",
+            mcp: "the least and the most of randomize_lawn's trees' trunk widths, as a percentage of what is usual for the kind and height (each plant's `girth`): young trees near the least, old ones near the most",
+        }
+        /// Randomize: the least and the most its palms lean, as the Plant's
+        /// Bend: 0 upright to 100 leaning as a coastal palm does over a
+        /// beach (see `tree::palm`). The user, 2026-11-23: "The lean on palm
+        /// trees is also imperceptible".
+        lean: range(0, 100) = [LEAN.0, LEAN.1] => {
+            label: "Palm lean", unit: "%",
+            help: "The least and the most Randomize's coconut and date palms lean, as their Bend: 0% is upright and 100% leans like a palm over a beach, some 40 degrees. Palms on a slope or by water lean the more within it. Used on the next press.",
+            mcp: "the least and the most randomize_lawn's palms lean, as their `bend`: 0 upright, 100 a coconut palm leaning some 40 degrees from its foot to its crown; those on a slope or by water lean the more within it",
+        }
+        /// Randomize: the least and the most its trees' ivy has grown, as
+        /// the Plant's Ivy growth, by each tree's age.
+        ivy: range(0, 100) = [IVY.0, IVY.1] => {
+            label: "Ivy growth", unit: "%",
+            help: "The least and the most the ivy on Randomize's oaks, beeches, birches and Scots pines has grown, as their Ivy growth: young trees near the least, old ones near the most. Which trees have ivy is Randomize's. Used on the next press.",
+            mcp: "the least and the most the ivy randomize_lawn grows on its trees has grown, as each plant's ivy growth (`growth`): young trees near the least, old ones near the most",
+        }
+        /// Randomize: the least and the most long its kapoks' vines are, as
+        /// the Plant's Vine length, by each tree's age.
+        vines: range(0, 100) = [VINES.0, VINES.1] => {
+            label: "Vine length", unit: "%",
+            help: "The least and the most long the vines on Randomize's kapoks are, as their Vine length: young trees near the least, old ones near the most. Used on the next press.",
+            mcp: "the least and the most long the vines randomize_lawn grows on its kapoks are, as each plant's vine length (`growth`): young trees near the least, old ones near the most",
         }
     }
 }

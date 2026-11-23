@@ -278,7 +278,7 @@ use underside::underside;
 mod water;
 use blades::*;
 pub use water::*;
-pub use settings::{Grass, GrassTable, AREA, FALL};
+pub use settings::{Grass, GrassTable, AREA, FALL, GIRTH, IVY, LEAN, TREE_HEIGHT, VINES};
 
 /// How many cells a tile of ground is along each side.
 ///
@@ -1323,12 +1323,14 @@ impl Ground {
                 }
             }
         }
-        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, lay.island.is_none().then_some(floor - deep as i32), lay.island.is_some() || lay.edge.is_none(), grass.shore, grass.river_depth.max(grass.pond_depth), grass.fall, stream_wide) };
+        let mut spilled = if spills.is_empty() { Vec::new() } else { spill(&mut made, floor, floor + lay.water.unwrap_or(0.0).round() as i32, &spills, &|c| far_of(c % n[0], c / n[0]) >= 0.0, lay.island.is_none().then_some(floor - deep as i32), lay.island.is_some() || lay.edge.is_none(), grass.shore, grass.river_depth.max(grass.pond_depth), grass.fall, stream_wide) };
         // (and a raised pond's water held in where the flood's grid let it stand by a cliff's foot, see `rimmed`; put back with the spill's changes)
         if lay.levels >= 2 && waters.is_some() {
             spilled.extend(rimmed(&mut made));
         }
         made.watered = waters.is_some();
+        // (which cells are inside the outline, for `unfed_dried` after the plates, when the outline is no longer to hand)
+        let outlined: Vec<bool> = if spilled.is_empty() { Vec::new() } else { (0..n[0] * n[1]).map(|c| far_of(c % n[0], c / n[0]) >= 0.0).collect() };
         made.foot = if lay.island.is_some() { i32::MIN } else { floor - deep as i32 };
         // (a plated ground's foot on a whole plate, the plate under it: its columns of plates go down to it)
         if made.foot != i32::MIN {
@@ -1361,6 +1363,8 @@ impl Ground {
             redone = if redone[0][0] >= redone[1][0] || redone[0][1] >= redone[1][1] { [[x, y], [x + 1, y + 1]] } else { [[redone[0][0].min(x), redone[0][1].min(y)], [redone[1][0].max(x + 1), redone[1][1].max(y + 1)]] };
         }
         plated::lay_out(&mut made, seed);
+        // (and a fall the plates left with no water above it is no fall: see `unfed_dried`)
+        unfed_dried(&mut made, &|c| outlined[c], seed);
         // (and the cells whose surface or column the plates changed,
         // which a ramp or a block may carry well past the cells a touch
         // reached: the reeds are asked again over these, see

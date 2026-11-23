@@ -454,6 +454,11 @@ the same lawn give the same landscape.
 | `area` | 25 to 400 (100 if not given): the whole landscape's size, as a percentage of the size it was laid out at: a change moves its points and its pulls out from their middle (or in) by as much and scales each pull's range with them, keeping its shape and leaving heights alone. add_form takes the points given as 100. |
 | `fall` | 4 to 125 (25 if not given): how far a waterfall off a floating island's edge falls past the island's lowest rock before it is spray, in cells. |
 | `hills` | 50 to 200 (100 if not given): how large the hills randomize_lawn raises are, as a percentage: height, width and length together, each varying about it; over 100 some are tables with cliffs and the fall's table is higher. |
+| `tree_height_min`, `tree_height_max` | 20 to 250 each (34 and 130 if not given): the least and the most tall randomize_lawn's trees are, in cells, whatever their kind (a player is 25 tall): each tree is between them by its age, a small landscape's stopping short of the most, in scale with it, and a kapok in the top third. The least is no more than the most: two given the other way round are taken as the range between them. |
+| `trunk_min`, `trunk_max` | 70 to 150 each (70 and 150 if not given): the least and the most of randomize_lawn's trees' trunk widths, as a percentage of what is usual for the kind and height (each plant's `girth`): young trees near the least, old ones near the most. |
+| `lean_min`, `lean_max` | 0 to 100 each (40 and 100 if not given): the least and the most randomize_lawn's palms lean, as their `bend`: 0 upright, 100 a coconut palm leaning some 40 degrees from its foot to its crown; those on a slope or by water lean the more within it. |
+| `ivy_min`, `ivy_max` | 0 to 100 each (10 and 100 if not given): the least and the most the ivy randomize_lawn grows on its trees has grown, as each plant's ivy growth (`growth`): young trees near the least, old ones near the most. |
+| `vines_min`, `vines_max` | 0 to 100 each (30 and 85 if not given): the least and the most long the vines randomize_lawn grows on its kapoks are, as each plant's vine length (`growth`): young trees near the least, old ones near the most. |
 <!-- end of rows -->
 
 The kind `flower` is a single flower head with no plant under it, and

@@ -161,6 +161,8 @@ pub(super) fn landscape(ui: &mut Ui, state: &mut State, largest: f64) {
         slider(ui, &mut g.pond, &T.pond);
         // (the user, 2026-11-22: hills up to twice as large, each different, the larger with cliffs; see `brickloft_core::grass::land::compose`)
         slider(ui, &mut g.hills, &T.hills);
+        // (the user, 2026-11-23: the least and the most of what Randomize varies from plant to plant, a row each with a Min and a Max column; see `brickloft_core::grass::land::Ranges`)
+        ranges(ui, "randomize_ranges", &mut [(&mut g.tree_height, &T.tree_height), (&mut g.trunk, &T.trunk), (&mut g.lean, &T.lean), (&mut g.ivy, &T.ivy), (&mut g.vines, &T.vines)]);
     });
     let (mut pressed, mut clear) = (false, false);
     // (the user, 2026-11-21: a button to take away the plants Randomize set, greyed where there are none)

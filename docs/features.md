@@ -1750,8 +1750,21 @@ brush:
   reaches over it: a tree's trunk and any other plant's leaves at the
   ground keep off a river or a pond. Each plant has its own seed,
   size, colours, fullness and count. **Trees**, **Bushes**, **Flowers**
-  and **Fungi** set how thickly each group grows; a lawn saved with one
-  Foliage density gives it to all four. **Grass** sets **Grass coverage**
+  and **Fungi** set how thickly each group grows: each is its share of
+  what 100% plants there, so 20% is a fifth of the trees of 100%, chosen
+  evenly over the lawn, and the other groups keep their room; a lawn saved
+  with one Foliage density gives it to all four. A table under them, a
+  row each with a **Min** and a **Max** column, bounds what varies from
+  plant to plant: **Tree height** (in microbricks, 34 to 130 to start, for
+  every kind: a sapling is near the least and a veteran near the most,
+  and a small landscape's trees stop short of the most, in scale with it;
+  a kapok stands in the top third, over the palms), **Trunk width** (70%
+  to 150%, young trees slender and old ones thick), **Palm lean** (40% to
+  100% of a palm's Bend, which at 100% leans some 42 degrees, as a palm
+  grown out over a beach; a palm on a slope or by water leans the more),
+  **Ivy growth** (10% to 100%) and **Vine length** (30% to 85%), each by
+  the tree's age. Dragging a Min over its Max takes the Max with it, and
+  the other way round. **Grass** sets **Grass coverage**
   at each press to about itself, up to ten either way (0 and 100
   exactly). **Hill size** (50% to 200%) sets how large its hills are,
   height, width and length together, each hill different about it; over
