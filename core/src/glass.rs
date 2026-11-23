@@ -606,11 +606,17 @@ fn cathedral_left_out_at(spec: &Spec, s: i32) -> Vec<&'static str> {
     // (a tall arch's rose is in its tracery's first roundel, not as wide as the arch; a thick window's stone is
     // half a cell wider each side for each order past the first: as `cathedral::draw` has them)
     let radius = match arch_head(spec) {
-        Some(rise) if glass.window == cathedral::Window::Lancets => cathedral::arch_rose(s as f64 / 2.0, rise * s as f64 / 2.0),
+        Some(rise) if glass.window == cathedral::Window::Lancets => cathedral::arch_rose(s as f64 / 2.0, rise * s as f64 / 2.0, glass.lower_arches),
         _ => cathedral::reach(outline_of(spec), s, glass.lead),
     };
     let stone = cathedral::stone(glass.lead) + (forms::orders(spec.depth) - 1) as f64;
     cathedral::plan(&cathedral::Design::of(glass.seed), radius, stone).missing
+}
+
+/// Whether `spec` is a Cathedral arched window with tracery, a rose over
+/// lancets, where [`Glass::lower_arches`] is read and the panel shows it.
+pub fn has_tracery(spec: &Spec) -> bool {
+    subject_used(spec) == Some(Subject::Cathedral) && spec.glass.is_some_and(|g| g.window == cathedral::Window::Lancets) && arch_head(spec).is_some()
 }
 
 /// A filled arch tall enough for a Cathedral's tracery, more than 2.2

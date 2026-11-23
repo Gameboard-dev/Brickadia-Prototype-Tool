@@ -33,14 +33,15 @@ impl Arch {
     /// The arch's two halves, each a like arch half as wide, touching at
     /// its middle (geometric tracery: Havemann and Fellner, "Generative
     /// parametric design of Gothic window tracery", 2004), springing
-    /// [`Arch::drop`] below it so that the roundel over them has room.
-    pub(super) fn halves(&self) -> [Arch; 2] {
-        let (w, y) = (self.w / 2.0, self.y - self.drop());
+    /// [`Arch::drop`] below it so that the roundel over them, `share` of
+    /// the half width, has room.
+    pub(super) fn halves(&self, share: f64) -> [Arch; 2] {
+        let (w, y) = (self.w / 2.0, self.y - self.drop(share));
         [Arch { x: self.x - w, w, y, r: self.r / 2.0 }, Arch { x: self.x + w, w, y, r: self.r / 2.0 }]
     }
 
     /// How far below the arch's springing its halves spring: as far as
-    /// lets the roundel over them be [`ROUNDEL`] of the half width (the
+    /// lets the roundel over them be `share` of the half width (the
     /// user, 2026-11-24: "The arches tops are too high. They eat away at
     /// the rose and cause it to shrink in size. They need to push down
     /// giving the rose more space at the top"), none where it is that
@@ -50,9 +51,9 @@ impl Arch {
     /// from `|c - a| = R - rho`, and the halves' arcs, of radius `R / 2`
     /// struck from `R / 2` along the springing, `d` lower from
     /// `|(R / 2, c + d)| = R / 2 + rho`.
-    pub(super) fn drop(&self) -> f64 {
+    pub(super) fn drop(&self, share: f64) -> f64 {
         let (big, small, a) = (self.r, self.r / 2.0, self.r - self.w);
-        let rho = ROUNDEL * self.w;
+        let rho = share * self.w;
         let c = ((big - rho).powi(2) - a * a).max(0.0).sqrt();
         (((small + rho).powi(2) - small * small).sqrt() - c).max(0.0)
     }
@@ -64,8 +65,8 @@ impl Arch {
     /// the arcs' centres (`b` [`Arch::drop`] below the springing): the
     /// height where the second holds of the radius the first gives, found
     /// by halving, the gap growing with the height.
-    pub(super) fn roundel(&self) -> (f64, f64) {
-        let (big, small, a, d) = (self.r, self.r / 2.0, self.r - self.w, self.drop());
+    pub(super) fn roundel(&self, share: f64) -> (f64, f64) {
+        let (big, small, a, d) = (self.r, self.r / 2.0, self.r - self.w, self.drop(share));
         let gap = |c: f64| (small * small + (c + d).powi(2)).sqrt() - small - (big - (a * a + c * c).sqrt());
         let (mut lo, mut hi) = (0.0, 2.0 * big);
         for _ in 0..60 {
@@ -77,21 +78,45 @@ impl Arch {
 }
 
 /// The least share of an arch's half width the roundel over its two
-/// halves has (see [`Arch::drop`]): 0.6, so that on a round head the
-/// rose's roundel fills the head, touching its crown, and its middle is
-/// 0.4 of the half width above the springing, where it was a third of
-/// the half width; a pointed head of rise 1.6 had 0.48. A pointed head as tall as an equilateral one
-/// or taller has its roundel this large with its halves on its own
-/// springing, and they drop less or not at all.
+/// halves has (see [`Arch::drop`]) below the rose, at every split after
+/// the first, and at the first where Lower arches' height is as it
+/// starts (see [`share`]): 0.6, so that on a round head the rose's
+/// roundel fills the head, touching its crown, and its middle is 0.4 of
+/// the half width above the springing, where it was a third of the half
+/// width; a pointed head of rise 1.6 had 0.48. A pointed head as tall as
+/// an equilateral one or taller drops its halves less or not at all.
 pub const ROUNDEL: f64 = 0.6;
+
+/// The share of the arch's half width the rose's roundel is asked to be
+/// at Lower arches' height `lower`, a percent of the way from the
+/// lowest the arches under the rose may stand (0) to the highest (100):
+/// the user (2026-11-24) asked for "a slider which determines the height
+/// of the arches beneath the main rose". At 100 a third, a round head's
+/// roundel with its halves on its own springing, the smallest any head
+/// has (an equilateral head's is a half, and taller heads' approach two
+/// thirds), so that no head's halves drop. At 0 the whole half width:
+/// the roundel's middle on the springing, touching the arch's arcs where
+/// they meet its shaft, the largest that still touches the arch and both
+/// halves, the halves pushed down as far as that needs (the user wanted
+/// the slider "lower because the rose still doesn't have enough space to
+/// present the complexity that it does alone"; in a short window their
+/// lancets may spring under the sill, which cuts them). Straight between
+/// the two, the share and the drop of a round head both move nearly
+/// evenly with the slider (the drop's rate varies by a tenth over the
+/// range), and the start, 60, is [`ROUNDEL`] exactly, as windows were
+/// before the setting.
+pub fn share(lower: i32) -> f64 {
+    1.0 - (1.0 - 1.0 / 3.0) * f64::from(lower.clamp(0, 100)) / 100.0
+}
 
 /// The radius of the rose in the tracery of a tall arched window (see
 /// [`super::Window::Lancets`]) of half width `w` whose head rises `rise`
-/// above its springing, in cells: its first roundel's, the plan the rose
-/// is drawn from, so that the detail note says what is built.
-pub fn arch_rose(w: f64, rise: f64) -> f64 {
+/// above its springing, in cells, at Lower arches' height `lower`: its
+/// first roundel's, the plan the rose is drawn from, so that the detail
+/// note says what is built.
+pub fn arch_rose(w: f64, rise: f64, lower: i32) -> f64 {
     let rise = rise.max(w);
-    Arch { x: 0.0, w, y: 0.0, r: (w * w + rise * rise) / (2.0 * w) }.roundel().1
+    Arch { x: 0.0, w, y: 0.0, r: (w * w + rise * rise) / (2.0 * w) }.roundel(share(lower)).1
 }
 
 /// A light's interior that a picture may fill: the user (2026-11-23)
@@ -132,6 +157,8 @@ pub(super) struct Tracery {
     /// what each later level's roundels hold
     figures: [Option<(Medallion, u32)>; 4],
     piece: f64,
+    /// the rose's roundel's share of the arch's half width (see [`share`])
+    first: f64,
 }
 
 /// The stone round a tracery's halves and roundels at `level`: two
@@ -143,19 +170,29 @@ fn bar(level: u32, s: f64) -> f64 {
 impl Tracery {
     /// The tracery of a tall arch whose own arch is `main`, its rose of
     /// `design` (see [`Window::Lancets`]): as many splits as keep each
-    /// lancet 13 cells across or more, up to three (eight lancets).
-    pub(super) fn of(main: Arch, design: &Design, s: f64, piece: f64) -> Tracery {
+    /// lancet 13 cells across or more, up to three (eight lancets), the
+    /// arches under the rose at Lower arches' height `lower`.
+    pub(super) fn of(main: Arch, design: &Design, s: f64, piece: f64, lower: i32) -> Tracery {
         let depth = (0..=3u32).rev().find(|&d| main.w / f64::from(1 << d) >= 6.5).unwrap_or(0);
-        let rho = main.roundel().1;
+        let first = share(lower);
+        // (planned at its roundel's radius, as a rose alone of that radius is: as much detail as it has room for)
+        let rho = main.roundel(first).1;
         let rose = plan(design, rho, s);
         let mut figures = [None; 4];
         let mut arch = main;
         for (level, figure) in figures.iter_mut().enumerate() {
-            arch = arch.halves()[0];
-            let g = arch.roundel().1 - bar(level as u32 + 1, s) / 2.0;
+            arch = arch.halves(if level == 0 { first } else { ROUNDEL })[0];
+            let g = arch.roundel(ROUNDEL).1 - bar(level as u32 + 1, s) / 2.0;
             *figure = [6, 4].into_iter().find(|&k| { let (r, b) = crown_of(g, k); shows(r - 0.5) && shows(b - 0.5) }).map(|k| (Medallion::Crown, k)).or_else(|| shows(lobe(g, 4)).then_some((Medallion::Foiled, 4)));
         }
-        Tracery { main, depth, stone: s, rose, figures, piece }
+        Tracery { main, depth, stone: s, rose, figures, piece, first }
+    }
+
+    /// The share of its half width the roundel at split `level` has: the
+    /// rose's as Lower arches' height asks, the smaller roundels' under it
+    /// [`ROUNDEL`], since the setting is for the arches under the rose.
+    fn share(&self, level: u32) -> f64 {
+        if level == 0 { self.first } else { ROUNDEL }
     }
 
     /// The lancets' slots, from the left, in the canvas's cells about
@@ -165,7 +202,7 @@ impl Tracery {
         let w = self.main.w / f64::from(n);
         let b = if self.depth == 0 { 0.0 } else { bar(self.depth - 1, self.stone) };
         // (every lancet springs where the halves of the last split do)
-        let spring = (0..self.depth).fold(self.main, |arch, _| arch.halves()[0]).y;
+        let spring = (0..self.depth).fold(self.main, |arch, level| arch.halves(self.share(level))[0]).y;
         (0..n).map(|i| {
             let arch = Arch { x: centre + self.main.x - self.main.w + w * (2 * i + 1) as f64, w, y: spring + bottom, r: self.main.r / f64::from(n) };
             Slot { index: i, arch, border: b / 2.0 + border(w - b / 2.0), sill: bottom + self.stone / 2.0 }
@@ -183,7 +220,8 @@ impl Tracery {
         let mut node = 1u32;
         for level in 0..self.depth {
             let b = bar(level, s);
-            let half = arch.halves()[(p.x >= arch.x) as usize];
+            let share = self.share(level);
+            let half = arch.halves(share)[(p.x >= arch.x) as usize];
             let into = half.outside(p);
             if into < 0.0 {
                 open = open.max(into + b / 2.0);
@@ -191,7 +229,7 @@ impl Tracery {
                 arch = half;
                 continue;
             }
-            let (c, rho) = arch.roundel();
+            let (c, rho) = arch.roundel(share);
             let e = p - DVec2::new(arch.x, arch.y + c);
             let ring = 9 + level as usize;
             if e.length() < rho {
@@ -213,7 +251,7 @@ impl Tracery {
             // tangency with a half, the spandrel between the halves; the rest, down the arch's side to the
             // halves' springing, beside it)
             let top = c.atan2(arch.r - arch.w);
-            let toward = DVec2::new(arch.r / 2.0, -(c + arch.drop()));
+            let toward = DVec2::new(arch.r / 2.0, -(c + arch.drop(share)));
             let a = e.y.atan2(e.x.abs());
             let region = if a > top { 0 } else if e.y < 0.0 && e.x.abs() < rho * toward.x / toward.length() { 2 } else { 1 };
             let beside = if region == 1 { 1 + (e.x > 0.0) as u32 } else { 0 };
@@ -285,5 +323,5 @@ pub fn slots(canvas: &Canvas, glass: &crate::glass::Glass) -> Vec<Slot> {
         return Vec::new();
     }
     let s = stone(glass.lead) + (canvas.orders.max(1) - 1) as f64;
-    Tracery::of(arch_of(canvas, &place), &Design::of(glass.seed), s, glass.piece.max(4) as f64).slots(place.centre, place.bottom)
+    Tracery::of(arch_of(canvas, &place), &Design::of(glass.seed), s, glass.piece.max(4) as f64, glass.lower_arches).slots(place.centre, place.bottom)
 }

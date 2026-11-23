@@ -179,5 +179,16 @@ settings! {
             help: "What a Cathedral arched window is. Lancets: Gothic tracery, the arch split into two arches and again, a roundel over each two, the rose in the first, pointed lancets the last, joined by the arches' bars with no transom. Rose: the rose alone, as large as the arch has room for, on glazed ground. A round window is a rose alone.",
             mcp: "read for a filled arch glazed in `cathedral`: `lancets`, Gothic tracery (the arch split in two and again, a roundel over each two, the rose in the first, pointed lancets the last, no transom), or `rose`, the rose alone on glazed ground; a tall arch only (more than 2.2 half widths tall) has room for lancets",
         }
+        /// How high the two arches under a Cathedral arched window's rose
+        /// stand, in percent (see [`cathedral::share`] for the ends): lower
+        /// gives the rose more room. 60 is the window as it was before the
+        /// setting (the user, 2026-11-24: "a slider which determines the
+        /// height of the arches beneath the main rose so it's dynamic").
+        lower_arches: whole(0, 100) = 60 => {
+            label: "Lower arches' height",
+            unit: "%",
+            help: "How high the two arches under the rose stand. Lower gives the rose more room, and more detail with it. 100: they spring where the main arch does, and the rose is as small as that leaves it. 0: the rose is as wide as the arch, the arches pushed down beneath it, cutting their lancets at the sill in a short window. The arches below them keep their own proportions.",
+            mcp: "read for a filled arch glazed in `cathedral` with `lancets` and tall enough for them: how high the two arches under the rose stand, in percent; 100 springs them where the arch does, leaving the rose a third of the arch's half width on a round head, and lower pushes them down to give the rose room, until at 0 the rose is as wide as the arch (its middle on the arch's springing) and is planned with the detail a rose alone of that size has; in a short window the lancets under it may then spring below the sill, which cuts them; the smaller arches further down keep their own proportions",
+        }
     }
 }

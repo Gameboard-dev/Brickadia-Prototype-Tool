@@ -958,7 +958,11 @@ top and the row half as wide, `arch_of`) splits into two like arches on
 its springing, touching at its middle, and again, while each lancet is
 13 cells across or more, up to eight; over each two a roundel touching
 both their heads and the arch, `rho = (R^2 - a^2)/(2(R + R/2))` with
-`a = R - w`; the rose (planned at that roundel's size) in the first, a
+`a = R - w` (the halves then dropped below the springing to give the
+roundel `share` of the half width: `lower_arches`, Lower arches'
+height, sets the rose's, from a third at 100% to the whole half width
+at 0%, 0.6 at the usual 60%; the later roundels keep 0.6); the rose
+(planned at that roundel's size) in the first, a
 crown of roundels or a quatrefoil in the later ones; the spandrels left
 are curved triangles of glass; bars of two stones at the first split,
 one below; no transom. A lancet has a border and the mosaic. `Slot` and

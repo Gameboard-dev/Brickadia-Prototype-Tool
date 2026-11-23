@@ -296,7 +296,7 @@ fn a_dome_is_glazed_when_asked_and_its_glass_is_told_back() {
     // asked for with the dome, it comes glazed in glass's colours, and its glass is in the settings told back
     let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "sphere", "points": [[0.5, 0.5, 0.5]], "radius": 20, "thick": 4, "cut": [0, "inf"], "glass": [12, 20, 2, 3, 8] } }), || 0.0).unwrap());
     assert_eq!(state.spec.glass, Some(Glass { width: 12, height: 20, post: 2, rail: 3, corners: 8, ..Glass::DEFAULT }));
-    assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0,plain,any,8,1,6,2,1,random,along,mixed,lancets"), Mode::Pattern, crate::paint::palette("glass")));
+    assert_eq!((added["forms"][0]["settings"]["glass"].as_str(), state.paint.mode, state.paint.colours.clone()), (Some("12,20,2,3,8,blocks,0,plain,any,8,1,6,2,1,random,along,mixed,lancets,60"), Mode::Pattern, crate::paint::palette("glass")));
     // a dome of radius 20 is too small for octagons, and the windows it has are told back
     assert_eq!(added["forms"][0]["glass_corners_used"].as_i64(), Some(6));
     // its panes are as clear as their colour's alpha, told back as #rrggbbaa, and drawn seen through in their colour
@@ -321,7 +321,7 @@ fn a_dome_is_glazed_when_asked_and_its_glass_is_told_back() {
     assert_eq!(state.forms()[0].0.glass, Some(Glass { width: 24, ..Glass::DEFAULT }));
     // a glass box's solid floor, the seventh value, 1 or 0
     let floored = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": [16, 16, 2, 2, 6, "blocks", 1] } }), || 0.0).unwrap());
-    assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::DEFAULT }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1,random,along,mixed,lancets")));
+    assert_eq!((state.forms()[0].0.glass, floored["forms"][0]["settings"]["glass"].as_str()), (Some(Glass { floor: true, ..Glass::DEFAULT }), Some("16,16,2,2,6,blocks,1,plain,any,8,1,6,2,1,random,along,mixed,lancets,60")));
     // taken off, it is the plain dome in the plain colour
     apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": "none" } }), || 0.0).unwrap();
     assert_eq!((state.forms()[0].0.glass, state.forms()[0].1.mode), (None, Mode::Solid));
@@ -391,6 +391,27 @@ fn a_cathedral_note_names_the_radius_that_removes_it() {
     assert!(under["forms"][0]["detail_held_because"].is_string(), "{}", under["forms"][0]);
     let set = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "radius": radius } }), || 0.0).unwrap());
     assert!(set["forms"][0]["detail_held_because"].is_null(), "Radius set to {radius} as the note said, and still: {}", set["forms"][0]["detail_held_because"]);
+}
+
+/// Lower arches' height, the last value of `glass`, set over MCP on a
+/// Cathedral arched window with tracery: told back, offered by the panel
+/// there, and building another window, the arches under the rose lower.
+#[test]
+fn lower_arches_height_changes_a_cathedral_arched_window() {
+    let mut state = State::new();
+    let said = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let glass = |lower: i32| json!([16, 16, 2, 2, 6, "blocks", 0, "stained", "cathedral", 8, 1, 6, 2, 1, "random", "along", "mixed", "lancets", lower]);
+    let added = said(apply(&mut state, "add_form", &json!({ "settings": { "form": "arch round", "points": [[-39.5, 0.5, 60.5], [40.5, 0.5, 60.5]], "thick": 4, "depth": 3, "fill": true, "legs": "0,1,4,none", "glass": glass(60) } }), || 0.0).unwrap());
+    assert!(added["forms"][0]["settings"]["glass"].as_str().is_some_and(|g| g.ends_with(",lancets,60")), "{}", added["forms"][0]["settings"]);
+    assert!(brickloft_core::glass::has_tracery(&state.full_spec()), "no tracery on a tall round arch");
+    let usual = state.built.bricks.clone();
+    let lowered = said(apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": glass(0) } }), || 0.0).unwrap());
+    assert!(lowered["forms"][0]["settings"]["glass"].as_str().is_some_and(|g| g.ends_with(",lancets,0")), "{}", lowered["forms"][0]["settings"]);
+    assert_eq!(state.forms()[0].0.glass.map(|g| g.lower_arches), Some(0));
+    assert_ne!(state.built.bricks, usual, "the window was built the same with the arches under the rose at their lowest");
+    // (out of range, held to it)
+    apply(&mut state, "update_form", &json!({ "index": 0, "settings": { "glass": glass(250) } }), || 0.0).unwrap();
+    assert_eq!(state.forms()[0].0.glass.map(|g| g.lower_arches), Some(100));
 }
 
 /// The fallbacks of 2026-11-20 over MCP, said as `glass_set_because`

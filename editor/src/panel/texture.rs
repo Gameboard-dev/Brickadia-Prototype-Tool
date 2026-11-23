@@ -61,6 +61,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
         let band = brickloft_core::glass::band(&as_built);
         let pattern_used = brickloft_core::glass::pattern_used(&as_built);
+        let tracery = brickloft_core::glass::has_tracery(&as_built);
         // (what a picture leaves out at this size, a rose's rings: see `State::detail_note`)
         let detail_note = state.detail_note();
         // (and the long part of it, the parts left out, for the line's tooltip: the note itself says only what to set)
@@ -321,6 +322,10 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     })
                     .response
                 });
+                // (how high the arches under the rose stand: only where there is tracery under it, the user, 2026-11-24)
+                if tracery {
+                    slider(ui, &mut glass.lower_arches, &G.lower_arches);
+                }
             }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
             // Which period's colours: for random pieces, a cathedral rose and a floral picture, not for
