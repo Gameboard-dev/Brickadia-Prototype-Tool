@@ -578,8 +578,6 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let was = spec.clone();
             *spec = changed(spec, settings)?;
             stained_start(Some(&was), spec, settings);
-            // (a window drawn from a picture given another Simplify takes the picture's colours at it, as the panel's slider does)
-            let resimplified = spec.glass.map(|g| g.simplify) != was.glass.map(|g| g.simplify) && arguments.get("colour").is_none();
             // (built here, to refuse what cannot be built, unless it is to be built behind the window: see below)
             if waited {
                 crate::import::built(&crate::state::fitted(most, spec))?;
@@ -592,9 +590,6 @@ pub fn apply(state: &mut State, name: &str, arguments: &Value, now_ms: impl Fn()
             let colours_set = own.is_some();
             if let Some(own) = own {
                 *paint = own;
-            }
-            if let Some(colours) = crate::state::picture_colours(spec).filter(|_| resimplified) {
-                (paint.mode, paint.colours) = (crate::paint::Mode::Pattern, colours);
             }
             if let Some(to) = arguments.get("place") {
                 // (a place given is on the studs if the form is a plated landscape, as a move in the panel puts it)

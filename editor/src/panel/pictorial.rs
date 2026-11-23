@@ -1,14 +1,14 @@
 //! The stained-glass panel's controls for a window drawn from a picture
 //! (Subject Generated or From image): the prompt, its presets and seed,
 //! Generate and Cancel with the progress bar, the generator's state, a
-//! picture file, and Simplify. Beside the Subject's control (see
+//! picture file, and Detail. Beside the Subject's control (see
 //! `texture`), in a file of its own as each form's are.
 
 use super::*;
 use brickloft_core::glass::pictorial::{self, Need, PRESETS};
 use brickloft_core::glass::Subject;
 
-/// Glass's settings table, for Simplify's label, range and help.
+/// Glass's settings table, for Detail's label, range and help.
 const G: &brickloft_core::glass::GlassTable = &brickloft_core::glass::Glass::TABLE;
 
 pub(super) fn pictorial(ui: &mut Ui, state: &mut State) {
@@ -25,9 +25,8 @@ pub(super) fn pictorial(ui: &mut Ui, state: &mut State) {
     }
     if state.spec.picture.drawable().is_some() {
         if let Some(glass) = state.spec.glass.as_mut() {
-            if slider(ui, &mut glass.simplify, &G.simplify).changed() {
-                state.follow_picture_colours();
-            }
+            // (the window is built again as it moves, as every glass slider's is: the form's spec changed)
+            slider(ui, &mut glass.detail, &G.detail);
         }
     }
 }

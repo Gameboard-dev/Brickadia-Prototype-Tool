@@ -335,6 +335,11 @@ pub struct Built {
     /// colour along the slope cut it there, so that it is coloured as the
     /// ramps it was joined from were (`editor/src/paint.rs`).
     pub seams: Vec<(u32, i32)>,
+    /// For a window drawn from a picture (`glass::TINTED`): each brick's own
+    /// colour, sRGB, in the order of `bricks`, `None` for a brick coloured by
+    /// its shade alone (the frame). Empty for every other form. A picture's
+    /// colours are as many as it has, more than a shade's byte can number.
+    pub tints: Vec<Option<[u8; 3]>>,
 }
 
 impl Built {
@@ -892,7 +897,7 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     let is_glazed = glazed.is_some();
     let mut built = match (glazed, quick) {
         (Some(glazed), _) => glazed,
-        (None, Some(bricks)) => Built { seams: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
+        (None, Some(bricks)) => Built { seams: Vec::new(), tints: Vec::new(), bricks, solid: 0.0, error: 0.0, path, grain: 1, unmeasured: true, shades: Vec::new() },
         (None, None) => part(0.05, fitted, Stage::Fitting, || fit(&coarse, &solid, path, g, threads)),
     };
     // (a mesh with nothing to show at this size says so: an empty build of it looked like a file that had not opened)
@@ -1010,7 +1015,34 @@ fn build_at(spec: &Spec, grain: i32, measured: bool, threads: Threads) -> Result
     if !matches!(coarse.form, Form::Bricks | Form::Landscape) {
         let before = (by_report && !built.bricks.is_empty()).then(|| built.bricks.clone());
         // (a piece of furniture too: its lamps are found by place, `placed`)
-        crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams);
+        // (an arch's legs, added since its glass was laid, are coloured by their shade)
+        if !built.tints.is_empty() {
+            built.tints.resize(built.bricks.len(), None);
+        }
+        if built.tints.is_empty() {
+            crate::fit_volume::join_alike(&mut built.bricks, &mut built.shades, coarse.max_ext, &mut built.seams);
+        } else {
+            // (a window drawn from a picture: its glass is joined a colour at a time as it is laid, and a shade is
+            // not its colour, so only the bricks coloured by their shade alone, the frame, are joined here; see
+            // `glass::TINTED`)
+            let (mut plain, mut plain_shades, mut toned, mut toned_shades, mut tints) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            for ((b, s), t) in built.bricks.iter().zip(&built.shades).zip(&built.tints) {
+                if t.is_some() {
+                    toned.push(*b);
+                    toned_shades.push(*s);
+                    tints.push(*t);
+                } else {
+                    plain.push(*b);
+                    plain_shades.push(*s);
+                }
+            }
+            crate::fit_volume::join_alike(&mut plain, &mut plain_shades, coarse.max_ext, &mut built.seams);
+            built.tints = vec![None; plain.len()];
+            built.tints.extend(tints);
+            (built.bricks, built.shades) = (plain, plain_shades);
+            built.bricks.extend(toned);
+            built.shades.extend(toned_shades);
+        }
         if let Some(mut before) = before {
             let mut after = built.bricks.clone();
             flip(&mut before);

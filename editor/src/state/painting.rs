@@ -30,6 +30,10 @@ pub struct Painter {
     /// `brickloft_core::spec::Built::seams`): a painter is handed a brick
     /// and not its index. Few bricks have any, and none for other paints.
     seams: Vec<(([i32; 3], [i32; 3], u8), Vec<i32>)>,
+    /// for a window drawn from a picture, each brick of its glass's own colour
+    /// (see `brickloft_core::spec::Built::tints`), by its place, size and
+    /// shape as `seams` are; empty for every other form
+    tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])>,
 }
 
 impl Painter {
@@ -49,7 +53,9 @@ impl Painter {
             }
             seams.sort_unstable_by_key(|s| s.0);
         }
-        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams }
+        let mut tints: Vec<(([i32; 3], [i32; 3], u8), [u8; 3])> = if patterned { built.bricks.iter().zip(&built.tints).filter_map(|(b, t)| t.map(|t| ((b.min, b.ext, b.mask), t))).collect() } else { Vec::new() };
+        tints.sort_unstable_by_key(|t| t.0);
+        Painter { paint: paint.clone(), patterned, bounds: (!patterned).then(|| bounds.unwrap_or(([0; 3], [1; 3]))), along, place, water, seams, tints }
     }
 
     /// Where `brick` was joined from ramps that run on: see [`Painter::seams`].
@@ -66,7 +72,8 @@ impl Painter {
     /// any other is put whole.
     pub fn paint(&self, brick: &CellBrick, shade: u8, mut put: impl FnMut(CellBrick, Option<crate::paint::Rgba>)) {
         if self.patterned {
-            return put(*brick, self.paint.shade(shade));
+            let tint = self.tints.binary_search_by_key(&(brick.min, brick.ext, brick.mask), |t| t.0).ok().map(|n| self.tints[n].1);
+            return put(*brick, tinted(self.paint.shade(shade), tint));
         }
         let ((lo, hi), (axis, back)) = (self.bounds.unwrap_or(([0; 3], [1; 3])), self.along);
         if matches!(self.paint.mode, crate::paint::Mode::Blend | crate::paint::Mode::Stripes) {
@@ -235,7 +242,7 @@ pub(super) fn colour_of(form: Shown, from: Option<usize>, brick: &CellBrick) -> 
     // (a plant's blend or stripes run up it, from its foot, however it has been turned)
     let (axis, back) = grows_along(spec).unwrap_or((paint.axis.min(2), false));
     match from {
-        Some(n) if patterned => paint.shade(built.shades[n]),
+        Some(n) if patterned => tinted(paint.shade(built.shades[n]), built.tints.get(n).copied().flatten()),
         Some(n) => paint.colour_along(&built.bricks[n], lo, hi, axis, back),
         None => paint.colour_along(brick, lo, hi, axis, back),
     }
@@ -438,4 +445,16 @@ impl State {
         (all, drawings)
     }
 
+}
+
+/// A brick's colour by its shade (`colour`), in its own colour `tint`
+/// where it has one (glass drawn from a picture: see
+/// `brickloft_core::glass::TINTED`), the shade's colour then giving only
+/// how clear it is.
+fn tinted(colour: Option<crate::paint::Rgba>, tint: Option<[u8; 3]>) -> Option<crate::paint::Rgba> {
+    match (colour, tint) {
+        (Some([.., alpha]), Some([r, g, b])) => Some([r, g, b, alpha]),
+        (None, Some([r, g, b])) => Some([r, g, b, crate::paint::STAINED_ALPHA]),
+        (colour, None) => colour,
+    }
 }

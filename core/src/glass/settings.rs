@@ -179,15 +179,23 @@ settings! {
             help: "What a Cathedral arched window is. Lancets: Gothic tracery, the arch split into two arches and again, a roundel over each two, the rose in the first, pointed lancets the last, joined by the arches' bars with no transom. Rose: the rose alone, as large as the arch has room for, on glazed ground. A round window is a rose alone.",
             mcp: "read for a filled arch glazed in `cathedral`: `lancets`, Gothic tracery (the arch split in two and again, a roundel over each two, the rose in the first, pointed lancets the last, no transom), or `rose`, the rose alone on glazed ground; a tall arch only (more than 2.2 half widths tall) has room for lancets",
         }
-        /// How simple a picture from an image is made (see
-        /// [`super::pictorial::colours`] and [`super::pictorial::options`]):
-        /// at 0 it keeps 24 colours and pieces of 2 cells; each step two
-        /// colours fewer and pieces a cell larger. The user asked for it
-        /// with the converter (2026-11-23: "a Simplify setting").
-        simplify: whole(0, 10) = 4 => {
-            label: "Simplify",
-            help: "How simple a generated or file picture is made in glass, 0 to 10: at 0 a window 100 microbricks across keeps 24 colours and pieces down to 2 microbricks; each step two colours fewer and the smallest piece a microbrick larger, down to 4 colours. The colours also grow with the window: a larger window keeps more of the picture's colours and a smaller one fewer (from half as many to 1.6 times, at most 31). The form's colours are set to the picture's own.",
-            mcp: "read for a `generated` or `image` subject: how simple the picture is made, 0 (24 colours at 100 cells across, pieces down to 2 cells) to 10 (4 colours, pieces down to 12 cells); the colours grow with the window's size (half as many to 1.6 times, at most 31); the form's colours are set to the picture's own",
+        /// How much of a picture's colour a window drawn from it keeps (see
+        /// [`super::pixels::joined_within`]): at the top, every cell its own
+        /// colour, the mean of the picture it covers; each step down joins
+        /// neighbouring cells a hundredth further apart in Oklab into one
+        /// piece of their mean colour. The user asked for it (2026-11-23: "It
+        /// should have a sensitivity slider"), with higher meaning finer ("the
+        /// highest detail level ... should basically be the maximum fidelity
+        /// representation of the colours and contours in the input image"),
+        /// and named it Detail. It starts at 16, joining only colours under
+        /// 0.04 apart, twice the least difference the eye sees: faithful
+        /// first, with a photograph's grain and a generated picture's soft
+        /// shading joined (see docs/features.md for the pictures it was
+        /// chosen from).
+        detail: whole(0, super::pixels::MOST_DETAIL) = 16 => {
+            label: "Detail",
+            help: "How finely a generated or file picture's colours are kept, 0 to 20. Higher keeps finer differences in colour; at the top every cell keeps its own colour, the mean of the picture it covers. Lower joins neighbouring cells of near colours into fewer, larger pieces of one colour. A larger window keeps more of the picture: each cell covers less of it.",
+            mcp: "read for a `generated` or `image` subject: how finely the picture's colours are kept, 0 to 20; at 20 every cell keeps its own colour (the mean of the picture it covers), and each step down joins neighbouring cells a hundredth further apart in Oklab into one piece of their mean colour (0.2 at 0)",
         }
     }
 }

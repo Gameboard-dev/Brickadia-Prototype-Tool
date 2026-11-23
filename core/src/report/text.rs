@@ -448,7 +448,7 @@ mosaic = {values}
             reach: crate::spec::REACH,
                 stones: Some(crate::pattern::Stones { size: 6.5, gap: 1.5, uneven: 0.25, seed: 99 }),
                 mosaic: Some(crate::pattern::Mosaic { style: 1, size: 3, bevel: false, border: 2, seed: 41, mortar: true, sunk: false, stagger: -1, upright: false, uneven: [0; 2] }),
-                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Floral, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, period: crate::glass::Period::Fourteenth, window: crate::glass::Window::Rose, simplify: 7 }),
+                glass: Some(crate::glass::Glass { width: 23, height: 11, post: 3, rail: 1, corners: 5, frame: crate::glass::Bars::Poles, floor: true, kind: crate::glass::Kind::Stained, subject: crate::glass::Subject::Floral, piece: 9, lead: 2, colours: 5, border: 4, seed: 77, pattern: crate::glass::Pattern::Striped, direction: crate::glass::Direction::Diagonal, period: crate::glass::Period::Fourteenth, window: crate::glass::Window::Rose, detail: 7 }),
                 picture: crate::glass::pictorial::Pictorial { prompt: "a peacock, its tail spread".into(), seed: 41, source: Some(std::sync::Arc::new(crate::glass::pictorial::Source::new(vec![137, 80, 78, 71, 1, 2, 3], Default::default(), [40, 60], [56, 84], Some(("a peacock".into(), 40))))) },
                 blend: Some(2.5),
                 carve: true,

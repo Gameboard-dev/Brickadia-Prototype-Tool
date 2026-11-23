@@ -120,8 +120,11 @@ pub struct Ask {
     pub seed: u32,
     /// the window's face, in cells, the picture is for
     pub design: [i32; 2],
-    /// the picture's span in those cells (the window and its margin)
+    /// the picture's span in those cells: the window's face, or for Extend the
+    /// window's new shape holding the old picture whole
     pub span: [i32; 2],
+    /// the window's outline, which the picture is asked to fill
+    pub shape: brickloft_core::glass::pictorial::Shape,
     /// for Extend: the picture as it is (PNG) and its span
     pub from: Option<(Vec<u8>, [i32; 2])>,
 }
@@ -144,7 +147,7 @@ impl Ask {
     fn body(&self) -> Value {
         let [width, height] = self.pixels();
         let across = self.design[0].min(self.design[1]);
-        let mut body = json!({ "prompt": brickloft_core::glass::pictorial::full_prompt(&self.prompt, across), "seed": self.seed, "width": width, "height": height });
+        let mut body = json!({ "prompt": brickloft_core::glass::pictorial::full_prompt(&self.prompt, across, self.shape), "seed": self.seed, "width": width, "height": height });
         if let Some((png, span)) = &self.from {
             // (the old picture sits in the middle of the new, at the same scale: its share of each side)
             body["image"] = Value::String(brickloft_core::glass::pictorial::base64(png));
@@ -379,7 +382,7 @@ mod tests {
     #[test]
     fn a_picture_is_asked_for_at_the_windows_proportions_in_sixteens() {
         // (a small window asks for a small picture, a large one for the model's full size)
-        let small = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], from: None };
+        let small = Ask { purpose: Purpose::New, prompt: "a peacock".into(), seed: 3, design: [40, 60], span: [56, 84], shape: brickloft_core::glass::pictorial::Shape::Arched, from: None };
         assert_eq!(small.pixels(), [336, 512]);
         let ask = Ask { design: [100, 150], span: [140, 210], ..small };
         assert_eq!(ask.pixels(), [688, 1024]);

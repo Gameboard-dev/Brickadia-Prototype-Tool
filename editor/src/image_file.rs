@@ -6,7 +6,7 @@
 //! The core reads no image format (it has no dependencies but `glam`), so
 //! the editor decodes a picture into pixels and gives the core both.
 
-use brickloft_core::glass::convert::Image;
+use brickloft_core::glass::pixels::Image;
 use brickloft_core::glass::pictorial::{Source, KEPT};
 
 /// The largest picture file read, in bytes: a photograph of 3000 by 3000
@@ -104,27 +104,15 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
 /// A picture for a window of `design` cells (its face, across and up),
 /// from a file's or the generator's bytes: decoded, shrunk to [`KEPT`]
 /// along its longer side, kept as a PNG of that, and laid over the window
-/// as `span` says (a generated picture's margin). A file's picture is
-/// first cut to the glass in it (a photograph of a window in its frame, a
-/// wall or a room: see `glass::crop`) and fits inside the window, none of
-/// it cut off ([`Source::fitting`]).
+/// as `span` says (a generated picture's; a file's covers the window, see
+/// [`Source::covering`]). Nothing is cut out of a file's picture (the user,
+/// 2026-11-23: "Ignore the crop. I don't think it can be done reliably"):
+/// it is taken as the glass alone, and covers the window from its middle.
 pub fn source(bytes: &[u8], design: [i32; 2], span: Option<[i32; 2]>, made_from: Option<(String, u32)>) -> Result<Source, String> {
-    let image = if span.is_none() { glass_of(bytes)? } else { decode(bytes)?.shrunk(KEPT) };
+    let image = decode(bytes)?.shrunk(KEPT);
     let png = encode_png(&image)?;
-    let span = span.unwrap_or_else(|| Source::fitting(image.w, image.h, design));
+    let span = span.unwrap_or_else(|| Source::covering(image.w, image.h, design));
     Ok(Source::new(png, image, design, span, made_from))
-}
-
-/// The glass in a picture file, shrunk to [`KEPT`]: found on the picture
-/// shrunk, and cut from it at its full size, so that a small window of a
-/// large photograph keeps its detail.
-pub fn glass_of(bytes: &[u8]) -> Result<Image, String> {
-    let full = decode(bytes)?;
-    let small = full.shrunk(KEPT);
-    Ok(match brickloft_core::glass::crop::glass_box(&small) {
-        Some(share) => brickloft_core::glass::crop::cut(&full, share).shrunk(KEPT),
-        None => small,
-    })
 }
 
 /// A form's picture as read from a save: its pixels read from its PNG.

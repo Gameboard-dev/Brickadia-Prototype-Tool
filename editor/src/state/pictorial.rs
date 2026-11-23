@@ -27,18 +27,21 @@ pub struct Generation {
 }
 
 /// The colours a form drawn from a picture takes: stained glass's lead,
-/// then the picture's palette at its Simplify, each as clear as stained
-/// glass starts (see `crate::paint::STAINED_ALPHA`). `None` for a form not
-/// drawn from a picture, or with none yet. For the panel and MCP alike.
+/// for its frame, and one colour for its glass, the mean of the picture,
+/// as clear as stained glass starts (see `crate::paint::STAINED_ALPHA`).
+/// Each brick of the glass is drawn in its own colour from the picture
+/// (`brickloft_core::spec::Built::tints`), and takes only its clearness
+/// from this second colour, so that one alpha makes the whole picture
+/// clearer or more solid. `None` for a form not drawn from a picture, or
+/// with none yet. For the panel and MCP alike.
 pub fn picture_colours(spec: &Spec) -> Option<Vec<crate::paint::Rgba>> {
-    let glass = spec.glass.filter(|g| g.subject.from_picture())?;
+    spec.glass.filter(|g| g.subject.from_picture())?;
     let source = spec.picture.drawable()?;
     let lead = crate::paint::palette("stained glass").first().copied().unwrap_or(crate::paint::opaque([52, 52, 56]));
-    let mut colours = vec![lead];
-    // (the window's size as the core draws it, so that the colours are the very palette its pieces are numbered in)
-    colours.extend(source.palette(glass.simplify, brickloft_core::glass::picture_across(spec)).into_iter().map(|c| [c[0], c[1], c[2], crate::paint::STAINED_ALPHA]));
-    colours.truncate(crate::paint::MOST_COLOURS);
-    Some(colours)
+    let light = source.light();
+    let mean: [f32; 3] = std::array::from_fn(|k| light.iter().map(|c| c[k] as f64).sum::<f64>() as f32 / light.len().max(1) as f32);
+    let [r, g, b] = mean.map(brickloft_core::glass::pixels::encode);
+    Some(vec![lead, [r, g, b, crate::paint::STAINED_ALPHA]])
 }
 
 /// How long a window must keep a size that needs a new picture before the
@@ -54,9 +57,8 @@ impl State {
     }
 
     /// Give the form being edited `source` as its picture, its subject
-    /// `subject`, and its colours the picture's palette (the lead first,
-    /// as stained glass's sets have it), each as clear as stained glass
-    /// starts. Undoable.
+    /// `subject`, and its colours the lead and the picture's glass (see
+    /// [`picture_colours`]). Undoable.
     pub fn give_picture(&mut self, source: Source, subject: Subject) {
         self.record();
         self.spec.picture.source = Some(Arc::new(source));
@@ -66,8 +68,8 @@ impl State {
         self.follow_picture_colours();
     }
 
-    /// Set the form's colours to its picture's palette at its Simplify:
-    /// after a new picture, or Simplify changed (by the panel or MCP).
+    /// Set the form's colours to its picture's (see [`picture_colours`]):
+    /// after a new picture.
     pub fn follow_picture_colours(&mut self) {
         if let Some(colours) = picture_colours(&self.spec) {
             (self.paint.mode, self.paint.colours) = (crate::paint::Mode::Pattern, colours);
@@ -129,16 +131,16 @@ impl State {
         if prompt.is_empty() {
             return Err("Type what the window should show in Prompt (or choose a preset), then press Generate.".into());
         }
-        let span = [(face[0] as f64 * pictorial::MARGIN).round() as i32, (face[1] as f64 * pictorial::MARGIN).round() as i32];
+        // (the picture asked at the window's own shape, filling it: see `pictorial::full_prompt`)
+        let shape = brickloft_core::glass::picture_shape(&full);
         let ask = match purpose {
             Purpose::Extend => {
                 let source = picture.drawable().ok_or("There is no picture to extend.")?;
-                let shown = pictorial::view(source, face).shown;
-                // (the new picture: the window now and its margin, in the cells the old one was made for, the old in its middle)
-                let span = [((shown[0] * pictorial::MARGIN).round() as i32).max(source.span[0]), ((shown[1] * pictorial::MARGIN).round() as i32).max(source.span[1])];
-                Ask { purpose, prompt, seed, design: source.design, span, from: Some((source.png.clone(), source.span)) }
+                // (the new picture: the window's shape now, in the cells the old one was made for, the old whole in its middle)
+                let span = pictorial::extended(source, face);
+                Ask { purpose, prompt, seed, design: source.design, span, shape, from: Some((source.png.clone(), source.span)) }
             }
-            _ => Ask { purpose, prompt, seed, design: face, span, from: None },
+            _ => Ask { purpose, prompt, seed, design: face, span: face, shape, from: None },
         };
         self.generation.said = None;
         self.generation.job = Some(Job::start(ask));

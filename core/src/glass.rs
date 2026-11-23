@@ -76,7 +76,7 @@
 use crate::fit_volume::{drop_spikes, merge, patterns, stretch_ramps, K};
 use crate::par::Threads;
 use crate::sdf::{Fill, Region, Stroke};
-use crate::shapes::{least_unshared, CUBE};
+use crate::shapes::{least_unshared, CellBrick, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use cathedral::{Window, WINDOWS};
@@ -166,6 +166,11 @@ const MOST_FACE_CELLS: usize = 81;
 /// the frame is the ground, the first colour, and the glass the second.
 pub const FRAME: u8 = 0;
 pub const PANE: u8 = 1;
+/// The colour number of a stained window's glass drawn from a picture:
+/// each brick of it is its own colour (`spec::Built::tints`), and the
+/// form's colour of this number gives only how clear the glass is (its
+/// alpha), one setting for the whole picture.
+pub const TINTED: u8 = 1;
 
 impl Glass {
     /// Whether the glass is stained.
@@ -430,24 +435,34 @@ fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
 
 /// [`subject_for`], with a subject drawn from a picture (Generated or
 /// Image) drawn only where the form has one it can draw from and the
-/// face is [`pictorial::LEAST`] across: until then it is coloured pieces,
-/// which the panel says (no setting is changed: the picture is still to
-/// come, and [`settle`] says when the face is too small).
+/// face is large enough to keep it faithfully ([`picture_needs`]): until
+/// then it is coloured pieces, which the panel says (no setting is
+/// changed: the picture is still to come, and [`settle`] says when the
+/// face is too small).
 fn subject_of(spec: &Spec, glass: Glass, across: Option<i32>) -> Subject {
     if glass.subject.from_picture() {
-        let room = across.is_some_and(|a| a >= pictorial::LEAST);
+        let room = across.is_some_and(|a| a >= pictorial::LEAST && picture_needs(spec).is_none_or(|need| a >= need));
         return if room && spec.picture.drawable().is_some() { glass.subject } else { Subject::Geometric };
     }
     subject_for(glass, across)
 }
 
-/// How many cells a window drawn from a picture is across at its
-/// narrowest, as its picture's colours are counted by (see
-/// [`pictorial::colours`]): the core drawing the window and the editor
-/// listing its colours each ask this of the form, so that the colours are
-/// the very palette its pieces are numbered in.
-pub fn picture_across(spec: &Spec) -> i32 {
-    face_box(spec).map_or(0, |f| f[0].min(f[1]))
+/// The least size across a stained form's face must be for its picture
+/// to be built faithfully (see [`pictorial::least_across`]), at the face's
+/// own proportions; `None` where it has no picture or no flat face.
+pub fn picture_needs(spec: &Spec) -> Option<i32> {
+    let source = spec.picture.drawable()?;
+    Some(pictorial::least_across(source, face_box(spec)?))
+}
+
+/// The outline of a stained form's flat face, as the generator is asked to
+/// fill it (see [`pictorial::full_prompt`]).
+pub fn picture_shape(spec: &Spec) -> pictorial::Shape {
+    match spec.form {
+        Form::Circle => pictorial::Shape::Round,
+        Form::Arch(_) => pictorial::Shape::Arched,
+        _ => pictorial::Shape::Rectangular,
+    }
 }
 
 /// The box of a stained form's flat face, in cells across and up, as a
@@ -819,13 +834,20 @@ fn settle_each(spec: &mut Spec, notes: &mut Vec<String>) {
         return;
     }
     let asked = SUBJECTS.iter().find(|s| s.0 == glass.subject).map_or("", |s| s.1);
-    // (a generated picture or one from a file: from 20 each way, said in the three parts the user asked of a note, 2026-11-23)
-    let least = if glass.subject.from_picture() { pictorial::LEAST } else { PICTURE_FROM };
+    // (a generated picture or one from a file: from the size its likeness asks, measured on the picture (see
+    // `pictorial::least_across`), or 20 each way before it has one; said in the three parts the user asked of a
+    // note, 2026-11-23: the issue, what it means, and the control and value to set)
+    let least = if glass.subject.from_picture() { picture_needs(spec).unwrap_or(0).max(pictorial::LEAST) } else { PICTURE_FROM };
     let note = match across(spec, None) {
         Some(a) if a >= least => return,
         Some(a) if glass.subject.from_picture() => {
-            let (what, name) = if glass.subject == Subject::Generated { ("A generated picture", "Generated") } else { ("A picture from a file", "From image") };
-            format!("{what} needs the window at least {least} microbricks across each way, and this one is {a} at its narrowest: too small for a picture to read, so it is built as coloured pieces and Subject is set to Geometric. Make the window at least {least} across, then set Subject to {name} again.")
+            let name = if glass.subject == Subject::Generated { "Generated" } else { "From image" };
+            let set = grown_to(spec, least, |x| x >= least).unwrap_or_else(|| "Make the window larger".to_string());
+            if spec.picture.drawable().is_some() {
+                format!("This picture needs the window {least} or more across to keep its shapes; it is {a}. Smaller, its cells are too coarse to show the picture faithfully, so the window is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
+            } else {
+                format!("A picture needs the window {least} or more across; it is {a}, too small for any picture to read, so it is built as coloured pieces and Subject is set to Geometric. {set}, then set Subject to {name} again.")
+            }
         }
         Some(a) => format!("A {asked} picture needs a face at least {PICTURE_FROM} microbricks across, and this one is {a}, so its glass is coloured pieces: Subject is set to Geometric."),
         None => {
@@ -1029,6 +1051,13 @@ struct Laid {
     part: Vec<u8>,
     /// the samples of every cell fitted with sloped shapes where the surface crosses it, by index, in order
     sampled: Vec<(usize, u64)>,
+    /// for a face drawn from a picture (see `forms::Tinted`): each cell's tone
+    /// (`forms::NO_TONE` for none; empty for a form with none), each
+    /// tone's colour, and the ramps its slants are laid as, each with its
+    /// tone, laid apart from the cells
+    tone: Vec<u32>,
+    tints: Vec<[u8; 3]>,
+    made: Vec<(CellBrick, u32)>,
     inside: u64,
     wrong: u64,
 }
@@ -1037,7 +1066,7 @@ impl Laid {
     /// `None` for a box of more than `most` cells ([`Spec::most_cells`]).
     fn new(min: [i32; 3], n: [usize; 3], most: i64) -> Option<Laid> {
         let cells = n[0].checked_mul(n[1])?.checked_mul(n[2])?;
-        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), inside: 0, wrong: 0 })
+        (cells as i64 <= most).then(|| Laid { min, n, shape: vec![0; cells], part: vec![FRAME; cells], sampled: Vec::new(), tone: Vec::new(), tints: Vec::new(), made: Vec::new(), inside: 0, wrong: 0 })
     }
 
     fn index(&self, at: [usize; 3]) -> usize {
@@ -1082,26 +1111,40 @@ impl Laid {
         let mut wrong = self.wrong as i64;
         let mut bricks = Vec::new();
         let mut shades = Vec::new();
+        // (each brick's own colour, for glass drawn from a picture: see `TINTED`)
+        let tinted = !self.tone.is_empty();
+        let mut tints: Vec<Option<[u8; 3]>> = Vec::new();
         if sloped {
             wrong += drop_spikes(&mut self.shape, &self.sampled, n);
             let (stretched, saved) = stretch_ramps(&mut self.shape, &self.sampled, n, max_ext, threads);
             wrong -= saved as i64;
             for brick in stretched {
-                let middle = [0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2);
-                shades.push(self.part[self.index(middle)]);
+                let middle = self.index([0, 1, 2].map(|k| brick.min[k] as usize + brick.ext[k] as usize / 2));
+                shades.push(self.part[middle]);
+                if tinted {
+                    tints.push(self.tints.get(self.tone[middle] as usize).copied());
+                }
                 bricks.push(brick);
             }
         }
+        // (a picture's glass, a tone at a time: see `lay_tones`)
+        let toned: Vec<bool> = if tinted { self.tone.iter().zip(&self.part).map(|(&t, &p)| t != forms::NO_TONE && p == TINTED).collect() } else { Vec::new() };
         // (the parts there are, in order: the frame first, as before)
         let mut present = [false; 256];
-        for (&mask, &part) in self.shape.iter().zip(&self.part) {
-            present[part as usize] |= mask != 0;
+        for (k, (&mask, &part)) in self.shape.iter().zip(&self.part).enumerate() {
+            present[part as usize] |= mask != 0 && !toned.get(k).copied().unwrap_or(false);
         }
         for shade in (0..=255u8).filter(|p| present[*p as usize] || *p == FRAME || *p == PANE) {
-            let cells: Vec<u8> = self.shape.iter().zip(&self.part).map(|(&mask, &part)| if part == shade { mask } else { 0 }).collect();
+            let cells: Vec<u8> = self.shape.iter().zip(&self.part).enumerate().map(|(k, (&mask, &part))| if part == shade && !toned.get(k).copied().unwrap_or(false) { mask } else { 0 }).collect();
             let joined = merge(cells, n, max_ext);
             shades.resize(shades.len() + joined.len(), shade);
+            if tinted {
+                tints.resize(tints.len() + joined.len(), None);
+            }
             bricks.extend(joined);
+        }
+        if tinted {
+            self.lay_tones(&toned, max_ext, &mut bricks, &mut shades, &mut tints);
         }
         for b in &mut bricks {
             for k in 0..3 {
@@ -1109,7 +1152,74 @@ impl Laid {
             }
         }
         let per_cell = (K * K * K) as f64;
-        Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades }
+        Built { seams: Vec::new(), bricks, solid: self.inside as f64 / per_cell, error: wrong.max(0) as f64 / per_cell, path: Vec::new(), grain: 1, unmeasured: false, shades, tints }
+    }
+
+    /// The cells of a picture's glass (`toned`) and its slants' ramps
+    /// (`made`) as bricks, each tone apart: the cells of one tone joined
+    /// into the fewest boxes that keep them exactly (`merge`, over the box
+    /// of that tone's cells alone, so that a face of ten thousand tones is
+    /// not ten thousand passes over the whole), and with its ramps joined
+    /// where they run on (`fit_volume::join_alike`, the ramps of one slope
+    /// and the cubes under them one long ramp). Each brick is
+    /// [`TINTED`], its colour its tone's.
+    fn lay_tones(&self, toned: &[bool], max_ext: usize, bricks: &mut Vec<CellBrick>, shades: &mut Vec<u8>, tints: &mut Vec<Option<[u8; 3]>>) {
+        let tones = self.tints.len();
+        // (the cells of each tone, by a counting sort)
+        let mut start = vec![0usize; tones + 1];
+        for (k, &t) in self.tone.iter().enumerate() {
+            if toned[k] && self.shape[k] != 0 {
+                start[t as usize + 1] += 1;
+            }
+        }
+        for t in 0..tones {
+            start[t + 1] += start[t];
+        }
+        let mut at = start.clone();
+        let mut cells = vec![0usize; start[tones]];
+        for (k, &t) in self.tone.iter().enumerate() {
+            if toned[k] && self.shape[k] != 0 {
+                cells[at[t as usize]] = k;
+                at[t as usize] += 1;
+            }
+        }
+        let mut made: Vec<Vec<CellBrick>> = vec![Vec::new(); tones];
+        for (brick, tone) in &self.made {
+            made[*tone as usize].push(*brick);
+        }
+        let place = |k: usize| [k % self.n[0], k / self.n[0] % self.n[1], k / (self.n[0] * self.n[1])];
+        for t in 0..tones {
+            let own = &cells[start[t]..start[t + 1]];
+            let mut laid: Vec<CellBrick> = Vec::new();
+            if !own.is_empty() {
+                let (mut lo, mut hi) = ([usize::MAX; 3], [0usize; 3]);
+                for &k in own {
+                    let p = place(k);
+                    for a in 0..3 {
+                        (lo[a], hi[a]) = (lo[a].min(p[a]), hi[a].max(p[a] + 1));
+                    }
+                }
+                let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+                let mut sub = vec![0u8; size[0] * size[1] * size[2]];
+                for &k in own {
+                    let p = place(k);
+                    sub[(p[0] - lo[0]) + size[0] * ((p[1] - lo[1]) + size[1] * (p[2] - lo[2]))] = self.shape[k];
+                }
+                for mut b in merge(sub, size, max_ext) {
+                    for a in 0..3 {
+                        b.min[a] += lo[a] as i32;
+                    }
+                    laid.push(b);
+                }
+            }
+            if !made[t].is_empty() {
+                laid.extend(&made[t]);
+                crate::fit_volume::join_alike(&mut laid, &mut Vec::new(), max_ext as i32, &mut Vec::new());
+            }
+            shades.resize(shades.len() + laid.len(), TINTED);
+            tints.resize(tints.len() + laid.len(), Some(self.tints[t]));
+            bricks.extend(laid);
+        }
     }
 }
 
@@ -1268,9 +1378,6 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
 }
 
 pub mod cathedral;
-pub mod convert;
-pub mod crop;
-mod lines;
 pub mod cut;
 pub mod front;
 pub mod tracery;
@@ -1278,7 +1385,9 @@ mod flower;
 pub mod grisaille;
 pub mod palette;
 pub mod pictorial;
+pub mod pixels;
 pub mod rose;
+pub mod slants;
 pub mod stained;
 mod tiling;
 
