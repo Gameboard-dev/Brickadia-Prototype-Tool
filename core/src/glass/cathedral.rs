@@ -7,12 +7,12 @@
 //! Three layers, each from the one before:
 //!
 //! 1. **A grammar** ([`Design`]): the seed chooses the rose's structure,
-//!    not its noise: the spokes (6 to 16), the central medallion (a foil,
-//!    a rosette of petals or a wheel), wheel or petal lights, their heads
+//!    not its noise: the spokes (8 to 24), the central medallion (a foil,
+//!    a rosette of petals or a crown of roundels), wheel or petal lights, their heads
 //!    (round, pointed, trefoil, or twin lights with a roundel over them),
 //!    a second ring (lights doubled, or roundels), what fills the
 //!    spandrels (stone, glass or a roundel), the rim's band (roundels
-//!    touching, roundels spaced on glass, or an arcade of small lights)
+//!    touching, a chain of large and small roundels, or an arcade of small lights)
 //!    and the foil in its roundels (none, or 3 to 6 lobes). Any two
 //!    designs of a block of 16 seeds differ in at least two of these
 //!    eight choices: a seed that would not is drawn again.
@@ -31,15 +31,21 @@
 //!    orbit share a colour group (two in turn round a ring where the
 //!    design alternates), so the colours are symmetric too and the
 //!    period's shares are kept by `palette::colour_groups`; groups across
-//!    a stone or a lead from each other are kept apart. Inside an opening
-//!    the glass is cut along circles concentric with the rose and round a
-//!    foil's centre, so its lead is symmetric with it. The same distances
+//!    a stone or a lead from each other are kept apart. Every opening is a
+//!    rounded or pointed shape (the user, 2026-11-23: "The whole pattern
+//!    should use rounded forms even in the middle"): a light nests a
+//!    roundel in its head over a smaller lancet as it grows, glazed with a
+//!    mosaic of roundels and curved diamonds ([`Nest`], [`mosaic`]), and
+//!    nothing is cut across in rows. The same distances
 //!    give the lead's own layer its smooth outline (`Picture::ridge`),
 //!    laid in ramps and wedges in front of the glass.
 //!
-//! On an arched window the rose sits in the head; Window type says what
-//! is below it (see [`Window`]): a row of lancets under a transom, as a
-//! cathedral's west front has under its rose, or glazed ground.
+//! On a tall arched window (see [`Window`]) the window is recursive
+//! Gothic tracery ([`Tracery`]): the arch split in two and again, a
+//! roundel over each two, the rose in the first, lancets the last, each
+//! lancet's interior a [`Slot`] a picture may fill; or the rose alone on
+//! glazed ground. A thick window's stone is wider by its orders (see
+//! `Canvas::orders`), laid stepping back to the glass.
 
 use std::f64::consts::{PI, TAU};
 
@@ -56,8 +62,9 @@ pub use super::tracery::Head;
 /// alone, whatever this says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
-    /// The rose in the head over a row of pointed lancets under a stone
-    /// transom, as in the reference of a rose over lancets.
+    /// Recursive Gothic tracery: the arch split into two arches and again,
+    /// a roundel over each two, the rose in the first, pointed lancets the
+    /// last, no transom (the user's reference of a real Gothic window).
     Lancets,
     /// The rose alone, as large as the face has room for, on glazed ground.
     Rose,
