@@ -1060,21 +1060,35 @@ the colours are your own. How stained glass is laid is in
 | a ring | its one or more rings of pieces, in two colours in turn |
 | a sphere or a dome | the plain geodesic frame and panes, each pane one colour |
 
-The picture is **Floral**, a rose window drawn from the seed, with in a
-tall window the flower at the head over a stem and leaves. Each part is
-drawn in the colour of what it is, its large parts are cut into pieces of about the
-**Piece size**, and lead runs along every edge between two pieces. On a
-box each face has a picture of its own.
+A picture is **Floral**, a rose window laid out as a measured cathedral
+rose (with in a tall window the rose at the head over a stem and
+leaves), or **Grisaille**, white quarries with a scroll of leaves leaded
+over them, a red boss where its stems cross and a coloured fillet round
+it. Its parts are coloured in the **Period**'s shares and cut into pieces
+as real glass is: pieces about the **Piece size**, twice as long as wide,
+lying along the drawing, with lead along every edge between two pieces,
+so that every change of colour is on a lead line. On a box each face has
+a picture of its own.
+
+A rose has more rings and spokes as the window grows: each compartment
+needs 6 microbricks round its inner edge, so a smaller window has its
+spokes halved or two rings joined, and a line under the Rose says what it
+has and from what size across it has them all. A grisaille on a round
+window under about 54 across has no room for its scroll, and the line
+says so.
 
 | Setting | What it does |
 |---|---|
 | **Kind** | **Plain** or **Stained Glass** |
-| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** or **Geometric** (coloured pieces). Shown only on a form with a flat face for a picture. |
+| **Subject** | **Any** (the usual: the rose or coloured pieces, as the seed chooses, where there is room for a picture, and coloured pieces where not; the line under it names the one chosen), **Floral** (a rose window), **Geometric** (coloured pieces) or **Grisaille**. Shown only on a form with a flat face for a picture. |
+| **Rose** | for Floral: which measured rose it is laid out as: **Paris** (rings of 8, 16, 32 and 32 compartments), **Chartres** (12, 12 and 24) or **York** (12 then 24) |
+| **Tracery** | for Floral: **Petal**, each outer compartment ending in a rounded foil with a jewel of glass between two, or **Wheel**, spokes straight to the rim |
+| **Period** | for a rose and random pieces: whose colours, each as much of the glass as on real windows of the time: **Mixed** (the usual, windows of every period, from the Colours count), **13th century** (deep blue and ruby), **14th century** (paler, with yellow), **15th century** (mostly white touched with yellow) or **Grisaille** (nine tenths white) |
 | **Pattern** | under Geometric: **Random** or **Striped** (see below) |
 | **Direction** | for stripes: **Along the curve** or **Across the curve** on a band; **Upright**, **Level** or **Diagonal** on a flat window. A dome's stripes are rings, with no direction. |
 | **Piece size** | about how large each piece of glass is, 4 to 32 microbricks: a box's quarries, a round window's rings and spokes, the pieces a picture's sky and ground are cut into. Along a curve a piece is three times as long. |
 | **Lead width** | how wide the lead round each piece is, 1 to 3 microbricks. A lead of 1 parts every two pieces at any angle. Across a greenhouse's curve it is at least 2, as a bar at an angle is. |
-| **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for coloured pieces, since a picture colours each part by what it is. |
+| **Colours** | how many glasses of the set coloured pieces and stripes are drawn from, 2 to 8; the first four are blue, red, green and gold. Stripes use every one. Shown for stripes, and for random pieces in the Mixed period; a picture and the other periods colour by their shares. |
 | **Border** | how wide a picture's border of pieces is, 0 to 8 microbricks: square with gold corners on a box's face, cut by the angle round a round or arched window. Shown for a picture. |
 | **Seed** and **Another** | which pattern or picture; Another draws the next and moves the colours on to the next set |
 

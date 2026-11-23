@@ -310,6 +310,8 @@ pub(super) fn workspace(state: &State) -> Value {
             // (what a stained form is drawn in: the picture the seed chose for Any, or coloured pieces where it has no face for one)
             "glass_subject_used": brickloft_core::glass::subject_used(spec).and_then(|used| brickloft_core::glass::SUBJECTS.iter().find(|s| s.0 == used)).map(|s| s.1),
             // (and how its coloured pieces are laid out, random or striped: a band's own stripes where Any is asked)
+            // (and a rose's spokes, ring by ring inside out, as built at its size: see `brickloft_core::glass::rose_used`)
+            "glass_rose_spokes": brickloft_core::glass::rose_used(spec).map(|laid| laid.spokes()),
             "glass_pattern_used": (brickloft_core::glass::subject_used(spec) == Some(brickloft_core::glass::Subject::Geometric)).then(|| brickloft_core::glass::pattern_used(spec)).and_then(|used| brickloft_core::glass::PATTERNS.iter().find(|p| p.0 == used)).map(|p| p.1),
             "bricks": built.bricks.len(),
             // (of them, the game's poles, round and octagonal bricks and rounded microbricks: furniture lays them where a part is round)

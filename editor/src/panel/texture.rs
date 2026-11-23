@@ -61,6 +61,8 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
         // (whether the glazed form is a band, a greenhouse or a curved wall, and how its coloured pieces are laid out now)
         let band = brickloft_core::glass::band(&as_built);
         let pattern_used = brickloft_core::glass::pattern_used(&as_built);
+        // (what a picture leaves out at this size, a rose's rings: see `State::detail_note`)
+        let detail_note = state.detail_note();
         let built_as = as_built.form;
         let glass_was = state.spec.glass;
         let s = &mut state.spec;
@@ -216,6 +218,7 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     Subject::Any => "Any (from the seed)",
                     Subject::Floral => "Floral",
                     Subject::Geometric => "Geometric",
+                    Subject::Grisaille => "Grisaille",
                 };
                 helped(ui, G.subject.help, |ui| {
                     ComboBox::from_label(G.subject.label).selected_text(named(glass.subject)).show_ui(ui, |ui| {
@@ -276,14 +279,70 @@ pub(super) fn texture(ui: &mut Ui, state: &mut State, largest: f64) {
                     });
                 }
             }
+            // The rose a Floral picture is laid out as, and how its outer
+            // ring ends (the user, 2026-11-20: "The Rose rebuilt from the
+            // report's measured presets"); under them, what this size leaves
+            // out of it, which is not a fallback (the rose chosen is built as
+            // far as the window has room) and so changes no control.
+            if subject_used == Some(Subject::Floral) {
+                use brickloft_core::glass::{Preset, Tracery, PRESETS};
+                let named = |preset: Preset| match preset {
+                    Preset::Chartres => "Chartres (12, 12, 24)",
+                    Preset::Paris => "Paris (8, 16, 32, 32)",
+                    Preset::York => "York (12, 24)",
+                };
+                helped(ui, G.rose.help, |ui| {
+                    ComboBox::from_label(G.rose.label).selected_text(named(glass.rose)).show_ui(ui, |ui| {
+                        for (preset, _) in PRESETS {
+                            ui.selectable_value(&mut glass.rose, preset, named(preset));
+                        }
+                    })
+                    .response
+                });
+                let named = |tracery: Tracery| if tracery == Tracery::Petal { "Petal" } else { "Wheel" };
+                helped(ui, G.tracery.help, |ui| {
+                    ComboBox::from_label(G.tracery.label).selected_text(named(glass.tracery)).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut glass.tracery, Tracery::Petal, named(Tracery::Petal));
+                        ui.selectable_value(&mut glass.tracery, Tracery::Wheel, named(Tracery::Wheel));
+                    })
+                    .response
+                });
+                if let Some(note) = &detail_note {
+                    note_line(ui, note, G.rose.help);
+                }
+            }
             let picture = subject_used.is_some_and(|used| PICTURES.contains(&used));
+            // Which period's colours: for random pieces and a rose, not for
+            // stripes (which take every colour evenly) or a grisaille (in
+            // grisaille's own).
+            let random = subject_used == Some(Subject::Geometric) && pattern_used == Pattern::Random;
+            if random || subject_used == Some(Subject::Floral) {
+                use brickloft_core::glass::{Period, PERIODS};
+                let named = |period: Period| match period {
+                    Period::Mixed => "Mixed",
+                    Period::Thirteenth => "13th century",
+                    Period::Fourteenth => "14th century",
+                    Period::Fifteenth => "15th century",
+                    Period::Grisaille => "Grisaille",
+                };
+                helped(ui, G.period.help, |ui| {
+                    ComboBox::from_label(G.period.label).selected_text(named(glass.period)).show_ui(ui, |ui| {
+                        for (period, _) in PERIODS {
+                            ui.selectable_value(&mut glass.period, period, named(period));
+                        }
+                    })
+                    .response
+                });
+            }
             if !ball {
                 slider(ui, &mut glass.piece, &G.piece);
                 slider(ui, &mut glass.lead, &G.lead);
             }
-            // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone; the border for a picture alone)
+            // (a picture draws each part in the colour of what it is, so the count is for coloured pieces alone, and for them only where the period is Mixed or they are striped; the border for a picture alone)
             if !picture {
-                slider(ui, &mut glass.colours, &G.colours);
+                if !random || glass.period == brickloft_core::glass::Period::Mixed {
+                    slider(ui, &mut glass.colours, &G.colours);
+                }
             } else {
                 slider(ui, &mut glass.border, &G.border);
             }

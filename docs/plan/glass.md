@@ -695,7 +695,7 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 
 | Setting | Range, start | Why |
 |---|---|---|
-| Subject | Any, Floral, Geometric; Any | the rose the user kept, coloured pieces, and the seed's choice |
+| Subject | Any, Floral, Geometric, Grisaille; Any | the rose the user kept, coloured pieces, grisaille (2026-11-20), and the seed's choice between the first two |
 | Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
 | Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
@@ -703,6 +703,9 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 | Seed, Another | | another pattern or picture, and the next set of colours |
 | Pattern | Random, Striped; Striped on a band, Random elsewhere | under Geometric: the user asked for stripes (2026-11-19: "the 'greenhouse-stained' would look better striped") and to keep random pieces beside them ("It looks good for spheres, particularly") |
 | Direction | Along, Across, Diagonal; Along | which way stripes run: along or across a band's curve, upright, level or diagonal on a flat window. Diagonal is for flat windows alone (the user, 2026-11-19) |
+| Period | Mixed, 13th, 14th, 15th century, Grisaille; Mixed | the measured colour shares of each period (2026-11-20); Mixed is the colouring of before, so saved glass is built as it was |
+| Rose | Paris, Chartres, York; Paris | the measured roses of the research; Paris has the most rings |
+| Tracery | Petal, Wheel; Petal | the report's two endings of a rose's outer ring |
 
 The panel shows each only where it changes something: no Subject on a
 form with no flat face, Colours for coloured pieces and Border for a
@@ -710,7 +713,8 @@ picture. Stained glass hides the plain kind's pane and bar sliders but on
 a dome. The settings are saved after the floor on the glass line (`glass
 = width,height,post,rail,corners,frame,floor,kind,subject,piece,lead,colours,border,seed`),
 so a save made before them opens as plain glass; save version 3 is
-unreleased, so the version stays 3.
+unreleased, so the version stays 3. Period, Rose and Tracery follow the
+Direction at the end of the line.
 
 ### Colours
 
@@ -771,6 +775,48 @@ pinned size); nothing else of plain glass changed.
 | `neighbouring_stripes_are_never_one_colour` | a striped round window, upright, level or diagonal, that does not use every colour of the set |
 | `a_stained_domes_panes_are_each_one_colour` | a stained dome in fewer than four colours, or given a picture |
 | `no_two_pieces_meet_without_lead` (stained) | two pieces side by side without lead at any lead width, for every subject; more lead at a width of 1 than the heaviest church window measured, 41% |
+
+### The redesign from the research (2026-11-20, step 1)
+
+The user approved a redesign after the written research
+(brickloft-notes/windows-research/report.md), in four steps; this is the
+first. Its code is `core/src/glass/{cut,palette,rose,grisaille}.rs`, and
+algorithm.md 7.14, The pictures, explains the method.
+
+- **The real-glass cut.** A picture's parts are cut into pieces as a
+  glazier cuts them (report 5.1): points about 6 apart across the drawing
+  and 12 along it at a Piece size of 8, each cell to its part's nearest
+  point by that stretched distance, slivers joined to the piece beside
+  them, lead of 1 between every two pieces, and so every change of colour
+  on a lead line. Coloured pieces (Geometric) keep their quarries,
+  rings and stripes.
+- **Period palettes.** Each colour family's share of the glass, averaged
+  over the report's measured windows of each period: 13th century (four
+  windows), 14th (two, the nearest the report has: a gap of its, no
+  window of 14th-century glass alone), 15th (York's two; Sainte-Chapelle
+  left out as the report's outlier), grisaille (0.92 white and yellow, the
+  report's "yellow" being aged white, split 0.80 to 0.12). Mixed, the
+  start, is the colouring of before.
+- **The rose rebuilt** from the measured presets, at most 2 pi r / 6
+  spokes a ring, halving or joining rings below that, Petal or Wheel; more
+  detail as the window grows, and a note (`detail_held_because`) below a
+  preset's full size: Paris from radius 64, Chartres 60, York 88.
+- **Grisaille**: white lozenge quarries, a mirrored pair of stems with
+  leaves and bosses, a coloured fillet. Its quarries are 1.5 times the
+  Piece size, not the report's 6 to 8 cells: at a lead of 1 cell those
+  are a quarter to a third lead, against the report's own dark share of
+  0.15, and the dark share was kept.
+
+Tests: `glass::tests_stained` (lead at every change of colour, pieces'
+sizes and length, the periods' shares on a rose and on grisaille, each
+preset's spokes and the cap, detail rising with size, no two bricks in a
+cell, mirror and turn symmetry, and the stained glass of before pinned
+brick for brick), `glass::rose::tests` and `glass::palette::tests`.
+
+Steps 2 to 4 (not built): see brickloft-notes/stained65/handoff.md. The
+user (2026-11-22): there will be no separate cathedral window form; the
+lancets, tracery windows and figures of step 3 are window types under the
+Stained Glass settings of a filled Arch.
 
 ### The Tiffany lamp
 

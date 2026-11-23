@@ -79,6 +79,8 @@ use crate::sdf::{Fill, Region, Stroke};
 use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
+pub use palette::{Period, PERIODS};
+pub use rose::{Preset, Tracery, PRESETS, TRACERIES};
 pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 mod settings;
@@ -182,6 +184,12 @@ impl Glass {
     /// least, or a stained form's least piece, which is smaller.
     fn least(&self) -> i32 {
         if self.stained() { stained::LEAST_PIECE } else { LEAST_PANE }
+    }
+
+    /// The colour of a random coloured piece whose place is `key`, in the
+    /// glass's period (see [`palette::piece_colour`]).
+    pub fn piece_colour(&self, key: u64) -> u8 {
+        palette::piece_colour(self.period, self.seed, key, self.colours)
     }
 }
 
@@ -411,10 +419,13 @@ fn lay(spec: &Spec, solid: &Solid, threads: Threads) -> Option<Laid> {
 
 /// What a stained form's flat face is drawn as: a picture (which of them)
 /// or coloured pieces; `None` for plain glass. Chosen from the form alone,
-/// by [`subject_for`], so that the panel's [`settle`] and the build agree.
-fn face(spec: &Spec, solid: &Solid) -> Option<Subject> {
+/// by [`subject_for`], so that the panel's [`settle`] and the build agree;
+/// with how many microbricks across the face is (0 where it has no flat
+/// face), which a rose's rings are chosen by.
+fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
     let glass = spec.glass.filter(Glass::stained)?;
-    Some(subject_for(glass, across(spec, Some(solid))))
+    let across = across(spec, Some(solid));
+    Some((subject_for(glass, across), across.unwrap_or(0)))
 }
 
 /// The subject a stained form is drawn in, from what is asked and how many
@@ -526,6 +537,57 @@ pub fn stained_start(spec: &Spec, glass: Glass) -> Glass {
 pub fn subject_used(spec: &Spec) -> Option<Subject> {
     let glass = spec.glass.filter(|g| g.stained() && glazed(spec))?.clamped();
     Some(subject_for(glass, across(spec, None)))
+}
+
+/// The outline a glazed form's picture is drawn on, for its rose.
+fn outline_of(spec: &Spec) -> stained::Outline {
+    match spec.form {
+        Form::Circle => stained::Outline::Round,
+        Form::Arch(_) => stained::Outline::Arched,
+        Form::Cube => stained::Outline::Square,
+        _ => stained::Outline::Free,
+    }
+}
+
+/// The rose a Floral stained form is built with, at its size: its layout
+/// (see [`rose::layout`]); `None` where no rose is drawn. On a box, the
+/// largest face's.
+pub fn rose_used(spec: &Spec) -> Option<rose::Layout> {
+    let glass = spec.glass?.clamped();
+    let size = across(spec, None)?;
+    (subject_used(spec)? == Subject::Floral).then(|| rose::layout(glass.rose, stained::rose_reach(outline_of(spec), size, glass.lead, glass.border)))
+}
+
+/// What a stained form's picture leaves out at its size, and from what
+/// size it has it all; `None` where it is drawn whole. A rose has fewer
+/// rings and spokes than its preset on a smaller window (see [`rose`]), and
+/// a grisaille no scroll of foliage on a small round window (see
+/// [`grisaille`]): not a fallback, since what was chosen is built as far as
+/// the window has room, but said all the same, as the user asked of
+/// "simpler layouts" below the smallest sizes (2026-11-20).
+pub fn detail_note(spec: &Spec) -> Option<String> {
+    let glass = spec.glass?.clamped();
+    let size = across(spec, None)?;
+    let outline = outline_of(spec);
+    let face = if spec.form == Form::Cube { "its largest face is" } else { "the window is" };
+    if subject_used(spec)? == Subject::Grisaille {
+        if grisaille::has_scroll(outline, size, glass.lead, glass.piece) {
+            return None;
+        }
+        let from = (size..size + 4000).find(|&s| grisaille::has_scroll(outline, s, glass.lead, glass.piece))?;
+        return Some(format!("The grisaille has no room for its scroll of foliage here, only its quarries, its boss and its fillet: {face} {size} microbricks across. It has its scroll from {from} across."));
+    }
+    let laid = rose_used(spec)?;
+    let full = rose::full_from(glass.rose);
+    let measured = rose::spokes_of(glass.rose);
+    if laid.spokes() == measured {
+        return None;
+    }
+    let name = PRESETS.iter().find(|p| p.0 == glass.rose).map_or("", |p| p.1);
+    let name = name[..1].to_uppercase() + &name[1..];
+    let list = |v: &[u32]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let whole = (size..size + 4000).find(|&s| stained::rose_reach(outline, s, glass.lead, glass.border) >= full as f64).unwrap_or(size);
+    Some(format!("The {name} rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(measured), rose::LEAST_ARC))
 }
 
 /// Set a glazed form's glass to what will be built, where it cannot be
@@ -1026,7 +1088,7 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
             let height = pane.iter().map(|i| (i / (n[0] * n[1])) as f64 + 0.5).sum::<f64>() / pane.len() as f64;
             stained::stripe_colour(glass.seed, (height / pitch).floor() as i64, glass.colours)
         } else {
-            stained::piece_colour(glass.seed, start as u64, glass.colours)
+            glass.piece_colour(start as u64)
         };
         for i in pane {
             laid.part[i] = colour;
@@ -1034,8 +1096,14 @@ fn colour_panes(laid: &mut Laid, glass: Glass, striped: bool) {
     }
 }
 
+pub mod cut;
+pub mod grisaille;
+pub mod palette;
+pub mod rose;
 pub mod stained;
 mod tiling;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_stained;

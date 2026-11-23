@@ -754,7 +754,7 @@ is the space between two rails.
 | `frame` | `blocks` if not given: `blocks`, the form's own microbricks, each cell whole frame or whole glass (a sphere is cubes alone, and an arch's curved faces and a circle's outline keep ramps and wedges), or `poles`, poles on grids at the bars' angles, designed and not yet built: set to `blocks`, and `glass_set_because` says why. |
 | `floor` | 1 or 0 (0 if not given): read for a glass box only: 1 makes its bottom face solid frame, to stand on; 0 glazes all six faces. |
 | `kind` | `plain` if not given: `plain`, all of the above, or `stained`: pieces of many colours with lead round each piece, in the same frame and outline as plain glass, cell for cell. |
-| `subject` | `any` if not given: `any`, the rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `floral`, a rose window (in a tall window the flower at the head over its stem and leaves); or `geometric`, coloured pieces laid out as `pattern` says. |
+| `subject` | `any` if not given: `any`, the rose or coloured pieces as the seed chooses where there is room for a picture and coloured pieces where not; `floral`, a rose window laid out as `rose` (in a tall window the rose at the head over a stem and leaves); `geometric`, coloured pieces laid out as `pattern` says; or `grisaille`, white lozenge quarries with a mirrored scroll of stems and leaves leaded over them, bosses where the stems cross and a coloured fillet. |
 | `piece` | 4 to 32 (8 if not given): about how large a piece of stained glass is, in microbricks. |
 | `lead` | 1 to 3 (1 if not given): how wide the lead is (across a greenhouse's curve at least 2). |
 | `colours` | 2 to 8 (6 if not given): how many of the stained colours coloured pieces are drawn from (a picture colours its parts by what they are). |
@@ -762,6 +762,9 @@ is the space between two rails.
 | `seed` | 1 if not given: which pattern or picture. |
 | `pattern` | `random` if not given: `random`, each piece its own colour, or `striped`, stripes a `piece` wide with lead between, their colours in an order drawn from the seed that uses every colour and never puts one colour on two stripes side by side (on a sphere or a dome its panes in rings by height); where `subject` is `any`, a greenhouse or a spline's band is striped and every other form random, and the workspace tells the pattern drawn as `glass_pattern_used`. |
 | `direction` | `along` if not given: which way stripes run: `along` or `across` a band's curve, or on a flat window `along` upright, `across` level or `diagonal` at 45 degrees (its slant from the seed); a band asked for `diagonal` is striped `along`, and `glass_set_because` says why. |
+| `period` | `mixed` if not given: `mixed` (as before the periods, from `colours`), `thirteenth`, `fourteenth`, `fifteenth` or `grisaille`: which period's colour shares random pieces and a picture are drawn in, measured on real windows (the 13th century over half blue and red, the 15th over half white and yellow, grisaille nine tenths white); stripes ignore it, and a `grisaille` subject is always in grisaille's. |
+| `rose` | `paris` if not given: which measured rose a `floral` picture is laid out as: `paris` (rings at 0.12, 0.25, 0.5 and 0.83 of the radius with 8, 16, 32 and 32 spokes), `chartres` (0.2, 0.55, 0.9 with 12, 12, 24) or `york` (0.13, 0.53 with 12, 24); each ring keeps at most 2 pi times its inner radius over 6 spokes, halving them or joining a ring to the next where it has no room, so a larger window has more, and `glass_rose_spokes` and `detail_held_because` tell what was built. |
+| `tracery` | `petal` if not given: `petal`, the rose's outer compartments each ending in a foil with a jewel between two, or `wheel`, spokes straight to the rim. |
 <!-- end of rows -->
 
 A value left out is as its row says, so a line that stops at the floor
@@ -779,7 +782,15 @@ colour (there the first five values still lay the frame, and `piece`,
 `lead` and `border` are not read). A picture asked for where none can be
 drawn is set to `geometric`, and the workspace says what was built and
 why as `glass_set_because`; it tells the subject drawn as
-`glass_subject_used`. A band (a greenhouse, a curved wall) made stained
+`glass_subject_used`. A `floral` rose is laid out as its `rose` preset,
+with as many rings and spokes as the window has room for (each
+compartment 6 round its inner edge): the workspace tells each ring's
+spokes as built, inside out, as `glass_rose_spokes`, and where that is
+fewer than the preset's, `detail_held_because` says so and from what
+size across it has them all (a `grisaille` on a small round window, that
+it has no room for its scroll). A picture's parts are coloured in the
+`period`'s measured shares and cut into pieces as real glass is, about
+`piece` across and twice that along the drawing, lead between every two. A band (a greenhouse, a curved wall) made stained
 with no `subject` given starts `geometric`, `striped` and `along`, as the
 panel starts one. Stained glass comes in its own colours, the lead
 then eight glasses (a blue, a red, a green, a gold, a pale glass, a
