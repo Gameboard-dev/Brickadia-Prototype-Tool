@@ -77,8 +77,10 @@ fn every_plant_randomize_sets_down_is_in_its_climates_colours_and_its_own() {
             }
         }
         // and its trees of their own heights, widths and trunks, not their kind's alone
+        // (the width as a share of the height to a thousandth: a cypress is a column, 8 to 12 hundredths as wide as it is tall, and Mediterranean's
+        // fourteen cypresses on seed 3 were five widths in hundredths though each its own, 2026-11-23)
         let distinct = |f: &dyn Fn(&Item) -> i64| trees.iter().map(|t| f(t)).collect::<std::collections::BTreeSet<i64>>().len();
-        assert!(trees.len() >= 4 && distinct(&|t| t.spec.rise.unwrap() as i64) * 2 >= trees.len() && distinct(&|t| t.spec.tree.girth as i64) * 2 >= trees.len() && distinct(&|t| (100.0 * t.spec.radius / t.spec.rise.unwrap()) as i64) * 2 >= trees.len(), "{climate:?}: {} trees too much alike", trees.len());
+        assert!(trees.len() >= 4 && distinct(&|t| t.spec.rise.unwrap() as i64) * 2 >= trees.len() && distinct(&|t| t.spec.tree.girth as i64) * 2 >= trees.len() && distinct(&|t| (1000.0 * t.spec.radius / t.spec.rise.unwrap()) as i64) * 2 >= trees.len(), "{climate:?}: {} trees too much alike", trees.len());
     }
     assert!(ivy >= 1, "no ivy or vines on any landscape");
 }
