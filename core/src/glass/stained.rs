@@ -53,7 +53,9 @@ pub enum Kind {
 /// The save words of the kinds of glass.
 pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "stained")];
 
-/// What a stained face shows.
+/// What a stained face shows. The subjects are of two families (see
+/// [`Family`]): the abstract, drawn by rule, and the pictorial, pictures
+/// of things (the user, 2026-11-23: "two families, clearly distinct").
 ///
 /// A Figure and a Landscape were drawn as well, and taken out at the user's
 /// request (2026-11-19): the figure was "too simple and doesn't look right
@@ -62,17 +64,22 @@ pub const KINDS: [(Kind, &str); 2] = [(Kind::Plain, "plain"), (Kind::Stained, "s
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
     /// Chosen by the seed among those the face can show (see
-    /// `glass::subject_for`): the rose or coloured pieces on a face with
-    /// room for a picture, and pieces anywhere else. No fallback is said
-    /// for it, since nothing in particular was asked for, and the panel
-    /// names the one chosen.
+    /// `glass::subject_for`): the cathedral rose or coloured pieces on a
+    /// face with room for a picture, and pieces anywhere else. No fallback
+    /// is said for it, since nothing in particular was asked for, and the
+    /// panel names the one chosen.
     Any,
+    /// A great rose window's tracery (see [`super::cathedral`]): a central
+    /// medallion, radiating lights, a ring of foiled openings round the
+    /// rim and the circle bounding them, every ring from one spoke count.
+    Cathedral,
     /// Coloured pieces in a pattern of lead: rings and spokes in a round
     /// window, square quarries on a box, long pieces along a curve.
     Geometric,
-    /// A rose window (see [`super::rose`]): rings of compartments about a
-    /// centre roundel, laid out as a measured rose; in a tall window the
-    /// rose at the head and a stem and leaves below.
+    /// Pictorial: a rose window of compartments about a centre roundel
+    /// (see [`super::rose`]), in a tall window at the head over a stem and
+    /// leaves. Kept until generated pictures replace it (the user,
+    /// 2026-11-23).
     Floral,
     /// Grisaille (see [`super::grisaille`]): white quarries with a scroll of
     /// foliage leaded over them and a little colour.
@@ -86,12 +93,47 @@ pub enum Subject {
     Rose,
 }
 
-/// The save words of the subjects, in the panel's order: Any first, the
-/// rest alphabetical.
-pub const SUBJECTS: [(Subject, &str); 5] = [(Subject::Any, "any"), (Subject::Floral, "floral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose")];
+/// The save words of the subjects, in the panel's order: Any first, then
+/// each family's alphabetical, the abstract before the pictorial.
+pub const SUBJECTS: [(Subject, &str); 6] = [(Subject::Any, "any"), (Subject::Cathedral, "cathedral"), (Subject::Geometric, "geometric"), (Subject::Grisaille, "grisaille"), (Subject::Rose, "rose"), (Subject::Floral, "floral")];
 
 /// The subjects that are pictures, drawn on a face large enough for one.
-pub const PICTURES: [Subject; 3] = [Subject::Floral, Subject::Grisaille, Subject::Rose];
+pub const PICTURES: [Subject; 4] = [Subject::Cathedral, Subject::Floral, Subject::Grisaille, Subject::Rose];
+
+/// The two families of subjects. Abstract: drawn by rule from the seed,
+/// tracery, ornament and pieces (Cathedral, Grisaille, Geometric, Rose).
+/// Pictorial: pictures of things, to come from an image (Floral until
+/// generated pictures replace it). Not a setting of its own: a subject
+/// is of one family, so the family is read from it and cannot disagree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Abstract,
+    Pictorial,
+}
+
+/// The families in the panel's order, with their names.
+pub const FAMILIES: [(Family, &str); 2] = [(Family::Abstract, "Abstract"), (Family::Pictorial, "Pictorial")];
+
+impl Subject {
+    /// Which family the subject is of (Any is abstract: it chooses among
+    /// the abstract subjects).
+    pub fn family(self) -> Family {
+        match self {
+            Subject::Floral => Family::Pictorial,
+            Subject::Any | Subject::Cathedral | Subject::Geometric | Subject::Grisaille | Subject::Rose => Family::Abstract,
+        }
+    }
+}
+
+impl Family {
+    /// The subject a family starts at when it is chosen in the panel.
+    pub fn first(self) -> Subject {
+        match self {
+            Family::Abstract => Subject::Any,
+            Family::Pictorial => Subject::Floral,
+        }
+    }
+}
 
 /// How coloured pieces ([`Subject::Geometric`]) are laid out. The user
 /// asked for stripes beside the random pieces, as a choice under Geometric
@@ -561,7 +603,7 @@ fn floral(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Drawn {
     let nominal = rose_reach(outline, canvas.size, glass.lead, glass.border);
     let room = r * place.half - glass.border as f64;
     let reach = nominal.min(room).max(2.0);
-    let rose = Rose::new(glass.rose, glass.tracery, nominal, reach, stone(glass.lead));
+    let rose = Rose::new(nominal, reach, stone(glass.lead));
     let parts = rose.parts();
     // the rose's parts, then the ground, the stem, the leaves and the corner flowers
     let (ground, stem, leaf, corner) = (parts.len() as u32, parts.len() as u32 + 1, parts.len() as u32 + 2, parts.len() as u32 + 3);

@@ -695,7 +695,7 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 
 | Setting | Range, start | Why |
 |---|---|---|
-| Subject | Any, Floral, Geometric, Grisaille, Rose; Any | the measured rose, coloured pieces, grisaille (2026-11-20), the original rose flower (2026-11-23), and the seed's choice between the first two |
+| Subject | Abstract: Any, Cathedral, Geometric, Grisaille, Rose; Pictorial: Floral; Any | two families, clearly apart (the user, 2026-11-23): abstract subjects drawn by rule, pictorial ones pictures of things. The family is read from the subject, not saved. Any is the seed's choice between Cathedral and coloured pieces |
 | Piece size | 4 to 32, 8 | one size for what the eye sees as one thing, a piece of glass: quarries, a round window's rings and spokes, a picture's cut sky. 8 gives a round window of radius 12 three rings of pieces |
 | Lead width | 1 to 3, 1 | lead runs every way round a piece, so it is one width and not posts and rails; thin beside its glass, as real lead is |
 | Colours | 2 to 8, 6 | how many of the set coloured pieces are drawn from; 4 is the jewel set (blue, red, green, gold). A picture colours its parts by what they are |
@@ -704,8 +704,6 @@ Chosen to be few, each with a reason in the code (`glass::Glass`):
 | Pattern | Random, Striped; Striped on a band, Random elsewhere | under Geometric: the user asked for stripes (2026-11-19: "the 'greenhouse-stained' would look better striped") and to keep random pieces beside them ("It looks good for spheres, particularly") |
 | Direction | Along, Across, Diagonal; Along | which way stripes run: along or across a band's curve, upright, level or diagonal on a flat window. Diagonal is for flat windows alone (the user, 2026-11-19) |
 | Period | Mixed, 13th, 14th, 15th century, Grisaille; Mixed | the measured colour shares of each period (2026-11-20); Mixed is the colouring of before, so saved glass is built as it was |
-| Rose | Paris, Chartres, York; Paris | the measured roses of the research; Paris has the most rings |
-| Tracery | Petal, Wheel; Petal | the report's two endings of a rose's outer ring |
 
 The panel shows each only where it changes something: no Subject on a
 form with no flat face, Colours for coloured pieces and Border for a
@@ -713,8 +711,9 @@ picture. Stained glass hides the plain kind's pane and bar sliders but on
 a dome. The settings are saved after the floor on the glass line (`glass
 = width,height,post,rail,corners,frame,floor,kind,subject,piece,lead,colours,border,seed`),
 so a save made before them opens as plain glass; save version 3 is
-unreleased, so the version stays 3. Period, Rose and Tracery follow the
-Direction at the end of the line.
+unreleased, so the version stays 3. Period follows the Direction at the
+end of the line; the Rose and Tracery that followed it went with the
+measured presets (2026-11-23).
 
 ### Colours
 

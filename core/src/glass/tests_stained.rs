@@ -22,24 +22,21 @@ fn lancet(w: usize, h: usize) -> Canvas {
     Canvas { w, h, inside, outline: Outline::Arched, size: w as i32 + 4 }
 }
 
-fn stained_glass(period: Period, rose: Preset, tracery: Tracery) -> Glass {
-    Glass { kind: Kind::Stained, piece: 8, lead: 1, border: 2, period, rose, tracery, ..Glass::DEFAULT }
+fn stained_glass(period: Period) -> Glass {
+    Glass { kind: Kind::Stained, piece: 8, lead: 1, border: 2, period, ..Glass::DEFAULT }
 }
 
 /// Every picture of the redesign on a small and a large round window and a
-/// lancet: each preset with each tracery, each period, and grisaille.
+/// lancet: the Floral rose in each period, the cathedral rose, and grisaille.
 fn pictures() -> Vec<(String, Picture)> {
     let mut all = Vec::new();
     for (canvas_name, canvas) in [("disc 14", disc(14)), ("disc 70", disc(70)), ("lancet", lancet(40, 110))] {
-        for (preset, preset_name) in PRESETS {
-            for (tracery, tracery_name) in TRACERIES {
-                for (period, period_name) in PERIODS {
-                    let glass = stained_glass(period, preset, tracery);
-                    all.push((format!("{canvas_name} {preset_name} {tracery_name} {period_name}"), paint(Subject::Floral, &canvas, &glass, 3)));
-                }
-            }
+        for (period, period_name) in PERIODS {
+            let glass = stained_glass(period);
+            all.push((format!("{canvas_name} floral {period_name}"), paint(Subject::Floral, &canvas, &glass, 3)));
+            all.push((format!("{canvas_name} cathedral {period_name}"), paint(Subject::Cathedral, &canvas, &glass, 3)));
         }
-        all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3)));
+        all.push((format!("{canvas_name} subject grisaille"), paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed), 3)));
     }
     all
 }
@@ -142,31 +139,37 @@ fn a_pictures_colours_come_in_its_periods_shares() {
     }
 }
 
-/// A round window of radius `radius` glazed in a Floral rose of `preset`.
-fn rose_window(radius: f64, preset: Preset) -> Spec {
-    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, radius + 0.5)], radius, depth: 3, fill: true, plane: 1, glass: Some(Glass { kind: Kind::Stained, subject: Subject::Floral, rose: preset, ..Glass::DEFAULT }), ..Spec::default() }
+/// A round window of radius `radius` glazed in `subject`.
+fn round_window(radius: f64, subject: Subject) -> Spec {
+    Spec { form: Form::Circle, points: vec![DVec3::new(0.5, 0.5, radius + 0.5)], radius, depth: 3, fill: true, plane: 1, glass: Some(Glass { kind: Kind::Stained, subject, ..Glass::DEFAULT }), ..Spec::default() }
 }
 
-/// A rose window of each preset has the spokes it was measured with once it
-/// is large enough, and fewer on a smaller window, which a note says, with
-/// the size it has them all from; a larger window never has fewer.
+/// A round window of radius `radius` glazed in the Floral rose.
+fn rose_window(radius: f64) -> Spec {
+    round_window(radius, Subject::Floral)
+}
+
+/// The Floral rose has the spokes it was measured with once it is large
+/// enough, and fewer on a smaller window, which a note says, with the size
+/// it has them all from; a larger window never has fewer.
 #[test]
 fn a_rose_window_has_its_presets_spokes_as_its_size_allows() {
-    for (preset, _) in PRESETS {
-        let measured = rose::spokes_of(preset).to_vec();
-        let full = rose::full_from(preset) as f64;
+    {
+        let preset = "paris";
+        let measured = rose::SPOKES.to_vec();
+        let full = rose::full_from() as f64;
         // (the rim and the border in, and a little over)
-        let large = rose_window(full + 8.0, preset);
+        let large = rose_window(full + 8.0);
         assert_eq!(rose_used(&large).map(|laid| laid.spokes()), Some(measured.clone()), "{preset:?}");
         assert_eq!(detail_note(&large), None, "{preset:?}");
-        let small = rose_window(20.0, preset);
+        let small = rose_window(20.0);
         let laid = rose_used(&small).unwrap();
         assert!(laid.compartments() < measured.iter().sum::<u32>(), "{preset:?}: {laid:?}");
         let note = detail_note(&small).unwrap_or_else(|| panic!("{preset:?}: nothing said"));
         assert!(note.contains("has them all from"), "{preset:?}: {note}");
         let mut was = 0;
         for radius in (14..90).step_by(4) {
-            let now = rose_used(&rose_window(radius as f64, preset)).unwrap().compartments();
+            let now = rose_used(&rose_window(radius as f64)).unwrap().compartments();
             assert!(now >= was, "{preset:?}: {was} compartments, then {now} at radius {radius}");
             was = now;
         }
@@ -178,12 +181,12 @@ fn a_rose_window_has_its_presets_spokes_as_its_size_allows() {
 /// more detailed as the window absolute size becomes larger").
 #[test]
 fn a_larger_window_is_drawn_in_more_detail() {
-    for (preset, _) in PRESETS {
-        let glass = stained_glass(Period::Thirteenth, preset, Tracery::Petal);
-        let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(Subject::Floral, &disc(r), &glass, 3).colour.len()).collect();
-        assert!(counts.windows(2).all(|w| w[1] > w[0]), "{preset:?}: {counts:?} pieces");
+    for subject in [Subject::Floral, Subject::Cathedral] {
+        let glass = stained_glass(Period::Thirteenth);
+        let counts: Vec<usize> = [14, 30, 50, 80].into_iter().map(|r| paint(subject, &disc(r), &glass, 3).colour.len()).collect();
+        assert!(counts.windows(2).all(|w| w[1] > w[0]), "{subject:?}: {counts:?} pieces");
     }
-    let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3).colour.len()).collect();
+    let counts: Vec<usize> = [(24, 60), (40, 110), (60, 160)].into_iter().map(|(w, h)| paint(Subject::Grisaille, &lancet(w, h), &stained_glass(Period::Mixed), 3).colour.len()).collect();
     assert!(counts.windows(2).all(|w| w[1] > w[0]), "grisaille: {counts:?} pieces");
 }
 
@@ -204,8 +207,8 @@ fn cells(built: &Built) -> HashSet<[i32; 3]> {
 fn no_two_bricks_of_a_stained_picture_share_a_cell() {
     let arched = Spec { form: Form::Arch(crate::curves::ArchType::Round), points: vec![DVec3::new(-19.5, 0.5, 30.5), DVec3::new(20.5, 0.5, 30.5)], rise: Some(20.0), thick: 4.0, depth: 3, fill: true, legs: Some(crate::spec::Legs { ground: 0.0, ..crate::spec::Legs::default() }), glass: Some(Glass::DEFAULT), ..Spec::default() };
     let window = Spec { form: Form::Cube, points: vec![DVec3::new(0.5, 0.5, 20.5)], radius: 30.5, stretch: DVec3::new(1.0, 3.0 / 61.0, 41.0 / 61.0), fill: true, glass: Some(Glass::DEFAULT), ..Spec::default() };
-    for subject in [Subject::Floral, Subject::Grisaille] {
-        for (name, spec) in [("round window", rose_window(20.0, Preset::Paris)), ("large round window", rose_window(45.0, Preset::Chartres)), ("arched window", arched.clone()), ("window", window.clone())] {
+    for subject in [Subject::Floral, Subject::Grisaille, Subject::Cathedral] {
+        for (name, spec) in [("round window", rose_window(20.0)), ("large round window", rose_window(45.0)), ("arched window", arched.clone()), ("window", window.clone())] {
             let glass = Glass { kind: Kind::Stained, subject, period: Period::Fourteenth, ..spec.glass.unwrap() };
             let built = build_with(&Spec { glass: Some(glass), ..spec }, true, crate::par::Threads::ONE).unwrap();
             assert!(!cells(&built).is_empty(), "{subject:?} {name}");
@@ -222,9 +225,10 @@ fn no_two_bricks_of_a_stained_picture_share_a_cell() {
 fn a_symmetric_picture_is_drawn_symmetrically() {
     let canvas = disc(60);
     let r = 60.0;
-    for (preset, _) in PRESETS {
-        for (tracery, _) in TRACERIES {
-            let glass = stained_glass(Period::Thirteenth, preset, tracery);
+    {
+        {
+            let (preset, tracery) = ("paris", "petal");
+            let glass = stained_glass(Period::Thirteenth);
             let picture = paint(Subject::Floral, &canvas, &glass, 3);
             let lead = picture.lead(1);
             let (w, h) = (picture.w, picture.h);
@@ -240,7 +244,7 @@ fn a_symmetric_picture_is_drawn_symmetrically() {
             }
             assert!(same * 1000 >= all * 995, "{preset:?} {tracery:?}: stone mirrored at {same} of {all}");
             // turned about the middle by two compartments of the first ring
-            let first = rose::layout(preset, stained::rose_reach(Outline::Round, canvas.size, 1, 2)).rings[0].spokes;
+            let first = rose::layout(stained::rose_reach(Outline::Round, canvas.size, 1, 2)).rings[0].spokes;
             let turn = 2.0 * std::f64::consts::TAU / first as f64;
             let (mut same, mut all) = (0, 0);
             for y in 0..h {
@@ -263,7 +267,7 @@ fn a_symmetric_picture_is_drawn_symmetrically() {
         }
     }
     let canvas = lancet(40, 110);
-    let picture = paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed, Preset::Paris, Tracery::Petal), 3);
+    let picture = paint(Subject::Grisaille, &canvas, &stained_glass(Period::Mixed), 3);
     // (colour by colour, its lead aside: a lead of one cell lies on the low side of each edge, so a mirrored edge has its lead a cell over)
     let look = |i: usize| (picture.piece[i] != OUTSIDE).then(|| picture.colour[picture.piece[i] as usize]);
     let (w, h) = (picture.w, picture.h);
@@ -304,6 +308,26 @@ fn stained_glass_of_before_is_unchanged() {
     }
 }
 
+/// A pinned build: its name, how many bricks, the digest of its bricks
+/// ([`bricks_digest`]) and of its cells and colours
+/// (`occupied::digest`).
+pub(super) type Pin = (&'static str, usize, u64, (usize, u64));
+
+/// The pin of `built` under `name`.
+pub(super) fn pin_of(name: &'static str, built: &Built) -> Pin {
+    (name, built.bricks.len(), bricks_digest(built), crate::occupied::digest(&built.bricks, &built.shades))
+}
+
+/// Every build against its pin, all at once: where one differs, every
+/// build's pin is printed as a line to paste, so that a change made on
+/// purpose is pinned again in one run and its reason written beside it.
+pub(super) fn check_pins(got: &[Pin], pins: &[Pin]) {
+    if got != pins {
+        let lines: Vec<String> = got.iter().map(|(n, c, d, s)| format!("        (\"{n}\", {c}, {d:#x}, ({}, {})),", s.0, s.1)).collect();
+        panic!("built otherwise than pinned; as built now:\n{}", lines.join("\n"));
+    }
+}
+
 /// The digest of a build's bricks, each brick's mask, corner and extent.
 fn bricks_digest(built: &Built) -> u64 {
     built.bricks.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| [b.mask as i32].iter().chain(&b.min).chain(&b.ext).fold(h, |h, v| (h ^ *v as u32 as u64).wrapping_mul(0x0100_0000_01b3)))
@@ -327,67 +351,61 @@ fn picture_windows(subject: Subject, glass: Glass) -> [(&'static str, Spec); 4] 
 /// stem and leaves, and a box window with its corner flowers, at the start
 /// and at another piece, lead, border and seed (the user, 2026-11-23: "I
 /// liked the original stained glass design with the rose flower. Can we
-/// keep it in addition to the new one?"). Period, Rose and Tracery
-/// change nothing of it.
+/// keep it in addition to the new one?"). Period changes nothing of it.
+///
+/// Pinned again (2026-11-23) when its ground was cut in scattered pieces
+/// in place of squares, at the user's asking ("They should be voronoi
+/// segments. The symmetrical squares make it look cheap"): the pin was
+/// to 43a60bb only so that the rose could be restored as it was.
 #[test]
 fn the_rose_is_built_as_before() {
     let other = Glass { piece: 12, lead: 2, border: 0, seed: 7, ..Glass::DEFAULT };
-    let pins = [
+    let pins: [Pin; 7] = [
         ("round window", 388, 0x65a3ae5a45911e43, (2839, 2199738281115830702)),
-        ("large round window", 1700, 0x7375f2fab77e4d03, (12639, 11507806947628883538)),
-        ("tall arched window", 429, 0x247b8550d8408e7f, (4590, 5977907945102671805)),
-        ("box window", 480, 0xef9fc9856a106c25, (4773, 15185492171625254419)),
-        ("large round window, piece 12, lead 2, no border, seed 7", 1258, 0x1486b3ad04a4640e, (13551, 1617145247287734868)),
-        ("tall arched window, piece 12, lead 2, no border, seed 7", 328, 0x49c78cf693c9968e, (4906, 9211777912721871455)),
-        ("box window, piece 12, lead 2, no border, seed 7", 353, 0x517db6c84c4f3393, (5391, 3306278450730865732)),
+        ("large round window", 1774, 0x76c0776da5aa8026, (12605, 7994241604541485058)),
+        ("tall arched window", 436, 0x309480690b6a6fd4, (4588, 12947313716086391661)),
+        ("box window", 551, 0xde8cfffe85a96927, (4749, 16470306012905162739)),
+        ("large round window, piece 12, lead 2, no border, seed 7", 1220, 0x92b1174595947ca8, (13463, 18191381030499973684)),
+        ("tall arched window, piece 12, lead 2, no border, seed 7", 338, 0xc4717647f7617c2e, (4906, 4881238414341512383)),
+        ("box window, piece 12, lead 2, no border, seed 7", 418, 0x2d6d300aa0463028, (5523, 4239989109121951748)),
     ];
     let forms = picture_windows(Subject::Rose, Glass::DEFAULT).into_iter().chain(picture_windows(Subject::Rose, other).into_iter().skip(1));
-    let mut checked = 0;
-    for ((name, spec), (pinned_name, count, pinned, shape)) in forms.zip(pins) {
+    let mut got = Vec::new();
+    for ((name, spec), (pinned_name, ..)) in forms.zip(pins) {
         assert!(pinned_name.starts_with(name), "{name} against {pinned_name}");
-        for (period, rose, tracery) in [(Period::Mixed, Preset::Paris, Tracery::Petal), (Period::Fifteenth, Preset::York, Tracery::Wheel)] {
-            let spec = Spec { glass: spec.glass.map(|g| Glass { period, rose, tracery, ..g }), ..spec.clone() };
+        let mut each = Vec::new();
+        for period in [Period::Mixed, Period::Fifteenth] {
+            let spec = Spec { glass: spec.glass.map(|g| Glass { period, ..g }), ..spec.clone() };
             let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
-            assert_eq!((built.bricks.len(), bricks_digest(&built), crate::occupied::digest(&built.bricks, &built.shades)), (count, pinned, shape), "{pinned_name}, {period:?}, {tracery:?}");
+            each.push(pin_of(pinned_name, &built));
             assert_eq!((subject_used(&spec), rose_used(&spec), detail_note(&spec)), (Some(Subject::Rose), None, None), "{pinned_name}");
         }
-        checked += 1;
+        assert_eq!(each[0], each[1], "{pinned_name}: the period changed it");
+        got.push(each[0]);
     }
-    assert_eq!(checked, 7);
+    check_pins(&got, &pins);
 }
 
-/// The Floral roses of the measured presets are built as they were when
-/// the Rose subject was added back: a large round window (built at commit
-/// 9f24cda) and a tall arched window (built after the stem was made to
-/// meet the head, `stained::tests::a_floral_stem_meets_its_head`) of each,
-/// Petal and Wheel, in the 13th century's colours.
+/// The Floral rose is built as it was when the Rose subject was added
+/// back: a large round window (built at commit 9f24cda) and a tall arched
+/// window (built after the stem was made to meet the head,
+/// `stained::tests::a_floral_stem_meets_its_head`), in the 13th century's
+/// colours. Its Chartres and York presets and its Wheel tracery were
+/// dropped (the user, 2026-11-23).
 #[test]
 fn the_floral_roses_are_unchanged_by_the_rose() {
     let pins = [
-        ("large round window, chartres, petal", 1929, 0x8e7efbe892fb5d48, (13815, 5361443296609725780)),
-        ("large round window, chartres, wheel", 1824, 0x4796454490b4bb2, (13325, 6650325094836016588)),
-        ("tall arched window, chartres, petal", 394, 0xaf5d5e97ac9a4b3d, (4650, 9188298600881716657)),
-        ("tall arched window, chartres, wheel", 383, 0xfc8ee83fec13b2e7, (4542, 5940691309440988759)),
-        ("large round window, paris, petal", 1838, 0x687e16922f8ba098, (14111, 15860868714523999828)),
-        ("large round window, paris, wheel", 1844, 0x3c3fd0fa85ed5961, (13999, 13980700650386578357)),
-        ("tall arched window, paris, petal", 443, 0x1ceb149b1cbd236e, (4690, 17710048613196242135)),
-        ("tall arched window, paris, wheel", 384, 0x6633059fdb8f9ce3, (4458, 6521673344151269525)),
-        ("large round window, york, petal", 1705, 0x6612e5a395aea6c6, (12977, 9120571416974959236)),
-        ("large round window, york, wheel", 1505, 0xa1246d04491d8115, (12025, 12568239692402603973)),
-        ("tall arched window, york, petal", 394, 0xaf5d5e97ac9a4b3d, (4650, 9188298600881716657)),
-        ("tall arched window, york, wheel", 383, 0xfc8ee83fec13b2e7, (4542, 5940691309440988759)),
+        ("large round window", 1838, 0x687e16922f8ba098, (14111, 15860868714523999828)),
+        ("tall arched window", 443, 0x1ceb149b1cbd236e, (4690, 17710048613196242135)),
     ];
     let mut pins = pins.into_iter();
-    for (preset, p) in PRESETS {
-        let windows = picture_windows(Subject::Floral, Glass { period: Period::Thirteenth, rose: preset, ..Glass::DEFAULT });
+    {
+        let windows = picture_windows(Subject::Floral, Glass { period: Period::Thirteenth, ..Glass::DEFAULT });
         for (form, spec) in [&windows[1], &windows[2]] {
-            for (tracery, t) in TRACERIES {
-                let (name, count, pinned, shape) = pins.next().unwrap();
-                assert_eq!(name, format!("{form}, {p}, {t}"));
-                let spec = Spec { glass: spec.glass.map(|g| Glass { tracery, ..g }), ..spec.clone() };
-                let built = build_with(&spec, true, crate::par::Threads::ONE).unwrap();
-                assert_eq!((built.bricks.len(), bricks_digest(&built), crate::occupied::digest(&built.bricks, &built.shades)), (count, pinned, shape), "{name}");
-            }
+            let (name, count, pinned, shape) = pins.next().unwrap();
+            assert_eq!(name, *form);
+            let built = build_with(spec, true, crate::par::Threads::ONE).unwrap();
+            assert_eq!((built.bricks.len(), bricks_digest(&built), crate::occupied::digest(&built.bricks, &built.shades)), (count, pinned, shape), "{name}");
         }
     }
     assert!(pins.next().is_none());

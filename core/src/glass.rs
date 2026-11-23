@@ -80,8 +80,7 @@ use crate::shapes::{least_unshared, CUBE};
 use crate::spec::{plane_axes, Built, Form, Solid, Spec};
 use glam::{DVec2, DVec3};
 pub use palette::{Period, PERIODS};
-pub use rose::{Preset, Tracery, PRESETS, TRACERIES};
-pub use stained::{Direction, Kind, Pattern, Subject, DIRECTIONS, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
+pub use stained::{Direction, Family, Kind, Pattern, Subject, DIRECTIONS, FAMILIES, KINDS, PATTERNS, PICTURE_FROM, SUBJECTS};
 
 mod settings;
 pub use settings::{Glass, GlassTable};
@@ -431,7 +430,7 @@ fn face(spec: &Spec, solid: &Solid) -> Option<(Subject, i32)> {
 /// The subject a stained form is drawn in, from what is asked and how many
 /// microbricks across its face is (`None` where it has no flat face to
 /// carry a picture): a picture asked for on a face large enough for one,
-/// or the rose or coloured pieces, as the seed chooses, where Any is
+/// or the cathedral rose or coloured pieces, as the seed chooses, where Any is
 /// asked; and coloured pieces anywhere else. [`settle`] sets a picture
 /// asked for where none can be to Geometric before the form is built, and
 /// says why.
@@ -439,7 +438,7 @@ fn subject_for(glass: Glass, across: Option<i32>) -> Subject {
     let room = across.is_some_and(|a| a >= PICTURE_FROM);
     match glass.subject {
         _ if !room => Subject::Geometric,
-        Subject::Any => [Subject::Floral, Subject::Geometric][(stained::mix(glass.seed, 0x5b1e) % 2) as usize],
+        Subject::Any => [Subject::Cathedral, Subject::Geometric][(stained::mix(glass.seed, 0x5b1e) % 2) as usize],
         asked => asked,
     }
 }
@@ -555,7 +554,7 @@ fn outline_of(spec: &Spec) -> stained::Outline {
 pub fn rose_used(spec: &Spec) -> Option<rose::Layout> {
     let glass = spec.glass?.clamped();
     let size = across(spec, None)?;
-    (subject_used(spec)? == Subject::Floral).then(|| rose::layout(glass.rose, stained::rose_reach(outline_of(spec), size, glass.lead, glass.border)))
+    (subject_used(spec)? == Subject::Floral).then(|| rose::layout(stained::rose_reach(outline_of(spec), size, glass.lead, glass.border)))
 }
 
 /// What a stained form's picture leaves out at its size, and from what
@@ -578,16 +577,14 @@ pub fn detail_note(spec: &Spec) -> Option<String> {
         return Some(format!("The grisaille has no room for its scroll of foliage here, only its quarries, its boss and its fillet: {face} {size} microbricks across. It has its scroll from {from} across."));
     }
     let laid = rose_used(spec)?;
-    let full = rose::full_from(glass.rose);
-    let measured = rose::spokes_of(glass.rose);
+    let full = rose::full_from();
+    let measured = rose::SPOKES;
     if laid.spokes() == measured {
         return None;
     }
-    let name = PRESETS.iter().find(|p| p.0 == glass.rose).map_or("", |p| p.1);
-    let name = name[..1].to_uppercase() + &name[1..];
     let list = |v: &[u32]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
     let whole = (size..size + 4000).find(|&s| stained::rose_reach(outline, s, glass.lead, glass.border) >= full as f64).unwrap_or(size);
-    Some(format!("The {name} rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(measured), rose::LEAST_ARC))
+    Some(format!("The Floral rose has rings of {} compartments here, where it was measured with {}: {face} {size} microbricks across, and a compartment needs {} round its inner edge. It has them all from {whole} across.", list(&laid.spokes()), list(&measured), rose::LEAST_ARC))
 }
 
 /// Set a glazed form's glass to what will be built, where it cannot be

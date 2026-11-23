@@ -8,10 +8,10 @@
 //! It is the old code, recovered from git and changed only where the code
 //! round it has moved: the border's pieces come from the shared
 //! [`bordered`], whose groups are coloured here as the old border was
-//! (ruby and blue in turn, gold at a box's corners). It keeps its own cut
-//! and its own colours, so it takes neither Rose, Tracery nor Period
-//! (the panel shows them only for Floral), and a test pins it brick for
-//! brick to what 43a60bb built (`tests_stained::the_rose_is_built_as_before`).
+//! (ruby and blue in turn, gold at a box's corners). It keeps its own
+//! colours, so it takes no Period. Its ground is cut in scattered pieces
+//! and no longer in squares (the user, 2026-11-23; see [`cut`]); a test
+//! pins it brick for brick (`tests_stained::the_rose_is_built_as_before`).
 
 use super::stained::{bordered, from_edge, mix, Canvas, Outline, Picture, Place, BLUE, DEEP, EMERALD, GOLD, LEAF, LEAST_PIECE, OUTSIDE, PALE, RUBY, VIOLET};
 use glam::DVec2;
@@ -177,7 +177,7 @@ pub fn paint(canvas: &Canvas, seed: u64, piece: i32, border: i32) -> Picture {
             let colour = [RUBY, BLUE, GOLD][which];
             1 << 62 | (colour as u64) << 48 | k
         } else if size[parts.piece[i] as usize] > large {
-            colour << 48 | (parts.piece[i] as u64) << 24 | cut(canvas.outline, &place, x, y, piece, seed)
+            colour << 48 | (parts.piece[i] as u64) << 24 | cut(&place, x, y, piece, seed)
         } else {
             colour << 48 | (parts.piece[i] as u64) << 24
         });
@@ -185,30 +185,24 @@ pub fn paint(canvas: &Canvas, seed: u64, piece: i32, border: i32) -> Picture {
     Picture::of(w, h, &keys, |k| (k >> 48 & 0xff) as u8)
 }
 
-/// Which piece of a large part a cell is in, about `piece` across: on a
-/// box's face a square grid about the middle, as quarries are; in a round
-/// window rings about the middle cut into pieces round each, as a rose
-/// window's glass is cut, so that the cuts follow its curve; on any other a
-/// division about scattered points (a Voronoi division, as the stepping
-/// stones divide the ground), since there square pieces meet a curved edge
-/// at slivers.
-fn cut(outline: Outline, place: &Place, x: usize, y: usize, piece: f64, seed: u64) -> u64 {
+/// Which piece of a large part a cell is in, about `piece` across: a
+/// division about scattered points, one in each square of a grid moved by
+/// the seed (a Voronoi division, as the stepping stones divide the
+/// ground), on every outline.
+///
+/// The ground was cut in rings and angles in a round window and in a
+/// square grid on a box's face, as at 43a60bb, until the user saw it
+/// (2026-11-23): "Alike blue squares in the background are just that:
+/// squares. They should be voronoi segments. The symmetrical squares make
+/// it look cheap." Points scattered over the whole of a square's width
+/// give pieces of every shape, as a glazier's are.
+fn cut(place: &Place, x: usize, y: usize, piece: f64, seed: u64) -> u64 {
     let p = DVec2::new(x as f64 + 0.5 - place.centre, y as f64 + 0.5 - place.bottom);
-    if outline == Outline::Round {
-        let q = p - DVec2::new(0.0, place.tall * place.half / 2.0);
-        let ring = (q.length() / piece).floor();
-        let round = (std::f64::consts::TAU * (ring + 0.5) * piece / piece).round().max(1.0);
-        let k = ((q.y.atan2(q.x) / std::f64::consts::TAU + 0.5) * round).floor();
-        return (ring as u64) << 24 | k as u64;
-    }
     let cell = (p / piece + 0.5).floor();
     let key = |c: DVec2| ((c.x as i64 + 2048) as u64) << 12 | (c.y as i64 + 2048) as u64 & 0xfff;
-    if outline == Outline::Square {
-        return key(cell);
-    }
     let point = |c: DVec2| {
         let k = key(c);
-        c * piece + (DVec2::new((mix(seed, k) >> 11) as f64, (mix(seed ^ 1, k) >> 11) as f64) / (1u64 << 53) as f64 - 0.5) * piece * 0.8
+        c * piece + (DVec2::new((mix(seed, k) >> 11) as f64, (mix(seed ^ 1, k) >> 11) as f64) / (1u64 << 53) as f64 - 0.5) * piece
     };
     let mut best = (f64::INFINITY, 0);
     for dy in -1..=1 {
