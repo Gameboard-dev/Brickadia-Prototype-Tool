@@ -130,7 +130,8 @@ fn a_pictures_colours_come_in_its_periods_shares() {
             continue;
         }
         let period = PERIODS.iter().find(|p| name.ends_with(p.1)).unwrap().0;
-        let want = palette::shares(period).map(|s| s as f64 / 1000.0);
+        // (a cathedral rose in a rose's shares, deep blue and violet first: see `palette::rose_shares`)
+        let want = if name.contains("cathedral") { palette::rose_shares(period) } else { palette::shares(period) }.map(|s| s as f64 / 1000.0);
         for f in 0..6 {
             assert!((got[f] - want[f]).abs() <= 0.15, "{name}: family {f} is {:.2} against {:.2}: {got:.2?}", got[f], want[f]);
         }

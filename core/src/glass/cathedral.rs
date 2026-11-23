@@ -42,8 +42,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use super::palette::{Group, BLUES, GREENS, PURPLES, REDS, YELLOWS};
-use super::stained::{mix, Canvas, Drawn, Outline, Place, OUTSIDE, STONE};
+use super::palette::Group;
+use super::stained::{mix, Canvas, Drawn, Outline, Place, BLUE, DEEP, EMERALD, GOLD, OUTSIDE, RUBY, STONE, VIOLET};
 use super::tracery::{between_spokes, disc, fold, foil, gap, lobe, springing, vesica, Folded};
 use glam::DVec2;
 
@@ -601,15 +601,27 @@ mod role {
     pub const COUNT: usize = 14;
 }
 
-/// The colour families the parts prefer, by role, a scheme to a design:
-/// each the colouring of a kind of real rose (blue lights with ruby
-/// heads and gold centres; ruby lights in blue; blue and violet with
-/// green). The period's shares have the last word (`colour_groups`).
-const SCHEMES: [[Option<usize>; role::COUNT]; 3] = [
-    [None, Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(REDS), Some(BLUES), Some(YELLOWS), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(PURPLES)],
-    [None, Some(REDS), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(YELLOWS), Some(BLUES), Some(REDS), Some(BLUES), Some(BLUES), Some(REDS), Some(YELLOWS), Some(BLUES)],
-    [None, Some(YELLOWS), Some(BLUES), Some(PURPLES), Some(BLUES), Some(REDS), Some(GREENS), Some(PURPLES), Some(REDS), Some(YELLOWS), Some(BLUES), Some(BLUES), Some(REDS), Some(BLUES)],
+/// The colours the parts prefer, by role, a scheme to a design, each led
+/// by deep blue and violet with jewels (ruby, gold, emerald) for the
+/// figures, as the user asked (2026-11-23) and the reference shows: deep
+/// blue ground with cobalt lights, ruby heads and gold at the middle;
+/// violet ground with blue lights and ruby roundels; deep blue with violet
+/// heads and emerald and gold figures. Each is a family to prefer and its
+/// colour in it; the period's shares for a rose have the last word
+/// (`palette::rose_shares`), so a later century pales them. By role:
+/// boss, medallion, ground, light, head, oculus, spandrel, roundel, lobe,
+/// field, lancet, medal, cusp (0 for none).
+const SCHEMES: [[u8; role::COUNT]; 3] = [
+    [0, GOLD, RUBY, DEEP, BLUE, RUBY, GOLD, VIOLET, BLUE, RUBY, DEEP, DEEP, RUBY, VIOLET],
+    [0, RUBY, GOLD, VIOLET, BLUE, DEEP, RUBY, DEEP, RUBY, BLUE, VIOLET, VIOLET, GOLD, DEEP],
+    [0, GOLD, EMERALD, DEEP, BLUE, VIOLET, EMERALD, RUBY, BLUE, GOLD, DEEP, BLUE, RUBY, VIOLET],
 ];
+
+/// A part's colour group, preferring its role's colour in `scheme`.
+fn preferred(scheme: usize, code: u32) -> Group {
+    let colour = SCHEMES[scheme][(code >> 8) as usize % role::COUNT];
+    Group { prefer: super::palette::family(colour), shade: (colour != 0).then_some(colour), ..Group::default() }
+}
 
 /// A colour group's code: its role, its ring, which of its parts (`sub`,
 /// up to 7) and which of two in turn.
@@ -976,7 +988,7 @@ pub(super) fn draw(canvas: &Canvas, place: &Place, glass: &super::Glass) -> Draw
         drawn.piece[i] = found.piece;
     }
     // the groups: each a symmetry orbit, preferring its role's family, apart from those across a stone or a lead from it
-    drawn.groups = codes.iter().map(|c| Group { prefer: SCHEMES[design.scheme][(c >> 8) as usize % role::COUNT], ..Group::default() }).collect();
+    drawn.groups = codes.iter().map(|c| preferred(design.scheme, *c)).collect();
     for y in 0..h {
         for x in 0..w {
             let a = drawn.group[x + w * y];

@@ -76,6 +76,25 @@ pub fn shares(period: Period) -> [u32; 6] {
     }
 }
 
+/// Each family's share of a Cathedral rose's glass in `period`, in
+/// thousandths: the user (2026-11-23) asked for the rose "led by deep
+/// blues and violets with jewel accents (ruby, gold, emerald) as in the
+/// reference, not primary red, yellow and cream", and for the periods to
+/// hold: so the 13th century is blue and violet first, ruby as a jewel, with
+/// little white (the measured roses' white, 0.26 to 0.30 of their lit
+/// glass, is left to the other subjects); the 14th paler, with yellow;
+/// the 15th white and yellow first, as [`shares`] has it; grisaille as
+/// [`shares`]. Mixed, which a Cathedral did not exist before, is the
+/// 13th century's.
+pub fn rose_shares(period: Period) -> [u32; 6] {
+    match period {
+        Period::Mixed | Period::Thirteenth => [480, 130, 40, 90, 60, 200],
+        Period::Fourteenth => [360, 120, 140, 180, 60, 140],
+        Period::Fifteenth => [200, 120, 340, 220, 60, 60],
+        Period::Grisaille => shares(Period::Grisaille),
+    }
+}
+
 /// The family a colour of the stained set is in.
 pub fn family(colour: u8) -> Option<usize> {
     match colour {
@@ -133,6 +152,10 @@ pub struct Group {
     pub area: f64,
     pub apart: Vec<usize>,
     pub prefer: Option<usize>,
+    /// the colour of its family it is drawn in where its family is that
+    /// one's (a cathedral's ground deep blue, its lights cobalt), else the
+    /// family's own choice ([`variant`])
+    pub shade: Option<u8>,
 }
 
 /// Colours for a picture's parts, so that each family's share of the
@@ -146,7 +169,12 @@ pub struct Group {
 /// parts at most, and the largest first leaves the small ones to make up
 /// what is short, which is what a glazier choosing colours does.
 pub fn colour_groups(groups: &[Group], period: Period, seed: u64) -> Vec<u8> {
-    let shares = shares(period);
+    colour_groups_in(groups, shares(period), seed)
+}
+
+/// [`colour_groups`] to the families' `shares` (in thousandths): a
+/// period's own, or a subject's in it ([`rose_shares`]).
+pub fn colour_groups_in(groups: &[Group], shares: [u32; 6], seed: u64) -> Vec<u8> {
     let whole: f64 = groups.iter().map(|g| g.area).sum::<f64>().max(1.0);
     let target: Vec<f64> = shares.iter().map(|s| *s as f64 / 1000.0 * whole).collect();
     let mut got = [0.0f64; 6];
@@ -176,7 +204,10 @@ pub fn colour_groups(groups: &[Group], period: Period, seed: u64) -> Vec<u8> {
         family_of[g] = Some(chosen);
         got[chosen] += group.area;
     }
-    family_of.iter().enumerate().map(|(g, f)| variant(f.unwrap_or(WHITES), mix(seed ^ 0x0c01, g as u64))).collect()
+    family_of.iter().enumerate().map(|(g, f)| {
+        let f = f.unwrap_or(WHITES);
+        groups[g].shade.filter(|c| family(*c) == Some(f)).unwrap_or_else(|| variant(f, mix(seed ^ 0x0c01, g as u64)))
+    }).collect()
 }
 
 #[cfg(test)]
@@ -219,7 +250,7 @@ mod tests {
     /// shares.
     #[test]
     fn a_pictures_parts_are_coloured_near_the_shares_and_apart() {
-        let groups: Vec<Group> = (0..24).map(|k| Group { area: 10.0 + (k * 7 % 13) as f64, apart: if k % 4 == 1 { vec![k - 1] } else { vec![] }, prefer: None }).collect();
+        let groups: Vec<Group> = (0..24).map(|k| Group { area: 10.0 + (k * 7 % 13) as f64, apart: if k % 4 == 1 { vec![k - 1] } else { vec![] }, prefer: None, shade: None }).collect();
         for (period, _) in PERIODS {
             let colours = colour_groups(&groups, period, 3);
             for k in (1..24).filter(|k| k % 4 == 1 && matches!(period, Period::Mixed | Period::Thirteenth | Period::Fourteenth)) {

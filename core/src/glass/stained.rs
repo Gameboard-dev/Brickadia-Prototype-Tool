@@ -744,7 +744,8 @@ pub fn paint(subject: Subject, canvas: &Canvas, glass: &super::Glass, seed: u64)
         drawn.groups[g as usize].area += 1.0;
     }
     let period = if subject == Subject::Grisaille { Period::Grisaille } else { glass.period };
-    let colours = palette::colour_groups(&drawn.groups, period, seed);
+    // (a cathedral rose in a rose's shares of the period, deep blue and violet first: see `palette::rose_shares`)
+    let colours = palette::colour_groups_in(&drawn.groups, if subject == Subject::Cathedral { palette::rose_shares(period) } else { palette::shares(period) }, seed);
     // the cut, each cell's piece key with its group in the top 12 bits
     if drawn.cells.iter().any(|c| c.part != OUTSIDE && c.along == DVec2::ZERO) {
         let edges = cut::along_edges(w, h, &drawn.group);
